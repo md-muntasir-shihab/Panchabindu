@@ -41,6 +41,7 @@ import {
   createStorefrontOrder,
   getCustomerDefaultProfileByPhone,
   readErpState,
+  correctPendingManualBkashAmount,
   reviewManualBkashSubmission,
   submitManualBkashPayment,
   writeErpState,
@@ -1695,6 +1696,31 @@ export function verifyAdvancePayment(
     }
   }
 
+  // The operator sees the real bKash statement; the customer only typed a guess.
+  // Honour the number in the verify form and correct the pending claim first.
+  let correctedFromPoisha: number | null = null;
+  if (
+    existing &&
+    (existing.status === 'pending_verification' || existing.status === 'under_review') &&
+    typeof input.amountPoisha === 'number' &&
+    input.amountPoisha > 0 &&
+    input.amountPoisha !== existing.submittedAmountPoisha
+  ) {
+    const corrected = correctPendingManualBkashAmount(ctx, {
+      orderNo,
+      trxId,
+      amountPoisha: input.amountPoisha,
+    });
+    if (!corrected.success) {
+      return {
+        success: false,
+        code: 'INVALID_AMOUNT',
+        errorBn: corrected.errorBn ?? 'দাবির পরিমাণ সংশোধন করা যায়নি।',
+      };
+    }
+    correctedFromPoisha = corrected.previousAmountPoisha ?? null;
+  }
+
   const review = reviewManualBkashSubmission(ctx, {
     orderNo,
     trxId,
@@ -1730,6 +1756,7 @@ export function verifyAdvancePayment(
     metadata: {
       trxId,
       amountPoisha: review.submission?.submittedAmountPoisha ?? null,
+      amountCorrectedFromPoisha: correctedFromPoisha,
       overrideUsed: reason.length >= 5 && ctx.roleSlug === 'super_admin',
     },
   });

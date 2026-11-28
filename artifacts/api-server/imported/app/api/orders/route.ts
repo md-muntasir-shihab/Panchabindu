@@ -64,8 +64,20 @@ async function handlePOST(req: NextRequest) {
     const session = verifyCustomerSessionToken(
       req.cookies.get(CUSTOMER_SESSION_COOKIE_NAME)?.value
     );
-    const rateLimitKey = session?.customerId ?? `guest:${getClientIpFromRequest(req)}`;
-    if (!checkRateLimit(`checkout:${rateLimitKey}`, 10, 60_000).allowed) return NextResponse.json({ success: false }, { status: 429 });
+    const clientIp = getClientIpFromRequest(req);
+    // Coarse pre-parse ceiling per source address; the real checkout limit is
+    // applied below per identity, because behind a proxy every guest shared one
+    // bucket and a single busy minute silently blocked unrelated shoppers.
+    if (!checkRateLimit(`checkout-parse:${clientIp}`, 60, 60_000).allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'RATE_LIMITED',
+          errorBn: 'একটানা অনেকবার চেষ্টা হয়েছে। এক মিনিট পর আবার চেষ্টা করুন।',
+        },
+        { status: 429, headers: { 'Retry-After': '60' } }
+      );
+    }
     const raw = await req.text();
     if (!assertJsonBodySize(raw, 32 * 1024).ok) return NextResponse.json({ success: false }, { status: 413 });
     const body = JSON.parse(raw);
@@ -81,6 +93,21 @@ async function handlePOST(req: NextRequest) {
           issues: parsed.error.issues,
         },
         { status: 400 }
+      );
+    }
+
+    const rateLimitKey =
+      session?.customerId ?? `guest:${clientIp}:${parsed.data.customerPhone}`;
+
+    if (!checkRateLimit(`checkout:${rateLimitKey}`, 10, 60_000).allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'RATE_LIMITED',
+          errorBn:
+            'এই নম্বর থেকে এক মিনিটে অনেকবার অর্ডার চেষ্টা হয়েছে। এক মিনিট পর আবার চেষ্টা করুন।',
+        },
+        { status: 429, headers: { 'Retry-After': '60' } }
       );
     }
 
@@ -126,7 +153,9 @@ async function handlePOST(req: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        errorBn: 'সার্ভারে অর্ডার প্রসেস করতে সমস্যা হয়েছে।',
+        code: 'ORDER_CREATE_FAILED',
+        errorBn:
+          'সার্ভারে অর্ডার তৈরি করা যায়নি — অর্ডার হয়নি। কিছুক্ষণ পর আবার চেষ্টা করুন।',
       },
       { status: 500 }
     );

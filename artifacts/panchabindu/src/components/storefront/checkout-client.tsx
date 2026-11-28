@@ -117,6 +117,8 @@ export function CheckoutClient({
   >('courier');
   const [paymentMethod, setPaymentMethod] = React.useState('');
   const [manualPaymentTrxId, setManualPaymentTrxId] = React.useState('');
+  const [manualAmountTaka, setManualAmountTaka] = React.useState('');
+  const manualAmountTouched = React.useRef(false);
   const [copiedMfsNumber, setCopiedMfsNumber] = React.useState(false);
 
   // Promo Code State
@@ -131,7 +133,7 @@ export function CheckoutClient({
   const [isCheckingPromo, setIsCheckingPromo] = React.useState(false);
 
   // Submission & Idempotency State
-  const [idempotencyKey] = React.useState(
+  const [idempotencyKey, setIdempotencyKey] = React.useState(
     () => crypto.randomUUID()
   );
   const [submitError, setSubmitError] = React.useState<string | null>(null);
@@ -289,8 +291,32 @@ export function CheckoutClient({
     deliveryMethod === 'post_office' ? bdPostChargeCalc : courierChargeCalc;
   const totalPayablePoisha = activeDeliveryCalc?.totalPayablePoisha ?? 0;
   const requiredAdvancePoisha = activeDeliveryCalc?.requiredAdvancePoisha ?? 0;
+  const courierChargePoisha = activeDeliveryCalc?.finalChargePoisha ?? 0;
+  // What the customer is expected to send via bKash: the required advance if
+  // the cart demands one, else the delivery charge, else the full amount.
+  const suggestedManualPoisha =
+    requiredAdvancePoisha > 0
+      ? requiredAdvancePoisha
+      : courierChargePoisha > 0
+      ? courierChargePoisha
+      : totalPayablePoisha;
+  const manualAmountPoisha = (() => {
+    const parsed = Number.parseFloat(manualAmountTaka);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) : 0;
+  })();
   const formatPoishaToBdt = (amount: number, language: typeof locale) =>
     quoteReady ? formatMoney(amount, language) : '…';
+
+  React.useEffect(() => {
+    if (!isManualPayment || manualAmountTouched.current) return;
+    if (suggestedManualPoisha <= 0) return;
+    setManualAmountTaka(String(suggestedManualPoisha / 100));
+  }, [isManualPayment, suggestedManualPoisha]);
+
+  React.useEffect(() => {
+    manualAmountTouched.current = false;
+    setManualAmountTaka('');
+  }, [effectivePaymentMethod]);
 
   // Live Address Quality Evaluation
   const addressQuality = React.useMemo(
@@ -398,16 +424,21 @@ export function CheckoutClient({
       );
       return;
     }
+    if (isManualPayment && manualAmountPoisha <= 0) {
+      setSubmitError('বিকাশে কত টাকা পাঠিয়েছেন সেটি লিখুন।');
+      return;
+    }
+    if (isManualPayment && manualAmountPoisha > totalPayablePoisha) {
+      setSubmitError(
+        'পাঠানো টাকা মোট প্রদেয় টাকার চেয়ে বেশি হতে পারে না।'
+      );
+      return;
+    }
 
     submittingRef.current = true;
     setIsSubmitting(true);
     try {
-      const advancePortion =
-        isManualPayment
-          ? requiredAdvancePoisha > 0
-            ? requiredAdvancePoisha
-            : activeDeliveryCalc.finalChargePoisha
-          : 0;
+      const advancePortion = isManualPayment ? manualAmountPoisha : 0;
 
       const response = await fetchWithTimeout('/api/orders', {
         method: 'POST',
@@ -452,6 +483,13 @@ export function CheckoutClient({
 
       if (!response.ok || !result.success || !result.order) {
         if (response.status === 401) setSessionStatus('anonymous');
+        // A definitive validation/stock rejection created nothing, so the next
+        // attempt must not inherit this request's key: reusing it with edited
+        // fields is refused as "same key, different order" and looks like the
+        // checkout simply refusing to place the order.
+        if ([400, 403, 413, 422].includes(response.status)) {
+          setIdempotencyKey(crypto.randomUUID());
+        }
         setSubmitError(
           result.errorBn ?? 'অর্ডার সম্পন্ন করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।'
         );
@@ -1089,11 +1127,27 @@ export function CheckoutClient({
                       </p>
                       <p className="text-[11px]">
                         {locale === 'bn'
-                        ? `প্রদেয় অগ্রিম কুরিয়ার চার্জ: ${formatPoishaToBdt(requiredAdvancePoisha || activeDeliveryCalc.finalChargePoisha, locale)} | বাকি ${formatPoishaToBdt(Math.max(0, totalPayablePoisha - (requiredAdvancePoisha || activeDeliveryCalc.finalChargePoisha)), locale)} ডেলিভারির সময় প্রদেয় (COD)`
-                        : `Payable Advance: ${formatPoishaToBdt(requiredAdvancePoisha || activeDeliveryCalc.finalChargePoisha, locale)} | Remaining ${formatPoishaToBdt(Math.max(0, totalPayablePoisha - (requiredAdvancePoisha || activeDeliveryCalc.finalChargePoisha)), locale)} on Delivery (COD)`}
+                        ? `প্রদেয় ${suggestedManualPoisha < totalPayablePoisha ? 'অগ্রিম' : 'সম্পূর্ণ'}: ${formatPoishaToBdt(suggestedManualPoisha, locale)} | বাকি ${formatPoishaToBdt(Math.max(0, totalPayablePoisha - manualAmountPoisha), locale)} ডেলিভারির সময় প্রদেয় (COD)`
+                        : `${suggestedManualPoisha < totalPayablePoisha ? 'Payable advance' : 'Payable in full'}: ${formatPoishaToBdt(suggestedManualPoisha, locale)} | Remaining ${formatPoishaToBdt(Math.max(0, totalPayablePoisha - manualAmountPoisha), locale)} on Delivery (COD)`}
                       </p>
                     </div>
 
+                    <Input
+                      label={locale === 'bn' ? 'বিকাশে পাঠানো টাকা (৳) *' : `Amount sent via ${selectedPayment.nameEn} (BDT) *`}
+                      placeholder={uiText("যেমন: 120", locale)}
+                      inputMode="decimal"
+                      value={manualAmountTaka}
+                      onChange={(e) => {
+                        manualAmountTouched.current = true;
+                        setManualAmountTaka(e.target.value);
+                      }}
+                      helperText={
+                        locale === 'bn'
+                          ? 'যত টাকা সেন্ড মানি করেছেন ঠিক ততটাই লিখুন — এই টাকা যাচাই করার পরই অর্ডার নিশ্চিত হবে।'
+                          : 'Enter exactly the amount you sent \u2014 the order is confirmed only after it is verified.'
+                      }
+                      required
+                    />
                     <Input
                       label={
                         locale === 'bn'

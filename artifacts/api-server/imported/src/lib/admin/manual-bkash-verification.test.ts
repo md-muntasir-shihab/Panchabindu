@@ -23,8 +23,13 @@ process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH = '1';
 process.env.CREDENTIALS_ENCRYPTION_KEY ??= crypto.randomBytes(32).toString('hex');
 process.env.SESSION_SECRET ??= crypto.randomBytes(32).toString('hex');
 
-const { readErpState, reviewManualBkashSubmission, submitManualBkashPayment } =
-  await import('../db/repository');
+const {
+  createStorefrontOrder,
+  readErpState,
+  reviewManualBkashSubmission,
+  submitManualBkashPayment,
+  writeErpState,
+} = await import('../db/repository');
 const { getActorSecurityContext, verifyAdvancePayment } = await import(
   './phase4a-service'
 );
@@ -180,4 +185,107 @@ test('One-step advance verification: create + verify, idempotent, bounded by the
   });
   assert.equal(tooMuch.success, false);
   assert.equal(tooMuch.code, 'AMOUNT_EXCEEDS_DUE');
+});
+
+test('Verifying a pending claim uses the amount the operator read from the statement', () => {
+  const ctx = getActorSecurityContext('usr-super-admin')!;
+  const order = readErpState().orders.find(
+    (o) => o.codCollectablePoisha >= 30000 && o.manualPaymentSubmissionsOpen !== false
+  );
+  assert.ok(order, 'fixture needs an order with an outstanding balance');
+  const orderNo = order!.orderNo;
+  const before = readErpState().orders.find((o) => o.orderNo === orderNo)!;
+  const trxId = `S${Date.now().toString().slice(-9)}`;
+
+  // The customer typed ৳150 at checkout; the statement shows ৳275.
+  const created = submitManualBkashPayment({
+    orderNo,
+    senderPhone: '01711002233',
+    trxId,
+    submittedAmountPoisha: 15000,
+    idempotencyKey: `claim:${trxId}`,
+    submittedByRole: 'customer',
+    submittedByUsername: 'customer',
+  });
+  assert.equal(created.success, true, created.errorBn);
+
+  const verified = verifyAdvancePayment(ctx, {
+    orderNo,
+    trxId,
+    amountPoisha: 27500,
+    reasonBn: OVERRIDE_REASON,
+  });
+  assert.equal(verified.success, true, verified.errorBn);
+  assert.equal(verified.advancePaidPoisha, before.advancePaidPoisha + 27500);
+
+  const claim = readErpState().manualBkashSubmissions.find(
+    (sub) => sub.orderNo === orderNo && sub.trxId === trxId
+  );
+  assert.equal(claim?.status, 'approved');
+  assert.equal(
+    claim?.submittedAmountPoisha,
+    27500,
+    'the credited claim must hold the corrected amount'
+  );
+});
+
+test('A bKash order with no advance due still leaves a claim the shop can verify', () => {
+  const seeded = readErpState();
+  const previousFreeDelivery = seeded.siteSettings.globalFreeDelivery;
+  seeded.siteSettings.globalFreeDelivery = true;
+  writeErpState(seeded);
+
+  try {
+    const trxId = `F${Date.now().toString().slice(-8)}`;
+    const created = createStorefrontOrder({
+      customerName: 'শাহানা আক্তার',
+      customerPhone: '01911223344',
+      districtId: 47,
+      upazilaId: 365,
+      streetAddress: 'বাড়ি ১২, রোড ৫, ধানমন্ডি',
+      landmark: 'মসজিদের পাশে',
+      source: 'storefront',
+      deliveryMethod: 'courier',
+      paymentMethod: 'bkash_manual',
+      manualPaymentTrxId: trxId,
+      // A free-delivery cart computes a zero advance; the claim must not vanish.
+      advancePaidPoisha: 0,
+      customerNote: '',
+      internalStaffNote: '',
+      idempotencyKey: `free-delivery-${trxId}`,
+      items: [
+        {
+          // This product carries no advance-deposit rule, so the only thing that
+          // can make the claim non-zero is the new full-amount fallback.
+          productId: '00000000-0000-4000-8000-000000000102',
+          variantId: '00000000-0000-4000-8000-000000000203',
+          quantity: 1,
+        },
+      ],
+    });
+    assert.equal(created.success, true, created.errorBn);
+    const order = created.order!;
+    assert.equal(order.deliveryChargePoisha, 0, 'free delivery keeps the charge at zero');
+
+    const claim = readErpState().manualBkashSubmissions.find(
+      (sub) => sub.orderNo === order.orderNo
+    );
+    assert.ok(claim, 'a bKash order must never be created without a verifiable claim');
+    assert.equal(claim!.submittedAmountPoisha, order.totalPayablePoisha);
+
+    const ctx = getActorSecurityContext('usr-super-admin')!;
+    const verified = verifyAdvancePayment(ctx, {
+      orderNo: order.orderNo,
+      trxId: claim!.trxId,
+      amountPoisha: order.totalPayablePoisha,
+      reasonBn: OVERRIDE_REASON,
+    });
+    assert.equal(verified.success, true, verified.errorBn);
+    assert.equal(verified.paymentStatus, 'paid_verified');
+    assert.equal(verified.codCollectablePoisha, 0);
+  } finally {
+    const restore = readErpState();
+    restore.siteSettings.globalFreeDelivery = previousFreeDelivery;
+    writeErpState(restore);
+  }
 });
