@@ -59,6 +59,11 @@ jobs:
       - name: Build the storefront bundle
         run: pnpm run build --workspace=@workspace/panchabindu
 
+      # PHP cannot be typechecked here, so the WordPress theme has its own
+      # static audit: files, helpers, hooks, CSS classes and the catalogue JSON.
+      - name: WordPress theme audit
+        run: pnpm run audit:wordpress
+
   secrets:
     name: Secret scan
     runs-on: ubuntu-latest

@@ -71,3 +71,6 @@ Thumbs.db
 # Orphaned AI-studio export assets (never referenced by any build)
 /public/
 /src/
+
+# Build artifact — regenerate with: cd artifacts/wordpress-theme && zip -r panchabindu.zip panchabindu
+artifacts/wordpress-theme/*.zip
