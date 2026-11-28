@@ -1859,11 +1859,18 @@ export function createStorefrontOrder(input: CreateOrderInput, customerSessionTo
   // the checkout quote does. A submitted transaction is not a verified payment.
   const requiredDepositPoisha = resolvedLines.reduce((sum, line) => sum +
     (line.product.requiresAdvanceCourierCharge ? (line.product.customAdvanceDepositPoisha ?? 0) * line.quantity : 0), 0);
+  const requiredAdvancePoisha =
+    deliveryCalc.finalChargePoisha + requiredDepositPoisha;
+  // A manual (bKash) order must always produce something the shop can verify.
+  // Free-delivery orders compute a zero advance, and dropping the claim there
+  // left the operator with a TrxID and nothing to act on.
   const submittedBkashPoisha =
     input.paymentMethod !== 'cod' && input.manualPaymentTrxId
       ? input.advancePaidPoisha > 0
         ? input.advancePaidPoisha
-        : deliveryCalc.finalChargePoisha + requiredDepositPoisha
+        : requiredAdvancePoisha > 0
+        ? requiredAdvancePoisha
+        : totalPayablePoisha
       : 0;
 
   if (input.paymentMethod !== 'cod' && input.manualPaymentTrxId) {
@@ -3138,6 +3145,61 @@ export function submitManualBkashPayment(input: {
  * - Only credits `advancePaidPoisha` and reduces `codCollectablePoisha` when `decision === 'approved'`
  * - Reverses credit if `decision === 'reversed'`
  */
+/**
+ * The customer's claim amount is only what they typed at checkout. When the
+ * operator checks the bKash statement they often see a different figure, and
+ * before this existed the verify form silently ignored the number they typed
+ * so the credited advance stayed wrong.
+ */
+export function correctPendingManualBkashAmount(
+  ctx: ActorSecurityContext,
+  input: { orderNo: string; trxId: string; amountPoisha: number }
+): {
+  success: boolean;
+  errorBn?: string;
+  previousAmountPoisha?: number;
+} {
+  const state = readErpState();
+  const orderNoUpper = input.orderNo.trim().toUpperCase();
+  const trxUpper = input.trxId.trim().toUpperCase();
+  const order = state.orders.find((o) => o.orderNo.toUpperCase() === orderNoUpper);
+  if (!order) {
+    return { success: false, errorBn: 'অর্ডারটি খুঁজে পাওয়া যায়নি।' };
+  }
+  const sub = (state.manualBkashSubmissions ?? []).find(
+    (s) => s.orderNo.toUpperCase() === orderNoUpper && s.trxId.toUpperCase() === trxUpper
+  );
+  if (!sub) {
+    return { success: false, errorBn: 'এই TrxID-এর কোনো দাবি পাওয়া যায়নি।' };
+  }
+  if (sub.status !== 'pending_verification' && sub.status !== 'under_review') {
+    return {
+      success: false,
+      errorBn: 'শুধু অপেক্ষমাণ (pending) দাবির পরিমাণ সংশোধন করা যায়।',
+    };
+  }
+  const duePoisha = Math.max(0, order.totalPayablePoisha - order.advancePaidPoisha);
+  if (!Number.isSafeInteger(input.amountPoisha) || input.amountPoisha <= 0) {
+    return { success: false, errorBn: 'সঠিক টাকার পরিমাণ লিখুন।' };
+  }
+  if (input.amountPoisha > duePoisha) {
+    return {
+      success: false,
+      errorBn: `বাকি ৳${duePoisha / 100} এর বেশি অগ্রিম যাচাই করা যাবে না।`,
+    };
+  }
+  const previousAmountPoisha = sub.submittedAmountPoisha;
+  if (previousAmountPoisha === input.amountPoisha) {
+    return { success: true, previousAmountPoisha };
+  }
+  sub.submittedAmountPoisha = input.amountPoisha;
+  sub.reviewNoteBn = `${ctx.username} দাবিকৃত ৳${
+    previousAmountPoisha / 100
+  } এর জায়গায় ৳${input.amountPoisha / 100} লিখেছেন।`;
+  writeErpState(state);
+  return { success: true, previousAmountPoisha };
+}
+
 export function reviewManualBkashSubmission(
   checkerCtx: ActorSecurityContext,
   input: {
