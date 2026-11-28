@@ -301,3 +301,24 @@
   letter-spacing: normal;
   line-height: 1.35;
 }
+
+/* Consent card — floats above the chrome, never covers the footer. */
+@keyframes consent-card-enter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.consent-card-in { animation: consent-card-enter 0.22s cubic-bezier(0.22, 0.61, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .consent-card-in { animation: none; }
+}
+
+/* The consent card floats above the chrome; content makes room instead of
+   being covered by it (footer links + the floating WhatsApp button). */
+.consent-visible .storefront-footer-bottom {
+  padding-bottom: calc(1.5rem + var(--safe-bottom) + 8.5rem);
+}
+@media (max-width: 639px) {
+  .consent-visible .storefront-floating-contact {
+    bottom: calc(4.5rem + var(--safe-bottom) + 10.5rem) !important;
+  }
+}
