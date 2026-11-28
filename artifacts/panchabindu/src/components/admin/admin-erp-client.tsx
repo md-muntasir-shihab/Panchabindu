@@ -2226,6 +2226,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
   const currentTabTitle =
     NAV_SECTIONS.flatMap((s) => s.items).find((i) => i.key === activeTab);
+  const currentGroup = NAV_SECTIONS.find((section) =>
+    section.items.some((item) => item.key === activeTab)
+  );
 
   const stickyOffsetStyle = {
     '--preview-banner-h': `${previewBannerHeight}px`,
@@ -2234,7 +2237,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   return (
     <div
       style={stickyOffsetStyle}
-      className="min-h-[calc(100dvh-var(--preview-banner-h,0px))] flex bg-bg text-ink pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0"
+      className="admin-theme min-h-[calc(100dvh-var(--preview-banner-h,0px))] flex bg-bg text-ink pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0"
     >
       {/* Mobile Drawer Overlay */}
       {isMobileSidebarOpen && (
@@ -2266,7 +2269,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               </div>
               {!isSidebarCollapsed && (
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-bold leading-tight tracking-tight text-ink">
+                  <p className="truncate font-display text-[1.15rem] font-semibold leading-tight tracking-tight text-ink">
                     {brandName}
                   </p>
                   <p className="truncate font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
@@ -2441,7 +2444,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       {/* Main Content Workspace Layout */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Sticky Top Bar for Workspace Status, Title & Quick Actions */}
-        <header className="sticky top-[var(--preview-banner-h,0px)] z-40 border-b border-border bg-bg/95 backdrop-blur-xs px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4 min-w-0">
+        <header className="sticky top-[var(--preview-banner-h,0px)] z-40 flex min-h-[3.75rem] items-center justify-between gap-2 border-b border-border bg-bg/95 px-3 py-1.5 backdrop-blur-xs sm:gap-4 sm:px-6 min-w-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -2455,26 +2458,33 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             >
               <Menu className="w-4 h-4" aria-hidden="true" />
             </button>
-            <div className="flex items-center gap-2 min-w-0">
-              <h1 className="text-sm sm:text-base font-bold text-ink truncate">
-                {locale === 'bn'
-                  ? currentTabTitle?.fullLabelBn ?? currentTabTitle?.labelBn
-                  : currentTabTitle?.fullLabelEn ?? currentTabTitle?.labelEn}
-              </h1>
-              <button
-                type="button"
-                onClick={() => setHelpModalTab(activeTab)}
-                className="min-w-11 min-h-11 -m-1.5 flex items-center justify-center shrink-0 cursor-pointer group"
-                title={locale === 'bn' ? 'মডিউল কার্যপ্রণালী গাইড (!)' : 'Module Help Guide (!)'}
-                aria-label={uiText("Module Help Guide", locale)}
-              >
-                <span className="w-6 h-6 rounded-full border border-amber-500/50 bg-amber-500/10 text-amber-600 dark:text-amber-400 font-mono font-bold text-xs flex items-center justify-center group-hover:bg-amber-500 group-hover:text-white transition-colors">
-                  !
+            <div className="flex min-w-0 flex-col gap-0.5 py-0.5">
+              {currentGroup && (
+                <p className="admin-eyebrow truncate">
+                  {locale === 'bn' ? currentGroup.groupLabelBn : currentGroup.groupLabelEn}
+                </p>
+              )}
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="truncate text-[1.0625rem] leading-tight text-ink sm:text-xl">
+                  {locale === 'bn'
+                    ? currentTabTitle?.fullLabelBn ?? currentTabTitle?.labelBn
+                    : currentTabTitle?.fullLabelEn ?? currentTabTitle?.labelEn}
+                </h1>
+                <button
+                  type="button"
+                  onClick={() => setHelpModalTab(activeTab)}
+                  className="min-w-11 min-h-11 -m-1.5 flex items-center justify-center shrink-0 cursor-pointer group"
+                  title={locale === 'bn' ? 'মডিউল কার্যপ্রণালী গাইড (!)' : 'Module Help Guide (!)'}
+                  aria-label={uiText("Module Help Guide", locale)}
+                >
+                  <span className="w-6 h-6 rounded-full border border-amber-500/50 bg-amber-500/10 text-amber-600 dark:text-amber-400 font-mono font-bold text-xs flex items-center justify-center group-hover:bg-amber-500 group-hover:text-white transition-colors">
+                    !
+                  </span>
+                </button>
+                <span className="hidden sm:inline-flex items-center rounded-full border border-border/70 bg-surface px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted">
+                  {currentUser.roleSlug}
                 </span>
-              </button>
-              <span className="hidden sm:inline text-xs font-mono text-muted">
-                · {currentUser.roleSlug}
-              </span>
+              </div>
             </div>
           </div>
 

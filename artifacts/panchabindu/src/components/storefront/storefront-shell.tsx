@@ -43,6 +43,8 @@ import {
   CircleUserRound,
   TrendingUp,
   ArrowUpRight,
+  ArrowRight,
+  LayoutGrid,
 } from 'lucide-react';
 import type {
   CategoryRecord,
@@ -96,6 +98,9 @@ export function StorefrontShell({
     ? 'hidden md:inline-flex md:bottom-[calc(6rem+var(--safe-bottom))] lg:bottom-[calc(1.5rem+var(--safe-bottom))]'
     : 'inline-flex bottom-[calc(4.5rem+var(--safe-bottom))] md:bottom-[calc(1.5rem+var(--safe-bottom))]';
   const [localQuery, setLocalQuery] = React.useState('');
+  const [scrolled, setScrolled] = React.useState(false);
+  const [categoryMenuOpen, setCategoryMenuOpen] = React.useState(false);
+  const categoryMenuRef = React.useRef<HTMLDivElement>(null);
   const searchQuery = controlledSearchChange ? controlledQuery : localQuery;
   const onSearchChange = controlledSearchChange ?? setLocalQuery;
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -275,6 +280,34 @@ export function StorefrontShell({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  // The header loses height and gains a hairline shadow once the page moves,
+  // so the storefront feels like an app without stealing vertical space.
+  React.useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  // Category menu: close on outside click or Escape.
+  React.useEffect(() => {
+    if (!categoryMenuOpen) return;
+    const onPointerDown = (event: MouseEvent | TouchEvent) => {
+      if (!categoryMenuRef.current?.contains(event.target as Node)) setCategoryMenuOpen(false);
+    };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setCategoryMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown, { passive: true });
+    document.addEventListener('keydown', onEscape);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onEscape);
+    };
+  }, [categoryMenuOpen]);
+
   // Live Instant Search Matching
   const matchingProducts = React.useMemo(() => {
     if (!products || !searchQuery.trim()) return [];
@@ -332,15 +365,18 @@ export function StorefrontShell({
     <div style={{ '--store-accent': config.accentColor } as React.CSSProperties} className={`min-h-[100dvh] flex flex-col min-w-0 storefront-theme storefront-shell bg-bg text-ink ${pathname === '/checkout' ? 'pb-[calc(8.75rem+var(--safe-bottom))] md:pb-24 lg:pb-0' : pathname.startsWith('/product/') ? 'pb-[calc(8.75rem+var(--safe-bottom))] md:pb-0' : 'pb-[calc(4rem+var(--safe-bottom))] md:pb-0'}`}>
       {/* 1. Accent Top Utility Banner */}
       {siteSettings.delayBanner.enabled && (
-        <div className="storefront-delay-banner bg-[var(--store-accent)] text-white px-3.5 sm:px-6 lg:px-10 py-1.5 sm:py-2 text-[11px] sm:text-xs tracking-[0.04em]">
+        <div className="storefront-delay-banner bg-[var(--store-accent)] text-white px-3.5 sm:px-6 lg:px-10 py-1.5 sm:py-2 text-[11px] sm:text-xs tracking-[0.03em]">
           <div className="max-w-[1600px] mx-auto flex justify-center sm:justify-between items-center gap-4">
-            <p className="leading-snug sm:leading-relaxed text-center sm:text-left font-normal line-clamp-2 sm:line-clamp-none">
-              {text(siteSettings.delayBanner.messageBn, siteSettings.delayBanner.messageEn)}
+            <p className="flex items-center gap-2 leading-snug sm:leading-relaxed text-center sm:text-left font-normal line-clamp-2 sm:line-clamp-none">
+              <span aria-hidden="true" className="hidden sm:inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#E8A98A]" />
+              <span className="line-clamp-2 sm:line-clamp-none">
+                {text(siteSettings.delayBanner.messageBn, siteSettings.delayBanner.messageEn)}
+              </span>
             </p>
             {config.showSupportPhone && safeSupportPhoneHref && (
               <a
                 href={`tel:${safeSupportPhoneHref}`}
-                className="hidden sm:inline-flex gap-2 shrink-0 items-center font-mono text-[11px] tracking-[0.08em] hover:opacity-85 transition-opacity"
+                className="hidden sm:inline-flex gap-2 shrink-0 items-center rounded-full border border-white/25 px-3 py-1 font-mono text-[11px] tracking-[0.06em] hover:border-white/60 hover:bg-white/10 transition-colors"
               >
                 <PhoneCall className="w-3.5 h-3.5" aria-hidden="true" />
                 {siteSettings.supportPhone}
@@ -351,11 +387,21 @@ export function StorefrontShell({
       )}
 
       {/* 2. Sticky Editorial Header (Compact single row on mobile) */}
-      <header className="storefront-header sticky top-0 z-40 border-b border-border bg-bg/95 backdrop-blur-sm">
-        <div className="max-w-[1600px] mx-auto px-3.5 sm:px-8 lg:px-10 py-2.5 sm:py-4">
-          <div className="flex items-center justify-between gap-2 sm:gap-6">
+      <header
+        className={`storefront-header sticky top-0 z-40 border-b transition-[box-shadow,border-color,background-color] duration-300 ${
+          scrolled
+            ? 'border-border bg-bg/95 shadow-[var(--store-shadow-chrome)] backdrop-blur-md'
+            : 'border-transparent bg-bg/85 backdrop-blur-sm'
+        }`}
+      >
+        <div className="max-w-[1600px] mx-auto px-3.5 sm:px-8 lg:px-10">
+          <div
+            className={`flex items-center justify-between gap-2 sm:gap-5 transition-[padding] duration-300 ${
+              scrolled ? 'py-1.5 sm:py-2' : 'py-2.5 sm:py-3.5'
+            }`}
+          >
             {/* Left: Brand Identity & Tablet Menu Trigger */}
-            <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0 shrink-0 xl:pr-5 xl:border-r xl:border-border/80">
               <button
                 type="button"
                 onClick={() => setIsMenuOpen(true)}
@@ -375,9 +421,12 @@ export function StorefrontShell({
               </Link>
             </div>
 
-            {/* Center: Clean Editorial Navigation + Subtle Search */}
-            <div className="hidden xl:flex items-center justify-center gap-7 flex-1 min-w-0">
-              <nav aria-label={uiText("Main Navigation", locale)} className="flex items-center gap-6 text-xs uppercase tracking-[0.09em] font-medium">
+            {/* Center: Pill Navigation + Category Menu */}
+            <div className="hidden xl:flex flex-1 min-w-0 items-center justify-center gap-4">
+              <nav
+                aria-label={uiText("Main Navigation", locale)}
+                className="flex shrink-0 items-center gap-0.5 rounded-full border border-border/80 bg-surface/70 p-1"
+              >
                 {config.navigation.filter(link => link.enabled).map(link => {
                   const isActive = pathname === link.href || (link.href !== '/' && pathname.startsWith(link.href));
                   const isTrackingLink =
@@ -387,10 +436,10 @@ export function StorefrontShell({
                       <Link
                         key={link.id}
                         href={link.href}
-                        className={`whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-lg border font-mono text-[11px] uppercase tracking-[0.08em] transition-colors ${
+                        className={`whitespace-nowrap shrink-0 inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold transition-colors ${
                           isActive
-                            ? 'bg-[var(--store-accent)] text-white border-[var(--store-accent)]'
-                            : 'bg-surface text-ink border-accent/25 hover:border-[var(--store-accent)] hover:bg-[var(--store-accent)] hover:text-white'
+                            ? 'bg-[var(--store-accent)] text-white'
+                            : 'text-ink/80 hover:bg-bg hover:text-ink'
                         }`}
                       >
                         <Package className="w-3.5 h-3.5" aria-hidden="true" />
@@ -402,10 +451,10 @@ export function StorefrontShell({
                     <Link
                       key={link.id}
                       href={link.href}
-                      className={`whitespace-nowrap shrink-0 inline-flex items-center min-h-[44px] px-1 py-1 transition-all border-b-2 ${
+                      className={`relative whitespace-nowrap shrink-0 inline-flex min-h-[36px] items-center rounded-full px-3 text-[12.5px] tracking-[0.01em] transition-colors ${
                         isActive
-                          ? 'text-ink border-accent font-semibold'
-                          : 'text-ink/85 border-transparent hover:text-ink hover:border-accent/40'
+                          ? 'bg-bg font-semibold text-ink shadow-[var(--store-shadow-chrome)]'
+                          : 'font-medium text-ink/75 hover:bg-bg/80 hover:text-ink'
                       }`}
                     >
                       {text(link.labelBn, link.labelEn)}
@@ -414,14 +463,77 @@ export function StorefrontShell({
                 })}
               </nav>
 
+              {categories.length > 0 && (
+                <div ref={categoryMenuRef} className="relative hidden shrink-0 2xl:block">
+                  <button
+                    type="button"
+                    onClick={() => setCategoryMenuOpen((open) => !open)}
+                    aria-expanded={categoryMenuOpen}
+                    aria-haspopup="menu"
+                    className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-medium transition-colors cursor-pointer ${
+                      categoryMenuOpen
+                        ? 'border-[var(--store-accent)] bg-[var(--store-accent-soft)] text-ink'
+                        : 'border-border/80 bg-bg text-ink/80 hover:border-[var(--store-accent)] hover:text-ink'
+                    }`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
+                    {locale === 'bn' ? 'ক্যাটাগরি' : 'Categories'}
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform ${categoryMenuOpen ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  {categoryMenuOpen && (
+                    <div
+                      role="menu"
+                      aria-label={locale === 'bn' ? 'ক্যাটাগরি' : 'Categories'}
+                      className="absolute left-0 top-full z-50 mt-2 w-[min(30rem,calc(100vw-3rem))] overflow-hidden rounded-2xl border border-border bg-bg p-2 shadow-[0_18px_40px_rgba(27,67,50,0.14)]"
+                    >
+                      <div className="grid grid-cols-2 gap-1">
+                        {categories.slice(0, 10).map((category) => (
+                          <Link
+                            key={category.slug}
+                            role="menuitem"
+                            href={`/category/${category.slug}`}
+                            onClick={() => {
+                              setCategoryMenuOpen(false);
+                              onSelectCategory?.(category.slug);
+                            }}
+                            className="flex min-h-[44px] items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm text-ink transition-colors hover:bg-surface"
+                          >
+                            <span className="truncate">
+                              {locale === 'bn' ? category.nameBn : category.nameEn}
+                            </span>
+                            <ChevronRight className="w-3.5 h-3.5 shrink-0 text-ink/40" aria-hidden="true" />
+                          </Link>
+                        ))}
+                      </div>
+                      <Link
+                        href="/shop"
+                        role="menuitem"
+                        onClick={() => {
+                          setCategoryMenuOpen(false);
+                          onSelectCategory?.(null);
+                        }}
+                        className="mt-1 flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[var(--store-accent-soft)] px-3 text-[12px] font-semibold text-ink transition-colors hover:bg-[var(--store-accent)] hover:text-white"
+                      >
+                        {locale === 'bn' ? 'সব পণ্য দেখুন' : 'Shop all products'}
+                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Desktop Live Instant Search (Editorial Underline Style) */}
               <div
                 ref={searchContainerRef}
-                className="w-full max-w-[260px] relative"
+                className="w-full max-w-[210px] relative 2xl:max-w-[300px]"
               >
                 <div className="relative w-full">
                   <Search
-                    className="w-3.5 h-3.5 text-ink/75 absolute left-0 top-1/2 -translate-y-1/2 pointer-events-none"
+                    className="w-4 h-4 text-ink/50 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                     aria-hidden="true"
                   />
                   <input
@@ -440,9 +552,9 @@ export function StorefrontShell({
                         : 'Search products or SKU...'
                     }
                     aria-label={dict.common.searchPlaceholder}
-                    className="w-full min-h-[44px] pl-6 pr-10 py-2 text-sm bg-transparent text-ink border-0 border-b border-border placeholder:text-ink/65 focus:border-accent focus:outline-none transition-colors"
+                    className="w-full min-h-[42px] rounded-full border border-border/80 bg-surface/70 pl-10 pr-12 py-2 text-sm text-ink placeholder:text-ink/55 transition-colors focus:border-[var(--store-accent)] focus:bg-bg focus:outline-none"
                   />
-                  <div className="absolute right-0 top-1/2 -translate-y-1/2 flex items-center">
+                  <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center">
                     {searchQuery ? (
                       <button
                         type="button"
@@ -465,7 +577,7 @@ export function StorefrontShell({
 
                 {/* Live Instant Search Dropdown (Desktop) */}
                 {isSearchFocused && (
-                  <div className="absolute top-full right-0 w-[420px] mt-3 z-50 bg-bg border border-border rounded-xl shadow-[0_14px_36px_rgba(27,67,50,0.08)] overflow-hidden max-h-[420px] overflow-y-auto">
+                  <div className="absolute top-full right-0 w-[440px] mt-3 z-50 bg-bg border border-border rounded-2xl shadow-[0_18px_40px_rgba(27,67,50,0.12)] overflow-hidden max-h-[440px] overflow-y-auto">
                     {searchQuery.trim().length > 0 ? (
                       <div className="p-5 space-y-4">
                         {matchingCategories.length > 0 && (
@@ -674,13 +786,20 @@ export function StorefrontShell({
                 type="button"
                 onClick={toggleLocale}
                 title={uiText("Toggle language", locale)}
-                className="inline-flex items-center gap-1 font-mono text-[11px] tracking-[0.08em] min-h-[44px] min-w-[44px] justify-center px-2 text-ink cursor-pointer transition-opacity whitespace-nowrap shrink-0"
+                className="hidden sm:inline-flex min-h-[40px] items-center gap-0.5 rounded-full border border-border/80 bg-surface/70 p-0.5 font-mono text-[11px] tracking-[0.06em] text-ink cursor-pointer whitespace-nowrap shrink-0 transition-colors hover:border-[var(--store-accent)]"
               >
-                <span className={locale === 'bn' ? 'font-bold underline underline-offset-4 text-ink' : 'text-ink/75 hover:text-ink'}>
+                <span
+                  className={`inline-flex min-h-[32px] items-center rounded-full px-2.5 transition-colors ${
+                    locale === 'bn' ? 'bg-bg font-bold text-ink shadow-[var(--store-shadow-chrome)]' : 'text-ink/65'
+                  }`}
+                >
                   <LocalizedText source={"BN"} area="storefront" />
                 </span>
-                <span className="text-ink/60" aria-hidden="true">|</span>
-                <span className={locale === 'en' ? 'font-bold underline underline-offset-4 text-ink' : 'text-ink/75 hover:text-ink'}>
+                <span
+                  className={`inline-flex min-h-[32px] items-center rounded-full px-2.5 transition-colors ${
+                    locale === 'en' ? 'bg-bg font-bold text-ink shadow-[var(--store-shadow-chrome)]' : 'text-ink/65'
+                  }`}
+                >
                   <LocalizedText source={"EN"} area="storefront" />
                 </span>
                 <span className="sr-only"> — {uiText("Toggle language", locale)}</span>
@@ -696,8 +815,8 @@ export function StorefrontShell({
                   aria-expanded={accountMenuOpen}
                   className={`inline-flex items-center justify-center w-11 h-11 rounded-full border transition-colors cursor-pointer ${
                     accountMenuOpen || pathname === '/account'
-                      ? 'border-accent bg-accent text-white'
-                      : 'border-accent text-ink hover:bg-accent hover:text-white'
+                      ? 'border-[var(--store-accent)] bg-[var(--store-accent)] text-white'
+                      : 'border-border/80 bg-surface/70 text-ink hover:border-[var(--store-accent)] hover:bg-bg'
                   }`}
                   title={dict.common.account}
                 >
@@ -766,7 +885,7 @@ export function StorefrontShell({
               <Link
                 href="/account?tab=wishlist"
                 aria-label={dict.common.wishlist}
-                className="relative w-11 h-11 hidden sm:inline-flex items-center justify-center rounded-full border border-border text-ink hover:border-accent transition-colors"
+                className="relative w-11 h-11 hidden sm:inline-flex items-center justify-center rounded-full border border-border/80 bg-surface/70 text-ink hover:border-[var(--store-accent)] hover:bg-bg transition-colors"
                 title={dict.common.wishlist}
               >
                 <Heart className="w-4 h-4" aria-hidden="true" />
@@ -782,12 +901,12 @@ export function StorefrontShell({
                 type="button"
                 onClick={() => setCartOpen(true)}
                 aria-label={dict.common.cart}
-                className="inline-flex items-center justify-center gap-1.5 sm:gap-2 min-h-[44px] px-3 sm:px-4 rounded-lg bg-[var(--store-accent)] text-white hover:opacity-90 font-mono text-[11px] uppercase tracking-[0.08em] tabular-nums cursor-pointer transition-opacity whitespace-nowrap shrink-0"
+                className="inline-flex items-center justify-center gap-1.5 sm:gap-2 min-h-[44px] px-3 sm:px-4 rounded-full bg-[var(--store-accent)] text-white hover:bg-[var(--store-accent-hover)] font-mono text-[11px] uppercase tracking-[0.08em] tabular-nums cursor-pointer transition-colors whitespace-nowrap shrink-0 shadow-[var(--store-shadow-card)]"
               >
                 <ShoppingBag className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">{dict.common.cart}</span>
-                <span className="tabular-nums opacity-95">
-                  ({formatLocaleNumber(totalCartCount, locale)})
+                <span className="tabular-nums rounded-full bg-white/20 px-1.5 py-px text-[10px] leading-tight">
+                  {formatLocaleNumber(totalCartCount, locale)}
                 </span>
               </button>
             </div>
@@ -931,6 +1050,48 @@ export function StorefrontShell({
             </div>
           )}
         </div>
+        {/* Desktop category rail — quiet second row that folds away on scroll */}
+        {categories.length > 0 && (
+          <div
+            className={`hidden overflow-hidden border-t border-border/70 bg-bg/60 transition-all duration-300 xl:block ${
+              scrolled ? 'max-h-0 opacity-0' : 'max-h-14 opacity-100'
+            }`}
+          >
+            <div className="mx-auto flex max-w-[1600px] items-center gap-1.5 overflow-x-auto px-3.5 py-1.5 [scrollbar-width:none] sm:px-8 lg:px-10">
+              <span className="mr-1 shrink-0 font-mono text-[10px] uppercase tracking-[0.16em] text-ink/45">
+                {locale === 'bn' ? 'ক্যাটাগরি' : 'Browse'}
+              </span>
+              <Link
+                href="/shop"
+                onClick={() => onSelectCategory?.(null)}
+                className={`shrink-0 rounded-full px-3 py-1.5 text-[12px] transition-colors ${
+                  !activeCategorySlug
+                    ? 'bg-[var(--store-accent)] font-semibold text-white'
+                    : 'text-ink/70 hover:bg-surface hover:text-ink'
+                }`}
+              >
+                {locale === 'bn' ? 'সব পণ্য' : 'All products'}
+              </Link>
+              {categories.map((category) => {
+                const isActiveCategory = activeCategorySlug === category.slug;
+                return (
+                  <Link
+                    key={category.slug}
+                    href={`/category/${category.slug}`}
+                    onClick={() => onSelectCategory?.(category.slug)}
+                    className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] transition-colors ${
+                      isActiveCategory
+                        ? 'bg-[var(--store-accent)] font-semibold text-white'
+                        : 'text-ink/70 hover:bg-surface hover:text-ink'
+                    }`}
+                  >
+                    {locale === 'bn' ? category.nameBn : category.nameEn}
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </header>
 
       {/* 3. Main Content */}

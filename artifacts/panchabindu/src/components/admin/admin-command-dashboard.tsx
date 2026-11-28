@@ -289,14 +289,14 @@ function KpiCard({
   const body = (
     <div className="flex h-full flex-col justify-between gap-3">
       <div className="flex items-start justify-between gap-2">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted">{label}</p>
+        <p className="text-[11px] font-semibold leading-snug tracking-[0.02em] text-muted">{label}</p>
         <span className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${toneIcon[tone]}`}>{icon}</span>
       </div>
       <div className="space-y-1">
-        <p className="font-mono text-2xl font-bold leading-none tabular-nums text-ink">{displayValue}</p>
+        <p className="admin-figure text-[1.75rem] font-semibold text-ink">{displayValue}</p>
         <div className="flex flex-wrap items-center gap-1.5">
           {delta}
-          {hint && <span className="text-[10px] text-muted">{hint}</span>}
+          {hint && <span className="text-[11px] leading-snug text-muted">{hint}</span>}
         </div>
       </div>
     </div>
@@ -999,7 +999,7 @@ export function AdminCommandDashboard({
                   <LayoutDashboard className="w-3 h-3" aria-hidden="true" />
                   {bn ? 'কোম্পানির টাকার হিসাব' : 'Company money'}
                 </p>
-                <h1 className="text-xl font-bold leading-tight sm:text-2xl">
+                <h1 className="font-display text-[1.6rem] leading-tight tracking-tight sm:text-[2rem]">
                   {greeting}, {greetingName}
                 </h1>
                 <p className="flex flex-wrap items-center gap-2 text-xs text-white/75">
@@ -1053,8 +1053,8 @@ export function AdminCommandDashboard({
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {heroStats.map((item) => (
                 <div key={item.label} className="rounded-lg border border-white/15 bg-white/5 px-2.5 py-2">
-                  <p className="truncate text-[10px] uppercase tracking-[0.06em] text-white/60">{item.label}</p>
-                  <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-white">{item.value}</p>
+                  <p className="truncate text-[10px] font-semibold tracking-[0.06em] text-white/60">{item.label}</p>
+                  <p className="admin-figure mt-1 text-[15px] font-semibold text-white">{item.value}</p>
                 </div>
               ))}
             </div>
