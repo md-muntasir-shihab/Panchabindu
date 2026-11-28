@@ -270,7 +270,7 @@ export function OrderDetailsSheet({
   const [staffNote, setStaffNote] = React.useState('');
   const [overrideReason, setOverrideReason] = React.useState('');
 
-  // Step 1 Inline Advance Entry state
+  // এক ধাপে অগ্রিম / বিকাশ যাচাই — একটাই ফর্ম, আলাদা "ধাপ ১ / ধাপ ২" নেই
   const [showAddAdvance, setShowAddAdvance] = React.useState(false);
   const [advSenderPhone, setAdvSenderPhone] = React.useState('');
   const [advAmountTaka, setAdvAmountTaka] = React.useState('');
@@ -278,16 +278,6 @@ export function OrderDetailsSheet({
   const [advNote, setAdvNote] = React.useState('');
   const [isSubmittingAdvance, setIsSubmittingAdvance] = React.useState(false);
 
-  // Step 2 Inline Verification state (per TrxID)
-  const [reviewNotesByTrx, setReviewNotesByTrx] = React.useState<
-    Record<string, string>
-  >({});
-  const [overrideReasonByTrx, setOverrideReasonByTrx] = React.useState<
-    Record<string, string>
-  >({});
-  const [makerCheckerBlockedTrx, setMakerCheckerBlockedTrx] = React.useState<
-    Record<string, boolean>
-  >({});
   const [verifyingTrx, setVerifyingTrx] = React.useState<string | null>(null);
 
   // Save & UI feedback state
@@ -411,8 +401,6 @@ export function OrderDetailsSheet({
       setAdvAmountTaka('');
       setAdvTrxId('');
       setAdvNote('');
-      setMakerCheckerBlockedTrx({});
-      setOverrideReasonByTrx({});
     }
   }, [order, initialFocus, siteSettings]);
 
@@ -633,8 +621,12 @@ export function OrderDetailsSheet({
     }
   };
 
-  // Step 1: Submit a new Advance Payment entry (unverified pending claim)
-  const handleSubmitStep1Advance = async () => {
+  /**
+   * এক ধাপে অগ্রিম / বিকাশ যাচাই।
+   * একই ডাকে সার্ভার দাবি তৈরি/খুঁজে বের করে যাচাই করে দেয় — তাই "ধাপ ১",
+   * "ধাপ ২" বা আলাদা approve বোতামের দরকার নেই।
+   */
+  const handleVerifyAdvanceForm = async () => {
     if (!order?.orderNo) return;
     setPanelFeedback(null);
 
@@ -692,80 +684,72 @@ export function OrderDetailsSheet({
         method: 'POST',
         headers: adminMutationHeaders(),
         body: JSON.stringify({
-          operation: 'input_manual_mfs',
+          operation: 'verify_advance',
           orderNo: order.orderNo,
-          provider: 'bkash',
-          senderPhone: normPhone,
           trxId: cleanTrx,
           amountTaka: amt,
-          autoVerify: false,
-          reviewNoteBn: advNote.trim() || undefined,
+          senderPhone: normPhone,
+          reasonBn: advNote.trim() || undefined,
         }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
+        const needsReason = data?.code === 'MAKER_CHECKER';
         setPanelFeedback({
           type: 'error',
           text:
             data.errorBn ||
             (bn
-              ? 'অগ্রিম এন্ট্রি জমা দেওয়া যায়নি।'
-              : 'Could not record advance entry.'),
+              ? 'অগ্রিম যাচাই করা যায়নি।'
+              : 'Could not verify the advance payment.'),
         });
+        if (needsReason) setShowAddAdvance(true);
         return;
       }
 
-      const msg = bn
-        ? `ধাপ ১ সম্পন্ন: বিকাশ TrxID (${cleanTrx}, ৳${amt}) জমা হয়েছে। নিচের হিস্ট্রি থেকে এখন যাচাই (ধাপ ২) করুন।`
-        : `Step 1 recorded: bKash TrxID (${cleanTrx}, ৳${amt}) is now pending Step 2 verification.`;
+      const msg = data.alreadyVerified
+        ? bn
+          ? `এই TrxID (${cleanTrx}) আগেই যাচাই করা হয়েছে — নতুন করে কিছু যোগ হয়নি।`
+          : `TrxID (${cleanTrx}) was already verified; nothing changed.`
+        : bn
+        ? `যাচাই সম্পন্ন: ৳${amt} যোগ হলো। অগ্রিম এখন ${formatPoishaToBdt(
+            Number(data.advancePaidPoisha ?? 0),
+            locale
+          )}, বাকি COD ${formatPoishaToBdt(
+            Number(data.codCollectablePoisha ?? 0),
+            locale
+          )}।`
+        : `Verified: ৳${amt} credited. Advance is now ${formatPoishaToBdt(
+            Number(data.advancePaidPoisha ?? 0),
+            locale
+          )}, COD due ${formatPoishaToBdt(
+            Number(data.codCollectablePoisha ?? 0),
+            locale
+          )}.`;
       setPanelFeedback({ type: 'success', text: msg });
       onFeedback?.({ type: 'success', text: msg });
       setAdvAmountTaka('');
       setAdvTrxId('');
       setAdvNote('');
+      setAdvSenderPhone('');
       setShowAddAdvance(false);
       await onRefreshWorkspace();
     } catch {
       setPanelFeedback({
         type: 'error',
         text: bn
-          ? 'সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।'
-          : 'Network error while saving advance entry.',
+          ? 'সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।'
+          : 'Network error while verifying the advance payment.',
       });
     } finally {
       setIsSubmittingAdvance(false);
     }
   };
 
-  // Step 2: Verify (Approve) or Reject a pending advance submission
-  const handleReviewAdvance = async (
-    sub: PendingMfsSubmissionLike,
-    decision: 'approved' | 'rejected'
-  ) => {
+  /** অপেক্ষমাণ দাবি প্রত্যাখ্যান (এক বোতাম)। */
+  const handleRejectAdvance = async (sub: PendingMfsSubmissionLike) => {
     if (!order?.orderNo) return;
     setPanelFeedback(null);
-
-    const note =
-      (reviewNotesByTrx[sub.trxId] ?? '').trim() ||
-      (decision === 'approved'
-        ? `অ্যাডমিন ডিটেইলস প্যানেল থেকে TrxID ${sub.trxId} যাচাই ও অনুমোদন সম্পন্ন।`
-        : `TrxID ${sub.trxId} পাওয়া যায়নি / প্রত্যাখ্যাত।`);
-    const overrideText = (overrideReasonByTrx[sub.trxId] ?? '').trim();
-
-    if (
-      decision === 'approved' &&
-      makerCheckerBlockedTrx[sub.trxId] &&
-      overrideText.length < 5
-    ) {
-      setPanelFeedback({
-        type: 'error',
-        text: bn
-          ? 'মেকার-চেকার ওভাররাইডের জন্য কমপক্ষে ৫ অক্ষরের স্পষ্ট কারণ লিখুন।'
-          : 'Please enter an audited reason (min 5 characters) for self-approval override.',
-      });
-      return;
-    }
-
     setVerifyingTrx(sub.trxId);
     try {
       const res = await fetch('/api/admin/workspace', {
@@ -775,53 +759,30 @@ export function OrderDetailsSheet({
           operation: 'review_manual_bkash',
           orderNo: order.orderNo,
           trxId: sub.trxId,
-          decision,
-          reviewNoteBn: note,
-          selfApprovalOverrideReasonBn:
-            overrideText.length >= 5 ? overrideText : undefined,
+          decision: 'rejected',
+          reviewNoteBn: `TrxID ${sub.trxId} বিকাশ স্টেটমেন্টে পাওয়া যায়নি — প্রত্যাখ্যান (${currentUsername ?? 'admin'})।`,
         }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        if (data?.makerCheckerBlocked) {
-          setMakerCheckerBlockedTrx((prev) => ({ ...prev, [sub.trxId]: true }));
-          setPanelFeedback({
-            type: 'error',
-            text: bn
-              ? 'মেকার-চেকার নীতি: আপনি নিজেই এই এন্ট্রি জমা দিয়েছেন। নিচে ওভাররাইডের কারণ লিখে অনুমোদন করুন অথবা অন্য অ্যাডমিনকে যাচাই করতে দিন।'
-              : 'Maker-checker policy: you submitted this entry. Provide an audited override reason below or let another admin verify it.',
-          });
-          return;
-        }
         setPanelFeedback({
           type: 'error',
           text:
             data.errorBn ||
-            (bn
-              ? 'পেমেন্ট যাচাই সম্পন্ন করা যায়নি।'
-              : 'Could not review advance payment.'),
+            (bn ? 'প্রত্যাখ্যান করা যায়নি।' : 'Could not reject the claim.'),
         });
         return;
       }
-
-      const msg =
-        decision === 'approved'
-          ? bn
-            ? `ধাপ ২ সম্পন্ন: TrxID (${sub.trxId}) ভেরিফাই হয়ে অগ্রিম হিসাবে যুক্ত হয়েছে।`
-            : `Step 2 complete: TrxID (${sub.trxId}) verified and credited.`
-          : bn
-          ? `TrxID (${sub.trxId}) প্রত্যাখ্যাত (Rejected) করা হয়েছে।`
-          : `TrxID (${sub.trxId}) rejected.`;
-      setMakerCheckerBlockedTrx((prev) => ({ ...prev, [sub.trxId]: false }));
+      const msg = bn
+        ? `TrxID (${sub.trxId}) প্রত্যাখ্যাত হয়েছে।`
+        : `TrxID (${sub.trxId}) rejected.`;
       setPanelFeedback({ type: 'success', text: msg });
       onFeedback?.({ type: 'success', text: msg });
       await onRefreshWorkspace();
     } catch {
       setPanelFeedback({
         type: 'error',
-        text: bn
-          ? 'সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।'
-          : 'Network error while verifying advance.',
+        text: bn ? 'সার্ভারে সংযোগ ব্যর্থ।' : 'Network error while rejecting.',
       });
     } finally {
       setVerifyingTrx(null);
@@ -1424,8 +1385,8 @@ export function OrderDetailsSheet({
               </h3>
               <span className="text-[11px] text-muted">
                 {bn
-                  ? 'অগ্রিম ইতিহাস (২-ধাপ যাচাই) এবং কুরিয়ার ও ট্র্যাকিং একসাথে'
-                  : 'Advance ledger (2-step verify) + courier & tracking'}
+                  ? 'অগ্রিম হিস্ট্রি ও এক-ধাপ যাচাই, সাথে কুরিয়ার ও ট্র্যাকিং'
+                  : 'Advance ledger with one-step verify + courier & tracking'}
               </span>
             </div>
 
@@ -1446,8 +1407,8 @@ export function OrderDetailsSheet({
                         ? 'এন্ট্রি ফর্ম বন্ধ করুন'
                         : 'Hide Advance Form'
                       : bn
-                      ? '+ নতুন অগ্রিম এন্ট্রি (ধাপ ১)'
-                      : '+ Record Advance (Step 1)'}
+                      ? '+ বিকাশ / অগ্রিম যাচাই'
+                      : '+ Verify bKash / Advance'}
                   </button>
                 )}
               </div>
@@ -1546,8 +1507,8 @@ export function OrderDetailsSheet({
                   <div className="flex items-center justify-between gap-2">
                     <p className="font-semibold text-ink text-xs">
                       {bn
-                        ? 'ধাপ ১: নতুন অগ্রিম পেমেন্ট এন্ট্রি দিন (বিকাশ)'
-                        : 'Step 1: Record New Advance Entry (bKash)'}
+                        ? 'বিকাশ / অগ্রিম যাচাই — এক ধাপে'
+                        : 'bKash / Advance Verification — one step'}
                     </p>
                     <span className="text-[11px] text-muted font-mono tabular-nums">
                       {bn ? 'সর্বোচ্চ বকেয়া:' : 'Max due:'}{' '}
@@ -1612,35 +1573,39 @@ export function OrderDetailsSheet({
                     <input
                       id="adv-note"
                       type="text"
-                      aria-label={bn ? 'অগ্রিম পেমেন্ট মন্তব্য (ঐচ্ছিক)' : 'Advance payment optional note'}
+                      aria-label={
+                        bn
+                          ? 'যাচাইয়ের কারণ (নিজের এন্ট্রি হলে বাধ্যতামূলক)'
+                          : 'Verification reason (required for your own entry)'
+                      }
                       value={advNote}
                       onChange={(e) => setAdvNote(e.target.value)}
                       placeholder={
                         bn
-                          ? 'মন্তব্য (ঐচ্ছিক, যেমন: বিকাশ পার্সোনাল নম্বরে সেন্ড মানি)'
-                          : 'Optional note (e.g. bKash Send Money)'
+                          ? 'যাচাইয়ের কারণ — যেমন: বিকাশ SMS/স্টেটমেন্টে লেনদেন মিলেছে'
+                          : 'Reason — e.g. matched in the bKash statement'
                       }
                       className="flex-1 min-h-[44px] sm:min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink text-xs focus:outline-none focus:border-ink"
                     />
                     <button
                       type="button"
                       disabled={isSubmittingAdvance}
-                      onClick={() => void handleSubmitStep1Advance()}
+                      onClick={() => void handleVerifyAdvanceForm()}
                       className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                     >
                       {isSubmittingAdvance && (
                         <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
                       )}
                       <span>
-                        {bn ? 'অগ্রিম এন্ট্রি জমা দিন' : 'Submit Advance Entry'}
+                        {bn ? 'যাচাই করে যোগ করুন' : 'Verify & Add'}
                       </span>
                     </button>
                   </div>
 
                   <p className="text-[11px] text-muted">
                     {bn
-                      ? 'জমা দেওয়ার পর এটি "যাচাই বাকি" অবস্থায় নিচের অগ্রিম হিস্ট্রিতে আসবে—ভেরিফাই (ধাপ ২) করলে তবেই COD থেকে বাদ যাবে।'
-                      : 'Submitted entries appear as pending below and only deduct from COD after Step 2 verification.'}
+                      ? 'বিকাশ স্টেটমেন্টে লেনদেন মিলিয়ে একবার "যাচাই করে যোগ করুন" চাপুন — অগ্রিম তখনই COD থেকে বাদ যাবে। নতুন এন্ট্রি না থাকলেও একই বোতাম অপেক্ষমাণ দাবি যাচাই করে দেয়।'
+                      : 'Match the transaction in bKash and press "Verify & Add" once — the advance is deducted from COD only then. The same button also settles an existing pending claim.'}
                   </p>
                 </div>
               )}
@@ -1703,25 +1668,16 @@ export function OrderDetailsSheet({
                         sub.status === 'submitted' ||
                         sub.status === 'under_review';
                       const isBusyRow = verifyingTrx === sub.trxId;
-                      // A claim this operator entered themselves cannot be approved
-                      // by the same person under maker-checker. Rather than making
-                      // them fail once to reveal the audited override, surface it
-                      // up front so a solo super admin is never deadlocked.
+                      // মেকার-চেকার: নিজের এন্ট্রি নিজে যাচাই করতে কারণ লাগে।
+                      // সুপার অ্যাডমিন কারণ লিখেই করতে পারেন, অন্য রোলে দ্বিতীয়
+                      // অপারেটর দরকার — আগেই সেটা বলে দেওয়া হয়।
                       const isOwnMakerEntry = Boolean(
                         currentUsername &&
                           sub.submittedByUsername &&
                           sub.submittedByUsername === currentUsername
                       );
-                      // A super admin may verify their own claim only by recording
-                      // an audited reason; any other role must involve a second
-                      // person, so never leave them with a button that cannot work.
-                      const showOverridePanel =
-                        isSuperAdmin &&
-                        (isOwnMakerEntry ||
-                          Boolean(makerCheckerBlockedTrx[sub.trxId]));
                       const selfApprovalBlockedForRole =
                         isOwnMakerEntry && !isSuperAdmin;
-                      const needsOverride = showOverridePanel;
 
                       return (
                         <div
@@ -1819,114 +1775,43 @@ export function OrderDetailsSheet({
                             </div>
                           )}
 
-                          {/* Step 2 Inline Verification Controls */}
+                          {/* এক ধাপে যাচাই: অপেক্ষমাণ দাবিটি সরাসরি উপরের ফর্মে নিয়ে যায় */}
                           {isPending && canEditOperations && (
-                            <div className="pt-2 border-t border-border/60 space-y-2">
-                              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                                <input
-                                  type="text"
-                                  value={reviewNotesByTrx[sub.trxId] ?? ''}
-                                  onChange={(e) =>
-                                    setReviewNotesByTrx((prev) => ({
-                                      ...prev,
-                                      [sub.trxId]: e.target.value,
-                                    }))
-                                  }
-                                  placeholder={
-                                    bn
-                                      ? 'যাচাই নোট (যেমন: বিকাশ অ্যাপে SMS মিলিয়ে পাওয়া গেছে)'
-                                      : 'Verification note (e.g. matched in bKash SMS)'
-                                  }
-                                  className="flex-1 min-h-[34px] px-2.5 py-1 border border-border rounded-[var(--radius-sm)] bg-bg text-ink text-xs focus:outline-none focus:border-ink"
-                                />
-                                <div className="flex items-center gap-1.5">
-                                   {!needsOverride && !selfApprovalBlockedForRole && (
-                                     <button
-                                       type="button"
-                                       disabled={isBusyRow}
-                                       onClick={() =>
-                                         void handleReviewAdvance(sub, 'approved')
-                                       }
-                                      className="min-h-[34px] px-3 py-1 rounded-[var(--radius-sm)] bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                                    >
-                                      {isBusyRow ? (
-                                        <RefreshCw
-                                          className="w-3 h-3 animate-spin"
-                                          aria-hidden="true"
-                                        />
-                                      ) : (
-                                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                                      )}
-                                      <span>
-                                        {bn ? 'ভেরিফাই (ধাপ ২)' : 'Verify (Step 2)'}
-                                      </span>
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    disabled={isBusyRow}
-                                    onClick={() =>
-                                      void handleReviewAdvance(sub, 'rejected')
-                                    }
-                                    className="min-h-[34px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-rose-500/40 bg-bg text-rose-700 dark:text-rose-400 hover:bg-rose-500/10 font-semibold text-xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                                  >
-                                    {bn ? 'প্রত্যাখ্যান' : 'Reject'}
-                                  </button>
-                                </div>
-                              </div>
-
+                            <div className="pt-2 border-t border-border/60 flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={isBusyRow}
+                                onClick={() => {
+                                  setAdvTrxId(sub.trxId);
+                                  setAdvAmountTaka(
+                                    String((sub.submittedAmountPoisha ?? 0) / 100)
+                                  );
+                                  setAdvSenderPhone(sub.senderPhone ?? '');
+                                  setShowAddAdvance(true);
+                                  paymentCourierSectionRef.current?.scrollIntoView({
+                                    behavior: 'smooth',
+                                    block: 'start',
+                                  });
+                                }}
+                                className="min-h-[34px] px-3 py-1 rounded-[var(--radius-sm)] bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                              >
+                                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>{bn ? 'এই TrxID যাচাই করুন' : 'Verify this TrxID'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusyRow}
+                                onClick={() => void handleRejectAdvance(sub)}
+                                className="min-h-[34px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-rose-500/40 bg-bg text-rose-700 dark:text-rose-400 hover:bg-rose-500/10 font-semibold text-xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                              >
+                                {bn ? 'প্রত্যাখ্যান' : 'Reject'}
+                              </button>
                               {selfApprovalBlockedForRole && (
-                                <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                                <span className="text-[11px] text-amber-800 dark:text-amber-300">
                                   {bn
-                                    ? `এই TrxID-টি আপনি নিজেই এন্ট্রি করেছেন। মেকার-চেকার নীতির কারণে নিজের এন্ট্রি নিজে যাচাই করা যায় না — অন্য অপারেটর দিয়ে যাচাই করান।`
-                                    : 'You entered this TrxID. Maker-checker policy requires another operator to verify it.'}
-                                </p>
-                              )}
-
-                              {needsOverride && isSuperAdmin && (
-                                <div className="p-2.5 border border-amber-500/40 bg-amber-500/10 rounded-[var(--radius-sm)] space-y-2">
-                                  <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                                    {isOwnMakerEntry && !makerCheckerBlockedTrx[sub.trxId]
-                                      ? bn
-                                        ? 'এই TrxID-টি আপনি নিজেই জমা দিয়েছেন। মেকার-চেকার নীতির কারণে একই ব্যক্তি approve করতে পারেন না — সুপার অ্যাডমিন হিসেবে অডিট লগে কারণ লিখে যাচাই করুন (কমপক্ষে ৫ অক্ষর):'
-                                        : 'You submitted this TrxID. Maker-checker blocks self-approval; as Super Admin record a reason (min 5 chars) to verify with an audit trail:'
-                                      : bn
-                                        ? 'আপনি নিজেই এন্ট্রিটি জমা দিয়েছেন। সুপার অ্যাডমিন হিসেবে অডিট লগসহ অনুমোদন করতে কারণ লিখুন (কমপক্ষে ৫ অক্ষর):'
-                                        : 'You submitted this entry. Enter an audited reason (min 5 chars) to override as Super Admin:'}
-                                  </p>
-                                  <div className="flex flex-col sm:flex-row gap-2">
-                                    <input
-                                      type="text"
-                                      value={overrideReasonByTrx[sub.trxId] ?? ''}
-                                      onChange={(e) =>
-                                        setOverrideReasonByTrx((prev) => ({
-                                          ...prev,
-                                          [sub.trxId]: e.target.value,
-                                        }))
-                                      }
-                                      placeholder={
-                                        bn
-                                          ? 'যেমন: একক অপারেটর শিফটে বিকাশ স্টেটমেন্ট যাচাই করা হয়েছে'
-                                          : 'e.g. Solo operator shift, verified against bKash statement'
-                                      }
-                                      className="flex-1 min-h-[34px] px-2.5 py-1 border border-border rounded-[var(--radius-sm)] bg-bg text-ink text-xs"
-                                    />
-                                    <button
-                                      type="button"
-                                      disabled={
-                                        isBusyRow ||
-                                        (overrideReasonByTrx[sub.trxId] ?? '').trim()
-                                          .length < 5
-                                      }
-                                      onClick={() =>
-                                        void handleReviewAdvance(sub, 'approved')
-                                      }
-                                      className="min-h-[34px] px-3 py-1 rounded-[var(--radius-sm)] bg-ink text-bg font-semibold text-xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                                    >
-                                      {bn ? 'কারণসহ ভেরিফাই করুন' : 'Approve with Reason'}
-                                    </button>
-                                  </div>
-                                </div>
+                                    ? 'নিজের এন্ট্রি — যাচাইয়ের কারণ লিখতে হবে।'
+                                    : 'Your own entry — a reason is required.'}
+                                </span>
                               )}
                             </div>
                           )}

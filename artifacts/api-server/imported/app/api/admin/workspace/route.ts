@@ -23,6 +23,7 @@ import {
   updateFullOrderDetails,
   updateOrderCourierMeta,
   upsertCustomRolePermissionMatrix,
+  verifyAdvancePayment,
   writeAdminStore,
 } from '@/src/lib/admin/phase4a-service';
 import {
@@ -1124,6 +1125,23 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     selfApprovalOverrideReasonBn: z.string().optional(),
   }),
   z.object({
+    operation: z.literal('verify_advance'),
+    orderNo: z.string().min(1),
+    trxId: z.string().trim().min(4).max(64),
+    // Optional when the claim already exists: the recorded amount is used.
+    amountTaka: z
+      .number()
+      .positive()
+      .refine(
+        (v) => Number.isSafeInteger(Math.round(v * 100)) && Math.abs(v * 100 - Math.round(v * 100)) < 1e-7,
+        'Amount must be in whole poisha'
+      )
+      .optional(),
+    senderPhone: z.string().trim().min(11).max(20).optional(),
+    // Doubles as the audited maker-checker reason for the operator's own entry.
+    reasonBn: z.string().trim().max(300).optional(),
+  }),
+  z.object({
     operation: z.literal('resolve_customer_refund'),
     refundId: z.string().min(1),
     decision: z.enum(['approve', 'reject']),
@@ -2117,6 +2135,20 @@ async function handlePOST(req: NextRequest) {
         order: updatedOrder,
         messageBn: `${payload.provider.toUpperCase()} TrxID (${payload.trxId}) সফলভাবে ${payload.autoVerify ? 'রেকর্ড ও ভেরিফাই' : 'রেকর্ড'} করা হয়েছে।`,
       });
+    }
+
+    if (payload.operation === 'verify_advance') {
+      const res = verifyAdvancePayment(ctx, {
+        orderNo: payload.orderNo,
+        trxId: payload.trxId,
+        amountPoisha:
+          typeof payload.amountTaka === 'number'
+            ? Math.round(payload.amountTaka * 100)
+            : undefined,
+        senderPhone: payload.senderPhone,
+        reasonBn: payload.reasonBn,
+      });
+      return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }
 
     if (payload.operation === 'resolve_customer_refund') {

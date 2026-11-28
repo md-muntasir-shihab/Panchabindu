@@ -42,6 +42,7 @@ import {
   getCustomerDefaultProfileByPhone,
   readErpState,
   reviewManualBkashSubmission,
+  submitManualBkashPayment,
   writeErpState,
   type InternalOrderLineRecord,
   type InternalProductRecord,
@@ -1562,6 +1563,187 @@ export function createSmartAdminOrder(
   return {
     success: true,
     orderNo: created.order.orderNo,
+  };
+}
+
+/** টাকার পরিমাণ বাংলা ফরম্যাটে (সহজ মেসেজের জন্য)। */
+function takaBn(poisha: number): string {
+  const taka = poisha / 100;
+  return `৳${Number.isInteger(taka) ? taka.toLocaleString('en-US') : taka.toFixed(2)}`;
+}
+
+/**
+ * এক ধাপে ম্যানুয়াল বিকাশ অগ্রিম যাচাই।
+ *
+ * পুরো নিয়ম এক জায়গায়: দাবিটা থাকে (বা তৈরি হয়) → যাচাই হয় → অর্ডারের
+ * advancePaidPoisha / COD ঠিক পরিমাণে আপডেট হয়। অপারেটরকে আর "ধাপ ১ / ধাপ ২"
+ * ভাবতে হয় না; একই ডাকে তিনটি অবস্থাই সামলানো হয়:
+ *   • নতুন TrxID        → দাবি তৈরি করে সাথে সাথেই যাচাই
+ *   • অপেক্ষমাণ দাবি    → যাচাই
+ *   • আগেই যাচাই হওয়া  → পরিষ্কার "আগেই যাচাই হয়েছে", কোনো টাকা দ্বিগুণ হয় না
+ *
+ * মেকার-চেকার নীতি অপরিবর্তিত: নিজের এন্ট্রি নিজে যাচাই করতে সুপার অ্যাডমিনকে
+ * কমপক্ষে ৫ অক্ষরের কারণ দিতে হয়, সেটাই অডিট লগে যায়।
+ */
+export function verifyAdvancePayment(
+  ctx: ActorSecurityContext,
+  input: {
+    orderNo: string;
+    trxId: string;
+    amountPoisha?: number;
+    senderPhone?: string;
+    reasonBn?: string;
+  }
+): {
+  success: boolean;
+  code?:
+    | 'ORDER_NOT_FOUND'
+    | 'INVALID_TRX'
+    | 'INVALID_AMOUNT'
+    | 'AMOUNT_EXCEEDS_DUE'
+    | 'TRX_REJECTED'
+    | 'MAKER_CHECKER';
+  errorBn?: string;
+  alreadyVerified?: boolean;
+  advancePaidPoisha?: number;
+  codCollectablePoisha?: number;
+  paymentStatus?: PaymentStatus;
+  messageBn?: string;
+} {
+  if (!hasModulePermission(ctx, 'finance', 'update')) {
+    return {
+      success: false,
+      errorBn: 'অগ্রিম যাচাই করার অনুমতি আপনার রোলের নেই।',
+    };
+  }
+
+  const orderNo = input.orderNo.trim().toUpperCase();
+  const trxId = input.trxId.trim().toUpperCase();
+  if (trxId.length < 4) {
+    return {
+      success: false,
+      code: 'INVALID_TRX',
+      errorBn: 'বিকাশ TrxID কমপক্ষে ৪ অক্ষরের হতে হবে।',
+    };
+  }
+
+  const state = readErpState();
+  const order = state.orders.find((o) => o.orderNo.toUpperCase() === orderNo);
+  if (!order) {
+    return { success: false, code: 'ORDER_NOT_FOUND', errorBn: 'অর্ডারটি খুঁজে পাওয়া যায়নি।' };
+  }
+
+  const existing = (state.manualBkashSubmissions ?? []).find(
+    (sub) => sub.orderNo.toUpperCase() === orderNo && sub.trxId.toUpperCase() === trxId
+  );
+
+  if (existing?.status === 'approved') {
+    return {
+      success: true,
+      alreadyVerified: true,
+      advancePaidPoisha: order.advancePaidPoisha,
+      codCollectablePoisha: order.codCollectablePoisha,
+      paymentStatus: order.paymentStatus,
+      messageBn: `এই TrxID (${trxId}) আগেই যাচাই করা হয়েছে — নতুন করে কিছু যোগ হয়নি।`,
+    };
+  }
+  if (existing?.status === 'rejected') {
+    return {
+      success: false,
+      code: 'TRX_REJECTED',
+      errorBn: `এই TrxID (${trxId}) আগে প্রত্যাখ্যান করা হয়েছে। গ্রাহক আসল TrxID দিলে সেটি দিয়ে যাচাই করুন।`,
+    };
+  }
+
+  const reason = input.reasonBn?.trim() ?? '';
+
+  if (!existing) {
+    const amountPoisha = input.amountPoisha;
+    if (!amountPoisha || !Number.isSafeInteger(amountPoisha) || amountPoisha <= 0) {
+      return {
+        success: false,
+        code: 'INVALID_AMOUNT',
+        errorBn: 'কত টাকা এসেছে সেটি লিখুন (টাকায়, পূর্ণ সংখ্যায়)।',
+      };
+    }
+    const duePoisha = Math.max(0, order.totalPayablePoisha - order.advancePaidPoisha);
+    if (amountPoisha > duePoisha) {
+      return {
+        success: false,
+        code: 'AMOUNT_EXCEEDS_DUE',
+        errorBn: `বাকি ${takaBn(duePoisha)} এর বেশি অগ্রিম যাচাই করা যাবে না।`,
+      };
+    }
+    const senderPhone = normalizeBdPhone(input.senderPhone ?? order.customerPhone);
+    if (!senderPhone) {
+      return { success: false, errorBn: 'প্রেরকের সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন।' };
+    }
+    const created = submitManualBkashPayment({
+      orderNo,
+      senderPhone,
+      trxId,
+      submittedAmountPoisha: amountPoisha,
+      idempotencyKey: `verify_advance_${orderNo}_${trxId}`,
+      submittedByRole: ctx.roleSlug,
+      submittedByUsername: ctx.username,
+    });
+    if (!created.success) {
+      return {
+        success: false,
+        errorBn: created.errorBn ?? 'পেমেন্ট এন্ট্রি তৈরি করা যায়নি।',
+      };
+    }
+  }
+
+  const review = reviewManualBkashSubmission(ctx, {
+    orderNo,
+    trxId,
+    decision: 'approved',
+    reviewNoteBn:
+      reason.length >= 5
+        ? reason
+        : `TrxID ${trxId} যাচাই করা হয়েছে (${ctx.username})।`,
+    selfApprovalOverride: reason.length >= 5 && ctx.roleSlug === 'super_admin',
+    selfApprovalOverrideReasonBn: reason.length >= 5 ? reason : undefined,
+  });
+
+  if (!review.success) {
+    const makerChecker = /মেকার-চেকার/.test(review.errorBn ?? '');
+    return {
+      success: false,
+      code: makerChecker ? 'MAKER_CHECKER' : undefined,
+      errorBn: makerChecker
+        ? 'এই TrxID আপনি নিজেই এন্ট্রি করেছেন। মেকার-চেকার নীতির কারণে যাচাইয়ের কারণ লিখতে হবে (কমপক্ষে ৫ অক্ষর) — অথবা অন্য অপারেটরকে দিয়ে যাচাই করান।'
+        : review.errorBn ?? 'অগ্রিম যাচাই করা যায়নি।',
+    };
+  }
+
+  const adminStore = readAdminStore();
+  appendImmutableAuditLog(adminStore, {
+    actorUserId: ctx.userId,
+    actorUsername: ctx.username,
+    actorRole: ctx.roleSlug,
+    actionCode: 'ADVANCE_VERIFIED',
+    targetType: 'order',
+    targetId: orderNo,
+    summaryBn: `অর্ডার ${orderNo}-এ বিকাশ TrxID (${trxId}) যাচাই করে অগ্রিম যোগ করা হয়েছে।`,
+    metadata: {
+      trxId,
+      amountPoisha: review.submission?.submittedAmountPoisha ?? null,
+      overrideUsed: reason.length >= 5 && ctx.roleSlug === 'super_admin',
+    },
+  });
+  writeAdminStore(adminStore);
+
+  const fresh = readErpState().orders.find((o) => o.orderNo.toUpperCase() === orderNo);
+  const advance = fresh?.advancePaidPoisha ?? order.advancePaidPoisha;
+  const cod = fresh?.codCollectablePoisha ?? order.codCollectablePoisha;
+  return {
+    success: true,
+    advancePaidPoisha: advance,
+    codCollectablePoisha: cod,
+    paymentStatus: fresh?.paymentStatus ?? order.paymentStatus,
+    messageBn: `যাচাই সম্পন্ন — মোট অগ্রিম ${takaBn(advance)}, বাকি COD ${takaBn(cod)}।`,
   };
 }
 

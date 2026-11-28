@@ -32,6 +32,8 @@ export const WORKSPACE_ACTIONS = {
   upsert_product: ['catalog', 'update'], delete_product: ['catalog', 'delete'], upsert_category: ['catalog', 'update'],
   update_inquiry_status: ['messaging', 'update'], update_about_contact_settings: ['settings_control_center', 'update'],
   review_manual_bkash: ['finance', 'update'], input_manual_mfs: ['finance', 'create'],
+  // এক ধাপে দাবি তৈরি + যাচাই: টাকা যোগ হয়, তাই finance:update দরকার।
+  verify_advance: ['finance', 'update'],
   upsert_manual_courier_parcel: ['couriers', 'create'],
   record_manual_courier_remittance: ['finance', 'update'],
   record_manual_vendor_ledger: ['finance', 'update'],

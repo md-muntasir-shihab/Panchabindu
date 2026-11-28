@@ -25,7 +25,9 @@ process.env.SESSION_SECRET ??= crypto.randomBytes(32).toString('hex');
 
 const { readErpState, reviewManualBkashSubmission, submitManualBkashPayment } =
   await import('../db/repository');
-const { getActorSecurityContext } = await import('./phase4a-service');
+const { getActorSecurityContext, verifyAdvancePayment } = await import(
+  './phase4a-service'
+);
 
 const OVERRIDE_REASON = 'একক অপারেটর শিফটে বিকাশ স্টেটমেন্ট মিলিয়ে যাচাই করা হয়েছে';
 
@@ -110,4 +112,72 @@ test('Manual bKash verification: maker-checker, exact amount and no false succes
       .advancePaidPoisha,
     after.advancePaidPoisha
   );
+});
+
+test('One-step advance verification: create + verify, idempotent, bounded by the due', () => {
+  const ctx = getActorSecurityContext('usr-super-admin')!;
+  const order = readErpState().orders.find((o) => o.codCollectablePoisha >= 30000);
+  assert.ok(order, 'fixture needs an order with an outstanding balance');
+  const orderNo = order!.orderNo;
+  const before = readErpState().orders.find((o) => o.orderNo === orderNo)!;
+
+  // 1. A brand new TrxID is recorded and verified in the same call.
+  const trxId = `V${Date.now().toString().slice(-9)}`;
+  const first = verifyAdvancePayment(ctx, {
+    orderNo,
+    trxId,
+    amountPoisha: 20000,
+    reasonBn: OVERRIDE_REASON,
+  });
+  assert.equal(first.success, true, first.errorBn);
+  assert.equal(first.alreadyVerified, undefined);
+  const afterFirst = readErpState().orders.find((o) => o.orderNo === orderNo)!;
+  assert.equal(afterFirst.advancePaidPoisha, before.advancePaidPoisha + 20000);
+  assert.equal(
+    afterFirst.codCollectablePoisha,
+    before.totalPayablePoisha - afterFirst.advancePaidPoisha
+  );
+  const claim = readErpState().manualBkashSubmissions.find(
+    (sub) => sub.orderNo === orderNo && sub.trxId === trxId
+  );
+  assert.equal(claim?.status, 'approved');
+  assert.equal(claim?.submittedAmountPoisha, 20000);
+
+  // 2. The same TrxID never credits twice — it reports "already verified".
+  const again = verifyAdvancePayment(ctx, {
+    orderNo,
+    trxId,
+    amountPoisha: 20000,
+    reasonBn: OVERRIDE_REASON,
+  });
+  assert.equal(again.success, true);
+  assert.equal(again.alreadyVerified, true);
+  assert.equal(
+    readErpState().orders.find((o) => o.orderNo === orderNo)!.advancePaidPoisha,
+    afterFirst.advancePaidPoisha
+  );
+
+  // 3. A new TrxID without a reason is refused under maker-checker...
+  const blocked = verifyAdvancePayment(ctx, {
+    orderNo,
+    trxId: `${trxId}X`,
+    amountPoisha: 5000,
+  });
+  assert.equal(blocked.success, false);
+  assert.equal(blocked.code, 'MAKER_CHECKER');
+  // ...but nothing was credited by the refused call.
+  assert.equal(
+    readErpState().orders.find((o) => o.orderNo === orderNo)!.advancePaidPoisha,
+    afterFirst.advancePaidPoisha
+  );
+
+  // 4. More than the outstanding balance is rejected up front.
+  const tooMuch = verifyAdvancePayment(ctx, {
+    orderNo,
+    trxId: `Y${Date.now().toString().slice(-9)}`,
+    amountPoisha: afterFirst.totalPayablePoisha,
+    reasonBn: OVERRIDE_REASON,
+  });
+  assert.equal(tooMuch.success, false);
+  assert.equal(tooMuch.code, 'AMOUNT_EXCEEDS_DUE');
 });
