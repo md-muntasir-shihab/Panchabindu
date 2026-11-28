@@ -193,3 +193,111 @@
 @media (max-width: 639px) {
   .checkout-header-note { padding: .4rem .7rem; }
 }
+
+/* ==========================================================================
+   Hero carousel — auto-rotating banners uploaded from the admin panel.
+   Motion is decorative only; everything degrades to a static slide when the
+   visitor prefers reduced motion.
+   ========================================================================== */
+.hero-carousel:focus-visible { outline-offset: 3px; }
+.hero-copy { animation: hero-copy-lift 0.55s cubic-bezier(0.22, 0.61, 0.36, 1) both; }
+.hero-slide-zoom { animation: hero-slide-push 9s ease-out both; }
+.hero-progress-fill { animation-name: hero-progress-run; animation-timing-function: linear; animation-fill-mode: both; }
+
+@keyframes hero-copy-lift {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes hero-slide-push {
+  from { transform: scale(1.015); }
+  to { transform: scale(1.07); }
+}
+@keyframes hero-progress-run {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-copy, .hero-slide-zoom, .hero-progress-fill { animation: none !important; }
+  .hero-progress-fill { transform: scaleX(1); opacity: .45; }
+}
+
+/* ==========================================================================
+   Admin ERP typography layer
+   The admin reads as long Bangla sentences on a dense grid, so the type needs
+   room: display headings, calmer tracking, tabular figures and a taller
+   Bengali line box. Tokens only — no new colours.
+   ========================================================================== */
+.admin-theme { line-height: 1.7; }
+.admin-theme h1,
+.admin-theme h2,
+.admin-theme h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+.admin-theme h1 { font-weight: 700; }
+.admin-theme p,
+.admin-theme li,
+.admin-theme dd,
+.admin-theme td { text-wrap: pretty; }
+.admin-theme .tabular-nums,
+.admin-theme table { font-variant-numeric: tabular-nums; }
+
+/* Small uppercase eyebrow used above a module title or a card group. */
+.admin-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.6;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+/* Section heading with the hairline rule that anchors it to the content. */
+.admin-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.6rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--color-border);
+}
+.admin-section-head > h2,
+.admin-section-head > h3 { font-weight: 700; }
+
+/* Big figured numerals (KPI cards, hero stats) keep the editorial serif look
+   while staying aligned. */
+.admin-figure {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.015em;
+  line-height: 1.05;
+}
+
+/* Table heads: quiet mono caps with a hairline that survives sticky scroll. */
+.admin-theme thead th {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-weight: 700;
+  color: var(--color-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-theme * { scroll-behavior: auto !important; }
+}
+
+/* Print sheets live inside the admin scope; keep their own type intact. */
+.admin-theme .print-a4-sheet h1,
+.admin-theme .print-a4-sheet h2,
+.admin-theme .print-a4-sheet h3,
+.admin-theme .print-thermal-sheet h1,
+.admin-theme .print-thermal-sheet h2,
+.admin-theme .print-thermal-sheet h3 {
+  font-family: var(--font-sans);
+  letter-spacing: normal;
+  line-height: 1.35;
+}

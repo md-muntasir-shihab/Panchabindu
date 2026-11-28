@@ -1,7 +1,7 @@
 'use client';
-import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
 import { getStorefrontConfig, safeStoreUrl } from '@/lib/storefront/storefront-config';
 import { uiText } from '@/lib/i18n/ui-text';
+import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
 
 import { LocalizedText } from '@/components/ui/localized-text';
 
@@ -35,6 +35,7 @@ import { Button, EmptyState } from '../ui/primitives';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
 import { ProductCard } from './product-card';
 import { StorefrontShell } from './storefront-shell';
+import { HeroCarousel } from './hero-carousel';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 
 export interface HomepageClientProps {
@@ -56,7 +57,6 @@ export function HomepageClient({
   const dict = useLocaleStore((s) => s.t());
   const config = getStorefrontConfig(siteSettings);
   const text = (bn: string, en: string) => locale === 'bn' ? bn : en;
-  const [heroIndex, setHeroIndex] = React.useState(0);
   const section = (type: string) => siteSettings.homepageSections.find(v => v.type === type);
   const visible = (type: string) => section(type)?.enabled ?? false;
   const position = (type: string) => ({ order: section(type)?.order ?? 100 });
@@ -163,7 +163,6 @@ export function HomepageClient({
     setSortBy('popular');
   };
 
-  const hero = siteSettings.heroBanners[heroIndex] ?? siteSettings.heroBanners[0];
   const browsing = !searchQuery.trim() && !activeCategorySlug;
 
   return (
@@ -178,71 +177,16 @@ export function HomepageClient({
     >
       <div className="max-w-[1600px] mx-auto px-3.5 sm:px-8 lg:px-10 py-4 sm:py-10 pb-8 sm:pb-16 flex flex-col gap-9 sm:gap-18">
         {/* 1. BOTANICAL EDITORIAL HERO (Variation 2) */}
-        {browsing && visible('hero') && hero && (
-          <section style={position('hero')} className="rounded-xl bg-surface overflow-hidden border border-border shadow-[var(--store-shadow-card)]">
-            <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-              <div className="lg:col-span-6 p-5 sm:p-12 lg:p-16 flex flex-col justify-center space-y-4 sm:space-y-6">
-                {/* Quiet Editorial Kicker with Terracotta Rule Line */}
-                <p className="flex items-center gap-2.5 font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.14em] text-[var(--store-terracotta)]">
-                  <span aria-hidden="true" className="h-px w-8 bg-[var(--store-terracotta)] shrink-0" />
-                  {locale === 'bn' ? hero.badgeBn : hero.badgeEn}
-                </p>
-
-                <h1 className="font-display text-3xl sm:text-5xl lg:text-[3.6rem] font-bold tracking-tight text-ink leading-[1.1] max-w-2xl [text-wrap:balance]">
-                  {locale === 'bn' ? hero.titleBn : hero.titleEn}
-                </h1>
-
-                <p className="text-sm sm:text-base text-ink/75 max-w-xl leading-relaxed text-left">
-                  {locale === 'bn' ? hero.subtitleBn : hero.subtitleEn}
-                </p>
-                {hero.ctaHref && safeStoreUrl(hero.ctaHref) && (
-                  <Link
-                    href={hero.ctaHref}
-                    className="inline-flex items-center justify-center gap-3 w-full sm:w-fit min-h-[46px] rounded-lg bg-[var(--store-accent)] px-6 py-3.5 sm:px-8 sm:py-4 font-mono text-xs uppercase tracking-[0.14em] text-white hover:bg-[var(--store-accent-hover)] hover:shadow-[var(--store-shadow-card)] active:scale-[0.98] transition-all"
-                  >
-                    {text(hero.ctaLabelBn, hero.ctaLabelEn) || text('কালেকশন দেখুন', 'Explore Collection')}
-                    <ArrowRight className="w-4 h-4 shrink-0" />
-                  </Link>
-                )}
-                {siteSettings.heroBanners.length > 1 && (
-                  <div className="flex gap-2 pt-1" aria-label={text('ব্যানার নির্বাচন', 'Choose banner')}>
-                    {siteSettings.heroBanners.map((slide, index) => (
-                      <button
-                        key={slide.id}
-                        type="button"
-                        onClick={() => setHeroIndex(index)}
-                        aria-label={text(slide.titleBn, slide.titleEn) || String(index + 1)}
-                        aria-pressed={index === heroIndex}
-                        className={`h-11 min-w-11 rounded-lg font-mono border text-xs cursor-pointer transition-all ${
-                          index === heroIndex
-                            ? 'bg-[var(--store-accent)] text-white border-[var(--store-accent)]'
-                            : 'border-border text-ink hover:border-accent hover:text-ink'
-                        }`}
-                      >
-                        {formatLocaleNumber(index + 1, locale)}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="lg:col-span-6 relative aspect-[4/3] sm:aspect-[5/4] lg:aspect-auto lg:min-h-[480px] w-full border-t lg:border-t-0 lg:border-l border-border bg-bg">
-                {hero.imageUrl && (
-                  <img
-                    src={productImageUrl(hero.imageUrl)}
-                    onError={productImageFallback}
-                    alt={locale === 'bn' ? hero.titleBn : hero.titleEn}
-                    referrerPolicy="no-referrer"
-                    className="object-cover"
-                    loading="eager"
-                    fetchPriority="high"
-                    decoding="async"
-                    style={{ position: 'absolute', height: '100%', width: '100%', inset: 0, color: 'transparent' }}
-                  />
-                )}
-              </div>
-            </div>
-          </section>
+        {browsing && visible('hero') && siteSettings.heroBanners.length > 0 && (
+          <div style={position('hero')}>
+            <HeroCarousel
+              banners={siteSettings.heroBanners}
+              locale={locale}
+              ariaLabel={text('হোমপেজ ব্যানার', 'Homepage banners')}
+              ctaFallback={{ bn: 'কালেকশন দেখুন', en: 'Explore Collection' }}
+              badgeFallback={{ bn: 'হাতে বোনা ঐতিহ্য', en: 'Handwoven heritage' }}
+            />
+          </div>
         )}
 
         {/* 2. MINIMALIST 4-PILLAR TRUST STRIP */}

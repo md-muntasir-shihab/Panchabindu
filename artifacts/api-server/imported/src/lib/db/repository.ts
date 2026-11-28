@@ -576,6 +576,36 @@ function getInitialSeedState(): ErpPersistentState {
         badgeEn: 'New Collection 2026',
         imageUrl: '/assets/authentic_handloom_hero.jpg',
       },
+      {
+        id: 'hero-2',
+        titleBn: 'প্রতিটি সুতোয় বাংলার ঐতিহ্য',
+        titleEn: 'Heritage in Every Thread',
+        subtitleBn:
+          'রূপগঞ্জ ও নারায়ণগঞ্জের দক্ষ তাঁতিদের হাতে বোনা জামদানি — সরাসরি কারিগরের কাছ থেকে, মাঝখানে কোনো দালাল নেই।',
+        subtitleEn:
+          'Jamdani woven by master weavers of Rupganj and Narayanganj — straight from the loom, with no middlemen in between.',
+        ctaLabelBn: 'তাঁতের কালেকশন',
+        ctaLabelEn: 'Shop handloom',
+        ctaHref: '/shop',
+        badgeBn: 'কারিগরের হাতের কাজ',
+        badgeEn: 'Artisan made',
+        imageUrl: '/assets/hero-handloom.jpg',
+      },
+      {
+        id: 'hero-3',
+        titleBn: 'ঘরে আনুন খাঁটি বাংলার স্বাদ',
+        titleEn: 'Bring Home the Real Taste of Bengal',
+        subtitleBn:
+          'সুন্দরবনের খাঁটি মধু, হাতে গড়া পিতলের প্রদীপ আর চামড়ার মানিব্যাগ — যাচাই করা কারিগরি, সারা দেশে ডেলিভারি।',
+        subtitleEn:
+          'Pure Sundarban honey, hand-cast brass lamps and full-grain leather — QC-checked, delivered across all 64 districts.',
+        ctaLabelBn: 'কালেকশন দেখুন',
+        ctaLabelEn: 'Explore collection',
+        ctaHref: '/shop',
+        badgeBn: 'প্রিমিয়াম লাইফস্টাইল',
+        badgeEn: 'Premium lifestyle',
+        imageUrl: '/assets/hero-heritage.jpg',
+      },
     ],
     homepageSections: [
       {
