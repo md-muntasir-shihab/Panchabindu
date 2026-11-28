@@ -240,13 +240,12 @@ async function runPlanStep(step, orderNo, seq) {
     });
   }
   if (step === 'verifyBkash') {
+    // এক ধাপে যাচাই: দাবি আগেই আছে, তাই শুধু TrxID + কারণ দিলেই হয়।
     return adminOp({
-      operation: 'review_manual_bkash',
+      operation: 'verify_advance',
       orderNo,
       trxId: `BKDEMO${String(seq).padStart(4, '0')}`,
-      decision: 'approved',
-      reviewNoteBn: `${TAG}: বিকাশ স্টেটমেন্টে লেনদেন মিলেছে`,
-      selfApprovalOverrideReasonBn: 'ডেমো ডেটা সিডিং (একক অপারেটর)',
+      reasonBn: `${TAG}: বিকাশ স্টেটমেন্টে লেনদেন মিলেছে`,
     });
   }
   throw new Error(`unknown plan step ${step}`);
