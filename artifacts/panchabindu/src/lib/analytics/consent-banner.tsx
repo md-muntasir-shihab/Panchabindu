@@ -1,65 +1,125 @@
+'use client';
 /**
- * Consent banner — Bangla + English. Rendered only when no consent choice exists.
- * position:fixed bottom; no layout shift; dismissible choice required (no dark pattern).
+ * consent-banner.tsx
+ * Analytics consent — a small floating card with two plain choices.
  *
- * [ASSUMED] — written without a shell; verify with typecheck + browser checks in RUNBOOK.
+ * Design rules:
+ *   - one sentence, one privacy link, two buttons: সম্মতি দিচ্ছি / না
+ *   - never covers the footer: it floats above the chrome as a compact card
+ *     (mobile: above the bottom tab bar; desktop: bottom-right corner)
+ *   - no dark pattern: declining is as easy as accepting, and the copy says
+ *     exactly what happens (anonymous visit counts only)
+ *   - the choice is remembered in localStorage; the footer's "কুকি সেটিংস"
+ *     link reopens this card via `openConsentSettings()`
  */
 import { useEffect, useState } from 'react';
+import { Cookie } from 'lucide-react';
+import { Link } from 'wouter';
 import { getConsent, setConsent } from '@/lib/analytics/tracker';
+import { useLocaleStore } from '@/store/use-locale-store';
+
+/** Dispatched by any "cookie settings" control in the app. */
+export const CONSENT_OPEN_EVENT = 'panchabindu:open-consent';
+
+export function openConsentSettings(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new Event(CONSENT_OPEN_EVENT));
+}
 
 export function ConsentBanner() {
+  const locale = useLocaleStore((state) => state.locale);
+  const bn = locale !== 'en';
   const [visible, setVisible] = useState(false);
+  const [closing, setClosing] = useState(false);
+
   useEffect(() => {
     setVisible(getConsent() === null);
+    const reopen = () => {
+      setClosing(false);
+      setVisible(true);
+    };
+    window.addEventListener(CONSENT_OPEN_EVENT, reopen);
+    return () => window.removeEventListener(CONSENT_OPEN_EVENT, reopen);
   }, []);
+
+  // While the card is on screen, the footer and the floating contact button make
+  // room for it instead of being covered by it.
+  useEffect(() => {
+    document.body.classList.toggle('consent-visible', visible);
+    return () => document.body.classList.remove('consent-visible');
+  }, [visible]);
+
+  const decide = (choice: 'accept' | 'decline') => {
+    setConsent(choice);
+    setClosing(true);
+    window.setTimeout(() => {
+      setVisible(false);
+      setClosing(false);
+    }, 180);
+  };
+
+  useEffect(() => {
+    if (!visible) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      // Escape equals "no": nothing is stored, tracking stays off.
+      if (event.key === 'Escape') decide('decline');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [visible]);
+
   if (!visible) return null;
+
   return (
-    <div
-      role="region"
-      aria-label="Analytics consent / অ্যানালিটিক্স সম্মতি"
-      className="fixed inset-x-0 bottom-0 z-[60] border-t border-[var(--pb-border, #d4d4d8)] bg-[var(--pb-surface, #fafafa)] p-4 shadow-lg"
+    <section
+      role="dialog"
+      aria-labelledby="consent-title"
+      aria-describedby="consent-body"
+      className={`consent-card fixed inset-x-3 bottom-[calc(4.75rem+var(--safe-bottom))] z-[60] rounded-2xl border border-border bg-bg p-4 shadow-[0_18px_40px_rgba(18,38,29,0.16)] transition-all duration-200 sm:inset-x-auto sm:bottom-6 sm:left-6 sm:w-[23.5rem] ${
+        closing ? 'translate-y-2 opacity-0' : 'consent-card-in'
+      }`}
     >
-      <div className="mx-auto max-w-4xl space-y-3">
-        <p className="text-sm leading-relaxed text-[var(--pb-text, #18181b)]">
-          আমরা কেবল ব্যক্তিগত পরিচয় ছাড়া পরিদর্শন-পরিসংখ্যান রাখি। সম্মতি দিলে কুকিজ/স্থানীয় স্টোরেজে সীমিত তথ্য জমা হয়।
-          <span className="block text-[13px] text-[var(--pb-text-muted, #52525b)]">
-            We store only anonymous visit statistics. With consent, limited data is kept in cookies/local storage.{' '}
-            <a className="underline" href="/legal/privacy">আমার পছন্দ বদলান / Change my choice</a>
-          </span>
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="min-h-11 rounded-md bg-[var(--pb-accent, #2563eb)] px-4 text-white"
-            onClick={() => {
-              setConsent('accept');
-              setVisible(false);
-            }}
-          >
-            গ্রহণ / Accept
-          </button>
-          <button
-            type="button"
-            className="min-h-11 rounded-md border border-[var(--pb-border, #d4d4d8)] px-4"
-            onClick={() => {
-              setConsent('decline');
-              setVisible(false);
-            }}
-          >
-            প্রত্যাখ্যান / Decline
-          </button>
-          <button
-            type="button"
-            className="min-h-11 rounded-md border border-[var(--pb-border, #d4d4d8)] px-4"
-            onClick={() => {
-              setConsent('choose', true);
-              setVisible(false);
-            }}
-          >
-            পছন্দ নির্বাচন / Choose
-          </button>
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden="true"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--store-accent-soft,#EEF2ED)] text-[var(--store-accent,#1B4332)]"
+        >
+          <Cookie className="h-4.5 w-4.5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 id="consent-title" className="text-sm font-semibold leading-snug text-ink">
+            {bn ? 'কুকিজ ও পরিসংখ্যান' : 'Cookies & stats'}
+          </h2>
+          <p id="consent-body" className="mt-1 text-xs leading-[1.7] text-ink/70">
+            {bn
+              ? 'শুধু বেনামি ভিজিট সংখ্যা রাখা হবে — কোনো ব্যক্তিগত তথ্য নয়।'
+              : 'Only anonymous visit counts — never personal data.'}{' '}
+            <Link
+              href="/legal/privacy"
+              className="whitespace-nowrap font-medium text-ink underline decoration-ink/30 underline-offset-2 hover:decoration-ink"
+            >
+              {bn ? 'গোপনীয়তা নীতি' : 'Privacy policy'}
+            </Link>
+          </p>
         </div>
       </div>
-    </div>
+
+      <div className="mt-3.5 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => decide('accept')}
+          className="inline-flex min-h-[40px] flex-1 items-center justify-center rounded-full bg-[var(--store-accent,#1B4332)] px-4 text-xs font-semibold text-white transition-colors hover:bg-[var(--store-accent-hover,#143325)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+        >
+          {bn ? 'সম্মতি দিচ্ছি' : 'I agree'}
+        </button>
+        <button
+          type="button"
+          onClick={() => decide('decline')}
+          className="inline-flex min-h-[40px] flex-1 items-center justify-center rounded-full border border-border px-4 text-xs font-semibold text-ink/80 transition-colors hover:border-ink/40 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+        >
+          {bn ? 'না, দরকার নেই' : 'No, thanks'}
+        </button>
+      </div>
+    </section>
   );
 }

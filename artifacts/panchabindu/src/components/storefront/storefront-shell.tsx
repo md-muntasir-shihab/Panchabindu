@@ -54,6 +54,7 @@ import type { StorefrontProductDTO } from '@/types/domain';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
+import { openConsentSettings } from '@/lib/analytics/consent-banner';
 import {
   calculateCartFreeDeliveryProgress,
   useCartStore,
@@ -1184,12 +1185,23 @@ export function StorefrontShell({
                 </span>
               )}
             </div>
-            <div className="hidden sm:flex flex-wrap items-center gap-6">
+            <div className="hidden sm:flex flex-wrap items-center gap-x-5 gap-y-1">
               {Object.entries(siteSettings.legalPages).slice(0, 3).map(([slug, page]) => (
-                <Link key={slug} href={`/legal/${slug}`} className="hover:text-ink transition-colors">
+                <Link
+                  key={slug}
+                  href={`/legal/${slug}`}
+                  className="whitespace-nowrap transition-colors hover:text-ink"
+                >
                   {text(page.titleBn, page.titleEn)}
                 </Link>
               ))}
+              <button
+                type="button"
+                onClick={openConsentSettings}
+                className="whitespace-nowrap underline decoration-ink/25 underline-offset-2 transition-colors hover:text-ink hover:decoration-ink cursor-pointer"
+              >
+                {text('কুকি সেটিংস', 'Cookie settings')}
+              </button>
             </div>
           </div>
         </div>
