@@ -79,6 +79,8 @@ export interface HeroBannerSlide {
   ctaLabelBn: string;
   ctaLabelEn: string;
   ctaHref: string;
+  /** Where the banner photo itself links to (empty = not clickable). */
+  imageHref: string;
   badgeBn: string;
   badgeEn: string;
   imageUrl: string;
@@ -572,6 +574,7 @@ function getInitialSeedState(): ErpPersistentState {
         ctaLabelBn: '',
         ctaLabelEn: '',
         ctaHref: '#unified-catalog',
+        imageHref: '/shop',
         badgeBn: 'নতুন কালেকশন ২০২৬',
         badgeEn: 'New Collection 2026',
         imageUrl: '/assets/authentic_handloom_hero.jpg',
@@ -587,6 +590,7 @@ function getInitialSeedState(): ErpPersistentState {
         ctaLabelBn: 'তাঁতের কালেকশন',
         ctaLabelEn: 'Shop handloom',
         ctaHref: '/shop',
+        imageHref: '/shop',
         badgeBn: 'কারিগরের হাতের কাজ',
         badgeEn: 'Artisan made',
         imageUrl: '/assets/hero-handloom.jpg',
@@ -602,6 +606,7 @@ function getInitialSeedState(): ErpPersistentState {
         ctaLabelBn: 'কালেকশন দেখুন',
         ctaLabelEn: 'Explore collection',
         ctaHref: '/shop',
+        imageHref: '/shop',
         badgeBn: 'প্রিমিয়াম লাইফস্টাইল',
         badgeEn: 'Premium lifestyle',
         imageUrl: '/assets/hero-heritage.jpg',
@@ -1382,7 +1387,7 @@ export function sanitizeSiteSettingsForPublic(
     delayBanner: pickFields(settings.delayBanner, ['enabled', 'messageBn', 'messageEn']),
     promoCampaign: pickFields(settings.promoCampaign, ['enabled', 'titleBn', 'titleEn', 'code', 'discountLabelBn', 'discountLabelEn']),
     trustBadges: settings.trustBadges.map((v) => pickFields(v, ['id', 'labelBn', 'labelEn', 'descBn', 'descEn'])),
-    heroBanners: settings.heroBanners.map((v) => pickFields(v, ['id', 'titleBn', 'titleEn', 'subtitleBn', 'subtitleEn', 'ctaLabelBn', 'ctaLabelEn', 'ctaHref', 'badgeBn', 'badgeEn', 'imageUrl'])),
+    heroBanners: settings.heroBanners.map((v) => pickFields(v, ['id', 'titleBn', 'titleEn', 'subtitleBn', 'subtitleEn', 'ctaLabelBn', 'ctaLabelEn', 'ctaHref', 'imageHref', 'badgeBn', 'badgeEn', 'imageUrl'])),
     homepageSections: settings.homepageSections.map((v) => pickFields(v, ['id', 'type', 'enabled', 'order', 'titleBn', 'titleEn'])),
     legalPages: Object.fromEntries(Object.entries(settings.legalPages).map(([key, v]) => [key, pickFields(v, ['titleBn', 'titleEn', 'contentBn', 'contentEn'])])),
     aboutContactPage: settings.aboutContactPage ? pickFields(settings.aboutContactPage, ['titleBn', 'titleEn', 'subtitleBn', 'subtitleEn', 'storyTitleBn', 'storyTitleEn', 'storyParagraph1Bn', 'storyParagraph1En', 'storyParagraph2Bn', 'storyParagraph2En', 'warehouseAddressBn', 'warehouseAddressEn', 'helplineHoursBn', 'helplineHoursEn']) : undefined,

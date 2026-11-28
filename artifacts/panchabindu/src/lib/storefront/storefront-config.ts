@@ -26,6 +26,8 @@ export const storefrontConfigSchema = z.object({
   collectionSubtitleBn: text, collectionSubtitleEn: text,
   seoTitleBn: text, seoTitleEn: text, seoDescriptionBn: text, seoDescriptionEn: text,
   socialImageUrl: imageUrl,
+  // How long each homepage hero banner stays before the next one fades in.
+  heroRotateSeconds: z.number().int().min(2).max(15).default(3),
   navigation: z.array(link).max(8).refine(uniqueIds, 'Link IDs must be unique'),
   footerLinks: z.array(link).max(12).refine(uniqueIds, 'Link IDs must be unique'),
   socialLinks: z.array(link).max(8).refine(uniqueIds, 'Link IDs must be unique'),
@@ -42,6 +44,7 @@ export function getStorefrontConfig(settings: { storefront?: StorefrontConfig; t
     footerNoteBn: '', footerNoteEn: '', collectionTitleBn: 'নির্বাচিত পণ্যসম্ভার', collectionTitleEn: 'Considered essentials. Everyday favourites.',
     collectionSubtitleBn: 'আপনার পছন্দের পণ্য খুঁজে নিন।', collectionSubtitleEn: 'Discover something worth bringing home.',
     seoTitleBn: '', seoTitleEn: '', seoDescriptionBn: settings.taglineBn ?? '', seoDescriptionEn: settings.taglineEn ?? '', socialImageUrl: '',
+    heroRotateSeconds: 3,
     navigation: [
       { id: 'home', labelBn: 'হোম', labelEn: 'Home', href: '/', enabled: true },
       { id: 'shop', labelBn: 'কেনাকাটা', labelEn: 'Shop', href: '/shop', enabled: true },
@@ -73,7 +76,9 @@ export const storefrontContentSchema = z.object({
   promoCampaign: z.object({ enabled: z.boolean(), titleBn: text, titleEn: text, code: text, discountLabelBn: text, discountLabelEn: text }),
   trustBadges: z.array(z.object({ id: text.min(1), labelBn: text, labelEn: text, descBn: text, descEn: text })).max(8).refine(uniqueIds),
   heroBanners: z.array(z.object({ id: text.min(1), titleBn: text, titleEn: text, subtitleBn: text, subtitleEn: text,
-    ctaLabelBn: text, ctaLabelEn: text, ctaHref: url, badgeBn: text, badgeEn: text, imageUrl })).max(8).refine(uniqueIds),
+    ctaLabelBn: text, ctaLabelEn: text, ctaHref: url, badgeBn: text, badgeEn: text, imageUrl,
+    // Where tapping the banner photo itself should go (separate from the button).
+    imageHref: url.default('') })).max(8).refine(uniqueIds),
   homepageSections: z.array(z.object({ id: text.min(1), type: z.enum(['hero', 'trust_strip', 'categories', 'featured_products', 'promo_banner', 'new_arrivals', 'best_sellers']),
     enabled: z.boolean(), order: z.number().int().min(0).max(100), titleBn: text, titleEn: text })).max(7)
     .refine(items => uniqueIds(items) && new Set(items.map(v => v.type)).size === items.length, 'Sections must be unique'),
