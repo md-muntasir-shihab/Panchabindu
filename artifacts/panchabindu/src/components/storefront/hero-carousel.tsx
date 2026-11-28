@@ -17,7 +17,7 @@ import { safeStoreUrl } from '@/lib/storefront/storefront-config';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import type { HeroBannerSlide } from '@/lib/db/repository';
 
-const ROTATE_MS = 7000;
+const DEFAULT_ROTATE_MS = 3000;
 
 /** `7` → `০৭` in Bangla, `07` in English — keeps the counter aligned. */
 function twoDigits(value: number, locale: 'bn' | 'en'): string {
@@ -33,6 +33,8 @@ export interface HeroCarouselProps {
   /** Section label for screen readers. */
   ariaLabel: string;
   badgeFallback?: { bn: string; en: string };
+  /** How long each banner stays before the next fades in (admin setting). */
+  rotateMs?: number;
 }
 
 export function HeroCarousel({
@@ -41,7 +43,9 @@ export function HeroCarousel({
   ctaFallback,
   ariaLabel,
   badgeFallback,
+  rotateMs = DEFAULT_ROTATE_MS,
 }: HeroCarouselProps) {
+  const ROTATE_MS = Math.min(15_000, Math.max(1_000, rotateMs));
   const slides = React.useMemo(
     () => banners.filter((banner) => Boolean(banner) && (banner.titleBn || banner.titleEn || banner.imageUrl)),
     [banners]
@@ -254,15 +258,13 @@ export function HeroCarousel({
                   }`}
                 >
                   {slide.imageUrl ? (
-                    <img
-                      src={productImageUrl(slide.imageUrl)}
-                      onError={productImageFallback}
+                    <HeroSlideImage
+                      slide={slide}
+                      label={label}
                       alt={isActive ? label : ''}
-                      referrerPolicy="no-referrer"
-                      loading={slideIndex === 0 ? 'eager' : 'lazy'}
-                      fetchPriority={slideIndex === 0 ? 'high' : 'auto'}
-                      decoding="async"
-                      className={`h-full w-full object-cover ${isActive ? 'hero-slide-zoom' : ''}`}
+                      eager={slideIndex === 0}
+                      zoom={isActive}
+                      rotateMs={ROTATE_MS}
                     />
                   ) : (
                     <div className="flex h-full w-full items-center justify-center bg-[var(--store-accent-soft)]">
@@ -297,5 +299,50 @@ export function HeroCarousel({
         </div>
       </div>
     </section>
+  );
+}
+
+/** The photo is a link when the banner has its own image link (admin setting). */
+function HeroSlideImage({
+  slide,
+  label,
+  alt,
+  eager,
+  zoom,
+  rotateMs,
+}: {
+  slide: HeroBannerSlide;
+  label: string;
+  /** Empty for the slides that are not on screen, so they stay out of the a11y tree. */
+  alt: string;
+  eager: boolean;
+  zoom: boolean;
+  /** Keeps the slow push-in in step with the admin rotation time. */
+  rotateMs: number;
+}) {
+  const href = (slide.imageHref ?? '').trim();
+  const clickable = Boolean(href) && safeStoreUrl(href);
+  const image = (
+    <img
+      src={productImageUrl(slide.imageUrl)}
+      onError={productImageFallback}
+      alt={alt}
+      referrerPolicy="no-referrer"
+      loading={eager ? 'eager' : 'lazy'}
+      fetchPriority={eager ? 'high' : 'auto'}
+      decoding="async"
+      className={`h-full w-full object-cover ${zoom ? 'hero-slide-zoom' : ''}`}
+      style={zoom ? { animationDuration: `${rotateMs}ms` } : undefined}
+    />
+  );
+  if (!clickable) return image;
+  return (
+    <Link
+      href={href}
+      aria-label={label}
+      className="block h-full w-full cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-white"
+    >
+      {image}
+    </Link>
   );
 }

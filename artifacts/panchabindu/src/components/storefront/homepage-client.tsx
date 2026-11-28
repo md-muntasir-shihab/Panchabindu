@@ -185,6 +185,7 @@ export function HomepageClient({
               ariaLabel={text('হোমপেজ ব্যানার', 'Homepage banners')}
               ctaFallback={{ bn: 'কালেকশন দেখুন', en: 'Explore Collection' }}
               badgeFallback={{ bn: 'হাতে বোনা ঐতিহ্য', en: 'Handwoven heritage' }}
+              rotateMs={(config.heroRotateSeconds ?? 3) * 1000}
             />
           </div>
         )}

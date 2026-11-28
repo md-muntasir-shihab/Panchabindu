@@ -43,8 +43,6 @@ import {
   CircleUserRound,
   TrendingUp,
   ArrowUpRight,
-  ArrowRight,
-  LayoutGrid,
 } from 'lucide-react';
 import type {
   CategoryRecord,
@@ -100,8 +98,6 @@ export function StorefrontShell({
     : 'inline-flex bottom-[calc(4.5rem+var(--safe-bottom))] md:bottom-[calc(1.5rem+var(--safe-bottom))]';
   const [localQuery, setLocalQuery] = React.useState('');
   const [scrolled, setScrolled] = React.useState(false);
-  const [categoryMenuOpen, setCategoryMenuOpen] = React.useState(false);
-  const categoryMenuRef = React.useRef<HTMLDivElement>(null);
   const searchQuery = controlledSearchChange ? controlledQuery : localQuery;
   const onSearchChange = controlledSearchChange ?? setLocalQuery;
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -290,25 +286,6 @@ export function StorefrontShell({
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  // Category menu: close on outside click or Escape.
-  React.useEffect(() => {
-    if (!categoryMenuOpen) return;
-    const onPointerDown = (event: MouseEvent | TouchEvent) => {
-      if (!categoryMenuRef.current?.contains(event.target as Node)) setCategoryMenuOpen(false);
-    };
-    const onEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setCategoryMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('touchstart', onPointerDown, { passive: true });
-    document.addEventListener('keydown', onEscape);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('touchstart', onPointerDown);
-      document.removeEventListener('keydown', onEscape);
-    };
-  }, [categoryMenuOpen]);
-
   // Live Instant Search Matching
   const matchingProducts = React.useMemo(() => {
     if (!products || !searchQuery.trim()) return [];
@@ -463,69 +440,6 @@ export function StorefrontShell({
                   );
                 })}
               </nav>
-
-              {categories.length > 0 && (
-                <div ref={categoryMenuRef} className="relative hidden shrink-0 2xl:block">
-                  <button
-                    type="button"
-                    onClick={() => setCategoryMenuOpen((open) => !open)}
-                    aria-expanded={categoryMenuOpen}
-                    aria-haspopup="menu"
-                    className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-medium transition-colors cursor-pointer ${
-                      categoryMenuOpen
-                        ? 'border-[var(--store-accent)] bg-[var(--store-accent-soft)] text-ink'
-                        : 'border-border/80 bg-bg text-ink/80 hover:border-[var(--store-accent)] hover:text-ink'
-                    }`}
-                  >
-                    <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
-                    {locale === 'bn' ? 'ক্যাটাগরি' : 'Categories'}
-                    <ChevronDown
-                      className={`w-3.5 h-3.5 transition-transform ${categoryMenuOpen ? 'rotate-180' : ''}`}
-                      aria-hidden="true"
-                    />
-                  </button>
-
-                  {categoryMenuOpen && (
-                    <div
-                      role="menu"
-                      aria-label={locale === 'bn' ? 'ক্যাটাগরি' : 'Categories'}
-                      className="absolute left-0 top-full z-50 mt-2 w-[min(30rem,calc(100vw-3rem))] overflow-hidden rounded-2xl border border-border bg-bg p-2 shadow-[0_18px_40px_rgba(27,67,50,0.14)]"
-                    >
-                      <div className="grid grid-cols-2 gap-1">
-                        {categories.slice(0, 10).map((category) => (
-                          <Link
-                            key={category.slug}
-                            role="menuitem"
-                            href={`/category/${category.slug}`}
-                            onClick={() => {
-                              setCategoryMenuOpen(false);
-                              onSelectCategory?.(category.slug);
-                            }}
-                            className="flex min-h-[44px] items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm text-ink transition-colors hover:bg-surface"
-                          >
-                            <span className="truncate">
-                              {locale === 'bn' ? category.nameBn : category.nameEn}
-                            </span>
-                            <ChevronRight className="w-3.5 h-3.5 shrink-0 text-ink/40" aria-hidden="true" />
-                          </Link>
-                        ))}
-                      </div>
-                      <Link
-                        href="/shop"
-                        role="menuitem"
-                        onClick={() => {
-                          setCategoryMenuOpen(false);
-                          onSelectCategory?.(null);
-                        }}
-                        className="mt-1 flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[var(--store-accent-soft)] px-3 text-[12px] font-semibold text-ink transition-colors hover:bg-[var(--store-accent)] hover:text-white"
-                      >
-                        {locale === 'bn' ? 'সব পণ্য দেখুন' : 'Shop all products'}
-                        <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                      </Link>
-                    </div>
-                  )}
-                </div>
-              )}
 
               {/* Desktop Live Instant Search (Editorial Underline Style) */}
               <div
@@ -1051,48 +965,6 @@ export function StorefrontShell({
             </div>
           )}
         </div>
-        {/* Desktop category rail — quiet second row that folds away on scroll */}
-        {categories.length > 0 && (
-          <div
-            className={`hidden overflow-hidden border-t border-border/70 bg-bg/60 transition-all duration-300 xl:block ${
-              scrolled ? 'max-h-0 opacity-0' : 'max-h-14 opacity-100'
-            }`}
-          >
-            <div className="mx-auto flex max-w-[1600px] items-center gap-1.5 overflow-x-auto px-3.5 py-1.5 [scrollbar-width:none] sm:px-8 lg:px-10">
-              <span className="mr-1 shrink-0 font-mono text-[10px] uppercase tracking-[0.16em] text-ink/45">
-                {locale === 'bn' ? 'ক্যাটাগরি' : 'Browse'}
-              </span>
-              <Link
-                href="/shop"
-                onClick={() => onSelectCategory?.(null)}
-                className={`shrink-0 rounded-full px-3 py-1.5 text-[12px] transition-colors ${
-                  !activeCategorySlug
-                    ? 'bg-[var(--store-accent)] font-semibold text-white'
-                    : 'text-ink/70 hover:bg-surface hover:text-ink'
-                }`}
-              >
-                {locale === 'bn' ? 'সব পণ্য' : 'All products'}
-              </Link>
-              {categories.map((category) => {
-                const isActiveCategory = activeCategorySlug === category.slug;
-                return (
-                  <Link
-                    key={category.slug}
-                    href={`/category/${category.slug}`}
-                    onClick={() => onSelectCategory?.(category.slug)}
-                    className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] transition-colors ${
-                      isActiveCategory
-                        ? 'bg-[var(--store-accent)] font-semibold text-white'
-                        : 'text-ink/70 hover:bg-surface hover:text-ink'
-                    }`}
-                  >
-                    {locale === 'bn' ? category.nameBn : category.nameEn}
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        )}
       </header>
 
       {/* 3. Main Content */}
