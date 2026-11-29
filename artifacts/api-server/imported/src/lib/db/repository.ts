@@ -166,6 +166,14 @@ export interface InternalProductRecord {
   ratingAvgBp: number;
   reviewCount: number;
   status: 'draft' | 'active' | 'archived';
+  /**
+   * When the product first entered the catalog. Optional so pre-existing stores
+   * stay valid: an undated product is reported as "তারিখ নেই" rather than being
+   * given a fabricated creation date. Every write path stamps it from now on.
+   */
+  createdAt?: string;
+  /** Last successful save from the product studio, vendor panel or catalog import. */
+  updatedAt?: string;
   variants: InternalVariantRecord[];
 }
 
@@ -792,6 +800,8 @@ function getInitialSeedState(): ErpPersistentState {
       ratingAvgBp: 485,
       reviewCount: 19,
       status: 'active',
+      createdAt: '2026-10-14T09:00:00.000Z',
+      updatedAt: '2026-11-05T09:00:00.000Z',
       variants: [
         {
           variantId: '00000000-0000-4000-8000-000000000201',
@@ -871,6 +881,8 @@ function getInitialSeedState(): ErpPersistentState {
       ratingAvgBp: 490,
       reviewCount: 34,
       status: 'active',
+      createdAt: '2026-10-22T09:00:00.000Z',
+      updatedAt: '2026-10-22T09:00:00.000Z',
       variants: [
         {
           variantId: '00000000-0000-4000-8000-000000000203',
@@ -950,6 +962,8 @@ function getInitialSeedState(): ErpPersistentState {
       ratingAvgBp: 495,
       reviewCount: 51,
       status: 'active',
+      createdAt: '2026-11-02T09:00:00.000Z',
+      updatedAt: '2026-11-02T09:00:00.000Z',
       variants: [
         {
           variantId: '00000000-0000-4000-8000-000000000205',
@@ -1029,6 +1043,8 @@ function getInitialSeedState(): ErpPersistentState {
       ratingAvgBp: 480,
       reviewCount: 14,
       status: 'active',
+      createdAt: '2026-11-12T09:00:00.000Z',
+      updatedAt: '2026-11-12T09:00:00.000Z',
       variants: [
         {
           variantId: '00000000-0000-4000-8000-000000000207',
@@ -2838,6 +2854,11 @@ export function upsertAdminProduct(input: {
     }))
     .filter((spec) => spec.labelBn && spec.valueBn);
 
+  // Catalog intake timestamps: the first save is the product's birth date, every
+  // later save only moves `updatedAt`. Existing rows keep their original date.
+  const nowIso = new Date().toISOString();
+  const createdAt = existingProduct?.createdAt ?? nowIso;
+
   const productRecord: InternalProductRecord = {
     productId,
     vendorId: input.vendorId,
@@ -2866,6 +2887,8 @@ export function upsertAdminProduct(input: {
     ratingAvgBp: existingProduct?.ratingAvgBp ?? 500,
     reviewCount: existingProduct?.reviewCount ?? 0,
     status: input.status ?? 'active',
+    createdAt,
+    updatedAt: nowIso,
     variants: normalizedVariants,
   };
 

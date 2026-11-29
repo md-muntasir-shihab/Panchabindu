@@ -203,6 +203,7 @@ import {
   type PendingMfsSubmissionLike,
 } from '@/lib/admin/order-management';
 import { resolveCourierGeoForAddress } from '@/lib/geo/bd-courier-geo';
+import { summarizeProductIntake } from '@/lib/catalog/product-intake';
 
 export interface AdminErpClientProps {
   siteSettings: PublicSafeSiteSettingsDTO;
@@ -1980,6 +1981,20 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     smartDeliverySubsidyPoisha -
     (snapshot?.siteSettings?.defaultPackagingCostPoisha ?? 0);
 
+  // Catalog intake for the sidebar badge: "how many products were added this month".
+  // Computed inline (no hook) so it stays above any early return in this component.
+  const catalogIntake = summarizeProductIntake(
+    (snapshot?.products ?? []).map((product) => ({
+      productId: product.productId ?? '',
+      createdAt: product.createdAt ?? null,
+      status: product.status,
+      vendorId: product.vendorId,
+      vendorBusinessName: product.vendorBusinessName,
+      nameBn: product.nameBn,
+    })),
+    { dayWindow: 7, monthWindow: 2, recentLimit: 0 }
+  );
+
   const NAV_SECTIONS: Array<{
     groupLabelBn: string;
     groupLabelEn: string;
@@ -2062,7 +2077,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           fullLabelBn: 'প্রোডাক্ট ও ক্যাটাগরি স্টুডিও',
           fullLabelEn: 'Product & Category Studio',
           icon: <Package className="w-4 h-4 shrink-0" aria-hidden="true" />,
-          badge: snapshot.products ? `${snapshot.products.length}` : undefined,
+          badge: snapshot.products
+            ? catalogIntake.thisMonth > 0
+              ? `+${catalogIntake.thisMonth} · ${snapshot.products.length}`
+              : `${snapshot.products.length}`
+            : undefined,
         },
       ],
     },
