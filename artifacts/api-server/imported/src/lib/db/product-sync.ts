@@ -249,9 +249,17 @@ export function syncProductWithVendorProfile(
   // Persist updated product to ERP store
   const state = readErpState();
   const existingIdx = state.products.findIndex((p) => p.productId === product.productId);
+  const nowIso = new Date().toISOString();
   if (existingIdx >= 0) {
+    const stored = state.products[existingIdx];
+    product.createdAt = stored.createdAt ?? product.createdAt ?? nowIso;
+    product.updatedAt = nowIso;
     state.products[existingIdx] = product;
   } else {
+    // First appearance in the catalog: this timestamp is what the intake
+    // counters (vendor dashboard + admin dashboard) count.
+    product.createdAt = product.createdAt ?? nowIso;
+    product.updatedAt = nowIso;
     state.products.unshift(product);
   }
   writeErpState(state);

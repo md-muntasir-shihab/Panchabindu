@@ -59,6 +59,10 @@ jobs:
       - name: Vendor per-product commission ledger
         run: pnpm run test:vendors:commission
 
+      # "নতুন কতগুলো পণ্য যোগ হলো" — daily/monthly intake counters shared by both panels.
+      - name: Catalog intake counters (daily & monthly)
+        run: pnpm run test:intake
+
       - name: Build the storefront bundle
         run: pnpm run build --workspace=@workspace/panchabindu
 

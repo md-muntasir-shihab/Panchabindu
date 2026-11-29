@@ -71,6 +71,8 @@ export interface VendorProductDTO {
   totalReturnedCount: number;
   ratingAvgBp: number;
   reviewCount: number;
+  createdAt: string | null;
+  updatedAt: string | null;
   variants: VendorVariantDTO[];
 }
 

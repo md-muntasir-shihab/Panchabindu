@@ -15,6 +15,8 @@ import {
 import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
 import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
 import { CatalogImportPanel } from './catalog-import-panel';
+import { CatalogIntakePanel } from '@/components/shared/catalog-intake-panel';
+import { formatIntakeDate, formatIntakeRelative } from '@/lib/catalog/product-intake';
 import type { InternalProductRecord, CategoryRecord } from '@/lib/db/repository';
 import type { VendorProfileRecord, DistrictRateOverrideRecord } from '@/lib/admin/phase4b-service';
 import type { OrderGridRowDTO } from '@/types/domain';
@@ -828,6 +830,9 @@ export function ProductManagementStudioPanel({
           aria-labelledby={`${idPrefix}-tab-products`}
           className="space-y-4"
         >
+          {/* Catalog intake: new products per day / per month, with add-dates */}
+          <CatalogIntakePanel products={products} isBn={isBn} variant="full" />
+
           {/* Filter Bar */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3 p-3 bg-surface border border-border">
             <div className="relative">
@@ -912,13 +917,14 @@ export function ProductManagementStudioPanel({
                   <th className="p-3">{isBn ? '৩-স্তরীয় প্রাইসিং ব্রেকডাউন' : '3-Tier Pricing Breakdown'}</th>
                   <th className="p-3">{isBn ? 'ওয়্যারহাউস স্টক' : 'Warehouse Stock'}</th>
                   <th className="p-3">{isBn ? 'ওজন ও কুরিয়ার ফি' : 'Weight & Courier Fee'}</th>
+                  <th className="p-3">{isBn ? 'যোগ হয়েছে' : 'Added'}</th>
                   <th className="p-3 text-right">{isBn ? 'অ্যাকশন' : 'Action'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {filteredProducts.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="p-8 text-center text-muted space-y-3">
+                    <td colSpan={8} className="p-8 text-center text-muted space-y-3">
                       <p>
                         {hasActiveFilters
                           ? isBn
@@ -1122,6 +1128,16 @@ export function ProductManagementStudioPanel({
                           )}
                         </td>
 
+                        <td className="min-w-[110px] whitespace-nowrap p-3 align-top text-[11px] tabular-nums text-muted">
+                          {p.createdAt ? (
+                            <>
+                              <span className="block text-ink">{formatIntakeDate(p.createdAt, isBn)}</span>
+                              <span className="block">{formatIntakeRelative(p.createdAt, { bn: isBn })}</span>
+                            </>
+                          ) : (
+                            <span>{isBn ? 'তারিখ নেই' : 'No date'}</span>
+                          )}
+                        </td>
                         <td className="p-3 align-top text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
                             <button

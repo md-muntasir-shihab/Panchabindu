@@ -117,6 +117,9 @@ export interface VendorProductDTO {
   totalReturnedCount: number;
   ratingAvgBp: number;
   reviewCount: number;
+  /** When this product entered your catalog (null for records created before timestamps). */
+  createdAt: string | null;
+  updatedAt: string | null;
   variants: VendorVariantDTO[];
 }
 
@@ -432,6 +435,8 @@ function toProductDTO(
     totalReturnedCount: product.totalReturnedCount,
     ratingAvgBp: product.ratingAvgBp,
     reviewCount: product.reviewCount,
+    createdAt: product.createdAt ?? null,
+    updatedAt: product.updatedAt ?? null,
     variants: product.variants.map((variant) => ({
       variantId: variant.variantId,
       publicSku: variant.publicSku,

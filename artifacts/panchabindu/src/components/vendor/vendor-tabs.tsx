@@ -5,6 +5,9 @@
 // Every figure shown here is whitelisted: vendor cost, vendor payable,
 // admin-received stock history, admin-approved reviews, and 7-day escrow ledger.
 
+// Namespace import keeps the classic JSX runtime resolvable when these tabs are
+// server-rendered by the node:test render checks (`react-dom/server`).
+import * as React from 'react';
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -39,6 +42,13 @@ import {
   formatBp,
   formatCommissionDate,
 } from '@/lib/vendor/commission-history';
+import { CatalogIntakePanel } from '@/components/shared/catalog-intake-panel';
+import {
+  formatIntakeDate,
+  formatIntakeRelative,
+  isNewlyAdded,
+  summarizeProductIntake,
+} from '@/lib/catalog/product-intake';
 
 type Translate = (bn: string, en: string) => string;
 type Formatter = (value: number) => string;
@@ -169,7 +179,7 @@ export function DashboardTab({
   onOpenPayout: () => void;
   bn: boolean;
 }) {
-  const { escrow, counters, lots, approvedReviews, profile, rules, capabilities } = workspace;
+  const { escrow, counters, lots, approvedReviews, profile, rules, capabilities, products } = workspace;
   const holdDays = profile.escrowHoldDaysOverride ?? rules.globalEscrowHoldDays;
 
   const avgRating =
@@ -218,6 +228,17 @@ export function DashboardTab({
           icon={<Clock className="h-4 w-4" aria-hidden="true" />}
         />
       </div>
+
+      {/* Catalog intake: how many products were added, per day and per month */}
+      <CatalogIntakePanel
+        products={products}
+        isBn={bn}
+        action={{
+          labelBn: 'সব পণ্য ও তারিখ দেখুন',
+          labelEn: 'View all products & dates',
+          onClick: () => onNavigate('products'),
+        }}
+      />
 
       {/* Payout Action & Operational Shortcuts */}
       <div className="grid gap-3 md:grid-cols-2">
@@ -406,6 +427,11 @@ export function ProductsTab({
   bn,
 }: MutatingTabProps & { bn: boolean }) {
   const { products, capabilities, categories, lots, approvedReviews } = workspace;
+  const intake = useMemo(
+    () => summarizeProductIntake(products, { dayWindow: 30, monthWindow: 3, recentLimit: 1 }),
+    [products]
+  );
+  const latestIntake = intake.recent[0];
   const [editing, setEditing] = useState<VendorProductDTO | null>(null);
   const [creating, setCreating] = useState(false);
   const [reviewProductFilter, setReviewProductFilter] = useState<string>('all');
@@ -486,6 +512,24 @@ export function ProductsTab({
           />
         )}
 
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-[var(--radius-sm)] border border-border bg-surface px-3 py-2">
+          <p className="text-[11px] text-ink tabular-nums">
+            {t('নতুন পণ্য — আজ', 'New products — today')}: <span className="font-bold">{num(intake.today)}</span>
+            {' · '}
+            {t('এই মাসে', 'this month')}: <span className="font-bold">{num(intake.thisMonth)}</span>
+            {' · '}
+            {t('গত মাসে', 'last month')}: <span className="font-bold">{num(intake.lastMonth)}</span>
+          </p>
+          <p className="text-[11px] text-muted tabular-nums">
+            {latestIntake
+              ? t(
+                  `সর্বশেষ যোগ: ${formatIntakeDate(latestIntake.createdAt, true)}`,
+                  `Last added: ${formatIntakeDate(latestIntake.createdAt, false)}`
+                )
+              : t('যোগদানের তারিখ নেই', 'No add-date yet')}
+          </p>
+        </div>
+
         {products.length === 0 ? (
           <EmptyState
             icon={<Package className="h-6 w-6" aria-hidden="true" />}
@@ -504,6 +548,9 @@ export function ProductsTab({
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="truncate text-sm font-bold text-ink">{bn ? product.nameBn : product.nameEn}</p>
                       <StatusBadge status={product.status} t={t} />
+                      {isNewlyAdded(product.createdAt) && (
+                        <Badge status="info">{t('নতুন', 'New')}</Badge>
+                      )}
                       {product.lowStockThreshold > 0 &&
                         product.variants.some((variant) => variant.lowStock) && (
                           <Badge status="warning">{t('কম স্টক', 'Low stock')}</Badge>
@@ -516,6 +563,14 @@ export function ProductsTab({
                       {product.reviewCount > 0
                         ? `${(product.ratingAvgBp / 100).toFixed(1)} ★ (${num(product.reviewCount)})`
                         : t('রিভিউ নেই', 'No reviews')}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-muted tabular-nums">
+                      {product.createdAt
+                        ? t(
+                            `যোগ হয়েছে: ${formatIntakeDate(product.createdAt, true)} (${formatIntakeRelative(product.createdAt, { bn: true })})`,
+                            `Added: ${formatIntakeDate(product.createdAt, false)} (${formatIntakeRelative(product.createdAt, { bn: false })})`
+                          )
+                        : t('যোগদানের তারিখ নেই (পুরনো রেকর্ড)', 'Add-date not recorded (legacy)')}
                     </p>
                   </div>
                   {(capabilities.canEditProduct || capabilities.canChangeProductStatus) && (
