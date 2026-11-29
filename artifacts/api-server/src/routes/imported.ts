@@ -39,6 +39,7 @@ import * as adminVendorSupport from '../../imported/app/api/admin/vendor-support
 import * as adminSystemHealth from '../../imported/app/api/admin/system-health/route';
 import * as adminKyc from '../../imported/app/api/admin/vendor-kyc/route';
 import * as adminVendorPayouts from '../../imported/app/api/admin/vendor-payouts/route';
+import * as adminVendorCommissions from '../../imported/app/api/admin/vendor-commissions/route';
 import * as webhook from '../../imported/app/api/webhooks/courier/route';
 import * as courierStatusCron from '../../imported/app/api/cron/courier-status/route';
 import { pageData, manifest, sitemap, robots } from './page-data';
@@ -208,6 +209,7 @@ const routes: Array<[string, Record<string, unknown>]> = [
   ['/api/admin/vendor-support', adminVendorSupport], ['/api/vendor/support', vendorSupport],
   ['/api/admin/vendors', adminVendors], ['/api/admin/vendor-kyc', adminKyc], ['/api/vendor/kyc', vendorKyc],
   ['/api/admin/vendor-payouts', adminVendorPayouts],
+  ['/api/admin/vendor-commissions', adminVendorCommissions],
   ['/api/vendor/overview', vendor], ['/api/vendor/workspace', vendorWorkspace], ['/api/vendor/statement', vendorStatement],
   ['/api/vendor/products', vendorProducts], ['/api/vendor/stock', vendorStock],
   ['/api/vendor/price-proposals', vendorPriceProposals], ['/api/vendor/payouts', vendorPayouts],

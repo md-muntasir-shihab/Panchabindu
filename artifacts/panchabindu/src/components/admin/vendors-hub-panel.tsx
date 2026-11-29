@@ -26,6 +26,7 @@ import {
   PackagePlus,
   Plus,
   Printer,
+  ReceiptText,
   RefreshCw,
   Save,
   Search,
@@ -43,6 +44,7 @@ import { Badge, Button, EmptyState, Skeleton } from '@/components/ui/primitives'
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import { KycPanel } from '@/components/vendor/kyc-panel';
 import { VendorLedgerSupplyPanel } from './vendor-ledger-supply-panel';
+import { VendorCommissionPanel } from './vendor-commission-panel';
 import { summarizeSupply, type SupplySummary } from './vendor-ledger-summary';
 import { cn } from '@/lib/utils';
 import type { OrderGridRowDTO, VendorEscrowBalance } from '@/types/domain';
@@ -68,7 +70,7 @@ import type {
   VendorCapabilityFlags,
 } from '@/lib/vendor/vendor-types';
 
-export type VendorsHubSubTab = 'directory' | 'approvals' | 'ledger_supply' | 'performance';
+export type VendorsHubSubTab = 'directory' | 'approvals' | 'ledger_supply' | 'performance' | 'commissions';
 
 export interface VendorsHubPanelProps {
   locale: 'bn' | 'en';
@@ -108,7 +110,8 @@ type ProfileTab =
   | 'ledger_supply'
   | 'products_stock'
   | 'orders_payouts'
-  | 'kyc_onboarding';
+  | 'kyc_onboarding'
+  | 'commissions';
 
 const ONBOARDING_15Q: Array<{
   key: string;
@@ -608,6 +611,11 @@ export function VendorsHubPanel({
               icon: <Coins className="h-4 w-4 shrink-0" aria-hidden="true" />,
               count: pendingLots.length,
               highlight: pendingLots.length > 0,
+            },
+            {
+              key: 'commissions' as const,
+              label: t('কমিশন হিস্টোরি', 'Commission History'),
+              icon: <ReceiptText className="h-4 w-4 shrink-0" aria-hidden="true" />,
             },
             {
               key: 'performance' as const,
@@ -1359,6 +1367,16 @@ export function VendorsHubPanel({
         />
       )}
 
+      {subTab === 'commissions' && (
+        <VendorCommissionPanel
+          locale={locale}
+          onOpenVendor={(vendorId) => {
+            setDrawerVendorId(vendorId);
+            setProfileTab('commissions');
+          }}
+        />
+      )}
+
       {subTab === 'performance' && (
         <div className="space-y-6">
           <div className="space-y-3">
@@ -1848,6 +1866,7 @@ function Vendor360ProfileBody({
               'orders_payouts',
               t(`অর্ডার ও পেআউট (${vendorOrders.length}/${payouts.length})`, `Orders & Payouts (${vendorOrders.length}/${payouts.length})`),
             ],
+            ['commissions', t('কমিশন হিস্টোরি', 'Commission History')],
             ['kyc_onboarding', t('চুক্তি ও KYC', 'Contract & KYC')],
           ] as Array<[ProfileTab, string]>
         ).map(([key, label]) => (
@@ -2543,6 +2562,11 @@ function Vendor360ProfileBody({
             )}
           </div>
         </div>
+      )}
+
+      {/* TAB F: PER-PRODUCT COMMISSION HISTORY */}
+      {activeTab === 'commissions' && (
+        <VendorCommissionPanel locale={locale} vendorId={vendor.profile.vendorId} />
       )}
 
       {/* TAB E: 15-QUESTION CONTRACT & KYC */}
