@@ -34,6 +34,11 @@ import type {
   VendorWorkspaceDTO,
 } from '@/lib/vendor/vendor-types';
 import type { VendorTabKey } from '@/components/vendor/vendor-client';
+import {
+  COMMISSION_STAGE_META,
+  formatBp,
+  formatCommissionDate,
+} from '@/lib/vendor/commission-history';
 
 type Translate = (bn: string, en: string) => string;
 type Formatter = (value: number) => string;
@@ -1537,8 +1542,15 @@ export function ProfileTab({
   busy,
   t,
   num,
-}: MutatingTabProps & { bn: boolean }) {
+  money,
+  bn,
+  onNavigate,
+}: MutatingTabProps & { bn: boolean; onNavigate?: (tab: VendorTabKey) => void }) {
   const { profile, capabilities, rules, selfServiceRequests } = workspace;
+  // Profile history: the vendor asked to see their own commission trail on the
+  // profile too, not only buried inside the earnings tab.
+  const recentCommission = (workspace.commissionHistory?.entries ?? []).slice(0, 5);
+  const commissionTotals = workspace.commissionHistory?.totals ?? null;
   const holdDays = profile.escrowHoldDaysOverride ?? rules.globalEscrowHoldDays;
 
   const [businessNameBn, setBusinessNameBn] = useState('');
@@ -1608,6 +1620,88 @@ export function ProfileTab({
             <p className="mt-0.5 font-semibold tabular-nums text-ink">{new Date(profile.joinedAt).toLocaleDateString()}</p>
           </div>
         </div>
+      </Card>
+
+      {/* Commission history (profile view) */}
+      <Card surface="surface" padding="sm" className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="flex items-center gap-1.5 text-sm font-bold text-ink">
+              <Coins className="h-4 w-4 text-ink" aria-hidden="true" />
+              {t('আপনার কমিশন ও প্রাপ্যের হিসাব', 'Your Commission & Payable Ledger')}
+            </h3>
+            <p className="mt-0.5 text-[11px] text-muted">
+              {t(
+                'প্রতিটি বিক্রয় লাইনে কোন তারিখে, কী হারে কমিশন কাটা হয়েছে তার সংক্ষিপ্ত ইতিহাস।',
+                'A short trail of every sold line: the date, the rate and the commission charged.'
+              )}
+            </p>
+          </div>
+          {onNavigate && (
+            <Button variant="outline" size="sm" onClick={() => onNavigate('commissions')}>
+              {t('পুরো হিস্টোরি দেখুন', 'View full history')}
+            </Button>
+          )}
+        </div>
+
+        {commissionTotals && (
+          <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+            <div className="rounded-[var(--radius-md)] border border-border bg-bg p-2.5">
+              <p className="text-[11px] text-muted">{t('মোট বিক্রয় (নিট)', 'Net sale')}</p>
+              <p className="mt-0.5 font-bold tabular-nums text-ink">{money(commissionTotals.netSalePoisha)}</p>
+            </div>
+            <div className="rounded-[var(--radius-md)] border border-border bg-bg p-2.5">
+              <p className="text-[11px] text-muted">{t('মোট কমিশন', 'Total commission')}</p>
+              <p className="mt-0.5 font-bold tabular-nums text-ink">{money(commissionTotals.commissionPoisha)}</p>
+            </div>
+            <div className="rounded-[var(--radius-md)] border border-border bg-bg p-2.5">
+              <p className="text-[11px] text-muted">{t('গড় হার', 'Effective rate')}</p>
+              <p className="mt-0.5 font-bold tabular-nums text-ink">
+                {formatBp(commissionTotals.effectiveCommissionBp, bn ? 'bn' : 'en')}
+              </p>
+            </div>
+            <div className="rounded-[var(--radius-md)] border border-border bg-bg p-2.5">
+              <p className="text-[11px] text-muted">{t('পরিশোধ বাকি', 'Still to be paid')}</p>
+              <p className="mt-0.5 font-bold tabular-nums text-ink">{money(commissionTotals.unsettledPoisha)}</p>
+            </div>
+          </div>
+        )}
+
+        {recentCommission.length === 0 ? (
+          <p className="rounded-[var(--radius-md)] border border-border bg-bg p-3 text-xs text-muted">
+            {t(
+              'এখনো কোনো বিক্রয় লাইন নেই। পণ্য বিক্রি শুরু হলে এখানে তারিখ ও কমিশনসহ ইতিহাস দেখা যাবে।',
+              'No sold lines yet. Once your products sell, each line appears here with its date and commission.'
+            )}
+          </p>
+        ) : (
+          <ul className="divide-y divide-border overflow-hidden rounded-[var(--radius-md)] border border-border bg-bg text-xs">
+            {recentCommission.map((entry) => {
+              const stage = COMMISSION_STAGE_META[entry.escrowStage];
+              return (
+                <li key={entry.entryId} className="flex flex-wrap items-center justify-between gap-2 p-2.5">
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-ink">
+                      {bn ? entry.productNameBn : entry.productNameEn}
+                      <span className="ml-1 font-normal text-muted">
+                        ({bn ? entry.variantTitleBn : entry.variantTitleEn})
+                      </span>
+                    </p>
+                    <p className="text-[11px] text-muted tabular-nums">
+                      {formatCommissionDate(entry.orderedAt, bn ? 'bn' : 'en')} · {entry.orderNo} ·{' '}
+                      {formatBp(entry.commissionBp, bn ? 'bn' : 'en')} ·{' '}
+                      {t('কমিশন', 'commission')} {money(entry.commissionPoisha)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge status={stage.tone}>{bn ? stage.bn : stage.en}</Badge>
+                    <span className="font-bold tabular-nums text-ink">{money(entry.payablePoisha)}</span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </Card>
 
       {/* Admin Governance & Permissions */}

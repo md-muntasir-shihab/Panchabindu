@@ -1,7 +1,7 @@
 'use client';
 
 // src/components/vendor/vendor-client.tsx
-// Minimalist 6-tab consignment vendor workspace governed by Admin permissions.
+// Minimalist 7-tab consignment vendor workspace governed by Admin permissions.
 // Server contract: /api/vendor/* returns whitelisted DTOs only — no platform
 // margin, no net profit, no customer PII, no unapproved reviews, no other vendor data.
 
@@ -16,6 +16,7 @@ import {
   LayoutDashboard,
   MessageSquare,
   Package,
+  ReceiptText,
   RefreshCw,
   ShieldCheck,
   Store,
@@ -28,6 +29,7 @@ import { formatPoishaToBdt } from '@/lib/money';
 import { Badge, Button, Card, Input, Skeleton } from '@/components/ui/primitives';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import { cn } from '@/lib/utils';
+import { CommissionHistoryTab } from '@/components/vendor/commission-history-tab';
 import {
   DashboardTab,
   EarningsTab,
@@ -51,6 +53,7 @@ export type VendorTabKey =
   | 'products'
   | 'orders'
   | 'earnings'
+  | 'commissions'
   | 'support'
   | 'profile';
 
@@ -66,6 +69,12 @@ const TABS: TabDef[] = [
   { key: 'products', labelBn: 'পণ্য ও ইতিহাস', labelEn: 'Products & History', icon: <Package className="h-4 w-4 shrink-0" aria-hidden="true" /> },
   { key: 'orders', labelBn: 'অর্ডার ও রিটার্ন', labelEn: 'Orders & Returns', icon: <ClipboardList className="h-4 w-4 shrink-0" aria-hidden="true" /> },
   { key: 'earnings', labelBn: 'আয় ও এসক্রো', labelEn: 'Earnings & Escrow', icon: <Coins className="h-4 w-4 shrink-0" aria-hidden="true" /> },
+  {
+    key: 'commissions',
+    labelBn: 'কমিশন হিস্টোরি',
+    labelEn: 'Commission History',
+    icon: <ReceiptText className="h-4 w-4 shrink-0" aria-hidden="true" />,
+  },
   { key: 'support', labelBn: 'সহায়তা', labelEn: 'Support', icon: <MessageSquare className="h-4 w-4 shrink-0" aria-hidden="true" /> },
   { key: 'profile', labelBn: 'প্রোফাইল', labelEn: 'Profile', icon: <Store className="h-4 w-4 shrink-0" aria-hidden="true" /> },
 ];
@@ -543,10 +552,22 @@ export function VendorClient() {
         {tab === 'earnings' && (
           <EarningsTab workspace={workspace} onOpenPayout={openPayoutDrawer} t={t} num={num} money={money} />
         )}
+        {tab === 'commissions' && (
+          <CommissionHistoryTab workspace={workspace} t={t} num={num} money={money} bn={bn} />
+        )}
         {tab === 'support' && <SupportPanel locale={locale} mode="vendor" />}
         {tab === 'profile' && (
           <div className="space-y-6">
-            <ProfileTab workspace={workspace} send={send} busy={busy} t={t} num={num} money={money} bn={bn} />
+            <ProfileTab
+              workspace={workspace}
+              send={send}
+              busy={busy}
+              t={t}
+              num={num}
+              money={money}
+              bn={bn}
+              onNavigate={setTab}
+            />
             <KycPanel locale={locale} mode="vendor" />
             <AccountSecurity locale={locale} csrfKey={CSRF_KEY} />
           </div>

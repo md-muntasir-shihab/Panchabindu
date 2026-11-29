@@ -202,6 +202,123 @@ export interface VendorRequestDTO {
   reviewNoteBn: string | null;
 }
 
+// ============================================================================
+// PER-PRODUCT COMMISSION HISTORY
+// Mirrors artifacts/api-server/imported/src/lib/vendor/vendor-commission-core.ts
+// Every money field is integer poisha; commission is the platform's cut on a
+// line (sale value − vendor payable) taken from the checkout snapshot.
+// ============================================================================
+
+export type CommissionEscrowStage = 'pending' | 'locked' | 'available' | 'reversed';
+
+export interface VendorCommissionEntryDTO {
+  entryId: string;
+  vendorId?: string;
+  orderNo: string;
+  orderStatus: string;
+  paymentStatus: string;
+  orderedAt: string;
+  deliveredAt: string | null;
+  productId: string;
+  productNameBn: string;
+  productNameEn: string;
+  variantId: string;
+  variantTitleBn: string;
+  variantTitleEn: string;
+  publicSku: string;
+  quantity: number;
+  unitSalePricePoisha: number;
+  lineSubtotalPoisha: number;
+  lineDiscountPoisha: number;
+  netSalePoisha: number;
+  commissionBp: number;
+  effectiveCommissionBp: number;
+  commissionPoisha: number;
+  payablePoisha: number;
+  grossPayablePoisha: number;
+  returnedQuantity: number;
+  returnDebitPoisha: number;
+  returnFaultBn: string | null;
+  vendorCostPoisha: number;
+  escrowStage: CommissionEscrowStage;
+  escrowBucket: string | null;
+  escrowLedgerEntryId: string | null;
+  maturesAt: string | null;
+  payoutIds: string[];
+  settledPoisha: number;
+  settledAt: string | null;
+}
+
+export interface VendorCommissionTotalsDTO {
+  entries: number;
+  units: number;
+  grossSalePoisha: number;
+  discountPoisha: number;
+  netSalePoisha: number;
+  commissionPoisha: number;
+  effectiveCommissionBp: number;
+  payablePoisha: number;
+  settledPoisha: number;
+  unsettledPoisha: number;
+  returnDebitPoisha: number;
+  firstOrderAt: string | null;
+  lastOrderAt: string | null;
+}
+
+export interface VendorCommissionMonthDTO {
+  month: string;
+  entries: number;
+  units: number;
+  netSalePoisha: number;
+  commissionPoisha: number;
+  payablePoisha: number;
+  settledPoisha: number;
+}
+
+export interface VendorCommissionProductDTO {
+  productId: string;
+  productNameBn: string;
+  productNameEn: string;
+  publicSku: string;
+  units: number;
+  netSalePoisha: number;
+  commissionPoisha: number;
+  payablePoisha: number;
+  lastOrderedAt: string;
+}
+
+export interface VendorCommissionHistoryDTO {
+  generatedAt: string;
+  entries: VendorCommissionEntryDTO[];
+  totals: VendorCommissionTotalsDTO;
+  months: VendorCommissionMonthDTO[];
+  products: VendorCommissionProductDTO[];
+  truncated: boolean;
+}
+
+export interface AdminVendorCommissionRowDTO {
+  vendorId: string;
+  vendorCode: string;
+  businessNameBn: string;
+  status: string;
+  commissionBp: number;
+  entries: number;
+  units: number;
+  netSalePoisha: number;
+  commissionPoisha: number;
+  effectiveCommissionBp: number;
+  payablePoisha: number;
+  settledPoisha: number;
+  unsettledPoisha: number;
+  returnDebitPoisha: number;
+  lastOrderAt: string | null;
+}
+
+export interface AdminVendorCommissionHistoryDTO extends VendorCommissionHistoryDTO {
+  vendors: AdminVendorCommissionRowDTO[];
+  globalDefaultCommissionBp: number;
+}
+
 export interface VendorWorkspaceDTO {
   profile: VendorProfileDTO;
   capabilities: VendorCapabilityFlags;
@@ -231,6 +348,7 @@ export interface VendorWorkspaceDTO {
   orders: VendorOrderDTO[];
   returns: Array<{ returnId: string; orderNo: string; faultType: string; quantity: number; vendorDebitPoisha: number; restockQuantity: number; createdAt: string }>;
   ledger: VendorLedgerEntryDTO[];
+  commissionHistory: VendorCommissionHistoryDTO;
   payouts: VendorPayoutDTO[];
   lots: VendorLotDTO[];
   proposals: VendorProposalDTO[];

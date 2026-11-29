@@ -53,6 +53,8 @@ import {
   listVendorRequests,
   type VendorSelfServiceRequestRecord,
 } from './vendor-request-store';
+import { getVendorCommissionHistory } from './vendor-commission-service';
+import type { VendorCommissionHistoryDTO } from './vendor-commission-core';
 
 // ============================================================================
 // 1. DTO SHAPES (all money is integer poisha)
@@ -283,6 +285,12 @@ export interface VendorWorkspaceDTO {
   orders: VendorOrderDTO[];
   returns: Array<{ returnId: string; orderNo: string; faultType: string; quantity: number; vendorDebitPoisha: Poisha; restockQuantity: number; createdAt: string }>;
   ledger: VendorLedgerEntryDTO[];
+  /**
+   * Per-product commission trail: date, order, product, rate, commission,
+   * net payable, escrow stage, maturity and the payouts that settled it.
+   * Built from the immutable order-line snapshot (see vendor-commission-core).
+   */
+  commissionHistory: VendorCommissionHistoryDTO;
   payouts: VendorPayoutDTO[];
   lots: VendorLotDTO[];
   proposals: VendorProposalDTO[];
@@ -554,6 +562,14 @@ export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspace
 
   const escrow = computeVendorEscrowBalance(profile.vendorId, escrowEntries);
 
+  // Commission trail is capped: the workspace payload stays a single round trip
+  // and the panel filters client-side. Totals still cover every order.
+  const commissionHistory = getVendorCommissionHistory(
+    profile.vendorId,
+    { limit: 200 },
+    new Date().toISOString()
+  );
+
   const lots: VendorLotDTO[] = p7.consignmentLots
     .filter((lot) => lot.vendorId === profile.vendorId)
     .map((lot) => {
@@ -747,6 +763,7 @@ export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspace
       };
     }),
     orders,
+    commissionHistory,
     returns: p4b.returnResolutions.filter(item => item.vendorId === profile.vendorId).map(item => ({
       returnId: item.returnId, orderNo: item.orderNo, faultType: item.faultType,
       quantity: item.quantity, vendorDebitPoisha: item.vendorDebitPoisha,

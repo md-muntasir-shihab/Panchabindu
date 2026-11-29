@@ -56,6 +56,9 @@ jobs:
       - name: Vendor money & supply checks
         run: pnpm run test:vendors
 
+      - name: Vendor per-product commission ledger
+        run: pnpm run test:vendors:commission
+
       - name: Build the storefront bundle
         run: pnpm run build --workspace=@workspace/panchabindu
 
