@@ -204,6 +204,8 @@ import {
 } from '@/lib/admin/order-management';
 import { resolveCourierGeoForAddress } from '@/lib/geo/bd-courier-geo';
 import { summarizeProductIntake } from '@/lib/catalog/product-intake';
+import { resolveStockIntakeOptions } from '@/lib/admin/stock-intake-options';
+import type { StockIntakeVariantDTO } from '@/lib/admin/phase4c-service';
 
 export interface AdminErpClientProps {
   siteSettings: PublicSafeSiteSettingsDTO;
@@ -292,6 +294,8 @@ interface WorkspaceSnapshotResponse {
     returnResolutions: ReturnResolutionRecord[];
   };
   product360?: Product360VariantDTO[];
+  /** Minimal variant picker rows for the stock receiving forms (all non-vendor roles). */
+  stockIntakeVariants?: StockIntakeVariantDTO[];
   moneyMapPnl?: MoneyMapAndPnlDTO | null;
   expenses?: ExpenseLedgerRecord[];
   promoCodes?: PromoRuleInput[];
@@ -1993,6 +1997,13 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       nameBn: product.nameBn,
     })),
     { dayWindow: 7, monthWindow: 2, recentLimit: 0 }
+  );
+
+  // Stock receiving pickers: server list first, Product 360 as a fallback so the
+  // dropdown is never empty (this was why new products looked "missing").
+  const stockIntakeOptions = resolveStockIntakeOptions(
+    snapshot?.stockIntakeVariants,
+    snapshot?.product360
   );
 
   const NAV_SECTIONS: Array<{
@@ -4249,6 +4260,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             payoutRequests={snapshot.vendorEscrow?.payoutRequests ?? []}
             manualCourierParcels={snapshot.manualCourierParcels ?? []}
             product360={snapshot.product360 ?? []}
+            stockIntakeVariants={stockIntakeOptions}
             orders={orders as unknown as Array<Partial<OrderGridRowDTO>>}
             phase7Overview={snapshot.phase7Overview ?? null}
             vendorScorecards={snapshot.phase6Overview?.vendorScorecards ?? []}
@@ -4353,6 +4365,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             isVendor={isVendor}
             roleSlug={currentUser.roleSlug}
             product360={snapshot.product360 ?? []}
+            stockVariantOptions={stockIntakeOptions}
             moneyMapPnl={snapshot.moneyMapPnl ?? null}
             expenses={snapshot.expenses ?? []}
             promoCodes={snapshot.promoCodes ?? []}

@@ -2929,6 +2929,35 @@ export function deleteAdminProduct(productId: string): {
 }
 
 /**
+ * Publish / unpublish / archive a product without touching pricing or stock.
+ *
+ * The product studio (and the vendor panel) needed a one-click way to take a saved
+ * product live, because every new product starts as `draft` and a draft is invisible
+ * on the storefront. Stock and prices are deliberately untouched here.
+ */
+export function setAdminProductStatus(
+  productId: string,
+  status: 'draft' | 'active' | 'archived'
+): { success: boolean; errorBn?: string; product?: InternalProductRecord } {
+  const state = readErpState();
+  const idx = state.products.findIndex((product) => product.productId === productId);
+  if (idx < 0) {
+    return { success: false, errorBn: 'পণ্যটি খুঁজে পাওয়া যায়নি।' };
+  }
+
+  const current = state.products[idx];
+  const updated: InternalProductRecord = {
+    ...current,
+    status,
+    isFeatured: status === 'active' ? current.isFeatured : false,
+    updatedAt: new Date().toISOString(),
+  };
+  state.products[idx] = updated;
+  writeErpState(state);
+  return { success: true, product: updated };
+}
+
+/**
  * Admin Category CRUD: Create or update storefront category with unique slug guard
  */
 export function upsertAdminCategory(input: {

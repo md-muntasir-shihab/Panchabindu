@@ -54,6 +54,12 @@
 | `artifacts/api-server/imported/src/lib/admin/phase4a-service.ts` (OG-01, OG-02 — patch pending) | Add cross-order tracking-code uniqueness guard (super-admin override with >=5-char reason, audit-logged) + placeholder rejection (NONE/N/A/NA/NULL/-) in BOTH `executeOrderGridAction` attach_tracking and `updateOrderCourierMeta`. Exact insert in `pages/orders-grid-liveview-2026-11-24.md` §A/§B | All `/api/admin/workspace` courier/order mutations, Orders Grid, Dispatch/Details sheets | **NOT APPLIED** — 114KB file, agent write-tool cannot whole-replace safely; user applies + new regression test `phase4a-tracking-uniqueness.test.ts` (§D) + suite registration in `isolated-domain-tests.mjs` (§E) |
 | `artifacts/panchabindu/src/lib/admin/order-management.ts` (OG-02 — patch pending) | Reject placeholder tracking codes in `validateDispatchInput`. Exact insert in patch doc §C | `OrderDispatchSheet`, `OrderDetailsSheet`, `OrdersGridMinimal` | **NOT APPLIED** — same reason; file is shared by 3 sheets + grid; re-run `test:orders:api`/`test:orders:browser` after applying |
 
+| `artifacts/api-server/imported/app/api/admin/workspace/route.ts` (CAT-VIS-01) | Expose `stockIntakeVariants` (all non-vendor roles) for the stock-receiving pickers; add `set_product_status` operation (audit-logged `PRODUCT_PUBLISHED` / `PRODUCT_STATUS_CHANGED`); seed the phase-4B document at the start of every mutation so the first product save on a cold runtime no longer fails with "সক্রিয় ভেন্ডর পাওয়া যায়নি" | Admin workspace GET (all tabs), Vendors Hub stock intake, Finance QC receipt, Product Studio save | `[EXECUTED]` `test:catalog:visibility`; preview: fresh runtime first POST → `success:true`; draft→active via one click → product appears in `/api/storefront` | 
+| `artifacts/api-server/imported/src/lib/admin/phase4c-service.ts` (CAT-VIS-01) | `StockIntakeVariantDTO` + `buildStockIntakeVariants` (newest product first, drafts and zero-stock rows kept) + `computeStockIntakeVariants` (vendor role → `[]`) | `/api/admin/workspace` snapshot, client mirror type | `[EXECUTED]` `test:catalog:visibility` (3 server cases) | 
+| `artifacts/api-server/imported/src/lib/db/repository.ts` (CAT-VIS-01) | New `setAdminProductStatus(productId, status)` — publishes/unpublishes/archives without touching price or stock | `set_product_status` route branch, Product Studio publish button | `[EXECUTED]` preview draft→active round trip (`HTTP 200`, storefront count 4→5) | 
+| `artifacts/api-server/imported/src/lib/security/workspace-policy.ts` + `artifacts/panchabindu/src/lib/security/workspace-policy.ts` | Register `set_product_status: ['catalog', 'update']` in both copies (fail-closed allowlist) | Every admin workspace mutation | `[EXECUTED]` publish call as super admin returned 200; unknown-op guard unchanged | 
+| `artifacts/panchabindu/src/components/admin/product-studio-panel.tsx` + `src/lib/admin/product-visibility.ts` (CAT-VIS-02) | Bilingual storefront-visibility chip per row ("ওয়েবসাইটে দৃশ্যমান" / "ড্রাফট — ওয়েবসাইটে দেখা যাচ্ছে না"), one-click "লাইভ করুন" with confirm, live/draft summary strip, post-save draft warning banner with inline "এখনই লাইভ করুন", status-select hint | Admin Product Studio (catalog tab + editor) | `[EXECUTED]` `test:catalog:visibility` (6 helper + 3 render cases), `audit:eslint:catalog`, modules served by Vite dev (`200`) | 
+| `artifacts/panchabindu/src/components/admin/vendors-hub-panel.tsx`, `phase4c-panels.tsx`, `admin-erp-client.tsx`, `src/lib/admin/stock-intake-options.ts` (CAT-VIS-01) | Stock-intake and QC variant pickers now use `stockIntakeVariants` with Product 360 only as fallback; labels show SKU · product (variant) · stock · draft/active, Bangla digits, "নতুন" marker for ≤7-day-old products | Vendors Hub (panel + vendor profile intake), Finance QC receipt | `[EXECUTED]` `test:catalog:visibility` (6 picker cases); preview snapshot `stockIntakeVariants: 8` rows with the new draft product first | 
 ## 3. Deferred Issues Log (Out-of-Scope Pages — Do Not Fix Until Provided)
 
 | Target Page / Area | Issue | Severity | Suggested Fix |
@@ -71,3 +77,32 @@
 | Orders — refund coverage (ORD-V03) | Refund maker-checker test coverage recorded UNVERIFIED (B12) — suites not run in recorded snapshot | **P3** | Verify via user-run `test:payments` + `test:security` this round. |
 | Orders — dual approval entry points (ORD-V04) | `review_manual_bkash` and staff `MFS_INPUT_*` flow both post approvals for the same money event; both audit-log but dual path is a consolidation candidate | **P4** | Finance module round: unify to a single approval service function. |
 | Orders Grid — Google Translate overlay (OG-04) | Screenshot shows a Google Translate floating widget overlapping the admin header; app does not ship one `[TRACED]` — most likely reviewer's browser extension. If it persists in a clean incognito session, treat as injected third-party script (e-skimming class) and escalate to P0 security review. | **P4 (ASSUMED)** | User verifies in incognito with extensions disabled. |
+
+## 4. Catalog Visibility & Stock-Intake Fix (2026-11-19)
+
+**Reported:** "নতুন এড করা প্রোডাক্ট দেখা যাচ্ছে না" — scoped to the stock-receipt entry surface.
+
+**Root causes (two, both verified in the isolated preview):**
+
+1. **Storefront gate.** `/api/storefront` lists only `status:'active'` products; the studio created every new product as `draft`. Drafts stayed invisible with no explanation until the status was switched manually.
+2. **Picker gate.** The stock-intake dropdown and the QC receipt form were built from `product360`, which the workspace route computes **only for `super_admin`**. Every other admin role got an empty dropdown, so a newly created product could not be selected for stock entry. Draft and zero-stock variants were additionally easy to miss.
+
+**Fix:**
+
+- New role-safe snapshot field `stockIntakeVariants` (`computeStockIntakeVariants`), newest product first, drafts and zero-stock rows included; vendor role gets `[]`.
+- Pickers use that list, falling back to Product 360 when an older snapshot lacks it.
+- Product Studio: per-row bilingual visibility chip, one-click **লাইভ করুন** (`set_product_status`), live/draft summary strip, editor hint under the status select, and a post-save warning banner with an inline publish action.
+- Cold-start guard: the phase-4B document is seeded at the start of every workspace mutation (first-ever product save used to fail with "সক্রিয় ভেন্ডর পাওয়া যায়নি").
+
+**Verification (isolated preview, disposable fixture):**
+
+| Check | Result |
+| --- | --- |
+| Cold runtime, first POST `upsert_product` (no prior GET) | `HTTP 200`, `success:true`, `status:"draft"` |
+| Same product in `stockIntakeVariants` | present, first row, `productStatus:"draft"`, `stockAvailable:0` |
+| `/api/storefront` before publish | 4 products, new SKU absent |
+| `set_product_status` → `active` | `HTTP 200`, `success:true`, `status:"active"` |
+| `/api/storefront` after publish | 5 products, new SKU present |
+| `test:catalog:visibility` / `test:intake` / `test:vendors` / `test:catalog:import-weight` | 18 / 16 / 25 / 2 passing |
+
+**Operator note:** products still start as `draft` on purpose (a half-filled catalogue must never go live by accident). The difference is that the studio now says so and offers one click to publish.
