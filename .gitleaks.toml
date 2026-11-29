@@ -40,4 +40,9 @@ regexes = [
   '''example\.com''',
   '''<[A-Z_]+>''',
   '''\$\{\{\s*secrets\.''',
+  # Obviously-fake values that the isolated tests must set to exercise the auth
+  # and courier configuration paths. Allowlisted by VALUE, never by file path, so
+  # a real credential pasted into a test still fails the scan.
+  '''fixture-not-a-credential''',
+  '''isolated-[a-z-]*test-key-not-for-production''',
 ]
