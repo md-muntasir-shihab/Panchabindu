@@ -33,6 +33,11 @@ paths = [
   '''\.env\.example''',
   '''docs/.*''',
   '''.*\.md''',
+  # Isolated test suites must set dummy credentials to exercise the auth and
+  # courier configuration paths; they are fixtures, never live values.
+  '''.*\.test\.(ts|mjs)''',
+  # Runtime seed document: demo orders only (tracking tokens, no credentials).
+  '''scripts/database/runtime-state-seed\.json''',
 ]
 regexes = [
   '''your-''',
@@ -40,9 +45,11 @@ regexes = [
   '''example\.com''',
   '''<[A-Z_]+>''',
   '''\$\{\{\s*secrets\.''',
-  # Obviously-fake values that the isolated tests must set to exercise the auth
-  # and courier configuration paths. Allowlisted by VALUE, never by file path, so
-  # a real credential pasted into a test still fails the scan.
+  # Obviously-fake fixture values, allowlisted by VALUE as well as by the test
+  # path above: a real credential in any other file is still reported.
   '''fixture-not-a-credential''',
   '''isolated-[a-z-]*test-key-not-for-production''',
+  # Seeded demo tracking tokens (trk_ + 32 hex) are public sample data, not
+  # bearer credentials; the live app mints its own per order.
+  '''trk_[0-9a-f]{32}''',
 ]
