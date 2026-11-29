@@ -38,6 +38,8 @@ test('saved branding, sections and policy content reach safe public data and met
   const stored = readErpState().siteSettings;
   assert.equal(stored.bkashManualNumber, previousFinancial);
   assert.equal(getPublicStorefrontData().siteSettings.brandNameEn, 'My Store');
+  assert.equal(getPublicStorefrontData().siteSettings.delayBanner.enabled, false);
+  assert.equal(getPublicStorefrontData().siteSettings.storefront?.showSupportPhone, false);
   assert.equal(getPublicStorefrontData().siteSettings.storefront?.logoUrl, content.storefront.logoUrl);
   assert.equal('privateToken' in getPublicStorefrontData().siteSettings.storefront!, false);
   assert.equal(getPublicStorefrontData().siteSettings.homepageSections.find(v => v.type === 'hero')?.enabled, false);

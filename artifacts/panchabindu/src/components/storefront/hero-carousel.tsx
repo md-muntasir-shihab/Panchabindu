@@ -1,15 +1,15 @@
 'use client';
 
 // src/components/storefront/hero-carousel.tsx
-// Auto-rotating editorial hero banner.
+// Clean, side-by-side auto-rotating editorial hero banner across every device.
 //
-// Every banner uploaded in the admin "হোমপেজ ব্যানার" panel becomes a slide and
-// rotates on its own: cross-fade + slow push-in on the photo, copy that lifts in,
-// a progress rail that shows how long the current slide still has, arrows,
-// dots, keyboard arrows and touch swipe. It pauses while hovered, focused or
-// when the tab is hidden, and stops entirely for `prefers-reduced-motion`.
+// Keeps copy on the left and imagery on the right from 360px mobile to wide desktop
+// (never stacking vertically), with Framer Motion cross-fade, subtle Ken Burns
+// scale settle, editorial eyebrow kicker, slide counter, and accessible 44x44
+// slide selector controls. Respects `prefers-reduced-motion`.
 
 import * as React from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Link } from 'wouter';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
@@ -18,12 +18,7 @@ import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import type { HeroBannerSlide } from '@/lib/db/repository';
 
 const DEFAULT_ROTATE_MS = 3000;
-
-/** `7` → `০৭` in Bangla, `07` in English — keeps the counter aligned. */
-function twoDigits(value: number, locale: 'bn' | 'en'): string {
-  const digits = formatLocaleNumber(value, locale);
-  return digits.length >= 2 ? digits : `${locale === 'bn' ? '০' : '0'}${digits}`;
-}
+const HERO_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 export interface HeroCarouselProps {
   banners: HeroBannerSlide[];
@@ -32,6 +27,7 @@ export interface HeroCarouselProps {
   ctaFallback: { bn: string; en: string };
   /** Section label for screen readers. */
   ariaLabel: string;
+  /** Editorial kicker fallback shown above the headline. */
   badgeFallback?: { bn: string; en: string };
   /** How long each banner stays before the next fades in (admin setting). */
   rotateMs?: number;
@@ -46,29 +42,23 @@ export function HeroCarousel({
   rotateMs = DEFAULT_ROTATE_MS,
 }: HeroCarouselProps) {
   const ROTATE_MS = Math.min(15_000, Math.max(1_000, rotateMs));
+  const prefersReducedMotion = useReducedMotion();
   const slides = React.useMemo(
-    () => banners.filter((banner) => Boolean(banner) && (banner.titleBn || banner.titleEn || banner.imageUrl)),
-    [banners]
+    () =>
+      banners.filter(
+        (banner) => Boolean(banner) && (banner.titleBn || banner.titleEn || banner.imageUrl),
+      ),
+    [banners],
   );
   const total = slides.length;
-  const [index, setIndex] = React.useState(0);
+  const [[index, direction], setSlideState] = React.useState<[number, number]>([0, 1]);
   const [paused, setPaused] = React.useState(false);
   const [hovered, setHovered] = React.useState(false);
   const [focused, setFocused] = React.useState(false);
-  const [reducedMotion, setReducedMotion] = React.useState(false);
   const [pageHidden, setPageHidden] = React.useState(false);
+  const carouselRef = React.useRef<HTMLElement>(null);
   const touchStartX = React.useRef<number | null>(null);
   const swipeDelta = React.useRef(0);
-
-  // Respect the OS "reduce motion" preference: no auto-rotation, no animation.
-  React.useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const sync = () => setReducedMotion(query.matches);
-    sync();
-    query.addEventListener?.('change', sync);
-    return () => query.removeEventListener?.('change', sync);
-  }, []);
 
   React.useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -80,28 +70,38 @@ export function HeroCarousel({
 
   // Keep the index valid if the admin removes a banner while the page is open.
   React.useEffect(() => {
-    setIndex((current) => (current >= total ? 0 : current));
+    setSlideState(([current, dir]) => (current >= total ? [0, dir] : [current, dir]));
   }, [total]);
 
-  const go = React.useCallback(
-    (next: number) => {
+  const step = React.useCallback(
+    (delta: number) => {
       if (total <= 1) return;
-      setIndex(((next % total) + total) % total);
+      setSlideState(([current]) => [((current + delta) % total + total) % total, delta >= 0 ? 1 : -1]);
     },
-    [total]
+    [total],
   );
-  const goNext = React.useCallback(() => go(index + 1), [go, index]);
-  const goPrev = React.useCallback(() => go(index - 1), [go, index]);
 
-  const autoplay = total > 1 && !reducedMotion && !paused && !hovered && !focused && !pageHidden;
+  const goToSlide = React.useCallback(
+    (targetIdx: number) => {
+      if (total <= 1 || targetIdx < 0 || targetIdx >= total) return;
+      setSlideState(([current]) => [targetIdx, targetIdx >= current ? 1 : -1]);
+    },
+    [total],
+  );
+
+  const goNext = React.useCallback(() => step(1), [step]);
+  const goPrev = React.useCallback(() => step(-1), [step]);
+
+  const autoplay =
+    total > 1 && !prefersReducedMotion && !paused && !hovered && !focused && !pageHidden;
 
   React.useEffect(() => {
     if (!autoplay) return;
-    const timer = window.setTimeout(() => go(index + 1), ROTATE_MS);
+    const timer = window.setTimeout(() => step(1), ROTATE_MS);
     return () => window.clearTimeout(timer);
-  }, [autoplay, go, index]);
+  }, [autoplay, step, index, ROTATE_MS]);
 
-  // Warm the next photo so the cross-fade never shows a blank frame.
+  // Preload the next slide image so transitions never flash blank frames.
   React.useEffect(() => {
     if (total <= 1 || typeof window === 'undefined') return;
     const next = slides[(index + 1) % total];
@@ -110,32 +110,49 @@ export function HeroCarousel({
     img.src = productImageUrl(next.imageUrl);
   }, [index, slides, total]);
 
+  React.useEffect(() => {
+    if (total <= 1 || typeof window === 'undefined') return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!carouselRef.current?.contains(document.activeElement)) return;
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        goNext();
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        goPrev();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [goNext, goPrev, total]);
+
   if (total === 0) return null;
 
-  const active = slides[Math.min(index, total - 1)];
+  const activeIndex = Math.min(index, total - 1);
+  const active = slides[activeIndex];
   const slideTitle = locale === 'bn' ? active.titleBn : active.titleEn;
   const slideSubtitle = locale === 'bn' ? active.subtitleBn : active.subtitleEn;
-  const slideBadge =
-    (locale === 'bn' ? active.badgeBn : active.badgeEn) ||
-    (badgeFallback ? (locale === 'bn' ? badgeFallback.bn : badgeFallback.en) : '');
-  const ctas = locale === 'bn' ? ctaFallback.bn : ctaFallback.en;
+  const fallbackCta = locale === 'bn' ? ctaFallback.bn : ctaFallback.en;
+  const ctaLabel = (locale === 'bn' ? active.ctaLabelBn : active.ctaLabelEn) || fallbackCta;
+  const kickerText = badgeFallback
+    ? locale === 'bn'
+      ? badgeFallback.bn
+      : badgeFallback.en
+    : locale === 'bn'
+    ? 'হাতে বোনা ঐতিহ্য'
+    : 'Handwoven heritage';
 
-  const onKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
-    if (event.key === 'ArrowRight') {
-      event.preventDefault();
-      goNext();
-    } else if (event.key === 'ArrowLeft') {
-      event.preventDefault();
-      goPrev();
-    }
+  const formatSlideNumber = (num: number) => {
+    const raw = formatLocaleNumber(num, locale);
+    const padChar = locale === 'bn' ? '০' : '0';
+    return raw.length < 2 ? `${padChar}${raw}` : raw;
   };
 
   return (
     <section
+      ref={carouselRef}
       aria-roledescription="carousel"
       aria-label={ariaLabel}
-      tabIndex={0}
-      onKeyDown={onKeyDown}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onFocusCapture={() => setFocused(true)}
@@ -155,147 +172,233 @@ export function HeroCarousel({
         const delta = swipeDelta.current;
         touchStartX.current = null;
         swipeDelta.current = 0;
-        if (Math.abs(delta) > 45) {
+        if (Math.abs(delta) > 40) {
           if (delta < 0) goNext();
           else goPrev();
         }
         setPaused(false);
       }}
-      className="hero-carousel group/carousel relative overflow-hidden rounded-[18px] border border-border bg-surface shadow-[var(--store-shadow-card)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--store-accent)]"
+      className="hero-carousel group/carousel relative overflow-hidden rounded-[18px] sm:rounded-[24px] border border-border bg-surface shadow-[var(--store-shadow-card)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--store-accent)]"
     >
-      <div className="grid grid-cols-1 items-stretch lg:grid-cols-12">
-        {/* Copy column — swaps with a short lift so each banner feels authored. */}
-        <div className="order-2 lg:order-1 lg:col-span-6 p-5 pb-6 sm:p-10 lg:p-14 flex flex-col justify-center gap-4 sm:gap-6">
-          <div key={`copy-${active.id}-${locale}`} className="hero-copy space-y-4 sm:space-y-5">
-            {slideBadge && (
-              <p className="flex items-center gap-2.5 font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.16em] text-[var(--store-terracotta)]">
-                <span aria-hidden="true" className="h-px w-8 shrink-0 bg-[var(--store-terracotta)]" />
-                {slideBadge}
-              </p>
-            )}
-
-            <h1 className="font-display text-[2rem] leading-[1.14] tracking-tight text-ink [text-wrap:balance] sm:text-5xl lg:text-[3.4rem]">
-              {slideTitle}
-            </h1>
-
-            {slideSubtitle && (
-              <p className="max-w-xl text-sm leading-[1.75] text-ink/75 sm:text-base">{slideSubtitle}</p>
-            )}
-
-            {active.ctaHref && safeStoreUrl(active.ctaHref) && (
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Link
-                  href={active.ctaHref}
-                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2.5 rounded-full bg-[var(--store-accent)] px-7 py-3 font-mono text-[11px] uppercase tracking-[0.14em] text-white transition-all hover:bg-[var(--store-accent-hover)] hover:shadow-[var(--store-shadow-card-hover)] active:scale-[0.985] sm:w-fit"
-                >
-                  {locale === 'bn' ? active.ctaLabelBn : active.ctaLabelEn || ctas}
-                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                </Link>
-                {total > 1 && (
-                  <p className="font-mono text-[11px] tabular-nums text-ink/55" aria-hidden="true">
-                    {twoDigits(index + 1, locale)}
-                    <span className="mx-1 text-ink/30">/</span>
-                    {twoDigits(total, locale)}
-                  </p>
-                )}
-              </div>
+      {/* Permanent side-by-side 2-column split on ALL screen sizes (360px mobile to desktop) */}
+      <div className="grid grid-cols-12 items-stretch">
+        {/* Left: Editorial Copy Column */}
+        <div className="col-span-7 sm:col-span-6 min-w-0 p-3.5 sm:p-8 md:p-11 lg:p-14 flex flex-col justify-between gap-3 sm:gap-6">
+          {/* Top Editorial Eyebrow & Slide Counter */}
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="inline-flex items-center gap-2 min-w-0">
+              <span
+                aria-hidden="true"
+                className="h-[1.5px] w-4 sm:w-7 bg-[var(--store-terracotta)] shrink-0"
+              />
+              <span className="font-mono text-[9px] sm:text-[11px] uppercase tracking-[0.12em] sm:tracking-[0.16em] text-[var(--store-terracotta)] font-semibold truncate">
+                {kickerText}
+              </span>
+            </div>
+            {total > 1 && (
+              <span className="hidden sm:inline-flex items-center gap-1 font-mono text-[11px] text-ink/75 tabular-nums shrink-0">
+                <span className="font-bold text-ink">{formatSlideNumber(activeIndex + 1)}</span>
+                <span aria-hidden="true">/</span>
+                <span>{formatSlideNumber(total)}</span>
+              </span>
             )}
           </div>
 
-          {/* Progress rail — one segment per uploaded banner. */}
-          {total > 1 && (
-            <div className="flex items-center gap-3 pt-1">
-              <div className="flex flex-1 items-center gap-1.5">
-                {slides.map((slide, slideIndex) => {
-                  const isActive = slideIndex === index;
-                  return (
-                    <button
-                      key={slide.id}
-                      type="button"
-                      aria-pressed={isActive}
-                      aria-label={locale === 'bn' ? `ব্যানার ${slideIndex + 1}` : `Banner ${slideIndex + 1}`}
-                      onClick={() => go(slideIndex)}
-                      className="hero-progress group/segment relative h-6 flex-1 cursor-pointer"
+          {/* Center Animated Copy & Primary Action */}
+          <div className="my-auto py-0.5 sm:py-2">
+            <AnimatePresence initial={false} mode="wait">
+              <motion.div
+                key={`copy-${active.id}-${locale}`}
+                initial={
+                  prefersReducedMotion
+                    ? false
+                    : { opacity: 0, y: 12, x: direction * 8 }
+                }
+                animate={{ opacity: 1, y: 0, x: 0 }}
+                exit={
+                  prefersReducedMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, y: -8, x: direction * -8 }
+                }
+                transition={
+                  prefersReducedMotion
+                    ? { duration: 0 }
+                    : { duration: 0.36, ease: HERO_EASE }
+                }
+                className="space-y-2 sm:space-y-4 lg:space-y-5"
+              >
+                <motion.h1
+                  initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0 }
+                      : { duration: 0.48, delay: 0.03, ease: HERO_EASE }
+                  }
+                  className="font-display font-bold text-[1.1rem] leading-[1.22] tracking-tight text-ink [text-wrap:balance] line-clamp-3 sm:line-clamp-none sm:text-3xl md:text-4xl lg:text-[3.35rem] lg:leading-[1.1]"
+                >
+                  {slideTitle}
+                </motion.h1>
+
+                {slideSubtitle && (
+                  <motion.p
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.48, delay: 0.09, ease: HERO_EASE }
+                    }
+                    className="max-w-xl text-[11px] leading-[1.52] text-ink/80 line-clamp-2 sm:line-clamp-3 sm:text-sm md:text-base sm:leading-[1.7]"
+                  >
+                    {slideSubtitle}
+                  </motion.p>
+                )}
+
+                {active.ctaHref && safeStoreUrl(active.ctaHref) && (
+                  <motion.div
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.46, delay: 0.15, ease: HERO_EASE }
+                    }
+                    className="pt-1 sm:pt-2.5"
+                  >
+                    <Link
+                      href={active.ctaHref}
+                      className="group/cta inline-flex min-h-[44px] sm:min-h-[48px] w-fit max-w-full items-center justify-center gap-1.5 sm:gap-2.5 rounded-full bg-[var(--store-accent)] px-4 sm:px-7 py-2 sm:py-3 font-mono text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] sm:tracking-[0.14em] text-white whitespace-nowrap shadow-[var(--store-shadow-card)] transition-[background-color,box-shadow,transform] duration-200 hover:bg-[var(--store-accent-hover)] hover:shadow-[var(--store-shadow-card-hover)] active:scale-[0.98]"
                     >
-                      <span
-                        className={`absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 overflow-hidden rounded-full transition-colors ${
-                          isActive ? 'bg-ink/15' : 'bg-ink/10 group-hover/segment:bg-ink/20'
-                        }`}
-                      >
-                        {isActive && (
-                          <span
-                            className="hero-progress-fill block h-full w-full origin-left rounded-full bg-[var(--store-accent)]"
-                            style={{
-                              animationDuration: `${ROTATE_MS}ms`,
-                              animationPlayState: autoplay ? 'running' : 'paused',
-                            }}
-                          />
-                        )}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-              <span className="sr-only" aria-live={autoplay ? 'off' : 'polite'}>
-                {slideTitle}
+                      <span className="truncate">{ctaLabel}</span>
+                      <ArrowRight
+                        className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 transition-transform duration-200 ease-out group-hover/cta:translate-x-0.5"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </motion.div>
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+
+          {/* Bottom Slide Progress & Direct Selector Rail (44x44 touch targets) */}
+          {total > 1 ? (
+            <div
+              role="group"
+              aria-label={locale === 'bn' ? 'ব্যানার স্লাইড নির্বাচন' : 'Choose banner slide'}
+              className="flex items-center gap-1 pt-1 border-t border-border/70 -ml-2"
+            >
+              {slides.map((slide, idx) => {
+                const isCurrent = idx === activeIndex;
+                const slideName = (locale === 'bn' ? slide.titleBn : slide.titleEn) || `${idx + 1}`;
+                return (
+                  <button
+                    key={slide.id}
+                    type="button"
+                    onClick={() => goToSlide(idx)}
+                    aria-label={
+                      locale === 'bn'
+                        ? `স্লাইড ${formatLocaleNumber(idx + 1, 'bn')}: ${slideName}`
+                        : `Slide ${idx + 1}: ${slideName}`
+                    }
+                    aria-current={isCurrent ? 'true' : undefined}
+                    className="group/dot inline-flex min-w-[44px] min-h-[44px] items-center justify-center px-1.5 cursor-pointer"
+                  >
+                    <span
+                      className={`block h-1.5 rounded-full transition-all duration-300 ${
+                        isCurrent
+                          ? 'w-7 sm:w-9 bg-[var(--store-accent)]'
+                          : 'w-2.5 sm:w-3.5 bg-border group-hover/dot:bg-ink/45'
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="hidden sm:flex items-center gap-2 pt-2 border-t border-border/70 text-[11px] font-mono text-ink/75">
+              <span>
+                {locale === 'bn'
+                  ? 'সরাসরি কারিগর ও উৎপাদনকারী থেকে সংগৃহীত'
+                  : 'Curated directly from regional artisans'}
               </span>
             </div>
           )}
+
+          <span className="sr-only" aria-live={autoplay ? 'off' : 'polite'}>
+            {slideTitle}
+          </span>
         </div>
 
-        {/* Photo column — stacked slides cross-fade into each other. */}
-        <div className="relative order-1 w-full border-b border-border bg-bg lg:order-2 lg:col-span-6 lg:border-b-0 lg:border-l">
-          <div className="relative aspect-[16/11] w-full sm:aspect-[5/4] lg:aspect-auto lg:h-full lg:min-h-[480px]">
-            {slides.map((slide, slideIndex) => {
-              const isActive = slideIndex === index;
-              const label = locale === 'bn' ? slide.titleBn : slide.titleEn;
-              return (
-                <div
-                  key={slide.id}
-                  aria-hidden={!isActive}
-                  className={`hero-slide absolute inset-0 transition-opacity duration-700 ease-out ${
-                    isActive ? 'opacity-100' : 'pointer-events-none opacity-0'
-                  }`}
-                >
-                  {slide.imageUrl ? (
-                    <HeroSlideImage
-                      slide={slide}
-                      label={label}
-                      alt={isActive ? label : ''}
-                      eager={slideIndex === 0}
-                      zoom={isActive}
-                      rotateMs={ROTATE_MS}
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center bg-[var(--store-accent-soft)]">
-                      <span className="font-display text-3xl text-ink/35">{label}</span>
-                    </div>
-                  )}
+        {/* Right: Framed Editorial Photo Column (stretches side-by-side on all devices) */}
+        <div className="relative col-span-5 sm:col-span-6 overflow-hidden border-l border-border bg-bg min-h-[196px] sm:min-h-[320px] md:min-h-[400px] lg:min-h-[480px]">
+          <AnimatePresence initial={false} mode="sync">
+            <motion.div
+              key={active.id}
+              initial={
+                prefersReducedMotion
+                  ? false
+                  : { opacity: 0, x: direction * 20, scale: 1.07 }
+              }
+              animate={
+                prefersReducedMotion
+                  ? { opacity: 1, x: 0, scale: 1 }
+                  : { opacity: 1, x: 0, scale: 1 }
+              }
+              exit={
+                prefersReducedMotion
+                  ? { opacity: 0 }
+                  : { opacity: 0, x: direction * -14, scale: 1.02 }
+              }
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : {
+                      opacity: { duration: 0.65, ease: HERO_EASE },
+                      x: { duration: 0.72, ease: HERO_EASE },
+                      scale: { duration: Math.max(ROTATE_MS / 1000, 3.2), ease: [0.16, 1, 0.3, 1] },
+                    }
+              }
+              className="absolute inset-0 will-change-transform"
+            >
+              {active.imageUrl ? (
+                <HeroSlideImage
+                  slide={active}
+                  label={slideTitle}
+                  alt={slideTitle}
+                  eager={activeIndex === 0}
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-[var(--store-accent-soft)] p-3 text-center">
+                  <span className="font-display text-base sm:text-3xl text-ink/55">
+                    {slideTitle}
+                  </span>
                 </div>
-              );
-            })}
+              )}
+            </motion.div>
+          </AnimatePresence>
 
-            {total > 1 && (
-              <>
-                <button
-                  type="button"
-                  onClick={goPrev}
-                  aria-label={locale === 'bn' ? 'আগের ব্যানার' : 'Previous banner'}
-                  className="absolute left-3 top-1/2 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/60 bg-white/85 text-ink opacity-100 shadow-[var(--store-shadow-card)] transition-opacity duration-200 hover:bg-white focus-visible:opacity-100 sm:flex lg:opacity-0 lg:group-hover/carousel:opacity-100 lg:focus-visible:opacity-100"
-                >
-                  <ChevronLeft className="h-5 w-5" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={goNext}
-                  aria-label={locale === 'bn' ? 'পরের ব্যানার' : 'Next banner'}
-                  className="absolute right-3 top-1/2 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/60 bg-white/85 text-ink opacity-100 shadow-[var(--store-shadow-card)] transition-opacity duration-200 hover:bg-white focus-visible:opacity-100 sm:flex lg:opacity-0 lg:group-hover/carousel:opacity-100 lg:focus-visible:opacity-100"
-                >
-                  <ChevronRight className="h-5 w-5" aria-hidden="true" />
-                </button>
-              </>
-            )}
-          </div>
+          {total > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={goPrev}
+                aria-label={locale === 'bn' ? 'আগের ব্যানার' : 'Previous banner'}
+                className="absolute left-2.5 sm:left-3.5 top-1/2 z-10 hidden min-h-[44px] min-w-[44px] h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-bg/95 text-ink opacity-100 shadow-[var(--store-shadow-card)] transition-[opacity,transform,background-color] duration-200 hover:bg-white hover:scale-105 active:scale-95 focus-visible:opacity-100 cursor-pointer sm:flex lg:opacity-0 lg:group-hover/carousel:opacity-100 lg:focus-visible:opacity-100"
+              >
+                <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={goNext}
+                aria-label={locale === 'bn' ? 'পরের ব্যানার' : 'Next banner'}
+                className="absolute right-2.5 sm:right-3.5 top-1/2 z-10 hidden min-h-[44px] min-w-[44px] h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-bg/95 text-ink opacity-100 shadow-[var(--store-shadow-card)] transition-[opacity,transform,background-color] duration-200 hover:bg-white hover:scale-105 active:scale-95 focus-visible:opacity-100 cursor-pointer sm:flex lg:opacity-0 lg:group-hover/carousel:opacity-100 lg:focus-visible:opacity-100"
+              >
+                <ChevronRight className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </>
+          )}
         </div>
       </div>
     </section>
@@ -308,17 +411,11 @@ function HeroSlideImage({
   label,
   alt,
   eager,
-  zoom,
-  rotateMs,
 }: {
   slide: HeroBannerSlide;
   label: string;
-  /** Empty for the slides that are not on screen, so they stay out of the a11y tree. */
   alt: string;
   eager: boolean;
-  zoom: boolean;
-  /** Keeps the slow push-in in step with the admin rotation time. */
-  rotateMs: number;
 }) {
   const href = (slide.imageHref ?? '').trim();
   const clickable = Boolean(href) && safeStoreUrl(href);
@@ -331,8 +428,7 @@ function HeroSlideImage({
       loading={eager ? 'eager' : 'lazy'}
       fetchPriority={eager ? 'high' : 'auto'}
       decoding="async"
-      className={`h-full w-full object-cover ${zoom ? 'hero-slide-zoom' : ''}`}
-      style={zoom ? { animationDuration: `${rotateMs}ms` } : undefined}
+      className="h-full w-full object-cover"
     />
   );
   if (!clickable) return image;

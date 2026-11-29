@@ -1,17 +1,18 @@
 'use client';
-import { getStorefrontConfig, safeStoreUrl } from '@/lib/storefront/storefront-config';
+import { getStorefrontConfig } from '@/lib/storefront/storefront-config';
 import { uiText } from '@/lib/i18n/ui-text';
 import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
 
 import { LocalizedText } from '@/components/ui/localized-text';
 
-
 // src/components/storefront/homepage-client.tsx
 // Botanical Heritage Calm — Modern Minimalist Storefront Homepage
 // Features:
-//   - Spacious Split Editorial Hero on Soft Linen with accent CTA (soft token elevation, rule-line kicker)
-//   - Hairline-Divided 4-Pillar Trust Strip (COD, 64-District Courier, 7-Day Returns, Artisan Provenance)
+//   - Spacious Split Editorial Hero on Soft Linen with accent CTA & slide progress rail
+//   - Architectural 4-Pillar Trust Strip (COD, 64-District Courier, 7-Day Returns, Artisan Provenance)
+//   - Interactive Promo Campaign Voucher Bar with 1-Click Copy
 //   - Unified Interactive Collection Showcase with Frameless 4:5 Portrait Product Grid (Zero Duplication)
+//   - Curated Category Editorial Showcase with item counts
 // Design tokens only (tokens.css): no arbitrary hex in UI (HOME-01).
 
 import * as React from 'react';
@@ -24,6 +25,8 @@ import {
   CheckCircle2,
   Tag,
   SlidersHorizontal,
+  Copy,
+  Check,
 } from 'lucide-react';
 import type {
   CategoryRecord,
@@ -56,11 +59,16 @@ export function HomepageClient({
   const locale = useLocaleStore((s) => s.locale);
   const dict = useLocaleStore((s) => s.t());
   const config = getStorefrontConfig(siteSettings);
-  const text = (bn: string, en: string) => locale === 'bn' ? bn : en;
-  const section = (type: string) => siteSettings.homepageSections.find(v => v.type === type);
+  const text = (bn: string, en: string) => (locale === 'bn' ? bn : en);
+  const section = (type: string) => siteSettings.homepageSections.find((v) => v.type === type);
   const visible = (type: string) => section(type)?.enabled ?? false;
   const position = (type: string) => ({ order: section(type)?.order ?? 100 });
-  const budgetLimit = Math.max(1, Math.ceil(Math.max(0, ...products.flatMap(p => p.variants.map(v => v.salePricePoisha))) / 100));
+  const budgetLimit = Math.max(
+    1,
+    Math.ceil(
+      Math.max(0, ...products.flatMap((p) => p.variants.map((v) => v.salePricePoisha))) / 100
+    )
+  );
 
   const [searchQuery, setSearchQuery] = React.useState('');
   const [activeCategorySlug, setActiveCategorySlug] = React.useState<string | null>(
@@ -73,6 +81,7 @@ export function HomepageClient({
   const [inStockOnly, setInStockOnly] = React.useState(false);
   const [maxPriceBdt, setMaxPriceBdt] = React.useState<number>(budgetLimit);
   const [isFilterOpen, setIsFilterOpen] = React.useState(false);
+  const [copiedPromo, setCopiedPromo] = React.useState(false);
   const maxBudgetInputId = React.useId();
   const prevBudgetLimitRef = React.useRef(budgetLimit);
 
@@ -163,6 +172,16 @@ export function HomepageClient({
     setSortBy('popular');
   };
 
+  const handleCopyPromoCode = () => {
+    const code = siteSettings.promoCampaign?.code;
+    if (!code) return;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(code);
+    }
+    setCopiedPromo(true);
+    window.setTimeout(() => setCopiedPromo(false), 1800);
+  };
+
   const browsing = !searchQuery.trim() && !activeCategorySlug;
 
   return (
@@ -175,7 +194,7 @@ export function HomepageClient({
       activeCategorySlug={activeCategorySlug}
       onSelectCategory={setActiveCategorySlug}
     >
-      <div className="max-w-[1600px] mx-auto px-3.5 sm:px-8 lg:px-10 py-4 sm:py-10 pb-8 sm:pb-16 flex flex-col gap-9 sm:gap-18">
+      <div className="max-w-[1600px] mx-auto px-3.5 sm:px-8 lg:px-10 py-4 sm:py-10 pb-8 sm:pb-16 flex flex-col gap-8 sm:gap-16">
         {/* 1. BOTANICAL EDITORIAL HERO (Variation 2) */}
         {browsing && visible('hero') && siteSettings.heroBanners.length > 0 && (
           <div style={position('hero')}>
@@ -190,26 +209,29 @@ export function HomepageClient({
           </div>
         )}
 
-        {/* 2. MINIMALIST 4-PILLAR TRUST STRIP */}
+        {/* 2. ARCHITECTURAL 4-PILLAR TRUST STRIP */}
         {browsing && visible('trust_strip') && siteSettings.trustBadges.length > 0 && (
           <section
             style={position('trust_strip')}
-            aria-label={uiText("Trust guarantees", locale)}
-            className="border-y border-border py-5 sm:py-6 grid grid-cols-2 lg:grid-cols-4 gap-x-3.5 gap-y-5 sm:gap-6"
+            aria-label={uiText('Trust guarantees', locale)}
+            className="rounded-2xl border border-border bg-surface shadow-[var(--store-shadow-card)] overflow-hidden grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-border"
           >
             {siteSettings.trustBadges.map((badge, idx) => {
               const icons = [Truck, RotateCcw, ShieldCheck, CheckCircle2];
               const IconComp = icons[idx % icons.length] ?? ShieldCheck;
               return (
-                <div key={badge.id} className="flex items-start gap-2.5 sm:gap-3.5 min-w-0">
-                  <div className="w-8 h-8 sm:w-10 sm:h-10 shrink-0 rounded-full border border-border bg-accent-soft text-ink flex items-center justify-center">
-                    <IconComp className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
+                <div
+                  key={badge.id}
+                  className="p-3.5 sm:p-6 flex items-start gap-2.5 sm:gap-4 min-w-0 transition-colors hover:bg-bg/60"
+                >
+                  <div className="w-8 h-8 sm:w-11 sm:h-11 shrink-0 rounded-xl border border-border bg-bg text-[var(--store-accent)] shadow-[var(--store-shadow-chrome)] flex items-center justify-center">
+                    <IconComp className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
                   </div>
-                  <div className="min-w-0">
-                    <h2 className="text-xs sm:text-sm font-semibold text-ink leading-snug">
+                  <div className="min-w-0 space-y-0.5 sm:space-y-1">
+                    <h2 className="text-xs sm:text-[15px] font-semibold text-ink leading-snug">
                       {locale === 'bn' ? badge.labelBn : badge.labelEn}
                     </h2>
-                    <p className="text-[11px] sm:text-xs text-ink/80 mt-0.5 leading-snug">
+                    <p className="text-[11px] sm:text-xs text-ink/75 leading-relaxed line-clamp-2">
                       {locale === 'bn' ? badge.descBn : badge.descEn}
                     </p>
                   </div>
@@ -219,245 +241,382 @@ export function HomepageClient({
           </section>
         )}
 
-        {/* 3. PROMO BANNER (If Active) */}
+        {/* 3. EDITORIAL PROMO VOUCHER BANNER (If Active) */}
         {browsing && visible('promo_banner') && siteSettings.promoCampaign.enabled && (
-          <section style={position('promo_banner')} className="p-5 sm:p-6 rounded-xl border border-border bg-surface shadow-[var(--store-shadow-card)] flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <div className="w-10 h-10 rounded-full border border-border bg-bg text-[var(--store-terracotta)] flex items-center justify-center shrink-0">
+          <section
+            style={position('promo_banner')}
+            className="p-4 sm:p-6 lg:px-8 rounded-2xl border border-border bg-surface shadow-[var(--store-shadow-card)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          >
+            <div className="flex items-start sm:items-center gap-3.5 sm:gap-4 min-w-0">
+              <div className="w-11 h-11 rounded-xl border border-border bg-bg text-[var(--store-terracotta)] shadow-[var(--store-shadow-chrome)] flex items-center justify-center shrink-0">
                 <Tag className="w-4 h-4" aria-hidden="true" />
               </div>
-              <div>
-                <p className="font-mono text-[11px] uppercase tracking-[0.1em] text-[var(--store-terracotta)]">
-                  {locale === 'bn'
-                    ? siteSettings.promoCampaign.discountLabelBn
-                    : siteSettings.promoCampaign.discountLabelEn}
-                </p>
-                <h2 className="font-display text-lg sm:text-xl font-bold text-ink mt-0.5">
+              <div className="min-w-0">
+                <div className="inline-flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="h-[1.5px] w-4 bg-[var(--store-terracotta)] shrink-0"
+                  />
+                  <p className="font-mono text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--store-terracotta)]">
+                    {locale === 'bn'
+                      ? siteSettings.promoCampaign.discountLabelBn
+                      : siteSettings.promoCampaign.discountLabelEn}
+                  </p>
+                </div>
+                <h2 className="font-display text-lg sm:text-2xl font-bold text-ink mt-0.5 [text-wrap:balance]">
                   {locale === 'bn'
                     ? siteSettings.promoCampaign.titleBn
                     : siteSettings.promoCampaign.titleEn}
                 </h2>
               </div>
             </div>
-            <div className="flex items-center gap-2.5">
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink/80">
                 {locale === 'bn' ? 'কুপন কোড:' : 'Code:'}
               </span>
-              <span className="px-3.5 py-1.5 rounded-lg text-xs font-mono font-bold border border-accent bg-bg text-ink">
-                {siteSettings.promoCampaign.code}
-              </span>
+              <button
+                type="button"
+                onClick={handleCopyPromoCode}
+                aria-label={
+                  locale === 'bn'
+                    ? `কুপন কোড ${siteSettings.promoCampaign.code} কপি করুন`
+                    : `Copy promo code ${siteSettings.promoCampaign.code}`
+                }
+                className="inline-flex min-h-[44px] items-center gap-2 px-4 py-2 rounded-xl text-xs font-mono font-bold border border-accent bg-bg text-ink hover:bg-accent hover:text-white transition-colors cursor-pointer shadow-[var(--store-shadow-chrome)]"
+              >
+                <span>{siteSettings.promoCampaign.code}</span>
+                {copiedPromo ? (
+                  <Check className="w-3.5 h-3.5 text-success" aria-hidden="true" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 opacity-75" aria-hidden="true" />
+                )}
+              </button>
             </div>
           </section>
         )}
 
         {/* 4. UNIFIED INTERACTIVE CATALOG SHOWCASE */}
-        {(visible('featured_products') || !browsing) && <section id="unified-catalog" style={position('featured_products')} className="space-y-5 sm:space-y-7 scroll-mt-24">
-          {/* Editorial Section Header & Filter Trigger */}
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3.5 sm:gap-4 border-b border-border pb-4">
-            <div className="min-w-0">
-              {browsing && <p className="font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.14em] text-[var(--store-terracotta)] mb-1.5">{text(section('featured_products')?.titleBn ?? '', section('featured_products')?.titleEn ?? '')}</p>}
-              <div className="flex flex-wrap items-baseline gap-2">
-                <h2 className="font-display text-2xl sm:text-4xl font-bold text-ink tracking-tight [text-wrap:balance]">
+        {(visible('featured_products') || !browsing) && (
+          <section
+            id="unified-catalog"
+            style={position('featured_products')}
+            className="space-y-6 sm:space-y-8 scroll-mt-24"
+          >
+            {/* Editorial Section Header & Filter Trigger */}
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-border pb-5">
+              <div className="min-w-0 space-y-1.5">
+                {browsing && (
+                  <div className="inline-flex items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="h-[1.5px] w-5 bg-[var(--store-terracotta)] shrink-0"
+                    />
+                    <p className="font-mono text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--store-terracotta)]">
+                      {text(
+                        section('featured_products')?.titleBn ?? '',
+                        section('featured_products')?.titleEn ?? ''
+                      )}
+                    </p>
+                  </div>
+                )}
+                <div className="flex flex-wrap items-baseline gap-2.5">
+                  <h2 className="font-display text-2xl sm:text-4xl font-bold text-ink tracking-tight [text-wrap:balance]">
+                    {activeCategory
+                      ? locale === 'bn'
+                        ? activeCategory.nameBn
+                        : activeCategory.nameEn
+                      : searchQuery.trim()
+                      ? locale === 'bn'
+                        ? `"${searchQuery}" এর সার্চ ফলাফল`
+                        : `Search results for "${searchQuery}"`
+                      : locale === 'bn'
+                      ? config.collectionTitleBn
+                      : config.collectionTitleEn}
+                  </h2>
+                  <span aria-hidden="true" className="text-ink/60">
+                    ·
+                  </span>
+                  <span className="font-mono text-xs text-ink/80 tabular-nums">
+                    {formatLocaleNumber(displayedProducts.length, locale)}
+                    {locale === 'bn' ? 'টি পণ্য' : ' items'}
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm text-ink/80 max-w-2xl leading-relaxed">
                   {activeCategory
                     ? locale === 'bn'
-                      ? activeCategory.nameBn
-                      : activeCategory.nameEn
-                    : searchQuery.trim()
-                    ? locale === 'bn'
-                      ? `"${searchQuery}" এর সার্চ ফলাফল`
-                      : `Search results for "${searchQuery}"`
+                      ? activeCategory.descriptionBn
+                      : activeCategory.descriptionEn
                     : locale === 'bn'
-                    ? config.collectionTitleBn
-                    : config.collectionTitleEn}
-                </h2>
-                <span aria-hidden="true" className="text-ink/60">·</span>
-                <span className="font-mono text-xs text-ink/80 tabular-nums">
-                  {formatLocaleNumber(displayedProducts.length, locale)}
-                  {locale === 'bn' ? 'টি পণ্য' : ' items'}
-                </span>
+                    ? config.collectionSubtitleBn
+                    : config.collectionSubtitleEn}
+                </p>
               </div>
-              <p className="text-xs sm:text-sm text-ink/80 mt-1">
-                {activeCategory
-                  ? locale === 'bn'
-                    ? activeCategory.descriptionBn
-                    : activeCategory.descriptionEn
-                  : locale === 'bn'
-                  ? config.collectionSubtitleBn
-                  : config.collectionSubtitleEn}
-              </p>
-            </div>
 
-            {/* Filter Drawer Trigger & Reset Button */}
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsFilterOpen(true)}
-                className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-lg font-mono text-[11px] uppercase tracking-[0.1em] border border-accent bg-transparent text-ink hover:bg-accent hover:text-white transition-colors cursor-pointer"
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{locale === 'bn' ? 'ফিল্টার ও বাজেট' : 'Filter & Budget'}</span>
-              </button>
-              {isFiltering && (
+              {/* Filter Drawer Trigger & Reset Button */}
+              <div className="flex items-center gap-2.5 shrink-0">
                 <button
                   type="button"
-                  onClick={resetAllFilters}
-                  className="inline-flex items-center min-h-[44px] px-3.5 py-2 rounded-lg font-mono text-[11px] uppercase tracking-[0.1em] border border-border bg-surface text-ink hover:border-accent transition-colors cursor-pointer"
+                  onClick={() => setIsFilterOpen(true)}
+                  className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-xl font-mono text-[11px] font-semibold uppercase tracking-[0.1em] border border-accent bg-surface text-ink hover:bg-accent hover:text-white transition-colors cursor-pointer shadow-[var(--store-shadow-chrome)]"
                 >
-                  {locale === 'bn' ? 'রিসেট' : 'Reset'}
+                  <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{locale === 'bn' ? 'ফিল্টার ও বাজেট' : 'Filter & Budget'}</span>
                 </button>
-              )}
-            </div>
-          </div>
-
-          {/* Interactive Collection Switcher Bar & Sort Selector */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-1">
-            {/* Editorial Underline Collection Tabs */}
-            <div className="inline-flex items-center gap-4 sm:gap-6 overflow-x-auto scrollbar-none max-w-full">
-              <button
-                type="button"
-                onClick={() => setActiveCollection('all')}
-                aria-pressed={activeCollection === 'all'}
-                className={`min-h-[44px] px-1 py-2.5 font-mono text-xs uppercase tracking-[0.1em] border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-                  activeCollection === 'all'
-                    ? 'border-accent text-ink font-bold'
-                    : 'border-transparent text-ink/80 hover:text-ink'
-                }`}
-              >
-                {locale === 'bn' ? 'সব পণ্য' : 'All Products'}
-              </button>
-
-              {visible('featured_products') && <button
-                type="button"
-                onClick={() => setActiveCollection('featured')}
-                aria-pressed={activeCollection === 'featured'}
-                className={`min-h-[44px] px-1 py-2.5 font-mono text-xs uppercase tracking-[0.1em] border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-                  activeCollection === 'featured'
-                    ? 'border-accent text-ink font-bold'
-                    : 'border-transparent text-ink/80 hover:text-ink'
-                }`}
-              >
-                {locale === 'bn' ? 'নির্বাচিত' : 'Featured'}
-              </button>}
-
-              {visible('best_sellers') && <button
-                type="button"
-                onClick={() => setActiveCollection('best_sellers')}
-                aria-pressed={activeCollection === 'best_sellers'}
-                className={`min-h-[44px] px-1 py-2.5 font-mono text-xs uppercase tracking-[0.1em] border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-                  activeCollection === 'best_sellers'
-                    ? 'border-accent text-ink font-bold'
-                    : 'border-transparent text-ink/80 hover:text-ink'
-                }`}
-              >
-                {locale === 'bn' ? 'বেস্ট সেলার' : 'Best Sellers'}
-              </button>}
-
-              {visible('new_arrivals') && <button
-                type="button"
-                onClick={() => setActiveCollection('new_arrivals')}
-                aria-pressed={activeCollection === 'new_arrivals'}
-                className={`min-h-[44px] px-1 py-2.5 font-mono text-xs uppercase tracking-[0.1em] border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-                  activeCollection === 'new_arrivals'
-                    ? 'border-accent text-ink font-bold'
-                    : 'border-transparent text-ink/80 hover:text-ink'
-                }`}
-              >
-                {locale === 'bn' ? 'নতুন আগমন' : 'New Arrivals'}
-              </button>}
+                {isFiltering && (
+                  <button
+                    type="button"
+                    onClick={resetAllFilters}
+                    className="inline-flex items-center min-h-[44px] px-3.5 py-2 rounded-xl font-mono text-[11px] font-semibold uppercase tracking-[0.1em] border border-border bg-bg text-ink hover:border-accent transition-colors cursor-pointer"
+                  >
+                    {locale === 'bn' ? 'রিসেট' : 'Reset'}
+                  </button>
+                )}
+              </div>
             </div>
 
-            {/* Sort Selector */}
-            <div className="flex items-center gap-2 text-xs pb-1.5">
-              <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink/80 hidden sm:inline">
-                {locale === 'bn' ? 'সাজান:' : 'Sort:'}
-              </span>
-              <select
-                aria-label={uiText("Sort products", locale)}
-                value={sortBy}
-                onChange={(e) =>
-                  setSortBy(
-                    e.target.value as 'popular' | 'price_asc' | 'price_desc' | 'rating'
-                  )
-                }
-                className="min-h-[44px] px-2.5 py-2 text-base lg:text-xs font-medium bg-transparent border-0 border-b border-border text-ink focus:outline-none focus:border-accent"
-              >
-                <option value="popular">
-                  {locale === 'bn' ? 'জনপ্রিয়তা অনুযায়ী' : 'Most Popular'}
-                </option>
-                <option value="price_asc">
-                  {locale === 'bn' ? 'দাম: কম থেকে বেশি' : 'Price: Low to High'}
-                </option>
-                <option value="price_desc">
-                  {locale === 'bn' ? 'দাম: বেশি থেকে কম' : 'Price: High to Low'}
-                </option>
-                <option value="rating">
-                  {locale === 'bn' ? 'টপ রেটেড' : 'Top Rated'}
-                </option>
-              </select>
-            </div>
-          </div>
-
-          {/* Sub-Category Filter Tabs (Clean Editorial Buttons) */}
-          <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-1 pt-1">
-            <button
-              type="button"
-              onClick={() => setActiveCategorySlug(null)}
-              aria-pressed={!activeCategorySlug}
-              className={`min-h-[44px] px-3.5 py-2 rounded-lg font-mono text-[11px] uppercase tracking-[0.08em] border transition-all whitespace-nowrap cursor-pointer ${
-                !activeCategorySlug
-                  ? 'bg-[var(--store-accent)] text-white border-[var(--store-accent)]'
-                  : 'bg-bg text-ink border-border hover:border-accent'
-              }`}
-            >
-              <span>{locale === 'bn' ? 'সকল ক্যাটাগরি' : 'All Categories'}</span>
-            </button>
-            {categories.map((c) => {
-              const count = products.filter((p) => p.categoryId === c.id).length;
-              const isSelected = activeCategorySlug === c.slug;
-              return (
+            {/* Interactive Collection Switcher Bar & Sort Selector */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-2 sm:px-4 sm:py-2.5 shadow-[var(--store-shadow-chrome)]">
+              {/* Segmented Collection Tabs */}
+              <div className="inline-flex items-center gap-1.5 overflow-x-auto scrollbar-none max-w-full">
                 <button
-                  key={c.id}
                   type="button"
-                  onClick={() => setActiveCategorySlug(isSelected ? null : c.slug)}
-                  aria-pressed={isSelected}
-                  className={`min-h-[44px] px-3.5 py-2 rounded-lg font-mono text-[11px] uppercase tracking-[0.08em] border transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
-                    isSelected
-                      ? 'bg-[var(--store-accent)] text-white border-[var(--store-accent)]'
-                      : 'bg-bg text-ink border-border hover:border-accent'
+                  onClick={() => setActiveCollection('all')}
+                  aria-pressed={activeCollection === 'all'}
+                  className={`min-h-[44px] px-3.5 py-2 rounded-xl font-mono text-xs uppercase tracking-[0.08em] transition-all cursor-pointer whitespace-nowrap ${
+                    activeCollection === 'all'
+                      ? 'bg-[var(--store-accent)] text-white font-bold shadow-[var(--store-shadow-chrome)]'
+                      : 'bg-transparent text-ink/80 hover:bg-bg hover:text-ink'
                   }`}
                 >
-                  <span>{locale === 'bn' ? c.nameBn : c.nameEn}</span>
-                  <span className={`text-[10px] tabular-nums ${isSelected ? 'text-white/90' : 'text-ink/80'}`}>
-                    ({formatLocaleNumber(count, locale)})
-                  </span>
+                  {locale === 'bn' ? 'সব পণ্য' : 'All Products'}
                 </button>
+
+                {visible('featured_products') && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveCollection('featured')}
+                    aria-pressed={activeCollection === 'featured'}
+                    className={`min-h-[44px] px-3.5 py-2 rounded-xl font-mono text-xs uppercase tracking-[0.08em] transition-all cursor-pointer whitespace-nowrap ${
+                      activeCollection === 'featured'
+                        ? 'bg-[var(--store-accent)] text-white font-bold shadow-[var(--store-shadow-chrome)]'
+                        : 'bg-transparent text-ink/80 hover:bg-bg hover:text-ink'
+                    }`}
+                  >
+                    {locale === 'bn' ? 'নির্বাচিত' : 'Featured'}
+                  </button>
+                )}
+
+                {visible('best_sellers') && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveCollection('best_sellers')}
+                    aria-pressed={activeCollection === 'best_sellers'}
+                    className={`min-h-[44px] px-3.5 py-2 rounded-xl font-mono text-xs uppercase tracking-[0.08em] transition-all cursor-pointer whitespace-nowrap ${
+                      activeCollection === 'best_sellers'
+                        ? 'bg-[var(--store-accent)] text-white font-bold shadow-[var(--store-shadow-chrome)]'
+                        : 'bg-transparent text-ink/80 hover:bg-bg hover:text-ink'
+                    }`}
+                  >
+                    {locale === 'bn' ? 'বেস্ট সেলার' : 'Best Sellers'}
+                  </button>
+                )}
+
+                {visible('new_arrivals') && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveCollection('new_arrivals')}
+                    aria-pressed={activeCollection === 'new_arrivals'}
+                    className={`min-h-[44px] px-3.5 py-2 rounded-xl font-mono text-xs uppercase tracking-[0.08em] transition-all cursor-pointer whitespace-nowrap ${
+                      activeCollection === 'new_arrivals'
+                        ? 'bg-[var(--store-accent)] text-white font-bold shadow-[var(--store-shadow-chrome)]'
+                        : 'bg-transparent text-ink/80 hover:bg-bg hover:text-ink'
+                    }`}
+                  >
+                    {locale === 'bn' ? 'নতুন আগমন' : 'New Arrivals'}
+                  </button>
+                )}
+              </div>
+
+              {/* Sort Selector */}
+              <div className="flex items-center gap-2 text-xs ml-auto">
+                <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink/80 hidden sm:inline">
+                  {locale === 'bn' ? 'সাজান:' : 'Sort:'}
+                </span>
+                <select
+                  aria-label={uiText('Sort products', locale)}
+                  value={sortBy}
+                  onChange={(e) =>
+                    setSortBy(
+                      e.target.value as 'popular' | 'price_asc' | 'price_desc' | 'rating'
+                    )
+                  }
+                  className="min-h-[44px] px-3 py-2 rounded-xl text-base lg:text-xs font-semibold bg-bg border border-border text-ink focus:outline-none focus:border-accent cursor-pointer"
+                >
+                  <option value="popular">
+                    {locale === 'bn' ? 'জনপ্রিয়তা অনুযায়ী' : 'Most Popular'}
+                  </option>
+                  <option value="price_asc">
+                    {locale === 'bn' ? 'দাম: কম থেকে বেশি' : 'Price: Low to High'}
+                  </option>
+                  <option value="price_desc">
+                    {locale === 'bn' ? 'দাম: বেশি থেকে কম' : 'Price: High to Low'}
+                  </option>
+                  <option value="rating">
+                    {locale === 'bn' ? 'টপ রেটেড' : 'Top Rated'}
+                  </option>
+                </select>
+              </div>
+            </div>
+
+            {/* Frameless 4:5 Portrait Product Grid */}
+            {displayedProducts.length === 0 ? (
+              <EmptyState
+                title={dict.common.noResults}
+                description={
+                  locale === 'bn'
+                    ? 'আপনার নির্বাচিত ফিল্টারে কোনো পণ্য পাওয়া যায়নি। ফিল্টার রিসেট করে আবার চেষ্টা করুন।'
+                    : 'No products matched your active filters. Try resetting the filter.'
+                }
+                actionLabel={locale === 'bn' ? 'সব পণ্য দেখান' : 'Reset All Filters'}
+                onAction={resetAllFilters}
+              />
+            ) : (
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3.5 sm:gap-x-6 gap-y-7 sm:gap-y-11">
+                {displayedProducts.map((product) => (
+                  <ProductCard key={product.productId} product={product} />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* 5. EDITORIAL CATEGORY SHOWCASE */}
+        {browsing && visible('categories') && categories.length > 0 && (
+          <section style={position('categories')} className="space-y-5 sm:space-y-7">
+            <div className="flex items-end justify-between gap-4 border-b border-border pb-4">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="h-[1.5px] w-5 bg-[var(--store-terracotta)] shrink-0"
+                  />
+                  <span className="font-mono text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--store-terracotta)]">
+                    {text('ক্যাটাগরি সংগ্রহ', 'Curated Collections')}
+                  </span>
+                </div>
+                <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink">
+                  {text(
+                    section('categories')?.titleBn ?? 'ক্যাটাগরি অনুযায়ী কেনাকাটা',
+                    section('categories')?.titleEn ?? 'Shop by Category'
+                  )}
+                </h2>
+              </div>
+              <Link
+                href="/shop"
+                className="min-h-[44px] inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.1em] text-ink hover:text-[var(--store-terracotta)] underline underline-offset-4 shrink-0"
+              >
+                <span>{text('সব দেখুন', 'View all')}</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5 sm:gap-5">
+              {categories
+                .filter((c) => !c.parentId)
+                .map((category) => {
+                  const categoryProducts = products.filter((p) => p.categoryId === category.id);
+                  const image = categoryProducts[0]?.images[0];
+                  const catName = text(category.nameBn, category.nameEn);
+                  return (
+                    <Link
+                      key={category.id}
+                      href={`/category/${category.slug}`}
+                      className="group flex flex-col justify-between rounded-2xl border border-border bg-surface p-2.5 sm:p-3 shadow-[var(--store-shadow-card)] hover:border-accent transition-all min-w-0"
+                    >
+                      <div className="relative aspect-[4/5] bg-bg rounded-xl overflow-hidden border border-border/70">
+                        {image ? (
+                          <img
+                            src={productImageUrl(image)}
+                            onError={productImageFallback}
+                            alt={catName}
+                            referrerPolicy="no-referrer"
+                            className="object-cover transition-transform duration-500 group-hover:scale-105"
+                            loading="lazy"
+                            decoding="async"
+                            style={{
+                              position: 'absolute',
+                              height: '100%',
+                              width: '100%',
+                              inset: 0,
+                              color: 'transparent',
+                            }}
+                          />
+                        ) : (
+                          <span className="flex h-full items-center justify-center font-display text-4xl text-[var(--store-accent)]">
+                            {Array.from(catName)[0]}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="pt-2.5 sm:pt-3 px-0.5 flex items-center justify-between gap-1.5 min-w-0">
+                        <div className="min-w-0">
+                          <p className="text-xs sm:text-sm font-semibold text-ink truncate group-hover:text-[var(--store-terracotta)] transition-colors">
+                            {catName}
+                          </p>
+                          <p className="font-mono text-[10px] text-ink/75 tabular-nums">
+                            {formatLocaleNumber(categoryProducts.length, locale)}{' '}
+                            {locale === 'bn' ? 'টি পণ্য' : 'items'}
+                          </p>
+                        </div>
+                        <span className="w-7 h-7 rounded-full border border-border bg-bg flex items-center justify-center shrink-0 text-ink group-hover:bg-[var(--store-accent)] group-hover:text-white group-hover:border-[var(--store-accent)] transition-colors">
+                          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        </span>
+                      </div>
+                    </Link>
+                  );
+                })}
+            </div>
+          </section>
+        )}
+
+        {/* 6. FALLBACK SECTIONS WHEN FEATURED PRODUCTS SECTION IS DISABLED */}
+        {browsing &&
+          !visible('featured_products') &&
+          (['new_arrivals', 'best_sellers'] as const)
+            .filter(visible)
+            .map((type) => {
+              const list =
+                type === 'best_sellers'
+                  ? [...products]
+                      .filter((p) => p.totalSoldCount > 0)
+                      .sort((a, b) => b.totalSoldCount - a.totalSoldCount)
+                  : [...products].reverse();
+              return (
+                list.length > 0 && (
+                  <section key={type} style={position(type)} className="space-y-5 sm:space-y-6">
+                    <div className="flex items-end justify-between gap-4 border-b border-border pb-3">
+                      <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink">
+                        {text(section(type)?.titleBn ?? '', section(type)?.titleEn ?? '')}
+                      </h2>
+                      <Link
+                        href="/shop"
+                        className="min-h-[44px] inline-flex items-center font-mono text-[11px] uppercase tracking-[0.1em] text-ink/85 hover:text-ink underline underline-offset-4 shrink-0"
+                      >
+                        {text('সব পণ্য', 'Shop all')}
+                      </Link>
+                    </div>
+                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3.5 sm:gap-x-6 gap-y-7 sm:gap-y-9">
+                      {list.slice(0, 4).map((product) => (
+                        <ProductCard key={product.productId} product={product} />
+                      ))}
+                    </div>
+                  </section>
+                )
               );
             })}
-          </div>
-
-          {/* Frameless 4:5 Portrait Product Grid */}
-          {displayedProducts.length === 0 ? (
-            <EmptyState
-              title={dict.common.noResults}
-              description={
-                locale === 'bn'
-                  ? 'আপনার নির্বাচিত ফিল্টারে কোনো পণ্য পাওয়া যায়নি। ফিল্টার রিসেট করে আবার চেষ্টা করুন।'
-                  : 'No products matched your active filters. Try resetting the filter.'
-              }
-              actionLabel={locale === 'bn' ? 'সব পণ্য দেখান' : 'Reset All Filters'}
-              onAction={resetAllFilters}
-            />
-          ) : (
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3 sm:gap-x-6 gap-y-6 sm:gap-y-10">
-              {displayedProducts.map((product) => (
-                <ProductCard key={product.productId} product={product} />
-              ))}
-            </div>
-          )}
-        </section>}
-        {browsing && visible('categories') && categories.length > 0 && <section style={position('categories')} className="space-y-5 sm:space-y-6"><div className="flex items-end justify-between gap-4 border-b border-border pb-3"><h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink">{text(section('categories')?.titleBn ?? '', section('categories')?.titleEn ?? '')}</h2><Link href="/shop" className="min-h-[44px] inline-flex items-center font-mono text-[11px] uppercase tracking-[0.1em] text-ink/85 hover:text-ink underline underline-offset-4 shrink-0">{text('সব দেখুন', 'View all')}</Link></div><div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">{categories.filter(c => !c.parentId).map(category => { const image = products.find(p => p.categoryId === category.id)?.images[0]; return <Link key={category.id} href={`/category/${category.slug}`} className="group space-y-2.5 sm:space-y-3 min-w-0"><div className="relative aspect-square bg-surface rounded-xl overflow-hidden border border-border store-product-media">{image ? <img  src={productImageUrl(image)} onError={productImageFallback} alt="" className="object-cover transition-transform duration-500 group-hover:scale-105" loading="lazy" decoding="async" style={{ position: 'absolute', height: '100%', width: '100%', inset: 0, color: 'transparent' }} /> : <span className="flex h-full items-center justify-center font-display text-4xl text-[var(--store-accent)]">{Array.from(text(category.nameBn, category.nameEn))[0]}</span>}</div><span className="flex items-center justify-between gap-1 text-xs sm:text-sm font-medium text-ink"><span className="truncate">{text(category.nameBn, category.nameEn)}</span><ArrowRight className="w-3.5 h-3.5 shrink-0 text-ink/75 group-hover:text-ink" /></span></Link>; })}</div></section>}
-        {browsing && !visible('featured_products') && (['new_arrivals', 'best_sellers'] as const).filter(visible).map(type => { const list = type === 'best_sellers' ? [...products].filter(p => p.totalSoldCount > 0).sort((a,b) => b.totalSoldCount - a.totalSoldCount) : [...products].reverse(); return list.length > 0 && <section key={type} style={position(type)} className="space-y-5 sm:space-y-6"><div className="flex items-end justify-between gap-4 border-b border-border pb-3"><h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink">{text(section(type)?.titleBn ?? '', section(type)?.titleEn ?? '')}</h2><Link href="/shop" className="min-h-[44px] inline-flex items-center font-mono text-[11px] uppercase tracking-[0.1em] text-ink/85 hover:text-ink underline underline-offset-4 shrink-0">{text('সব পণ্য', 'Shop all')}</Link></div><div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-x-3 sm:gap-x-6 gap-y-6 sm:gap-y-8">{list.slice(0,4).map(product => <ProductCard key={product.productId} product={product} />)}</div></section>; })}
       </div>
+
       {/* FILTER DRAWER / SHEET */}
       <ResponsiveSheet
         open={isFilterOpen}
@@ -512,7 +671,10 @@ export function HomepageClient({
               >
                 {locale === 'bn' ? 'সর্বোচ্চ বাজেট' : 'Max Budget'}
               </label>
-              <span className="font-mono font-bold text-[var(--store-accent)]"><LocalizedText source="৳" area="storefront" />{formatLocaleNumber(maxPriceBdt, locale)}</span>
+              <span className="font-mono font-bold text-[var(--store-accent)]">
+                <LocalizedText source="৳" area="storefront" />
+                {formatLocaleNumber(maxPriceBdt, locale)}
+              </span>
             </div>
             <input
               id={maxBudgetInputId}
@@ -550,11 +712,7 @@ export function HomepageClient({
             <Button variant="outline" size="sm" onClick={resetAllFilters}>
               {locale === 'bn' ? 'রিসেট' : 'Reset'}
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setIsFilterOpen(false)}
-            >
+            <Button variant="primary" size="sm" onClick={() => setIsFilterOpen(false)}>
               {locale === 'bn' ? 'প্রয়োগ করুন' : 'Apply'}
             </Button>
           </div>

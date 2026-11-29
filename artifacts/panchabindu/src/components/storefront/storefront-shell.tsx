@@ -12,14 +12,14 @@ import { LocalizedText } from '@/components/ui/localized-text';
 //   - Accent Utility Bar (Delivery, QC Provenance & Helpline)
 //   - Sticky Minimalist Header on Warm Alabaster with Brand Monogram, Pill Live Search, Bilingual Switcher, Wishlist & Cart
 //   - Clean Horizontal Category Navigation Bar
-//   - Mobile Bottom Tab Navigation (Home, Categories, Cart, Account — <= 768px)
-//   - Slide-in / Bottom-Sheet Cart Drawer with 4:5 Portrait Thumbnails & Free Delivery Progress Bar
+//   - Mobile Bottom Tab Navigation (Home, Shop, Wishlist, Cart, Menu — < 768px)
+//   - Slide-in / Bottom-Sheet Cart & Menu Drawers with Free Delivery Progress Bar
 //   - Spacious Editorial Linen Footer
 // Design tokens only (tokens.css): no arbitrary hex in UI (SHELL-01).
 
 import * as React from 'react';
-import { Link } from 'wouter';
-import { useLocation } from 'wouter';
+import { LayoutGroup, motion, useReducedMotion } from 'framer-motion';
+import { Link, useLocation, useSearch } from 'wouter';
 import {
   ShoppingBag,
   Heart,
@@ -37,7 +37,6 @@ import {
   Menu,
   Package,
   ChevronRight,
-  ChevronDown,
   X,
   LogOut,
   CircleUserRound,
@@ -78,11 +77,15 @@ export function StorefrontShell({
   products = [],
   searchQuery: controlledQuery = '',
   onSearchChange: controlledSearchChange,
-  activeCategorySlug,
   onSelectCategory,
   children,
 }: StorefrontShellProps) {
   const [pathname, navigate] = useLocation();
+  const searchString = useSearch();
+  const isWishlistTab = React.useMemo(
+    () => new URLSearchParams(searchString).get('tab') === 'wishlist',
+    [searchString],
+  );
   React.useEffect(() => {
     // Edge-to-edge applies only to storefront pages; do not change admin/vendor viewport behavior.
     const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
@@ -98,6 +101,15 @@ export function StorefrontShell({
     : 'inline-flex bottom-[calc(4.5rem+var(--safe-bottom))] md:bottom-[calc(1.5rem+var(--safe-bottom))]';
   const [localQuery, setLocalQuery] = React.useState('');
   const [scrolled, setScrolled] = React.useState(false);
+  const [hoveredNavId, setHoveredNavId] = React.useState<string | null>(null);
+  const prefersReducedMotion = useReducedMotion();
+  const navSpring = React.useMemo(
+    () =>
+      prefersReducedMotion
+        ? { duration: 0 }
+        : { type: 'spring' as const, stiffness: 460, damping: 36, mass: 0.65 },
+    [prefersReducedMotion],
+  );
   const searchQuery = controlledSearchChange ? controlledQuery : localQuery;
   const onSearchChange = controlledSearchChange ?? setLocalQuery;
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -149,33 +161,41 @@ export function StorefrontShell({
     setIsMenuOpen(false);
     setIsMobileSearchOpen(false);
     setIsSearchFocused(false);
+    setHoveredNavId(null);
   }, [pathname]);
-  const [isCategoryAccordionOpen, setIsCategoryAccordionOpen] = React.useState(true);
 
   // Account menu: sign-in state is read lazily so guests never see a log-out action.
   const [accountMenuOpen, setAccountMenuOpen] = React.useState(false);
   const [accountIdentifier, setAccountIdentifier] = React.useState<string | null>(null);
   const [accountBusy, setAccountBusy] = React.useState(false);
 
+  const refreshAccountStatus = React.useCallback(async () => {
+    try {
+      const response = await fetch('/api/account/orders', { cache: 'no-store' });
+      const data = (await response.json()) as {
+        authenticated?: boolean;
+        identifier?: string;
+        customerPhone?: string;
+        customerEmail?: string | null;
+      };
+      setAccountIdentifier(
+        data.authenticated ? (data.identifier || data.customerPhone || data.customerEmail || '') : null,
+      );
+    } catch {
+      setAccountIdentifier(null);
+    }
+  }, []);
+
   const openAccountMenu = React.useCallback(() => {
     setAccountMenuOpen((open) => !open);
-    void (async () => {
-      try {
-        const response = await fetch('/api/account/orders', { cache: 'no-store' });
-        const data = (await response.json()) as {
-          authenticated?: boolean;
-          identifier?: string;
-          customerPhone?: string;
-          customerEmail?: string | null;
-        };
-        setAccountIdentifier(
-          data.authenticated ? (data.identifier || data.customerPhone || data.customerEmail || '') : null,
-        );
-      } catch {
-        setAccountIdentifier(null);
-      }
-    })();
-  }, []);
+    void refreshAccountStatus();
+  }, [refreshAccountStatus]);
+
+  React.useEffect(() => {
+    if (isMenuOpen) {
+      void refreshAccountStatus();
+    }
+  }, [isMenuOpen, refreshAccountStatus]);
 
   const handleShellLogout = React.useCallback(async () => {
     if (accountBusy) return;
@@ -341,30 +361,7 @@ export function StorefrontShell({
 
   return (
     <div style={{ '--store-accent': config.accentColor } as React.CSSProperties} className={`min-h-[100dvh] flex flex-col min-w-0 storefront-theme storefront-shell bg-bg text-ink ${pathname === '/checkout' ? 'pb-[calc(8.75rem+var(--safe-bottom))] md:pb-24 lg:pb-0' : pathname.startsWith('/product/') ? 'pb-[calc(8.75rem+var(--safe-bottom))] md:pb-0' : 'pb-[calc(4rem+var(--safe-bottom))] md:pb-0'}`}>
-      {/* 1. Accent Top Utility Banner */}
-      {siteSettings.delayBanner.enabled && (
-        <div className="storefront-delay-banner bg-[var(--store-accent)] text-white px-3.5 sm:px-6 lg:px-10 py-1.5 sm:py-2 text-[11px] sm:text-xs tracking-[0.03em]">
-          <div className="max-w-[1600px] mx-auto flex justify-center sm:justify-between items-center gap-4">
-            <p className="flex items-center gap-2 leading-snug sm:leading-relaxed text-center sm:text-left font-normal line-clamp-2 sm:line-clamp-none">
-              <span aria-hidden="true" className="hidden sm:inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-[#E8A98A]" />
-              <span className="line-clamp-2 sm:line-clamp-none">
-                {text(siteSettings.delayBanner.messageBn, siteSettings.delayBanner.messageEn)}
-              </span>
-            </p>
-            {config.showSupportPhone && safeSupportPhoneHref && (
-              <a
-                href={`tel:${safeSupportPhoneHref}`}
-                className="hidden sm:inline-flex gap-2 shrink-0 items-center rounded-full border border-white/25 px-3 py-1 font-mono text-[11px] tracking-[0.06em] hover:border-white/60 hover:bg-white/10 transition-colors"
-              >
-                <PhoneCall className="w-3.5 h-3.5" aria-hidden="true" />
-                {siteSettings.supportPhone}
-              </a>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* 2. Sticky Editorial Header (Compact single row on mobile) */}
+      {/* 1. Sticky Editorial Header (Compact single row on mobile) */}
       <header
         className={`storefront-header sticky top-0 z-40 border-b transition-[box-shadow,border-color,background-color] duration-300 ${
           scrolled
@@ -399,47 +396,120 @@ export function StorefrontShell({
               </Link>
             </div>
 
-            {/* Center: Pill Navigation + Category Menu */}
+            {/* Center: Pill Navigation + Search */}
             <div className="hidden xl:flex flex-1 min-w-0 items-center justify-center gap-4">
-              <nav
-                aria-label={uiText("Main Navigation", locale)}
-                className="flex shrink-0 items-center gap-0.5 rounded-full border border-border/80 bg-surface/70 p-1"
-              >
-                {config.navigation.filter(link => link.enabled).map(link => {
-                  const isActive = pathname === link.href || (link.href !== '/' && pathname.startsWith(link.href));
-                  const isTrackingLink =
-                    link.id === 'order-tracking' || link.href.startsWith('/order-tracking');
-                  if (isTrackingLink) {
-                    return (
-                      <Link
-                        key={link.id}
-                        href={link.href}
-                        className={`whitespace-nowrap shrink-0 inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3 text-[12px] font-semibold transition-colors ${
-                          isActive
-                            ? 'bg-[var(--store-accent)] text-white'
-                            : 'text-ink/80 hover:bg-bg hover:text-ink'
-                        }`}
-                      >
-                        <Package className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{text(link.labelBn, link.labelEn)}</span>
-                      </Link>
-                    );
-                  }
-                  return (
-                    <Link
-                      key={link.id}
-                      href={link.href}
-                      className={`relative whitespace-nowrap shrink-0 inline-flex min-h-[36px] items-center rounded-full px-3 text-[12.5px] tracking-[0.01em] transition-colors ${
-                        isActive
-                          ? 'bg-bg font-semibold text-ink shadow-[var(--store-shadow-chrome)]'
-                          : 'font-medium text-ink/75 hover:bg-bg/80 hover:text-ink'
-                      }`}
+              {(() => {
+                const enabledNavLinks = config.navigation.filter((link) => link.enabled);
+                if (enabledNavLinks.length === 0) return null;
+                return (
+                  <LayoutGroup id="storefront-main-nav">
+                    <nav
+                      aria-label={uiText("Main Navigation", locale)}
+                      onMouseLeave={() => setHoveredNavId(null)}
+                      onBlur={(event) => {
+                        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                          setHoveredNavId(null);
+                        }
+                      }}
+                      className="relative flex shrink-0 items-center gap-0.5 rounded-full border border-border/90 bg-surface/85 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.75),var(--store-shadow-chrome)] transition-[border-color,background-color,box-shadow] duration-200 hover:border-border"
                     >
-                      {text(link.labelBn, link.labelEn)}
-                    </Link>
-                  );
-                })}
-              </nav>
+                      {enabledNavLinks.map((link, index) => {
+                        const isActive =
+                          pathname === link.href ||
+                          (link.href !== '/' && pathname.startsWith(link.href));
+                        const isTrackingLink =
+                          link.id === 'order-tracking' ||
+                          link.href.startsWith('/order-tracking');
+                        const isHovered = hoveredNavId === link.id;
+                        const prevLink = index > 0 ? enabledNavLinks[index - 1] : null;
+                        const prevWasTracking = prevLink
+                          ? prevLink.id === 'order-tracking' ||
+                            prevLink.href.startsWith('/order-tracking')
+                          : false;
+                        const showTrackingDivider = isTrackingLink && index > 0 && !prevWasTracking;
+
+                        return (
+                          <React.Fragment key={link.id}>
+                            {showTrackingDivider && (
+                              <span
+                                aria-hidden="true"
+                                className="mx-1 h-4 w-px shrink-0 bg-border/90"
+                              />
+                            )}
+                            <Link
+                              href={link.href}
+                              aria-current={isActive ? 'page' : undefined}
+                              onMouseEnter={() => setHoveredNavId(link.id)}
+                              onFocus={() => setHoveredNavId(link.id)}
+                              className={`group/nav relative whitespace-nowrap shrink-0 inline-flex min-h-[36px] items-center rounded-full active:scale-[0.98] transition-[color,transform] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--store-accent)] ${
+                                isTrackingLink
+                                  ? `gap-1.5 px-3.5 text-[12px] font-semibold tracking-[0.01em] ${
+                                      isActive
+                                        ? 'text-white'
+                                        : 'text-ink/85 hover:text-ink'
+                                    }`
+                                  : `px-3.5 text-[12.5px] tracking-[0.01em] ${
+                                      isActive
+                                        ? 'font-semibold text-ink'
+                                        : 'font-medium text-ink/75 hover:text-ink'
+                                    }`
+                              }`}
+                            >
+                              {isHovered && !isActive && (
+                                <motion.span
+                                  layoutId="storefront-nav-hover-pill"
+                                  aria-hidden="true"
+                                  transition={navSpring}
+                                  className="pointer-events-none absolute inset-0 rounded-full border border-border/60 bg-bg/85"
+                                />
+                              )}
+                              {isActive && (
+                                <motion.span
+                                  layoutId="storefront-nav-active-pill"
+                                  aria-hidden="true"
+                                  transition={navSpring}
+                                  className={
+                                    isTrackingLink
+                                      ? 'pointer-events-none absolute inset-0 rounded-full bg-[var(--store-accent)] shadow-[var(--store-shadow-card)]'
+                                      : 'pointer-events-none absolute inset-0 rounded-full border border-border/80 bg-bg shadow-[var(--store-shadow-chrome)]'
+                                  }
+                                />
+                              )}
+                              {isTrackingLink ? (
+                                <>
+                                  <Package
+                                    className={`relative z-10 w-3.5 h-3.5 shrink-0 transition-transform duration-200 ease-out group-hover/nav:-translate-y-px group-hover/nav:scale-105 ${
+                                      isActive ? 'text-white' : 'text-[var(--store-accent)]'
+                                    }`}
+                                    aria-hidden="true"
+                                  />
+                                  <span className="relative z-10">
+                                    {text(link.labelBn, link.labelEn)}
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="relative z-10">
+                                    {text(link.labelBn, link.labelEn)}
+                                  </span>
+                                  {isActive && (
+                                    <motion.span
+                                      layoutId="storefront-nav-active-bar"
+                                      aria-hidden="true"
+                                      transition={navSpring}
+                                      className="pointer-events-none absolute inset-x-0 bottom-1 mx-auto z-10 h-[2px] w-4 rounded-full bg-[var(--store-accent)]"
+                                    />
+                                  )}
+                                </>
+                              )}
+                            </Link>
+                          </React.Fragment>
+                        );
+                      })}
+                    </nav>
+                  </LayoutGroup>
+                );
+              })()}
 
               {/* Desktop Live Instant Search (Editorial Underline Style) */}
               <div
@@ -971,16 +1041,16 @@ export function StorefrontShell({
       <main className="flex-1 min-w-0">{children}</main>
 
       {/* 4. Editorial Linen Footer (Variation 2) */}
-      <footer className="border-t border-border bg-surface mt-10 sm:mt-20">
-        <div className="max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-10 py-9 sm:py-14 grid grid-cols-1 md:grid-cols-12 gap-8 sm:gap-10">
-          <div className="md:col-span-5 space-y-4">
+      <footer className="border-t border-border bg-surface mt-7 sm:mt-20">
+        <div className="max-w-[1600px] mx-auto px-3.5 sm:px-8 lg:px-10 py-5 sm:py-14 grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-10">
+          <div className="md:col-span-5 space-y-2.5 sm:space-y-4">
             <Link href="/" aria-label={brandName}>
               <BrandMark settings={siteSettings} compact />
             </Link>
-            <p className="text-sm text-ink/80 leading-7 max-w-sm whitespace-pre-line">
+            <p className="text-xs sm:text-sm text-ink/80 leading-relaxed sm:leading-7 max-w-sm whitespace-pre-line line-clamp-2 sm:line-clamp-none">
               {text(config.footerTextBn, config.footerTextEn)}
             </p>
-            <div className="flex flex-col gap-1.5 text-xs font-mono text-ink/85">
+            <div className="flex flex-wrap sm:flex-col gap-x-4 gap-y-1 text-[11px] sm:text-xs font-mono text-ink/85">
               {safeSupportPhoneHref && (
                 <a href={`tel:${safeSupportPhoneHref}`} className="hover:text-ink break-all">
                   {siteSettings.supportPhone}
@@ -991,34 +1061,38 @@ export function StorefrontShell({
                   {siteSettings.supportEmail}
                 </a>
               )}
-              <p className="font-sans text-xs text-ink/80">
-                {text(siteSettings.aboutContactPage?.helplineHoursBn ?? '', siteSettings.aboutContactPage?.helplineHoursEn ?? '')}
-              </p>
+              {text(siteSettings.aboutContactPage?.helplineHoursBn ?? '', siteSettings.aboutContactPage?.helplineHoursEn ?? '') && (
+                <p className="w-full font-sans text-[11px] sm:text-xs text-ink/75">
+                  {text(siteSettings.aboutContactPage?.helplineHoursBn ?? '', siteSettings.aboutContactPage?.helplineHoursEn ?? '')}
+                </p>
+              )}
             </div>
-            <div className="flex flex-wrap gap-4 text-xs font-mono uppercase tracking-[0.08em]">
-              {config.socialLinks.filter(link => link.enabled && safeStoreUrl(link.href)).map(link => (
-                <a
-                  key={link.id}
-                  href={link.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-ink/85 hover:text-ink underline underline-offset-4"
-                >
-                  {text(link.labelBn, link.labelEn)}
-                </a>
-              ))}
-            </div>
+            {config.socialLinks.some(link => link.enabled && safeStoreUrl(link.href)) && (
+              <div className="flex flex-wrap gap-3.5 sm:gap-4 text-[11px] sm:text-xs font-mono uppercase tracking-[0.08em]">
+                {config.socialLinks.filter(link => link.enabled && safeStoreUrl(link.href)).map(link => (
+                  <a
+                    key={link.id}
+                    href={link.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-ink/85 hover:text-ink underline underline-offset-4"
+                  >
+                    {text(link.labelBn, link.labelEn)}
+                  </a>
+                ))}
+              </div>
+            )}
           </div>
 
-          <div className="grid grid-cols-2 md:contents gap-6">
+          <div className="grid grid-cols-2 md:contents gap-4 sm:gap-6">
             <div className="md:col-span-3">
-              <h2 className="font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-ink/80 mb-3 sm:mb-4">
+              <h2 className="font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.12em] text-ink/80 mb-1.5 sm:mb-4">
                 {text('সাথে থাকুন', 'Explore')}
               </h2>
-              <ul className="space-y-1.5 sm:space-y-2.5 text-sm text-ink/85">
+              <ul className="space-y-0.5 sm:space-y-2.5 text-xs sm:text-sm text-ink/85">
                 {config.footerLinks.filter(link => link.enabled).map(link => (
                   <li key={link.id}>
-                    <Link className="inline-flex min-h-[44px] sm:min-h-[36px] items-center hover:text-ink hover:underline underline-offset-4" href={link.href}>
+                    <Link className="inline-flex min-h-[34px] py-1 sm:min-h-[36px] items-center hover:text-ink hover:underline underline-offset-4" href={link.href}>
                       {text(link.labelBn, link.labelEn)}
                     </Link>
                   </li>
@@ -1027,13 +1101,13 @@ export function StorefrontShell({
             </div>
 
             <div className="md:col-span-4">
-              <h2 className="font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-ink/80 mb-3 sm:mb-4">
+              <h2 className="font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.12em] text-ink/80 mb-1.5 sm:mb-4">
                 {text('নীতিমালা', 'Useful information')}
               </h2>
-              <ul className="space-y-1.5 sm:space-y-2.5 text-sm text-ink/85">
+              <ul className="space-y-0.5 sm:space-y-2.5 text-xs sm:text-sm text-ink/85">
                 {Object.entries(siteSettings.legalPages).map(([slug, page]) => (
                   <li key={slug}>
-                    <Link href={`/legal/${slug}`} className="inline-flex min-h-[44px] sm:min-h-[36px] items-center hover:text-ink hover:underline underline-offset-4">
+                    <Link href={`/legal/${slug}`} className="inline-flex min-h-[34px] py-1 sm:min-h-[36px] items-center hover:text-ink hover:underline underline-offset-4">
                       {text(page.titleBn, page.titleEn)}
                     </Link>
                   </li>
@@ -1043,7 +1117,7 @@ export function StorefrontShell({
           </div>
         </div>
 
-        <div className="storefront-footer-bottom border-t border-border px-4 sm:px-8 lg:px-10 py-5">
+        <div className="storefront-footer-bottom border-t border-border px-3.5 sm:px-8 lg:px-10 py-3.5 sm:py-5">
           <div className="max-w-[1600px] mx-auto flex flex-wrap justify-between items-center gap-3 text-[11px] text-ink/80">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span>
@@ -1085,64 +1159,111 @@ export function StorefrontShell({
           target="_blank"
           rel="noopener noreferrer"
           aria-label={text('WhatsApp — হোয়াটসঅ্যাপে যোগাযোগ', 'WhatsApp — Contact on WhatsApp')}
-          className={`storefront-floating-contact fixed ${floatingContactPosition} z-30 min-h-[44px] items-center rounded-lg bg-[var(--store-accent)] text-white shadow-md px-3.5 sm:px-4 py-2 sm:py-2.5 font-mono text-[11px] uppercase tracking-[0.08em] hover:opacity-90 transition-opacity`}
+          className={`storefront-floating-contact group/wa fixed ${floatingContactPosition} z-30 h-12 w-12 sm:h-12 sm:w-auto items-center justify-center sm:gap-2.5 rounded-full border border-white/20 bg-[var(--store-accent)] sm:pl-2 sm:pr-4 text-white transition-[transform,box-shadow,background-color] duration-200 ease-out hover:-translate-y-0.5 hover:bg-[var(--store-accent-hover)] hover:shadow-[var(--store-shadow-card-hover)] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--store-accent)]`}
         >
-          WhatsApp ↗
+          <span
+            aria-hidden="true"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15 transition-transform duration-200 ease-out group-hover/wa:scale-105"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className="h-[18px] w-[18px]"
+              aria-hidden="true"
+            >
+              <path d="M12.031 2c-5.516 0-9.969 4.453-9.969 9.969 0 1.766.469 3.484 1.344 5L2 22l5.219-1.375a9.923 9.923 0 0 0 4.812 1.25h.005c5.516 0 9.964-4.453 9.964-9.969S17.547 2 12.031 2Zm5.828 14.125c-.25.703-1.438 1.344-2 1.422-.516.078-1.172.109-1.891-.125-.438-.141-.984-.328-1.703-.641-2.984-1.297-4.938-4.328-5.094-4.531-.141-.203-1.219-1.625-1.219-3.094s.766-2.188 1.047-2.484c.266-.297.594-.375.797-.375h.578c.188 0 .438-.078.688.516.25.609.859 2.094.938 2.25.078.156.125.328.031.531-.094.203-.141.328-.297.5-.156.172-.313.391-.453.516-.156.141-.313.297-.141.594.172.297.781 1.281 1.672 2.078 1.156 1.031 2.125 1.344 2.422 1.5.297.141.469.125.641-.078.172-.203.75-.875.953-1.172.203-.297.391-.25.672-.141.281.109 1.766.828 2.063.984.297.156.5.234.578.359.078.125.078.734-.172 1.438Z" />
+            </svg>
+          </span>
+          <span className="hidden sm:inline whitespace-nowrap text-xs font-semibold tracking-[0.02em]">
+            {text('হোয়াটসঅ্যাপ', 'WhatsApp')}
+          </span>
+          <ArrowUpRight
+            className="hidden sm:inline-block h-3.5 w-3.5 shrink-0 opacity-80 transition-transform duration-200 ease-out group-hover/wa:translate-x-0.5 group-hover/wa:-translate-y-0.5 group-hover/wa:opacity-100"
+            aria-hidden="true"
+          />
         </a>
       )}
 
       {/* 5. Mobile 5-Button Bottom Tab Bar (< 768px) */}
       <nav
         aria-label={uiText("Mobile bottom navigation", locale)}
-        className="storefront-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-border bg-bg/95 backdrop-blur safe-bottom-bar"
+        className="storefront-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-border bg-bg/95 backdrop-blur-md safe-bottom-bar"
       >
         <div className="grid grid-cols-5 h-14">
           <Link
             href="/"
             onClick={() => onSelectCategory?.(null)}
             aria-current={pathname === '/' ? 'page' : undefined}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold leading-none active:scale-95 transition-transform ${pathname === '/' ? 'text-[var(--store-accent)]' : 'text-ink/80 hover:text-ink'}`}
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold leading-none active:scale-95 transition-[color,transform] duration-150 ${pathname === '/' ? 'text-[var(--store-accent)]' : 'text-ink/75 hover:text-ink'}`}
           >
-            <Home className="w-[18px] h-[18px]" aria-hidden="true" />
+            <Home className="w-[18px] h-[18px]" strokeWidth={pathname === '/' ? 2.25 : 1.9} aria-hidden="true" />
             <span className="truncate max-w-full">{dict.common.home}</span>
           </Link>
 
           <Link
             href="/shop"
             aria-current={pathname === '/shop' ? 'page' : pathname.startsWith('/category/') || pathname === '/categories' || pathname.startsWith('/product/') || pathname.startsWith('/search') ? 'location' : undefined}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold leading-none active:scale-95 transition-transform ${pathname === '/shop' || pathname.startsWith('/category/') || pathname === '/categories' || pathname.startsWith('/product/') || pathname.startsWith('/search') ? 'text-[var(--store-accent)]' : 'text-ink/80 hover:text-ink'}`}
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold leading-none active:scale-95 transition-[color,transform] duration-150 ${pathname === '/shop' || pathname.startsWith('/category/') || pathname === '/categories' || pathname.startsWith('/product/') || pathname.startsWith('/search') ? 'text-[var(--store-accent)]' : 'text-ink/75 hover:text-ink'}`}
           >
-            <Grid className="w-[18px] h-[18px]" aria-hidden="true" />
+            <Grid className="w-[18px] h-[18px]" strokeWidth={pathname === '/shop' ? 2.25 : 1.9} aria-hidden="true" />
             <span className="truncate max-w-full">{locale === 'bn' ? 'শপ' : 'Shop'}</span>
           </Link>
 
           <Link
-            href="/order-tracking"
-            aria-current={pathname.startsWith('/order-tracking') ? 'page' : undefined}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold leading-none active:scale-95 transition-transform ${pathname.startsWith('/order-tracking') ? 'text-[var(--store-accent)]' : 'text-ink/80 hover:text-ink'}`}
+            href="/account?tab=wishlist"
+            aria-label={dict.common.wishlist}
+            aria-current={pathname === '/account' && isWishlistTab ? 'page' : undefined}
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold leading-none active:scale-95 transition-[color,transform] duration-150 ${pathname === '/account' && isWishlistTab ? 'text-[var(--store-accent)]' : 'text-ink/75 hover:text-ink'}`}
           >
-            <Package className="w-[18px] h-[18px]" aria-hidden="true" />
-            <span className="truncate max-w-full">{locale === 'bn' ? 'ট্র্যাক' : 'Track'}</span>
-          </Link>
-
-          <Link
-            href="/account"
-            aria-current={pathname === '/account' ? 'page' : undefined}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold leading-none active:scale-95 transition-transform ${pathname === '/account' ? 'text-[var(--store-accent)]' : 'text-ink/80 hover:text-ink'}`}
-          >
-            <User className="w-[18px] h-[18px]" aria-hidden="true" />
-            <span className="truncate max-w-full">{dict.common.account}</span>
+            <span className="relative inline-flex">
+              <Heart
+                className={`w-[18px] h-[18px] ${pathname === '/account' && isWishlistTab ? 'fill-current' : ''}`}
+                strokeWidth={pathname === '/account' && isWishlistTab ? 2.1 : 1.9}
+                aria-hidden="true"
+              />
+              {wishlistCount > 0 && (
+                <span className="absolute -top-1.5 -right-2 min-w-[15px] h-[15px] px-1 flex items-center justify-center rounded-full bg-[var(--store-terracotta)] text-[9px] font-mono font-bold text-white tabular-nums leading-none">
+                  {formatLocaleNumber(wishlistCount, locale)}
+                </span>
+              )}
+            </span>
+            <span className="truncate max-w-full">{locale === 'bn' ? 'পছন্দ' : 'Wishlist'}</span>
           </Link>
 
           <button
             type="button"
-            onClick={() => setIsMenuOpen(true)}
+            onClick={() => {
+              setIsMenuOpen(false);
+              setCartOpen(true);
+            }}
+            data-active={isCartOpen ? 'true' : undefined}
+            aria-expanded={isCartOpen}
+            aria-label={dict.common.cart}
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold leading-none cursor-pointer active:scale-95 transition-[color,transform] duration-150 ${isCartOpen ? 'text-[var(--store-accent)]' : 'text-ink/75 hover:text-ink'}`}
+          >
+            <span className="relative inline-flex">
+              <ShoppingBag className="w-[18px] h-[18px]" strokeWidth={isCartOpen ? 2.25 : 1.9} aria-hidden="true" />
+              {totalCartCount > 0 && (
+                <span className="absolute -top-1.5 -right-2 min-w-[15px] h-[15px] px-1 flex items-center justify-center rounded-full bg-[var(--store-accent)] text-[9px] font-mono font-bold text-white tabular-nums leading-none">
+                  {formatLocaleNumber(totalCartCount, locale)}
+                </span>
+              )}
+            </span>
+            <span className="truncate max-w-full">{dict.common.cart}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCartOpen(false);
+              setIsMenuOpen(true);
+            }}
             data-active={isMenuOpen ? 'true' : undefined}
             aria-expanded={isMenuOpen}
             aria-label={locale === 'bn' ? 'মেনু খুলুন' : 'Open menu'}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold leading-none cursor-pointer active:scale-95 transition-transform ${isMenuOpen ? 'text-[var(--store-accent)]' : 'text-ink/80 hover:text-ink'}`}
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold leading-none cursor-pointer active:scale-95 transition-[color,transform] duration-150 ${isMenuOpen ? 'text-[var(--store-accent)]' : 'text-ink/75 hover:text-ink'}`}
           >
-            <Menu className="w-[18px] h-[18px]" aria-hidden="true" />
+            <Menu className="w-[18px] h-[18px]" strokeWidth={isMenuOpen ? 2.25 : 1.9} aria-hidden="true" />
             <span className="truncate max-w-full">{locale === 'bn' ? 'মেনু' : 'Menu'}</span>
           </button>
         </div>
@@ -1309,184 +1430,299 @@ export function StorefrontShell({
       <ResponsiveSheet
         open={isMenuOpen}
         onOpenChange={setIsMenuOpen}
-        title={locale === 'bn' ? 'মেনু ও নেভিগেশন' : 'Menu & Navigation'}
+        title={locale === 'bn' ? 'মেনু' : 'Menu'}
+        description={brandName}
       >
-        <div className="space-y-5">
-          {/* Top Live Order Tracking CTA */}
-          <Link
-            href="/order-tracking"
-            onClick={() => setIsMenuOpen(false)}
-            className="flex items-center justify-between p-3.5 rounded-xl bg-[var(--store-accent)] text-white active:scale-[0.98] transition-transform cursor-pointer"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-white/15 flex items-center justify-center text-white shrink-0">
-                <ShieldCheck className="w-5 h-5" aria-hidden="true" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs sm:text-sm font-bold leading-tight">
-                  {locale === 'bn' ? 'অর্ডার ট্র্যাকিং' : 'Order Tracking'}
-                </p>
-                <p className="text-[11px] opacity-85 mt-0.5 truncate">
-                  {locale === 'bn'
-                    ? 'ট্র্যাকিং আইডি দিয়ে স্ট্যাটাস দেখুন'
-                    : 'Track your parcel status'}
-                </p>
-              </div>
-            </div>
-            <ChevronRight className="w-5 h-5 opacity-90 shrink-0" aria-hidden="true" />
-          </Link>
-
-          {/* Primary Navigation Links + Wishlist */}
-          <div className="space-y-1.5">
-            <p className="px-1 font-mono text-[11px] uppercase tracking-[0.1em] text-ink/60">
-              {locale === 'bn' ? 'প্রধান পেজসমূহ' : 'Main Pages'}
-            </p>
-
-            <div className="grid grid-cols-2 gap-2">
-              {config.navigation.filter(link => link.enabled).map(link => (
-                <Link
-                  key={link.id}
-                  href={link.href}
-                  onClick={() => setIsMenuOpen(false)}
-                  className="p-3 min-h-[44px] min-w-0 break-words flex items-center rounded-lg border border-border bg-bg text-sm font-medium text-ink hover:bg-surface"
-                >
-                  {text(link.labelBn, link.labelEn)}
-                </Link>
-              ))}
-              <Link
-                href="/account?tab=wishlist"
-                onClick={() => setIsMenuOpen(false)}
-                className="p-3 min-h-[44px] min-w-0 flex items-center justify-between gap-2 rounded-lg border border-border bg-bg text-sm font-medium text-ink hover:bg-surface"
-              >
-                <span className="inline-flex items-center gap-1.5 truncate">
-                  <Heart className="w-3.5 h-3.5 text-[var(--store-terracotta)] shrink-0" aria-hidden="true" />
-                  <span className="truncate">{dict.common.wishlist}</span>
-                </span>
-                {wishlistCount > 0 && (
-                  <span className="px-1.5 py-0.5 text-[10px] font-mono bg-[var(--store-terracotta)] text-white rounded-full tabular-nums shrink-0">
-                    {formatLocaleNumber(wishlistCount, locale)}
-                  </span>
-                )}
-              </Link>
-            </div>
-          </div>
-
-          {/* Touch-Friendly Category Accordion */}
-          <div className="space-y-2 border-t border-border pt-4">
-            <button
-              type="button"
-              onClick={() => setIsCategoryAccordionOpen((prev) => !prev)}
-              aria-expanded={isCategoryAccordionOpen}
-              className="w-full min-h-[44px] flex items-center justify-between px-1 py-1 font-mono text-xs uppercase tracking-[0.1em] text-ink cursor-pointer"
+        <motion.div
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+          className="space-y-5 pb-3"
+        >
+          {/* 1. Primary Account & Order Tracking Group */}
+          <div className="space-y-2.5">
+            <div
+              className={`overflow-hidden rounded-2xl border bg-bg shadow-[var(--store-shadow-chrome)] transition-colors ${
+                pathname === '/account' && !isWishlistTab
+                  ? 'border-[var(--store-accent)]'
+                  : 'border-border'
+              }`}
             >
-              <span>
-                {dict.common.categories} ({formatLocaleNumber(categories.length, locale)})
-              </span>
-              <ChevronDown
-                className={`w-4 h-4 transition-transform duration-200 ${
-                  isCategoryAccordionOpen ? 'rotate-180' : ''
-                }`}
-                aria-hidden="true"
-              />
-            </button>
+              <Link
+                href="/account"
+                aria-current={pathname === '/account' && !isWishlistTab ? 'page' : undefined}
+                onClick={() => setIsMenuOpen(false)}
+                className="group/menu flex min-h-[64px] items-center justify-between gap-3 px-4 py-3.5 transition-colors duration-150 hover:bg-surface/70 active:scale-[0.995]"
+              >
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <span
+                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors ${
+                      pathname === '/account' && !isWishlistTab
+                        ? 'bg-[var(--store-accent)] text-white'
+                        : 'bg-[var(--store-accent-soft)] text-[var(--store-accent)]'
+                    }`}
+                  >
+                    {accountIdentifier ? (
+                      <CircleUserRound className="h-5 w-5" aria-hidden="true" />
+                    ) : (
+                      <User className="h-5 w-5" aria-hidden="true" />
+                    )}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-ink leading-snug">
+                      {locale === 'bn' ? 'আমার অ্যাকাউন্ট' : 'My Account'}
+                    </p>
+                    <p
+                      className={`text-xs text-ink/65 mt-0.5 truncate ${
+                        accountIdentifier ? 'font-mono tabular-nums' : ''
+                      }`}
+                    >
+                      {accountIdentifier
+                        ? accountIdentifier
+                        : locale === 'bn'
+                        ? 'সাইন ইন, অর্ডার ও ঠিকানা দেখুন'
+                        : 'Sign in, orders & addresses'}
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight
+                  className="h-4 w-4 shrink-0 text-ink/45 transition-transform duration-150 group-hover/menu:translate-x-0.5 group-hover/menu:text-ink"
+                  aria-hidden="true"
+                />
+              </Link>
 
-            {isCategoryAccordionOpen && (
-              <div className="space-y-1.5 pt-1">
+              {accountIdentifier && (
                 <button
                   type="button"
                   onClick={() => {
-                    if (onSelectCategory) {
-                      onSelectCategory(null);
-                    } else {
-                      navigate('/shop');
-                    }
                     setIsMenuOpen(false);
+                    void handleShellLogout();
                   }}
-                  className={`w-full min-h-[44px] flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold text-left transition-all border cursor-pointer ${
-                    !activeCategorySlug
-                      ? 'bg-[var(--store-accent)] text-white border-[var(--store-accent)]'
-                      : 'bg-bg text-ink border-border hover:bg-surface'
-                  }`}
+                  disabled={accountBusy}
+                  className="flex min-h-[44px] w-full items-center justify-between gap-2 border-t border-border/80 bg-surface/40 px-4 py-2 text-xs font-medium text-[var(--store-terracotta)] transition-colors hover:bg-surface disabled:opacity-60 cursor-pointer"
                 >
-                  <span>{locale === 'bn' ? 'সব কালেকশন' : 'All Collections'}</span>
-                  <ChevronRight className="w-4 h-4 opacity-70" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-2">
+                    <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{locale === 'bn' ? 'লগ আউট করুন' : 'Sign out'}</span>
+                  </span>
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
                 </button>
-
-                {categories.map((cat) => {
-                  const isSelected = activeCategorySlug === cat.slug;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => {
-                        if (onSelectCategory) {
-                          onSelectCategory(cat.slug);
-                        } else {
-                          navigate(`/category/${cat.slug}`);
-                        }
-                        setIsMenuOpen(false);
-                      }}
-                      className={`w-full min-h-[44px] flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold text-left transition-all border cursor-pointer ${
-                        isSelected
-                          ? 'bg-[var(--store-accent)] text-white border-[var(--store-accent)]'
-                          : 'bg-bg text-ink border-border hover:bg-surface'
-                      }`}
-                    >
-                      <span className="truncate">
-                        {locale === 'bn' ? cat.nameBn : cat.nameEn}
-                      </span>
-                      <ChevronRight className="w-4 h-4 opacity-70 shrink-0" aria-hidden="true" />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Footer Options: Language Toggle, Support, Portals */}
-          <div className="pt-4 border-t border-border space-y-2.5">
-            <div className="flex items-center justify-between p-3 border border-border rounded-xl bg-surface">
-              <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink">
-                {locale === 'bn' ? 'ভাষা / Language' : 'Switch Language'}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={toggleLocale}
-                className="font-mono text-xs px-3 min-h-[44px]"
-              >
-                {dict.common.languageToggle}
-              </Button>
+              )}
             </div>
 
-            {safeSupportPhoneHref && (
-              <a
-                href={`tel:${safeSupportPhoneHref}`}
-                className="p-3 min-h-[44px] border border-border rounded-xl bg-surface flex items-center justify-between text-xs hover:border-[var(--store-accent)] transition-colors"
-              >
-                <span className="text-ink/80 font-medium flex items-center gap-2">
-                  <PhoneCall className="w-3.5 h-3.5 text-[var(--store-accent)]" aria-hidden="true" />
-                  <span>{locale === 'bn' ? 'হেল্পলাইন:' : 'Helpline:'}</span>
+            <Link
+              href="/order-tracking"
+              aria-current={
+                pathname === '/order-tracking' || pathname.startsWith('/order-tracking/')
+                  ? 'page'
+                  : undefined
+              }
+              onClick={() => setIsMenuOpen(false)}
+              className="group/track flex min-h-[64px] items-center justify-between gap-3 rounded-2xl bg-[var(--store-accent)] px-4 py-3.5 text-white shadow-[var(--store-shadow-card)] transition-[background-color,transform] duration-150 hover:bg-[var(--store-accent-hover)] active:scale-[0.99]"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/15 text-white">
+                  <Package className="h-5 w-5" aria-hidden="true" />
                 </span>
-                <span className="font-mono font-bold text-ink tabular-nums text-xs">
-                  {siteSettings.supportPhone}
-                </span>
-              </a>
-            )}
-
-            {config.showWhatsApp && whatsappDigits && (
-              <a
-                href={`https://wa.me/${whatsappDigits}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-3 min-h-[44px] rounded-xl border border-success/30 bg-success/10 flex items-center justify-between text-xs font-semibold text-ink"
-              >
-                <span>{text('হোয়াটসঅ্যাপ সাপোর্ট', 'WhatsApp Support')}</span>
-                <ArrowUpRight className="w-4 h-4 text-[var(--store-accent)]" aria-hidden="true" />
-              </a>
-            )}
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold leading-snug">
+                    {locale === 'bn' ? 'অর্ডার ট্র্যাকিং' : 'Order Tracking'}
+                  </p>
+                  <p className="text-xs text-white/80 mt-0.5 truncate">
+                    {locale === 'bn'
+                      ? 'ট্র্যাকিং আইডি দিয়ে পার্সেলের অবস্থা জানুন'
+                      : 'Check your live parcel status'}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight
+                className="h-4 w-4 shrink-0 text-white/85 transition-transform duration-150 group-hover/track:translate-x-0.5"
+                aria-hidden="true"
+              />
+            </Link>
           </div>
-        </div>
+
+          {/* 2. Explore Links (de-duplicated against mobile bottom tab bar) */}
+          {(() => {
+            const drawerLinks = config.navigation.filter((link) => {
+              if (!link.enabled) return false;
+              const cleanHref = link.href.split(/[?#]/)[0]?.replace(/\/+$/, '') || '/';
+              return (
+                link.id !== 'order-tracking' &&
+                cleanHref !== '/order-tracking' &&
+                !cleanHref.startsWith('/order-tracking/') &&
+                cleanHref !== '/account'
+              );
+            });
+            const hasMobileVisibleLink = drawerLinks.some((link) => {
+              const cleanHref = link.href.split(/[?#]/)[0]?.replace(/\/+$/, '') || '/';
+              return cleanHref !== '/' && cleanHref !== '/shop';
+            });
+            if (drawerLinks.length === 0) return null;
+            return (
+              <div className={`${hasMobileVisibleLink ? 'block' : 'hidden md:block'} space-y-2`}>
+                <p className="px-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/55">
+                  <span className="md:hidden">{locale === 'bn' ? 'আরও জানুন' : 'Explore'}</span>
+                  <span className="hidden md:inline">{locale === 'bn' ? 'নেভিগেশন' : 'Navigation'}</span>
+                </p>
+                <div className="overflow-hidden rounded-2xl border border-border bg-bg divide-y divide-border/80">
+                  {drawerLinks.map((link) => {
+                    const cleanHref = link.href.split(/[?#]/)[0]?.replace(/\/+$/, '') || '/';
+                    const isInMobileBottomBar = cleanHref === '/' || cleanHref === '/shop';
+                    const isActive =
+                      pathname === link.href ||
+                      (link.href !== '/' && pathname.startsWith(link.href));
+                    return (
+                      <Link
+                        key={link.id}
+                        href={link.href}
+                        aria-current={isActive ? 'page' : undefined}
+                        onClick={() => setIsMenuOpen(false)}
+                        className={`${
+                          isInMobileBottomBar ? 'hidden md:flex' : 'flex'
+                        } group/link min-h-[50px] items-center justify-between gap-3 px-4 py-3 text-sm transition-colors hover:bg-surface/75 ${
+                          isActive
+                            ? 'bg-[var(--store-accent-soft)]/50 font-semibold text-[var(--store-accent)]'
+                            : 'font-medium text-ink'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-3 min-w-0">
+                          {cleanHref === '/' ? (
+                            <Home className="h-4 w-4 shrink-0 text-ink/55" aria-hidden="true" />
+                          ) : cleanHref === '/shop' ? (
+                            <Grid className="h-4 w-4 shrink-0 text-ink/55" aria-hidden="true" />
+                          ) : null}
+                          <span className="truncate">{text(link.labelBn, link.labelEn)}</span>
+                        </span>
+                        <ChevronRight
+                          className={`h-4 w-4 shrink-0 transition-transform duration-150 group-hover/link:translate-x-0.5 ${
+                            isActive ? 'text-[var(--store-accent)]' : 'text-ink/40'
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </Link>
+                    );
+                  })}
+                  {/* Wishlist link for tablet only (mobile bottom bar already has Wishlist) */}
+                  <Link
+                    href="/account?tab=wishlist"
+                    aria-current={pathname === '/account' && isWishlistTab ? 'page' : undefined}
+                    onClick={() => setIsMenuOpen(false)}
+                    className={`hidden md:flex group/wish min-h-[50px] items-center justify-between gap-3 px-4 py-3 text-sm transition-colors hover:bg-surface/75 ${
+                      pathname === '/account' && isWishlistTab
+                        ? 'bg-[var(--store-accent-soft)]/50 font-semibold text-[var(--store-accent)]'
+                        : 'font-medium text-ink'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-3 truncate">
+                      <Heart
+                        className={`h-4 w-4 text-[var(--store-terracotta)] shrink-0 ${
+                          pathname === '/account' && isWishlistTab ? 'fill-current' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{dict.common.wishlist}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-2 shrink-0">
+                      {wishlistCount > 0 && (
+                        <span className="font-mono text-xs font-semibold text-[var(--store-terracotta)] tabular-nums">
+                          {formatLocaleNumber(wishlistCount, locale)}
+                        </span>
+                      )}
+                      <ChevronRight
+                        className="h-4 w-4 text-ink/40 transition-transform duration-150 group-hover/wish:translate-x-0.5"
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </Link>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* 3. Preferences & Support Grouped Card */}
+          <div className="space-y-2">
+            <p className="px-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/55">
+              {locale === 'bn' ? 'সেটিংস ও সহায়তা' : 'Preferences & Support'}
+            </p>
+            <div className="overflow-hidden rounded-2xl border border-border bg-surface/65 divide-y divide-border/80">
+              <div className="flex min-h-[54px] items-center justify-between gap-3 px-4 py-2.5">
+                <span className="text-xs font-semibold text-ink">
+                  {locale === 'bn' ? 'ভাষা' : 'Language'}
+                </span>
+                <button
+                  type="button"
+                  onClick={toggleLocale}
+                  aria-label={uiText("Toggle language", locale)}
+                  className="inline-flex min-h-[40px] items-center gap-0.5 rounded-full border border-border bg-bg p-0.5 font-mono text-[11px] tracking-[0.06em] cursor-pointer transition-colors hover:border-[var(--store-accent)]"
+                >
+                  <span
+                    className={`inline-flex min-h-[32px] items-center rounded-full px-3 transition-colors ${
+                      locale === 'bn'
+                        ? 'bg-[var(--store-accent)] font-bold text-white'
+                        : 'text-ink/65'
+                    }`}
+                  >
+                    BN
+                  </span>
+                  <span
+                    className={`inline-flex min-h-[32px] items-center rounded-full px-3 transition-colors ${
+                      locale === 'en'
+                        ? 'bg-[var(--store-accent)] font-bold text-white'
+                        : 'text-ink/65'
+                    }`}
+                  >
+                    EN
+                  </span>
+                </button>
+              </div>
+
+              {safeSupportPhoneHref && (
+                <a
+                  href={`tel:${safeSupportPhoneHref}`}
+                  className="flex min-h-[54px] items-center justify-between gap-3 px-4 py-3 text-xs transition-colors hover:bg-bg"
+                >
+                  <span className="inline-flex items-center gap-3 font-medium text-ink">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--store-accent-soft)] text-[var(--store-accent)]">
+                      <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                    <span>{locale === 'bn' ? 'হেল্পলাইন' : 'Helpline'}</span>
+                  </span>
+                  <span className="font-mono font-bold text-ink tabular-nums text-xs">
+                    {siteSettings.supportPhone}
+                  </span>
+                </a>
+              )}
+
+              {config.showWhatsApp && whatsappDigits && (
+                <a
+                  href={`https://wa.me/${whatsappDigits}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group/mwa flex min-h-[54px] items-center justify-between gap-3 px-4 py-3 text-xs font-semibold text-ink transition-colors hover:bg-bg"
+                >
+                  <span className="inline-flex items-center gap-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--store-accent)] text-white">
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="currentColor"
+                        className="h-4 w-4"
+                        aria-hidden="true"
+                      >
+                        <path d="M12.031 2c-5.516 0-9.969 4.453-9.969 9.969 0 1.766.469 3.484 1.344 5L2 22l5.219-1.375a9.923 9.923 0 0 0 4.812 1.25h.005c5.516 0 9.964-4.453 9.964-9.969S17.547 2 12.031 2Zm5.828 14.125c-.25.703-1.438 1.344-2 1.422-.516.078-1.172.109-1.891-.125-.438-.141-.984-.328-1.703-.641-2.984-1.297-4.938-4.328-5.094-4.531-.141-.203-1.219-1.625-1.219-3.094s.766-2.188 1.047-2.484c.266-.297.594-.375.797-.375h.578c.188 0 .438-.078.688.516.25.609.859 2.094.938 2.25.078.156.125.328.031.531-.094.203-.141.328-.297.5-.156.172-.313.391-.453.516-.156.141-.313.297-.141.594.172.297.781 1.281 1.672 2.078 1.156 1.031 2.125 1.344 2.422 1.5.297.141.469.125.641-.078.172-.203.75-.875.953-1.172.203-.297.391-.25.672-.141.281.109 1.766.828 2.063.984.297.156.5.234.578.359.078.125.078.734-.172 1.438Z" />
+                      </svg>
+                    </span>
+                    <span>{text('হোয়াটসঅ্যাপ সাপোর্ট', 'WhatsApp Support')}</span>
+                  </span>
+                  <ArrowUpRight
+                    className="h-4 w-4 text-[var(--store-accent)] transition-transform duration-150 group-hover/mwa:translate-x-0.5 group-hover/mwa:-translate-y-0.5"
+                    aria-hidden="true"
+                  />
+                </a>
+              )}
+            </div>
+          </div>
+        </motion.div>
       </ResponsiveSheet>
     </div>
   );

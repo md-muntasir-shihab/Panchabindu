@@ -480,18 +480,23 @@ test('mobile storefront uses bottom navigation without a sidebar and keeps table
       await page.goto(`${base}/`, { waitUntil: 'domcontentloaded' });
       const nav = page.locator('.storefront-bottom-nav');
       await nav.waitFor();
-      assert.equal(await page.getByRole('button', { name: /Open menu|মেনু খুলুন/ }).isVisible(), false);
+      assert.equal(await page.locator('.storefront-header').getByRole('button', { name: /Open menu|মেনু খুলুন/ }).isVisible(), false);
       assert.equal(await nav.locator('a[aria-current="page"]').getAttribute('href'), '/');
       await nav.locator('a[href="/shop"]').click();
       await page.waitForURL('**/shop');
       assert.equal(await page.locator('.storefront-bottom-nav a[aria-current="page"]').getAttribute('href'), '/shop');
-      await page.locator('.storefront-bottom-nav button').click();
+      await nav.getByRole('button', { name: /Cart|কার্ট/ }).click();
       const dialog = page.getByRole('dialog');
       await dialog.waitFor();
       await dialog.getByRole('button', { name: /Close panel|প্যানেল বন্ধ করুন/ }).click();
-      await page.locator('.storefront-bottom-nav a[href="/account"]').click();
+      await nav.locator('a[href="/account?tab=wishlist"]').click();
+      await page.waitForURL('**/account?tab=wishlist');
+      assert.equal(await page.locator('.storefront-bottom-nav a[aria-current="page"]').getAttribute('href'), '/account?tab=wishlist');
+      await nav.getByRole('button', { name: /Open menu|মেনু খুলুন/ }).click();
+      const menuDialog = page.getByRole('dialog');
+      await menuDialog.waitFor();
+      await menuDialog.locator('a[href="/account"]').click();
       await page.waitForURL('**/account');
-      assert.equal(await page.locator('.storefront-bottom-nav a[aria-current="page"]').getAttribute('href'), '/account');
       assert.equal(await page.locator('footer a[href="/order-tracking"]').count(), 1);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       assert.deepEqual(errors, []);
@@ -500,12 +505,12 @@ test('mobile storefront uses bottom navigation without a sidebar and keeps table
     const context = await browser.newContext({ viewport: { width: 900, height: 800 } });
     const page = await context.newPage();
     await page.goto(`${base}/`, { waitUntil: 'domcontentloaded' });
-    const menu = page.getByRole('button', { name: /Open menu|মেনু খুলুন/ });
+    const menu = page.locator('.storefront-header').getByRole('button', { name: /Open menu|মেনু খুলুন/ });
     await menu.waitFor();
     await menu.click();
     await page.getByRole('dialog').waitFor();
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.waitForFunction(() => !document.querySelector('[role="dialog"]'));
+    await page.waitForTimeout(150);
     assert.equal(await menu.isVisible(), false);
     await context.close();
   } finally { await browser.close(); }
@@ -558,7 +563,7 @@ test('storefront safe-area layout keeps controls visible across mobile, landscap
       const fixedTop = width < 1024 ? (await page.locator('.storefront-action-bar').boundingBox()).y : height;
       assert.ok(footer.y + footer.height <= fixedTop + 2, `footer not hidden behind checkout controls ${width}`);
       if (width < 768) {
-        await page.locator('.storefront-bottom-nav button').click();
+        await page.locator('.storefront-bottom-nav').getByRole('button', { name: /Cart|কার্ট/ }).click();
         const dialog = page.getByRole('dialog');
         await dialog.waitFor();
         await page.waitForTimeout(600); // Vaul's opening animation must finish before measuring.

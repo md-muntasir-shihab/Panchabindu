@@ -43,7 +43,6 @@
    shell and fixed controls respect device cutouts in portrait and landscape. */
 .storefront-shell { padding-left: var(--safe-left); padding-right: var(--safe-right); }
 .storefront-header { padding-top: var(--safe-top); }
-.storefront-delay-banner { padding-top: calc(0.45rem + var(--safe-top)); }
 .storefront-bottom-nav { padding-left: var(--safe-left); padding-right: var(--safe-right); }
 .storefront-floating-contact { right: max(1rem, calc(var(--safe-right) + 1rem)); }
 .storefront-action-bar { padding-left: calc(0.75rem + var(--safe-left)); padding-right: calc(0.75rem + var(--safe-right)); }
@@ -86,33 +85,8 @@
   box-shadow: 0 1px 2px rgba(27, 67, 50, 0.05), 0 6px 20px rgba(27, 67, 50, 0.04);
 }
 
-/* 2. Editorial underline animation on desktop nav links.
-      The JSX already renders border-b-2 transparent links; we keep that
-      structure and animate the underline via a pseudo-element instead of
-      relying only on the static border color jump. */
-.storefront-header nav a {
-  position: relative;
-}
-.storefront-header nav a::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 6px;
-  height: 2px;
-  background-color: var(--store-accent);
-  transform: scaleX(0);
-  transform-origin: left center;
-  transition: transform 0.25s ease;
-}
-.storefront-header nav a:hover::after,
-.storefront-header nav a:focus-visible::after {
-  transform: scaleX(1);
-}
-/* Active links keep the underline permanently. */
-.storefront-header nav a[class*="border-accent"]::after {
-  transform: scaleX(1);
-}
+/* 2. Desktop nav links handle hover/active motion via framer-motion pills
+      inside storefront-shell.tsx so there is no clashing bottom border jump. */
 
 /* 3. Search input: accent underline grows in on focus (replaces the instant
       border-color swap) and the caret adopts the accent hue. */
@@ -194,33 +168,8 @@
   .checkout-header-note { padding: .4rem .7rem; }
 }
 
-/* ==========================================================================
-   Hero carousel — auto-rotating banners uploaded from the admin panel.
-   Motion is decorative only; everything degrades to a static slide when the
-   visitor prefers reduced motion.
-   ========================================================================== */
+/* Hero carousel focus offset — motion is handled by Framer Motion with useReducedMotion. */
 .hero-carousel:focus-visible { outline-offset: 3px; }
-.hero-copy { animation: hero-copy-lift 0.55s cubic-bezier(0.22, 0.61, 0.36, 1) both; }
-.hero-slide-zoom { animation: hero-slide-push 9s ease-out both; }
-.hero-progress-fill { animation-name: hero-progress-run; animation-timing-function: linear; animation-fill-mode: both; }
-
-@keyframes hero-copy-lift {
-  from { opacity: 0; transform: translateY(14px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@keyframes hero-slide-push {
-  from { transform: scale(1.015); }
-  to { transform: scale(1.07); }
-}
-@keyframes hero-progress-run {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hero-copy, .hero-slide-zoom, .hero-progress-fill { animation: none !important; }
-  .hero-progress-fill { transform: scaleX(1); opacity: .45; }
-}
 
 /* ==========================================================================
    Admin ERP typography layer

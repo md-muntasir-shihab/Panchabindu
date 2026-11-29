@@ -520,7 +520,7 @@ function getInitialSeedState(): ErpPersistentState {
     courierSenderPostCode: '1205',
     defaultBdPostServiceType: 'vpp_cod',
     delayBanner: {
-      enabled: true,
+      enabled: false,
       messageBn: 'ঢাকার ভেতরে ২৪-৪৮ ঘণ্টায় এবং ঢাকার বাইরে ২-৪ কার্যদিবসে নিশ্চিত ডেলিভারি।',
       messageEn: 'Guaranteed delivery within 24-48h inside Dhaka and 2-4 days nationwide.',
     },

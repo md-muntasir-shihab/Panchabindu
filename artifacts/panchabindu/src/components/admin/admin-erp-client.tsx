@@ -486,7 +486,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const [payoutsOpenCreateMode, setPayoutsOpenCreateMode] = React.useState<'request' | 'direct' | null>(null);
   const [messagingSubTab, setMessagingSubTab] = React.useState<MessagingHubSubTab>('customer');
   const [focusedInquiryId, setFocusedInquiryId] = React.useState<string | null>(null);
-  const [openNavGroups, setOpenNavGroups] = React.useState<string[]>(['overview']);
+  const [openNavGroups, setOpenNavGroups] = React.useState<string[]>(['overview', 'settings']);
   React.useEffect(() => {
     const group = ADMIN_NAV_GROUPS.find((entry) => entry.keys.includes(activeTab));
     if (group) setOpenNavGroups((open) => open.includes(group.id) ? open : [...open, group.id]);
@@ -1291,13 +1291,53 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   };
 
   const handleExportOrders = () => {
-    const exportRows = filteredOrders;
+    const exportRows = filteredOrders.map((order) => ({
+      orderNo: order.orderNo ?? '',
+      createdAt: order.createdAt ?? '',
+      customerName: order.customerName ?? '',
+      customerPhone: order.customerPhone ?? '',
+      districtNameBn: order.districtNameBn ?? '',
+      upazilaNameBn: order.upazilaNameBn ?? '',
+      streetAddress: order.streetAddress ?? '',
+      itemDescSummary:
+        order.itemDescSummary ||
+        (order.items ?? [])
+          .map((i) => `${i.productNameBn} (${i.variantTitleBn}) x${i.quantity}`)
+          .join('; '),
+      totalPayableBdt: ((order.totalPayablePoisha ?? 0) / 100).toFixed(2),
+      deliveryChargeBdt: ((order.deliveryChargePoisha ?? 0) / 100).toFixed(2),
+      paymentMethod: order.paymentMethod ?? '',
+      manualPaymentTrxId: order.manualPaymentTrxId ?? '',
+      customerNote: order.customerNote || order.specialInstruction || '',
+      status: order.status ?? '',
+      ...order,
+    }));
     if (exportRows.length === 0) {
       setActionFeedback({ type: 'error', text: 'এক্সপোর্ট করার মতো কোনো অর্ডার নেই।' });
       return;
     }
 
-    const keys = Array.from(new Set(exportRows.flatMap((order) => Object.keys(order))));
+    const priorityKeys = [
+      'orderNo',
+      'createdAt',
+      'customerName',
+      'customerPhone',
+      'districtNameBn',
+      'upazilaNameBn',
+      'streetAddress',
+      'itemDescSummary',
+      'totalPayableBdt',
+      'deliveryChargeBdt',
+      'paymentMethod',
+      'manualPaymentTrxId',
+      'customerNote',
+      'status',
+    ];
+    const allKeys = Array.from(new Set(exportRows.flatMap((order) => Object.keys(order))));
+    const keys = [
+      ...priorityKeys,
+      ...allKeys.filter((k) => !priorityKeys.includes(k)),
+    ];
     const csvValue = (value: unknown) => {
       const raw = (typeof value === 'string' ? value : JSON.stringify(value ?? '')).replace(
         /\r\n|\r|\n/g,
@@ -1322,9 +1362,13 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `panchabindu-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+    anchor.download = `orders-backup-${new Date().toISOString().slice(0, 10)}.csv`;
     anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setActionFeedback({
+      type: 'success',
+      text: `${exportRows.length} টি অর্ডারের CSV ব্যাকআপ ফাইল সফলভাবে ডাউনলোড হয়েছে।`,
+    });
   };
 
   const handleSyncCourierTracking = async () => {
@@ -2213,10 +2257,10 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       items: [
         {
           key: 'control_center',
-          labelBn: 'কন্ট্রোল সেন্টার',
-          labelEn: 'Control Center',
-          fullLabelBn: 'কন্ট্রোল সেন্টার ও সিকিউরিটি',
-          fullLabelEn: 'Control Center & Security',
+          labelBn: 'কন্ট্রোল সেন্টার ও স্টোর ডিজাইন',
+          labelEn: 'Control Center & Store Design',
+          fullLabelBn: 'স্টোর ডিজাইন, কনটেন্ট ও কন্ট্রোল সেন্টার',
+          fullLabelEn: 'Store Design, Content & Control Center',
           icon: <Sliders className="w-4 h-4 shrink-0" aria-hidden="true" />,
           hidden: !isSuperAdmin,
         },
@@ -2256,23 +2300,23 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       {/* Admin ERP Side Navigation Panel — editorial rail */}
       <aside
         aria-label={locale === 'bn' ? 'অ্যাডমিন নেভিগেশন' : 'Admin navigation'}
-        className={`fixed lg:sticky top-0 lg:top-[var(--preview-banner-h,0px)] left-0 z-50 flex h-[100dvh] shrink-0 flex-col border-r border-border bg-surface transition-[width,transform] duration-200 ease-out motion-reduce:transition-none lg:h-[calc(100dvh-var(--preview-banner-h,0px))] w-[min(17rem,86vw)] ${
+        className={`fixed lg:sticky top-0 lg:top-[var(--preview-banner-h,0px)] left-0 z-50 flex h-[100dvh] shrink-0 flex-col border-r border-border bg-surface transition-[width,transform] duration-200 ease-out motion-reduce:transition-none lg:h-[calc(100dvh-var(--preview-banner-h,0px))] w-[min(17.5rem,86vw)] ${
           isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-        } ${isSidebarCollapsed ? 'lg:w-[4.75rem]' : 'lg:w-[17rem]'}`}
+        } ${isSidebarCollapsed ? 'lg:w-[4.75rem]' : 'lg:w-[17.5rem]'}`}
       >
         {/* Brand zone — brand tile + account chip share one block and one hairline. */}
-        <div className="shrink-0 border-b border-border/70">
-          <div className="flex h-14 items-center justify-between gap-2 px-3">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-ink text-sm font-bold text-bg">
+        <div className="shrink-0 border-b border-border/80 bg-bg/50">
+          <div className="flex min-h-[3.75rem] items-center justify-between gap-2.5 px-3.5 py-2.5">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#1B4332] text-sm font-bold text-[#FDFCF8] shadow-xs ring-1 ring-[#1B4332]/15">
                 <LocalizedText source={"প"} area="admin" />{" "}
               </div>
               {!isSidebarCollapsed && (
                 <div className="min-w-0">
-                  <p className="truncate font-display text-[1.15rem] font-semibold leading-tight tracking-tight text-ink">
+                  <p className="truncate font-display text-[1.2rem] font-bold leading-tight tracking-tight text-ink">
                     {brandName}
                   </p>
-                  <p className="truncate font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
+                  <p className="truncate font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted">
                     <LocalizedText source={"Panchabindu ERP"} area="admin" />{" "}
                   </p>
                 </div>
@@ -2284,7 +2328,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               <button
                 type="button"
                 onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-                className="hidden lg:flex min-w-11 min-h-11 items-center justify-center rounded-[var(--radius-sm)] text-muted transition-colors hover:bg-bg hover:text-ink cursor-pointer"
+                className="hidden lg:flex min-w-11 min-h-11 items-center justify-center rounded-lg border border-transparent text-muted transition-colors hover:border-border/80 hover:bg-bg hover:text-ink cursor-pointer"
                 title={isSidebarCollapsed ? 'সাইডবার প্রসারিত করুন' : 'সাইডবার সংকুচিত করুন'}
                 aria-label={isSidebarCollapsed ? (locale === 'bn' ? 'সাইডবার প্রসারিত করুন' : 'Expand sidebar') : (locale === 'bn' ? 'সাইডবার সংকুচিত করুন' : 'Collapse sidebar')}
               >
@@ -2297,7 +2341,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               <button
                 type="button"
                 onClick={() => setIsMobileSidebarOpen(false)}
-                className="lg:hidden w-11 h-11 flex items-center justify-center rounded-[var(--radius-sm)] text-muted cursor-pointer hover:bg-bg hover:text-ink"
+                className="lg:hidden w-11 h-11 flex items-center justify-center rounded-lg border border-transparent text-muted cursor-pointer hover:border-border/80 hover:bg-bg hover:text-ink"
                 aria-label={locale === 'bn' ? 'মেনু বন্ধ করুন' : 'Close menu'}
               >
                 <ChevronLeft className="w-4 h-4" aria-hidden="true" />
@@ -2305,18 +2349,22 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             </div>
           </div>
 
-          {/* Account chip — quiet, lives in the same block as the brand */}
-          <div className={isSidebarCollapsed ? 'px-2 pb-3 lg:px-2' : 'px-3 pb-3'}>
-            <div className={`flex items-center gap-2.5 rounded-[var(--radius-md)] border border-border/70 bg-bg/60 px-2.5 py-2 ${isSidebarCollapsed ? 'justify-center' : ''}`}>
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-[11px] font-bold text-ink">
+          {/* Account chip — refined card surface inside the brand header */}
+          <div className={isSidebarCollapsed ? 'px-2 pb-3 lg:px-2' : 'px-3.5 pb-3.5'}>
+            <div
+              className={`flex items-center gap-2.5 rounded-xl border border-border/80 bg-bg px-3 py-2.5 shadow-[0_1px_2px_rgba(9,9,11,0.03)] ${
+                isSidebarCollapsed ? 'justify-center px-1.5' : ''
+              }`}
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-surface font-mono text-[11px] font-bold text-ink">
                 {currentUser.username.slice(0, 2).toUpperCase()}
               </span>
               {!isSidebarCollapsed && (
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-bold text-ink">
+                  <p className="truncate text-xs font-bold leading-tight text-ink">
                     @{currentUser.username}
                   </p>
-                  <p className="truncate font-mono text-[10px] uppercase tracking-[0.08em] text-muted">
+                  <p className="mt-0.5 truncate font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted">
                     {currentUser.roleSlug}
                   </p>
                 </div>
@@ -2326,10 +2374,15 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         </div>
 
         {/* Grouped navigation; collapsed desktop mode retains direct icon links. */}
-        <nav aria-label={uiText("Admin ERP Sidebar", locale)} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 pb-3 text-xs font-medium">
+        <nav
+          aria-label={uiText("Admin ERP Sidebar", locale)}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-2.5 space-y-1.5 text-xs font-medium"
+        >
           {ADMIN_NAV_GROUPS.map((group, groupIndex) => {
             const allItems = NAV_SECTIONS.flatMap((section) => section.items);
-            const visibleItems = group.keys.map((key) => allItems.find((item) => item.key === key)).filter((item): item is (typeof allItems)[number] => Boolean(item && !item.hidden));
+            const visibleItems = group.keys
+              .map((key) => allItems.find((item) => item.key === key))
+              .filter((item): item is (typeof allItems)[number] => Boolean(item && !item.hidden));
             if (visibleItems.length === 0) return null;
             const isOpen = openNavGroups.includes(group.id);
             const hasActive = visibleItems.some((item) => item.key === activeTab);
@@ -2338,49 +2391,87 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               <div
                 key={group.id}
                 data-nav-group={group.id}
-                className={isSidebarCollapsed && groupIndex > 0 ? 'mt-1 border-t border-border/60 pt-1' : ''}
+                className={
+                  isSidebarCollapsed && groupIndex > 0
+                    ? 'mt-1.5 border-t border-border/60 pt-1.5'
+                    : 'rounded-xl'
+                }
               >
                 {!isSidebarCollapsed && (
                   <button
                     type="button"
                     aria-expanded={isOpen}
                     aria-controls={`admin-nav-${group.id}`}
-                    onClick={() => setOpenNavGroups((open) => isOpen ? open.filter((id) => id !== group.id) : [...open, group.id])}
-                    className={`sticky top-0 z-10 -mx-2 flex w-[calc(100%+1rem)] min-h-9 items-center gap-2 bg-surface px-3 pb-1.5 pt-3 text-left font-mono text-[10px] uppercase tracking-[0.14em] transition-colors hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink ${hasActive ? 'text-ink' : 'text-muted'}`}
+                    onClick={() =>
+                      setOpenNavGroups((open) =>
+                        isOpen ? open.filter((id) => id !== group.id) : [...open, group.id]
+                      )
+                    }
+                    className={`flex w-full min-h-10 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-bg/70 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink cursor-pointer ${
+                      hasActive ? 'text-ink font-semibold' : 'text-muted'
+                    }`}
                   >
-                    <span className="tabular-nums opacity-60">{String(groupIndex + 1).padStart(2, '0')}</span>
-                    <span className="min-w-0 flex-1 truncate">{groupName}</span>
-                    {hasActive && !isOpen && <span className="h-1.5 w-1.5 rounded-full bg-ink" aria-hidden="true" />}
-                    <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none ${isOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-border/70 bg-bg px-1 font-mono text-[10px] font-semibold tabular-nums text-muted">
+                      {String(groupIndex + 1).padStart(2, '0')}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[11px] font-semibold tracking-wide">
+                      {groupName}
+                    </span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none ${
+                        isOpen ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
                   </button>
                 )}
-                <div id={`admin-nav-${group.id}`} hidden={!isSidebarCollapsed && !isOpen} className={isSidebarCollapsed ? 'space-y-0.5' : 'mt-0.5 space-y-0.5'}>
+                <div
+                  id={`admin-nav-${group.id}`}
+                  hidden={!isSidebarCollapsed && !isOpen}
+                  className={isSidebarCollapsed ? 'space-y-1' : 'mt-1 space-y-1 pl-1'}
+                >
                   {visibleItems.map((item) => {
                     const isActive = activeTab === item.key;
                     return (
                       <button
                         key={item.key}
                         type="button"
-                        onClick={() => { setActiveTab(item.key); setIsMobileSidebarOpen(false); }}
+                        onClick={() => {
+                          setActiveTab(item.key);
+                          setIsMobileSidebarOpen(false);
+                        }}
                         title={locale === 'bn' ? item.labelBn : item.labelEn}
                         aria-current={isActive ? 'page' : undefined}
-                        className={`relative w-full min-h-11 flex items-center gap-2.5 rounded-[var(--radius-md)] border px-2.5 py-2 text-left transition-colors duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink ${
+                        className={`group relative w-full min-h-11 flex items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-left transition-colors duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink ${
                           isActive
-                            ? 'border-border bg-bg font-bold text-ink'
-                            : 'border-transparent text-ink/90 hover:border-border/70 hover:bg-bg/60 hover:text-ink'
+                            ? 'border-border bg-bg font-bold text-ink shadow-[0_1px_2px_rgba(9,9,11,0.04)]'
+                            : 'border-transparent text-ink/90 hover:border-border/70 hover:bg-bg/70 hover:text-ink'
                         } ${isSidebarCollapsed ? 'justify-center px-0' : 'justify-between'}`}
                       >
-                        {isActive && (
-                          <span aria-hidden="true" className="absolute inset-y-2 left-0 w-[3px] rounded-full bg-ink" />
-                        )}
                         <span className="flex min-w-0 items-center gap-2.5">
-                          <span className={isActive ? 'text-ink' : 'text-muted'}>
+                          <span
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors ${
+                              isActive
+                                ? 'bg-[#1B4332] text-[#FDFCF8]'
+                                : 'bg-bg/80 text-muted group-hover:text-ink'
+                            }`}
+                          >
                             {item.icon}
                           </span>
-                          {!isSidebarCollapsed && <span className="min-w-0 break-words">{locale === 'bn' ? item.labelBn : item.labelEn}</span>}
+                          {!isSidebarCollapsed && (
+                            <span className="min-w-0 break-words leading-snug">
+                              {locale === 'bn' ? item.labelBn : item.labelEn}
+                            </span>
+                          )}
                         </span>
                         {!isSidebarCollapsed && item.badge !== undefined && (
-                          <span className={`shrink-0 rounded-full px-1.5 py-px font-mono text-[10px] tabular-nums ${isActive ? 'bg-ink text-bg' : 'border border-border bg-bg text-muted'}`}>
+                          <span
+                            className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                              isActive
+                                ? 'bg-[#1B4332] text-[#FDFCF8]'
+                                : 'border border-border bg-bg text-muted'
+                            }`}
+                          >
                             {item.badge}
                           </span>
                         )}
@@ -2393,23 +2484,23 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           })}
         </nav>
 
-        {/* Footer — storefront + locale share one quiet row */}
-        <div className="shrink-0 border-t border-border/70 px-2 py-2">
+        {/* Footer — storefront + locale share one polished action bar */}
+        <div className="shrink-0 border-t border-border/80 bg-bg/50 px-3 py-2.5">
           {!isSidebarCollapsed ? (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <Link
                 href="/"
-                className="inline-flex flex-1 min-h-11 items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 text-xs font-medium text-muted transition-colors hover:bg-bg hover:text-ink"
+                className="inline-flex flex-1 min-h-11 items-center gap-2 rounded-lg border border-border/80 bg-bg px-3 py-2 text-xs font-semibold text-ink shadow-[0_1px_2px_rgba(9,9,11,0.03)] transition-colors hover:border-ink/40 hover:bg-surface"
               >
-                <Store className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{locale === 'bn' ? 'স্টোরফ্রন্ট' : 'Store'}</span>
-                <ArrowUpRight className="ml-auto w-3 h-3 opacity-60" aria-hidden="true" />
+                <Store className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+                <span className="truncate">{locale === 'bn' ? 'স্টোরফ্রন্ট দেখুন' : 'View Store'}</span>
+                <ArrowUpRight className="ml-auto w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
               </Link>
               <button
                 type="button"
                 onClick={toggleLocale}
                 title={locale === 'bn' ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
-                className="min-w-11 min-h-11 shrink-0 rounded-[var(--radius-sm)] border border-border/70 bg-bg px-2 font-mono text-[11px] font-bold text-muted transition-colors hover:border-ink hover:text-ink cursor-pointer"
+                className="min-w-11 min-h-11 shrink-0 inline-flex items-center justify-center rounded-lg border border-border/80 bg-bg px-2.5 font-mono text-[11px] font-bold text-ink shadow-[0_1px_2px_rgba(9,9,11,0.03)] transition-colors hover:border-ink hover:bg-surface cursor-pointer"
               >
                 <span aria-hidden="true">{locale === 'bn' ? 'EN' : 'বাং'}</span>
                 <span className="sr-only">{locale === 'bn' ? 'Switch to English (EN)' : 'বাংলায় পরিবর্তন করুন (বাং)'}</span>
@@ -2421,7 +2512,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 href="/"
                 title={uiText("স্টোরফ্রন্ট", locale)}
                 aria-label={locale === 'bn' ? 'স্টোরফ্রন্ট' : 'Store'}
-                className="w-11 h-11 flex items-center justify-center rounded-[var(--radius-sm)] text-muted hover:bg-bg hover:text-ink"
+                className="w-11 h-11 flex items-center justify-center rounded-lg border border-border/80 bg-bg text-ink hover:border-ink hover:bg-surface"
               >
                 <Store className="w-4 h-4" aria-hidden="true" />
               </Link>
@@ -2429,7 +2520,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 type="button"
                 onClick={toggleLocale}
                 title={locale === 'bn' ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
-                className="w-11 h-11 flex items-center justify-center rounded-[var(--radius-sm)] border border-border/70 bg-bg text-xs font-mono font-bold text-muted hover:border-ink hover:text-ink cursor-pointer"
+                className="w-11 h-11 flex items-center justify-center rounded-lg border border-border/80 bg-bg text-xs font-mono font-bold text-ink hover:border-ink hover:bg-surface cursor-pointer"
               >
                 <span aria-hidden="true">{locale === 'bn' ? 'EN' : 'বাং'}</span>
                 <span className="sr-only">

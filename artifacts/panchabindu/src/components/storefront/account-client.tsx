@@ -13,8 +13,7 @@ import { LocalizedText } from '@/components/ui/localized-text';
 //   - 1-Click Reorder, Address Management, & Live Order Status Lookup
 
 import * as React from 'react';
-import { Link } from 'wouter';
-import { useLocation } from 'wouter';
+import { Link, useLocation, useSearch } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePageDataRefresh } from '@/lib/page-data/context';
 import {
@@ -87,6 +86,7 @@ export function AccountClient({
   products,
 }: AccountClientProps) {
   const [, navigate] = useLocation();
+  const searchString = useSearch();
   const refreshPageData = usePageDataRefresh();
   const queryClient = useQueryClient();
   const locale = useLocaleStore((s) => s.locale);
@@ -99,7 +99,21 @@ export function AccountClient({
 
   const [activeTab, setActiveTab] = React.useState<
     'tracking' | 'orders' | 'addresses' | 'wishlist'
-  >('orders');
+  >(() => {
+    const tab = new URLSearchParams(searchString).get('tab');
+    return tab === 'orders' || tab === 'addresses' || tab === 'wishlist' || tab === 'tracking'
+      ? tab
+      : 'orders';
+  });
+
+  React.useEffect(() => {
+    const tab = new URLSearchParams(searchString).get('tab');
+    if (tab === 'orders' || tab === 'addresses' || tab === 'wishlist' || tab === 'tracking') {
+      setActiveTab(tab);
+    } else {
+      setActiveTab('orders');
+    }
+  }, [searchString]);
 
   const [deliveryProfile, setDeliveryProfile] = React.useState<{
     customerName: string;

@@ -38,7 +38,7 @@ export function getStorefrontConfig(settings: { storefront?: StorefrontConfig; t
   const config = {
     flashCampaignsEnabled: false,
     logoUrl: '', faviconUrl: '', logoWidth: 44, showBrandName: true, showTagline: false,
-    showSupportPhone: true, showWhatsApp: true, accentColor: '#1B4332',
+    showSupportPhone: false, showWhatsApp: true, accentColor: '#1B4332',
     footerTextBn: settings.taglineBn ?? '', footerTextEn: settings.taglineEn ?? '',
     copyrightBn: '© {year} {brand}। সর্বস্বত্ব সংরক্ষিত।', copyrightEn: '© {year} {brand}. All rights reserved.',
     footerNoteBn: '', footerNoteEn: '', collectionTitleBn: 'নির্বাচিত পণ্যসম্ভার', collectionTitleEn: 'Considered essentials. Everyday favourites.',

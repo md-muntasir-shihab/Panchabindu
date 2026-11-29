@@ -390,10 +390,16 @@ export function OrdersGridMinimal({
           <button
             type="button"
             onClick={onExportOrders}
+            data-testid="export-orders-csv-btn"
+            title={
+              bn
+                ? 'সাপ্তাহিক ব্যাকআপের জন্য সব অর্ডার CSV ফাইলে ডাউনলোড করুন (Export Orders to CSV)'
+                : 'Download weekly backup of orders as CSV'
+            }
             className="min-h-[36px] px-3 py-1.5 border border-border bg-bg hover:bg-surface text-ink font-medium rounded-[var(--radius-sm)] inline-flex items-center gap-1.5 text-xs transition-colors cursor-pointer whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
-            <span>{bn ? 'CSV' : 'Export CSV'}</span>
+            <span>{bn ? 'Export Orders to CSV' : 'Export Orders to CSV'}</span>
           </button>
 
           {!isVendor && (

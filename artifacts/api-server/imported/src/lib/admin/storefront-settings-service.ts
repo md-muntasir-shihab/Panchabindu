@@ -11,7 +11,12 @@ export function updateStorefrontContent(actor: ActorSecurityContext, input: unkn
   if (parsed.data.promoCampaign.enabled && !state.promoCodes.some(v => v.code.toLowerCase() === parsed.data.promoCampaign.code.toLowerCase() && v.isActive && (!v.expiresAt || Date.parse(v.expiresAt) > Date.now()))) {
     return { success: false, errorBn: 'সক্রিয় কুপনের কোড বেছে নিন অথবা অফার ব্যানার বন্ধ করুন।', errorEn: 'Select an active coupon code or disable the offer banner.' };
   }
-  state.siteSettings = { ...state.siteSettings, ...parsed.data };
+  state.siteSettings = {
+    ...state.siteSettings,
+    ...parsed.data,
+    delayBanner: { ...parsed.data.delayBanner, enabled: false },
+    storefront: { ...parsed.data.storefront, showSupportPhone: false },
+  };
   const audit = readAdminStore();
   appendImmutableAuditLog(audit, { actorUserId: actor.userId, actorUsername: actor.username, actorRole: actor.roleSlug,
     actionCode: 'STOREFRONT_CONTENT_UPDATED', targetType: 'system', targetId: 'site_settings',
