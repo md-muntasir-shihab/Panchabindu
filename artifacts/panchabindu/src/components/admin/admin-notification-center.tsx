@@ -109,16 +109,15 @@ export function AdminNotificationCenter({
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
     const liveIds = new Set(notifications.map((n) => n.id));
-    const pruned = readIds.filter((id) => liveIds.has(id));
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(pruned));
-    } catch {
-      // Ignore storage quota errors — read-state is best-effort.
-    }
-    if (pruned.length !== readIds.length) {
-      setReadIds(pruned);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setReadIds((prev) => {
+      const pruned = prev.filter((id) => liveIds.has(id));
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(pruned));
+      } catch {
+        // Ignore storage quota errors — read-state is best-effort.
+      }
+      return pruned.length !== prev.length ? pruned : prev;
+    });
   }, [notifications]);
 
   // Visibility-gated auto-refresh polling: new alerts appear without manual refresh.

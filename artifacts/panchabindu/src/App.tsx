@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Route, Switch, Redirect, useLocation, useSearch, Router as WouterRouter } from 'wouter';
 import { ErrorBoundary } from '@/components/error-boundary';
@@ -14,8 +14,12 @@ import { ContactClient } from '@/components/storefront/contact-client';
 import { ShopCatalogClient } from '@/components/storefront/shop-catalog-client';
 import { OrderTrackingClient } from '@/components/storefront/order-tracking-client';
 import { ProductDetailClient } from '@/components/storefront/product-detail-client';
-import { AdminErpClient } from '@/components/admin/admin-erp-client';
-import { VendorClient } from '@/components/vendor/vendor-client';
+const AdminErpClient = lazy(() =>
+  import('@/components/admin/admin-erp-client').then((m) => ({ default: m.AdminErpClient }))
+);
+const VendorClient = lazy(() =>
+  import('@/components/vendor/vendor-client').then((m) => ({ default: m.VendorClient }))
+);
 import { PageDataRefreshContext } from '@/lib/page-data/context';
 import { applyMetadata, type PageMetadata } from '@/lib/page-data/head';
 import { ConsentBanner } from '@/lib/analytics/consent-banner';
@@ -63,7 +67,11 @@ function renderPage(data: PageDataPayload): ReactNode {
     case 'account':
       return <AccountClient {...(p as ComponentProps<typeof AccountClient>)} />;
     case 'admin':
-      return <AdminErpClient {...(p as ComponentProps<typeof AdminErpClient>)} />;
+      return (
+        <Suspense fallback={<LoadingPage />}>
+          <AdminErpClient {...(p as ComponentProps<typeof AdminErpClient>)} />
+        </Suspense>
+      );
     case 'checkout':
       return <CheckoutClient {...(p as ComponentProps<typeof CheckoutClient>)} />;
     case 'contact':
@@ -72,7 +80,11 @@ function renderPage(data: PageDataPayload): ReactNode {
     case 'shop':
       return <ShopCatalogClient {...(p as ComponentProps<typeof ShopCatalogClient>)} />;
     case 'vendor':
-      return <VendorClient />;
+      return (
+        <Suspense fallback={<LoadingPage />}>
+          <VendorClient />
+        </Suspense>
+      );
     case 'category':
       return <CategoryDetailClient {...(p as ComponentProps<typeof CategoryDetailClient>)} />;
     case 'legal':

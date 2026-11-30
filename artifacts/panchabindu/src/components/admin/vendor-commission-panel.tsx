@@ -275,7 +275,7 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
                 'অর্ডার, পণ্য, ভ্যারিয়েন্ট বা SKU...',
                 'Order, product, variant or SKU...'
               )}
-              className="w-full min-h-[40px] rounded-[var(--radius-md)] border border-border bg-bg py-2 pl-9 pr-3 text-xs text-ink focus:outline-2 focus:outline-offset-0 focus:outline-ink"
+              className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg py-2 pl-9 pr-3 text-base md:text-xs text-ink focus:outline-2 focus:outline-offset-0 focus:outline-ink"
             />
           </div>
 
@@ -284,7 +284,7 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
               value={vendorFilter}
               onChange={(event) => setVendorFilter(event.target.value)}
               aria-label={t('ভেন্ডর', 'Vendor')}
-              className="min-h-[40px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-xs text-ink"
+              className="min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-base md:text-xs text-ink"
             >
               <option value="all">{t('সব ভেন্ডর', 'All vendors')}</option>
               {(data?.vendors ?? []).map((row) => (
@@ -299,7 +299,7 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
             value={filters.month}
             onChange={(event) => setFilters((current) => ({ ...current, month: event.target.value }))}
             aria-label={t('মাস', 'Month')}
-            className="min-h-[40px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-xs text-ink"
+            className="min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-base md:text-xs text-ink"
           >
             <option value="all">{t('সব মাস', 'All months')}</option>
             {months.map((month) => (
@@ -318,7 +318,7 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
               }))
             }
             aria-label={t('এসক্রো ধাপ', 'Escrow stage')}
-            className="min-h-[40px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-xs text-ink"
+            className="min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-base md:text-xs text-ink"
           >
             <option value="all">{t('সব ধাপ', 'All stages')}</option>
             {(Object.keys(COMMISSION_STAGE_META) as CommissionEscrowStage[]).map((stage) => (

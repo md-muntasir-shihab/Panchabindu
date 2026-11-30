@@ -81,7 +81,7 @@ export function StorefrontContentPanel({ siteSettings, onRefresh }: { siteSettin
       setFeedback(bn ? 'ছবি আপলোড হয়েছে। প্রকাশ করতে নিচের সেভ বাটন চাপুন।' : 'Image uploaded. Save below to publish the change.');
     } catch (error) { setFeedback(error instanceof Error ? error.message : 'Upload failed'); } finally { setBusy(false); }
   };
-  const fieldClass = 'w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent/30';
+  const fieldClass = 'w-full min-h-[44px] rounded-lg border border-border bg-bg px-3 py-2 text-base md:text-sm text-ink focus:outline-none focus:ring-2 focus:ring-accent/30';
   const renderField = (value: unknown, path: string[]): React.ReactNode => {
     const key = path.at(-1)!;
     if (hiddenNestedKeys.has(key)) return null;

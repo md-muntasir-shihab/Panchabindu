@@ -21,8 +21,16 @@ export type VendorAuthResult =
 
 function readCookie(req: Request, name: string): string | undefined {
   if (req instanceof ApiRequest) return req.cookies.get(name)?.value;
-  const match = req.headers.get('cookie')?.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`));
-  return match ? match[1] : undefined;
+  const cookieHeader = req.headers.get('cookie');
+  if (!cookieHeader) return undefined;
+  for (const part of cookieHeader.split(';')) {
+    const [rawName, ...rest] = part.trim().split('=');
+    if (rawName === name) {
+      const val = rest.join('=').trim();
+      return val || undefined;
+    }
+  }
+  return undefined;
 }
 
 export function authenticateVendorRequest(

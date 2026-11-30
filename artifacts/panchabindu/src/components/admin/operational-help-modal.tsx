@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { HelpCircle, X, CheckCircle2, ShieldAlert, Zap, Layers } from 'lucide-react';
+import { X, CheckCircle2, ShieldAlert, Zap, Layers } from 'lucide-react';
 import type { AdminTabKey } from './admin-erp-client';
 
 interface OperationalHelpGuideItem {
@@ -480,14 +480,15 @@ export function OperationalHelpModal({
   return (
     <div
       role="presentation"
-      onClick={onClose}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="operational-help-modal-title"
-        onClick={(e) => e.stopPropagation()}
         className="w-full max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto bg-surface border border-border rounded-lg shadow-xl animate-in fade-in zoom-in-95"
       >
         {/* Header Bar */}

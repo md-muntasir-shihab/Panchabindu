@@ -35,7 +35,6 @@ import {
 import type { OrderSource } from '@/types/database.types';
 import type { PromoRuleInput } from '@/types/domain';
 import type {
-  AboutContactPageSettings,
   SiteSettingsRecord,
 } from '@/lib/db/repository';
 import type { SystemBackupSnapshotMeta } from '@/lib/admin/phase6-service';
@@ -147,7 +146,7 @@ export function FinanceProduct360AndExpensesPanel({
   locale,
   isSuperAdmin,
   isVendor,
-  roleSlug,
+  roleSlug: _roleSlug,
   product360,
   stockVariantOptions,
   moneyMapPnl,
@@ -2372,17 +2371,18 @@ export function SuperAdminControlCenterPanel({
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="block font-medium text-ink mb-1">
+                  <label htmlFor="control-pathao-item-type" className="block font-medium text-ink mb-1">
                     Pathao ডিফল্ট ItemType
                   </label>
                   <select
+                    id="control-pathao-item-type"
                     value={pathaoDefaultItemType}
                     onChange={(e) =>
                       setPathaoDefaultItemType(
                         e.target.value as 'parcel' | 'document' | 'fragile'
                       )
                     }
-                    className="w-full h-9 px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink"
+                    className="w-full min-h-[44px] px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
                   >
                     <option value="parcel">parcel</option>
                     <option value="document">document</option>
@@ -2390,10 +2390,11 @@ export function SuperAdminControlCenterPanel({
                   </select>
                 </div>
                 <div>
-                  <label className="block font-medium text-ink mb-1">
+                  <label htmlFor="control-bd-post-service" className="block font-medium text-ink mb-1">
                     BD Post ডিফল্ট সার্ভিস
                   </label>
                   <select
+                    id="control-bd-post-service"
                     value={defaultBdPostServiceType}
                     onChange={(e) =>
                       setDefaultBdPostServiceType(
@@ -2404,7 +2405,7 @@ export function SuperAdminControlCenterPanel({
                           | 'registered_parcel'
                       )
                     }
-                    className="w-full h-9 px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink"
+                    className="w-full min-h-[44px] px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
                   >
                     <option value="vpp_cod">VPP / COD</option>
                     <option value="gep">GEP</option>

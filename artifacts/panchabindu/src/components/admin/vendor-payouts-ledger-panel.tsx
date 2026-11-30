@@ -126,11 +126,16 @@ const RETURN_FAULTS: Array<{
 ];
 
 const inputCls =
-  'w-full min-h-[42px] px-3 py-2 text-xs bg-bg text-ink border border-border rounded-[var(--radius-md)] focus:outline-2 focus:outline-offset-0 focus:outline-ink';
+  'w-full min-h-[44px] px-3 py-2 text-base md:text-xs bg-bg text-ink border border-border rounded-[var(--radius-md)] focus:outline-2 focus:outline-offset-0 focus:outline-ink';
 
 function parseTaka(value: string): number | null {
   const trimmed = value.trim();
-  if (!/^\d+(\.\d{0,2})?$/.test(trimmed)) return null;
+  if (!trimmed) return null;
+  const parts = trimmed.split('.');
+  if (parts.length > 2) return null;
+  const [whole, frac] = parts;
+  if (!whole || whole.length > 12 || !/^\d+$/.test(whole)) return null;
+  if (frac !== undefined && (frac.length > 2 || (frac.length > 0 && !/^\d+$/.test(frac)))) return null;
   return Math.round(Number(trimmed) * 100);
 }
 

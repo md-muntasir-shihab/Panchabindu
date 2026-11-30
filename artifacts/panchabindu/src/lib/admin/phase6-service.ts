@@ -14,7 +14,6 @@ import type {
 } from '../../types/database.types';
 import type {
   CourierBulkExportBundleDTO,
-  CourierFormatKey,
   Poisha,
 } from '../../types/domain';
 import type { ActorSecurityContext } from '../../types/permissions';

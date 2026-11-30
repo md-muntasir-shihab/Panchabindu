@@ -789,7 +789,7 @@ export function verifyCustomerPhoneOtp(
   }
 
   const candidateHash = hashCustomerOtp(cleanOtp, challenge.saltHex);
-  let matched = false;
+  let matched: boolean;
   try {
     matched = crypto.timingSafeEqual(
       Buffer.from(challenge.otpHash, 'hex'),
