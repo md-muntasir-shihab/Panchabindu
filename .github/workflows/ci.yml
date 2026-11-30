@@ -47,6 +47,12 @@ jobs:
       - name: Domain logic (money, validators, persistence)
         run: npx tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/money.test.ts artifacts/api-server/imported/src/lib/validators/validators.test.ts artifacts/api-server/imported/src/lib/db/runtime-persistence.test.ts
 
+      # Consent-gated analytics: ingestion/dedupe/retention, the visitor→customer merge, and the
+      # route-level rejection of a decline/unknown consentChoice (a declined visitor must never be
+      # recorded as accepting). Runs on TS sources, so it needs no bundle.
+      - name: Analytics and privacy (consent gate, merge, route validation)
+        run: pnpm run test:analytics
+
       - name: Manual bKash verification and maker-checker
         run: pnpm run test:payments
 

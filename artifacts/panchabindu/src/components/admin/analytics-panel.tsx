@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Card } from '@/components/ui/primitives';
 import { Button } from '@/components/ui/button';
+import { downloadCsv } from '@/lib/analytics/csv';
 
 type Locale = 'bn' | 'en';
 
@@ -25,6 +26,13 @@ interface AnalyticsOverviewDTO {
   jsErrors: number;
   eventsStored: number;
   retentionDays: number;
+  /** Optional so an older server payload still renders during a rolling deploy. */
+  storage?: {
+    eventsStored: number;
+    maxEvents: number;
+    estimatedBytes: number;
+    warningAt: number;
+  };
   series: Array<{ day: string; views: number; sessions: number; addToCarts: number }>;
   topProducts: Array<{ productId: string; views: number; dwellMs: number; dwellCount: number }>;
   topSources: Array<{ source: string; sessions: number }>;
@@ -56,6 +64,9 @@ const T = {
   devices: { bn: 'ডিভাইস', en: 'Devices' },
   funnel: { bn: 'ফানেল', en: 'Funnel' },
   hoursHeatmap: { bn: 'ঘণ্টা-ভিত্তিক ভিউ', en: 'Views by hour' },
+  storage: { bn: 'স্টোরেজ হেলথ', en: 'Storage health' },
+  storageOk: { bn: 'স্বাভাবিক', en: 'Within budget' },
+  storageWarn: { bn: 'সতর্কতা: ৭০%+', en: 'Warning: 70%+' },
   csv: { bn: 'CSV ডাউনলোড', en: 'Download CSV' },
   empty: { bn: 'এখনো কোনো ডেটা নেই (কনসেন্ট না দিলে ট্র্যাকিং হয় না)।', en: 'No data yet (no tracking without consent).' },
   loading: { bn: 'লোড হচ্ছে…', en: 'Loading…' },
@@ -65,24 +76,6 @@ const T = {
 
 function t(key: keyof typeof T, locale: Locale): string {
   return T[key][locale];
-}
-
-function csvEscape(value: unknown): string {
-  // Formula-injection neutralization for CSV exports.
-  const s = String(value ?? '');
-  if (/^[=+\-@\t\r]/.test(s)) return `'${s}`;
-  return `"${s.replace(/"/g, '""')}"`;
-}
-
-function downloadCsv(filename: string, rows: Array<Array<unknown>>): void {
-  const csv = rows.map((r) => r.map(csvEscape).join(',')).join('\n');
-  const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
 }
 
 function Stat({ label, value }: { label: string; value: string | number }) {
@@ -200,6 +193,38 @@ export function AnalyticsPanel({ locale, isSuperAdmin }: { locale: Locale; isSup
             />
             <Stat label={t('atc', locale)} value={data.addToCarts} />
           </div>
+
+          {/* Storage health — free-tier guardrail, warns at 70% of the event cap */}
+          {data.storage && (
+            <Card surface="bg" padding="md" className="space-y-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <p className="text-sm font-medium">{t('storage', locale)}</p>
+                <span
+                  className={`text-xs font-semibold ${
+                    data.storage.eventsStored >= data.storage.warningAt ? 'text-warning' : 'text-muted-foreground'
+                  }`}
+                >
+                  {data.storage.eventsStored >= data.storage.warningAt
+                    ? t('storageWarn', locale)
+                    : t('storageOk', locale)}
+                </span>
+              </div>
+              <div className="h-2 rounded bg-muted">
+                <div
+                  className={`h-2 rounded ${
+                    data.storage.eventsStored >= data.storage.warningAt ? 'bg-warning' : 'bg-primary'
+                  }`}
+                  style={{
+                    width: `${Math.min(100, Math.round((data.storage.eventsStored / Math.max(1, data.storage.maxEvents)) * 100))}%`,
+                  }}
+                />
+              </div>
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {data.storage.eventsStored} / {data.storage.maxEvents} ·{' '}
+                {Math.round(data.storage.estimatedBytes / 1024)} KB
+              </p>
+            </Card>
+          )}
 
           {/* Trend bars (pure CSS, no chart lib — minimalism rule) */}
           <Card surface="bg" padding="md" className="space-y-3">

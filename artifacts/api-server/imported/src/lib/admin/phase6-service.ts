@@ -178,6 +178,15 @@ export interface Phase6PersistentStore {
     }
   >;
   backupSnapshots: SystemBackupSnapshotMeta[];
+  /**
+   * Lean first-party analytics (see lib/analytics/*). Additive and optional, so existing
+   * stored documents keep validating; both arrays are capped by their writers.
+   */
+  analyticsEvents?: import('../analytics/analytics-repository').AnalyticsEventRecord[];
+  analyticsDaily?: import('../analytics/analytics-maintenance').AnalyticsDailyRow[];
+  /** Additive/optional: vid → customer link written only after an explicit analytics consent. */
+  analyticsVisitorLinks?: Record<string, import('../analytics/analytics-link').AnalyticsVisitorLink>;
+  analyticsConsentRecords?: Record<string, import('../analytics/analytics-link').AnalyticsConsentRecord>;
 }
 
 export interface Phase6WorkspaceOverviewDTO {

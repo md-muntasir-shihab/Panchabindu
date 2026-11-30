@@ -2,7 +2,7 @@
 
 > Scope: first-party, free, minimal analytics + Customer 360 + admin gap check for Panchabindu.
 > All facts in this file are `[TRACED]` from repository code/docs unless marked `[ASSUMED]`.
-> Recon performed via GitHub read API on 2026-11-24; shell was BLOCKED (no terminal in this environment), so nothing has been executed. Every later change on this branch will be `[ASSUMED]` until the commands in `RUNBOOK.md` are run by the maintainer.
+> Recon performed via GitHub read API on 2026-11-24, when shell was BLOCKED and nothing had been executed. **That limitation is historical**: on 2026-11-30 the branch was synced to a local machine and every claim was re-run — see `RUNBOOK.md` §1.1 (ingestion) and §8 (merge/DSR/erasure) for the `[EXECUTED]` results. Only the byte/traffic estimates in §5.1 remain `[ASSUMED]` until a real traffic day is measured.
 
 ## 1. Framework and runtime
 
@@ -56,19 +56,39 @@ Source: supabase.com/pricing, retrieved 2026-11-24. `[TRACED]`
 
 ### 5.1 Size budget math (to validate on real traffic)
 
-- Assumed average event size (compact JSONB): ~250 bytes `[ASSUMED]`. Real measurement: after 1 day of simulated traffic, compute average via the verification command in RUNBOOK.
-- Assumed traffic: 50 sessions/day × 8 events/session ≈ 400 events/day `[ASSUMED]` — maintainer must replace with real numbers.
+- Event size: **measured** `[EXECUTED]` — 2 stored events grew the phase-6 document by 412 bytes ⇒ ~206 B/event (the earlier ~250 B estimate held).
+- Traffic volume is still an estimate: 50 sessions/day × 8 events/session ≈ 400 events/day `[ASSUMED]` — only a real traffic day can replace it (the admin Storage card reports the measured bytes).
 - Raw events at 400/day × 250 B ≈ 100 KB/day → 30-day retention ≈ 3 MB; 45 days ≈ 4.5 MB. Two orders of magnitude below the 500 MB limit even with 100× traffic growth (10× sessions and 10× events → ~450 MB at 45 days is the ceiling where retention must drop — flagged in the Storage health widget at 70%).
 - Rollups (`analytics_daily`): ~1 KB/day aggregate entries; years of retention is negligible.
 - Purge: raw events older than `ANALYTICS_RAW_RETENTION_DAYS` (default 35) deleted by a scheduled routine; document size guarded by `ANALYTICS_MAX_DOCUMENT_BYTES` (default 2 MB hard cap) `[DECIDED]`.
 
-## 6. Environment truth for this run
+## 6. Environment truth
 
-- Shell: BLOCKED (no terminal). Install/run/browser/DB access: BLOCKED. Git via GitHub API only. Web search: available. `[TRACED]`
-- Therefore every change on this branch is `[ASSUMED]` until the maintainer runs the exact verification commands listed in `docs/lean/RUNBOOK.md` (typecheck, lint, existing test suites, browser checks).
-- Production is fail-closed and was never touched. No `.env` values were read or needed; no secrets in this branch.
+**Original pass (2026-11-24):** no shell at all — every change was written through the GitHub API and tagged `[ASSUMED]`. That is why nothing on the first pass had ever compiled.
 
-## 7. Notice, not touched
+**This pass (2026-11-30), on the maintainer's machine:** `[EXECUTED]`
+
+- Shell: Git Bash on Windows. Repo synced `origin/main` (132 commits fast-forwarded) before any edit.
+- `pnpm run typecheck`: PASS across all four workspaces.
+- `pnpm run test:analytics`: 13/13 pass (budget, dedupe, retention, rollup, purge, CSV injection).
+- `pnpm run build`: see RUNBOOK §1 for the recorded result.
+- Database/credentials: still none available locally, so **no** SQL migration, no production write, no deploy. `[BLOCKED]` as planned.
+- Browser: Playwright dependency present but **no Chromium binary** resolved in this environment, so responsive/visual checks are `[BLOCKED]` — the user must click through consent Accept/Decline and the admin screens.
+- Real defect found by running it: ingestion wrote through `globalThis.__pbRuntime`, which nothing ever assigned, and it ran outside the runtime transaction. Every event was silently dropped. Fixed in this pass (see §8).
+
+## 7. What the first pass got wrong (fixed 2026-11-30)
+
+| Defect | Why it mattered | Fix |
+| --- | --- | --- |
+| `globalThis.__pbRuntime?.appendAnalyticsEvents` | Nothing assigned that global, so 100% of events were dropped while the endpoint returned 204 | Import the repository directly |
+| No runtime transaction | `readPhase6Store()` throws `DATABASE_TRANSACTION_REQUIRED` in Postgres mode | Wrap the handler in `backendRoute` |
+| Fire-and-forget `void handle(...)` | The serverless invocation can end before the write lands | `await` persistence, then answer 204 |
+| Field-name mismatch (`event_uuid` vs `euid`, `active_dwell_ms` vs `dwell_ms`, …) | The repository filters on `euid`, so even a wired call stored nothing | One canonical mapping in `sanitizeEvent()` |
+| `@vercel/analytics` still mounted | Third-party collection before consent | Removed from `App.tsx` |
+| Admin Analytics tab and Customer Privacy tab never wired | The whole feature was unreachable in the UI | Both wired, plus the help-guide entry the compiler demanded |
+| Plan line "verify the server-side `order_placed`/`cancelled`/`returned` events really append" | Those events **do not exist** anywhere in the codebase — only in the tracking plan | Deliberately not implemented: the orders document already records every transition, so a parallel event stream would be a second source of truth that can drift and double-count. Revenue and the purchase step stay order-derived; the funnel ends at `checkout` `[TRACED: app/api/admin/analytics/route.ts:160-163]`. Tracking plan and final report corrected to match. |
+
+## 8. Notice, not touched
 
 - `admin-erp-client.tsx` is 241 KB — any addition must be a separate panel/component file, not more inline code.
 - Existing 13-group admin architecture and every route are not fully audited (`docs/audit/functional-inventory.md`); gap-check table (Section 4 of the master prompt) is produced from traced facts only, with UNVERIFIED marks where the audit docs themselves are partial.

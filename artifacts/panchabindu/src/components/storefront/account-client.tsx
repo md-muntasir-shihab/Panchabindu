@@ -2,8 +2,8 @@
 import { fetchWithTimeout, isTimeoutError } from '@/lib/http/fetch-with-timeout';
 import { localizedFetch as fetch } from '@/lib/i18n/localized-fetch';
 import { uiText } from '@/lib/i18n/ui-text';
+import { analyticsEnabled, getAnalyticsVisitorId, getConsent } from '@/lib/analytics/tracker';
 
-import { LocalizedText } from '@/components/ui/localized-text';
 
 
 // src/components/storefront/account-client.tsx
@@ -340,7 +340,16 @@ export function AccountClient({
     e.preventDefault(); setAuthError(null); setAuthNotice(null); setAuthLoading(true);
     try {
       const identifier = loginPhone.trim();
-      const payload = registering ? { action: 'register', ...(identifier.includes('@') ? { email: identifier } : { phone: identifier }), password } : { action: 'login', identifier, password };
+      // Consent-gated: only a consented browser hands over its anonymous visitor id, so the
+      // server can attribute already-stored events to this account. The choice only labels the
+      // server-side record ("accepted" vs "chose"); the consent cookie remains the gate.
+      const analyticsVid = analyticsEnabled() ? getAnalyticsVisitorId() : null;
+      const analyticsFields = analyticsVid
+        ? { vid: analyticsVid, consentChoice: getConsent()?.choice === 'choose' ? ('choose' as const) : ('accept' as const) }
+        : {};
+      const payload = registering
+        ? { action: 'register', ...(identifier.includes('@') ? { email: identifier } : { phone: identifier }), password, ...analyticsFields }
+        : { action: 'login', identifier, password, ...analyticsFields };
       const res = await fetchWithTimeout('/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const data = await res.json() as { success: boolean; errorBn?: string; errorEn?: string; customerPhone?: string; identifier?: string; deliveryProfile?: { customerName: string; customerPhone: string; customerEmail: string | null; districtId?: number; upazilaId?: number; postCode?: string; recipientCity?: string; recipientZone?: string; recipientArea?: string; streetAddress: string; landmark: string } | null; orders?: PublicOrderTrackingDTO[] };
       if (!res.ok || !data.success) setAuthError((locale === 'bn' ? data.errorBn : data.errorEn) ?? (locale === 'bn' ? 'লগইন করা যায়নি।' : 'Unable to sign in.'));

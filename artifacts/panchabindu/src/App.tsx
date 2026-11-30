@@ -1,7 +1,6 @@
 import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Route, Switch, Redirect, useLocation, useSearch, Router as WouterRouter } from 'wouter';
-import { Analytics } from '@vercel/analytics/react';
 import { ErrorBoundary } from '@/components/error-boundary';
 import NotFound from '@/pages/not-found';
 import LoadingPage from '@/pages/loading';
@@ -179,8 +178,9 @@ function App() {
       <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, '')}>
         <Router />
       </WouterRouter>
-      {/* Vercel Web Analytics — no PII, no cookies; fires on every route view. */}
-      <Analytics />
+      {/* First-party analytics only (consent-gated tracker). The former third-party
+          @vercel/analytics beacon was removed: it fired before consent and contradicted
+          the "no external analytics" rule. See docs/lean/tracking-plan.md. */}
       {/* First-party consent banner; renders only when no choice exists yet. */}
       <ConsentBanner />
     </QueryClientProvider>

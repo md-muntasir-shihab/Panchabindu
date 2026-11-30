@@ -8,11 +8,14 @@ import {
   revokeCustomerSession, verifyCustomerSessionToken, verifyOriginAndCsrf,
 } from '@/src/lib/security/crypto-session';
 import { normalizeBdPhone } from '@/src/lib/validators';
+import { linkVisitorOnSignIn } from '@/src/lib/analytics/analytics-link';
 
 const password = z.string().min(10, 'পাসওয়ার্ড কমপক্ষে ১০ অক্ষরের হতে হবে।').max(128);
 const schema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('register'), phone: z.string().trim().max(30).optional(), email: z.string().trim().max(254).optional(), password }),
-  z.object({ action: z.literal('login'), identifier: z.string().trim().min(1).max(254), password: z.string().min(1).max(128) }),
+  // `vid` is the anonymous analytics visitor id from the browser. It is a linkage key only:
+  // it grants nothing, and it is used only when the request carries an explicit consent cookie.
+  z.object({ action: z.literal('register'), phone: z.string().trim().max(30).optional(), email: z.string().trim().max(254).optional(), password, vid: z.string().trim().max(64).optional(), consentChoice: z.enum(['accept', 'choose']).optional() }),
+  z.object({ action: z.literal('login'), identifier: z.string().trim().min(1).max(254), password: z.string().min(1).max(128), vid: z.string().trim().max(64).optional(), consentChoice: z.enum(['accept', 'choose']).optional() }),
   z.object({ action: z.literal('change_password'), currentPassword: z.string().min(1).max(128), newPassword: password }),
   z.object({
     action: z.literal('update_personal_profile'),
@@ -38,12 +41,35 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('logout') }),
 ]);
 
-function sessionResponse(token: string, session: { phone: string }, identifier: string) {
-  const res = NextResponse.json({ success: true, customerPhone: session.phone, identifier, deliveryProfile: getCustomerLastDeliveryProfile(token), orders: getAuthenticatedCustomerOrders(token) });
+function sessionResponse(
+  token: string,
+  session: { phone: string },
+  identifier: string,
+  analyticsLinked = false,
+) {
+  const res = NextResponse.json({ success: true, customerPhone: session.phone, identifier, analyticsLinked, deliveryProfile: getCustomerLastDeliveryProfile(token), orders: getAuthenticatedCustomerOrders(token) });
   res.cookies.set(CUSTOMER_SESSION_COOKIE_NAME, token, {
     httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: CUSTOMER_SESSION_TTL_MS / 1000,
   });
   return res;
+}
+
+/**
+ * Attributes this browser's anonymous history to the account that just signed in. The consent
+ * cookie is the gate (no cookie = nothing happens); `consentChoice` only labels the record, so a
+ * "choose" user is not later shown as having plainly accepted. A failure here must never break
+ * sign-in, so it is swallowed.
+ */
+function linkAnalyticsOnSignIn(
+  req: NextRequest,
+  customerId: string,
+  analytics: { vid?: string; consentChoice?: 'accept' | 'choose' }
+): boolean {
+  try {
+    return linkVisitorOnSignIn(req, { customerId, vid: analytics.vid, choice: analytics.consentChoice }).linked;
+  } catch {
+    return false;
+  }
 }
 
 async function handleGET(req: NextRequest) {
@@ -163,14 +189,24 @@ async function handlePOST(req: NextRequest) {
     if ((!phone && !email) || (data.phone && !phone) || (email && !z.email().safeParse(email).success)) return NextResponse.json({ success: false, errorBn: 'সঠিক বাংলাদেশি ফোন নম্বর অথবা ইমেইল দিন।' }, { status: 400 });
     const result = registerPasswordCustomer({ phone: phone || undefined, email, password: data.password });
     if (!result.success) return NextResponse.json(result, { status: 409 });
-    return sessionResponse(result.sessionToken, result.session, result.identifier);
+    return sessionResponse(
+      result.sessionToken,
+      result.session,
+      result.identifier,
+      linkAnalyticsOnSignIn(req, result.session.customerId, { vid: data.vid, consentChoice: data.consentChoice })
+    );
   }
   const identifier = data.identifier.includes('@') ? data.identifier.toLowerCase() : normalizeBdPhone(data.identifier);
   if (!identifier) return NextResponse.json({ success: false, errorBn: 'নম্বর/ইমেইল বা পাসওয়ার্ড সঠিক নয়।' }, { status: 401 });
   if (!checkRateLimit(`customer-password-identifier:${identifier}`, 10, 15 * 60_000).allowed) return NextResponse.json({ success: false, errorBn: 'অনেক চেষ্টা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' }, { status: 429 });
   const result = loginPasswordCustomer(identifier, data.password);
   if (!result.success) return NextResponse.json(result, { status: 401 });
-  return sessionResponse(result.sessionToken, result.session, result.identifier);
+  return sessionResponse(
+    result.sessionToken,
+    result.session,
+    result.identifier,
+    linkAnalyticsOnSignIn(req, result.session.customerId, { vid: data.vid, consentChoice: data.consentChoice })
+  );
 }
 export const GET = backendRoute(handleGET, { commitAuthFailure: true });
 export const POST = backendRoute(handlePOST, { commitAuthFailure: true });

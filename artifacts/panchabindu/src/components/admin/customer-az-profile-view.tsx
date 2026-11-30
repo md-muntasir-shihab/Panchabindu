@@ -22,6 +22,12 @@ import type { OrderGridRowDTO } from '@/types/domain';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { Button, EmptyState } from '../ui/primitives';
+import {
+  CustomerActivitySection,
+  CustomerPrivacySection,
+  type CustomerActivityEvent,
+  type CustomerConsentRecord,
+} from './customer-privacy-sections';
 
 export type ContactOrder = Partial<OrderGridRowDTO> & {
   callAttempts?: number;
@@ -96,7 +102,7 @@ export interface CustomerAZProfile {
   auditEvents: ImmutableAuditLogRecord[];
 }
 
-type ProfileTab = 'overview' | 'orders' | 'timeline' | 'messages';
+type ProfileTab = 'overview' | 'orders' | 'timeline' | 'messages' | 'privacy';
 type OrderFilter = 'all' | 'active' | 'delivered' | 'returned_cancelled';
 type TimelineFilter = 'all' | 'orders' | 'payments' | 'comms' | 'audit';
 
@@ -167,6 +173,50 @@ const CALL_STATUS_LABELS: Record<string, { bn: string; en: string }> = {
   cancelled_no: { bn: 'কাস্টমার বাতিল করেছে', en: 'Declined by Customer' },
   call_back_requested: { bn: 'কলব্যাক চেয়েছে', en: 'Callback Requested' },
 };
+
+interface CustomerPrivacyResult {
+  success: boolean;
+  code?: string;
+  fullPhone?: string;
+  exportPayload?: Record<string, unknown>;
+  activity?: CustomerActivityEvent[];
+  consent?: CustomerConsentRecord | null;
+  anonymized?: { ordersScrubbed: number; profilesScrubbed: number; eventsUnlinked: number; linksRemoved: number };
+}
+
+/** Posts one customer-privacy action; returns null on any failure (caller shows the error). */
+async function postCustomerPrivacy(
+  action: 'reveal' | 'export' | 'anonymize',
+  phoneKey: string,
+  extra: Record<string, unknown> = {},
+): Promise<CustomerPrivacyResult | null> {
+  try {
+    const response = await fetch('/api/admin/customer-privacy', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ action, phoneKey, ...extra }),
+    });
+    if (!response.ok) return null;
+    return (await response.json()) as CustomerPrivacyResult;
+  } catch {
+    return null;
+  }
+}
+
+/** Server-assembled consent record + linked analytics activity for the Privacy tab. */
+async function fetchCustomerPrivacy(phoneKey: string): Promise<CustomerPrivacyResult | null> {
+  try {
+    const response = await fetch(
+      `/api/admin/customer-privacy?phoneKey=${encodeURIComponent(phoneKey)}`,
+      { credentials: 'include', headers: { Accept: 'application/json' } },
+    );
+    if (!response.ok) return null;
+    return (await response.json()) as CustomerPrivacyResult;
+  } catch {
+    return null;
+  }
+}
 
 function statusToneTextClass(tone: 'neutral' | 'success' | 'warning' | 'danger'): string {
   if (tone === 'success') return 'text-success';
@@ -243,6 +293,9 @@ export function CustomerAZProfileView({
   const [expandedOrderKeys, setExpandedOrderKeys] = React.useState<Record<string, boolean>>({});
   const [showBlacklistForm, setShowBlacklistForm] = React.useState(false);
   const [blacklistReason, setBlacklistReason] = React.useState('');
+  // Server-assembled privacy data (consent + consented analytics activity).
+  const [privacyData, setPrivacyData] = React.useState<{ consent: CustomerConsentRecord | null; activity: CustomerActivityEvent[] } | null>(null);
+  const [privacyLoading, setPrivacyLoading] = React.useState(false);
 
   // Reset per-customer view state and auto-expand the most recent order
   React.useEffect(() => {
@@ -253,6 +306,24 @@ export function CustomerAZProfileView({
     const firstOrderKey = customer.orders[0]?.orderNo || customer.orders[0]?.id;
     setExpandedOrderKeys(firstOrderKey ? { [firstOrderKey]: true } : {});
   }, [customer.phoneKey, customer.orders]);
+
+  // Load the privacy payload when the tab opens; never invent a consent record client-side.
+  React.useEffect(() => {
+    if (activeTab !== 'privacy') return;
+    let cancelled = false;
+    setPrivacyLoading(true);
+    void fetchCustomerPrivacy(customer.phoneKey)
+      .then((result) => {
+        if (cancelled || !result?.success) return;
+        setPrivacyData({ consent: result.consent ?? null, activity: result.activity ?? [] });
+      })
+      .finally(() => {
+        if (!cancelled) setPrivacyLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, customer.phoneKey]);
 
   // Escape key returns to directory unless typing in an input
   React.useEffect(() => {
@@ -667,16 +738,17 @@ export function CustomerAZProfileView({
 
         {/* Minimal 4-Tab Underline Navigation */}
         <nav
-          className="flex items-center gap-1 overflow-x-auto pt-2 -mb-5"
-          role="tablist"
+          className="overflow-x-auto pt-2 -mb-5"
           aria-label={t('কাস্টমার প্রোফাইল বিভাগ', 'Customer profile sections')}
         >
+          <div role="tablist" className="flex items-center gap-1">
           {(
             [
               ['overview', t('সংক্ষিপ্ত তথ্য', 'Overview'), null],
               ['orders', t('অর্ডার ইতিহাস', 'Orders'), customer.orders.length],
               ['timeline', t('সম্পূর্ণ টাইমলাইন', 'Timeline'), timeline.length],
               ['messages', t('মেসেজ ও কার্ট', 'Messages'), totalCommsCount],
+              ['privacy', t('গোপনীয়তা', 'Privacy'), null],
             ] as const
           ).map(([id, label, count]) => {
             const active = activeTab === id;
@@ -702,6 +774,7 @@ export function CustomerAZProfileView({
               </button>
             );
           })}
+          </div>
         </nav>
       </div>
 
@@ -1674,6 +1747,57 @@ export function CustomerAZProfileView({
               </ul>
             )}
           </div>
+        </div>
+      )}
+
+      {/* ====================================================================
+          TAB 5: PRIVACY — consent record, linked activity, reveal, DSR export, erasure
+         ==================================================================== */}
+      {activeTab === 'privacy' && (
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold">
+              {t('আচরণ-অ্যাক্টিভিটি (সম্মতিসাপেক্ষ)', 'Behavior activity (consent-gated)')}
+            </h3>
+            {privacyLoading && !privacyData ? (
+              <p className="text-xs text-muted">{t('লোড হচ্ছে…', 'Loading…')}</p>
+            ) : (
+              <CustomerActivitySection events={privacyData?.activity ?? []} locale={locale} />
+            )}
+          </div>
+
+          <CustomerPrivacySection
+            phoneKey={customer.phoneKey}
+            displayPhone={customer.displayPhone}
+            locale={locale}
+            // Server-assembled: the consent record only exists after a consented sign-in.
+            consent={privacyData?.consent ?? null}
+            busyKey={busyKey}
+            canAnonymize={isSuperAdmin}
+            onReveal={async () => {
+              const body = await postCustomerPrivacy('reveal', customer.phoneKey);
+              return body?.fullPhone ?? null;
+            }}
+            onExport={async () => {
+              // The server assembles and audit-logs the whole payload; the browser only saves it.
+              const result = await postCustomerPrivacy('export', customer.phoneKey);
+              if (!result?.success || !result.exportPayload) return;
+              const blob = new Blob([JSON.stringify(result.exportPayload, null, 2)], {
+                type: 'application/json;charset=utf-8',
+              });
+              const url = URL.createObjectURL(blob);
+              const anchor = document.createElement('a');
+              anchor.href = url;
+              anchor.download = `customer-${customer.phoneKey}.json`;
+              anchor.click();
+              URL.revokeObjectURL(url);
+            }}
+            onAnonymize={async () => {
+              const result = await postCustomerPrivacy('anonymize', customer.phoneKey, { confirm: 'ANONYMIZE' });
+              if (!result?.success || !result.anonymized) return null;
+              return { ordersScrubbed: result.anonymized.ordersScrubbed };
+            }}
+          />
         </div>
       )}
     </section>

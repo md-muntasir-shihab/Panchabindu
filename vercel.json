@@ -16,6 +16,12 @@
       "includeFiles": "artifacts/api-server/dist/*.mjs"
     }
   },
+  "crons": [
+    {
+      "path": "/api/cron/analytics-maintenance",
+      "schedule": "0 20 * * *"
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/cron/courier-status",

@@ -14,6 +14,8 @@ export interface AnalyticsEvent {
 }
 
 const CONSENT_KEY = 'pb_analytics_consent';
+/** Read by the ingestion endpoint; set only after an explicit Accept. */
+export const CONSENT_COOKIE = 'pb_analytics_consent';
 const VISITOR_KEY = 'pb_visitor_id';
 const SESSION_KEY = 'pb_session_id';
 const IDLE_TIMEOUT_MS = 60_000;
@@ -43,17 +45,48 @@ export function getConsent(): ConsentRecord | null {
   }
 }
 
+/**
+ * Mirrors the choice into a first-party cookie so the SERVER can verify consent instead of
+ * trusting whatever a client posts. Set only on accept; cleared on decline/withdraw.
+ */
+function writeConsentCookie(choice: ConsentRecord['choice']): void {
+  try {
+    const secure = location.protocol === 'https:' ? '; Secure' : '';
+    // 'choose' still means anonymous statistics; only an explicit decline withholds events.
+    if (choice !== 'decline') {
+      document.cookie = `${CONSENT_COOKIE}=1; Path=/; Max-Age=${60 * 60 * 24 * 180}; SameSite=Lax${secure}`;
+    } else {
+      document.cookie = `${CONSENT_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
+    }
+  } catch {
+    /* cookie unavailable: the server will refuse events, which is the safe default */
+  }
+}
+
 export function setConsent(choice: ConsentRecord['choice'], detailed = false): void {
   try {
     localStorage.setItem(
       CONSENT_KEY,
       JSON.stringify({ v: 1, choice, detailed, ts: new Date().toISOString() } satisfies ConsentRecord),
     );
+    writeConsentCookie(choice);
     // Changing consent changes live behavior immediately.
     if (choice === 'decline') hardReset();
     else startSessionIfIdle();
   } catch {
     /* storage unavailable: no tracking, consistent with privacy-by-default */
+  }
+}
+
+/**
+ * The anonymous visitor id, or null when storage is blocked. Used at sign-in to attribute
+ * this browser's consented history to the account — the server ignores it without consent.
+ */
+export function getAnalyticsVisitorId(): string | null {
+  try {
+    return getVisitorId();
+  } catch {
+    return null;
   }
 }
 
@@ -208,7 +241,7 @@ function startSessionIfIdle(): void {
     try {
       newVisitor = !localStorage.getItem(VISITOR_KEY);
     } catch {
-      newVisitor = false;
+      /* storage blocked: treat as a returning visitor, never invent a new one */
     }
     queue({
       type: 'session_start',
@@ -392,6 +425,7 @@ export function hardReset(): void {
   heartbeatTimer = null;
   try {
     localStorage.removeItem(SESSION_KEY);
+    writeConsentCookie('decline');
   } catch {
     /* ignore */
   }

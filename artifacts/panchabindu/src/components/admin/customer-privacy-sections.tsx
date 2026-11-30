@@ -3,9 +3,8 @@
  * Privacy-by-default: the full phone is fetched ONLY on explicit Reveal, which
  * the server audit-logs (CUSTOMER_PII_REVEALED) before returning it.
  * Activity events are consent-gated; without a linked+consented visitor id the
- * tab shows the order-based timeline only (already existing).
- *
- * [ASSUMED] — not run yet. Verify: typecheck + browser checks in RUNBOOK §1.
+ * list stays empty. Events come from GET /api/admin/customer-privacy?phoneKey=…,
+ * assembled on the server from consented visitor links only.
  */
 import * as React from 'react';
 import { Eye, Download, ShieldCheck } from 'lucide-react';
@@ -15,9 +14,10 @@ import { formatLocaleDateTime } from '@/lib/i18n/dictionaries';
 export interface CustomerActivityEvent {
   ts: number;
   type: string;
-  path?: string;
-  productId?: string;
-  dwellSeconds?: number;
+  path?: string | null;
+  productId?: string | null;
+  dwellSeconds?: number | null;
+  scrollPct?: number | null;
 }
 
 export interface CustomerConsentRecord {
@@ -55,22 +55,28 @@ export function CustomerPrivacySection({
   locale,
   consent,
   busyKey,
+  canAnonymize,
   onReveal,
   onExport,
+  onAnonymize,
 }: {
   phoneKey: string;
   displayPhone: string;
   locale: 'bn' | 'en';
   consent: CustomerConsentRecord | null;
   busyKey: string | null;
+  /** anonymise is super-admin only, mirroring the server check */
+  canAnonymize: boolean;
   onReveal: () => Promise<string | null>;
   onExport: () => Promise<void>;
+  onAnonymize: () => Promise<{ ordersScrubbed: number } | null>;
 }) {
   const [revealed, setRevealed] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [confirmAnonymize, setConfirmAnonymize] = React.useState(false);
+  const [anonymized, setAnonymized] = React.useState<number | null>(null);
 
-  const bn = locale === 'bn';
   return (
     <div className="space-y-4">
       {/* Consent record */}
@@ -153,6 +159,79 @@ export function CustomerPrivacySection({
         </Button>
       </div>
 
+      {/* Anonymise (erasure) — irreversible, so it asks for a second click */}
+      <div className="border border-danger/40 rounded-[var(--radius-md)] bg-surface p-5 space-y-2">
+        <p className="text-xs font-semibold text-danger">
+          {t('পরিচয় মুছুন (Anonymise)', 'Erase identity (anonymise)', locale)}
+        </p>
+        <p className="text-[11px] text-muted">
+          {t(
+            'নাম, ফোন ও ঠিকানা মুছে যাবে। অর্ডার, টাকা ও ট্যাক্স রেকর্ড অপরিবর্তিত থাকবে। এটি ফেরানো যাবে না।',
+            'Name, phone and address are erased. Orders, money and tax records stay intact. This cannot be undone.',
+            locale,
+          )}
+        </p>
+        {anonymized !== null ? (
+          <p role="status" className="text-xs text-success">
+            {t(
+              `সম্পন্ন — ${anonymized}টি অর্ডারের পরিচয় মুছে ফেলা হয়েছে।`,
+              `Done — identity erased on ${anonymized} order(s).`,
+              locale,
+            )}
+          </p>
+        ) : !canAnonymize ? (
+          <p className="text-[11px] text-muted">
+            {t('শুধুমাত্র সুপার অ্যাডমিন এই কাজটি করতে পারবেন।', 'Only a super admin can do this.', locale)}
+          </p>
+        ) : confirmAnonymize ? (
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              type="button"
+              size="sm"
+              variant="danger"
+              className="min-h-[44px]"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true);
+                setError(null);
+                void onAnonymize()
+                  .then((result) => {
+                    if (result) {
+                      setAnonymized(result.ordersScrubbed);
+                      setConfirmAnonymize(false);
+                      setRevealed(null);
+                    } else setError(t('মুছে ফেলা যায়নি।', 'Anonymise failed.', locale));
+                  })
+                  .finally(() => setBusy(false));
+              }}
+            >
+              {t('হ্যাঁ, মুছে ফেলুন', 'Yes, erase', locale)}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="min-h-[44px]"
+              disabled={busy}
+              onClick={() => setConfirmAnonymize(false)}
+            >
+              {t('বাতিল', 'Cancel', locale)}
+            </Button>
+          </div>
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="min-h-[44px] text-danger"
+            disabled={busy || busyKey === `c360-anonymize:${phoneKey}`}
+            onClick={() => setConfirmAnonymize(true)}
+          >
+            {t('পরিচয় মুছুন', 'Erase identity', locale)}
+          </Button>
+        )}
+      </div>
+
       {error && (
         <p role="alert" className="text-xs text-danger">
           {error}
@@ -174,7 +253,6 @@ export function CustomerActivitySection({
   events: CustomerActivityEvent[];
   locale: 'bn' | 'en';
 }) {
-  const bn = locale === 'bn';
   if (events.length === 0) {
     return (
       <EmptyState
