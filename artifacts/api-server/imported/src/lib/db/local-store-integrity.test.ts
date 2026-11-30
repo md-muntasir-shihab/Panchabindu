@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { readLocalJsonStore, writeLocalJsonStore } from './local-json-store';
 
@@ -25,7 +25,7 @@ function inChild(code: string): void {
       TSX_TSCONFIG_PATH: fileURLToPath(new URL('../../../../tsconfig.json', import.meta.url)),
     };
     const loader = createRequire(new URL('../../../../../../scripts/package.json', import.meta.url)).resolve('tsx/esm');
-    const args = process.execPath.toLowerCase().includes('bun') ? ['-e', code] : ['--import', loader, '-e', code];
+    const args = process.execPath.toLowerCase().includes('bun') ? ['-e', code] : ['--import', pathToFileURL(loader).href, '-e', code];
     const result = spawnSync(process.execPath, args, {
       cwd: directory, env, encoding: 'utf8', timeout: 30_000,
     });
