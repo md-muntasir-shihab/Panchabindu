@@ -33,7 +33,8 @@ async function openSidebarIfCollapsed(page) {
 
 async function navigateToProductStudio(page) {
   await page.goto(`${BASE}/admin`, { waitUntil: 'networkidle' });
-  await page.waitForTimeout(450);
+  await page.locator('header h1').first().waitFor({ state: 'visible', timeout: 15000 });
+  await page.waitForTimeout(250);
 
   let sidebarCatalogBtn = page
     .locator('aside button', { hasText: /Product Studio|প্রোডাক্ট স্টুডিও/i })
@@ -44,7 +45,7 @@ async function navigateToProductStudio(page) {
   }
   if (!(await sidebarCatalogBtn.isVisible().catch(() => false))) {
     const groupBtn = page
-      .locator('aside button', { hasText: /03\. Catalog|০৩\. ক্যাটালগ|Products & Catalog/i })
+      .locator('aside button', { hasText: /03\. Catalog|০৩\. ক্যাটালগ|Products & Catalog|পণ্য ও ক্যাটালগ/i })
       .first();
     if (await groupBtn.isVisible().catch(() => false)) {
       await groupBtn.click();

@@ -225,7 +225,8 @@ async function main() {
       // Surface 2: Order Details + Step 1 Advance Form
       await page.locator('table tbody button').filter({ hasText: /^Details$|^বিস্তারিত$/i }).first().click();
       await checkSheetGeometryAndBanner(page, 'Order Details (1440x900)');
-      const recordAdvanceBtn = page.locator('button').filter({ hasText: /Record Advance|অগ্রিম যুক্ত/i }).first();
+      const activeDrawer = page.locator('[data-vaul-drawer], [role="dialog"]').last();
+      const recordAdvanceBtn = activeDrawer.locator('button').filter({ hasText: /Record Advance|অগ্রিম যুক্ত/i }).first();
       if (await recordAdvanceBtn.isVisible().catch(() => false)) {
         await recordAdvanceBtn.click();
         await page.waitForTimeout(200);
