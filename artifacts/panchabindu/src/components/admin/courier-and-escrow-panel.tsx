@@ -161,15 +161,12 @@ export interface Courier360AndRatesPanelProps {
   locale: 'bn' | 'en';
   isSuperAdmin: boolean;
   isVendor: boolean;
-  brandNameBn: string;
-  courier360: Courier360ProviderSummary[];
   manualCourierParcels?: ManualCourierParcelRecord[];
   courierAccountsSummary?: ManualCourierAccountsSummary | null;
   pickupBatches: PickupBatchRecord[];
   remittanceLedger: CourierRemittanceLedgerRecord[];
   courierClaims: CourierClaimRecord[];
   districtRates: DistrictRateOverrideRecord[];
-  availableOrderNos: string[];
   orders?: Array<Partial<OrderGridRowDTO>>;
   onRefreshWorkspace: () => Promise<void>;
 }

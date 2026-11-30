@@ -1667,7 +1667,7 @@ export function executeOrderGridAction(
         meta.internalStaffNote = payload.staffNote.trim();
       }
 
-      let outcomeMessageBn = '';
+      let outcomeMessageBn: string;
       if (statusOutcome === 'confirmed_yes') {
         if (ord.status === 'pending_confirmation') {
           const result = transition('confirmed');

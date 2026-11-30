@@ -33,9 +33,9 @@ import { Badge, Button, Card } from '../ui/primitives';
 
 export interface Phase5ReadinessPanelProps {
   locale: 'bn' | 'en';
-  initialAuditReport: Phase5AuditReportDTO;
-  initialRoleInspection: RoleSanitizationInspectionDTO;
-  initialLifecycleDryRun: ConsignmentLifecycleDryRunDTO;
+  initialAuditReport: Phase5AuditReportDTO | null;
+  initialRoleInspection: RoleSanitizationInspectionDTO | null;
+  initialLifecycleDryRun: ConsignmentLifecycleDryRunDTO | null;
   onRefreshWorkspace: () => Promise<void>;
 }
 
@@ -63,22 +63,23 @@ export function Phase5ReadinessPanel({
   >('audit_12');
 
   const [auditReport, setAuditReport] =
-    React.useState<Phase5AuditReportDTO>(initialAuditReport);
+    React.useState<Phase5AuditReportDTO | null>(initialAuditReport);
   const [roleInspection, setRoleInspection] =
-    React.useState<RoleSanitizationInspectionDTO>(initialRoleInspection);
+    React.useState<RoleSanitizationInspectionDTO | null>(initialRoleInspection);
   const [selectedRoleSlug, setSelectedRoleSlug] = React.useState<
     SystemRoleSlug | 'public_customer'
-  >(initialRoleInspection.roleSlug);
+  >(initialRoleInspection?.roleSlug ?? 'public_customer');
   const [lifecycleSim, setLifecycleSim] =
-    React.useState<ConsignmentLifecycleDryRunDTO>(initialLifecycleDryRun);
+    React.useState<ConsignmentLifecycleDryRunDTO | null>(initialLifecycleDryRun);
 
   const [simDistrictId, setSimDistrictId] = React.useState<number>(1);
   const [simPromoTaka, setSimPromoTaka] = React.useState<string>('150');
   const [isRunningAudit, setIsRunningAudit] = React.useState(false);
   const [isRunningSim, setIsRunningSim] = React.useState(false);
   const [feedback, setFeedback] = React.useState<string | null>(null);
+  const autoLoadedRef = React.useRef(false);
 
-  const handleRunLiveAudit = async () => {
+  const handleRunLiveAudit = React.useCallback(async () => {
     setIsRunningAudit(true);
     setFeedback(null);
     try {
@@ -103,30 +104,31 @@ export function Phase5ReadinessPanel({
     } finally {
       setIsRunningAudit(false);
     }
-  };
+  }, [locale, onRefreshWorkspace]);
 
-  const handleInspectRole = async (
-    roleSlug: SystemRoleSlug | 'public_customer'
-  ) => {
-    setSelectedRoleSlug(roleSlug);
-    const res = await fetch('/api/admin/workspace', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        operation: 'inspect_role_sanitization',
-        roleSlug,
-      }),
-    });
-    const data = (await res.json()) as {
-      success: boolean;
-      inspection?: RoleSanitizationInspectionDTO;
-    };
-    if (data.success && data.inspection) {
-      setRoleInspection(data.inspection);
-    }
-  };
+  const handleInspectRole = React.useCallback(
+    async (roleSlug: SystemRoleSlug | 'public_customer') => {
+      setSelectedRoleSlug(roleSlug);
+      const res = await fetch('/api/admin/workspace', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          operation: 'inspect_role_sanitization',
+          roleSlug,
+        }),
+      });
+      const data = (await res.json()) as {
+        success: boolean;
+        inspection?: RoleSanitizationInspectionDTO;
+      };
+      if (data.success && data.inspection) {
+        setRoleInspection(data.inspection);
+      }
+    },
+    []
+  );
 
-  const handleRunLifecycleSimulator = async () => {
+  const handleRunLifecycleSimulator = React.useCallback(async () => {
     setIsRunningSim(true);
     setFeedback(null);
     try {
@@ -158,7 +160,15 @@ export function Phase5ReadinessPanel({
     } finally {
       setIsRunningSim(false);
     }
-  };
+  }, [locale, simDistrictId, simPromoTaka]);
+
+  React.useEffect(() => {
+    if (autoLoadedRef.current) return;
+    autoLoadedRef.current = true;
+    if (!auditReport) void handleRunLiveAudit();
+    if (!roleInspection) void handleInspectRole('public_customer');
+    if (!lifecycleSim) void handleRunLifecycleSimulator();
+  }, [auditReport, roleInspection, lifecycleSim, handleRunLiveAudit, handleInspectRole, handleRunLifecycleSimulator]);
 
   return (
     <section className="space-y-6">
@@ -181,10 +191,14 @@ export function Phase5ReadinessPanel({
         </div>
 
         <div className="flex items-center gap-2">
-          <Badge status={auditReport.readyForProduction ? 'success' : 'danger'}>
-            {auditReport.readyForProduction
-              ? `GO-LIVE READY (${auditReport.readinessScorePercent}%)`
-              : `AUDIT PENDING (${auditReport.readinessScorePercent}%)`}
+          <Badge status={auditReport?.readyForProduction ? 'success' : auditReport ? 'danger' : 'info'}>
+            {auditReport
+              ? auditReport.readyForProduction
+                ? `GO-LIVE READY (${auditReport.readinessScorePercent}%)`
+                : `AUDIT PENDING (${auditReport.readinessScorePercent}%)`
+              : locale === 'bn'
+                ? 'অডিট চলছে...'
+                : 'LOADING AUDIT...'}
           </Badge>
           <Button
             type="button"
@@ -238,9 +252,15 @@ export function Phase5ReadinessPanel({
             <Badge status="success"><LocalizedText source={"PASSED"} area="admin" /></Badge>
           </div>
           <p className="text-2xl font-bold font-mono text-success">
-            {formatLocaleNumber(auditReport.passedChecks, locale)} /{' '}
-            {formatLocaleNumber(auditReport.totalChecks, locale)} (
-            {formatLocaleNumber(auditReport.readinessScorePercent, locale)}%)
+            {auditReport ? (
+              <>
+                {formatLocaleNumber(auditReport.passedChecks, locale)} /{' '}
+                {formatLocaleNumber(auditReport.totalChecks, locale)} (
+                {formatLocaleNumber(auditReport.readinessScorePercent, locale)}%)
+              </>
+            ) : (
+              '—'
+            )}
           </p>
           <p className="text-[11px] text-muted">
             {locale === 'bn'
@@ -291,7 +311,7 @@ export function Phase5ReadinessPanel({
             <Badge status="info">0001..0007</Badge>
           </div>
           <p className="text-xl font-bold font-mono text-ink">
-            {formatLocaleNumber(auditReport.sqlMigrations.length, locale)} {" "}<LocalizedText source={"SQL Files"} area="admin" />{" "}</p>
+            {auditReport ? formatLocaleNumber(auditReport.sqlMigrations.length, locale) : '—'} {" "}<LocalizedText source={"SQL Files"} area="admin" />{" "}</p>
           <p className="text-[11px] text-muted">
             {locale === 'bn'
               ? '৩১টি টেবিল, আরএলএস পলিসি ও অ্যাপেন্ড-অনলি ট্রিগার প্রস্তুত'
@@ -314,8 +334,8 @@ export function Phase5ReadinessPanel({
           <ShieldCheck className="w-4 h-4" />
           <span>
             {locale === 'bn'
-              ? `১. ১২-দফা সিকিউরিটি ও ফিন্যান্স অডিট (${auditReport.checks.length})`
-              : `1. 12-Point Security & Finance Audit (${auditReport.checks.length})`}
+              ? `১. ১২-দফা সিকিউরিটি ও ফিন্যান্স অডিট (${auditReport ? auditReport.checks.length : '…'})`
+              : `1. 12-Point Security & Finance Audit (${auditReport ? auditReport.checks.length : '…'})`}
           </span>
         </button>
 
@@ -374,7 +394,11 @@ export function Phase5ReadinessPanel({
       {/* SUB-TAB 1: 12-POINT LIVE SECURITY & FINANCIAL AUDIT */}
       {activeSubTab === 'audit_12' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {auditReport.checks.map((chk) => (
+          {!auditReport ? (
+            <div className="md:col-span-2 p-6 border border-border rounded-[var(--radius-md)] bg-surface text-xs text-muted text-center">
+              {locale === 'bn' ? '১২-দফা অডিট রিপোর্ট লোড হচ্ছে...' : 'Loading 12-point audit report...'}
+            </div>
+          ) : auditReport.checks.map((chk) => (
             <div
               key={chk.checkId}
               className="p-4 border border-border rounded-[var(--radius-md)] bg-surface space-y-2 text-xs"
@@ -459,6 +483,11 @@ export function Phase5ReadinessPanel({
               </div>
             </div>
 
+            {!roleInspection ? (
+              <div className="p-6 text-xs text-muted text-center">
+                {locale === 'bn' ? 'রোল স্যানিটাইজেশন তথ্য লোড হচ্ছে...' : 'Loading role sanitization inspection...'}
+              </div>
+            ) : (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
               {/* Left: Policy Summary & Stripped vs Exposed Fields */}
               <div className="lg:col-span-5 space-y-3">
@@ -593,6 +622,7 @@ export function Phase5ReadinessPanel({
                 </div>
               </div>
             </div>
+            )}
           </Card>
         </div>
       )}
@@ -663,6 +693,12 @@ export function Phase5ReadinessPanel({
             </div>
 
             {/* Pricing & Margin Invariant Summary */}
+            {!lifecycleSim ? (
+              <div className="p-6 text-xs text-muted text-center">
+                {locale === 'bn' ? '৯-ধাপ লাইফসাইকেল সিমুলেশন লোড হচ্ছে...' : 'Loading 9-stage lifecycle simulation...'}
+              </div>
+            ) : (
+            <>
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5 text-xs font-mono">
               <div className="p-3 border border-border rounded-[var(--radius-sm)] bg-bg">
                 <span className="text-[10px] text-muted block font-sans">
@@ -795,6 +831,8 @@ export function Phase5ReadinessPanel({
                 </tbody>
               </table>
             </div>
+            </>
+            )}
           </Card>
         </div>
       )}
@@ -809,7 +847,7 @@ export function Phase5ReadinessPanel({
                 : 'PostgreSQL RLS Migrations Manifest (`supabase/migrations/0001..0007`)'}
             </h2>
             <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] text-xs">
-              {auditReport.sqlMigrations.map((m) => (
+              {(auditReport?.sqlMigrations ?? []).map((m) => (
                 <div key={m.migrationId} className="p-3.5 bg-bg space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono font-bold text-ink">

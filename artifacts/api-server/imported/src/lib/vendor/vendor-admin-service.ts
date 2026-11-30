@@ -123,6 +123,19 @@ function auditAdminVendorAction(
   writeAdminStore(adminStore);
 }
 
+function maskAccount(account: string): string {
+  const clean = account.trim();
+  if (clean.length <= 4) return '••••';
+  return `${'•'.repeat(Math.max(2, clean.length - 4))}${clean.slice(-4)}`;
+}
+
+function maskAdminRequestPayload(payload: Record<string, unknown>): Record<string, unknown> {
+  if (typeof payload.payoutAccountNo !== 'string' || !payload.payoutAccountNo.trim()) {
+    return payload;
+  }
+  return { ...payload, payoutAccountNo: maskAccount(payload.payoutAccountNo) };
+}
+
 function toAdminRequestDTO(request: VendorSelfServiceRequestRecord): AdminVendorRequestDTO {
   return {
     requestId: request.requestId,
@@ -131,7 +144,7 @@ function toAdminRequestDTO(request: VendorSelfServiceRequestRecord): AdminVendor
     vendorId: request.vendorId,
     vendorCode: request.vendorCode,
     vendorNameBn: request.vendorNameBn,
-    payload: request.payload,
+    payload: maskAdminRequestPayload(request.payload),
     requestedByUsername: request.requestedByUsername,
     createdAt: request.createdAt,
     reviewedByUsername: request.reviewedByUsername,
@@ -237,7 +250,7 @@ export function adminResetVendorCapabilities(
   const vendor = readPhase4BStore().vendors.find((item) => item.vendorId === input.vendorId);
   if (!vendor) return { success: false, errorBn: 'ভেন্ডর পাওয়া যায়নি।' };
 
-  const capabilities = resetVendorControls(vendor.vendorId, actor.username);
+  const capabilities = resetVendorControls(vendor.vendorId);
 
   auditAdminVendorAction(
     actor,

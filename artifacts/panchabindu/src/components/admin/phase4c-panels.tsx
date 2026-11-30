@@ -68,6 +68,24 @@ import {
 
 type SupportedLocale = 'bn' | 'en';
 
+const EXPENSE_CATEGORY_LABELS: Record<string, { bn: string; en: string }> = {
+  ad_spend: { bn: 'অ্যাড স্পেন্ড (বুস্টিং)', en: 'Ad Spend' },
+  packaging: { bn: 'প্যাকেজিং', en: 'Packaging' },
+  courier_return_loss: { bn: 'কুরিয়ার রিটার্ন ক্ষতি', en: 'Courier Return Loss' },
+  damage_compensation: { bn: 'ড্যামেজ / ক্ষতিপূরণ', en: 'Damage Loss' },
+  office_ops: { bn: 'অফিস পরিচালনা খরচ', en: 'Office Operations' },
+};
+
+const ORDER_CHANNEL_LABELS: Record<string, { bn: string; en: string }> = {
+  storefront: { bn: 'স্টোরফ্রন্ট', en: 'Storefront' },
+  facebook: { bn: 'ফেসবুক', en: 'Facebook' },
+  whatsapp: { bn: 'হোয়াটসঅ্যাপ', en: 'WhatsApp' },
+  instagram: { bn: 'ইনস্টাগ্রাম', en: 'Instagram' },
+  phone_call: { bn: 'ফোন কল', en: 'Phone Call' },
+  general: { bn: 'সাধারণ', en: 'General' },
+  other: { bn: 'অন্যান্য', en: 'Other' },
+};
+
 const CLIENT_GOOGLE_APPS_SCRIPT_CODE_GS = `/**
  * BongoConsign ERP — Google Sheets One-Way Mirror Webhook (Code.gs)
  * সতর্কতা: এই শিটটি শুধুমাত্র One-Way Mirror। শিটে কোনো পরিবর্তন করলে তা মূল অ্যাপে ফেরত যাবে না।
@@ -381,7 +399,7 @@ export function FinanceProduct360AndExpensesPanel({
   };
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-6 pb-6 scroll-mt-24">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
         <div>
           <h1 className="text-xl font-bold text-ink">
@@ -633,8 +651,8 @@ export function FinanceProduct360AndExpensesPanel({
                 <tbody className="divide-y divide-border font-mono">
                   {moneyMapPnl.channelRoas.map((ch) => (
                     <tr key={ch.source}>
-                      <td className="py-2 px-2 font-bold uppercase text-ink">
-                        {ch.source}
+                      <td className="py-2 px-2 font-sans font-bold text-ink">
+                        {ORDER_CHANNEL_LABELS[ch.source]?.[locale] ?? ch.source}
                       </td>
                       <td className="py-2 px-2">{ch.ordersCount}</td>
                       <td className="py-2 px-2">
@@ -644,7 +662,7 @@ export function FinanceProduct360AndExpensesPanel({
                         {formatPoishaToBdt(ch.adSpendPoisha, locale)}
                       </td>
                       <td className="py-2 px-2">
-                        {formatPoishaToBdt(ch.cpoPoisha, locale)}
+                        {ch.ordersCount > 0 ? formatPoishaToBdt(ch.cpoPoisha, locale) : '—'}
                       </td>
                       <td className="py-2 px-2 font-bold text-success">
                         {ch.roasMultiple}
@@ -666,8 +684,8 @@ export function FinanceProduct360AndExpensesPanel({
                     className="p-2.5 bg-bg flex items-center justify-between gap-2"
                   >
                     <div>
-                      <span className="font-mono font-bold text-ink">
-                        [{exp.category}]
+                      <span className="font-semibold text-ink">
+                        [{EXPENSE_CATEGORY_LABELS[exp.category]?.[locale] ?? exp.category}]
                       </span>{' '}
                       <span>{localizedField(exp, "noteBn", locale)}</span>{' '}
                       <span className="text-muted">({exp.campaignName})</span>
@@ -689,43 +707,43 @@ export function FinanceProduct360AndExpensesPanel({
               <form onSubmit={handleAddExpense} className="space-y-3 text-xs">
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block font-medium text-ink mb-1">
+                    <label htmlFor="finance-exp-category" className="block font-medium text-ink mb-1">
                       <LocalizedText source={"ক্যাটাগরি"} area="admin" />{" "}</label>
                     <select
+                      id="finance-exp-category"
                       value={expCategory}
                       onChange={(e) =>
                         setExpCategory(e.target.value as ExpenseCategoryKey)
                       }
-                      className="w-full h-9 px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink"
+                      className="w-full min-h-[44px] px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
                     >
-                      <option value="ad_spend"><LocalizedText source={"Ad Spend (বুস্টিং)"} area="admin" /></option>
+                      <option value="ad_spend">{EXPENSE_CATEGORY_LABELS.ad_spend[locale]}</option>
                       {isSuperAdmin && (
                         <>
-                          <option value="packaging"><LocalizedText source={"Packaging (প্যাকেজিং)"} area="admin" /></option>
-                          <option value="courier_return_loss">
-                            <LocalizedText source={"Courier Return Loss"} area="admin" />{" "}</option>
-                          <option value="damage_compensation">
-                            <LocalizedText source={"Damage Loss"} area="admin" />{" "}</option>
-                          <option value="office_ops"><LocalizedText source={"Office Operations"} area="admin" /></option>
+                          <option value="packaging">{EXPENSE_CATEGORY_LABELS.packaging[locale]}</option>
+                          <option value="courier_return_loss">{EXPENSE_CATEGORY_LABELS.courier_return_loss[locale]}</option>
+                          <option value="damage_compensation">{EXPENSE_CATEGORY_LABELS.damage_compensation[locale]}</option>
+                          <option value="office_ops">{EXPENSE_CATEGORY_LABELS.office_ops[locale]}</option>
                         </>
                       )}
                     </select>
                   </div>
                   <div>
-                    <label className="block font-medium text-ink mb-1">
+                    <label htmlFor="finance-exp-channel" className="block font-medium text-ink mb-1">
                       <LocalizedText source={"চ্যানেল"} area="admin" />{" "}</label>
                     <select
+                      id="finance-exp-channel"
                       value={expChannel}
                       onChange={(e) =>
                         setExpChannel(e.target.value as OrderSource | 'general')
                       }
-                      className="w-full h-9 px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink"
+                      className="w-full min-h-[44px] px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
                     >
-                      <option value="facebook"><LocalizedText source={"Facebook"} area="admin" /></option>
-                      <option value="instagram"><LocalizedText source={"Instagram"} area="admin" /></option>
-                      <option value="whatsapp"><LocalizedText source={"WhatsApp"} area="admin" /></option>
-                      <option value="storefront"><LocalizedText source={"Storefront"} area="admin" /></option>
-                      <option value="general"><LocalizedText source={"General"} area="admin" /></option>
+                      <option value="facebook">{ORDER_CHANNEL_LABELS.facebook[locale]}</option>
+                      <option value="instagram">{ORDER_CHANNEL_LABELS.instagram[locale]}</option>
+                      <option value="whatsapp">{ORDER_CHANNEL_LABELS.whatsapp[locale]}</option>
+                      <option value="storefront">{ORDER_CHANNEL_LABELS.storefront[locale]}</option>
+                      <option value="general">{ORDER_CHANNEL_LABELS.general[locale]}</option>
                     </select>
                   </div>
                 </div>
@@ -1484,7 +1502,7 @@ export function MessagingAutomationAndSheetsPanel({
   };
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-6 pb-6 scroll-mt-24">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
         <div>
           <h1 className="text-xl font-bold text-ink">
@@ -2230,7 +2248,7 @@ export function SuperAdminControlCenterPanel({
   };
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-6 pb-6 scroll-mt-24">
       <StorefrontContentPanel siteSettings={siteSettings} onRefresh={onRefreshWorkspace} />
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
         <div>

@@ -2249,7 +2249,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           hidden: !isSuperAdmin,
           badge: snapshot.phase5Audit
             ? `${snapshot.phase5Audit.passedChecks}/${snapshot.phase5Audit.totalChecks}`
-            : '12/12',
+            : undefined,
         },
       ],
     },
@@ -4217,15 +4217,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               locale={locale}
               isSuperAdmin={isSuperAdmin}
               isVendor={isVendor}
-              brandNameBn={siteSettings.brandNameBn}
-              courier360={snapshot.courier360}
               manualCourierParcels={snapshot.manualCourierParcels ?? []}
               courierAccountsSummary={snapshot.courierAccountsSummary ?? null}
               pickupBatches={snapshot.pickupBatches ?? []}
               remittanceLedger={snapshot.remittanceLedger ?? []}
               courierClaims={snapshot.courierClaims ?? []}
               districtRates={snapshot.districtRates ?? []}
-              availableOrderNos={orders.map((o) => o.orderNo!).filter(Boolean)}
               orders={orders}
               onRefreshWorkspace={fetchWorkspace}
             />
@@ -4465,16 +4462,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         {/* ==================================================================
             TAB: PRE-LAUNCH SECURITY AUDIT & GO-LIVE CENTER
            ================================================================== */}
-        {activeTab === 'phase5_readiness' &&
-          isSuperAdmin &&
-          snapshot.phase5Audit &&
-          snapshot.phase5RoleInspection &&
-          snapshot.phase5LifecycleDryRun && (
+        {activeTab === 'phase5_readiness' && isSuperAdmin && (
             <Phase5ReadinessPanel
               locale={locale}
-              initialAuditReport={snapshot.phase5Audit}
-              initialRoleInspection={snapshot.phase5RoleInspection}
-              initialLifecycleDryRun={snapshot.phase5LifecycleDryRun}
+              initialAuditReport={snapshot.phase5Audit ?? null}
+              initialRoleInspection={snapshot.phase5RoleInspection ?? null}
+              initialLifecycleDryRun={snapshot.phase5LifecycleDryRun ?? null}
               onRefreshWorkspace={fetchWorkspace}
             />
           )}
