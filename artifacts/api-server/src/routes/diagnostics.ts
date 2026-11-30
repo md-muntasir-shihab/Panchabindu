@@ -58,12 +58,19 @@ const readOnly: RequestHandler = async (_req, res) => {
 
 const MAX_DIAGNOSTIC_BODY_BYTES = 1024 * 1024; // 1 MiB cap to prevent unbounded memory buffering
 
+const sendPayloadTooLarge = (req: Parameters<RequestHandler>[0], res: Parameters<RequestHandler>[1]) => {
+  res.setHeader('cache-control', 'no-store');
+  res.setHeader('connection', 'close');
+  req.resume();
+  if (!res.headersSent) {
+    res.status(413).json({ ok: false, error: 'PAYLOAD_TOO_LARGE', maxBytes: MAX_DIAGNOSTIC_BODY_BYTES });
+  }
+};
+
 const bodyProbe: RequestHandler = (req, res) => {
   const declared = Number(req.headers['content-length']);
   if (Number.isFinite(declared) && declared > MAX_DIAGNOSTIC_BODY_BYTES) {
-    res.setHeader('cache-control', 'no-store');
-    res.status(413).json({ ok: false, error: 'PAYLOAD_TOO_LARGE', maxBytes: MAX_DIAGNOSTIC_BODY_BYTES });
-    req.destroy();
+    sendPayloadTooLarge(req, res);
     return;
   }
 
@@ -77,11 +84,7 @@ const bodyProbe: RequestHandler = (req, res) => {
     if (totalBytes > MAX_DIAGNOSTIC_BODY_BYTES) {
       abortedForSize = true;
       chunks.length = 0;
-      if (!res.headersSent) {
-        res.setHeader('cache-control', 'no-store');
-        res.status(413).json({ ok: false, error: 'PAYLOAD_TOO_LARGE', maxBytes: MAX_DIAGNOSTIC_BODY_BYTES });
-      }
-      req.destroy();
+      sendPayloadTooLarge(req, res);
       return;
     }
     chunks.push(chunk);

@@ -337,6 +337,8 @@ export function SyncHealthPanel({
                   size="sm"
                   variant="outline"
                   disabled={healthLoading}
+                  aria-label={t('হেলথ পুনরায় যাচাই করুন', 'Refresh health check')}
+                  title={t('পুনরায় যাচাই', 'Refresh')}
                   onClick={() => void runHealthCheck()}
                 >
                   <RefreshCw

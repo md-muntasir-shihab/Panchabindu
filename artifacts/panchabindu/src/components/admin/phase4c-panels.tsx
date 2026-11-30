@@ -440,7 +440,7 @@ export function FinanceProduct360AndExpensesPanel({
             >
               {isBn ? 'একাউন্টিং, ভ্যাট ও রিফান্ড' : 'Accounting, VAT & Refunds'}
               {customerRefunds.length > 0 && (
-                <span className="ml-1.5 font-mono text-[10px] opacity-80">
+                <span className="ml-1.5 font-mono text-[10px]">
                   ({customerRefunds.length})
                 </span>
               )}
@@ -800,19 +800,20 @@ export function FinanceProduct360AndExpensesPanel({
                       required
                     />
                     <div>
-                      <label className="block font-medium text-ink mb-1">
+                      <label htmlFor="finance-promo-discount-type" className="block font-medium text-ink mb-1">
                         <LocalizedText source={"ডিসকাউন্ট ধরন"} area="admin" />{" "}</label>
                       <select
+                        id="finance-promo-discount-type"
                         value={promoType}
                         onChange={(e) =>
                           setPromoType(
                             e.target.value as 'percentage_bp' | 'fixed_poisha'
                           )
                         }
-                        className="w-full h-9 px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink"
+                        className="w-full min-h-[44px] px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
                       >
-                        <option value="fixed_poisha"><LocalizedText source={"Fixed BDT (টাকা)"} area="admin" /></option>
-                        <option value="percentage_bp"><LocalizedText source={"Percentage (%)"} area="admin" /></option>
+                        <option value="fixed_poisha">{isBn ? 'Fixed BDT (টাকা)' : 'Fixed BDT'}</option>
+                        <option value="percentage_bp">{isBn ? 'Percentage (%)' : 'Percentage (%)'}</option>
                       </select>
                     </div>
                   </div>
@@ -1031,15 +1032,16 @@ export function FinanceProduct360AndExpensesPanel({
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block font-medium text-ink mb-1">
+                    <label htmlFor="finance-refund-channel" className="block font-medium text-ink mb-1">
                       {isBn ? 'রিফান্ড মাধ্যম' : 'Channel'}
                     </label>
                     <select
+                      id="finance-refund-channel"
                       value={refundChannel}
                       onChange={(e) =>
                         setRefundChannel(e.target.value as 'bkash_manual' | 'bank_transfer')
                       }
-                      className="w-full h-9 px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink"
+                      className="w-full min-h-[44px] px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
                     >
                       <option value="bkash_manual">
                         {isBn ? 'ম্যানুয়াল বিকাশ' : 'bKash Manual'}
@@ -1207,12 +1209,13 @@ export function FinanceProduct360AndExpensesPanel({
               <LocalizedText source={"কনসাইনমেন্ট স্টক QC রিসিপ্ট (QC Proof Mandatory)"} area="admin" />{" "}</h2>
             <form onSubmit={handleReceiveQcStock} className="space-y-3 text-xs">
               <div>
-                <label className="block font-medium text-ink mb-1">
+                <label htmlFor="finance-qc-variant-select" className="block font-medium text-ink mb-1">
                   <LocalizedText source={"ভ্যারিয়েন্ট নির্বাচন করুন *"} area="admin" />{" "}</label>
                 <select
+                  id="finance-qc-variant-select"
                   value={qcVariantId}
                   onChange={(e) => setQcVariantId(e.target.value)}
-                  className="w-full h-9 px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink"
+                  className="w-full min-h-[44px] px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
                 >
                   {qcVariantOptions.map((v) => (
                     <option key={v.variantId} value={v.variantId}>
@@ -1558,14 +1561,15 @@ export function MessagingAutomationAndSheetsPanel({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
             <div>
-              <label className="block font-medium text-ink mb-1">
+              <label htmlFor="msg-template-event-select" className="block font-medium text-ink mb-1">
                 <LocalizedText source={"ইভেন্ট ট্রিগার"} area="admin" />{" "}</label>
               <select
+                id="msg-template-event-select"
                 value={selectedEventKey}
                 onChange={(e) =>
                   setSelectedEventKey(e.target.value as MessageEventKey)
                 }
-                className="w-full h-9 px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink"
+                className="w-full min-h-[44px] px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
               >
                 {messageTemplates.map((t) => (
                   <option key={t.eventKey} value={t.eventKey}>
@@ -1575,12 +1579,13 @@ export function MessagingAutomationAndSheetsPanel({
               </select>
             </div>
             <div>
-              <label className="block font-medium text-ink mb-1">
+              <label htmlFor="msg-preview-order-select" className="block font-medium text-ink mb-1">
                 <LocalizedText source={"অর্ডার নম্বর"} area="admin" />{" "}</label>
               <select
+                id="msg-preview-order-select"
                 value={previewOrderNo}
                 onChange={(e) => setPreviewOrderNo(e.target.value)}
-                className="w-full h-9 px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink font-mono"
+                className="w-full min-h-[44px] px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink font-mono text-base md:text-xs"
               >
                 {availableOrderNos.map((no) => (
                   <option key={no} value={no}>
@@ -2454,16 +2459,17 @@ export function SuperAdminControlCenterPanel({
 
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs items-end">
             <div className="sm:col-span-5">
-              <label className="block font-medium text-ink mb-1">
+              <label htmlFor="control-center-cred-key" className="block font-medium text-ink mb-1">
                 <LocalizedText source={"ইন্টিগ্রেশন কী নির্বাচন করুন"} area="admin" />{" "}</label>
               <select
+                id="control-center-cred-key"
                 value={selectedCredKey}
                 onChange={(e) =>
                   setSelectedCredKey(
                     e.target.value as IntegrationCredentialKey
                   )
                 }
-                className="w-full h-9 px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink font-mono"
+                className="w-full min-h-[44px] px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink font-mono text-base md:text-xs"
               >
                 {maskedCredentials.map((c) => (
                   <option key={c.keyName} value={c.keyName}>
@@ -2501,7 +2507,7 @@ export function SuperAdminControlCenterPanel({
             </div>
           </div>
 
-          <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] max-h-64 overflow-y-auto text-xs">
+          <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] text-xs">
             {maskedCredentials.map((cred) => (
               <div
                 key={cred.keyName}
@@ -2715,50 +2721,54 @@ export function SuperAdminControlCenterPanel({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
-              <label className="block font-medium text-ink mb-1">
+              <label htmlFor="brand-story-p1-bn" className="block font-medium text-ink mb-1">
                 <LocalizedText source={"আমাদের গল্প প্যারাগ্রাফ ১ (বাংলা) *"} area="admin" />{" "}</label>
               <textarea
+                id="brand-story-p1-bn"
                 rows={3}
                 value={storyP1Bn}
                 onChange={(e) => setStoryP1Bn(e.target.value)}
                 required
-                className="w-full p-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-xs focus:outline-none focus:border-ink"
+                className="w-full p-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs focus:outline-none focus:border-ink"
               />
             </div>
             <div>
-              <label className="block font-medium text-ink mb-1">
+              <label htmlFor="brand-story-p1-en" className="block font-medium text-ink mb-1">
                 <LocalizedText source={"Our Story Paragraph 1 (English) *"} area="admin" />{" "}</label>
               <textarea
+                id="brand-story-p1-en"
                 rows={3}
                 value={storyP1En}
                 onChange={(e) => setStoryP1En(e.target.value)}
                 required
-                className="w-full p-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-xs focus:outline-none focus:border-ink"
+                className="w-full p-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs focus:outline-none focus:border-ink"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
-              <label className="block font-medium text-ink mb-1">
+              <label htmlFor="brand-story-p2-bn" className="block font-medium text-ink mb-1">
                 <LocalizedText source={"আমাদের গল্প প্যারাগ্রাফ ২ (বাংলা) *"} area="admin" />{" "}</label>
               <textarea
+                id="brand-story-p2-bn"
                 rows={3}
                 value={storyP2Bn}
                 onChange={(e) => setStoryP2Bn(e.target.value)}
                 required
-                className="w-full p-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-xs focus:outline-none focus:border-ink"
+                className="w-full p-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs focus:outline-none focus:border-ink"
               />
             </div>
             <div>
-              <label className="block font-medium text-ink mb-1">
+              <label htmlFor="brand-story-p2-en" className="block font-medium text-ink mb-1">
                 <LocalizedText source={"Our Story Paragraph 2 (English) *"} area="admin" />{" "}</label>
               <textarea
+                id="brand-story-p2-en"
                 rows={3}
                 value={storyP2En}
                 onChange={(e) => setStoryP2En(e.target.value)}
                 required
-                className="w-full p-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-xs focus:outline-none focus:border-ink"
+                className="w-full p-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs focus:outline-none focus:border-ink"
               />
             </div>
           </div>

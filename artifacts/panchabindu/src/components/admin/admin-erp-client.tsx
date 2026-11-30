@@ -4040,27 +4040,28 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   >
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1.5">
-                        <label className="block text-xs font-semibold text-ink">
+                        <label htmlFor="rbac-role-slug-select" className="block text-xs font-semibold text-ink">
                           {locale === 'bn' ? 'অনুমোদিত সিস্টেম রোল (4-Role Strict Lock) *' : 'Authorized Role (4-Role Lock) *'}
                         </label>
                         <select
+                          id="rbac-role-slug-select"
                           value={customRoleSlug}
                           onChange={(e) =>
                             setCustomRoleSlug(e.target.value as SystemRoleSlug)
                           }
-                          className="w-full h-10 px-3 bg-surface border border-border rounded-[var(--radius-sm)] text-sm text-ink"
+                          className="w-full min-h-[44px] px-3 bg-surface border border-border rounded-[var(--radius-sm)] text-base md:text-sm text-ink"
                         >
                           <option value="marketing_manager">
-                            <LocalizedText source={"marketing_manager ("} area="admin" />{locale === 'bn' ? 'মার্কেটিং ম্যানেজার' : 'Marketing Manager'})
+                            {locale === 'bn' ? 'marketing_manager (মার্কেটিং ম্যানেজার)' : 'marketing_manager (Marketing Manager)'}
                           </option>
                           <option value="packaging_manager">
-                            <LocalizedText source={"packaging_manager ("} area="admin" />{locale === 'bn' ? 'প্যাকেজিং ম্যানেজার' : 'Packaging Manager'})
+                            {locale === 'bn' ? 'packaging_manager (প্যাকেজিং ম্যানেজার)' : 'packaging_manager (Packaging Manager)'}
                           </option>
                           <option value="vendor">
-                            <LocalizedText source={"vendor ("} area="admin" />{locale === 'bn' ? 'ভেন্ডর / সাপ্লায়ার' : 'Vendor / Supplier'})
+                            {locale === 'bn' ? 'vendor (ভেন্ডর / সাপ্লায়ার)' : 'vendor (Vendor / Supplier)'}
                           </option>
                           <option value="super_admin">
-                            <LocalizedText source={"super_admin ("} area="admin" />{locale === 'bn' ? 'সুপার অ্যাডমিন' : 'Super Admin'})
+                            {locale === 'bn' ? 'super_admin (সুপার অ্যাডমিন)' : 'super_admin (Super Admin)'}
                           </option>
                         </select>
                       </div>
@@ -4184,7 +4185,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 </h2>
                 <Badge status="info"><LocalizedText source={"DELETE / UPDATE BLOCKED"} area="admin" /></Badge>
               </div>
-              <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] max-h-72 overflow-y-auto text-xs">
+              <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] text-xs">
                 {(snapshot.auditLogs ?? []).map((log) => (
                   <div
                     key={log.id}
@@ -4784,16 +4785,17 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             {/* Editable Message Textarea */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-[11px] font-semibold text-ink">
+                <label htmlFor="admin-message-studio-body" className="text-[11px] font-semibold text-ink">
                   <LocalizedText source={"মেসেজের বিষয়বস্তু (প্রয়োজনমতো পরিবর্তন বা সাজিয়ে নিতে পারেন):"} area="admin" />{" "}</label>
                 <span className="font-mono text-muted text-[10px]">
                   {messageCustomText.length} {" "}<LocalizedText source={"অক্ষর"} area="admin" />{" "}</span>
               </div>
               <textarea
+                id="admin-message-studio-body"
                 rows={11}
                 value={messageCustomText}
                 onChange={(e) => setMessageCustomText(e.target.value)}
-                className="w-full p-3 border border-border rounded-[var(--radius-md)] bg-surface text-ink font-sans text-xs leading-relaxed focus:outline-none focus:ring-1 focus:ring-ink"
+                className="w-full p-3 border border-border rounded-[var(--radius-md)] bg-surface text-ink font-sans text-base md:text-xs leading-relaxed focus:outline-none focus:ring-1 focus:ring-ink"
                 placeholder={uiText("মেসেজের টেক্সট লিখুন...", locale)}
               />
             </div>
