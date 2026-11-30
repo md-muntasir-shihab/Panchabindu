@@ -986,17 +986,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
   const fetchWorkspace = React.useCallback(async () => {
     try {
-      const storedToken =
-        typeof window !== 'undefined'
-          ? window.sessionStorage.getItem('bg_admin_session_token')
-          : null;
-      const headers: Record<string, string> = {};
-      if (storedToken) {
-        headers['x-admin-session-token'] = storedToken;
-      }
       const res = await fetch('/api/admin/workspace', {
         cache: 'no-store',
-        headers,
       });
       const data = (await res.json()) as WorkspaceSnapshotResponse;
       if (res.ok && data.authorized) {
@@ -1023,15 +1014,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
   React.useEffect(() => {
     let active = true;
-    const storedToken =
-      typeof window !== 'undefined'
-        ? window.sessionStorage.getItem('bg_admin_session_token')
-        : null;
-    const headers: Record<string, string> = {};
-    if (storedToken) {
-      headers['x-admin-session-token'] = storedToken;
-    }
-    fetch('/api/admin/workspace', { cache: 'no-store', headers })
+    fetch('/api/admin/workspace', { cache: 'no-store' })
       .then((res) => res.json().then((data: WorkspaceSnapshotResponse) => ({ ok: res.ok, data })))
       .then(({ ok, data }) => {
         if (!active) return;
@@ -1092,19 +1075,15 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       if (!res.ok || !data.success) {
         setLoginError(data.errorBn ?? 'লগইন ব্যর্থ হয়েছে।');
       } else if (data.requiresFirstLoginGate && data.user) {
-        if (data.sessionToken && data.csrfToken) {
-          window.sessionStorage.setItem('bg_admin_session_token', data.sessionToken);
+        if (data.csrfToken) {
           window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
         }
         setGateUser(data.user);
         setGateCurrentPass(loginPassword);
         setGateTotpUri(data.totpSetupUri ?? null);
       } else {
-        if (typeof window !== 'undefined' && data.sessionToken) {
-          window.sessionStorage.setItem('bg_admin_session_token', data.sessionToken);
-          if (data.csrfToken) {
-            window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
-          }
+        if (typeof window !== 'undefined' && data.csrfToken) {
+          window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
         }
         await fetchWorkspace();
       }
@@ -1143,11 +1122,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           data.errorBn ?? 'প্রথম লগইন ভেরিফিকেশন সম্পন্ন করা যায়নি।'
         );
       } else {
-        if (typeof window !== 'undefined' && data.sessionToken) {
-          window.sessionStorage.setItem('bg_admin_session_token', data.sessionToken);
-          if (data.csrfToken) {
-            window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
-          }
+        if (typeof window !== 'undefined' && data.csrfToken) {
+          window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
         }
         setLoginUsername(gateUser.username);
         setLoginPassword(gateNewPass);
@@ -1171,7 +1147,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       body: JSON.stringify({ action: 'logout' }),
     });
     if (typeof window !== 'undefined') {
-      window.sessionStorage.removeItem('bg_admin_session_token');
       window.sessionStorage.removeItem('bg_admin_csrf_token');
     }
     setSnapshot(null);

@@ -92,7 +92,7 @@ export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideIte
     rulesBn: [
       '• গ্রাহক সম্মতি না দিলে বা “না” বললে কোনো ইভেন্ট পাঠানো হয় না।',
       '• রেভিনিউ সবসময় অর্ডার ডকুমেন্ট থেকে আসে — ব্রাউজারের পাঠানো কোনো দাম গ্রহণ করা হয় না।',
-      '• র শুধুমাত্র সুপার অ্যাডমিন এই স্ক্রিন দেখতে পারেন।',
+      '• শুধুমাত্র সুপার অ্যাডমিন এই স্ক্রিন দেখতে পারেন।',
     ],
     rulesEn: [
       '• No events are sent before consent, and none after a visitor declines.',

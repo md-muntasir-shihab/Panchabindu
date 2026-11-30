@@ -9,7 +9,7 @@ import {
   verifyOriginAndCsrf,
 } from '@/src/lib/security/crypto-session';
 import { getActorSecurityContext } from '@/src/lib/admin/phase4a-service';
-import type { ActorSecurityContext } from '@/src/types/permissions';
+import { canAccessAdminWorkspace, type ActorSecurityContext } from '@/src/types/permissions';
 import {
   adminCreateVendor,
   adminDecideVendorRequest,
@@ -35,6 +35,9 @@ function sessionActor(req: NextRequest): { actor: ActorSecurityContext | null; s
   }
   const actor = getActorSecurityContext(session.userId);
   if (!actor) return { actor: null, status: 401, errorBn: 'অ্যাকাউন্ট নিষ্ক্রিয় অথবা পাওয়া যায়নি।' };
+  if (session.roleSlug !== actor.roleSlug || !canAccessAdminWorkspace(actor)) {
+    return { actor: null, status: 403, errorBn: 'অ্যাডমিন ওয়ার্কস্পেসে প্রবেশাধিকার নেই।' };
+  }
   if (actor.roleSlug === 'vendor') {
     return { actor: null, status: 403, errorBn: 'ভেন্ডর এই নিয়ন্ত্রণ প্যানেলে প্রবেশ করতে পারবেন না।' };
   }
@@ -71,48 +74,58 @@ const capabilityPatchSchema = z
   .strict();
 
 const bodySchema = z.discriminatedUnion('operation', [
-  z.object({
-    operation: z.literal('create_vendor'),
-    businessNameBn: z.string().trim().min(2),
-    businessNameEn: z.string().trim().optional(),
-    ownerNameBn: z.string().trim().min(2),
-    contactPhone: z.string().trim().min(11),
-    defaultCommissionBp: z.number().int().min(0).max(5000),
-    escrowHoldDaysOverride: z.number().int().min(1).max(30),
-    payoutMethodBn: z.string().trim().min(2),
-    payoutAccountNo: z.string().trim().min(4),
-    status: z.enum(['pending_onboarding', 'active', 'suspended', 'closing_audit', 'closed']).optional(),
-  }),
-  z.object({
-    operation: z.literal('update_vendor'),
-    vendorId: z.string().min(1),
-    activationReason: z.string().trim().min(5).max(400).optional(),
-    businessNameBn: z.string().trim().min(2).optional(),
-    businessNameEn: z.string().trim().min(2).optional(),
-    ownerNameBn: z.string().trim().min(2).optional(),
-    contactPhone: z.string().trim().min(11).optional(),
-    payoutMethodBn: z.string().trim().min(2).optional(),
-    payoutAccountNo: z.string().trim().min(4).optional(),
-    defaultCommissionBp: z.number().int().min(0).max(5000).nullable().optional(),
-    escrowHoldDaysOverride: z.number().int().min(1).max(30).nullable().optional(),
-    status: z.enum(['pending_onboarding', 'active', 'suspended', 'closing_audit', 'closed']).optional(),
-  }),
-  z.object({
-    operation: z.literal('set_capabilities'),
-    vendorId: z.string().min(1),
-    capabilities: capabilityPatchSchema,
-    restrictionNoteBn: z.string().trim().max(400).optional(),
-  }),
-  z.object({
-    operation: z.literal('decide_vendor_request'),
-    requestId: z.string().min(1),
-    decision: z.enum(['approve', 'reject']),
-    reviewNoteBn: z.string().trim().max(400).optional(),
-  }),
-  z.object({
-    operation: z.literal('reset_capabilities'),
-    vendorId: z.string().min(1),
-  }),
+  z
+    .object({
+      operation: z.literal('create_vendor'),
+      businessNameBn: z.string().trim().min(2).max(160),
+      businessNameEn: z.string().trim().max(160).optional(),
+      ownerNameBn: z.string().trim().min(2).max(120),
+      contactPhone: z.string().trim().min(11).max(20),
+      defaultCommissionBp: z.number().int().min(0).max(5000),
+      escrowHoldDaysOverride: z.number().int().min(1).max(30),
+      payoutMethodBn: z.string().trim().min(2).max(80),
+      payoutAccountNo: z.string().trim().min(4).max(40),
+      status: z.enum(['pending_onboarding', 'active', 'suspended', 'closing_audit', 'closed']).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('update_vendor'),
+      vendorId: z.string().min(1).max(64),
+      activationReason: z.string().trim().min(5).max(400).optional(),
+      businessNameBn: z.string().trim().min(2).max(160).optional(),
+      businessNameEn: z.string().trim().min(2).max(160).optional(),
+      ownerNameBn: z.string().trim().min(2).max(120).optional(),
+      contactPhone: z.string().trim().min(11).max(20).optional(),
+      payoutMethodBn: z.string().trim().min(2).max(80).optional(),
+      payoutAccountNo: z.string().trim().min(4).max(40).optional(),
+      defaultCommissionBp: z.number().int().min(0).max(5000).nullable().optional(),
+      escrowHoldDaysOverride: z.number().int().min(1).max(30).nullable().optional(),
+      status: z.enum(['pending_onboarding', 'active', 'suspended', 'closing_audit', 'closed']).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('set_capabilities'),
+      vendorId: z.string().min(1).max(64),
+      capabilities: capabilityPatchSchema,
+      restrictionNoteBn: z.string().trim().max(400).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('decide_vendor_request'),
+      requestId: z.string().min(1).max(80),
+      decision: z.enum(['approve', 'reject']),
+      reviewNoteBn: z.string().trim().max(400).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('reset_capabilities'),
+      vendorId: z.string().min(1).max(64),
+    })
+    .strict(),
 ]);
 
 async function handlePOST(req: NextRequest) {

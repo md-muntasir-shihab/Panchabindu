@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Card } from '@/components/ui/primitives';
 import { Button } from '@/components/ui/button';
+import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
 import { downloadCsv } from '@/lib/analytics/csv';
 
 type Locale = 'bn' | 'en';

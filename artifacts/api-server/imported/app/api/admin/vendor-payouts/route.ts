@@ -9,7 +9,7 @@ import {
   verifyOriginAndCsrf,
 } from '@/src/lib/security/crypto-session';
 import { getActorSecurityContext } from '@/src/lib/admin/phase4a-service';
-import type { ActorSecurityContext } from '@/src/types/permissions';
+import { canAccessAdminWorkspace, type ActorSecurityContext } from '@/src/types/permissions';
 import {
   adminCreateVendorPayout,
   adminDirectPayout,
@@ -34,6 +34,9 @@ function sessionActor(
   }
   const actor = getActorSecurityContext(session.userId);
   if (!actor) return { actor: null, status: 401, errorBn: 'অ্যাকাউন্ট নিষ্ক্রিয় অথবা পাওয়া যায়নি।' };
+  if (session.roleSlug !== actor.roleSlug || !canAccessAdminWorkspace(actor)) {
+    return { actor: null, status: 403, errorBn: 'অ্যাডমিন ওয়ার্কস্পেসে প্রবেশাধিকার নেই।' };
+  }
   if (actor.roleSlug !== 'super_admin') {
     return { actor: null, status: 403, errorBn: 'শুধুমাত্র সুপার অ্যাডমিন ভেন্ডর পেআউট পরিচালনা করতে পারবেন।' };
   }
