@@ -11,11 +11,17 @@ import {
   TrendingUp,
   X,
   Archive,
+  Globe,
 } from 'lucide-react';
 import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
 import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
 import { CatalogImportPanel } from './catalog-import-panel';
 import { CatalogIntakePanel } from '@/components/shared/catalog-intake-panel';
+import {
+  buildSaveFeedback,
+  describeStorefrontVisibility,
+  isVisibleOnStorefront,
+} from '@/lib/admin/product-visibility';
 import { formatIntakeDate, formatIntakeRelative } from '@/lib/catalog/product-intake';
 import type { InternalProductRecord, CategoryRecord } from '@/lib/db/repository';
 import type { VendorProfileRecord, DistrictRateOverrideRecord } from '@/lib/admin/phase4b-service';
@@ -137,7 +143,15 @@ export function ProductManagementStudioPanel({
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('all');
 
   // Feedback banner
-  const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [feedbackMsg, setFeedbackMsg] = useState<{
+    type: 'success' | 'error';
+    text: string;
+    /** Draft/archived saves are technically fine but invisible on the website. */
+    tone?: 'warning';
+    /** Offer a one-click publish right inside the notice. */
+    publishProductId?: string;
+  } | null>(null);
+  const [publishingProductId, setPublishingProductId] = useState<string | null>(null);
 
   // Editor Drawer State
   const [isEditorOpen, setIsEditorOpen] = useState(false);
@@ -255,6 +269,13 @@ export function ProductManagementStudioPanel({
       return true;
     });
   }, [products, selectedCategoryFilter, selectedVendorFilter, selectedStatusFilter, searchQuery]);
+
+  // Storefront coverage at a glance: a draft product simply never reaches /api/storefront.
+  const storefrontVisibilitySummary = useMemo(() => {
+    const live = products.filter((p) => isVisibleOnStorefront(p.status)).length;
+    const drafts = products.filter((p) => p.status === 'draft').length;
+    return { live, drafts, total: products.length };
+  }, [products]);
 
   const filteredReviews = useMemo(
     () =>
@@ -500,11 +521,13 @@ export function ProductManagementStudioPanel({
         );
       }
 
+      const feedback = buildSaveFeedback(editingProduct.status, locale);
       setFeedbackMsg({
         type: 'success',
-        text: isBn
-          ? 'পণ্য সফলভাবে ক্যাটালগে সংরক্ষিত হয়েছে।'
-          : 'Product saved to the catalog.',
+        tone: feedback.isWarning ? 'warning' : undefined,
+        text: feedback.text,
+        publishProductId:
+          feedback.kind === 'draft' ? editingProduct.productId : undefined,
       });
       setIsEditorOpen(false);
       await onRefresh();
@@ -518,6 +541,43 @@ export function ProductManagementStudioPanel({
       );
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handlePublishProduct = async (productId: string, productTitle: string) => {
+    if (publishingProductId) return;
+    setPublishingProductId(productId);
+    setFeedbackMsg(null);
+    try {
+      const res = await fetch('/api/admin/workspace', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ operation: 'set_product_status', productId, status: 'active' }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setFeedbackMsg({
+          type: 'error',
+          text: isBn
+            ? data.errorBn || 'পণ্যটি ওয়েবসাইটে প্রকাশ করা সম্ভব হয়নি।'
+            : data.errorEn || data.errorBn || 'Could not publish this product.',
+        });
+        return;
+      }
+      setFeedbackMsg({
+        type: 'success',
+        text: isBn
+          ? `${productTitle} এখন ওয়েবসাইটে দৃশ্যমান (সক্রিয়)।`
+          : `${productTitle} is now live on the website (active).`,
+      });
+      await onRefresh();
+    } catch {
+      setFeedbackMsg({
+        type: 'error',
+        text: isBn ? 'সার্ভারে ত্রুটি হয়েছে।' : 'Server error while publishing product.',
+      });
+    } finally {
+      setPublishingProductId(null);
     }
   };
 
@@ -736,13 +796,28 @@ export function ProductManagementStudioPanel({
       {feedbackMsg && (
         <div
           role={feedbackMsg.type === 'error' ? 'alert' : 'status'}
-          className={`flex items-center justify-between gap-3 p-3 text-xs font-medium border ${
-            feedbackMsg.type === 'success'
-              ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-              : 'bg-danger/10 border-danger/30 text-danger'
+          className={`flex flex-wrap items-center justify-between gap-3 p-3 text-xs font-medium border ${
+            feedbackMsg.type === 'error'
+              ? 'bg-danger/10 border-danger/30 text-danger'
+              : feedbackMsg.tone === 'warning'
+              ? 'bg-amber-50 border-amber-300 text-amber-900'
+              : 'bg-emerald-50 border-emerald-300 text-emerald-900'
           }`}
         >
-          <span>{feedbackMsg.text}</span>
+          <span className="flex-1 min-w-[200px]">{feedbackMsg.text}</span>
+          {feedbackMsg.publishProductId && (
+            <button
+              type="button"
+              disabled={publishingProductId !== null}
+              onClick={() =>
+                void handlePublishProduct(feedbackMsg.publishProductId as string, isBn ? 'পণ্যটি' : 'The product')
+              }
+              className="min-h-11 inline-flex items-center gap-1.5 px-3 border border-ink bg-ink text-bg font-semibold disabled:opacity-50"
+            >
+              <Globe className="w-4 h-4" aria-hidden="true" />
+              {isBn ? 'এখনই লাইভ করুন' : 'Publish now'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setFeedbackMsg(null)}
@@ -832,6 +907,41 @@ export function ProductManagementStudioPanel({
         >
           {/* Catalog intake: new products per day / per month, with add-dates */}
           <CatalogIntakePanel products={products} isBn={isBn} variant="full" />
+
+          {/* Storefront visibility summary — the answer to "নতুন পণ্য দেখা যাচ্ছে না" */}
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-3 p-3 bg-surface border border-border text-xs"
+          >
+            <p className="text-ink font-medium">
+              {isBn
+                ? `${formatLocaleNumber(storefrontVisibilitySummary.live, locale)} টি পণ্য ওয়েবসাইটে দৃশ্যমান`
+                : `${formatLocaleNumber(storefrontVisibilitySummary.live, locale)} of ${formatLocaleNumber(
+                    storefrontVisibilitySummary.total,
+                    locale
+                  )} products are live on the website`}
+              {storefrontVisibilitySummary.drafts > 0 && (
+                <span className="text-muted font-normal">
+                  {' · '}
+                  {isBn
+                    ? `${formatLocaleNumber(storefrontVisibilitySummary.drafts, locale)} টি ড্রাফট — ওয়েবসাইটে দেখা যাচ্ছে না`
+                    : `${formatLocaleNumber(
+                        storefrontVisibilitySummary.drafts,
+                        locale
+                      )} draft${storefrontVisibilitySummary.drafts === 1 ? '' : 's'} — not on the website`}
+                </span>
+              )}
+            </p>
+            {storefrontVisibilitySummary.drafts > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedStatusFilter('draft')}
+                className="min-h-11 inline-flex items-center px-3 border border-border bg-bg text-ink font-semibold hover:border-ink"
+              >
+                {isBn ? 'ড্রাফট পণ্য দেখুন' : 'Show draft products'}
+              </button>
+            )}
+          </div>
 
           {/* Filter Bar */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3 p-3 bg-surface border border-border">
@@ -953,6 +1063,7 @@ export function ProductManagementStudioPanel({
                     const totalStock = p.variants.reduce((sum, v) => sum + (v.stockOnHand || 0), 0);
                     const totalReserved = p.variants.reduce((sum, v) => sum + (v.stockReserved || 0), 0);
                     const isLowStock = totalStock <= p.lowStockThreshold;
+                    const visibility = describeStorefrontVisibility(p.status);
                     const displayTitle = isBn ? p.nameBn : p.nameEn || p.nameBn;
                     const variantCountLabel = isBn
                       ? `${formatLocaleNumber(p.variants.length, locale)} টি ভ্যারিয়েন্ট`
@@ -985,14 +1096,18 @@ export function ProductManagementStudioPanel({
                               </p>
                               <div className="flex flex-wrap items-center gap-1.5 pt-1">
                                 <span
-                                  className={`px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide border ${
-                                    p.status === 'active'
+                                  data-testid={`product-status-${visibility.key}`}
+                                  className={`px-1.5 py-0.5 text-[10px] font-bold border ${
+                                    visibility.key === 'visible'
                                       ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
-                                      : p.status === 'draft'
+                                      : visibility.key === 'draft'
                                       ? 'bg-amber-50 text-amber-900 border-amber-300'
                                       : 'bg-bg text-muted border-border'
                                   }`}
                                 >
+                                  {isBn ? visibility.labelBn : visibility.labelEn}
+                                </span>
+                                <span className="px-1.5 py-0.5 text-[10px] font-mono text-muted border border-border bg-bg">
                                   {p.status}
                                 </span>
                                 {p.isFeatured && (
@@ -1166,6 +1281,27 @@ export function ProductManagementStudioPanel({
                                 >
                                   <Edit2 className="w-4 h-4" aria-hidden="true" />
                                 </button>
+                                {visibility.canPublish && (
+                                  <button
+                                    type="button"
+                                    disabled={publishingProductId !== null}
+                                    title={
+                                      isBn
+                                        ? 'এখনই ওয়েবসাইটে লাইভ করুন'
+                                        : 'Publish to the website now'
+                                    }
+                                    aria-label={
+                                      isBn
+                                        ? `${displayTitle} ওয়েবসাইটে লাইভ করুন`
+                                        : `Publish ${displayTitle} to the website`
+                                    }
+                                    onClick={() => void handlePublishProduct(p.productId, displayTitle)}
+                                    className="min-h-11 inline-flex items-center gap-1 px-2.5 bg-ink text-bg border border-ink text-[11px] font-semibold disabled:opacity-50"
+                                  >
+                                    <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                                    {isBn ? 'লাইভ করুন' : 'Publish'}
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   disabled={p.status === 'archived'}
@@ -1623,6 +1759,23 @@ export function ProductManagementStudioPanel({
                       <option value="draft">{isBn ? 'ড্রাফট (Draft)' : 'Draft'}</option>
                       <option value="archived">{isBn ? 'আর্কাইভড (Archived)' : 'Archived'}</option>
                     </select>
+                    <p
+                      className={`text-[11px] leading-snug ${
+                        editingProduct.status === 'active' ? 'text-muted' : 'text-amber-900'
+                      }`}
+                    >
+                      {editingProduct.status === 'active'
+                        ? isBn
+                          ? 'সক্রিয় পণ্য ওয়েবসাইটে দেখা যাবে।'
+                          : 'Active products are visible on the website.'
+                        : editingProduct.status === 'draft'
+                        ? isBn
+                          ? 'ড্রাফট পণ্য ওয়েবসাইটে দেখা যাবে না — লাইভ করতে ‘সক্রিয়’ বেছে নিন।'
+                          : 'Draft products stay hidden — choose Active to make it live.'
+                        : isBn
+                        ? 'আর্কাইভড পণ্য স্টোরফ্রন্টে দেখা যাবে না (ইতিহাস সংরক্ষিত থাকে)।'
+                        : 'Archived products are hidden from the storefront (history is kept).'}
+                    </p>
                   </div>
                 </div>
 

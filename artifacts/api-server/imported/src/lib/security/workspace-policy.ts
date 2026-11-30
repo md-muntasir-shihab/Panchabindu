@@ -23,7 +23,7 @@ export const WORKSPACE_ACTIONS = {
   simulate_courier_webhook: ['settings_control_center', 'update'], reconcile_courier_csv: ['finance', 'update'],
   moderate_product_review: ['catalog', 'update'], create_system_backup_snapshot: ['settings_control_center', 'create'],
   submit_consignment_lot: ['inventory', 'create'], review_consignment_lot: ['inventory', 'update'],
-  record_admin_consignment_intake: ['inventory', 'update'],
+  record_admin_consignment_intake: ['inventory', 'update'], set_product_status: ['catalog', 'update'],
   submit_price_proposal: ['vendors', 'update'], resolve_price_proposal: ['vendors', 'update'],
   create_flash_campaign: ['promos', 'create'], promote_matured_escrow: ['finance', 'update'],
   upsert_supplier_offer: ['vendors', 'update'], split_order_fulfillment_groups: ['orders', 'update'],

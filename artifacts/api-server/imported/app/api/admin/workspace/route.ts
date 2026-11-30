@@ -53,6 +53,7 @@ import {
   addExpenseOrAdSpendEntry,
   computeFinancialMoneyMapAndPnl,
   computeProduct360List,
+  computeStockIntakeVariants,
   executeAutomationRuleSimulation,
   executeGoogleSheetsOneWaySync,
   getMaskedCredentialsList,
@@ -102,6 +103,7 @@ import {
 } from '@/src/lib/admin/phase7-service';
 import {
   deleteAdminProduct,
+  setAdminProductStatus,
   readErpState,
   reviewManualBkashSubmission,
   submitManualBkashPayment,
@@ -226,6 +228,10 @@ async function handleGET(req: NextRequest) {
         },
     // Phase 4C Data
     product360: ctx && isSuperAdmin ? computeProduct360List(ctx) : [],
+    // Minimal variant picker for the stock receiving forms. Available to every
+    // non-vendor role so packaging/ops staff can receive stock without the
+    // super-admin-only Product 360 aggregate.
+    stockIntakeVariants: ctx ? computeStockIntakeVariants(ctx) : [],
     moneyMapPnl:
       ctx && !isVendor ? computeFinancialMoneyMapAndPnl(ctx) : null,
     expenses: isVendor
@@ -1058,6 +1064,11 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     productId: z.string().trim().min(1, 'প্রোডাক্ট আইডি আবশ্যক।').max(100),
   }),
   z.object({
+    operation: z.literal('set_product_status'),
+    productId: z.string().trim().min(1, 'প্রোডাক্ট আইডি আবশ্যক।').max(100),
+    status: z.enum(['draft', 'active', 'archived']),
+  }),
+  z.object({
     operation: z.literal('upsert_category'),
     category: z.object({
       id: z.string().trim().max(100).optional(),
@@ -1389,6 +1400,11 @@ async function handlePOST(req: NextRequest) {
         { status: 413 }
       );
     }
+
+    // Cold-start guard: a brand-new runtime has no phase-4B document yet, so a
+    // first-ever product save used to fail with "সক্রিয় ভেন্ডর পাওয়া যায়নি".
+    // Reading the store seeds it inside this transaction before any mutation runs.
+    readPhase4BStore();
 
     const body = JSON.parse(rawBody) as unknown;
     const parsed = workspacePostSchema.safeParse(body);
@@ -1876,6 +1892,35 @@ async function handlePOST(req: NextRequest) {
           targetId: res.product.productId,
           summaryBn: `পণ্য "${res.product.nameBn}" ${payload.product.productId ? 'আপডেট' : 'তৈরি'} করা হয়েছে (${res.product.variants.length}টি ভ্যারিয়েন্টসহ)।`,
           metadata: { nameEn: res.product.nameEn },
+        });
+        writeAdminStore(adminStore);
+      }
+      return NextResponse.json(res, { status: res.success ? 200 : 400 });
+    }
+
+    if (payload.operation === 'set_product_status') {
+      if (ctx.roleSlug === 'vendor') {
+        return NextResponse.json(
+          { success: false, errorBn: 'ভেন্ডর অ্যাকাউন্ট থেকে পণ্য প্রকাশ/ড্রাফট পরিবর্তন অনুমোদিত নয়।' },
+          { status: 403 }
+        );
+      }
+
+      const res = setAdminProductStatus(payload.productId, payload.status);
+      if (res.success) {
+        const adminStore = readAdminStore();
+        appendImmutableAuditLog(adminStore, {
+          actorUserId: ctx.userId,
+          actorUsername: ctx.username,
+          actorRole: ctx.roleSlug,
+          actionCode: payload.status === 'active' ? 'PRODUCT_PUBLISHED' : 'PRODUCT_STATUS_CHANGED',
+          targetType: 'product',
+          targetId: payload.productId,
+          summaryBn:
+            payload.status === 'active'
+              ? `পণ্য আইডি ${payload.productId} ওয়েবসাইটে প্রকাশ (সক্রিয়) করা হয়েছে।`
+              : `পণ্য আইডি ${payload.productId} এর স্ট্যাটাস "${payload.status}" করা হয়েছে।`,
+          metadata: { status: payload.status },
         });
         writeAdminStore(adminStore);
       }

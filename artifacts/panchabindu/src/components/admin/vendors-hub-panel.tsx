@@ -54,7 +54,16 @@ import type {
   VendorPayoutRequestRecord,
   VendorProfileRecord,
 } from '@/lib/admin/phase4b-service';
-import type { Product360VariantDTO } from '@/lib/admin/phase4c-service';
+import type {
+  Product360VariantDTO,
+  StockIntakeVariantDTO,
+} from '@/lib/admin/phase4c-service';
+import {
+  formatStockIntakeOptionLabel,
+  isRecentlyAddedOption,
+  resolveStockIntakeOptions,
+  toStockIntakeOption,
+} from '@/lib/admin/stock-intake-options';
 import type { VendorScorecardRowDTO } from '@/lib/admin/phase6-service';
 import type {
   ConsignmentDispatchLotRecord,
@@ -86,6 +95,8 @@ export interface VendorsHubPanelProps {
   payoutRequests: VendorPayoutRequestRecord[];
   manualCourierParcels: ManualCourierParcelRecord[];
   product360: Product360VariantDTO[];
+  /** Variant picker rows for the stock intake form; falls back to Product 360. */
+  stockIntakeVariants?: StockIntakeVariantDTO[];
   orders: Array<Partial<OrderGridRowDTO>>;
   phase7Overview: Phase7WorkspaceOverviewDTO | null;
   vendorScorecards: VendorScorecardRowDTO[];
@@ -194,6 +205,7 @@ export function VendorsHubPanel({
   payoutRequests,
   manualCourierParcels,
   product360,
+  stockIntakeVariants,
   orders,
   phase7Overview,
   vendorScorecards,
@@ -372,6 +384,7 @@ export function VendorsHubPanel({
 
   // Merge escrow & control rows into one clean directory model
   const lots: ConsignmentDispatchLotRecord[] = phase7Overview?.consignmentLots ?? [];
+  const intakeVariantOptions = resolveStockIntakeOptions(stockIntakeVariants, product360);
   const proposals: VendorPriceProposalRecord[] = phase7Overview?.priceProposals ?? [];
   const supplierOffers: SupplierProductOfferRecord[] =
     phase7Overview?.supplierProductOffers ?? [];
@@ -959,7 +972,7 @@ export function VendorsHubPanel({
           {showIntakeForm && (
             <AdminStockIntakeForm
               locale={locale}
-              productVariants={product360}
+              productVariants={intakeVariantOptions}
               busy={busyAction === 'stock-intake'}
               onSubmit={async (payload) => {
                 const res = await postWorkspace(
@@ -1672,6 +1685,8 @@ function Vendor360ProfileBody({
   const bn = locale === 'bn';
   const t = (b: string, e: string) => (bn ? b : e);
   const money = (p: number) => formatPoishaToBdt(p, locale);
+  // Vendor-scoped rows for the single-vendor stock intake form.
+  const intakeOptions = React.useMemo(() => products.map(toStockIntakeOption), [products]);
 
   // Terms Edit State
   const [form, setForm] = React.useState({
@@ -2288,10 +2303,10 @@ function Vendor360ProfileBody({
               </div>
             </div>
 
-            {showProfileIntake && products.length > 0 && (
+            {showProfileIntake && intakeOptions.length > 0 && (
               <AdminStockIntakeForm
                 locale={locale}
-                productVariants={products}
+                productVariants={intakeOptions}
                 busy={busyAction === 'profile-stock-intake'}
                 onSubmit={async (payload) => {
                   const res = await onPostWorkspace(
@@ -2619,7 +2634,7 @@ function AdminStockIntakeForm({
   onSubmit,
 }: {
   locale: 'bn' | 'en';
-  productVariants: Product360VariantDTO[];
+  productVariants: StockIntakeVariantDTO[];
   busy: boolean;
   onSubmit: (payload: {
     variantId: string;
@@ -2696,8 +2711,8 @@ function AdminStockIntakeForm({
           >
             {productVariants.map((v) => (
               <option key={v.variantId} value={v.variantId}>
-                {v.publicSku} — {localizedField(v, 'productNameBn', locale)} (
-                {localizedField(v, 'variantTitleBn', locale)}) [{t('স্টক:', 'Stock:')} {v.stockAvailable}]
+                {formatStockIntakeOptionLabel(v, locale)}
+                {isRecentlyAddedOption(v) ? t(' · নতুন', ' · new') : ''}
               </option>
             ))}
           </select>

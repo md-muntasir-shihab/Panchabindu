@@ -57,6 +57,30 @@ export interface ExpenseLedgerRecord {
   createdAt: string;
 }
 
+/**
+ * Minimal variant row for the stock receiving forms (see the server-side
+ * `StockIntakeVariantDTO`). Kept separate from Product 360 so every admin role
+ * can populate the picker, not only the super admin.
+ */
+export interface StockIntakeVariantDTO {
+  variantId: string;
+  productId: string;
+  productNameBn: string;
+  productNameEn: string;
+  variantTitleBn: string;
+  variantTitleEn: string;
+  publicSku: string;
+  internalVendorSku: string;
+  vendorId: string;
+  vendorNameBn: string;
+  productStatus: 'draft' | 'active' | 'archived';
+  productCreatedAt: string | null;
+  stockOnHand: number;
+  stockAvailable: number;
+  stockReserved: number;
+  supplierCostPoisha: number;
+}
+
 export interface Product360VariantDTO {
   productId: string;
   productNameBn: string;

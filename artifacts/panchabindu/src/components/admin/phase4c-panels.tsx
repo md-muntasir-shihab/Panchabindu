@@ -51,6 +51,7 @@ import type {
   MessageTemplateRecord,
   MoneyMapAndPnlDTO,
   Product360VariantDTO,
+  StockIntakeVariantDTO,
   ScheduledJobRecord,
   SheetsSyncJobRecord,
 } from '@/lib/admin/phase4c-service';
@@ -60,6 +61,10 @@ import type {
 } from '@/lib/admin/phase7-service';
 import { formatPoishaToBdt, takaToPoisha } from '@/lib/money';
 import { Badge, Button, Card, Input } from '../ui/primitives';
+import {
+  formatStockIntakeOptionLabel,
+  resolveStockIntakeOptions,
+} from '@/lib/admin/stock-intake-options';
 
 type SupportedLocale = 'bn' | 'en';
 
@@ -109,6 +114,8 @@ export interface FinanceProduct360AndExpensesPanelProps {
   isVendor: boolean;
   roleSlug: string;
   product360: Product360VariantDTO[];
+  /** Variant picker rows for the QC receipt form; falls back to Product 360. */
+  stockVariantOptions?: StockIntakeVariantDTO[];
   moneyMapPnl: MoneyMapAndPnlDTO | null;
   expenses: ExpenseLedgerRecord[];
   promoCodes: PromoRuleInput[];
@@ -124,6 +131,7 @@ export function FinanceProduct360AndExpensesPanel({
   isVendor,
   roleSlug,
   product360,
+  stockVariantOptions,
   moneyMapPnl,
   expenses,
   promoCodes,
@@ -133,6 +141,7 @@ export function FinanceProduct360AndExpensesPanel({
   onRefreshWorkspace,
 }: FinanceProduct360AndExpensesPanelProps) {
   const isBn = locale === 'bn';
+  const qcVariantOptions = resolveStockIntakeOptions(stockVariantOptions, product360);
   const [financeTab, setFinanceTab] = React.useState<
     'overview' | 'accounting' | 'product360'
   >('overview');
@@ -157,8 +166,12 @@ export function FinanceProduct360AndExpensesPanel({
 
   // Consignment QC Stock Receipt State
   const [qcVariantId, setQcVariantId] = React.useState<string>(
-    product360[0]?.variantId ?? '00000000-0000-4000-8000-000000000201'
+    qcVariantOptions[0]?.variantId ?? ''
   );
+  // Options load after the first paint; keep the picker on a real variant.
+  React.useEffect(() => {
+    if (!qcVariantId && qcVariantOptions[0]) setQcVariantId(qcVariantOptions[0].variantId);
+  }, [qcVariantId, qcVariantOptions]);
   const [qcReceivedQty, setQcReceivedQty] = React.useState<string>('15');
   const [qcRejectedQty, setQcRejectedQty] = React.useState<string>('0');
   const [qcProofUrl, setQcProofUrl] = React.useState<string>(
@@ -1184,10 +1197,9 @@ export function FinanceProduct360AndExpensesPanel({
                   onChange={(e) => setQcVariantId(e.target.value)}
                   className="w-full h-9 px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink"
                 >
-                  {product360.map((v) => (
+                  {qcVariantOptions.map((v) => (
                     <option key={v.variantId} value={v.variantId}>
-                      {localizedField(v, "productNameBn", locale)} — {localizedField(v, "variantTitleBn", locale)} {" "}<LocalizedText source={"(Stock:"} area="admin" />{' '}
-                      {v.stockOnHand})
+                      {formatStockIntakeOptionLabel(v, locale)}
                     </option>
                   ))}
                 </select>

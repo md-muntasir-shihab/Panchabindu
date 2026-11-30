@@ -29,6 +29,7 @@ export const WORKSPACE_ACTIONS = {
   create_ledger_reversal: ['finance', 'create'], resolve_ledger_reversal: ['finance', 'update'],
   execute_customer_refund: ['finance', 'update'], resolve_customer_refund: ['finance', 'update'],
   upsert_product: ['catalog', 'update'], delete_product: ['catalog', 'delete'], upsert_category: ['catalog', 'update'],
+  set_product_status: ['catalog', 'update'],
   update_inquiry_status: ['messaging', 'update'], update_about_contact_settings: ['settings_control_center', 'update'],
   review_manual_bkash: ['finance', 'update'], input_manual_mfs: ['finance', 'create'],
   update_order_courier_meta: ['orders', 'update'],

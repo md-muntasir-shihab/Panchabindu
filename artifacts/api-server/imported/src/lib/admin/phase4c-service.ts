@@ -533,6 +533,100 @@ export function writePhase4CStore(store: Phase4CPersistentStore): void {
 // 3. MODULE F & M: PRODUCT 360 & CONSIGNMENT QC STOCK RECEIPT
 // ============================================================================
 
+/**
+ * Minimal, role-safe variant list that powers the stock receiving forms
+ * ("নতুন স্টক রিসিভ এন্ট্রি" and the QC receipt form).
+ *
+ * Product 360 is a super-admin-only aggregate, so building those dropdowns from it
+ * left every other admin role (packaging manager, marketing, ops) with an empty
+ * picker even though they are allowed to record stock. This list is separate,
+ * contains only catalog facts an admin can already see in the product studio, and
+ * is ordered newest product first so a freshly created product is easy to find.
+ */
+export interface StockIntakeVariantDTO {
+  variantId: string;
+  productId: string;
+  productNameBn: string;
+  productNameEn: string;
+  variantTitleBn: string;
+  variantTitleEn: string;
+  publicSku: string;
+  internalVendorSku: string;
+  vendorId: string;
+  vendorNameBn: string;
+  productStatus: 'draft' | 'active' | 'archived';
+  productCreatedAt: string | null;
+  stockOnHand: number;
+  stockAvailable: number;
+  stockReserved: number;
+  supplierCostPoisha: number;
+}
+
+type StockIntakeProductSource = {
+  productId: string;
+  vendorId: string;
+  vendorBusinessName: string;
+  nameBn: string;
+  nameEn: string;
+  status: 'draft' | 'active' | 'archived';
+  createdAt?: string;
+  variants: Array<{
+    variantId: string;
+    internalVendorSku: string;
+    publicSku: string;
+    titleBn: string;
+    titleEn: string;
+    stockOnHand: number;
+    stockAvailable: number;
+    stockReserved: number;
+    supplierCostPoisha: number;
+  }>;
+};
+
+/** Pure flattening/ordering step so the dropdown order is unit-testable. */
+export function buildStockIntakeVariants(
+  products: readonly StockIntakeProductSource[]
+): StockIntakeVariantDTO[] {
+  const rows: StockIntakeVariantDTO[] = [];
+  for (const product of products) {
+    for (const variant of product.variants) {
+      rows.push({
+        variantId: variant.variantId,
+        productId: product.productId,
+        productNameBn: product.nameBn,
+        productNameEn: product.nameEn,
+        variantTitleBn: variant.titleBn,
+        variantTitleEn: variant.titleEn,
+        publicSku: variant.publicSku,
+        internalVendorSku: variant.internalVendorSku,
+        vendorId: product.vendorId,
+        vendorNameBn: product.vendorBusinessName,
+        productStatus: product.status,
+        productCreatedAt: product.createdAt ?? null,
+        stockOnHand: variant.stockOnHand,
+        stockAvailable: variant.stockAvailable,
+        stockReserved: variant.stockReserved,
+        supplierCostPoisha: variant.supplierCostPoisha,
+      });
+    }
+  }
+  return rows.sort((a, b) => {
+    const aTime = a.productCreatedAt ? Date.parse(a.productCreatedAt) : 0;
+    const bTime = b.productCreatedAt ? Date.parse(b.productCreatedAt) : 0;
+    if (bTime !== aTime) return bTime - aTime;
+    const nameDelta = a.productNameBn.localeCompare(b.productNameBn);
+    if (nameDelta !== 0) return nameDelta;
+    return a.variantTitleBn.localeCompare(b.variantTitleBn);
+  });
+}
+
+export function computeStockIntakeVariants(
+  ctx: ActorSecurityContext
+): StockIntakeVariantDTO[] {
+  if (ctx.roleSlug === 'vendor') return [];
+  return buildStockIntakeVariants(readErpState().products);
+}
+
 export function computeProduct360List(
   ctx: ActorSecurityContext
 ): Product360VariantDTO[] {
