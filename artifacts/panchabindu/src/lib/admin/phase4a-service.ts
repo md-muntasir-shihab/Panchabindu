@@ -1979,10 +1979,14 @@ export function updateFullOrderDetails(
     (o) => o.status === 'returned' || o.status === 'return_initiated'
   ).length;
 
+  const blacklistStore = readAdminStore();
+  const isCustomerBlacklisted = Boolean(
+    normPhone && Object.prototype.hasOwnProperty.call(blacklistStore.blacklistedPhones, normPhone)
+  );
   const riskResult = calculateOrderRiskScore({
     customerTotalOrders: customerPastOrders.length,
     customerReturnedOrders: customerReturnedCount,
-    isCustomerBlacklisted: false,
+    isCustomerBlacklisted,
     addressQualityScore: addressQuality.score,
     districtSuccessRateBp: 8800,
     totalPayablePoisha,

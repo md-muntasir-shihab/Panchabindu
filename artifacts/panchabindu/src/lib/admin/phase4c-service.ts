@@ -1149,16 +1149,15 @@ export function renderOrderMessagePreview(
   const erpState = readErpState();
   const p4cStore = readPhase4CStore();
 
-  const ord =
-    erpState.orders.find((o) => o.orderNo === input.orderNo) ??
-    erpState.orders[0];
+  const ord = erpState.orders.find((o) => o.orderNo === input.orderNo);
   if (!ord) {
     return { success: false, errorBn: 'অর্ডার পাওয়া যায়নি।' };
   }
 
-  const tpl =
-    p4cStore.messageTemplates.find((t) => t.eventKey === input.eventKey) ??
-    p4cStore.messageTemplates[0]!;
+  const tpl = p4cStore.messageTemplates.find((t) => t.eventKey === input.eventKey);
+  if (!tpl) {
+    return { success: false, errorBn: 'মেসেজ টেমপ্লেট ইভেন্ট পাওয়া যায়নি।' };
+  }
 
   const rawTemplate =
     input.locale === 'en' ? tpl.templateEn : tpl.templateBn;
