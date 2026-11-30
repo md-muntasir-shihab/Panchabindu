@@ -14,7 +14,7 @@
  */
 import { useEffect, useState } from 'react';
 import { Cookie } from 'lucide-react';
-import { Link } from 'wouter';
+import { Link, useLocation } from 'wouter';
 import { getConsent, setConsent } from '@/lib/analytics/tracker';
 import { useLocaleStore } from '@/store/use-locale-store';
 
@@ -27,12 +27,22 @@ export function openConsentSettings(): void {
 }
 
 export function ConsentBanner() {
+  const [location] = useLocation();
+  const isInternalPortal =
+    location === '/admin' ||
+    location.startsWith('/admin/') ||
+    location === '/vendor' ||
+    location.startsWith('/vendor/');
   const locale = useLocaleStore((state) => state.locale);
   const bn = locale !== 'en';
   const [visible, setVisible] = useState(false);
   const [closing, setClosing] = useState(false);
 
   useEffect(() => {
+    if (isInternalPortal) {
+      setVisible(false);
+      return undefined;
+    }
     setVisible(getConsent() === null);
     const reopen = () => {
       setClosing(false);
@@ -40,14 +50,14 @@ export function ConsentBanner() {
     };
     window.addEventListener(CONSENT_OPEN_EVENT, reopen);
     return () => window.removeEventListener(CONSENT_OPEN_EVENT, reopen);
-  }, []);
+  }, [isInternalPortal]);
 
   // While the card is on screen, the footer and the floating contact button make
   // room for it instead of being covered by it.
   useEffect(() => {
-    document.body.classList.toggle('consent-visible', visible);
+    document.body.classList.toggle('consent-visible', !isInternalPortal && visible);
     return () => document.body.classList.remove('consent-visible');
-  }, [visible]);
+  }, [isInternalPortal, visible]);
 
   const decide = (choice: 'accept' | 'decline') => {
     setConsent(choice);
@@ -68,7 +78,7 @@ export function ConsentBanner() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [visible]);
 
-  if (!visible) return null;
+  if (isInternalPortal || !visible) return null;
 
   return (
     <section

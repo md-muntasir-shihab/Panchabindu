@@ -79,7 +79,7 @@ async function runAxe(page, label) {
 async function checkDialogBannerClearance(page, label, failures) {
   const bannerCheck = await page.evaluate(() => {
     const banner = document.querySelector('body > [role="status"]');
-    const dialogs = Array.from(document.querySelectorAll('[role="dialog"]'));
+    const dialogs = Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]'));
     const dialog = dialogs[dialogs.length - 1];
     if (!dialog) return { ok: false, reason: 'no-dialog' };
     if (!banner) return { ok: true, reason: 'no-banner' };
@@ -211,7 +211,7 @@ async function main() {
       .locator('table tbody button[aria-label^="Edit "], table tbody button[aria-label*="এডিট করুন"]')
       .first();
     await editProductBtn.click();
-    const editorDialog = page.locator('[role="dialog"]').last();
+    const editorDialog = page.locator('[role="dialog"][aria-modal="true"]').last();
     await editorDialog.waitFor({ state: 'visible', timeout: 10000 });
     await page.waitForTimeout(250);
     await checkDialogBannerClearance(page, 'Product Editor drawer', failures);
@@ -241,7 +241,7 @@ async function main() {
       .locator('table tbody button[aria-label*="linkage" i], table tbody button[aria-label*="সংযোগের তথ্য"]')
       .first();
     await linkageBtn.click();
-    const linkageDialog = page.locator('[role="dialog"]').last();
+    const linkageDialog = page.locator('[role="dialog"][aria-modal="true"]').last();
     await linkageDialog.waitFor({ state: 'visible', timeout: 10000 });
     await page.waitForTimeout(200);
     await checkDialogBannerClearance(page, 'Product Linkage Snapshot modal', failures);
@@ -258,7 +258,7 @@ async function main() {
       .locator('table tbody button[aria-label^="Archive "], table tbody button[aria-label*="আর্কাইভ করুন"]')
       .first();
     await archiveBtn.click();
-    const archiveDialog = page.locator('[role="dialog"]').last();
+    const archiveDialog = page.locator('[role="dialog"][aria-modal="true"]').last();
     await archiveDialog.waitFor({ state: 'visible', timeout: 10000 });
     await page.waitForTimeout(200);
     await checkDialogBannerClearance(page, 'Archive Confirmation modal', failures);
@@ -277,7 +277,7 @@ async function main() {
     await runAxe(page, 'tab-category-manager');
 
     await page.locator('button', { hasText: /New Category|নতুন ক্যাটাগরি/i }).first().click();
-    const catDialog = page.locator('[role="dialog"]').last();
+    const catDialog = page.locator('[role="dialog"][aria-modal="true"]').last();
     await catDialog.waitFor({ state: 'visible', timeout: 10000 });
     await page.waitForTimeout(200);
     await checkDialogBannerClearance(page, 'Category modal', failures);
