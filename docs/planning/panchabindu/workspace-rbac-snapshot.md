@@ -50,6 +50,7 @@ Disabled operations remain DENY even for super_admin. This is an executable regr
 | run_phase5_audit | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | run_scheduled_job_now | DENY | DENY | DENY | DENY | DENY | DENY | DENY |
 | save_or_revoke_credential | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
+| set_product_status | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | settle_courier_remittance | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | simulate_automation_rule | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | simulate_courier_webhook | DENY | DENY | DENY | DENY | DENY | DENY | DENY |
@@ -76,6 +77,7 @@ Disabled operations remain DENY even for super_admin. This is an executable regr
 | upsert_promo_code | DENY | DENY | DENY | DENY | ALLOW | DENY | ALLOW |
 | upsert_role_matrix | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | upsert_supplier_offer | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
+| verify_advance | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 
 Regenerate intentionally after reviewing policy changes:
 `pnpm --filter @workspace/scripts run test:security --update-rbac`

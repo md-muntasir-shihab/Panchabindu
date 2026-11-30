@@ -821,6 +821,7 @@ export function recordAdminConsignmentIntake(
   const acceptedQty = Math.max(0, dispatchedQty - rejectedQty);
 
   const unitCostPoisha =
+    ctx.roleSlug === 'super_admin' &&
     input.unitSupplierCostPoisha !== undefined &&
     Number.isSafeInteger(input.unitSupplierCostPoisha) &&
     input.unitSupplierCostPoisha > 0

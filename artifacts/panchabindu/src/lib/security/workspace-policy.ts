@@ -32,6 +32,12 @@ export const WORKSPACE_ACTIONS = {
   set_product_status: ['catalog', 'update'],
   update_inquiry_status: ['messaging', 'update'], update_about_contact_settings: ['settings_control_center', 'update'],
   review_manual_bkash: ['finance', 'update'], input_manual_mfs: ['finance', 'create'],
+  // এক ধাপে দাবি তৈরি + যাচাই: টাকা যোগ হয়, তাই finance:update দরকার।
+  verify_advance: ['finance', 'update'],
+  upsert_manual_courier_parcel: ['couriers', 'create'],
+  record_manual_courier_remittance: ['finance', 'update'],
+  record_manual_vendor_ledger: ['finance', 'update'],
+  direct_vendor_payout: ['payouts', 'update'],
   update_order_courier_meta: ['orders', 'update'],
   auto_sync_orders_geo: ['orders', 'update'],
   preview_courier_bulk_csv: ['couriers', 'read'],
@@ -43,6 +49,6 @@ export function canExecuteWorkspaceAction(ctx: ActorSecurityContext | null, oper
   const [module, action] = WORKSPACE_ACTIONS[operation as keyof typeof WORKSPACE_ACTIONS];
   // Catalog editing is cost-bearing; a separate field-safe staff editor remains gated.
   // generate_print_slips enforces server-side Part 3 redaction for non-super_admin roles with print_engine:create.
-  if (['upsert_product', 'upsert_category', 'delete_product', 'upsert_blacklist', 'trigger_sheets_sync', 'create_system_backup_snapshot'].includes(operation) && ctx.roleSlug !== 'super_admin') return false;
+  if (['upsert_product', 'upsert_category', 'set_product_status', 'delete_product', 'upsert_blacklist', 'record_manual_courier_remittance', 'record_manual_vendor_ledger', 'direct_vendor_payout', 'trigger_sheets_sync', 'create_system_backup_snapshot'].includes(operation) && ctx.roleSlug !== 'super_admin') return false;
   return hasModulePermission(ctx, module, action);
 }

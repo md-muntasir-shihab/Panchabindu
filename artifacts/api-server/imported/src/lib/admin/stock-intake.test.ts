@@ -80,3 +80,17 @@ test('missing add-dates are not invented', () => {
   ]);
   assert.equal(rows[0]!.productCreatedAt, null);
 });
+
+test('non-super_admin projection strips internalVendorSku and supplierCostPoisha', () => {
+  const secretProduct = product('sec', 'গোপন পণ্য', '2026-11-19T00:00:00.000Z', 'active', {
+    variantId: 's',
+    stock: 4,
+  });
+  const staffRows = buildStockIntakeVariants([secretProduct], { includeConfidentialFields: false });
+  assert.equal('internalVendorSku' in staffRows[0]!, false);
+  assert.equal('supplierCostPoisha' in staffRows[0]!, false);
+
+  const adminRows = buildStockIntakeVariants([secretProduct], { includeConfidentialFields: true });
+  assert.equal(adminRows[0]!.internalVendorSku, 'VND-s');
+  assert.equal(adminRows[0]!.supplierCostPoisha, 10_000);
+});

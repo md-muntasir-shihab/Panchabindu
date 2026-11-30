@@ -70,7 +70,7 @@ export interface StockIntakeVariantDTO {
   variantTitleBn: string;
   variantTitleEn: string;
   publicSku: string;
-  internalVendorSku: string;
+  internalVendorSku?: string;
   vendorId: string;
   vendorNameBn: string;
   productStatus: 'draft' | 'active' | 'archived';
@@ -78,7 +78,7 @@ export interface StockIntakeVariantDTO {
   stockOnHand: number;
   stockAvailable: number;
   stockReserved: number;
-  supplierCostPoisha: number;
+  supplierCostPoisha?: number;
 }
 
 export interface Product360VariantDTO {

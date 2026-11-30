@@ -551,7 +551,8 @@ export interface StockIntakeVariantDTO {
   variantTitleBn: string;
   variantTitleEn: string;
   publicSku: string;
-  internalVendorSku: string;
+  /** Stripped for non-super_admin roles in `computeStockIntakeVariants`. */
+  internalVendorSku?: string;
   vendorId: string;
   vendorNameBn: string;
   productStatus: 'draft' | 'active' | 'archived';
@@ -559,7 +560,8 @@ export interface StockIntakeVariantDTO {
   stockOnHand: number;
   stockAvailable: number;
   stockReserved: number;
-  supplierCostPoisha: number;
+  /** Stripped for non-super_admin roles in `computeStockIntakeVariants`. */
+  supplierCostPoisha?: number;
 }
 
 type StockIntakeProductSource = {
@@ -585,8 +587,10 @@ type StockIntakeProductSource = {
 
 /** Pure flattening/ordering step so the dropdown order is unit-testable. */
 export function buildStockIntakeVariants(
-  products: readonly StockIntakeProductSource[]
+  products: readonly StockIntakeProductSource[],
+  options?: { includeConfidentialFields?: boolean }
 ): StockIntakeVariantDTO[] {
+  const includeConfidential = options?.includeConfidentialFields === true;
   const rows: StockIntakeVariantDTO[] = [];
   for (const product of products) {
     for (const variant of product.variants) {
@@ -598,7 +602,6 @@ export function buildStockIntakeVariants(
         variantTitleBn: variant.titleBn,
         variantTitleEn: variant.titleEn,
         publicSku: variant.publicSku,
-        internalVendorSku: variant.internalVendorSku,
         vendorId: product.vendorId,
         vendorNameBn: product.vendorBusinessName,
         productStatus: product.status,
@@ -606,7 +609,12 @@ export function buildStockIntakeVariants(
         stockOnHand: variant.stockOnHand,
         stockAvailable: variant.stockAvailable,
         stockReserved: variant.stockReserved,
-        supplierCostPoisha: variant.supplierCostPoisha,
+        ...(includeConfidential
+          ? {
+              internalVendorSku: variant.internalVendorSku,
+              supplierCostPoisha: variant.supplierCostPoisha,
+            }
+          : {}),
       });
     }
   }
@@ -624,7 +632,9 @@ export function computeStockIntakeVariants(
   ctx: ActorSecurityContext
 ): StockIntakeVariantDTO[] {
   if (ctx.roleSlug === 'vendor') return [];
-  return buildStockIntakeVariants(readErpState().products);
+  return buildStockIntakeVariants(readErpState().products, {
+    includeConfidentialFields: ctx.roleSlug === 'super_admin',
+  });
 }
 
 export function computeProduct360List(
