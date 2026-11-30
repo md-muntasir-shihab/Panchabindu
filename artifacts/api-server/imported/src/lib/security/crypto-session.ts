@@ -939,6 +939,38 @@ export function getCustomerSessionProfile(session: CustomerSessionRecord): { ide
   return null;
 }
 
+/** CRM phone key → every customer account that owns it (active or not). */
+export function findCustomerIdsByPhone(phone: string): string[] {
+  return readSessionStore()
+    .customerPrincipals.filter((p) => p.phone === phone)
+    .map((p) => p.customerId);
+}
+
+/**
+ * Erasure support: strip the identifier from the account, disable sign-in and revoke its
+ * live sessions. Orders and money are untouched — this only owns identity.
+ */
+export function anonymizeCustomerPrincipals(phone: string, placeholderPhone: string): number {
+  const store = readSessionStore();
+  const targets = store.customerPrincipals.filter((p) => p.phone === phone);
+  if (targets.length === 0) return 0;
+
+  const targetIds = new Set(targets.map((p) => p.customerId));
+  for (const principal of targets) {
+    principal.phone = placeholderPhone;
+    principal.email = null;
+    principal.isActive = false;
+    principal.authMethod = undefined;
+    principal.passwordHash = hashPassword(crypto.randomBytes(24).toString('hex'));
+  }
+  const nowIso = new Date().toISOString();
+  for (const session of store.customerSessions) {
+    if (targetIds.has(session.customerId) && !session.revokedAt) session.revokedAt = nowIso;
+  }
+  writeSessionStore(store);
+  return targets.length;
+}
+
 export function changeCustomerPassword(session: CustomerSessionRecord, currentPassword: string, newPassword: string): boolean {
   const store = readSessionStore();
   const principal = store.customerPrincipals.find(p => p.customerId === session.customerId && p.authMethod === 'password' && p.isActive);

@@ -1,6 +1,6 @@
 # Privacy — Lean Analytics + Customer 360
 
-> Not legal advice. Facts checked 2026-11-24; confirm every item marked **[LAWYER]** with a qualified Bangladesh lawyer.
+> Not legal advice. Facts re-verified 2026-11-30 (shell + web search available); confirm every item marked **[LAWYER]** with a qualified Bangladesh lawyer.
 
 ## 1. Applicable law (verified 2026-11-24)
 
@@ -29,18 +29,21 @@ No passwords, no card data, no gateway secrets, no raw IPs in any analytics stor
 - `decline` → same as above + local tracking state hard-reset; only server-side order/revenue statistics continue (normal business records, not behavior tracking).
 - `accept` → anonymous statistics.
 - `choose(detailed)` → anonymous statistics + personalization linking (anonymous browsing merged to the named account at login, never retroactively for declined visitors).
-- Withdraw/change: footer link `/legal/privacy` (banner re-opens from there); declining later purges the link and stops behavior tracking. **[Follow-up commit: link-anonymous-visitor merge is only in the tracker API surface; the login-time merge hook + Customer 360 Activity tab still to be wired — see gap-check.]**
+- Withdraw/change: the consent card re-opens from the footer control (`openConsentSettings()`); declining later purges local tracking state and stops behaviour tracking immediately.
+- Status 2026-11-30: tracker, banner, ingestion, admin Analytics screen and the Customer 360 Privacy tab are wired and typechecked `[EXECUTED]`. The login-time anonymous→customer merge now exists and only runs with the consent cookie; without consent nothing links `[EXECUTED: RUNBOOK §8]`. Declined visitors are never merged, not even retroactively.
 
-## 4. Data-subject request flow (to complete in the Customer 360 commit)
+## 4. Data-subject request flow — current implementation status
 
-- Export my data (JSON/CSV) → admin action, audit-logged, permission-gated.
-- Correct → existing customer record edit path.
-- Delete/anonymize → keeps order/tax records, replaces identity fields with `ANONYMIZED_<id>` markers, audit-logged with actor+time. **[FOLLOW-UP]**
+- **Reveal (masked by default):** `POST /api/admin/customer-privacy` `{action:'reveal'}` writes `CUSTOMER_PII_REVEALED` to the append-only audit log *before* returning the full phone. Wired into the profile's Privacy tab. `[TRACED]`
+- **Export:** the route authorizes + audit-logs `CUSTOMER_DATA_EXPORTED`; the JSON file is assembled client-side from the data already rendered in that profile (orders, addresses, inquiries). Server-side assembly across every store is still a follow-up. `[TRACED]`
+- **Correct:** existing customer/order edit paths only.
+- **Delete/anonymize:** implemented as `POST {action:'anonymize', confirm:'ANONYMIZE'}` for super admins. It rewrites only the identity fields (orders, profiles, the account, blacklist, analytics links), keeps every order/tax total and status, and audit-logs `CUSTOMER_ANONYMIZED` with a hashed target id so the erased phone is not re-stored `[EXECUTED: RUNBOOK §8]`. Note: erased orders share the placeholder phone `01000000000`, so they collapse into one anonymous CRM bucket.
+- **Consent record display:** the Privacy tab reads the server-assembled record (`accept`/`choose`, version, timestamp) written at the consented sign-in; it shows "no consent record" only when no consent was ever given `[EXECUTED: RUNBOOK §8]`.
 
 ## 5. Third parties that receive any data (complete list)
 
 1. Supabase (database host) — all personal data. **[LAWYER]** transfer-tier classification.
-2. Vercel (app hosting + existing `@vercel/analytics` page-view counts — no PII, no cookies `[TRACED]` from App.tsx comment; maintainer may remove it for 100% first-party).
+2. Vercel (app hosting only). The third-party `@vercel/analytics` beacon was **removed on 2026-11-30** — it fired before consent and contradicted the first-party-only rule `[EXECUTED: App.tsx]`.
 3. Sentry (optional, error reporting; disabled when DSN empty) — may include request context; already existing on main.
 4. Resend / TextBee / WhatsApp Cloud / courier adapters (SMS/email/courier) — recipient contact data for order delivery only, fail-closed when unconfigured `[TRACED]`.
 5. No analytics data leaves this infrastructure; the tracker posts only to `/api/analytics/ingest` same-origin.

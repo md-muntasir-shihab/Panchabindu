@@ -1,7 +1,7 @@
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, cpSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 
@@ -50,11 +50,20 @@ for (const file of suites[suite]) {
   try {
     mkdirSync(path.join(fixture, '.data'));
     // A legacy coverage assertion reads source relative to cwd. Never link .data.
-    symlinkSync(path.join(imported, 'app'), path.join(fixture, 'app'), 'dir');
+    try {
+      symlinkSync(path.join(imported, 'app'), path.join(fixture, 'app'), 'dir');
+    } catch (error) {
+      // Windows without Developer Mode refuses directory symlinks (EPERM). A copy is
+      // equivalent for a read-only fixture; POSIX keeps using the symlink.
+      if (error?.code !== 'EPERM' && error?.code !== 'EACCES') throw error;
+      cpSync(path.join(imported, 'app'), path.join(fixture, 'app'), { recursive: true });
+    }
     console.log(`\n=== ${suite}: ${file} (isolated JSON fixture) ===`);
     const result = spawnSync(process.execPath, [
-      '--import', fileURLToPath(new URL('./unit-test-boundary.mjs', import.meta.url)),
-      '--import', require.resolve('tsx/esm'),
+      // file:// URLs: Node rejects a bare Windows "F:\..." specifier from --import
+      // (ERR_UNSUPPORTED_ESM_URL_SCHEME); the --test argument still takes a path.
+      '--import', new URL('./unit-test-boundary.mjs', import.meta.url).href,
+      '--import', pathToFileURL(require.resolve('tsx/esm')).href,
       '--test', path.resolve(imported, 'src', file),
     ], {
       cwd: fixture,

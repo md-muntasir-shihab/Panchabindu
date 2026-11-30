@@ -10,7 +10,7 @@
 | Cancel / refund / return | Yes — cancellation-request + return-request API routes; escrow/reversal policy | Partial (courier return path NOT_CONNECTED live) | — | Not touched; COD refusal rate feeds analytics only |
 | Products CRUD/variants/price/stock/images/categories/publish | Yes — Product Studio (4 tabs, 4 modals), catalog CSV import, media API | Audited, good | — | Not touched; `out_of_stock_view` event reads stock state read-only |
 | Inventory: levels/low-stock alerts/history | Partial — vendor stock route + admin inventory module; UNVERIFIED depth | Partial | P1 | Roadmap (stock-history ledger) |
-| Customers section (CRM 360) | Partial — `crm-contacts-panel` (48 KB) + `customer-az-profile-view` (85 KB), notes/tags UI, abandoned recovery panel | UNVERIFIED (no audit doc for these panels) | **P0 (this branch)** | Extend: Activity tab (consent-gated) + Privacy tab (consent record, export, anonymize, reveal-audit) + masked by default + RFM-lite segments + safe CSV export |
+| Customers section (CRM 360) | Partial — `crm-contacts-panel` (48 KB) + `customer-az-profile-view` (85 KB), notes/tags UI, abandoned recovery panel | Typechecked; not browser-tested | **P0 (this branch)** | **Done:** Privacy tab wired (masked-by-default, audited Reveal, server-assembled DSR export, hashed-target anonymise, consent record, consent-gated Activity timeline fed by the login-time visitor→customer merge) `[EXECUTED: RUNBOOK §8]`. **Still open:** RFM-lite segments. |
 | Coupons/promotions | Yes — promo validate route + promo panels (phase4c) | UNVERIFIED | — | Not touched |
 | Shipping zones/rates/courier handoff | Yes — BD district/weight delivery quote, courier CSV bulk export, Pathao/Steadfast/RedX adapters (fail-closed), webhooks | Partial (live providers NOT_CONNECTED) | — | Not touched |
 | Payment methods settings | Yes — manual bKash (+nagad/rocket manual, disabled), COD; submissions review workflow | Partial (no automated gateway) | — | Not touched |
@@ -23,9 +23,9 @@
 | Audit log of admin actions | Yes — `audit_logs` append-only (even super_admin cannot delete) | Good | — | Reuse: every customer reveal/export/edit/anonymize appends here |
 | Abandoned carts | Yes — recovery engine + reminders + consent language | Good | — | Feed Funnel view from it; no rebuild |
 | Basic SEO | Yes — sitemap, robots, metadata per page, JSON-LD product | Good | — | Not touched |
-| **Visitor/product analytics** | **No** (only `@vercel/analytics` external + order-based dashboard) | — | **P0 (this branch)** | Build: tracker module, consent banner, ingestion, 5 admin views |
-| **Storage health widget** | **No** | — | **P0 (free-tier guardrail)** | Build into Analytics → Errors & Storage health view |
-| **Automated encrypted backups** | Partial — backup snapshot panel exists (phase6), no scheduled encrypted dump | Partial | P1 | RUNBOOK documents the scheduled GitHub Action + age encryption; code optional follow-up |
+| **Visitor/product analytics** | **Yes (first-party)** — tracker + consent banner + `/api/analytics/ingest` + admin Analytics screen | Typechecked + unit-tested; end-to-end browser run not verified | **P0 (this branch)** | **Done.** Ingestion previously dropped every event (unassigned global + no runtime transaction + field mismatch); fixed and covered by the analytics test suite (ingestion consent gate, dedupe, retention, merge). Third-party `@vercel/analytics` removed. |
+| **Storage health widget** | **Yes** — Storage health card in the Analytics screen (events / 20k cap, measured JSON bytes, 70% warning) | Typechecked | **P0 (free-tier guardrail)** | **Done** (measured on the stored array, not estimated). |
+| **Automated encrypted backups** | **Yes (workflow added)** — `.github/workflows/backup.yml` dumps daily, encrypts with GPG AES-256, keeps 14 days of private artifacts | Not run — needs `BACKUP_DATABASE_URL` + `BACKUP_PASSPHRASE` repo secrets | P1 | **Done**, pending secrets. Restore drill documented in RUNBOOK §6 and **not yet executed**. |
 
 ## Build decision for this branch
 

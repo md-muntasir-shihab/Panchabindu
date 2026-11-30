@@ -72,6 +72,34 @@ export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideIte
       '• Blacklist mutations are restricted to Super Admin accounts.',
     ],
   },
+  analytics: {
+    titleBn: 'অ্যানালিটিক্স (ভিজিটর ও পণ্য)',
+    titleEn: 'Visitor & Product Analytics',
+    purposeBn:
+      'প্রথম-পক্ষের (first-party) ভিজিট, পণ্য-দর্শন, ফানেল ও স্টোরেজ-হেলথ এক জায়গায় — সম্মতি ছাড়া কোনো ডেটা সংগ্রহ হয় না।',
+    purposeEn:
+      'First-party visits, product interest, funnel and storage health in one place — nothing is collected without visitor consent.',
+    workflowBn: [
+      '১. আজ / ৭ দিন / ৩০ দিন বেছে নিয়ে ভিউ, ভিজিটর, সেশন ও কার্টে যোগ দেখুন।',
+      '২. পণ্য তালিকা থেকে বেশি দেখা-কম বিক্রি হওয়া পণ্য খুঁজে বের করুন।',
+      '৩. স্টোরেজ হেলথ কার্ড দেখুন — ৭০% ছাড়ালে ফ্রি-টিয়ার সীমার সতর্কতা।',
+    ],
+    workflowEn: [
+      '1. Pick Today / 7 days / 30 days to read views, visitors, sessions and add-to-carts.',
+      '2. Use the product list to spot high-interest, low-sales items.',
+      '3. Watch the storage-health card — it warns at 70% of the event cap.',
+    ],
+    rulesBn: [
+      '• গ্রাহক সম্মতি না দিলে বা “না” বললে কোনো ইভেন্ট পাঠানো হয় না।',
+      '• রেভিনিউ সবসময় অর্ডার ডকুমেন্ট থেকে আসে — ব্রাউজারের পাঠানো কোনো দাম গ্রহণ করা হয় না।',
+      '• র শুধুমাত্র সুপার অ্যাডমিন এই স্ক্রিন দেখতে পারেন।',
+    ],
+    rulesEn: [
+      '• No events are sent before consent, and none after a visitor declines.',
+      '• Revenue always comes from the orders document; browser-sent prices are never trusted.',
+      '• Only Super Admin accounts can open this screen.',
+    ],
+  },
   today_screen: {
     titleBn: 'আজকের অপারেশনাল কমান্ড সেন্টার (Today Command)',
     titleEn: 'Today Operational Command Center',

@@ -1,8 +1,13 @@
-# Analytics + Customer 360 — admin wire-up status (updated 2026-11-25)
+# Analytics + Customer 360 — admin wire-up status (updated 2026-11-30)
 
-> New files are on the branch. The two remaining wire-ups touch two large files
-> (`admin-erp-client.tsx` 241 KB, `customer-az-profile-view.tsx` 85 KB) — done as
-> exact manual edits per the read-before-write rule, not blind API rewrites.
+> **DONE.** Both manual wire-ups below were applied on 2026-11-30 and the whole
+> workspace typechecks (`npm run typecheck` → PASS) and builds. The sections are kept
+> for history; do not re-apply them.
+>
+> Also fixed in that pass: the ingestion route now persists through
+> `appendAnalyticsEvents` inside the runtime transaction (it previously wrote to an
+> unassigned `globalThis` hook and dropped every event), field names were canonically
+> mapped, and `@vercel/analytics` was removed from `App.tsx`.
 
 ## On the branch already `[TRACED — commits]`
 
@@ -15,7 +20,7 @@
 | Admin aggregation endpoint | `.../app/api/admin/analytics/route.ts` | `e1d779b` |
 | Analytics panel (5 views) | `.../components/admin/analytics-panel.tsx` | `e30de8b` |
 | Route registrations (ingest/analytics/privacy) | `artifacts/api-server/src/routes/imported.ts` | `ce0bc44`, `b7cb080`, `b6d3b23` |
-| Privacy route (reveal/export/consent) | `.../app/api/admin/customer-privacy/route.ts` | `4984882` |
+| Privacy route (reveal / export / anonymize) | `.../app/api/admin/customer-privacy/route.ts` | `4984882` |
 | C360 Activity/Privacy components | `.../components/admin/customer-privacy-sections.tsx` | `08b58ce` |
 | Repository budget test | `scripts/src/analytics-repository.test.mjs` | `9dd75d3` |
 
@@ -71,7 +76,7 @@ Select-String -Path "artifacts/api-server/imported/app/api/analytics/ingest/rout
        phoneKey={customer.phoneKey}
        displayPhone={customer.displayPhone}
        locale={locale}
-       consent={null /* follow-up: join from snapshot when consent records are added to the DTO */}
+       consent={privacyData?.consent ?? null /* server-assembled: GET /api/admin/customer-privacy?phoneKey=… */}
        busyKey={busyKey}
        onReveal={async () => {
          const res = await fetch('/api/admin/customer-privacy', {
@@ -98,9 +103,11 @@ Select-String -Path "artifacts/api-server/imported/app/api/analytics/ingest/rout
    ```
    Note: the admin fetch wrapper (`adminApiRequest`) applies CSRF headers globally — if the
    file's other fetches use the local `fetch` alias, keep the same pattern for consistency.
-5. The **Activity** section: the profile view's existing timeline already covers order
-   events. The consent-gated browsing timeline (`CustomerActivitySection`) is ready, but its
-   data needs the visitor→customer link which depends on the login-time merge hook
+5. The **Activity** section: DONE — `customer-az-profile-view.tsx` loads `GET
+   /api/admin/customer-privacy?phoneKey=…` when the Privacy tab opens and renders
+   `CustomerActivitySection` with the server-assembled, consent-linked events (the login-time
+   merge is implemented in `src/lib/analytics/analytics-link.ts`). Previously it needed the
+   visitor→customer link, which depended on this merge hook
    (privacy.md §3 follow-up). Do NOT mount it with fake data; leave it for the follow-up
    slice so the empty-by-design state is honest.
 

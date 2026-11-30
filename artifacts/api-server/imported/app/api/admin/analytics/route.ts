@@ -15,8 +15,12 @@ import {
   extractAdminSessionTokenFromRequest,
   verifyAdminSessionToken,
 } from '@/src/lib/security/crypto-session';
-import { readPhase6Store } from '@/src/lib/admin/phase6-service';
-import type { AnalyticsEventRecord } from '@/src/lib/analytics/analytics-repository';
+import {
+  ANALYTICS_MAX_EVENTS,
+  ANALYTICS_RAW_RETENTION_DAYS,
+  readAnalyticsEvents,
+  type AnalyticsEventRecord,
+} from '@/src/lib/analytics/analytics-repository';
 
 interface AnalyticsOverviewDTO {
   success: boolean;
@@ -32,6 +36,13 @@ interface AnalyticsOverviewDTO {
   jsErrors: number;
   eventsStored: number;
   retentionDays: number;
+  /** Free-tier guardrail: document size vs the hard cap (see docs/lean/00-recon.md §5.1). */
+  storage: {
+    eventsStored: number;
+    maxEvents: number;
+    estimatedBytes: number;
+    warningAt: number;
+  };
   series: Array<{ day: string; views: number; sessions: number; addToCarts: number }>;
   topProducts: Array<{ productId: string; views: number; dwellMs: number; dwellCount: number }>;
   topSources: Array<{ source: string; sessions: number }>;
@@ -41,19 +52,20 @@ interface AnalyticsOverviewDTO {
 }
 
 function authorizedStaff(req: ApiRequest) {
-  const session = verifyAdminSessionToken(extractAdminSessionTokenFromRequest(req));
-  const actor =
-    session && session.purpose !== 'enrollment'
-      ? getActorSecurityContext(session.userId)
+  try {
+    const session = verifyAdminSessionToken(extractAdminSessionTokenFromRequest(req));
+    const actor =
+      session && session.purpose !== 'enrollment'
+        ? getActorSecurityContext(session.userId)
+        : null;
+    return session && actor && canAccessAdminWorkspace(actor)
+      ? { actor, session }
       : null;
-  return session && actor && canAccessAdminWorkspace(actor)
-    ? { actor, session }
-    : null;
-}
-
-function readAnalyticsEvents(): AnalyticsEventRecord[] {
-  const store = readPhase6Store();
-  return (store as { analyticsEvents?: AnalyticsEventRecord[] }).analyticsEvents ?? [];
+  } catch {
+    // An unavailable identity store is an authorization failure, not a server error:
+    // fail closed with 403 so callers never mistake it for a retryable outage.
+    return null;
+  }
 }
 
 /** Asia/Dhaka is UTC+6 — a fixed offset, no DST. [TRACED] from tracking-plan. */
@@ -83,7 +95,7 @@ export const GET = backendRoute(async (req: ApiRequest) => {
   const rangeDaysRaw = Number(url.searchParams.get('days'));
   const rangeDays = Number.isFinite(rangeDaysRaw) && rangeDaysRaw > 0 && rangeDaysRaw <= 90 ? Math.round(rangeDaysRaw) : 7;
 
-  const events = readAnalyticsEvents();
+  const events: AnalyticsEventRecord[] = readAnalyticsEvents();
   const now = Date.now();
   const rangeStart = now - rangeDays * 24 * 3_600_000;
   const inRange = events.filter((e) => e.ts >= rangeStart);
@@ -163,7 +175,14 @@ export const GET = backendRoute(async (req: ApiRequest) => {
     addToCarts,
     jsErrors,
     eventsStored: events.length,
-    retentionDays: 35,
+    retentionDays: ANALYTICS_RAW_RETENTION_DAYS,
+    storage: {
+      eventsStored: events.length,
+      maxEvents: ANALYTICS_MAX_EVENTS,
+      // Measured on the stored array, so the widget reflects real document growth.
+      estimatedBytes: JSON.stringify(events).length,
+      warningAt: Math.round(ANALYTICS_MAX_EVENTS * 0.7),
+    },
     series: [...series.entries()]
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([day, v]) => ({ day, ...v })),

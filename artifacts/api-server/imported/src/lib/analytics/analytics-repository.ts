@@ -8,7 +8,8 @@
  * fields). Field names here avoid the reserved poisha/quantity/stock* suffixes
  * so the SQL integer guard cannot reject them.
  *
- * [ASSUMED] — not run yet; verify with pnpm --filter @workspace/api-server run typecheck
+ * Verified with `pnpm --filter @workspace/api-server run typecheck` and
+ * `pnpm run test:analytics` (see docs/lean/RUNBOOK.md).
  */
 import { readPhase6Store, writePhase6Store } from '../admin/phase6-service';
 
@@ -31,6 +32,8 @@ export interface AnalyticsEventRecord {
   utm_campaign?: string;
   msg?: string;
   stack?: string;
+  /** Set only when a consented visitor is linked to a signed-in customer. */
+  customer_id?: string;
   new_visitor?: boolean;
 }
 
@@ -39,7 +42,8 @@ export const ANALYTICS_MAX_EVENTS = 20_000;
 /** Raw events older than this many days are purged on append (rollup is a follow-up). */
 export const ANALYTICS_RAW_RETENTION_DAYS = 35;
 
-function appendWithBudget(
+/** Pure retention + dedupe + cap step. Exported so the budget stays testable. */
+export function appendWithBudget(
   existing: AnalyticsEventRecord[],
   incoming: AnalyticsEventRecord[],
   now: number,
@@ -60,11 +64,20 @@ function appendWithBudget(
 export function appendAnalyticsEvents(events: AnalyticsEventRecord[]): boolean {
   try {
     const store = readPhase6Store();
-    const existing = (store as { analyticsEvents?: AnalyticsEventRecord[] }).analyticsEvents ?? [];
+    const existing = store.analyticsEvents ?? [];
     const next = appendWithBudget(existing, events, Date.now());
-    writePhase6Store({ ...store, analyticsEvents: next } as Parameters<typeof writePhase6Store>[0]);
+    writePhase6Store({ ...store, analyticsEvents: next });
     return true;
   } catch {
     return false;
+  }
+}
+
+/** Reads the stored raw events inside the current runtime transaction. */
+export function readAnalyticsEvents(): AnalyticsEventRecord[] {
+  try {
+    return readPhase6Store().analyticsEvents ?? [];
+  } catch {
+    return [];
   }
 }

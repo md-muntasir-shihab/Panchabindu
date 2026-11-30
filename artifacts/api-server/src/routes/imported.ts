@@ -10,6 +10,7 @@ import * as abandoned from '../../imported/app/api/cart/abandoned/route';
 import * as adminAnalytics from '../../imported/app/api/admin/analytics/route';
 import * as adminCustomerPrivacy from '../../imported/app/api/admin/customer-privacy/route';
 import * as analyticsIngest from '../../imported/app/api/analytics/ingest/route';
+import * as analyticsMaintenance from '../../imported/app/api/cron/analytics-maintenance/route';
 import * as catalogImport from '../../imported/app/api/catalog/import/route';
 import * as mediaAsset from '../../imported/app/api/media/[assetId]/route';
 import * as media from '../../imported/app/api/media/route';
@@ -199,6 +200,7 @@ const routes: Array<[string, Record<string, unknown>]> = [
   ['/api/admin/system-health', adminSystemHealth], ['/api/admin/analytics', adminAnalytics],
   ['/api/admin/customer-privacy', adminCustomerPrivacy],
   ['/api/analytics/ingest', analyticsIngest],
+  ['/api/cron/analytics-maintenance', analyticsMaintenance],
   ['/api/cart/abandoned', abandoned], ['/api/catalog/import', catalogImport],
   ['/api/media/:assetId', mediaAsset], ['/api/media', media],
   ['/api/orders/cancellation-request', cancellation], ['/api/orders/return-request', returns],

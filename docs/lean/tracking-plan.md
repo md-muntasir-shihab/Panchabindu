@@ -38,19 +38,26 @@
 | `api_failure` | path (≤120), status, ms | fetch wrapper (only failed responses) | Errors view
 | `web_vitals` | lcp, inp, cls (rounded) | PerformanceObserver, once per load | Errors view
 
-Server-side events (source of truth, written by the backend, never by the browser):
-| Event | Source |
-| --- | --- |
-| `order_placed` / `order_cancelled` / `order_returned` | orders document transitions (funnel purchase + revenue) |
-| `cod_refusal` | courier status document (return rate) |
+Server-side truth — intentionally **not** emitted as analytics events:
 
-Revenue views compute ONLY from the orders document: orders, revenue, AOV, by source/product/category, cancellations/refunds, COD refusal rate. Browser numbers are never trusted for money.
+| Source | What it feeds |
+| --- | --- |
+| orders document (placement, and transitions to `cancelled` / `returned`) | revenue, AOV, by source/product/category, cancellations/refunds, COD refusal rate, dashboard order summaries |
+| courier status document | return rate, once a live provider is confirmed |
+
+No `order_placed` / `order_cancelled` / `order_returned` event is written by the backend. The orders
+document already stores every transition, so a parallel event stream would be a second source of
+truth that can drift — and would double-count the moment any view summed both. The analytics funnel
+therefore stops at `checkout`; the purchase step is read from the orders document by the existing
+dashboard, never from events `[TRACED: app/api/admin/analytics/route.ts:160-163]`.
+
+Revenue views compute ONLY from the orders document. Browser numbers are never trusted for money.
 
 ## 4. Transport & module design
 
 - Single typed module `artifacts/panchabindu/src/lib/analytics/tracker.ts` (plus `consent-banner.tsx` UI). No other file may call fetch/beacon for tracking.
 - Batch: buffer up to 20 events or 15 s, whichever first; flush via `fetch keepalive` POST `/api/analytics/ingest`; on `visibilitychange`/`pagehide` flush remaining with `navigator.sendBeacon` (Blob, `application/json`).
-- Budget: module gzipped target < 3 KB `[ASSUMED]` — verify in RUNBOOK; async import after first paint so it never affects LCP/INP; no layout shift (banner is `position:fixed` bottom, rendered after consent check, `display` toggled).
+- Budget: module gzipped target < 3 KB — **not measured** `[BLOCKED]`: the storefront `vite build` cannot run on Windows (upstream `pnpm-workspace.yaml` drops the `lightningcss` win32 binding), so the gzip size must be read from the CI bundle. The design constraints stand: async import after first paint so it never affects LCP/INP; no layout shift (banner is `position:fixed` bottom, rendered after the consent check, `display` toggled).
 - Kill switch: `ANALYTICS_ENABLED_SERVER` (env) → ingestion returns 204 always; client also checks `VITE_ANALYTICS_OFF=1` build flag and never buffers.
 - De-duplication: each event gets a client `event_uuid`; server drops duplicates within the batch document; `page_view` suppressed for identical path within 3 s (route remount / StrictMode double-invoke protection).
 - Failure policy: swallow all tracker errors; tracker must never throw into app code; if ingestion is down/slow/500 the shop and checkout are unaffected (fire-and-forget, no await on the critical path).

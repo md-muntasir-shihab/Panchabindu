@@ -1,141 +1,170 @@
 /**
  * Analytics ingestion endpoint — POST /api/analytics/ingest
- * Single receiving gate for all first-party events. Never throws, never touches auth state,
- * never slows the shop: returns 204 fast regardless of internal result.
  *
- * [ASSUMED] — written without a shell. Verify: pnpm --filter @workspace/api-server run typecheck,
- * node --test against a local fixture, per docs/lean/RUNBOOK.md.
+ * One receiving gate for all first-party events. Analytics must never break or slow the
+ * shop, so the handler always answers 204 and swallows every internal failure.
  *
- * The handler runs inside the Express-hosted runtime, not on Vercel's Next.js adapter, so the
- * request type must come from the shared web-standard boundary (same as every other imported
- * route). Importing `next/server` here broke `pnpm run typecheck` for the whole workspace.
+ * Persistence: `appendAnalyticsEvents()` writes into the erp-phase6 runtime document and
+ * therefore needs an active runtime transaction. The handler is wrapped in `backendRoute`
+ * for exactly that reason — calling it outside a transaction throws
+ * DATABASE_TRANSACTION_REQUIRED and the event is lost.
+ *
+ * Server-side rules (mirrored in docs/lean/tracking-plan.md §6):
+ *   - JSON only, ≤ 32 KB body, ≤ 20 events per batch, ≤ 10 batches/min/IP
+ *   - per-event allowlist; unknown properties are dropped, strings capped
+ *   - no prices or amounts are accepted from the browser (money comes from orders)
+ *   - staff routes (/admin, /vendor) are rejected as defense in depth
+ *   - an explicit Accept is required: the client mirrors the consent choice into a
+ *     first-party cookie, and the server refuses events without it. A choice cannot be
+ *     bypassed by posting directly to this endpoint.
  */
-import type { ApiRequest as NextRequest } from '@/src/lib/http';
+import { backendRoute } from '@/src/lib/db/backend-route';
+import { ApiRequest } from '@/src/lib/http';
+import {
+  appendAnalyticsEvents,
+  type AnalyticsEventRecord,
+} from '@/src/lib/analytics/analytics-repository';
+import { hasAnalyticsConsent, linkedCustomerIdForVisitor } from '@/src/lib/analytics/analytics-link';
 
-interface AnalyticEvent {
-  type: string;
-  ts: number;
-  event_uuid: string;
-  path?: string;
-  product_id?: string;
-  active_dwell_ms?: number;
-  scroll_pct?: number;
-  device?: string;
-  ref?: string;
-  utm_source?: string;
-  utm_medium?: string;
-  utm_campaign?: string;
-  message?: string;
-  stack_top?: string;
-  new_visitor?: boolean;
-}
+const MAX_BODY_BYTES = 32_768;
+const MAX_BATCH_EVENTS = 20;
+const MAX_CLOCK_SKEW_MS = 10 * 60_000;
+const MAX_BATCHES_PER_MINUTE = 10;
+const MAX_DWELL_MS = 3_600_000;
 
-interface IngestBody {
-  v: 1;
-  vid: string;
-  sid: string;
-  events: AnalyticEvent[];
-}
+const ID_RE = /^[0-9a-fA-F-]{8,64}$/;
+const EVENT_TYPE_RE = /^[a-z0-9_]{2,40}$/;
 
-/** Kill switch — if false, ingestion accepts nothing (still 204). */
+/** Kill switch — false means the endpoint accepts nothing (still 204). */
 function analyticsEnabledServer(): boolean {
   return process.env.ANALYTICS_ENABLED_SERVER !== 'false';
 }
 
-// --- Lightweight in-memory rate limit (10 batches/min/IP) ---
+// In-memory per-instance bucket: bounded, and a serverless cold start only resets it.
 const rateBuckets = new Map<string, { count: number; windowStart: number }>();
 
 function rateLimitExceeded(ip: string): boolean {
   const now = Date.now();
   const entry = rateBuckets.get(ip);
   if (!entry || now - entry.windowStart > 60_000) {
+    if (rateBuckets.size > 500) rateBuckets.clear();
     rateBuckets.set(ip, { count: 1, windowStart: now });
-    if (rateBuckets.size > 500) rateBuckets.clear(); // serverless-safe memory bound
     return false;
   }
   entry.count += 1;
-  return entry.count > 10;
+  return entry.count > MAX_BATCHES_PER_MINUTE;
 }
 
-// --- Minimal write queue to the runtime analytics_events document (append with size guard) ---
-
-interface Runtime {
-  appendAnalyticsEvents?: (events: unknown[]) => Promise<void>;
+function cap(raw: unknown, max: number): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const value = raw.trim().slice(0, max);
+  return value.length > 0 ? value : undefined;
 }
 
-declare const globalThis: typeof global & { __pbRuntime?: Runtime };
-
-function cap(s: unknown, max: number): string {
-  if (typeof s !== 'string') return '';
-  return s.slice(0, max);
+function boundedInt(raw: unknown, min: number, max: number): number | undefined {
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return undefined;
+  return Math.min(Math.max(Math.round(value), min), max);
 }
 
-function sanitizeEvent(raw: unknown): AnalyticEvent | null {
+/**
+ * Maps one client event onto the canonical stored record. Property names are translated
+ * here exactly once: the browser sends `event_uuid` / `active_dwell_ms` / `scroll_pct` /
+ * `message` / `stack_top`, the document stores `euid` / `dwell_ms` / `scroll` / `msg` / `stack`.
+ */
+function sanitizeEvent(
+  raw: unknown,
+  envelope: { vid: string; sid: string },
+  now: number,
+  customerId: string | null,
+): AnalyticsEventRecord | null {
   if (!raw || typeof raw !== 'object') return null;
-  const e = raw as Record<string, unknown>;
-  const type = cap(e.type, 40);
-  if (!type || !/^[a-z0-9_]+$/.test(type)) return null;
-  const ts = Number(e.ts);
-  if (!Number.isFinite(ts) || Math.abs(ts - Date.now()) > 10 * 60_000) return null; // future/past > 10min rejected
-  const event_uuid = cap(e.event_uuid, 60);
-  if (!/^[0-9a-f-]{8,60}$/i.test(event_uuid)) return null;
+  const event = raw as Record<string, unknown>;
+
+  const type = cap(event.type, 40);
+  if (!type || !EVENT_TYPE_RE.test(type)) return null;
+
+  const ts = Number(event.ts);
+  if (!Number.isFinite(ts) || Math.abs(ts - now) > MAX_CLOCK_SKEW_MS) return null;
+
+  const euid = cap(event.event_uuid, 64);
+  if (!euid || !ID_RE.test(euid)) return null;
+
   return {
-    type,
     ts: Math.round(ts),
- event_uuid,
-    path: cap(e.path, 120) || undefined,
-    product_id: cap(e.product_id, 60) || undefined,
-    active_dwell_ms: Number.isFinite(Number(e.active_dwell_ms)) ? Math.min(Math.round(Number(e.active_dwell_ms)), 3_600_000) : undefined,
-    scroll_pct: Number.isFinite(Number(e.scroll_pct)) ? Math.min(Math.max(Math.round(Number(e.scroll_pct)), 0), 100) : undefined,
-    device: cap(e.device, 20) || undefined,
-    ref: cap(e.ref, 60) || undefined,
-    utm_source: cap(e.utm_source, 60) || undefined,
-    utm_medium: cap(e.utm_medium, 40) || undefined,
-    utm_campaign: cap(e.utm_campaign, 60) || undefined,
-    message: cap(e.message, 200) || undefined,
-    stack_top: cap(e.stack_top, 200) || undefined,
-    new_visitor: typeof e.new_visitor === 'boolean' ? e.new_visitor : undefined,
+    euid,
+    type,
+    vid: envelope.vid,
+    sid: envelope.sid,
+    path: cap(event.path, 120),
+    product_id: cap(event.product_id, 60),
+    dwell_ms: boundedInt(event.active_dwell_ms, 0, MAX_DWELL_MS),
+    scroll: boundedInt(event.scroll_pct, 0, 100),
+    device: cap(event.device, 20),
+    ref: cap(event.ref, 60),
+    utm_source: cap(event.utm_source, 60),
+    utm_medium: cap(event.utm_medium, 40),
+    utm_campaign: cap(event.utm_campaign, 60),
+    msg: cap(event.message, 200),
+    stack: cap(event.stack_top, 200),
+    new_visitor: typeof event.new_visitor === 'boolean' ? event.new_visitor : undefined,
+    customer_id: customerId ?? undefined,
   };
 }
 
-export async function POST(request: NextRequest): Promise<Response> {
-  try {
-    // Fast-path 204 regardless of outcome: analytics must never block or fail the shop.
-    void handle(request).catch(() => undefined);
-    return new Response(null, { status: 204 });
-  } catch {
-    return new Response(null, { status: 204 });
-  }
-}
-
-async function handle(request: NextRequest): Promise<void> {
+async function ingest(request: ApiRequest): Promise<void> {
   if (!analyticsEnabledServer()) return;
-  // Staff routes are excluded client-side; server double-checks the referer as defense in depth.
+  // Privacy gate: no Accept, no storage. Also covered by the kill switch above.
+  if (!hasAnalyticsConsent(request)) return;
+
   const referer = request.headers.get('referer') ?? '';
   if (referer.includes('/admin') || referer.includes('/vendor')) return;
+
   const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local';
   if (rateLimitExceeded(ip)) return;
-  const contentLength = Number(request.headers.get('content-length') ?? 0);
-  if (contentLength > 32_768) return;
-  let body: IngestBody;
+
+  let rawBody: string;
   try {
-    body = (await request.json()) as IngestBody;
+    rawBody = await request.text();
   } catch {
     return;
   }
-  if (!body || body.v !== 1 || !Array.isArray(body.events) || body.events.length === 0 || body.events.length > 20) return;
-  if (!/^[0-9a-f-]{8,60}$/i.test(cap(body.vid, 60)) || !/^[0-9a-f-]{8,60}$/i.test(cap(body.sid, 60))) return;
-  const seen = new Set<string>();
-  const sanitized: AnalyticEvent[] = [];
-  for (const raw of body.events) {
-    const ev = sanitizeEvent(raw);
-    if (!ev) continue;
-    if (seen.has(ev.event_uuid)) continue; // duplicate within batch
-    seen.add(ev.event_uuid);
-    sanitized.push(ev);
+  if (!rawBody || rawBody.length > MAX_BODY_BYTES) return;
+
+  let body: { v?: unknown; vid?: unknown; sid?: unknown; events?: unknown };
+  try {
+    body = JSON.parse(rawBody) as typeof body;
+  } catch {
+    return;
   }
-  if (sanitized.length === 0) return;
-  // Delegate persistence to the existing runtime adapter hook. If the adapter does not
-  // implement appendAnalyticsEvents yet, events are dropped silently (204 already sent).
-  await globalThis.__pbRuntime?.appendAnalyticsEvents?.(sanitized);
+  if (!body || body.v !== 1 || !Array.isArray(body.events)) return;
+  if (body.events.length === 0 || body.events.length > MAX_BATCH_EVENTS) return;
+
+  const vid = cap(body.vid, 64);
+  const sid = cap(body.sid, 64);
+  if (!vid || !sid || !ID_RE.test(vid) || !ID_RE.test(sid)) return;
+
+  // Consent was verified above, so a visitor linked at sign-in may be attributed now.
+  const linkedCustomerId = linkedCustomerIdForVisitor(vid);
+  const now = Date.now();
+  const seen = new Set<string>();
+  const events: AnalyticsEventRecord[] = [];
+  for (const raw of body.events) {
+    const event = sanitizeEvent(raw, { vid, sid }, now, linkedCustomerId);
+    if (!event || seen.has(event.euid)) continue;
+    seen.add(event.euid);
+    events.push(event);
+  }
+  if (events.length === 0) return;
+  // Stored inside the request's runtime transaction; a failure is swallowed above.
+  appendAnalyticsEvents(events);
 }
+
+export const POST = backendRoute(async (request: ApiRequest) => {
+  try {
+    await ingest(request);
+  } catch {
+    /* analytics must never surface an error to the shop */
+  }
+  return new Response(null, { status: 204 });
+});
