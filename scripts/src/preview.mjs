@@ -42,7 +42,9 @@ const child = fork(path.join(root, 'scripts/src/sandbox-fixture-app.mjs'), [], {
     PANCHABINDU_PERSISTENCE: 'json',
     PANCHABINDU_ENABLE_SANDBOX_AUTH: '1',
     PANCHABINDU_SANDBOX_DISABLE_2FA: '1',
-    PANCHABINDU_BYPASS_AUTH: process.env.PANCHABINDU_BYPASS_AUTH ?? '1',
+    // Default strict-auth: bypass must be explicitly opted into. A bypass-auth
+    // preview is a false-signal trap for auth verification.
+    PANCHABINDU_BYPASS_AUTH: process.env.PANCHABINDU_BYPASS_AUTH ?? '0',
     PANCHABINDU_SANDBOX_ADMIN_USERNAME: 'preview_admin',
     PANCHABINDU_SANDBOX_ADMIN_PASSWORD: secret(),
     PANCHABINDU_SANDBOX_VENDOR_PASSWORD: secret(),
