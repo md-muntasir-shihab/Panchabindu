@@ -571,7 +571,13 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     if (!snapshot) return [];
     const list: Array<{
       id: string;
-      type: 'vendor_approval' | 'stock_alert' | 'order_alert' | 'address_alert';
+      type:
+        | 'vendor_approval'
+        | 'stock_alert'
+        | 'order_alert'
+        | 'address_alert'
+        | 'crm_inbox'
+        | 'system_alert';
       titleBn: string;
       titleEn: string;
       descBn: string;
@@ -582,6 +588,77 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       targetQueue?: string;
       severity: 'info' | 'warning' | 'danger';
     }> = [];
+
+    // 0. System, Security, Audit & Email Alerts
+    if (snapshot.emergencyStopActive) {
+      list.push({
+        id: 'sys-emergency-stop',
+        type: 'system_alert',
+        titleBn: 'জরুরি কার্যক্রম বন্ধ (Emergency Stop) চালু আছে',
+        titleEn: 'Emergency Stop Is Active',
+        descBn: 'নতুন অর্ডার, পেমেন্ট ও ব্যবসায়িক কার্যক্রম সাময়িকভাবে ব্লক করা হয়েছে।',
+        descEn: 'New orders, payouts, and business mutations are currently blocked.',
+        timestampBn: 'জরুরি',
+        timestampEn: 'Critical',
+        targetTab: 'control_center',
+        severity: 'danger',
+      });
+    }
+
+    if (
+      snapshot.notificationEmailSettings?.enabled &&
+      !snapshot.notificationEmailSettings.resendKeyConfigured
+    ) {
+      list.push({
+        id: 'sys-resend-key-missing',
+        type: 'system_alert',
+        titleBn: 'অ্যাডমিন ইমেইল অ্যালার্ট চালু, কিন্তু Resend API Key অনুপস্থিত',
+        titleEn: 'Order Email Alerts Enabled Without Resend API Key',
+        descBn: 'কন্ট্রোল সেন্টারে Resend API Key সেভ না করা পর্যন্ত ইমেইল যাবে না।',
+        descEn: 'Configure Resend API Key in Control Center so alerts can deliver.',
+        timestampBn: 'কনফিগ',
+        timestampEn: 'Config',
+        targetTab: 'control_center',
+        severity: 'warning',
+      });
+    }
+
+    if (snapshot.notificationEmailLogs) {
+      for (const emailLog of snapshot.notificationEmailLogs
+        .filter((e) => e.status === 'failed')
+        .slice(0, 5)) {
+        list.push({
+          id: `sys-email-fail-${emailLog.id}`,
+          type: 'system_alert',
+          titleBn: `ইমেইল পাঠানো ব্যর্থ: ${emailLog.orderNo}`,
+          titleEn: `Email Alert Failed: ${emailLog.orderNo}`,
+          descBn: `${emailLog.subject} (${emailLog.recipientMasked}) — ${emailLog.errorEn ?? 'ডেলিভারি ব্যর্থ'}`,
+          descEn: `${emailLog.subject} (${emailLog.recipientMasked}) — ${emailLog.errorEn ?? 'Delivery failed'}`,
+          timestampBn: 'ইমেইল ব্যর্থ',
+          timestampEn: 'Email Failed',
+          targetTab: 'control_center',
+          severity: 'warning',
+        });
+      }
+    }
+
+    if (
+      snapshot.phase5Audit &&
+      snapshot.phase5Audit.passedChecks < snapshot.phase5Audit.totalChecks
+    ) {
+      list.push({
+        id: 'sys-phase5-audit',
+        type: 'system_alert',
+        titleBn: `অডিট চেক সতর্কতা: ${snapshot.phase5Audit.passedChecks}/${snapshot.phase5Audit.totalChecks} পাস`,
+        titleEn: `Pre-Launch Audit Alert: ${snapshot.phase5Audit.passedChecks}/${snapshot.phase5Audit.totalChecks} Passed`,
+        descBn: 'অবশিষ্ট নিরাপত্তা ও অপারেশনাল চেকগুলো অডিট রিপোর্ট ট্যাব থেকে যাচাই করুন।',
+        descEn: 'Review remaining readiness checks in the Audit Reports tab.',
+        timestampBn: 'অডিট',
+        timestampEn: 'Audit',
+        targetTab: 'phase5_readiness',
+        severity: 'warning',
+      });
+    }
 
     // 1. Vendor Approvals, Payouts, Stock Lots, Proposals, KYC, Reversals & Support
     if (snapshot.vendorEscrow?.vendors) {
@@ -762,27 +839,64 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       }
     }
 
-    // 2. Low Stock Variant Alerts
+    // 2. Low & Out-of-Stock Variant Alerts + Draft Products + Pending Reviews
     if (snapshot.products) {
+      let draftCount = 0;
       for (const p of snapshot.products) {
+        if (p.status === 'draft') draftCount += 1;
         if (p.variants) {
           for (const varItem of p.variants) {
             if (varItem.stockAvailable <= (p.lowStockThreshold ?? 5)) {
+              const isOut = varItem.stockAvailable <= 0;
               list.push({
                 id: `stock-low-${varItem.variantId}`,
                 type: 'stock_alert',
-                titleBn: `স্টক সতর্কতা: ${p.nameBn} (${varItem.titleBn})`,
-                titleEn: `Low Stock Alert: ${p.nameEn} (${varItem.titleEn})`,
+                titleBn: `${isOut ? 'স্টক শেষ' : 'স্টক সতর্কতা'}: ${p.nameBn} (${varItem.titleBn})`,
+                titleEn: `${isOut ? 'Out of Stock' : 'Low Stock Alert'}: ${p.nameEn} (${varItem.titleEn})`,
                 descBn: `স্টকে মাত্র ${varItem.stockAvailable} টি অবশিষ্ট (সীমা: ${p.lowStockThreshold ?? 5})`,
                 descEn: `Only ${varItem.stockAvailable} items remaining (threshold: ${p.lowStockThreshold ?? 5})`,
-                timestampBn: 'জরুরি',
-                timestampEn: 'Urgent',
+                timestampBn: isOut ? 'স্টক শূন্য' : 'জরুরি',
+                timestampEn: isOut ? 'Out of Stock' : 'Urgent',
                 targetTab: 'product_studio',
                 severity: 'danger',
               });
             }
           }
         }
+      }
+      if (draftCount > 0) {
+        list.push({
+          id: 'catalog-draft-products',
+          type: 'stock_alert',
+          titleBn: `${draftCount} টি ড্রাফট পণ্য স্টোরফ্রন্টে অপ্রকাশিত`,
+          titleEn: `${draftCount} Draft Products Hidden From Storefront`,
+          descBn: 'প্রোডাক্ট স্টুডিও থেকে যাচাই করে এক ক্লিকে লাইভ (Active) করুন।',
+          descEn: 'Review in Product Studio and publish live when ready.',
+          timestampBn: 'ড্রাফট পণ্য',
+          timestampEn: 'Draft Catalog',
+          targetTab: 'product_studio',
+          severity: 'info',
+        });
+      }
+    }
+
+    if (snapshot.phase6Overview?.moderatedReviews) {
+      const pendingReviews = snapshot.phase6Overview.moderatedReviews.filter(
+        (r) => r.moderationStatus === 'pending'
+      );
+      if (pendingReviews.length > 0) {
+        list.push({
+          id: 'catalog-pending-reviews',
+          type: 'stock_alert',
+          titleBn: `${pendingReviews.length} টি কাস্টমার রিভিউ অনুমোদনের অপেক্ষায়`,
+          titleEn: `${pendingReviews.length} Customer Reviews Awaiting Moderation`,
+          descBn: 'প্রোডাক্ট স্টুডিওর রিভিউ মডারেশন ট্যাব থেকে অনুমোদন বা বাতিল করুন।',
+          descEn: 'Approve or reject pending customer reviews in Product Studio.',
+          timestampBn: 'রিভিউ',
+          timestampEn: 'Reviews',
+          targetTab: 'product_studio',
+          severity: 'info',
+        });
       }
     }
 
@@ -820,7 +934,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       });
     }
 
-    // 5. Manual bKash TrxID Verification Queue
+    // 5. Manual bKash TrxID Verification Queue & Pending Submissions
     if (snapshot.todayQueues?.verifyBkashCount && snapshot.todayQueues.verifyBkashCount > 0) {
       list.push({
         id: 'ord-verify-bkash-queue',
@@ -837,13 +951,125 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       });
     }
 
-    // 6. Unread Customer Inquiries Alert
+    if (snapshot.manualPaymentSubmissions) {
+      for (const sub of snapshot.manualPaymentSubmissions) {
+        if (sub.status === 'pending' || sub.status === 'submitted') {
+          list.push({
+            id: `mfs-sub-${sub.submissionId ?? `${sub.orderNo}-${sub.trxId}`}`,
+            type: 'order_alert',
+            titleBn: `MFS পেমেন্ট দাবি: ${sub.orderNo} (${formatPoishaToBdt(sub.submittedAmountPoisha, 'bn')})`,
+            titleEn: `MFS Payment Claim: ${sub.orderNo} (${formatPoishaToBdt(sub.submittedAmountPoisha, 'en')})`,
+            descBn: `TrxID: ${sub.trxId} · মাধ্যম: ${sub.provider ?? 'bkash'} — যাচাইয়ের অপেক্ষায়`,
+            descEn: `TrxID: ${sub.trxId} · Provider: ${sub.provider ?? 'bkash'} — awaiting verification`,
+            timestampBn: 'পেমেন্ট দাবি',
+            timestampEn: 'Payment Claim',
+            targetTab: 'orders_grid',
+            targetQueue: 'VERIFY_BKASH_TRX',
+            severity: 'warning',
+          });
+        }
+      }
+    }
+
+    // 5b. Ready to Pack, Ready to Book Courier, Missing Courier Info & COD Remittance Queues
+    if (snapshot.todayQueues?.readyToPackCount && snapshot.todayQueues.readyToPackCount > 0) {
+      list.push({
+        id: 'ord-ready-pack-queue',
+        type: 'order_alert',
+        titleBn: `প্যাকিংয়ের জন্য প্রস্তুত: ${snapshot.todayQueues.readyToPackCount} টি অর্ডার`,
+        titleEn: `Ready to Pack: ${snapshot.todayQueues.readyToPackCount} orders`,
+        descBn: 'অর্ডার প্যাক করে প্রিন্ট ও কুরিয়ার হ্যান্ডওভারের জন্য প্রস্তুত করুন।',
+        descEn: 'Pack confirmed orders and prepare invoices for courier handover.',
+        timestampBn: 'প্যাকিং কিউ',
+        timestampEn: 'Packing Queue',
+        targetTab: 'orders_grid',
+        targetQueue: 'READY_TO_PACK',
+        severity: 'info',
+      });
+    }
+
+    if (
+      snapshot.todayQueues?.readyToBookCourierCount &&
+      snapshot.todayQueues.readyToBookCourierCount > 0
+    ) {
+      list.push({
+        id: 'ord-ready-courier-queue',
+        type: 'order_alert',
+        titleBn: `কুরিয়ার বুকিং বাকি: ${snapshot.todayQueues.readyToBookCourierCount} টি অর্ডার`,
+        titleEn: `Ready to Book Courier: ${snapshot.todayQueues.readyToBookCourierCount} orders`,
+        descBn: 'প্যাকড অর্ডারে কুরিয়ার ট্র্যাকিং ও পার্সেল বুকিং সম্পন্ন করুন।',
+        descEn: 'Assign courier & tracking code to packed orders.',
+        timestampBn: 'ডিসপ্যাচ বাকি',
+        timestampEn: 'Dispatch Pending',
+        targetTab: 'orders_grid',
+        targetQueue: 'READY_TO_BOOK_COURIER',
+        severity: 'warning',
+      });
+    }
+
+    if (
+      snapshot.todayQueues?.missingCourierInfoCount &&
+      snapshot.todayQueues.missingCourierInfoCount > 0
+    ) {
+      list.push({
+        id: 'ord-missing-courier-info',
+        type: 'address_alert',
+        titleBn: `কুরিয়ার/জেলা তথ্য অসম্পূর্ণ: ${snapshot.todayQueues.missingCourierInfoCount} টি অর্ডার`,
+        titleEn: `Incomplete Courier Info: ${snapshot.todayQueues.missingCourierInfoCount} orders`,
+        descBn: 'ডেলিভারি জেলা, ওজন বা কুরিয়ার তথ্য সম্পূর্ণ করুন।',
+        descEn: 'Complete missing delivery district, weight, or courier details.',
+        timestampBn: 'তথ্য বাকি',
+        timestampEn: 'Missing Info',
+        targetTab: 'orders_grid',
+        targetQueue: 'ALL',
+        severity: 'warning',
+      });
+    }
+
+    if (
+      snapshot.todayQueues?.awaitingCodRemittanceCount &&
+      snapshot.todayQueues.awaitingCodRemittanceCount > 0
+    ) {
+      list.push({
+        id: 'courier-awaiting-cod',
+        type: 'order_alert',
+        titleBn: `COD টাকা আদায় বাকি: ${snapshot.todayQueues.awaitingCodRemittanceCount} টি ডেলিভারি`,
+        titleEn: `COD Remittance Pending: ${snapshot.todayQueues.awaitingCodRemittanceCount} delivered orders`,
+        descBn: 'কুরিয়ার ৩৬০ থেকে ডেলিভারি হওয়া অর্ডারের COD রেমিট্যান্স মিলিয়ে নিন।',
+        descEn: 'Reconcile pending COD remittance from courier deliveries in Courier 360.',
+        timestampBn: 'COD আদায়',
+        timestampEn: 'COD Pending',
+        targetTab: 'courier_360',
+        severity: 'info',
+      });
+    }
+
+    if (snapshot.courierClaims) {
+      for (const claim of snapshot.courierClaims) {
+        if (claim.status === 'open' || claim.status === 'under_review') {
+          list.push({
+            id: `courier-claim-${claim.claimId}`,
+            type: 'order_alert',
+            titleBn: `কুরিয়ার ক্লেইম: ${claim.orderNo} (${formatPoishaToBdt(claim.claimAmountPoisha, 'bn')})`,
+            titleEn: `Courier Claim: ${claim.orderNo} (${formatPoishaToBdt(claim.claimAmountPoisha, 'en')})`,
+            descBn: `${claim.courierProvider} · ${claim.reasonBn}`,
+            descEn: `${claim.courierProvider} · ${claim.reasonBn}`,
+            timestampBn: claim.status === 'open' ? 'খোলা ক্লেইম' : 'পর্যালোচনায়',
+            timestampEn: claim.status === 'open' ? 'Open Claim' : 'Under Review',
+            targetTab: 'courier_360',
+            severity: claim.status === 'open' ? 'danger' : 'warning',
+          });
+        }
+      }
+    }
+
+    // 6. Unread Customer Inquiries & Unrecovered Abandoned Carts (CRM & Inbox)
     if (snapshot.inquiries) {
       const unread = snapshot.inquiries.filter((i) => i.status === 'unread');
       for (const inq of unread) {
         list.push({
           id: `inquiry-${inq.id}`,
-          type: 'order_alert',
+          type: 'crm_inbox',
           titleBn: `নতুন কাস্টমার বার্তা: ${inq.name} (${inq.phone})`,
           titleEn: `New Customer Message: ${inq.name} (${inq.phone})`,
           descBn: `${inq.subject}: ${inq.message.slice(0, 60)}...`,
@@ -853,6 +1079,30 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           targetTab: 'messaging_hub',
           targetQueue: `CUSTOMER_INQUIRY:${inq.id}`,
           severity: 'info',
+        });
+      }
+    }
+
+    if (snapshot.phase6Overview?.abandonedCarts) {
+      const unrecovered = snapshot.phase6Overview.abandonedCarts.filter(
+        (c) => !c.isRecovered
+      );
+      if (unrecovered.length > 0) {
+        const totalPoisha = unrecovered.reduce(
+          (sum, c) => sum + (c.subtotalPoisha || 0),
+          0
+        );
+        list.push({
+          id: 'crm-abandoned-carts',
+          type: 'crm_inbox',
+          titleBn: `${unrecovered.length} টি পরিত্যক্ত কার্ট রিকভারি বাকি (${formatPoishaToBdt(totalPoisha, 'bn')})`,
+          titleEn: `${unrecovered.length} Abandoned Carts Awaiting Recovery (${formatPoishaToBdt(totalPoisha, 'en')})`,
+          descBn: 'সিআরএম ও কন্টাক্টস ট্যাব থেকে WhatsApp/কল রিকভারি লিংক পাঠান।',
+          descEn: 'Send WhatsApp or call recovery follow-ups from CRM & Contacts.',
+          timestampBn: 'কার্ট রিকভারি',
+          timestampEn: 'Abandoned Cart',
+          targetTab: 'crm_contacts',
+          severity: 'warning',
         });
       }
     }
