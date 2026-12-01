@@ -108,3 +108,14 @@
 | `test:catalog:visibility` / `test:intake` / `test:vendors` / `test:catalog:import-weight` | 18 / 16 / 25 / 2 passing |
 
 **Operator note:** products still start as `draft` on purpose (a half-filled catalogue must never go live by accident). The difference is that the studio now says so and offers one click to publish.
+
+## 5. Admin Panel Re-Audit (2026-12-01)
+
+**Scope:** all 17 `/admin` tabs + auth gate, re-run on Windows/Node 26 against the disposable preview.
+
+| Finding | Severity | Root cause | Fix | Evidence |
+| --- | --- | --- | --- | --- |
+| `GATE-02` — login screen shows "The admin service is unavailable" for every signed-out visitor | **P2** | Two copies of the session-probe decision: `fetchWorkspace()` used `res.status !== 401` (correct) while the mount `useEffect` used `!ok`, so the expected signed-out `401` from `/api/admin/workspace` was reported as an outage. | New `lib/admin/workspace-load-state.ts#resolveWorkspaceLoadOutcome()` is now the only decision, consumed by a single `fetchWorkspace` loader that serves both the mount probe and every later refresh, so the two call sites cannot disagree again. | `[EXECUTED]` strict-auth preview: alert present before, absent after (login form renders); preview dashboard unaffected; `test:admin:gate` 8/8. |
+| `ABUSE-RUN-01` — strict-auth abuse suite could not run green (`node --test` → `ERR_UNSUPPORTED_DIR_IMPORT`, then `@/src` alias); with `tsx`, the tsconfig stopped resolving after the suite `chdir`s into its fixture | **P3 (tooling)** | The suite imports the TS API app directly, so it needs the tsx loader **and** an absolute tsconfig path that survives the fixture `chdir`. | `scripts/src/run-admin-abuse-suite.mjs` resolves an absolute tsconfig and runs `tsx --test`; wired as `npm run test:admin:abuse`. | `[EXECUTED]` `npm run test:admin:abuse` → 5/5 pass, exit 0 (previously crashed before any assertion). |
+
+**Re-run results `[EXECUTED]`:** `typecheck` 4/4 packages exit 0 · ESLint `--max-warnings=0` on all changed files exit 0 · `test:security` 12/12 files · `test:orders:api` 8/8 · `test:print:api` 5/5 · `test:catalog:api` 7/7 · `test:payments` 4/4 · `test:dashboard` 15/15 · `test:vendors` 25/25 · `test:intake` 16/16 · `test:analytics` 37/37 · `test:crm` 3/3 · `test:vendor-profile` 3/3 · `test:home:api` 4/4 · `test:messaging:api` 3/3 · `test:catalog:import-weight` 2/2 · `test:vendors:commission` 11/11 · `admin-full-panel-audit-browser.mjs` PASS (17 tabs desktop + 14 mobile, 3 browsers, 9 viewports, 0 console errors, 0 Axe violations, 0px overflow).
