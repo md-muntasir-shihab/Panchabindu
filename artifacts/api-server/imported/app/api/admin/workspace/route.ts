@@ -1,5 +1,11 @@
 import { getStorefrontConfig, storefrontContentSchema, safeStoreUrl } from '@/src/lib/storefront/storefront-config';
 import { updateStorefrontContent } from '@/src/lib/admin/storefront-settings-service';
+import {
+  getNotificationEmailSettings,
+  getRecentNotificationEmailLogs,
+  sendTestAdminEmail,
+  updateNotificationEmailSettings,
+} from '@/src/lib/notifications/admin-email';
 import { backendRoute } from '@/src/lib/db/backend-route';
 // app/api/admin/workspace/route.ts
 // Server-Side Admin ERP Workspace API (Phase 4A + Phase 4B + Phase 4C):
@@ -142,6 +148,7 @@ async function handleGET(req: NextRequest) {
         authorized: false,
         requiresFirstLoginGate: false,
         errorBn: 'অনুগ্রহ করে অ্যাডমিন প্যানেলে লগইন করুন (401 Unauthorized)।',
+        errorEn: 'Please log in to the admin panel (401 Unauthorized).',
       },
       { status: 401 }
     );
@@ -150,7 +157,7 @@ async function handleGET(req: NextRequest) {
   const userId = session.userId;
   const actor = getActorSecurityContext(userId);
   if (!canAccessAdminWorkspace(actor)) {
-    return NextResponse.json({ authorized: false, errorBn: 'অ্যাডমিন ওয়ার্কস্পেসে প্রবেশের অনুমতি নেই।' }, { status: 403 });
+    return NextResponse.json({ authorized: false, errorBn: 'অ্যাডমিন ওয়ার্কস্পেসে প্রবেশের অনুমতি নেই।', errorEn: 'You do not have permission to access the admin workspace.' }, { status: 403 });
   }
   const snapshot = getAdminWorkspaceSnapshot(userId);
   if (!snapshot.authorized || !snapshot.currentUser) {
@@ -248,6 +255,8 @@ async function handleGET(req: NextRequest) {
     automationLogs: isVendor ? [] : p4c.automationLogs,
     sheetsSyncHistory: isVendor ? [] : p4c.sheetsSyncHistory,
     maskedCredentials: isSuperAdmin ? getMaskedCredentialsList() : [],
+    notificationEmailSettings: isSuperAdmin ? getNotificationEmailSettings() : null,
+    notificationEmailLogs: isSuperAdmin ? getRecentNotificationEmailLogs(8) : [],
     scheduledJobs: isSuperAdmin ? p4c.scheduledJobs : [],
     // Phase 5 Pre-Launch Audit & Verification Center
     phase5Audit: null,
@@ -801,6 +810,26 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     ]),
     action: z.enum(['save', 'revoke']),
     rawSecretValue: z.string().optional(),
+  }),
+  z.object({
+    operation: z.literal('update_notification_email_settings'),
+    enabled: z.boolean(),
+    adminEmail: z.string().max(254),
+    fromEmail: z.string().max(254),
+    events: z
+      .object({
+        ORDER_CONFIRMED: z.boolean().optional(),
+        ORDER_PACKED: z.boolean().optional(),
+        ORDER_SHIPPED: z.boolean().optional(),
+        OUT_FOR_DELIVERY: z.boolean().optional(),
+        ORDER_DELIVERED: z.boolean().optional(),
+        RETURN_INITIATED: z.boolean().optional(),
+        ORDER_CANCELLED: z.boolean().optional(),
+      })
+      .optional(),
+  }),
+  z.object({
+    operation: z.literal('send_test_notification_email'),
   }),
   z.object({
     operation: z.literal('update_storefront_content'),
@@ -1709,6 +1738,21 @@ async function handlePOST(req: NextRequest) {
         rawSecretValue: payload.rawSecretValue,
         revoke: payload.action === 'revoke',
       });
+      return NextResponse.json(res, { status: res.success ? 200 : 400 });
+    }
+
+    if (payload.operation === 'update_notification_email_settings') {
+      const res = updateNotificationEmailSettings(ctx, {
+        enabled: payload.enabled,
+        adminEmail: payload.adminEmail,
+        fromEmail: payload.fromEmail,
+        events: payload.events,
+      });
+      return NextResponse.json(res, { status: res.success ? 200 : 400 });
+    }
+
+    if (payload.operation === 'send_test_notification_email') {
+      const res = await sendTestAdminEmail(ctx);
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }
 

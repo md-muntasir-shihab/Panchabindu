@@ -1795,6 +1795,18 @@ export function executeOrderStateTransition(params: {
   latestP3.transitionHistory.unshift(transitionRecord);
   writePhase3Store(latestP3);
 
+  // Admin inbox alert. Non-blocking: a mail failure can never undo the committed transition.
+  void import('../notifications/admin-email')
+    .then((mod) =>
+      mod.sendOrderStatusEmail({
+        orderNo: ord.orderNo,
+        previousStatus: fromState,
+        actorUsername: params.actorUsername,
+        noteBn: params.reasonBn,
+      })
+    )
+    .catch(() => undefined);
+
   return {
     success: true,
     idempotentReplay: false,

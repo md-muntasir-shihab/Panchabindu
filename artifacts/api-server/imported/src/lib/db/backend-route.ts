@@ -2,6 +2,29 @@ import { withRuntimePersistence, readRuntimeDocument } from './runtime-persisten
 import { uiText } from '../i18n/ui-text';
 import { ApiRequest as NextRequest } from '@/src/lib/http';
 
+const BANGLA_TEXT = /[\u0980-\u09ff]/;
+
+const STATUS_FAILURE_MESSAGES: Record<number, string> = {
+  400: 'The request could not be processed. Please check the submitted details and try again.',
+  401: 'Please log in again to continue.',
+  403: 'You do not have permission to perform this action.',
+  404: 'The requested record was not found.',
+  409: 'The record changed in the meantime. Refresh and try again.',
+  413: 'The request is too large.',
+  422: 'Please check the submitted details and try again.',
+  429: 'Too many attempts. Please wait a moment and try again.',
+};
+
+// Every API error is written in Bangla first; when the message has no English translation yet,
+// answer with the failure class (never one blanket sentence that hides auth and permission errors).
+function englishMessage(text: string, status: number): string {
+  const translated = uiText(text, 'en');
+  if (!BANGLA_TEXT.test(translated)) return translated;
+  if (status >= 500) return 'The service is unavailable right now. Please try again shortly.';
+  if (status < 400) return 'Your request was completed.';
+  return STATUS_FAILURE_MESSAGES[status] ?? 'Please check the request details and try again.';
+}
+
 function localizedResponse(response: Response, request: unknown): Promise<Response> {
   if (!response.headers.get('content-type')?.includes('application/json')) return Promise.resolve(response);
   const locale = request instanceof Request && request.headers.get('accept-language')?.toLowerCase().startsWith('en') ? 'en' : 'bn';
@@ -13,15 +36,12 @@ function localizedResponse(response: Response, request: unknown): Promise<Respon
       for (const stem of ['error', 'message']) {
         const original = record[`${stem}Bn`];
         if (typeof original === 'string') {
-          const translated = typeof record[`${stem}En`] === 'string' ? record[`${stem}En`] as string : uiText(original, 'en');
-          record[`${stem}En`] = /[\u0980-\u09ff]/.test(translated)
-            ? (response.status >= 400 ? 'Please check the request details and try again.' : 'Your request was completed.') : translated;
+          const explicit = record[`${stem}En`];
+          record[`${stem}En`] = englishMessage(typeof explicit === 'string' && explicit ? explicit : original, response.status);
         }
       }
       if (typeof record.message === 'string') {
-        const translated = uiText(record.message, locale);
-        record.message = locale === 'en' && /[\u0980-\u09ff]/.test(translated)
-          ? (response.status >= 400 ? 'Please check the request details and try again.' : 'Your request was completed.') : translated;
+        record.message = locale === 'en' ? englishMessage(record.message, response.status) : uiText(record.message, 'bn');
       }
       Object.values(record).forEach(decorate);
     };

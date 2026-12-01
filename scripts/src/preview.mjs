@@ -17,6 +17,14 @@ if (!/^\d+$/.test(rawPort) || Number(rawPort) > 65535) {
   console.error('PORT must be a number between 0 and 65535.');
   process.exit(1);
 }
+// Port 3000 is the shared preview surface; a bypass-auth server there produces
+// false "admin is open" signals during auth verification. Never allow bypass
+// on that port, even when explicitly requested.
+const requestedBypass = process.env.PANCHABINDU_BYPASS_AUTH;
+const bypassAuth = Number(rawPort) === 3000 ? '0' : (requestedBypass ?? '0');
+if (Number(rawPort) === 3000 && requestedBypass != null && requestedBypass !== '0') {
+  console.error('PANCHABINDU_BYPASS_AUTH ignored on port 3000: auth bypass is disabled there to avoid false auth signals.');
+}
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(import.meta.url);
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'panchabindu-preview-'));
@@ -42,7 +50,9 @@ const child = fork(path.join(root, 'scripts/src/sandbox-fixture-app.mjs'), [], {
     PANCHABINDU_PERSISTENCE: 'json',
     PANCHABINDU_ENABLE_SANDBOX_AUTH: '1',
     PANCHABINDU_SANDBOX_DISABLE_2FA: '1',
-    PANCHABINDU_BYPASS_AUTH: process.env.PANCHABINDU_BYPASS_AUTH ?? '1',
+    // Strict-auth by default; bypass is disabled outright on port 3000 so a
+    // bypass-auth server cannot come back on that port.
+    PANCHABINDU_BYPASS_AUTH: bypassAuth,
     PANCHABINDU_SANDBOX_ADMIN_USERNAME: 'preview_admin',
     PANCHABINDU_SANDBOX_ADMIN_PASSWORD: secret(),
     PANCHABINDU_SANDBOX_VENDOR_PASSWORD: secret(),

@@ -18,6 +18,7 @@ import { uiText } from '@/lib/i18n/ui-text';
 import * as React from 'react';
 import { Link } from 'wouter';
 import { adminApiRequest, type AdminFetchOptions } from '@/lib/admin/admin-fetch';
+import { resolveWorkspaceLoadOutcome } from '@/lib/admin/workspace-load-state';
 
 /**
  * Custom API request wrapper for Admin ERP dashboard.
@@ -299,6 +300,23 @@ interface WorkspaceSnapshotResponse {
   automationLogs?: AutomationExecutionLogRecord[];
   sheetsSyncHistory?: SheetsSyncJobRecord[];
   maskedCredentials?: MaskedCredentialStatusDTO[];
+  notificationEmailSettings?: {
+    enabled: boolean;
+    adminEmail: string;
+    fromEmail: string;
+    events: Record<string, boolean>;
+    resendKeyConfigured: boolean;
+  } | null;
+  notificationEmailLogs?: Array<{
+    id: string;
+    orderNo: string;
+    eventKey: string;
+    recipientMasked: string;
+    subject: string;
+    status: 'sent' | 'failed';
+    errorEn: string | null;
+    createdAt: string;
+  }>;
   scheduledJobs?: ScheduledJobRecord[];
   phase5Audit?: Phase5AuditReportDTO | null;
   phase5RoleInspection?: RoleSanitizationInspectionDTO | null;
@@ -979,66 +997,48 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
   const smartOrderSeqRef = React.useRef<number>(100);
 
-  const fetchWorkspace = React.useCallback(async () => {
+  // The only code path that reads /api/admin/workspace. The initial session probe, the post-login
+  // refresh, the first-login completion and every workspace mutation resolve through it, so the auth
+  // gate can never reach a different conclusion in one call site than in another.
+  const fetchWorkspace = React.useCallback(async (isCancelled?: () => boolean) => {
     try {
       const res = await fetch('/api/admin/workspace', {
         cache: 'no-store',
       });
       const data = (await res.json()) as WorkspaceSnapshotResponse;
-      if (res.ok && data.authorized) {
+      if (isCancelled?.()) return;
+      // The resolver already requires a payload for `snapshot` and a `currentUser` for the gate, so
+      // these branches switch on the outcome alone instead of re-testing the same fields.
+      const outcome = resolveWorkspaceLoadOutcome(res.ok, res.status, data);
+      if (outcome === 'snapshot') {
         if (data.csrfToken) window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
         setSnapshot(data);
         setSnapshotLoadedAt(new Date());
         setGateUser(null);
         setWorkspaceLoadFailed(false);
-      } else if (data.requiresFirstLoginGate && data.currentUser) {
-        setGateUser(data.currentUser);
+      } else if (outcome === 'first_login_gate') {
+        setGateUser(data.currentUser ?? null);
         setSnapshot(null);
         setWorkspaceLoadFailed(false);
       } else {
         setSnapshot(null);
-        setWorkspaceLoadFailed(res.status !== 401);
+        setWorkspaceLoadFailed(outcome === 'failed');
       }
     } catch {
+      if (isCancelled?.()) return;
       setSnapshot(null);
       setWorkspaceLoadFailed(true);
-    } finally {
-      setIsCheckingSession(false);
     }
+    setIsCheckingSession(false);
   }, []);
 
   React.useEffect(() => {
-    let active = true;
-    fetch('/api/admin/workspace', { cache: 'no-store' })
-      .then((res) => res.json().then((data: WorkspaceSnapshotResponse) => ({ ok: res.ok, data })))
-      .then(({ ok, data }) => {
-        if (!active) return;
-        if (ok && data.authorized) {
-          if (data.csrfToken) window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
-          setSnapshot(data);
-          setSnapshotLoadedAt(new Date());
-          setGateUser(null);
-          setWorkspaceLoadFailed(false);
-        } else if (data.requiresFirstLoginGate && data.currentUser) {
-          setGateUser(data.currentUser);
-          setSnapshot(null);
-          setWorkspaceLoadFailed(false);
-        } else {
-          setSnapshot(null);
-          setWorkspaceLoadFailed(!ok);
-        }
-        setIsCheckingSession(false);
-      })
-      .catch(() => {
-        if (!active) return;
-        setSnapshot(null);
-        setWorkspaceLoadFailed(true);
-        setIsCheckingSession(false);
-      });
+    let cancelled = false;
+    void fetchWorkspace(() => cancelled);
     return () => {
-      active = false;
+      cancelled = true;
     };
-  }, []);
+  }, [fetchWorkspace]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -4472,6 +4472,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           <SuperAdminControlCenterPanel
             siteSettings={snapshot.siteSettings!}
             maskedCredentials={snapshot.maskedCredentials ?? []}
+            notificationEmail={snapshot.notificationEmailSettings ?? null}
+            notificationEmailLogs={snapshot.notificationEmailLogs ?? []}
             scheduledJobs={snapshot.scheduledJobs ?? []}
             backupSnapshots={snapshot.phase6Overview?.backupSnapshots ?? []}
             onRefreshWorkspace={fetchWorkspace}

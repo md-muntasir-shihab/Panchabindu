@@ -22,6 +22,7 @@ import {
 import type { PromoRuleInput } from '../../types/domain';
 import { calculateAutoNetProfit } from '../money';
 import { normalizeBdPhone } from '../validators';
+import { decryptSecretAtRest, encryptSecretAtRest } from '../security/crypto-session';
 import {
   appendImmutableAuditLog,
   readAdminStore,
@@ -230,6 +231,23 @@ interface Phase4CPersistentStore {
   expenses: ExpenseLedgerRecord[];
   messageTemplates: MessageTemplateRecord[];
   messageLogs: MessageDispatchLogRecord[];
+  /** Admin inbox alerts for order events (Resend). */
+  notificationEmailSettings?: {
+    enabled: boolean;
+    adminEmail: string;
+    fromEmail: string;
+    events?: Record<string, boolean>;
+  };
+  notificationEmailLog?: Array<{
+    id: string;
+    orderNo: string;
+    eventKey: string;
+    recipientMasked: string;
+    subject: string;
+    status: 'sent' | 'failed';
+    errorEn: string | null;
+    createdAt: string;
+  }>;
   automationKillSwitchActive: boolean;
   emergencyStopActive?: boolean;
   automationRules: AutomationRuleRecord[];
@@ -237,7 +255,13 @@ interface Phase4CPersistentStore {
   sheetsSyncHistory: SheetsSyncJobRecord[];
   encryptedCredentialsVault: Record<
     string,
-    { maskedPreview: string; secretLength: number; updatedAt: string }
+    {
+      maskedPreview: string;
+      secretLength: number;
+      updatedAt: string;
+      /** AES-256-GCM ciphertext; never returned to the browser. */
+      encryptedSecret?: string;
+    }
   >;
   scheduledJobs: ScheduledJobRecord[];
 }
@@ -402,6 +426,7 @@ function createInitialPhase4CStore(): Phase4CPersistentStore {
       },
     ],
     messageLogs: [],
+    notificationEmailLog: [],
     automationKillSwitchActive: false,
     automationRules: [
       {
@@ -519,10 +544,35 @@ export function readPhase4CStore(): Phase4CPersistentStore {
     objects: ['encryptedCredentialsVault'],
     booleans: ['automationKillSwitchActive'],
   });
-  if (parsed) return parsed;
+  if (parsed) {
+    parsed.notificationEmailLog = Array.isArray(parsed.notificationEmailLog)
+      ? parsed.notificationEmailLog
+      : [];
+    return parsed;
+  }
   const initial = createInitialPhase4CStore();
   writePhase4CStore(initial);
   return initial;
+}
+
+/**
+ * Server-only: decrypts a vault credential (or falls back to the matching env var).
+ * Never expose the return value through an API response.
+ */
+export function readIntegrationSecret(keyName: IntegrationCredentialKey): string | null {
+  const saved = readPhase4CStore().encryptedCredentialsVault[keyName];
+  if (saved?.encryptedSecret) {
+    try {
+      return decryptSecretAtRest(saved.encryptedSecret);
+    } catch {
+      return null;
+    }
+  }
+  const envValue =
+    keyName === 'GOOGLE_SHEETS_WEBHOOK_URL'
+      ? process.env.GOOGLE_SHEETS_APPS_SCRIPT_URL || process.env.GOOGLE_SHEETS_WEBHOOK_URL
+      : process.env[keyName];
+  return envValue && !/your-|placeholder|example\.com/i.test(envValue) ? envValue : null;
 }
 
 export function writePhase4CStore(store: Phase4CPersistentStore): void {
@@ -1901,6 +1951,8 @@ export function saveOrRevokeEncryptedCredential(
     const last4 = clean.slice(-4);
     // Store ONLY the masked preview & metadata so raw secret can never leak back to client JSON
     p4cStore.encryptedCredentialsVault[input.keyName] = {
+      // The secret is encrypted at rest and never leaves the server.
+      encryptedSecret: encryptSecretAtRest(clean),
       maskedPreview: `••••••••••••${last4}`,
       secretLength: clean.length,
       updatedAt: new Date().toISOString(),
