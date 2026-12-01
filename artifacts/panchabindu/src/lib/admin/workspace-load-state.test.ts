@@ -36,6 +36,14 @@ test('a signed-out probe renders the login form instead of the failure banner', 
 });
 
 test('a first-login user renders the password gate', () => {
+  // `/api/admin/workspace` answers the gate as `401` with the flag and the user in the body.
+  assert.equal(
+    resolveWorkspaceLoadOutcome(false, 401, {
+      requiresFirstLoginGate: true,
+      currentUser: { userId: 'u1' },
+    }),
+    'first_login_gate'
+  );
   assert.equal(
     resolveWorkspaceLoadOutcome(false, 200, {
       requiresFirstLoginGate: true,

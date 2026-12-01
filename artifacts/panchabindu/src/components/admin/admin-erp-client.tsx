@@ -300,6 +300,23 @@ interface WorkspaceSnapshotResponse {
   automationLogs?: AutomationExecutionLogRecord[];
   sheetsSyncHistory?: SheetsSyncJobRecord[];
   maskedCredentials?: MaskedCredentialStatusDTO[];
+  notificationEmailSettings?: {
+    enabled: boolean;
+    adminEmail: string;
+    fromEmail: string;
+    events: Record<string, boolean>;
+    resendKeyConfigured: boolean;
+  } | null;
+  notificationEmailLogs?: Array<{
+    id: string;
+    orderNo: string;
+    eventKey: string;
+    recipientMasked: string;
+    subject: string;
+    status: 'sent' | 'failed';
+    errorEn: string | null;
+    createdAt: string;
+  }>;
   scheduledJobs?: ScheduledJobRecord[];
   phase5Audit?: Phase5AuditReportDTO | null;
   phase5RoleInspection?: RoleSanitizationInspectionDTO | null;
@@ -984,22 +1001,23 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   // refresh, the first-login completion and every workspace mutation resolve through it, so the auth
   // gate can never reach a different conclusion in one call site than in another.
   const fetchWorkspace = React.useCallback(async (isCancelled?: () => boolean) => {
-    let data: WorkspaceSnapshotResponse | null;
     try {
       const res = await fetch('/api/admin/workspace', {
         cache: 'no-store',
       });
-      data = (await res.json()) as WorkspaceSnapshotResponse;
+      const data = (await res.json()) as WorkspaceSnapshotResponse;
       if (isCancelled?.()) return;
+      // The resolver already requires a payload for `snapshot` and a `currentUser` for the gate, so
+      // these branches switch on the outcome alone instead of re-testing the same fields.
       const outcome = resolveWorkspaceLoadOutcome(res.ok, res.status, data);
-      if (data && outcome === 'snapshot') {
+      if (outcome === 'snapshot') {
         if (data.csrfToken) window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
         setSnapshot(data);
         setSnapshotLoadedAt(new Date());
         setGateUser(null);
         setWorkspaceLoadFailed(false);
-      } else if (data && outcome === 'first_login_gate' && data.currentUser) {
-        setGateUser(data.currentUser);
+      } else if (outcome === 'first_login_gate') {
+        setGateUser(data.currentUser ?? null);
         setSnapshot(null);
         setWorkspaceLoadFailed(false);
       } else {
@@ -4454,6 +4472,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           <SuperAdminControlCenterPanel
             siteSettings={snapshot.siteSettings!}
             maskedCredentials={snapshot.maskedCredentials ?? []}
+            notificationEmail={snapshot.notificationEmailSettings ?? null}
+            notificationEmailLogs={snapshot.notificationEmailLogs ?? []}
             scheduledJobs={snapshot.scheduledJobs ?? []}
             backupSnapshots={snapshot.phase6Overview?.backupSnapshots ?? []}
             onRefreshWorkspace={fetchWorkspace}

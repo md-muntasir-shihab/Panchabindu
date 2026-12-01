@@ -31,6 +31,7 @@ import {
   ExternalLink,
   Download,
   Lock,
+  Mail,
 } from 'lucide-react';
 import type { OrderSource } from '@/types/database.types';
 import type { PromoRuleInput } from '@/types/domain';
@@ -1944,11 +1945,43 @@ export function MessagingAutomationAndSheetsPanel({
 // 3. SUPER ADMIN CONTROL CENTER, MASKED CREDENTIALS VAULT & CRON JOBS PANEL
 // ============================================================================
 
+export interface NotificationEmailSettingsDTO {
+  enabled: boolean;
+  adminEmail: string;
+  fromEmail: string;
+  events: Record<string, boolean>;
+  resendKeyConfigured: boolean;
+}
+
+export interface NotificationEmailLogDTO {
+  id: string;
+  orderNo: string;
+  eventKey: string;
+  recipientMasked: string;
+  subject: string;
+  status: 'sent' | 'failed';
+  errorEn: string | null;
+  createdAt: string;
+}
+
+/** The order events that can reach the admin inbox; kept in server order. */
+export const NOTIFICATION_EMAIL_EVENT_OPTIONS: Array<{ key: string; bn: string; en: string }> = [
+  { key: 'ORDER_CONFIRMED', bn: 'অর্ডার কনফার্মড', en: 'Order confirmed' },
+  { key: 'ORDER_PACKED', bn: 'প্যাকিং সম্পন্ন', en: 'Order packed' },
+  { key: 'ORDER_SHIPPED', bn: 'কুরিয়ারে হস্তান্তর', en: 'Order shipped' },
+  { key: 'OUT_FOR_DELIVERY', bn: 'ডেলিভারির পথে', en: 'Out for delivery' },
+  { key: 'ORDER_DELIVERED', bn: 'ডেলিভারি সম্পন্ন', en: 'Order delivered' },
+  { key: 'RETURN_INITIATED', bn: 'রিটার্ন শুরু / ফেরত', en: 'Return initiated' },
+  { key: 'ORDER_CANCELLED', bn: 'অর্ডার বাতিল', en: 'Order cancelled' },
+];
+
 export interface SuperAdminControlCenterPanelProps {
   siteSettings: SiteSettingsRecord;
   maskedCredentials: MaskedCredentialStatusDTO[];
   scheduledJobs: ScheduledJobRecord[];
   backupSnapshots?: SystemBackupSnapshotMeta[];
+  notificationEmail?: NotificationEmailSettingsDTO | null;
+  notificationEmailLogs?: NotificationEmailLogDTO[];
   onRefreshWorkspace: () => Promise<void>;
   locale?: SupportedLocale;
 }
@@ -1958,6 +1991,8 @@ export function SuperAdminControlCenterPanel({
   maskedCredentials,
   scheduledJobs,
   backupSnapshots = [],
+  notificationEmail = null,
+  notificationEmailLogs = [],
   onRefreshWorkspace,
   locale = 'en',
 }: SuperAdminControlCenterPanelProps) {
@@ -2022,6 +2057,26 @@ export function SuperAdminControlCenterPanel({
   const [savingSettings, setSavingSettings] = React.useState(false);
 
   // Masked Credentials Input State
+  // Admin email notification settings (Resend)
+  const [emailAdminInput, setEmailAdminInput] = React.useState(notificationEmail?.adminEmail ?? '');
+  const [emailFromInput, setEmailFromInput] = React.useState(notificationEmail?.fromEmail ?? '');
+  const [emailEnabledInput, setEmailEnabledInput] = React.useState(notificationEmail?.enabled ?? false);
+  const [emailEventInputs, setEmailEventInputs] = React.useState<Record<string, boolean>>(
+    notificationEmail?.events ?? {}
+  );
+  const [resendKeyInput, setResendKeyInput] = React.useState('');
+  const [savingEmailSettings, setSavingEmailSettings] = React.useState(false);
+  const [savingResendKey, setSavingResendKey] = React.useState(false);
+  const [sendingTestEmail, setSendingTestEmail] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!notificationEmail) return;
+    setEmailAdminInput(notificationEmail.adminEmail);
+    setEmailFromInput(notificationEmail.fromEmail);
+    setEmailEnabledInput(notificationEmail.enabled);
+    setEmailEventInputs(notificationEmail.events);
+  }, [notificationEmail]);
+
   const [selectedCredKey, setSelectedCredKey] =
     React.useState<IntegrationCredentialKey>('STEADFAST_API_KEY');
   const [rawSecretInput, setRawSecretInput] = React.useState('');
@@ -2157,6 +2212,85 @@ export function SuperAdminControlCenterPanel({
       }
     } finally {
       setSavingCred(false);
+    }
+  };
+
+  const handleSaveNotificationEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingEmailSettings(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/admin/workspace', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          operation: 'update_notification_email_settings',
+          enabled: emailEnabledInput,
+          adminEmail: emailAdminInput.trim(),
+          fromEmail: emailFromInput.trim(),
+          events: emailEventInputs,
+        }),
+      });
+      const data = (await res.json()) as { success: boolean; errorBn?: string };
+      if (res.ok && data.success) {
+        setFeedback({ type: 'success', text: 'ইমেইল নোটিফিকেশন সেটিংস সংরক্ষিত হয়েছে।' });
+        await onRefreshWorkspace();
+      } else {
+        setFeedback({ type: 'error', text: data.errorBn ?? 'ইমেইল সেটিংস সংরক্ষণ ব্যর্থ।' });
+      }
+    } finally {
+      setSavingEmailSettings(false);
+    }
+  };
+
+  const handleSendTestEmail = async () => {
+    setSendingTestEmail(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/admin/workspace', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ operation: 'send_test_notification_email' }),
+      });
+      const data = (await res.json()) as { success: boolean; errorBn?: string; errorEn?: string };
+      if (res.ok && data.success) {
+        setFeedback({ type: 'success', text: 'টেস্ট ইমেইল পাঠানো হয়েছে (ডেলিভারি লগ দেখুন)।' });
+        await onRefreshWorkspace();
+      } else {
+        setFeedback({
+          type: 'error',
+          text: [data.errorBn, data.errorEn].filter(Boolean).join(' — ') || 'টেস্ট ইমেইল ব্যর্থ।',
+        });
+      }
+    } finally {
+      setSendingTestEmail(false);
+    }
+  };
+
+  const handleSaveResendKey = async () => {
+    setSavingResendKey(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/admin/workspace', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          operation: 'save_or_revoke_credential',
+          keyName: 'RESEND_API_KEY',
+          action: 'save',
+          rawSecretValue: resendKeyInput,
+        }),
+      });
+      const data = (await res.json()) as { success: boolean; errorBn?: string };
+      if (res.ok && data.success) {
+        setResendKeyInput('');
+        setFeedback({ type: 'success', text: 'Resend API Key এনক্রিপ্টেড ভল্টে সংরক্ষিত হয়েছে।' });
+        await onRefreshWorkspace();
+      } else {
+        setFeedback({ type: 'error', text: data.errorBn ?? 'Resend কী সংরক্ষণ ব্যর্থ।' });
+      }
+    } finally {
+      setSavingResendKey(false);
     }
   };
 
@@ -2536,6 +2670,148 @@ export function SuperAdminControlCenterPanel({
           </div>
         </Card>
       </div>
+
+      {/* Admin email alerts (Resend) */}
+      <Card surface="surface" padding="md" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+          <h2 className="text-sm font-bold text-ink flex items-center gap-1.5">
+            <Mail className="w-4 h-4 text-muted" aria-hidden="true" />
+            <LocalizedText source={"অ্যাডমিন ইমেইল অ্যালার্ট (Resend)"} area="admin" />{" "}
+          </h2>
+          <Badge status={notificationEmail?.enabled ? 'success' : 'warning'}>
+            {notificationEmail?.enabled ? (locale === 'bn' ? 'চালু' : 'Active') : (locale === 'bn' ? 'বন্ধ' : 'Off')}
+            {' · '}
+            {notificationEmail?.resendKeyConfigured
+              ? (locale === 'bn' ? 'কী সংরক্ষিত' : 'Key saved')
+              : (locale === 'bn' ? 'কী নেই' : 'No key')}
+          </Badge>
+        </div>
+
+        <form onSubmit={handleSaveNotificationEmail} className="space-y-3 text-xs">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <Input
+              label="অ্যাডমিন ইমেইল (অ্যালার্ট কোথায় যাবে)"
+              type="email"
+              value={emailAdminInput}
+              onChange={(e) => setEmailAdminInput(e.target.value)}
+              placeholder="owner@yourdomain.com"
+            />
+            <Input
+              label="প্রেরক ইমেইল (Resend-এ ভেরিফাই করা)"
+              type="email"
+              value={emailFromInput}
+              onChange={(e) => setEmailFromInput(e.target.value)}
+              placeholder="orders@yourdomain.com"
+            />
+          </div>
+
+          <label className="flex items-center gap-2 min-h-11 text-ink font-medium">
+            <input
+              type="checkbox"
+              className="w-4 h-4"
+              checked={emailEnabledInput}
+              onChange={(e) => setEmailEnabledInput(e.target.checked)}
+            />
+            <span>
+              <LocalizedText source={"অর্ডার আপডেট ইমেইল চালু রাখুন"} area="admin" />{" "}
+            </span>
+          </label>
+
+          <fieldset className="space-y-1.5">
+            <legend className="font-medium text-ink mb-1">
+              <LocalizedText source={"কোন কোন ইভেন্টে ইমেইল যাবে"} area="admin" />{" "}
+            </legend>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
+              {NOTIFICATION_EMAIL_EVENT_OPTIONS.map((option) => (
+                <label
+                  key={option.key}
+                  className="flex items-center gap-2 min-h-11 px-2 rounded-[var(--radius-sm)] border border-border bg-bg cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    className="w-4 h-4"
+                    checked={emailEventInputs[option.key] !== false}
+                    onChange={(e) =>
+                      setEmailEventInputs((prev) => ({ ...prev, [option.key]: e.target.checked }))
+                    }
+                  />
+                  <span className="text-ink">{locale === 'bn' ? option.bn : option.en}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" variant="primary" size="sm" disabled={savingEmailSettings}>
+              <LocalizedText source={"ইমেইল সেটিংস সংরক্ষণ"} area="admin" />{" "}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={sendingTestEmail}
+              onClick={() => void handleSendTestEmail()}
+            >
+              <LocalizedText source={"টেস্ট ইমেইল পাঠান"} area="admin" />{" "}
+            </Button>
+          </div>
+        </form>
+
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end border-t border-border pt-3">
+          <div className="sm:col-span-8">
+            <Input
+              label="Resend API Key (re_...)"
+              type="password"
+              value={resendKeyInput}
+              onChange={(e) => setResendKeyInput(e.target.value)}
+              placeholder="re_xxxxxxxx"
+            />
+          </div>
+          <div className="sm:col-span-4">
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              disabled={savingResendKey || resendKeyInput.trim().length < 6}
+              onClick={() => void handleSaveResendKey()}
+            >
+              <LocalizedText source={"কী সংরক্ষণ করুন"} area="admin" />{" "}
+            </Button>
+          </div>
+        </div>
+        <p className="text-[11px] text-muted leading-relaxed">
+          resend.com → Domains-এ ডোমেইন ভেরিফাই করে re_ কী নিন। কী AES-256-GCM এনক্রিপ্টেড অবস্থায় সার্ভারে থাকে; ব্রাউজারে কখনোই ফেরত আসে না।
+        </p>
+
+        <div className="border-t border-border pt-2 text-xs space-y-1">
+          <p className="font-semibold text-ink">
+            <LocalizedText source={"সাম্প্রতিক ইমেইল ডেলিভারি"} area="admin" />{" "}
+          </p>
+          {notificationEmailLogs.length === 0 ? (
+            <p className="text-muted text-[11px]">
+              <LocalizedText source={"এখনো কোনো ইমেইল পাঠানো হয়নি।"} area="admin" />{" "}
+            </p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {notificationEmailLogs.map((entry) => (
+                <li key={entry.id} className="py-1.5 flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate text-muted">{entry.subject}</span>
+                  <span className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono text-[10px] text-muted">
+                      {new Date(entry.createdAt).toLocaleString('bn-BD')}
+                    </span>
+                    <Badge status={entry.status === 'sent' ? 'success' : 'danger'}>
+                      {entry.status === 'sent'
+                        ? (locale === 'bn' ? 'পাঠানো হয়েছে' : 'Sent')
+                        : (locale === 'bn' ? 'ব্যর্থ' : 'Failed')}
+                    </Badge>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Card>
 
       {/* Scheduled Cron Jobs Dashboard */}
       <Card surface="surface" padding="md" className="space-y-4">

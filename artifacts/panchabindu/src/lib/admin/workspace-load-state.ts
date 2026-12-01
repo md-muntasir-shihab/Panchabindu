@@ -29,6 +29,11 @@ export interface WorkspaceLoadPayload {
  * The single decision point for every workspace read in the admin client. The initial session probe
  * and all later refreshes must go through this function so they cannot disagree about what a `401`,
  * a first-login user or a server error means.
+ *
+ * Branch order matters: the route answers a first-login user with `401` plus the gate flag and the
+ * user in the body, so `first_login_gate` has to be decided before the short-circuit that would
+ * otherwise report every `401` as `signed_out`. The `currentUser` half of that test is load-bearing:
+ * a gate with no user to authenticate would render a form nobody can submit.
  */
 export function resolveWorkspaceLoadOutcome(
   ok: boolean,
