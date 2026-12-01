@@ -9,7 +9,7 @@ npx --yes pnpm@10.34.9 install --frozen-lockfile
 npm run dev
 ```
 
-The preview listens on `0.0.0.0` and uses `PORT` from the environment (default `3000`). Open the platform's preview URL. The root `dev` command starts the frontend **and** API on one port, so the browser uses same-origin `/api` requests.
+The preview is strict-auth by default (auth bypass disabled). It listens on `0.0.0.0` using `PORT` from the environment. Open the platform's preview URL. The root `dev` command starts the frontend **and** API on one port, so the browser uses same-origin `/api` requests. For admin workspace verification, use the strict-auth server on port `3100` (`PORT=3100 npm run dev`).
 
 **This is an isolated, disposable demo:** it uses temporary sample data, blocks server-side outbound integrations and database access, and discards changes when stopped. It does not read `.env` or real `.data` and does not connect to Supabase. Do not use it for real customer orders, payments, production data, deployment, or admin setup. Admin passwords are random and are not provided by this preview.
 
