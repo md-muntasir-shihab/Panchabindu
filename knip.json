@@ -1,0 +1,82 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "vite": false,
+  "drizzle": false,
+  "ignore": [
+    "artifacts/mockup-sandbox/**",
+    "artifacts/wordpress-theme/**"
+  ],
+  "ignoreBinaries": [
+    "gitleaks",
+    "osv-scanner"
+  ],
+  "ignoreIssues": {
+    "artifacts/panchabindu/src/components/ui/**": [
+      "files",
+      "exports",
+      "types"
+    ]
+  },
+  "workspaces": {
+    ".": {
+      "entry": [
+        "api/**/*.mjs"
+      ],
+      "ignoreDependencies": [
+        "@replit/connectors-sdk",
+        "prettier"
+      ]
+    },
+    "artifacts/panchabindu": {
+      "entry": [
+        "src/main.tsx!",
+        "src/**/*.test.{ts,tsx}!"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx,css}!"
+      ],
+      "ignoreDependencies": [
+        "@tailwindcss/typography",
+        "tw-animate-css"
+      ]
+    },
+    "artifacts/api-server": {
+      "entry": [
+        "src/index.ts!",
+        "src/app.ts!",
+        "src/vercel.ts!",
+        "scripts/*.{mjs,ts}!",
+        "imported/**/*.test.ts!"
+      ],
+      "project": [
+        "src/**/*.ts!",
+        "imported/**/*.ts!",
+        "scripts/**/*.{ts,mjs}!"
+      ]
+    },
+    "scripts": {
+      "entry": [
+        "src/*.{mjs,ts}!"
+      ],
+      "project": [
+        "src/**/*.{mjs,ts}!"
+      ]
+    },
+    "lib/db": {
+      "project": [
+        "src/**/*.ts!"
+      ]
+    },
+    "lib/api-client-react": {
+      "project": [
+        "src/**/*.ts!"
+      ]
+    },
+    "lib/api-zod": {
+      "project": [
+        "src/**/*.ts!"
+      ]
+    },
+    "lib/api-spec": {}
+  }
+}
