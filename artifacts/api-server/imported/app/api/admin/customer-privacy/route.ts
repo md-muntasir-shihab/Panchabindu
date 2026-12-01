@@ -22,10 +22,12 @@ import { backendRoute } from '@/src/lib/db/backend-route';
 import { getActorSecurityContext } from '@/src/lib/admin/phase4a-service';
 import { canAccessAdminWorkspace } from '@/src/types/permissions';
 import {
+  ADMIN_SESSION_COOKIE_NAME,
   assertJsonBodySize,
   checkRateLimit,
   extractAdminSessionTokenFromRequest,
   verifyAdminSessionToken,
+  verifyOriginAndCsrf,
 } from '@/src/lib/security/crypto-session';
 import {
   activityForCustomerIds,
@@ -80,15 +82,21 @@ interface CustomerPrivacyResponse {
 
 type AuthorizedActor = NonNullable<ReturnType<typeof getActorSecurityContext>>;
 
-function authorizedStaff(req: ApiRequest): { actor: AuthorizedActor; session: { username: string } } | null {
+function authorizedStaff(req: ApiRequest) {
   try {
-    const session = verifyAdminSessionToken(extractAdminSessionTokenFromRequest(req));
+    const rawToken =
+      req.cookies?.get?.(ADMIN_SESSION_COOKIE_NAME)?.value ??
+      extractAdminSessionTokenFromRequest(req);
+    const session = verifyAdminSessionToken(rawToken);
     const actor =
       session && session.purpose !== 'enrollment'
         ? getActorSecurityContext(session.userId)
         : null;
-    return session && actor && canAccessAdminWorkspace(actor)
-      ? { actor, session: { username: session.username } }
+    return session &&
+      actor &&
+      session.roleSlug === actor.roleSlug &&
+      canAccessAdminWorkspace(actor)
+      ? { actor, session }
       : null;
   } catch {
     // Fail closed with 403 when the identity store is unavailable, never 503.
@@ -185,6 +193,13 @@ export const POST = backendRoute(async (req: ApiRequest) => {
   const auth = authorizedStaff(req);
   if (!auth) {
     return forbidden('শুধুমাত্র অনুমোদিত স্টাফ গ্রাহকের তথ্য দেখতে পারবেন।', 'Only authorized staff can access customer privacy actions.');
+  }
+  const csrf = verifyOriginAndCsrf(req, auth.session);
+  if (!csrf.ok) {
+    return forbidden(
+      csrf.errorBn ?? 'উৎস এবং CSRF যাচাইকরণ ব্যর্থ হয়েছে।',
+      'Origin and CSRF verification failed.'
+    );
   }
 
   const raw = await req.text();

@@ -2660,6 +2660,26 @@ export function upsertManualCourierParcel(
     new Set([...(input.vendorIds ?? []), ...orderVendorIds])
   ).filter(Boolean);
 
+  const rawInputTracking = input.trackingCode?.trim() ?? '';
+  const placeholderTrackings = new Set([
+    'none',
+    'n/a',
+    'na',
+    'null',
+    'undefined',
+    'nil',
+    '-',
+    '--',
+    'pending',
+    'test',
+  ]);
+  if (rawInputTracking && placeholderTrackings.has(rawInputTracking.toLowerCase())) {
+    return {
+      success: false,
+      errorBn: 'ডামি বা প্লেসহোল্ডার ট্র্যাকিং কোড গ্রহণযোগ্য নয় (আসল কুরিয়ার কোড দিন)।',
+    };
+  }
+
   const parcelId =
     existing?.parcelId ??
     `PCL-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 8999)}`;

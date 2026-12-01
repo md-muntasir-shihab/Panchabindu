@@ -324,6 +324,19 @@ export function validateDispatchInput(
     };
   }
 
+const PLACEHOLDER_TRACKING_CODES = new Set([
+  'none',
+  'n/a',
+  'na',
+  'null',
+  'undefined',
+  'nil',
+  '-',
+  '--',
+  'pending',
+  'test',
+]);
+
   const trackingCode = input.trackingCode.trim();
   const consignmentId = (input.consignmentId ?? '').trim();
   const requireTracking = input.requireTracking !== false;
@@ -332,6 +345,13 @@ export function validateDispatchInput(
       valid: false,
       errorBn: 'ট্র্যাকিং কোড কমপক্ষে ৩ অক্ষরের হতে হবে।',
       errorEn: 'Tracking code must be at least 3 characters.',
+    };
+  }
+  if (trackingCode && PLACEHOLDER_TRACKING_CODES.has(trackingCode.toLowerCase())) {
+    return {
+      valid: false,
+      errorBn: 'ডামি বা প্লেসহোল্ডার ট্র্যাকিং কোড গ্রহণযোগ্য নয় (আসল কুরিয়ার কোড দিন)।',
+      errorEn: 'Placeholder tracking codes (e.g. N/A, none, pending) are not allowed.',
     };
   }
 

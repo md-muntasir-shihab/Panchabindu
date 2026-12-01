@@ -47,7 +47,7 @@ const PARCEL_STATUS_LABELS: Record<
 };
 
 const inputCls =
-  'w-full min-h-[44px] px-3 py-2 text-sm bg-bg text-ink border border-border rounded-[var(--radius-md)] focus:outline-2 focus:outline-offset-0 focus:outline-ink';
+  'w-full min-h-[44px] px-3 py-2 text-base md:text-sm bg-bg text-ink border border-border rounded-[var(--radius-md)] focus:outline-2 focus:outline-offset-0 focus:outline-ink';
 
 function providerLabel(provider: string, bn: boolean): string {
   if (provider === 'steadfast') return 'Steadfast';
@@ -387,6 +387,11 @@ export function CourierReceivablesPanel({
         ),
       });
       await onRefreshWorkspace?.();
+    } catch {
+      setFeedback({
+        type: 'error',
+        text: t('নেটওয়ার্ক ত্রুটি: পার্সেল আপডেট করা যায়নি।', 'Network error while updating parcel status.'),
+      });
     } finally {
       setSaving(false);
     }
@@ -603,7 +608,10 @@ export function CourierReceivablesPanel({
             {formatPoishaToBdt(totals.inTransitCodPoisha, locale)}
           </p>
           <p className="text-[11px] text-muted">
-            {t(`মোট পাঠানো ${formatLocaleNumber(totals.totalParcelsSent, locale)} টি পার্সেল`, `${formatLocaleNumber(totals.totalParcelsSent, locale)} total parcels sent`)}
+            {t(
+              `মোট পাঠানো ${formatLocaleNumber(totals.totalParcelsSent, locale)} টি পার্সেল`,
+              `${formatLocaleNumber(totals.totalParcelsSent, locale)} total ${totals.totalParcelsSent === 1 ? 'parcel' : 'parcels'} sent`
+            )}
           </p>
         </Card>
 
@@ -636,7 +644,7 @@ export function CourierReceivablesPanel({
           <p className="font-mono tabular-nums text-lg font-bold text-warning">
             {formatPoishaToBdt(totals.netReceivablePoisha, locale)}
           </p>
-          <p className="text-[11px] text-muted">{t('ডেলিভারড COD − ফি − প্রাপ্ত টাকা', 'Delivered COD − fees − receipts')}</p>
+          <p className="text-[11px] text-muted">{t('কুরিয়ার-ভিত্তিক পাওনার যোগফল (অতিরিক্ত জমা ০ ধরে)', 'Sum of positive courier balances (overpayments clamped to ৳0)')}</p>
         </Card>
       </div>
 
@@ -669,7 +677,7 @@ export function CourierReceivablesPanel({
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-sm text-ink">{providerLabel(prov.provider, bn)}</span>
                 <span className="font-mono text-[11px] text-muted">
-                  {formatLocaleNumber(prov.totalParcelsSent, locale)} {t('পার্সেল', 'parcels')}
+                  {formatLocaleNumber(prov.totalParcelsSent, locale)} {t('পার্সেল', prov.totalParcelsSent === 1 ? 'parcel' : 'parcels')}
                 </span>
               </div>
               <div className="space-y-1 text-xs font-mono tabular-nums">

@@ -144,7 +144,7 @@ function CustomerInquiryDetail({
   };
 
   const fieldCls =
-    'w-full min-h-[44px] px-3 py-2 text-xs rounded-[var(--radius-md)] border border-border bg-bg text-ink focus:outline-none focus:border-ink';
+    'w-full min-h-[44px] px-3 py-2 text-base md:text-xs rounded-[var(--radius-md)] border border-border bg-bg text-ink focus:outline-none focus:border-ink';
 
   return (
     <Card surface="bg" padding="md" className="space-y-4 min-w-0">

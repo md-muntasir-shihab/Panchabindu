@@ -94,14 +94,17 @@ test('VP-02 (guard parity): a known onboarding question key is still accepted', 
     headers: vendorHeaders(ctx),
     body: JSON.stringify({ answers15: { [firstKey]: 'VP-02 প্যারিটি পরীক্ষা উত্তর' } }),
   });
-  // 201 = filed. 400 acceptable ONLY when another onboarding request is already
-  // pending (one-pending guard) — verify that is the stated reason.
+  // 201 = filed. 400 is valid ONLY when the request passes schema validation
+  // and hits a documented business-rule guard (capability disabled, incomplete
+  // 15-question form, or an already-pending request), never key rejection.
   if (res.status === 400) {
     const data = await res.json();
+    const err = data.errorBn ?? '';
     assert.ok(
-      (data.errorBn ?? '').includes('অপেক্ষায়'),
-      `400 must come from the one-pending guard, got: ${data.errorBn}`
+      err.includes('অপেক্ষায়') || err.includes('বন্ধ রেখেছেন') || err.includes('অসম্পূর্ণ'),
+      `400 must come from a domain guard (not unknown-key rejection), got: ${err}`
     );
+    assert.ok(!err.includes('অজানা অনবোর্ডিং'), `Valid key ${firstKey} triggered key-whitelist error`);
   } else {
     assert.equal(res.status, 201, `Legit onboarding answer must be accepted, got ${res.status}`);
   }

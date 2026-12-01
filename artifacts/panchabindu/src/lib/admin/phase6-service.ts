@@ -14,7 +14,6 @@ import type {
 } from '../../types/database.types';
 import type {
   CourierBulkExportBundleDTO,
-  CourierFormatKey,
   Poisha,
 } from '../../types/domain';
 import type { ActorSecurityContext } from '../../types/permissions';
@@ -434,6 +433,14 @@ export function recoverAbandonedCartToOrder(
       success: true,
       orderNo: cart.recoveredOrderNo,
       cart,
+    };
+  }
+
+  const normCartPhone = normalizeBdPhone(cart.customerPhone) ?? cart.customerPhone.trim();
+  if (normCartPhone && Object.prototype.hasOwnProperty.call(adminStore.blacklistedPhones, normCartPhone)) {
+    return {
+      success: false,
+      errorBn: `এই গ্রাহকের নম্বর (${normCartPhone}) ফ্রড ব্ল্যাকলিস্টে রয়েছে — পরিত্যক্ত কার্ট থেকে অর্ডার তৈরি করা যাবে না।`,
     };
   }
 

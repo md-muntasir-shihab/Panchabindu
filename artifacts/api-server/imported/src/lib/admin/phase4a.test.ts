@@ -534,6 +534,37 @@ test('all-stage order editing works on packed, shipped, and advance-paid orders 
     trackingCode: 'SB-FINAL-999',
   });
   assert.equal(deliveredTrack.results[0].ok, true);
+
+  // 6) OG-01 / OG-02: reject placeholder tracking codes and duplicate active tracking codes
+  const placeholderTrack = executeOrderGridAction(actor, {
+    orderNos: [orderNo],
+    actionType: 'attach_tracking',
+    courierProvider: 'steadfast',
+    trackingCode: 'N/A',
+  });
+  assert.equal(placeholderTrack.results[0].ok, false);
+
+  const otherOrder = beforeShipEdit.orders.find(
+    (o) => o.orderNo !== orderNo && o.status !== 'cancelled' && o.status !== 'returned'
+  );
+  if (otherOrder) {
+    assert.equal(
+      executeOrderGridAction(actor, {
+        orderNos: [otherOrder.orderNo],
+        actionType: 'attach_tracking',
+        courierProvider: 'steadfast',
+        trackingCode: 'STEADFAST-UNIQUE-01',
+      }).results[0].ok,
+      true
+    );
+    const duplicateTrack = executeOrderGridAction(actor, {
+      orderNos: [orderNo],
+      actionType: 'attach_tracking',
+      courierProvider: 'steadfast',
+      trackingCode: 'steadfast-unique-01',
+    });
+    assert.equal(duplicateTrack.results[0].ok, false);
+  }
 });
 
 

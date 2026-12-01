@@ -551,7 +551,8 @@ export interface StockIntakeVariantDTO {
   variantTitleBn: string;
   variantTitleEn: string;
   publicSku: string;
-  internalVendorSku: string;
+  /** Stripped for non-super_admin roles in `computeStockIntakeVariants`. */
+  internalVendorSku?: string;
   vendorId: string;
   vendorNameBn: string;
   productStatus: 'draft' | 'active' | 'archived';
@@ -559,7 +560,8 @@ export interface StockIntakeVariantDTO {
   stockOnHand: number;
   stockAvailable: number;
   stockReserved: number;
-  supplierCostPoisha: number;
+  /** Stripped for non-super_admin roles in `computeStockIntakeVariants`. */
+  supplierCostPoisha?: number;
 }
 
 type StockIntakeProductSource = {
@@ -585,8 +587,10 @@ type StockIntakeProductSource = {
 
 /** Pure flattening/ordering step so the dropdown order is unit-testable. */
 export function buildStockIntakeVariants(
-  products: readonly StockIntakeProductSource[]
+  products: readonly StockIntakeProductSource[],
+  options?: { includeConfidentialFields?: boolean }
 ): StockIntakeVariantDTO[] {
+  const includeConfidential = options?.includeConfidentialFields === true;
   const rows: StockIntakeVariantDTO[] = [];
   for (const product of products) {
     for (const variant of product.variants) {
@@ -598,7 +602,6 @@ export function buildStockIntakeVariants(
         variantTitleBn: variant.titleBn,
         variantTitleEn: variant.titleEn,
         publicSku: variant.publicSku,
-        internalVendorSku: variant.internalVendorSku,
         vendorId: product.vendorId,
         vendorNameBn: product.vendorBusinessName,
         productStatus: product.status,
@@ -606,7 +609,12 @@ export function buildStockIntakeVariants(
         stockOnHand: variant.stockOnHand,
         stockAvailable: variant.stockAvailable,
         stockReserved: variant.stockReserved,
-        supplierCostPoisha: variant.supplierCostPoisha,
+        ...(includeConfidential
+          ? {
+              internalVendorSku: variant.internalVendorSku,
+              supplierCostPoisha: variant.supplierCostPoisha,
+            }
+          : {}),
       });
     }
   }
@@ -624,7 +632,9 @@ export function computeStockIntakeVariants(
   ctx: ActorSecurityContext
 ): StockIntakeVariantDTO[] {
   if (ctx.roleSlug === 'vendor') return [];
-  return buildStockIntakeVariants(readErpState().products);
+  return buildStockIntakeVariants(readErpState().products, {
+    includeConfidentialFields: ctx.roleSlug === 'super_admin',
+  });
 }
 
 export function computeProduct360List(
@@ -1220,16 +1230,15 @@ export function renderOrderMessagePreview(
   const erpState = readErpState();
   const p4cStore = readPhase4CStore();
 
-  const ord =
-    erpState.orders.find((o) => o.orderNo === input.orderNo) ??
-    erpState.orders[0];
+  const ord = erpState.orders.find((o) => o.orderNo === input.orderNo);
   if (!ord) {
     return { success: false, errorBn: 'অর্ডার পাওয়া যায়নি।' };
   }
 
-  const tpl =
-    p4cStore.messageTemplates.find((t) => t.eventKey === input.eventKey) ??
-    p4cStore.messageTemplates[0]!;
+  const tpl = p4cStore.messageTemplates.find((t) => t.eventKey === input.eventKey);
+  if (!tpl) {
+    return { success: false, errorBn: 'মেসেজ টেমপ্লেট ইভেন্ট পাওয়া যায়নি।' };
+  }
 
   const rawTemplate =
     input.locale === 'en' ? tpl.templateEn : tpl.templateBn;
@@ -1406,26 +1415,17 @@ export function executeAutomationRuleSimulation(
 
   const mode = 'DRY_RUN';
   let conditionMatched = true;
-  let outcomeSummaryBn = '';
+  let outcomeSummaryBn: string;
 
   if (rule.triggerType === 'order_confirmed') {
     conditionMatched = ord.status === 'confirmed';
-    outcomeSummaryBn =
-      mode === 'DRY_RUN'
-        ? `[DRY-RUN প্রিভিউ] অর্ডার ${ord.orderNo}-এর গ্রাহক (${ord.customerPhone})-কে কনফার্মেশন wa.me লিংক তৈরি হতো (কোনো আসল মেসেজ পাঠানো হয়নি)।`
-        : `[LIVE] অর্ডার ${ord.orderNo}-এর কনফার্মেশন মেসেজ লগ ও wa.me ডিপ-লিংক তৈরি হয়েছে।`;
+    outcomeSummaryBn = `[DRY-RUN প্রিভিউ] অর্ডার ${ord.orderNo}-এর গ্রাহক (${ord.customerPhone})-কে কনফার্মেশন wa.me লিংক তৈরি হতো (কোনো আসল মেসেজ পাঠানো হয়নি)।`;
   } else if (rule.triggerType === 'risk_score_high') {
     conditionMatched =
       ord.riskScore >= erpState.siteSettings.riskAdvanceMandatoryScore;
-    outcomeSummaryBn =
-      mode === 'DRY_RUN'
-        ? `[DRY-RUN প্রিভিউ] অর্ডার ${ord.orderNo} (Risk Score: ${ord.riskScore}) — অগ্রিম ডেলিভারি চার্জ ছাড়া কুরিয়ার বুকিং হোল্ড করা হতো।`
-        : `[LIVE] অর্ডার ${ord.orderNo} হাই-রিস্ক কিউতে ফ্ল্যাগ করা হয়েছে।`;
+    outcomeSummaryBn = `[DRY-RUN প্রিভিউ] অর্ডার ${ord.orderNo} (Risk Score: ${ord.riskScore}) — অগ্রিম ডেলিভারি চার্জ ছাড়া কুরিয়ার বুকিং হোল্ড করা হতো।`;
   } else {
-    outcomeSummaryBn =
-      mode === 'DRY_RUN'
-        ? `[DRY-RUN প্রিভিউ] রুল "${rule.nameBn}" অর্ডার ${ord.orderNo}-এর ওপর সিমুলেট হয়েছে — কোনো ডাটা পরিবর্তন করা হয়নি।`
-        : `[LIVE] রুল "${rule.nameBn}" সফলভাবে এক্সিকিউট হয়েছে।`;
+    outcomeSummaryBn = `[DRY-RUN প্রিভিউ] রুল "${rule.nameBn}" অর্ডার ${ord.orderNo}-এর ওপর সিমুলেট হয়েছে — কোনো ডাটা পরিবর্তন করা হয়নি।`;
   }
 
   rule.lastTriggeredAt = new Date().toISOString();

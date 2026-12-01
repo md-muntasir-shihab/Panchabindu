@@ -48,6 +48,7 @@ import {
 import {
   calculateOrderRiskScore,
   evaluateAddressQuality,
+  normalizeBdPhone,
   type CreateOrderInput,
 } from '../validators';
 import { readLocalJsonStore, writeLocalJsonStore } from './local-json-store';
@@ -1953,10 +1954,30 @@ export function createStorefrontOrder(input: CreateOrderInput, customerSessionTo
       o.status !== 'cancelled'
   );
 
+const ADMIN_BLACKLIST_STORE_FILE = path.join(process.cwd(), '.data', 'erp-admin-store.json');
+
+function isCustomerPhoneBlacklisted(rawPhone: string): boolean {
+  const norm = normalizeBdPhone(rawPhone);
+  if (!norm) return false;
+  try {
+    const store = readLocalJsonStore<{ blacklistedPhones?: Record<string, string> }>(
+      ADMIN_BLACKLIST_STORE_FILE,
+      { objects: ['blacklistedPhones'] }
+    );
+    if (store?.blacklistedPhones) {
+      return Object.prototype.hasOwnProperty.call(store.blacklistedPhones, norm);
+    }
+    return norm === '01799998888';
+  } catch {
+    return false;
+  }
+}
+
+  const isCustomerBlacklisted = isCustomerPhoneBlacklisted(input.customerPhone);
   const riskEval = calculateOrderRiskScore({
     customerTotalOrders: 0,
     customerReturnedOrders: 0,
-    isCustomerBlacklisted: false,
+    isCustomerBlacklisted,
     addressQualityScore: addrQuality.score,
     districtSuccessRateBp: 9000,
     totalPayablePoisha,

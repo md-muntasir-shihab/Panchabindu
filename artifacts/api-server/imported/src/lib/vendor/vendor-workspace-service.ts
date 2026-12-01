@@ -471,12 +471,19 @@ export function sanitizeScorecard(row: VendorScorecardRowDTO): VendorScorecardDT
   };
 }
 
+function maskRequestPayload(payload: Record<string, unknown>): Record<string, unknown> {
+  if (typeof payload.payoutAccountNo !== 'string' || !payload.payoutAccountNo.trim()) {
+    return payload;
+  }
+  return { ...payload, payoutAccountNo: maskAccount(payload.payoutAccountNo) };
+}
+
 function toRequestDTO(request: VendorSelfServiceRequestRecord): VendorRequestDTO {
   return {
     requestId: request.requestId,
     kind: request.kind,
     status: request.status,
-    payload: request.payload,
+    payload: maskRequestPayload(request.payload),
     requestedAt: request.createdAt,
     reviewedAt: request.reviewedAt,
     reviewNoteBn: request.reviewNoteBn,

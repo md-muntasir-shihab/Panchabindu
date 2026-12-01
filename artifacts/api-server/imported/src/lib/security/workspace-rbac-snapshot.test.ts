@@ -41,31 +41,50 @@ test('every workspace operation matches the committed seven-principal RBAC snaps
   ].join('\n');
   const snapshot = new URL('../../../../../../docs/planning/panchabindu/workspace-rbac-snapshot.md', import.meta.url);
   if (process.env.UPDATE_RBAC_SNAPSHOT === '1') fs.writeFileSync(snapshot, markdown);
-  assert.equal(fs.readFileSync(snapshot, 'utf8'), markdown, 'RBAC policy changed; review the allow/deny diff');
+  assert.equal(fs.readFileSync(snapshot, 'utf8').replace(/\r\n/g, '\n'), markdown, 'RBAC policy changed; review the allow/deny diff');
   for (const [, actor] of actors) assert.equal(canExecuteWorkspaceAction(actor, 'unknown_future_operation'), false);
 });
 
 test('every admin UI workspace mutation maps to a server operation', () => {
   const adminDir = new URL('../../../../../panchabindu/src/components/admin/', import.meta.url);
-  // Only files that actually mutate the workspace route are in scope. Panels
-  // that own a different, separately validated endpoint (for example the vendor
-  // control panel posting to /api/admin/vendors) carry their own operation
-  // vocabulary and are asserted by their own tests.
   const sources = fs.readdirSync(adminDir)
     .filter(file => file.endsWith('.tsx'))
-    .map(file => fs.readFileSync(new URL(file, adminDir), 'utf8'))
-    .filter(source => source.includes('/api/admin/workspace'));
-  const uiOperations = [...new Set(sources.flatMap(source =>
+    .map(file => ({ file, source: fs.readFileSync(new URL(file, adminDir), 'utf8') }))
+    .filter(({ source }) =>
+      source.includes('/api/admin/workspace') ||
+      source.includes('/api/admin/vendors') ||
+      source.includes('/api/admin/vendor-payouts')
+    );
+  const readOps = (relPath: string) =>
+    [...fs.readFileSync(new URL(relPath, import.meta.url), 'utf8').matchAll(/operation: z\.literal\('([^']+)'\)/g)]
+      .map(match => match[1]);
+  const workspaceOps = new Set(readOps('../../../app/api/admin/workspace/route.ts'));
+  const vendorControlOps = new Set(readOps('../../../app/api/admin/vendors/route.ts'));
+  const vendorPayoutOps = new Set(readOps('../../../app/api/admin/vendor-payouts/route.ts'));
+  const allValidatedServerOps = new Set([...workspaceOps, ...vendorControlOps, ...vendorPayoutOps]);
+
+  const uiOperations = [...new Set(sources.flatMap(({ source }) =>
     [...source.matchAll(/operation:\s*['"]([^'"]+)['"]/g)].map(match => match[1])
   ))].sort();
-  const route = fs.readFileSync(new URL('../../../app/api/admin/workspace/route.ts', import.meta.url), 'utf8');
-  const serverOperations = new Set(
-    [...route.matchAll(/operation: z.literal\('([^']+)'\)/g)].map(match => match[1])
-  );
   assert.ok(uiOperations.length > 0, 'admin UI workspace mutations must be discoverable');
   assert.deepEqual(
-    uiOperations.filter(operation => !serverOperations.has(operation)),
+    uiOperations.filter(operation => !allValidatedServerOps.has(operation)),
     [],
     'every admin UI mutation must match a validated server operation'
+  );
+  // Panels that only call /api/admin/workspace must only emit workspace operations.
+  const workspaceOnlyOps = [...new Set(
+    sources
+      .filter(({ source }) =>
+        source.includes('/api/admin/workspace') &&
+        !source.includes('/api/admin/vendors') &&
+        !source.includes('/api/admin/vendor-payouts')
+      )
+      .flatMap(({ source }) => [...source.matchAll(/operation:\s*['"]([^'"]+)['"]/g)].map(match => match[1]))
+  )].sort();
+  assert.deepEqual(
+    workspaceOnlyOps.filter(operation => !workspaceOps.has(operation)),
+    [],
+    'workspace-only panels must only emit validated /api/admin/workspace operations'
   );
 });

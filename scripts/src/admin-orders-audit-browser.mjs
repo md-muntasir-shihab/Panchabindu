@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
 
 const BASE_URL = (process.env.AUDIT_BASE_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
+const DEFAULT_LINUX_CHROME = '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell';
 const CHROME_PATH =
   process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
-  '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell';
+  (fs.existsSync(DEFAULT_LINUX_CHROME) ? DEFAULT_LINUX_CHROME : undefined);
 
 const VIEWPORTS = [
   { name: 'mobile-360', width: 360, height: 800, touch: true },
@@ -223,7 +225,8 @@ async function main() {
       // Surface 2: Order Details + Step 1 Advance Form
       await page.locator('table tbody button').filter({ hasText: /^Details$|^বিস্তারিত$/i }).first().click();
       await checkSheetGeometryAndBanner(page, 'Order Details (1440x900)');
-      const recordAdvanceBtn = page.locator('button').filter({ hasText: /Record Advance|অগ্রিম যুক্ত/i }).first();
+      const activeDrawer = page.locator('[data-vaul-drawer], [role="dialog"]').last();
+      const recordAdvanceBtn = activeDrawer.locator('button').filter({ hasText: /Record Advance|অগ্রিম যুক্ত/i }).first();
       if (await recordAdvanceBtn.isVisible().catch(() => false)) {
         await recordAdvanceBtn.click();
         await page.waitForTimeout(200);

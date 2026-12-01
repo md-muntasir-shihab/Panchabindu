@@ -163,14 +163,13 @@ export function setVendorCapabilities(
  * Clearing admin overrides must also drop the admin-facing restriction note,
  * otherwise a re-enabled vendor keeps seeing "payouts are closed" in the panel.
  */
-export function resetVendorControls(vendorId: string, actorUsername: string): VendorCapabilityFlags {
+export function resetVendorControls(vendorId: string): VendorCapabilityFlags {
   const store = readPhase4BStore();
   if (store.vendorControls) {
     const { [vendorId]: _removed, ...rest } = store.vendorControls;
     store.vendorControls = rest;
     writePhase4BStore(store);
   }
-  void actorUsername;
   return getVendorCapabilities(vendorId);
 }
 

@@ -32,14 +32,20 @@ const readOnly: RequestHandler = async (_req, res) => {
     },
     configuration: {
       persistenceMode: usesPostgresPersistence() ? 'postgres' : 'json',
-      persistenceEnvVar: process.env.PANCHABINDU_PERSISTENCE ?? process.env.PANCHAGARH_PERSISTENCE ?? null,
       appUrlConfigured: Boolean(process.env.APP_URL?.trim()),
       corsOriginsConfigured: Boolean(process.env.CORS_ALLOWED_ORIGINS?.trim()),
       sandboxAuthEnabled: /^(1|true|yes)$/i.test(
         (process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH ?? process.env.PANCHAGARH_ENABLE_SANDBOX_AUTH ?? '').trim(),
       ),
     },
-    database: persistence,
+    database:
+      process.env.NODE_ENV === 'production'
+        ? {
+            ok: persistence.error === null,
+            configured: persistence.configured,
+            error: persistence.error ? 'DATABASE_UNREACHABLE' : null,
+          }
+        : persistence,
     observability: {
       sentryConfigured: Boolean(process.env.SENTRY_DSN?.trim()),
       sentryActive: isObservabilityEnabled(),
@@ -50,12 +56,42 @@ const readOnly: RequestHandler = async (_req, res) => {
   });
 };
 
+const MAX_DIAGNOSTIC_BODY_BYTES = 1024 * 1024; // 1 MiB cap to prevent unbounded memory buffering
+
+const sendPayloadTooLarge = (req: Parameters<RequestHandler>[0], res: Parameters<RequestHandler>[1]) => {
+  res.setHeader('cache-control', 'no-store');
+  res.setHeader('connection', 'close');
+  req.resume();
+  if (!res.headersSent) {
+    res.status(413).json({ ok: false, error: 'PAYLOAD_TOO_LARGE', maxBytes: MAX_DIAGNOSTIC_BODY_BYTES });
+  }
+};
+
 const bodyProbe: RequestHandler = (req, res) => {
+  const declared = Number(req.headers['content-length']);
+  if (Number.isFinite(declared) && declared > MAX_DIAGNOSTIC_BODY_BYTES) {
+    sendPayloadTooLarge(req, res);
+    return;
+  }
+
   const chunks: Buffer[] = [];
-  req.on('data', (chunk: Buffer) => chunks.push(chunk));
+  let totalBytes = 0;
+  let abortedForSize = false;
+
+  req.on('data', (chunk: Buffer) => {
+    if (abortedForSize) return;
+    totalBytes += chunk.length;
+    if (totalBytes > MAX_DIAGNOSTIC_BODY_BYTES) {
+      abortedForSize = true;
+      chunks.length = 0;
+      sendPayloadTooLarge(req, res);
+      return;
+    }
+    chunks.push(chunk);
+  });
   req.on('end', () => {
+    if (abortedForSize || res.headersSent) return;
     const body = Buffer.concat(chunks);
-    const declared = Number(req.headers['content-length']);
     res.setHeader('cache-control', 'no-store');
     res.status(200).json({
       ok: declared > 0 ? body.length === declared : body.length > 0,
@@ -69,7 +105,7 @@ const bodyProbe: RequestHandler = (req, res) => {
     });
   });
   req.on('error', () => {
-    if (!res.headersSent) res.status(400).json({ ok: false, error: 'BODY_STREAM_ERROR' });
+    if (!abortedForSize && !res.headersSent) res.status(400).json({ ok: false, error: 'BODY_STREAM_ERROR' });
   });
 };
 

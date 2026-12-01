@@ -28,7 +28,7 @@ export function AccountSecurity({ locale, csrfKey }: { locale: 'bn' | 'en'; csrf
     } catch { setMessage(t('নেটওয়ার্ক সমস্যা হয়েছে।', 'Network error.')); }
     finally { setBusy(false); }
   }
-  const inputClass = 'w-full min-h-[44px] rounded border border-border bg-bg px-3 text-sm';
+  const inputClass = 'w-full min-h-[44px] rounded border border-border bg-bg px-3 text-base md:text-sm';
   return <details className="border border-border rounded-[var(--radius-md)] bg-surface p-3 text-sm">
     <summary className="cursor-pointer min-h-[44px] flex items-center font-bold">{t('অ্যাকাউন্ট নিরাপত্তা', 'Account security')}</summary>
     {revoked ? <div className="space-y-3">

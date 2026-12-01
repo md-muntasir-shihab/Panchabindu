@@ -75,7 +75,7 @@ syncBuiltinESMExports();
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const web = path.join(root, 'artifacts/panchabindu');
 const require = createRequire(path.join(web, 'package.json'));
-const { createServer } = await import(require.resolve('vite'));
+const { createServer } = await import(pathToFileURL(require.resolve('vite')).href);
 // Windows paths (F:\...) are invalid ESM URL schemes; always import via file:// URL.
 const { default: app } = await import(pathToFileURL(path.join(root, 'artifacts/api-server/src/app.ts')).href);
 const server = http.createServer(app);

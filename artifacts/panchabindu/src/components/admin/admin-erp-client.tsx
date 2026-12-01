@@ -46,8 +46,6 @@ import {
   PhoneCall,
   MessageSquare,
   Truck,
-  MapPin,
-  Search,
   Check,
   Copy,
   RefreshCw,
@@ -61,23 +59,15 @@ import {
   Wallet,
   Banknote,
   TrendingUp,
-  Zap,
   Sliders,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
   Menu,
-  ExternalLink,
-  PhoneMissed,
-  XSquare,
-  Trash2,
-  Plus,
-  Minus,
   Send,
   Bell,
   CheckCheck,
   Filter,
-  Download,
   ArrowUpRight,
   Activity,
 } from 'lucide-react';
@@ -85,15 +75,12 @@ import type {
   CourierProvider,
   OrderSource,
   OrderStatus,
-  PaymentMethod,
-  PaymentStatus,
 } from '@/types/database.types';
 import type {
   NextBestActionCode,
   OrderGridRowDTO,
 } from '@/types/domain';
 import type {
-  PermissionModuleKey,
   SystemRoleSlug,
 } from '@/types/permissions';
 import type {
@@ -152,7 +139,7 @@ import {
 } from '@/lib/validators';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
-import { Badge, Button, Card, EmptyState, InfoTooltip, Input } from '../ui/primitives';
+import { Badge, Button, Card, InfoTooltip, Input } from '../ui/primitives';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
 import { PrintEnginePanel } from './print-engine-panel';
 import { CrmContactsPanel } from './crm-contacts-panel';
@@ -899,15 +886,23 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   >('tracking_link');
   const [messageCustomText, setMessageCustomText] = React.useState('');
   const [messageCopied, setMessageCopied] = React.useState(false);
-  const [messageSending, setMessageSending] = React.useState(false);
 
   // Live Courier Tracking Sync State
   const [isSyncingTracking, setIsSyncingTracking] = React.useState(false);
   // Tracks whether sync_courier_tracking is actually allowed, so the grid can
   // hide/disable the control instead of failing on every click.
   const [trackingSyncAvailable, setTrackingSyncAvailable] = React.useState(true);
-  const [lastTrackingSyncAt, setLastTrackingSyncAt] = React.useState<string | null>(null);
-  const [syncFeedback, setSyncFeedback] = React.useState<string | null>(null);
+  const [emergencyConfirmOpen, setEmergencyConfirmOpen] = React.useState(false);
+  const [emergencyReason, setEmergencyReason] = React.useState('');
+  const [emergencySubmitting, setEmergencySubmitting] = React.useState(false);
+  const [securityResetModal, setSecurityResetModal] = React.useState<{
+    userId: string;
+    username: string;
+    roleSlug: SystemRoleSlug;
+    action: 'reset_password' | 'reset_2fa';
+  } | null>(null);
+  const [securityResetTotp, setSecurityResetTotp] = React.useState('');
+  const [securityResetSubmitting, setSecurityResetSubmitting] = React.useState(false);
 
   // Smart Order Entry State
   const [smartPhone, setSmartPhone] = React.useState('');
@@ -986,17 +981,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
   const fetchWorkspace = React.useCallback(async () => {
     try {
-      const storedToken =
-        typeof window !== 'undefined'
-          ? window.sessionStorage.getItem('bg_admin_session_token')
-          : null;
-      const headers: Record<string, string> = {};
-      if (storedToken) {
-        headers['x-admin-session-token'] = storedToken;
-      }
       const res = await fetch('/api/admin/workspace', {
         cache: 'no-store',
-        headers,
       });
       const data = (await res.json()) as WorkspaceSnapshotResponse;
       if (res.ok && data.authorized) {
@@ -1023,15 +1009,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
   React.useEffect(() => {
     let active = true;
-    const storedToken =
-      typeof window !== 'undefined'
-        ? window.sessionStorage.getItem('bg_admin_session_token')
-        : null;
-    const headers: Record<string, string> = {};
-    if (storedToken) {
-      headers['x-admin-session-token'] = storedToken;
-    }
-    fetch('/api/admin/workspace', { cache: 'no-store', headers })
+    fetch('/api/admin/workspace', { cache: 'no-store' })
       .then((res) => res.json().then((data: WorkspaceSnapshotResponse) => ({ ok: res.ok, data })))
       .then(({ ok, data }) => {
         if (!active) return;
@@ -1092,19 +1070,15 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       if (!res.ok || !data.success) {
         setLoginError(data.errorBn ?? 'লগইন ব্যর্থ হয়েছে।');
       } else if (data.requiresFirstLoginGate && data.user) {
-        if (data.sessionToken && data.csrfToken) {
-          window.sessionStorage.setItem('bg_admin_session_token', data.sessionToken);
+        if (data.csrfToken) {
           window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
         }
         setGateUser(data.user);
         setGateCurrentPass(loginPassword);
         setGateTotpUri(data.totpSetupUri ?? null);
       } else {
-        if (typeof window !== 'undefined' && data.sessionToken) {
-          window.sessionStorage.setItem('bg_admin_session_token', data.sessionToken);
-          if (data.csrfToken) {
-            window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
-          }
+        if (typeof window !== 'undefined' && data.csrfToken) {
+          window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
         }
         await fetchWorkspace();
       }
@@ -1143,11 +1117,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           data.errorBn ?? 'প্রথম লগইন ভেরিফিকেশন সম্পন্ন করা যায়নি।'
         );
       } else {
-        if (typeof window !== 'undefined' && data.sessionToken) {
-          window.sessionStorage.setItem('bg_admin_session_token', data.sessionToken);
-          if (data.csrfToken) {
-            window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
-          }
+        if (typeof window !== 'undefined' && data.csrfToken) {
+          window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
         }
         setLoginUsername(gateUser.username);
         setLoginPassword(gateNewPass);
@@ -1171,7 +1142,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       body: JSON.stringify({ action: 'logout' }),
     });
     if (typeof window !== 'undefined') {
-      window.sessionStorage.removeItem('bg_admin_session_token');
       window.sessionStorage.removeItem('bg_admin_csrf_token');
     }
     setSnapshot(null);
@@ -1380,7 +1350,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
   const handleSyncCourierTracking = async () => {
     setIsSyncingTracking(true);
-    setSyncFeedback(null);
     try {
       const res = await fetch('/api/admin/workspace', {
         method: 'POST',
@@ -1396,9 +1365,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       };
 
       if (data.success) {
-        const timeStr = new Date().toLocaleTimeString(locale === 'bn' ? 'bn-BD' : 'en-US');
-        setLastTrackingSyncAt(timeStr);
-        setSyncFeedback(data.messageBn || 'কুরিয়ার ট্র্যাকিং সফলভাবে সিঙ্ক হয়েছে।');
         setActionFeedback({
           type: 'success',
           text: data.messageBn || 'কুরিয়ার ট্র্যাকিং সফলভাবে সিঙ্ক হয়েছে।',
@@ -1410,7 +1376,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         // button that can only fail, and stop the silent interval from retrying
         // it forever.
         setTrackingSyncAvailable(false);
-        setSyncFeedback(null);
         setActionFeedback({
           type: 'error',
           text:
@@ -1534,7 +1499,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         .then((r) => r.json())
         .then((data) => {
           if (data?.success && data?.updatedCount > 0) {
-            setLastTrackingSyncAt(new Date().toLocaleTimeString(locale === 'bn' ? 'bn-BD' : 'en-US'));
             fetchWorkspace();
           } else if (data && data.success === false) {
             setTrackingSyncAvailable(false);
@@ -1543,8 +1507,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         .catch(() => {});
     }, 5 * 60 * 1000);
     return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locale, trackingSyncAvailable]);
+  }, [fetchWorkspace, trackingSyncAvailable]);
 
   const handlePhoneLookupInSmartEntry = async (phoneVal: string) => {
     setSmartPhone(phoneVal);
@@ -2274,7 +2237,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           hidden: !isSuperAdmin,
           badge: snapshot.phase5Audit
             ? `${snapshot.phase5Audit.passedChecks}/${snapshot.phase5Audit.totalChecks}`
-            : '12/12',
+            : undefined,
         },
       ],
     },
@@ -2719,22 +2682,60 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
         {/* Workspace Body */}
         <main className="flex-1 max-w-7xl w-full min-w-0 mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6">
-        {activeTab === 'control_center' && isSuperAdmin && <section className="border border-border rounded-[var(--radius-md)] bg-surface p-4 space-y-2" aria-label={locale === 'bn' ? 'জরুরি নিয়ন্ত্রণ' : 'Emergency control'}>
+        {activeTab === 'control_center' && isSuperAdmin && <section className="border border-border rounded-[var(--radius-md)] bg-surface p-4 space-y-3" aria-label={locale === 'bn' ? 'জরুরি নিয়ন্ত্রণ' : 'Emergency control'}>
           <h2 className="font-bold text-sm">{locale === 'bn' ? 'জরুরি কার্যক্রম নিয়ন্ত্রণ' : 'Emergency operations control'}</h2>
           <p className="text-xs">{snapshot.emergencyStopActive ? (locale === 'bn' ? 'জরুরি বন্ধ চালু: নতুন ব্যবসায়িক কার্যক্রম বন্ধ আছে।' : 'Emergency stop is active: new business operations are blocked.') : (locale === 'bn' ? 'জরুরি বন্ধ চালু করলে নতুন ব্যবসায়িক কার্যক্রম বন্ধ হবে; লগইন ও পুনরুদ্ধার চালু থাকবে।' : 'Activating emergency stop blocks new business operations; sign-in and recovery remain available.')}</p>
-          <Button variant="outline" size="sm" onClick={async () => {
-            const active = !snapshot.emergencyStopActive;
-            if (!window.confirm(active ? (locale === 'bn' ? 'নতুন ব্যবসায়িক কাজ বন্ধ করবেন?' : 'Stop new business operations?') : (locale === 'bn' ? 'ব্যবসায়িক কাজ পুনরায় চালু করবেন?' : 'Resume business operations?'))) return;
-            const reason = window.prompt(locale === 'bn' ? 'কারণ লিখুন (অন্তত ৫ অক্ষর; ব্যক্তিগত তথ্য নয়)' : 'Enter a reason (at least 5 characters; no personal data)')?.trim();
-            if (!reason || reason.length < 5) { setActionFeedback({ type: 'error', text: locale === 'bn' ? 'অন্তত ৫ অক্ষরের কারণ প্রয়োজন।' : 'A reason of at least 5 characters is required.' }); return; }
-            try {
-              const res = await fetch('/api/admin/emergency', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active, reason }) });
-              const data = await res.json() as { success?: boolean; errorBn?: string; errorEn?: string };
-              if (!res.ok || !data.success) { setActionFeedback({ type: 'error', text: (locale === 'bn' ? data.errorBn : data.errorEn) || (locale === 'bn' ? 'পরিবর্তন করা যায়নি।' : 'Unable to change emergency status.') }); return; }
-              await fetchWorkspace();
-              setActionFeedback({ type: 'success', text: active ? (locale === 'bn' ? 'জরুরি বন্ধ চালু হয়েছে।' : 'Emergency stop activated.') : (locale === 'bn' ? 'কার্যক্রম পুনরায় চালু হয়েছে।' : 'Operations resumed.') });
-            } catch { setActionFeedback({ type: 'error', text: locale === 'bn' ? 'নেটওয়ার্ক সমস্যা হয়েছে।' : 'Network error.' }); }
-          }}>{snapshot.emergencyStopActive ? (locale === 'bn' ? 'কার্যক্রম পুনরায় চালু করুন' : 'Resume operations') : (locale === 'bn' ? 'জরুরি বন্ধ চালু করুন' : 'Activate emergency stop')}</Button>
+          {!emergencyConfirmOpen ? (
+            <Button variant="outline" size="sm" onClick={() => { setEmergencyReason(''); setEmergencyConfirmOpen(true); }}>
+              {snapshot.emergencyStopActive ? (locale === 'bn' ? 'কার্যক্রম পুনরায় চালু করুন' : 'Resume operations') : (locale === 'bn' ? 'জরুরি বন্ধ চালু করুন' : 'Activate emergency stop')}
+            </Button>
+          ) : (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const active = !snapshot.emergencyStopActive;
+                const reason = emergencyReason.trim();
+                if (reason.length < 5) {
+                  setActionFeedback({ type: 'error', text: locale === 'bn' ? 'অন্তত ৫ অক্ষরের কারণ প্রয়োজন।' : 'A reason of at least 5 characters is required.' });
+                  return;
+                }
+                setEmergencySubmitting(true);
+                try {
+                  const res = await fetch('/api/admin/emergency', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active, reason }) });
+                  const data = await res.json() as { success?: boolean; errorBn?: string; errorEn?: string };
+                  if (!res.ok || !data.success) {
+                    setActionFeedback({ type: 'error', text: (locale === 'bn' ? data.errorBn : data.errorEn) || (locale === 'bn' ? 'পরিবর্তন করা যায়নি।' : 'Unable to change emergency status.') });
+                    return;
+                  }
+                  setEmergencyConfirmOpen(false);
+                  setEmergencyReason('');
+                  await fetchWorkspace();
+                  setActionFeedback({ type: 'success', text: active ? (locale === 'bn' ? 'জরুরি বন্ধ চালু হয়েছে।' : 'Emergency stop activated.') : (locale === 'bn' ? 'কার্যক্রম পুনরায় চালু হয়েছে।' : 'Operations resumed.') });
+                } catch {
+                  setActionFeedback({ type: 'error', text: locale === 'bn' ? 'নেটওয়ার্ক সমস্যা হয়েছে।' : 'Network error.' });
+                } finally {
+                  setEmergencySubmitting(false);
+                }
+              }}
+              className="space-y-2.5 border border-border rounded-[var(--radius-sm)] bg-bg p-3"
+            >
+              <Input
+                label={locale === 'bn' ? 'কারণ লিখুন (অন্তত ৫ অক্ষর; ব্যক্তিগত তথ্য নয়)' : 'Reason (at least 5 characters; no personal data)'}
+                value={emergencyReason}
+                onChange={(e) => setEmergencyReason(e.target.value)}
+                minLength={5}
+                required
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" variant="primary" size="sm" disabled={emergencySubmitting}>
+                  {emergencySubmitting ? (locale === 'bn' ? 'প্রক্রিয়াকরণ...' : 'Processing...') : (snapshot.emergencyStopActive ? (locale === 'bn' ? 'নিশ্চিত ও চালু করুন' : 'Confirm Resume') : (locale === 'bn' ? 'নিশ্চিত ও বন্ধ করুন' : 'Confirm Stop'))}
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => setEmergencyConfirmOpen(false)}>
+                  {locale === 'bn' ? 'বাতিল' : 'Cancel'}
+                </Button>
+              </div>
+            </form>
+          )}
         </section>}
         {snapshot.emergencyStopActive && activeTab !== 'control_center' && (
           <div role="alert" className="border border-danger bg-surface rounded-[var(--radius-md)] p-3 text-sm text-danger">
@@ -4039,27 +4040,28 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   >
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1.5">
-                        <label className="block text-xs font-semibold text-ink">
+                        <label htmlFor="rbac-role-slug-select" className="block text-xs font-semibold text-ink">
                           {locale === 'bn' ? 'অনুমোদিত সিস্টেম রোল (4-Role Strict Lock) *' : 'Authorized Role (4-Role Lock) *'}
                         </label>
                         <select
+                          id="rbac-role-slug-select"
                           value={customRoleSlug}
                           onChange={(e) =>
                             setCustomRoleSlug(e.target.value as SystemRoleSlug)
                           }
-                          className="w-full h-10 px-3 bg-surface border border-border rounded-[var(--radius-sm)] text-sm text-ink"
+                          className="w-full min-h-[44px] px-3 bg-surface border border-border rounded-[var(--radius-sm)] text-base md:text-sm text-ink"
                         >
                           <option value="marketing_manager">
-                            <LocalizedText source={"marketing_manager ("} area="admin" />{locale === 'bn' ? 'মার্কেটিং ম্যানেজার' : 'Marketing Manager'})
+                            {locale === 'bn' ? 'marketing_manager (মার্কেটিং ম্যানেজার)' : 'marketing_manager (Marketing Manager)'}
                           </option>
                           <option value="packaging_manager">
-                            <LocalizedText source={"packaging_manager ("} area="admin" />{locale === 'bn' ? 'প্যাকেজিং ম্যানেজার' : 'Packaging Manager'})
+                            {locale === 'bn' ? 'packaging_manager (প্যাকেজিং ম্যানেজার)' : 'packaging_manager (Packaging Manager)'}
                           </option>
                           <option value="vendor">
-                            <LocalizedText source={"vendor ("} area="admin" />{locale === 'bn' ? 'ভেন্ডর / সাপ্লায়ার' : 'Vendor / Supplier'})
+                            {locale === 'bn' ? 'vendor (ভেন্ডর / সাপ্লায়ার)' : 'vendor (Vendor / Supplier)'}
                           </option>
                           <option value="super_admin">
-                            <LocalizedText source={"super_admin ("} area="admin" />{locale === 'bn' ? 'সুপার অ্যাডমিন' : 'Super Admin'})
+                            {locale === 'bn' ? 'super_admin (সুপার অ্যাডমিন)' : 'super_admin (Super Admin)'}
                           </option>
                         </select>
                       </div>
@@ -4133,45 +4135,38 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                         </td>
                         {isSuperAdmin && (
                           <td className="p-3 text-right space-x-2">
-                            <Button variant="outline" size="sm" onClick={async () => {
-                              const adminTotpCode = window.prompt(locale === 'bn' ? 'অথেনটিকেটরের নতুন কোড দিন' : 'Enter a fresh authenticator code')?.trim();
-                              if (!adminTotpCode) return;
-                              const res = await fetch('/api/admin/workspace', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operation: 'reset_user_security', targetUserId: u.userId, action: 'reset_password', adminTotpCode }) });
-                              const data = await res.json() as { success?: boolean; oneTimeTempPassword?: string; errorBn?: string };
-                              if (!res.ok || !data.success || !data.oneTimeTempPassword) { setActionFeedback({ type: 'error', text: data.errorBn || (locale === 'bn' ? 'পাসওয়ার্ড রিসেট হয়নি।' : 'Password reset failed.') }); return; }
-                              setCreatedTempCredentials({ username: u.username, tempPassword: data.oneTimeTempPassword, roleSlug: u.roleSlug });
-                              setActionFeedback({ type: 'success', text: locale === 'bn' ? 'অস্থায়ী পাসওয়ার্ড উপরের ইউজার বিভাগে দেখানো হয়েছে।' : 'The temporary password is shown in the user section above.' });
-                              await fetchWorkspace();
-                            }}>{locale === 'bn' ? 'পাসওয়ার্ড রিসেট' : 'Reset password'}</Button>
-                            {u.require2fa && u.totpEnrolled && <Button
+                            <Button
                               variant="outline"
                               size="sm"
-                              onClick={async () => {
-                                const adminTotpCode = window.prompt('অথেনটিকেটর অ্যাপের নতুন TOTP কোড দিন / Enter a fresh authenticator code')?.trim();
-                                if (!adminTotpCode) return;
-                                const res = await fetch('/api/admin/workspace', {
-                                  method: 'POST',
-                                  headers: {
-                                    'Content-Type': 'application/json',
-                                  },
-                                  body: JSON.stringify({
-                                    operation: 'reset_user_security',
-                                    targetUserId: u.userId,
-                                    action: 'reset_2fa',
-                                    adminTotpCode,
-                                  }),
+                              onClick={() => {
+                                setSecurityResetTotp('');
+                                setSecurityResetModal({
+                                  userId: u.userId,
+                                  username: u.username,
+                                  roleSlug: u.roleSlug,
+                                  action: 'reset_password',
                                 });
-                                if (res.ok) {
-                                  setActionFeedback({
-                                    type: 'success',
-                                    text: `@${u.username}-এর 2FA রিসেট করা হয়েছে; ব্যবহারকারী চাইলে আবার চালু করতে পারবেন।`,
-                                  });
-                                  await fetchWorkspace();
-                                }
                               }}
                             >
-                              <LocalizedText source={"2FA রিসেট"} area="admin" />{" "}</Button>
-                            }
+                              {locale === 'bn' ? 'পাসওয়ার্ড রিসেট' : 'Reset password'}
+                            </Button>
+                            {u.require2fa && u.totpEnrolled && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setSecurityResetTotp('');
+                                  setSecurityResetModal({
+                                    userId: u.userId,
+                                    username: u.username,
+                                    roleSlug: u.roleSlug,
+                                    action: 'reset_2fa',
+                                  });
+                                }}
+                              >
+                                <LocalizedText source={"2FA রিসেট"} area="admin" />{" "}
+                              </Button>
+                            )}
                           </td>
                         )}
                       </tr>
@@ -4190,7 +4185,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 </h2>
                 <Badge status="info"><LocalizedText source={"DELETE / UPDATE BLOCKED"} area="admin" /></Badge>
               </div>
-              <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] max-h-72 overflow-y-auto text-xs">
+              <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] text-xs">
                 {(snapshot.auditLogs ?? []).map((log) => (
                   <div
                     key={log.id}
@@ -4242,15 +4237,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               locale={locale}
               isSuperAdmin={isSuperAdmin}
               isVendor={isVendor}
-              brandNameBn={siteSettings.brandNameBn}
-              courier360={snapshot.courier360}
               manualCourierParcels={snapshot.manualCourierParcels ?? []}
               courierAccountsSummary={snapshot.courierAccountsSummary ?? null}
               pickupBatches={snapshot.pickupBatches ?? []}
               remittanceLedger={snapshot.remittanceLedger ?? []}
               courierClaims={snapshot.courierClaims ?? []}
               districtRates={snapshot.districtRates ?? []}
-              availableOrderNos={orders.map((o) => o.orderNo!).filter(Boolean)}
               orders={orders}
               onRefreshWorkspace={fetchWorkspace}
             />
@@ -4490,16 +4482,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         {/* ==================================================================
             TAB: PRE-LAUNCH SECURITY AUDIT & GO-LIVE CENTER
            ================================================================== */}
-        {activeTab === 'phase5_readiness' &&
-          isSuperAdmin &&
-          snapshot.phase5Audit &&
-          snapshot.phase5RoleInspection &&
-          snapshot.phase5LifecycleDryRun && (
+        {activeTab === 'phase5_readiness' && isSuperAdmin && (
             <Phase5ReadinessPanel
               locale={locale}
-              initialAuditReport={snapshot.phase5Audit}
-              initialRoleInspection={snapshot.phase5RoleInspection}
-              initialLifecycleDryRun={snapshot.phase5LifecycleDryRun}
+              initialAuditReport={snapshot.phase5Audit ?? null}
+              initialRoleInspection={snapshot.phase5RoleInspection ?? null}
+              initialLifecycleDryRun={snapshot.phase5LifecycleDryRun ?? null}
               onRefreshWorkspace={fetchWorkspace}
             />
           )}
@@ -4736,7 +4724,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                       : 'bg-surface text-ink border-border hover:bg-bg'
                   }`}
                 >
-                  <LocalizedText source={"🚚 কুরিয়ার ট্র্যাকিং লিংক"} area="admin" />{" "}</button>
+                  <LocalizedText source={"কুরিয়ার ট্র্যাকিং লিংক"} area="admin" />{" "}</button>
 
                 <button
                   type="button"
@@ -4752,7 +4740,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                       : 'bg-surface text-ink border-border hover:bg-bg'
                   }`}
                 >
-                  <LocalizedText source={"🎉 ডেলিভারি সম্পন্ন ও ফিডব্যাক"} area="admin" />{" "}</button>
+                  <LocalizedText source={"ডেলিভারি সম্পন্ন ও ফিডব্যাক"} area="admin" />{" "}</button>
 
                 <button
                   type="button"
@@ -4771,7 +4759,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                       : 'bg-surface text-ink border-border hover:bg-bg'
                   }`}
                 >
-                  <LocalizedText source={"✅ অর্ডার নিশ্চিতকরণ"} area="admin" />{" "}</button>
+                  <LocalizedText source={"অর্ডার নিশ্চিতকরণ"} area="admin" />{" "}</button>
 
                 <button
                   type="button"
@@ -4790,23 +4778,24 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                       : 'bg-surface text-ink border-border hover:bg-bg'
                   }`}
                 >
-                  <LocalizedText source={"📱 বিকাশ অগ্রিম রিমাইন্ডার"} area="admin" />{" "}</button>
+                  <LocalizedText source={"বিকাশ অগ্রিম রিমাইন্ডার"} area="admin" />{" "}</button>
               </div>
             </div>
 
             {/* Editable Message Textarea */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-[11px] font-semibold text-ink">
+                <label htmlFor="admin-message-studio-body" className="text-[11px] font-semibold text-ink">
                   <LocalizedText source={"মেসেজের বিষয়বস্তু (প্রয়োজনমতো পরিবর্তন বা সাজিয়ে নিতে পারেন):"} area="admin" />{" "}</label>
                 <span className="font-mono text-muted text-[10px]">
                   {messageCustomText.length} {" "}<LocalizedText source={"অক্ষর"} area="admin" />{" "}</span>
               </div>
               <textarea
+                id="admin-message-studio-body"
                 rows={11}
                 value={messageCustomText}
                 onChange={(e) => setMessageCustomText(e.target.value)}
-                className="w-full p-3 border border-border rounded-[var(--radius-md)] bg-surface text-ink font-sans text-xs leading-relaxed focus:outline-none focus:ring-1 focus:ring-ink"
+                className="w-full p-3 border border-border rounded-[var(--radius-md)] bg-surface text-ink font-sans text-base md:text-xs leading-relaxed focus:outline-none focus:ring-1 focus:ring-ink"
                 placeholder={uiText("মেসেজের টেক্সট লিখুন...", locale)}
               />
             </div>
@@ -4816,7 +4805,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
                   type="button"
-                  disabled={messageSending}
                   onClick={() => handleDispatchCustomerMessage('wa_me')}
                   className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold rounded-[var(--radius-sm)] flex items-center justify-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
                 >
@@ -4826,7 +4814,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
                 <button
                   type="button"
-                  disabled={messageSending}
                   onClick={() => handleDispatchCustomerMessage('sms_app')}
                   className="px-3 py-2 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold rounded-[var(--radius-sm)] flex items-center justify-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
                 >
@@ -4893,7 +4880,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                     e.target.value as 'all' | 'vendor_approval' | 'stock_alert' | 'order_alert'
                   )
                 }
-                className="min-h-11 px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-surface text-ink text-xs focus:outline-none focus:ring-1 focus:ring-ink cursor-pointer"
+                className="min-h-11 px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-surface text-ink text-base md:text-xs focus:outline-none focus:ring-1 focus:ring-ink cursor-pointer"
               >
                 <option value="all">
                   {locale === 'bn' ? 'সব নোটিফিকেশন' : 'All Notifications'} ({allNotifications.length})
@@ -5054,6 +5041,146 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             </div>
           )}
         </div>
+      </ResponsiveSheet>
+
+      <ResponsiveSheet
+        open={Boolean(securityResetModal)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setSecurityResetModal(null);
+            setSecurityResetTotp('');
+          }
+        }}
+        title={
+          securityResetModal?.action === 'reset_2fa'
+            ? locale === 'bn'
+              ? `@${securityResetModal.username}-এর 2FA রিসেট করুন`
+              : `Reset 2FA for @${securityResetModal?.username}`
+            : locale === 'bn'
+              ? `@${securityResetModal?.username ?? ''}-এর পাসওয়ার্ড রিসেট করুন`
+              : `Reset password for @${securityResetModal?.username ?? ''}`
+        }
+      >
+        {securityResetModal && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const adminTotpCode = securityResetTotp.trim();
+              if (!adminTotpCode) return;
+              setSecurityResetSubmitting(true);
+              try {
+                const res = await fetch('/api/admin/workspace', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    operation: 'reset_user_security',
+                    targetUserId: securityResetModal.userId,
+                    action: securityResetModal.action,
+                    adminTotpCode,
+                  }),
+                });
+                const data = (await res.json()) as {
+                  success?: boolean;
+                  oneTimeTempPassword?: string;
+                  errorBn?: string;
+                };
+                if (!res.ok || !data.success) {
+                  setActionFeedback({
+                    type: 'error',
+                    text:
+                      data.errorBn ||
+                      (locale === 'bn'
+                        ? 'নিরাপত্তা রিসেট সম্পন্ন হয়নি।'
+                        : 'Security reset failed.'),
+                  });
+                  return;
+                }
+                if (securityResetModal.action === 'reset_password') {
+                  if (!data.oneTimeTempPassword) {
+                    setActionFeedback({
+                      type: 'error',
+                      text:
+                        data.errorBn ||
+                        (locale === 'bn'
+                          ? 'পাসওয়ার্ড রিসেট হয়নি।'
+                          : 'Password reset failed.'),
+                    });
+                    return;
+                  }
+                  setCreatedTempCredentials({
+                    username: securityResetModal.username,
+                    tempPassword: data.oneTimeTempPassword,
+                    roleSlug: securityResetModal.roleSlug,
+                  });
+                  setActionFeedback({
+                    type: 'success',
+                    text:
+                      locale === 'bn'
+                        ? 'অস্থায়ী পাসওয়ার্ড উপরের ইউজার বিভাগে দেখানো হয়েছে।'
+                        : 'The temporary password is shown in the user section above.',
+                  });
+                } else {
+                  setActionFeedback({
+                    type: 'success',
+                    text: `@${securityResetModal.username}-এর 2FA রিসেট করা হয়েছে; ব্যবহারকারী চাইলে আবার চালু করতে পারবেন।`,
+                  });
+                }
+                setSecurityResetModal(null);
+                setSecurityResetTotp('');
+                await fetchWorkspace();
+              } catch {
+                setActionFeedback({
+                  type: 'error',
+                  text: locale === 'bn' ? 'নেটওয়ার্ক ত্রুটি।' : 'Network error.',
+                });
+              } finally {
+                setSecurityResetSubmitting(false);
+              }
+            }}
+            className="space-y-4 text-xs"
+          >
+            <Input
+              label={
+                locale === 'bn'
+                  ? 'আপনার অথেনটিকেটর অ্যাপের নতুন ৬-ডিজিট TOTP কোড দিন *'
+                  : 'Enter a fresh 6-digit authenticator TOTP code *'
+              }
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              value={securityResetTotp}
+              onChange={(e) => setSecurityResetTotp(e.target.value)}
+              required
+            />
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSecurityResetModal(null);
+                  setSecurityResetTotp('');
+                }}
+              >
+                {locale === 'bn' ? 'বাতিল' : 'Cancel'}
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                disabled={securityResetSubmitting || !securityResetTotp.trim()}
+              >
+                {securityResetSubmitting
+                  ? locale === 'bn'
+                    ? 'প্রক্রিয়াকরণ...'
+                    : 'Processing...'
+                  : locale === 'bn'
+                    ? 'নিশ্চিত ও রিসেট করুন'
+                    : 'Confirm Reset'}
+              </Button>
+            </div>
+          </form>
+        )}
       </ResponsiveSheet>
 
       <OperationalHelpModal

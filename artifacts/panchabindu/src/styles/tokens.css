@@ -22,7 +22,7 @@
   --color-success: #15803D;
   --color-warning: #B45309;
   --color-danger: #B91C1C;
-  --color-info: #2563EB; /* Overridable by Admin Branding Settings */
+  --color-info: #1D4ED8; /* WCAG AA >= 4.5:1 on bg-bg, bg-surface, and bg-info/10 */
 
   /* 2b. Botanical Editorial — Storefront Design Tokens (Variation 2) */
   --store-bg: #FDFCF8;

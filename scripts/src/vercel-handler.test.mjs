@@ -107,6 +107,15 @@ test('Diagnostics reports runtime and persistence without secrets', async () => 
     const echo = await probe.json();
     assert.equal(echo.ok, true);
     assert.equal(echo.receivedBytes, 17);
+
+    const oversized = await fetch(`${base}/api/diagnostics`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', connection: 'close' },
+      body: JSON.stringify({ pad: 'a'.repeat(1024 * 1024 + 64) }),
+    });
+    assert.equal(oversized.status, 413);
+    const oversizedBody = await oversized.json();
+    assert.equal(oversizedBody.error, 'PAYLOAD_TOO_LARGE');
   } finally {
     await server.stop();
   }

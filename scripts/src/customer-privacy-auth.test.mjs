@@ -65,3 +65,53 @@ test('unauthenticated reveal is rejected with 403 and leaks no phone', async () 
   const body = await response.json();
   assert.equal(body.fullPhone, undefined);
 });
+
+test('authenticated reveal without CSRF token is rejected with 403 and leaks no phone', async () => {
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevSandbox = process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH;
+  const prevBypass = process.env.PANCHABINDU_BYPASS_AUTH;
+  const prevEncKey = process.env.CREDENTIALS_ENCRYPTION_KEY;
+  process.env.NODE_ENV = 'test';
+  process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH = '1';
+  process.env.PANCHABINDU_BYPASS_AUTH = '0';
+  process.env.CREDENTIALS_ENCRYPTION_KEY =
+    prevEncKey || '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+  const cryptoMod = await import(
+    new URL('../../artifacts/api-server/imported/src/lib/security/crypto-session.ts', import.meta.url).href
+  );
+  const { readAdminStore } = await import(
+    new URL('../../artifacts/api-server/imported/src/lib/admin/phase4a-service.ts', import.meta.url).href
+  );
+  const adminUser = readAdminStore().users.find((u) => u.roleSlug === 'super_admin');
+  assert.ok(adminUser);
+  const session = cryptoMod.createAdminSession({
+    userId: adminUser.userId,
+    username: adminUser.username,
+    roleSlug: 'super_admin',
+  });
+  try {
+    const response = await route.POST(
+      new Request('http://127.0.0.1:3112/api/admin/customer-privacy', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          origin: 'http://127.0.0.1:3112',
+          cookie: `${cryptoMod.ADMIN_SESSION_COOKIE_NAME}=${session.token}`,
+        },
+        body: JSON.stringify({ action: 'reveal', phoneKey: PHONE }),
+      })
+    );
+    assert.equal(response.status, 403);
+    const body = await response.json();
+    assert.equal(body.fullPhone, undefined);
+  } finally {
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevNodeEnv;
+    if (prevSandbox === undefined) delete process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH;
+    else process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH = prevSandbox;
+    if (prevBypass === undefined) delete process.env.PANCHABINDU_BYPASS_AUTH;
+    else process.env.PANCHABINDU_BYPASS_AUTH = prevBypass;
+    if (prevEncKey === undefined) delete process.env.CREDENTIALS_ENCRYPTION_KEY;
+    else process.env.CREDENTIALS_ENCRYPTION_KEY = prevEncKey;
+  }
+});

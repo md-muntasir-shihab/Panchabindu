@@ -1,10 +1,12 @@
+import fs from 'node:fs';
 import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
 
 const BASE = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000';
+const DEFAULT_LINUX_CHROME = '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell';
 const CHROME_PATH =
   process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
-  '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell';
+  (fs.existsSync(DEFAULT_LINUX_CHROME) ? DEFAULT_LINUX_CHROME : undefined);
 
 const VIEWPORTS = [
   { name: '360x800', width: 360, height: 800, mobile: true },
@@ -30,7 +32,8 @@ async function openSidebarIfCollapsed(page) {
 
 async function navigateToPrintEngine(page, isMobile) {
   await page.goto(`${BASE}/admin`, { waitUntil: 'networkidle' });
-  await page.waitForTimeout(500);
+  await page.locator('header h1').first().waitFor({ state: 'visible', timeout: 15000 });
+  await page.waitForTimeout(250);
 
   if (isMobile) {
     const mobileNavPrint = page.locator('nav button', { hasText: /Print|প্রিন্ট/i }).first();

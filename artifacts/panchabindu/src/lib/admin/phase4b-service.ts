@@ -10,11 +10,9 @@ import path from 'node:path';
 import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store';
 import type {
   CourierProvider,
-  EscrowBucket,
   OrderStatus,
   PayoutStatus,
   ReturnFaultType,
-  VendorLedgerEntryType,
   VendorStatus,
 } from '../../types/database.types';
 import type {

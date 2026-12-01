@@ -12,6 +12,7 @@ import { backendRoute } from '@/src/lib/db/backend-route';
 import { getActorSecurityContext } from '@/src/lib/admin/phase4a-service';
 import { canAccessAdminWorkspace } from '@/src/types/permissions';
 import {
+  ADMIN_SESSION_COOKIE_NAME,
   extractAdminSessionTokenFromRequest,
   verifyAdminSessionToken,
 } from '@/src/lib/security/crypto-session';
@@ -53,12 +54,19 @@ interface AnalyticsOverviewDTO {
 
 function authorizedStaff(req: ApiRequest) {
   try {
-    const session = verifyAdminSessionToken(extractAdminSessionTokenFromRequest(req));
+    const rawToken =
+      req.cookies?.get?.(ADMIN_SESSION_COOKIE_NAME)?.value ??
+      extractAdminSessionTokenFromRequest(req);
+    const session = verifyAdminSessionToken(rawToken);
     const actor =
       session && session.purpose !== 'enrollment'
         ? getActorSecurityContext(session.userId)
         : null;
-    return session && actor && canAccessAdminWorkspace(actor)
+    return session &&
+      actor &&
+      session.roleSlug === actor.roleSlug &&
+      canAccessAdminWorkspace(actor) &&
+      actor.roleSlug === 'super_admin'
       ? { actor, session }
       : null;
   } catch {

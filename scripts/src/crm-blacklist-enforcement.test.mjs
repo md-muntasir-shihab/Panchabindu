@@ -23,7 +23,7 @@ async function getAdminContext() {
     csrfToken: data.csrfToken || '',
     cookie: cookiePair,
     blacklistedPhones: data.blacklistedPhones ?? {},
-    abandonedCarts: data.abandonedCarts ?? [],
+    abandonedCarts: data.phase6Overview?.abandonedCarts ?? data.abandonedCarts ?? [],
   };
 }
 

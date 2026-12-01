@@ -20,7 +20,6 @@ import {
   ExternalLink,
   GitFork,
   KeyRound,
-  Layers,
   MessageSquare,
   Package,
   PackagePlus,
@@ -31,7 +30,6 @@ import {
   Save,
   Search,
   ShieldAlert,
-  Tag,
   User,
   Wallet,
   XCircle,
@@ -168,7 +166,7 @@ const FIELD_LABELS: Record<string, { bn: string; en: string }> = {
 };
 
 const inputCls =
-  'w-full min-h-[42px] px-3 py-2 text-xs bg-bg text-ink border border-border rounded-[var(--radius-md)] focus:outline-2 focus:outline-offset-0 focus:outline-ink';
+  'w-full min-h-[44px] px-3 py-2 text-base md:text-xs bg-bg text-ink border border-border rounded-[var(--radius-md)] focus:outline-2 focus:outline-offset-0 focus:outline-ink';
 
 function fmtDate(iso: string | null | undefined, locale: 'bn' | 'en'): string {
   if (!iso) return '—';
@@ -972,6 +970,7 @@ export function VendorsHubPanel({
           {showIntakeForm && (
             <AdminStockIntakeForm
               locale={locale}
+              isSuperAdmin={isSuperAdmin}
               productVariants={intakeVariantOptions}
               busy={busyAction === 'stock-intake'}
               onSubmit={async (payload) => {
@@ -2306,6 +2305,7 @@ function Vendor360ProfileBody({
             {showProfileIntake && intakeOptions.length > 0 && (
               <AdminStockIntakeForm
                 locale={locale}
+                isSuperAdmin={isSuperAdmin}
                 productVariants={intakeOptions}
                 busy={busyAction === 'profile-stock-intake'}
                 onSubmit={async (payload) => {
@@ -2629,11 +2629,13 @@ function Vendor360ProfileBody({
 
 function AdminStockIntakeForm({
   locale,
+  isSuperAdmin = false,
   productVariants,
   busy,
   onSubmit,
 }: {
   locale: 'bn' | 'en';
+  isSuperAdmin?: boolean;
   productVariants: StockIntakeVariantDTO[];
   busy: boolean;
   onSubmit: (payload: {
@@ -2740,16 +2742,18 @@ function AdminStockIntakeForm({
             onChange={(e) => setRejectedQty(e.target.value)}
           />
         </label>
-        <label className="space-y-1">
-          <span className="font-medium text-ink">{t('ইউনিট ক্রয়মূল্য (৳)', 'Unit Cost (৳)')}</span>
-          <input
-            type="number"
-            min={1}
-            className={cn(inputCls, 'font-mono')}
-            value={unitCostBdt}
-            onChange={(e) => setUnitCostBdt(e.target.value)}
-          />
-        </label>
+        {isSuperAdmin && (
+          <label className="space-y-1">
+            <span className="font-medium text-ink">{t('ইউনিট ক্রয়মূল্য (৳)', 'Unit Cost (৳)')}</span>
+            <input
+              type="number"
+              min={1}
+              className={cn(inputCls, 'font-mono')}
+              value={unitCostBdt}
+              onChange={(e) => setUnitCostBdt(e.target.value)}
+            />
+          </label>
+        )}
         <label className="space-y-1">
           <span className="font-medium text-ink">{t('চালান নম্বর *', 'Challan Ref *')}</span>
           <input

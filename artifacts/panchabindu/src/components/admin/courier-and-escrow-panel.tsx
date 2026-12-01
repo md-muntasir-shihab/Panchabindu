@@ -17,7 +17,6 @@ import * as React from 'react';
 import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
 import {
   Truck,
-  PackageCheck,
   AlertTriangle,
   Printer,
   Wallet,
@@ -30,17 +29,12 @@ import {
   ExternalLink,
   FileCheck,
   CalendarClock,
-  DollarSign,
   CreditCard,
-  FileText,
-  Filter,
   PlusCircle,
   Eye,
   ArrowUpRight,
-  Tag,
   Box,
   User,
-  Calendar,
   Percent,
 } from 'lucide-react';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
@@ -51,7 +45,6 @@ import type {
 } from '@/types/database.types';
 import type { OrderGridRowDTO, VendorEscrowBalance } from '@/types/domain';
 import type {
-  Courier360ProviderSummary,
   CourierClaimRecord,
   CourierRemittanceLedgerRecord,
   DistrictRateOverrideRecord,
@@ -65,9 +58,7 @@ import type {
 } from '@/lib/admin/phase4b-service';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
-import { getLiveCourierTrackingUrl } from '@/lib/courier/tracking-urls';
 import { Badge, Button, Card, InfoTooltip, Input } from '../ui/primitives';
-import { Code128BarcodeSvg } from './print-engine-panel';
 import { CourierReceivablesPanel } from './courier-receivables-panel';
 import { CourierBulkCsvPanel } from './courier-bulk-csv-panel';
 
@@ -161,15 +152,12 @@ export interface Courier360AndRatesPanelProps {
   locale: 'bn' | 'en';
   isSuperAdmin: boolean;
   isVendor: boolean;
-  brandNameBn: string;
-  courier360: Courier360ProviderSummary[];
   manualCourierParcels?: ManualCourierParcelRecord[];
   courierAccountsSummary?: ManualCourierAccountsSummary | null;
   pickupBatches: PickupBatchRecord[];
   remittanceLedger: CourierRemittanceLedgerRecord[];
   courierClaims: CourierClaimRecord[];
   districtRates: DistrictRateOverrideRecord[];
-  availableOrderNos: string[];
   orders?: Array<Partial<OrderGridRowDTO>>;
   onRefreshWorkspace: () => Promise<void>;
 }
@@ -287,14 +275,15 @@ export function Courier360AndRatesPanel({
             className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end text-xs"
           >
             <div className="space-y-1.5">
-              <label className="block font-medium text-ink"><LocalizedText source={"জেলা নির্বাচন"} area="admin" /></label>
+              <label htmlFor="courier-rate-district-select" className="block font-medium text-ink"><LocalizedText source={"জেলা নির্বাচন"} area="admin" /></label>
               <select
+                id="courier-rate-district-select"
                 aria-label={uiText("Select district to edit rate", locale)}
                 value={selectedDistrictId}
                 onChange={(e) =>
                   handleDistrictSelectionChange(Number(e.target.value))
                 }
-                className="w-full min-h-[42px] px-3 py-1.5 bg-bg text-ink border border-border rounded-[var(--radius-md)]"
+                className="w-full min-h-[44px] px-3 py-1.5 bg-bg text-ink text-base md:text-xs border border-border rounded-[var(--radius-md)]"
               >
                 {districtRates.map((d) => (
                   <option key={d.districtId} value={d.districtId}>
@@ -508,7 +497,7 @@ export function VendorEscrowAndReturnPanel({
   const [onbPhone, setOnbPhone] = React.useState('');
   const [onbCommBp, setOnbCommBp] = React.useState('1500');
   const [onbHoldDays, setOnbHoldDays] = React.useState('7');
-  const [onbPayoutMethod, setOnbPayoutMethod] = React.useState('বিকাশ মার্চেন্ট');
+  const [onbPayoutMethod] = React.useState('বিকাশ মার্চেন্ট');
   const [onbPayoutAcc, setOnbPayoutAcc] = React.useState('');
   const [onbAnswers15, setOnbAnswers15] = React.useState<Record<string, string>>(
     () =>
@@ -1797,12 +1786,13 @@ export function VendorEscrowAndReturnPanel({
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <label className="block font-medium text-ink"><LocalizedText source={"অর্ডার নম্বর *"} area="admin" /></label>
+                    <label htmlFor="four-way-return-order-select" className="block font-medium text-ink"><LocalizedText source={"অর্ডার নম্বর *"} area="admin" /></label>
                     <select
+                      id="four-way-return-order-select"
                       aria-label="Order for 4-way return"
                       value={retOrderNo}
                       onChange={(e) => setRetOrderNo(e.target.value)}
-                      className="w-full min-h-[42px] px-3 py-1.5 bg-bg text-ink border border-border rounded-[var(--radius-md)] font-mono focus:outline-none focus:ring-1 focus:ring-ink"
+                      className="w-full min-h-[44px] px-3 py-1.5 bg-bg text-ink text-base md:text-xs border border-border rounded-[var(--radius-md)] font-mono focus:outline-none focus:ring-1 focus:ring-ink"
                     >
                       {availableOrderNos.map((no) => (
                         <option key={no} value={no}>
@@ -1813,15 +1803,16 @@ export function VendorEscrowAndReturnPanel({
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="block font-medium text-ink">
+                    <label htmlFor="four-way-return-fault-select" className="block font-medium text-ink">
                       <LocalizedText source={"রিটার্ন / ক্ষতির দায় (Fault Classification) *"} area="admin" />{" "}</label>
                     <select
+                      id="four-way-return-fault-select"
                       aria-label="Return fault classification"
                       value={retFaultType}
                       onChange={(e) =>
                         setRetFaultType(e.target.value as ReturnFaultType)
                       }
-                      className="w-full min-h-[42px] px-3 py-1.5 bg-bg text-ink border border-border rounded-[var(--radius-md)] focus:outline-none focus:ring-1 focus:ring-ink"
+                      className="w-full min-h-[44px] px-3 py-1.5 bg-bg text-ink text-base md:text-xs border border-border rounded-[var(--radius-md)] focus:outline-none focus:ring-1 focus:ring-ink"
                     >
                       <option value="WAREHOUSE_PACKAGING_FAULT">
                         <LocalizedText source={"১. গুদাম/প্যাকেজিং ভুল (ভেন্ডর পূর্ণ পাওনা পাবে, ক্ষতি প্ল্যাটফর্মের)"} area="admin" />{" "}</option>
@@ -2951,7 +2942,6 @@ export function VendorEscrowAndReturnPanel({
                           className="p-3 border border-border rounded-[var(--radius-md)] bg-surface space-y-2.5 hover:border-ink transition-colors"
                         >
                           <div className="flex gap-3 items-start">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={`https://picsum.photos/seed/${p.variantId}/300/200`}
                               alt={p.productNameBn}

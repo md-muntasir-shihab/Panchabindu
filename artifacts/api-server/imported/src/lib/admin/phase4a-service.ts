@@ -1891,11 +1891,23 @@ export function executeOrderGridAction(
       });
     } else if (payload.actionType === 'attach_tracking') {
       const nextTracking = payload.trackingCode?.trim() || ord.trackingCode?.trim() || '';
-      if (!nextTracking) {
+      const placeholderTrackings = new Set([
+        'none',
+        'n/a',
+        'na',
+        'null',
+        'undefined',
+        'nil',
+        '-',
+        '--',
+        'pending',
+        'test',
+      ]);
+      if (!nextTracking || nextTracking.length < 3 || placeholderTrackings.has(nextTracking.toLowerCase())) {
         results.push({
           orderNo: ord.orderNo,
           ok: false,
-          messageBn: 'কুরিয়ার ট্র্যাকিং কোড আবশ্যক।',
+          messageBn: 'সঠিক কুরিয়ার ট্র্যাকিং কোড আবশ্যক (কমপক্ষে ৩ অক্ষর, N/A বা none গ্রহণযোগ্য নয়)।',
         });
         continue;
       }
@@ -1918,7 +1930,24 @@ export function executeOrderGridAction(
         continue;
       }
 
+      const currentOrderNo = ord.orderNo;
       const nextProvider = payload.courierProvider ?? ord.courierProvider ?? 'steadfast';
+      const dupTrackingOrder = erpState.orders.find(
+        (other) =>
+          other.orderNo !== currentOrderNo &&
+          other.status !== 'cancelled' &&
+          other.status !== 'returned' &&
+          other.courierProvider === nextProvider &&
+          (other.trackingCode ?? '').trim().toUpperCase() === nextTracking.toUpperCase()
+      );
+      if (dupTrackingOrder) {
+        results.push({
+          orderNo: ord.orderNo,
+          ok: false,
+          messageBn: `ট্র্যাকিং কোড "${nextTracking}" ইতোমধ্যে অর্ডার ${dupTrackingOrder.orderNo}-এ ব্যবহৃত হয়েছে।`,
+        });
+        continue;
+      }
       const rawCustomName =
         payload.customCourierName !== undefined
           ? (payload.customCourierName ?? '').trim()
@@ -2218,7 +2247,7 @@ export function executeOrderGridAction(
         meta.internalStaffNote = payload.staffNote.trim();
       }
 
-      let outcomeMessageBn = '';
+      let outcomeMessageBn: string;
       if (statusOutcome === 'confirmed_yes') {
         if (ord.status === 'pending_confirmation') {
           const result = transition('confirmed');
@@ -2566,10 +2595,14 @@ export function updateFullOrderDetails(
     (o) => o.status === 'returned' || o.status === 'return_initiated'
   ).length;
 
+  const blacklistStore = readAdminStore();
+  const isCustomerBlacklisted = Boolean(
+    normPhone && Object.prototype.hasOwnProperty.call(blacklistStore.blacklistedPhones, normPhone)
+  );
   const riskResult = calculateOrderRiskScore({
     customerTotalOrders: customerPastOrders.length,
     customerReturnedOrders: customerReturnedCount,
-    isCustomerBlacklisted: false,
+    isCustomerBlacklisted,
     addressQualityScore: addressQuality.score,
     districtSuccessRateBp: 8800,
     totalPayablePoisha,

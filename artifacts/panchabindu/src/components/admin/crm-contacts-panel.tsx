@@ -156,7 +156,7 @@ export function CrmContactsPanel({
         cancelledOrders: 0,
         deliverySuccessRateBp: 0,
         isRepeatCustomer: false,
-        fraudScore: blEntry ? 90 : 0,
+        fraudScore: blEntry ? 95 : 0,
         isBlacklisted: Boolean(blEntry),
         blacklistReasonBn: blEntry?.reasonBn ?? null,
         blacklistedAt: blEntry?.addedAt ?? null,
@@ -250,7 +250,7 @@ export function CrmContactsPanel({
       entry.isBlacklisted = true;
       entry.blacklistReasonBn = bl.reasonBn;
       entry.blacklistedAt = bl.addedAt;
-      entry.fraudScore = Math.max(entry.fraudScore, 90);
+      entry.fraudScore = Math.max(entry.fraudScore, 95);
     }
 
     // 6. Attach Manual Payment Submissions (by orderNo or senderPhone)
