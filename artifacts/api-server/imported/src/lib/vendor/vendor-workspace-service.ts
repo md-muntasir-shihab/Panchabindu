@@ -685,13 +685,14 @@ export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspace
   const unpaidHeldPayoutsPoisha = payouts
     .filter((p) => p.status === 'requested' || p.status === 'approved')
     .reduce((sum, p) => sum + p.requestedAmountPoisha, 0);
+  // escrow.availablePoisha already includes negative POST_PAYOUT_CLAWBACK entries,
+  // so subtracting clawbackDebtPoisha again would double-count debt.
   const totalOwedPoisha = Math.max(
     0,
     escrow.pendingPoisha +
       escrow.lockedPoisha +
       escrow.availablePoisha +
-      unpaidHeldPayoutsPoisha -
-      escrow.clawbackDebtPoisha
+      unpaidHeldPayoutsPoisha
   );
 
   const scorecardRow = computeVendorPerformanceScorecards().find(
@@ -848,6 +849,26 @@ export interface VendorProductInput {
 /** Minimum platform margin on a vendor-created product, in basis points of retail. */
 export const VENDOR_MIN_PLATFORM_MARGIN_BP = 500;
 
+function isSafeVendorMediaUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return false;
+  }
+  if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
+  try {
+    const parsed = new URL(trimmed);
+    return (
+      (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+      !parsed.username &&
+      !parsed.password
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function vendorUpsertProduct(
   actor: ActorSecurityContext,
   input: VendorProductInput
@@ -889,7 +910,16 @@ export function vendorUpsertProduct(
     return { success: false, errorBn: 'কমপক্ষে একটি ভ্যারিয়েন্ট যোগ করতে হবে।' };
   }
 
+  for (const imageUrl of input.images ?? []) {
+    if (!isSafeVendorMediaUrl(imageUrl)) {
+      return { success: false, errorBn: 'ছবির লিংকটি বৈধ http/https বা সাইট পাথ হতে হবে।' };
+    }
+  }
+
   for (const variant of input.variants) {
+    if (variant.imageUrl && !isSafeVendorMediaUrl(variant.imageUrl)) {
+      return { success: false, errorBn: 'ভ্যারিয়েন্ট ছবির লিংকটি বৈধ http/https বা সাইট পাথ হতে হবে।' };
+    }
     if (!Number.isSafeInteger(variant.supplierCostPoisha) || !Number.isSafeInteger(variant.salePricePoisha) ||
         variant.supplierCostPoisha <= 0 || variant.salePricePoisha <= 0) {
       return { success: false, errorBn: 'ক্রয়মূল্য ও বিক্রয়মূল্য শূন্যের বেশি পূর্ণসংখ্যা পয়সায় হতে হবে।' };

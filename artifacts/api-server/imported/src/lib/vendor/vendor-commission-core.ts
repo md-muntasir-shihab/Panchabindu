@@ -558,17 +558,19 @@ export function buildCommissionHistory(
 
     orderLines.forEach((line, index) => {
       const quantity = line.quantity;
+      const isReversed = escrow.stage === 'reversed';
       const lineSubtotal = line.lineSubtotalPoisha;
       const lineDiscount = Math.max(0, line.lineDiscountPoisha ?? 0);
-      const netSale = Math.max(0, lineSubtotal - lineDiscount);
-      const commission = Math.max(
+      const netSale = isReversed ? 0 : Math.max(0, lineSubtotal - lineDiscount);
+      const rawCommission = Math.max(
         0,
         line.lineNetPlatformMarginPoisha ??
           Math.max(0, line.snapPlatformMarginPoisha * quantity - lineDiscount)
       );
+      const commission = isReversed ? 0 : rawCommission;
       const grossPayable = payables[index];
       const returnDebit = Math.min(grossPayable, debitShares[index] ?? 0);
-      const payable = Math.max(0, grossPayable - returnDebit);
+      const payable = isReversed ? 0 : Math.max(0, grossPayable - returnDebit);
 
       built.push({
         entryId: `${orderNoKey}:${line.variantId}`,
@@ -588,10 +590,10 @@ export function buildCommissionHistory(
         quantity,
         unitSalePricePoisha: line.snapUnitSalePricePoisha,
         lineSubtotalPoisha: lineSubtotal,
-        lineDiscountPoisha: lineDiscount,
+        lineDiscountPoisha: isReversed ? 0 : lineDiscount,
         netSalePoisha: netSale,
         commissionBp: commissionBpOf(line.snapPlatformMarginPoisha, line.snapUnitSalePricePoisha),
-        effectiveCommissionBp: commissionBpOf(commission, netSale),
+        effectiveCommissionBp: isReversed ? 0 : commissionBpOf(commission, netSale),
         commissionPoisha: commission,
         payablePoisha: payable,
         grossPayablePoisha: grossPayable,
@@ -608,7 +610,7 @@ export function buildCommissionHistory(
         // in a payout; the row then reports the payable as settled and the
         // remainder lives in the escrow clawback balance, never as a negative.
         settledPoisha: Math.min(payable, settledShares[index] ?? 0),
-        settledAt: settlement?.settledAt ?? null,
+        settledAt: isReversed ? null : (settlement?.settledAt ?? null),
       });
     });
   }

@@ -7,9 +7,29 @@ import { readPhase4BStore } from '@/src/lib/admin/phase4b-service';
 // Spreadsheet formula protection is applied to all text cells, including
 // whitespace/control-prefixed formulas; numeric poisha stays numeric.
 function textCell(value: string | null): string {
-  let text = value ?? '';
-  if (/^[\s\u0000-\u001f\u007f]*[=+\-@]/u.test(text) || /^[\t\r\n]/u.test(text)) text = `'${text}`;
-  return `"${text.replace(/"/g, '""')}"`;
+  const normalized = String(value ?? '').replace(/\r\n|\r|\n/g, ' ');
+  let firstVisibleIndex = 0;
+  while (
+    firstVisibleIndex < normalized.length &&
+    (normalized.charCodeAt(firstVisibleIndex) <= 0x20 ||
+      normalized.charCodeAt(firstVisibleIndex) === 0x7f)
+  ) {
+    firstVisibleIndex += 1;
+  }
+  const firstVisibleChar = normalized.charAt(firstVisibleIndex);
+  const needsPrefix =
+    normalized.startsWith('\t') ||
+    firstVisibleChar === '=' ||
+    firstVisibleChar === '+' ||
+    firstVisibleChar === '-' ||
+    firstVisibleChar === '@' ||
+    firstVisibleChar === '|' ||
+    firstVisibleChar === '\uFF1D' ||
+    firstVisibleChar === '\uFF0B' ||
+    firstVisibleChar === '\uFF0D' ||
+    firstVisibleChar === '\uFF20';
+  const safe = needsPrefix ? `'${normalized}` : normalized;
+  return `"${safe.replace(/"/g, '""')}"`;
 }
 function validDay(value: string | null): value is string {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;

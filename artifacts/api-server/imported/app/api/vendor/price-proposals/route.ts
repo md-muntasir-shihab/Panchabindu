@@ -17,7 +17,7 @@ const proposalSchema = z.object({
   proposedSupplierCostPoisha: z.number().int().min(100, 'ক্রয়মূল্য কমপক্ষে ১ টাকা হতে হবে।'),
   proposedSalePricePoisha: z.number().int().min(100, 'বিক্রয়মূল্য কমপক্ষে ১ টাকা হতে হবে।'),
   reasonBn: z.string().trim().min(2, 'পরিবর্তনের কারণ লিখুন।').max(500),
-});
+}).strict();
 
 async function handlePOST(req: NextRequest) {
   const auth = authenticateVendorRequest(req, { requireCsrf: true });

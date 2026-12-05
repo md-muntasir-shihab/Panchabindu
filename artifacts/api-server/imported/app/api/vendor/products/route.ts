@@ -23,7 +23,7 @@ const variantSchema = z.object({
   supplierCostPoisha: z.number().int().positive('ক্রয়মূল্য শূন্যের বেশি হতে হবে।'),
   salePricePoisha: z.number().int().positive('বিক্রয়মূল্য শূন্যের বেশি হতে হবে।'),
   weightGrams: z.number().int().positive().max(50_000).optional(),
-});
+}).strict();
 
 const productSchema = z.object({
   action: z.literal('upsert'),
@@ -51,14 +51,14 @@ const productSchema = z.object({
     lowStockThreshold: z.number().int().min(0).max(10_000).optional(),
     leadTimeDays: z.number().int().min(0).max(60).optional(),
     variants: z.array(variantSchema).min(1, 'কমপক্ষে একটি ভ্যারিয়েন্ট যোগ করুন।').max(30),
-  }),
-});
+  }).strict(),
+}).strict();
 
 const statusSchema = z.object({
   action: z.literal('set_status'),
   productId: z.string().min(1),
   status: z.enum(['draft', 'active', 'archived']),
-});
+}).strict();
 
 const bodySchema = z.discriminatedUnion('action', [productSchema, statusSchema]);
 

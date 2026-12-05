@@ -21,7 +21,7 @@ const onboardingSchema = z.object({
       (rec) => Object.keys(rec).every((k) => ALLOWED_ONBOARDING_KEYS.has(k)),
       'অজানা অনবোর্ডিং প্রশ্ন কী গ্রহণযোগ্য নয়।'
     ),
-});
+}).strict();
 
 async function handlePOST(req: NextRequest) {
   const auth = authenticateVendorRequest(req, { requireCsrf: true });
