@@ -70,34 +70,6 @@ export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideIte
       '• Blacklist mutations are restricted to Super Admin accounts.',
     ],
   },
-  analytics: {
-    titleBn: 'অ্যানালিটিক্স (ভিজিটর ও পণ্য)',
-    titleEn: 'Visitor & Product Analytics',
-    purposeBn:
-      'প্রথম-পক্ষের (first-party) ভিজিট, পণ্য-দর্শন, ফানেল ও স্টোরেজ-হেলথ এক জায়গায় — সম্মতি ছাড়া কোনো ডেটা সংগ্রহ হয় না।',
-    purposeEn:
-      'First-party visits, product interest, funnel and storage health in one place — nothing is collected without visitor consent.',
-    workflowBn: [
-      '১. আজ / ৭ দিন / ৩০ দিন বেছে নিয়ে ভিউ, ভিজিটর, সেশন ও কার্টে যোগ দেখুন।',
-      '২. পণ্য তালিকা থেকে বেশি দেখা-কম বিক্রি হওয়া পণ্য খুঁজে বের করুন।',
-      '৩. স্টোরেজ হেলথ কার্ড দেখুন — ৭০% ছাড়ালে ফ্রি-টিয়ার সীমার সতর্কতা।',
-    ],
-    workflowEn: [
-      '1. Pick Today / 7 days / 30 days to read views, visitors, sessions and add-to-carts.',
-      '2. Use the product list to spot high-interest, low-sales items.',
-      '3. Watch the storage-health card — it warns at 70% of the event cap.',
-    ],
-    rulesBn: [
-      '• গ্রাহক সম্মতি না দিলে বা “না” বললে কোনো ইভেন্ট পাঠানো হয় না।',
-      '• রেভিনিউ সবসময় অর্ডার ডকুমেন্ট থেকে আসে — ব্রাউজারের পাঠানো কোনো দাম গ্রহণ করা হয় না।',
-      '• শুধুমাত্র সুপার অ্যাডমিন এই স্ক্রিন দেখতে পারেন।',
-    ],
-    rulesEn: [
-      '• No events are sent before consent, and none after a visitor declines.',
-      '• Revenue always comes from the orders document; browser-sent prices are never trusted.',
-      '• Only Super Admin accounts can open this screen.',
-    ],
-  },
   orders_grid: {
     titleBn: 'অর্ডার মাস্টার গ্রিড ও ভেরিফিকেশন (Orders Grid)',
     titleEn: 'Orders Master Grid & Verification',
@@ -273,27 +245,27 @@ export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideIte
     ],
   },
   sync_health: {
-    titleBn: 'সিঙ্ক ও লাইভ কানেকশন হেলথ (Sync & Health)',
-    titleEn: 'Google Sheets Sync & Live Connectivity Health',
-    purposeBn: 'Supabase, Vercel, কুরিয়ার, Cron এবং ফ্রন্টএন্ড-ব্যাকএন্ড সংযোগের লাইভ অবস্থা যাচাই এবং Google Sheets ওয়ান-ওয়ে মিরর সিঙ্ক।',
-    purposeEn: 'Live connectivity diagnostics for Supabase, Vercel, couriers, cron, and API bridge alongside Google Sheets one-way mirror sync.',
+    titleBn: 'সিঙ্ক, হেলথ ও অ্যানালিটিক্স (Sync, Health & Analytics)',
+    titleEn: 'Sync, Connectivity Health & Visitor Analytics',
+    purposeBn: 'Supabase, Vercel, কুরিয়ার, স্টোরেজ, API ব্রিজের লাইভ অবস্থা যাচাই, Google Sheets ওয়ান-ওয়ে মিরর সিঙ্ক এবং সম্মতিভিত্তিক ভিজিটর ও পণ্য অ্যানালিটিক্স।',
+    purposeEn: 'Unified System & Security hub combining live infrastructure diagnostics, event storage telemetry, 8-tab Google Sheets mirror sync, and consent-gated visitor & product analytics.',
     workflowBn: [
-      '১. লাইভ হেলথ ট্যাবে Supabase RPC ল্যাটেন্সি, Vercel রানটাইম, মিডিয়া স্টোরেজ ও Env ক্রেডেনশিয়াল অবস্থা দেখুন।',
-      '২. Google Sheets সিঙ্ক ট্যাবে ইনক্রিমেন্টাল বা ফুল রিসিঙ্ক চালান অথবা ৮-ট্যাব JSON স্ন্যাপশট ডাউনলোড করুন।',
-      '৩. Apps Script (Code.gs) কপি করে Google Sheet-এ ডিপ্লয় করুন এবং URL সার্ভার Env-এ সেট করুন।',
+      '১. লাইভ হেলথ ট্যাবে Supabase RPC ল্যাটেন্সি, Vercel রানটাইম, ইভেন্ট স্টোরেজ ক্যাপাসিটি, JS এরর ও Env ক্রেডেনশিয়াল অবস্থা দেখুন।',
+      '২. Google Sheets সিঙ্ক ট্যাবে ইনক্রিমেন্টাল বা ফুল রিসিঙ্ক চালান, ৮-ট্যাব JSON স্ন্যাপশট ডাউনলোড করুন অথবা Code.gs ওয়েবঅ্যাপ সেটআপ করুন।',
+      '৩. অ্যানালিটিক্স ট্যাবে আজ / ৭ দিন / ৩০ দিনের ভিজিটর, শীর্ষ পণ্যের গড় ডুয়েল সময়, কনভার্সন ফানেল ও ২৪ ঘণ্টার হিটম্যাপ বিশ্লেষণ করুন।',
     ],
     workflowEn: [
-      '1. Inspect live Supabase RPC latency, Vercel runtime, storage, and env readiness in Live Health.',
-      '2. Run Incremental or Full Resync in Google Sheets Sync, or download an 8-tab JSON snapshot.',
-      '3. Deploy the Code.gs Web App script in Google Sheets and set GOOGLE_SHEETS_APPS_SCRIPT_URL in server env.',
+      '1. Inspect live Supabase RPC latency, Vercel runtime, event storage cap, JS error count, and env readiness in Live Health.',
+      '2. Run Incremental or Full Resync in Google Sheets Sync, download an 8-tab JSON snapshot, or copy Code.gs.',
+      '3. Switch to Visitor & Product Analytics for Today/7d/30d traffic, product dwell stats, server-backed conversion funnel, and Dhaka hourly heatmap.',
     ],
     rulesBn: [
-      '• এই ডায়াগনস্টিকে কখনোই কোনো API Key বা সিক্রেটের আসল মান দেখানো হয় না।',
-      '• গুগল শিট সিঙ্ক strictly One-Way Mirror — শিটে এডিট করলে ERP ডাটাবেজ বদলায় না।',
+      '• ডায়াগনস্টিকে কখনোই কোনো API Key বা সিক্রেটের আসল মান দেখানো হয় না এবং গুগল শিট সিঙ্ক strictly One-Way Mirror।',
+      '• ভিজিটর সম্মতি ছাড়া কোনো অ্যানালিটিক্স ইভেন্ট সংগ্রহ হয় না এবং ফানেল রেভিনিউ সবসময় সার্ভার অর্ডার থেকে গণনা হয়।',
     ],
     rulesEn: [
-      '• Diagnostics never expose raw API keys or environment secrets.',
-      '• Google Sheets mirror is strictly one-way — edits in Sheets never overwrite the ERP database.',
+      '• Diagnostics never expose raw API secrets, and Google Sheets mirror is strictly one-way.',
+      '• Analytics collects nothing without visitor consent and funnel orders/revenue come strictly from server order records.',
     ],
   },
   print_engine: {

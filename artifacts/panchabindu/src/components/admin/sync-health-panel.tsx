@@ -4,6 +4,7 @@ import * as React from 'react';
 import {
   Activity,
   AlertTriangle,
+  BarChart3,
   CheckCircle2,
   Clock3,
   Cloud,
@@ -11,6 +12,7 @@ import {
   Database,
   Download,
   FileSpreadsheet,
+  HardDrive,
   Layers,
   RefreshCw,
   Server,
@@ -22,6 +24,12 @@ import { adminFetch } from '@/lib/admin/admin-fetch';
 import type { SheetsSyncJobRecord } from '@/lib/admin/phase4c-service';
 import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { Badge, Button, Card, EmptyState, Skeleton } from '../ui/primitives';
+import {
+  AnalyticsPanel,
+  type AnalyticsOrderLookup,
+  type AnalyticsOverviewDTO,
+  type AnalyticsProductLookup,
+} from './analytics-panel';
 
 type HealthStatus = 'healthy' | 'warning' | 'degraded' | 'not_configured';
 type HealthCategoryFilter = 'all' | 'infrastructure' | 'integrations' | 'automation';
@@ -62,6 +70,8 @@ export interface SyncHealthPanelProps {
   locale: 'bn' | 'en';
   isSuperAdmin: boolean;
   sheetsSyncHistory: SheetsSyncJobRecord[];
+  products?: AnalyticsProductLookup[];
+  orders?: AnalyticsOrderLookup[];
   onRefreshWorkspace: () => Promise<void>;
 }
 
@@ -113,12 +123,14 @@ export function SyncHealthPanel({
   locale,
   isSuperAdmin,
   sheetsSyncHistory,
+  products = [],
+  orders = [],
   onRefreshWorkspace,
 }: SyncHealthPanelProps) {
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
 
-  const [subTab, setSubTab] = React.useState<'health' | 'sheets'>('health');
+  const [subTab, setSubTab] = React.useState<'health' | 'sheets' | 'analytics'>('health');
   const [categoryFilter, setCategoryFilter] =
     React.useState<HealthCategoryFilter>('all');
   const [health, setHealth] = React.useState<SystemHealthPayload | null>(null);
@@ -127,6 +139,10 @@ export function SyncHealthPanel({
   const [clientBridgeMs, setClientBridgeMs] = React.useState<number | null>(null);
   const [clientBridgeOk, setClientBridgeOk] = React.useState<boolean | null>(null);
 
+  const [analyticsDays, setAnalyticsDays] = React.useState<number>(7);
+  const [analyticsData, setAnalyticsData] = React.useState<AnalyticsOverviewDTO | null>(null);
+  const [analyticsState, setAnalyticsState] = React.useState<'loading' | 'ready' | 'error'>('loading');
+
   const [syncBusy, setSyncBusy] = React.useState(false);
   const [syncNotice, setSyncNotice] = React.useState<{
     tone: 'success' | 'error';
@@ -134,6 +150,26 @@ export function SyncHealthPanel({
   } | null>(null);
   const [latestSnapshotPayload, setLatestSnapshotPayload] = React.useState<unknown>(null);
   const [copiedCodeGs, setCopiedCodeGs] = React.useState(false);
+
+  const loadAnalytics = React.useCallback(async () => {
+    if (!isSuperAdmin) {
+      setAnalyticsState('error');
+      return;
+    }
+    setAnalyticsState('loading');
+    try {
+      const res = await adminFetch(`/api/admin/analytics?days=${analyticsDays}`, {
+        cache: 'no-store',
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      const payload = (await res.json()) as AnalyticsOverviewDTO;
+      if (!payload.success) throw new Error('failed');
+      setAnalyticsData(payload);
+      setAnalyticsState('ready');
+    } catch {
+      setAnalyticsState('error');
+    }
+  }, [analyticsDays, isSuperAdmin]);
 
   const runHealthCheck = React.useCallback(async () => {
     setHealthLoading(true);
@@ -182,6 +218,10 @@ export function SyncHealthPanel({
   React.useEffect(() => {
     void runHealthCheck();
   }, [runHealthCheck]);
+
+  React.useEffect(() => {
+    void loadAnalytics();
+  }, [loadAnalytics]);
 
   const handleSheetsSync = async (mode: 'incremental' | 'full_resync') => {
     setSyncBusy(true);
@@ -274,8 +314,8 @@ export function SyncHealthPanel({
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg sm:text-xl font-bold text-ink tracking-tight">
                 {t(
-                  'Google Sheets সিঙ্ক ও লাইভ কানেকশন হেলথ',
-                  'Google Sheets Sync & Live Connectivity Health'
+                  'সিস্টেম সিঙ্ক, হেলথ ও ভিজিটর অ্যানালিটিক্স',
+                  'Sync, Connectivity Health & Visitor Analytics'
                 )}
               </h1>
               {health && (
@@ -298,8 +338,8 @@ export function SyncHealthPanel({
             </div>
             <p className="text-xs text-muted mt-1 max-w-2xl">
               {t(
-                'Supabase ডাটাবেজ, Vercel রানটাইম, কুরিয়ার ইন্টিগ্রেশন, ক্রন জব ও ফ্রন্টএন্ড-এপিআই সংযোগের লাইভ ডায়াগনস্টিকস এবং ৮-ট্যাব Google Sheets মিরর সিঙ্ক।',
-                'Live diagnostics across Supabase persistence, Vercel runtime, courier webhooks, cron jobs, API bridge latency, and 8-tab Google Sheets mirror sync.'
+                'Supabase ডাটাবেজ, Vercel রানটাইম, ইভেন্ট স্টোরেজ ও কুরিয়ার সংযোগ ডায়াগনস্টিকস, ৮-ট্যাব Google Sheets মিরর এবং সম্মতিভিত্তিক ভিজিটর ও পণ্য অ্যানালিটিক্স।',
+                'System & Security hub combining live Supabase/Vercel/courier diagnostics, event storage cap, 8-tab Google Sheets mirror, and consent-first visitor & product analytics.'
               )}
             </p>
           </div>
@@ -310,18 +350,21 @@ export function SyncHealthPanel({
             type="button"
             size="sm"
             variant="outline"
-            disabled={healthLoading}
-            onClick={() => void runHealthCheck()}
+            disabled={healthLoading || analyticsState === 'loading'}
+            onClick={() => {
+              void runHealthCheck();
+              void loadAnalytics();
+            }}
             leftIcon={
               <RefreshCw
-                className={`w-3.5 h-3.5 ${healthLoading ? 'animate-spin' : ''}`}
+                className={`w-3.5 h-3.5 ${healthLoading || analyticsState === 'loading' ? 'animate-spin' : ''}`}
                 aria-hidden="true"
               />
             }
           >
-            {healthLoading
+            {healthLoading || analyticsState === 'loading'
               ? t('যাচাই চলছে...', 'Checking...')
-              : t('লাইভ ডায়াগনস্টিকস রিফ্রেশ', 'Run Live Check')}
+              : t('সব রিফ্রেশ করুন', 'Refresh All')}
           </Button>
         </div>
       </div>
@@ -370,6 +413,26 @@ export function SyncHealthPanel({
             {formatLocaleNumber(sheetsSyncHistory.length, locale)}
           </span>
         </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'analytics'}
+          onClick={() => setSubTab('analytics')}
+          className={`min-h-[44px] px-4 py-2 text-xs whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer inline-flex items-center gap-2 ${
+            subTab === 'analytics'
+              ? 'border-ink text-ink font-semibold'
+              : 'border-transparent text-muted hover:text-ink font-medium'
+          }`}
+        >
+          <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>{t('ভিজিটর ও পণ্য অ্যানালিটিক্স', 'Visitor & Product Analytics')}</span>
+          {analyticsData && (
+            <span className="px-1.5 py-0.5 rounded-[var(--radius-sm)] border border-border bg-surface text-[10px] font-mono tabular-nums">
+              {formatLocaleNumber(analyticsData.views, locale)}
+            </span>
+          )}
+        </button>
       </div>
 
       {/* ====================================================================
@@ -393,7 +456,7 @@ export function SyncHealthPanel({
                       : t('বিচ্ছিন্ন', 'Unreachable')}
                 </p>
                 {clientBridgeMs !== null && (
-                  <span className="text-xs font-mono text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  <span className="text-xs font-mono text-success tabular-nums">
                     {clientBridgeMs}ms
                   </span>
                 )}
@@ -446,15 +509,15 @@ export function SyncHealthPanel({
               </div>
               {health ? (
                 <div className="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums">
-                  <span className="text-emerald-700 dark:text-emerald-400 font-bold">
+                  <span className="text-success font-bold">
                     {formatLocaleNumber(health.summary.healthy, locale)} OK
                   </span>
                   <span className="text-muted">·</span>
-                  <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                  <span className="text-warning font-semibold">
                     {formatLocaleNumber(health.summary.warning, locale)} Warn
                   </span>
                   <span className="text-muted">·</span>
-                  <span className="text-rose-700 dark:text-rose-400 font-semibold">
+                  <span className="text-danger font-semibold">
                     {formatLocaleNumber(health.summary.degraded, locale)} Err
                   </span>
                 </div>
@@ -466,6 +529,99 @@ export function SyncHealthPanel({
               </p>
             </div>
           </div>
+
+          {/* Unified Event Storage & Live Telemetry Strip (eliminates standalone duplicate storage card) */}
+          {analyticsData?.storage && (
+            <div className="rounded-[var(--radius-md)] border border-border bg-surface p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <HardDrive className="w-4 h-4 text-muted" aria-hidden="true" />
+                  <h2 className="text-sm font-bold text-ink">
+                    {t('ইভেন্ট স্টোরেজ ও লাইভ টেলিমেট্রি', 'Event Storage & Live Telemetry')}
+                  </h2>
+                  <Badge
+                    status={
+                      analyticsData.storage.eventsStored >= analyticsData.storage.warningAt
+                        ? 'warning'
+                        : 'success'
+                    }
+                  >
+                    {analyticsData.storage.eventsStored >= analyticsData.storage.warningAt
+                      ? t('৭০%+ পূর্ণ — আর্কাইভ বা পরিষ্কার বিবেচনা করুন', '70%+ Cap Warning')
+                      : t('স্বাভাবিক স্টোরেজ (৯০ দিনের রিটেনশন)', 'Healthy Storage (90d Retention)')}
+                  </Badge>
+                </div>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSubTab('analytics')}
+                >
+                  {t('বিস্তারিত অ্যানালিটিক্স দেখুন', 'Open Visitor Analytics')}
+                </Button>
+              </div>
+
+              <div className="h-2 rounded-full border border-border bg-bg overflow-hidden">
+                <div
+                  className={`h-full transition-all ${
+                    analyticsData.storage.eventsStored >= analyticsData.storage.warningAt
+                      ? 'bg-warning'
+                      : 'bg-ink'
+                  }`}
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round(
+                        (analyticsData.storage.eventsStored /
+                          Math.max(1, analyticsData.storage.maxEvents)) *
+                          100,
+                      ),
+                    )}%`,
+                  }}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div>
+                  <span className="text-muted block">{t('সংরক্ষিত ইভেন্ট', 'Events Stored')}</span>
+                  <span className="font-mono font-semibold text-ink tabular-nums">
+                    {formatLocaleNumber(analyticsData.storage.eventsStored, locale)} /{' '}
+                    {formatLocaleNumber(analyticsData.storage.maxEvents, locale)} (
+                    {Math.round(analyticsData.storage.estimatedBytes / 1024)} KB)
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted block">{t('এখন সক্রিয় ভিজিটর', 'Live Visitors')}</span>
+                  <span className="font-mono font-semibold text-success tabular-nums">
+                    {formatLocaleNumber(analyticsData.liveNow, locale)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted block">{t('JS / ক্লায়েন্ট এরর', 'JS / Client Errors')}</span>
+                  <span
+                    className={`font-mono font-semibold tabular-nums ${
+                      analyticsData.jsErrors > 0 ? 'text-danger' : 'text-ink'
+                    }`}
+                  >
+                    {formatLocaleNumber(analyticsData.jsErrors, locale)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted block">
+                    {t(
+                      `ফানেল উইন্ডো (${analyticsData.rangeDays} দিন)`,
+                      `Funnel Window (${analyticsData.rangeDays}d)`,
+                    )}
+                  </span>
+                  <span className="font-mono font-semibold text-ink tabular-nums">
+                    {formatLocaleNumber(analyticsData.views, locale)} {t('ভিউ', 'views')} ·{' '}
+                    {formatLocaleNumber(analyticsData.addToCarts, locale)} {t('কার্ট', 'ATC')}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
 
           {healthError && (
             <div
@@ -557,7 +713,7 @@ export function SyncHealthPanel({
                   {(item.actionHintBn || item.actionHintEn) && (
                     <div className="p-2.5 rounded-[var(--radius-sm)] border border-border bg-bg text-xs text-ink flex items-start gap-2">
                       <AlertTriangle
-                        className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5"
+                        className="w-3.5 h-3.5 text-warning shrink-0 mt-0.5"
                         aria-hidden="true"
                       />
                       <span>{bn ? item.actionHintBn : item.actionHintEn}</span>
@@ -823,6 +979,24 @@ export function SyncHealthPanel({
             )}
           </Card>
         </div>
+      )}
+
+      {/* ====================================================================
+          TAB 3: CONSENT-GATED VISITOR & PRODUCT ANALYTICS
+         ==================================================================== */}
+      {subTab === 'analytics' && (
+        <AnalyticsPanel
+          locale={locale}
+          isSuperAdmin={isSuperAdmin}
+          embedded
+          products={products}
+          orders={orders}
+          rangeDays={analyticsDays}
+          onRangeDaysChange={setAnalyticsDays}
+          externalData={analyticsData}
+          externalState={analyticsState}
+          onExternalReload={loadAnalytics}
+        />
       )}
     </section>
   );

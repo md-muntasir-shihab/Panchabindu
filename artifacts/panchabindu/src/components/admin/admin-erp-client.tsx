@@ -142,7 +142,6 @@ import { Badge, Button, Card, Input } from '../ui/primitives';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
 import { PrintEnginePanel } from './print-engine-panel';
 import { CrmContactsPanel } from './crm-contacts-panel';
-import { AnalyticsPanel } from './analytics-panel';
 import { MessagingHubPanel, type MessagingHubSubTab } from './messaging-hub-panel';
 import { SyncHealthPanel } from './sync-health-panel';
 import { Courier360AndRatesPanel } from './courier-and-escrow-panel';
@@ -211,7 +210,6 @@ export type AdminTabKey =
   | 'crm_contacts'
   | 'messaging_hub'
   | 'sync_health'
-  | 'analytics'
   | 'control_center'
   | 'users_and_rbac'
   | 'phase5_readiness';
@@ -431,8 +429,8 @@ const ADMIN_NAV_GROUPS: Array<{ id: string; bn: string; en: string; keys: AdminT
   { id: 'catalog', bn: 'পণ্য ও ক্যাটালগ', en: 'Products & Catalog', keys: ['product_studio'] },
   { id: 'vendors', bn: 'ভেন্ডর ও পেআউট', en: 'Vendors & Payouts', keys: ['vendors_hub', 'vendor_payouts'] },
   { id: 'finance', bn: 'ফাইন্যান্স', en: 'Finance', keys: ['finance_product360'] },
-  { id: 'operations', bn: 'সিআরএম, মেসেজিং ও সিঙ্ক', en: 'CRM, Messaging & Sync', keys: ['crm_contacts', 'messaging_hub', 'sync_health', 'analytics'] },
-  { id: 'settings', bn: 'সিস্টেম ও নিরাপত্তা', en: 'System & Security', keys: ['phase5_readiness', 'users_and_rbac', 'control_center'] },
+  { id: 'operations', bn: 'সিআরএম ও মেসেজিং', en: 'CRM & Messaging', keys: ['crm_contacts', 'messaging_hub'] },
+  { id: 'settings', bn: 'সিস্টেম ও নিরাপত্তা', en: 'System & Security', keys: ['sync_health', 'phase5_readiness', 'users_and_rbac', 'control_center'] },
 ];
 
 export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientProps) {
@@ -2439,8 +2437,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       ],
     },
     {
-      groupLabelBn: '০৮. সিআরএম, মেসেজিং ও সিঙ্ক',
-      groupLabelEn: '08. CRM, Messaging & Sync',
+      groupLabelBn: '০৮. সিআরএম ও মেসেজিং',
+      groupLabelEn: '08. CRM & Messaging',
       items: [
         {
           key: 'crm_contacts',
@@ -2473,20 +2471,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         },
         {
           key: 'sync_health',
-          labelBn: 'সিঙ্ক ও হেলথ',
-          labelEn: 'Sync & Health',
-          fullLabelBn: 'Google Sheets সিঙ্ক ও লাইভ কানেকশন হেলথ',
-          fullLabelEn: 'Google Sheets Sync & Live Connectivity Health',
+          labelBn: 'সিঙ্ক, হেলথ ও অ্যানালিটিক্স',
+          labelEn: 'Sync, Health & Analytics',
+          fullLabelBn: 'লাইভ হেলথ, Google Sheets সিঙ্ক ও অ্যানালিটিক্স',
+          fullLabelEn: 'Live Health, Google Sheets Sync & Analytics',
           icon: <Activity className="w-4 h-4 shrink-0" aria-hidden="true" />,
-          hidden: !isSuperAdmin,
-        },
-        {
-          key: 'analytics',
-          labelBn: 'অ্যানালিটিক্স',
-          labelEn: 'Analytics',
-          fullLabelBn: 'ভিজিটর ও পণ্য অ্যানালিটিক্স',
-          fullLabelEn: 'Visitor & Product Analytics',
-          icon: <TrendingUp className="w-4 h-4 shrink-0" aria-hidden="true" />,
           hidden: !isSuperAdmin,
         },
       ],
@@ -4153,22 +4142,17 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         )}
 
         {/* ==================================================================
-            TAB: SYNC & LIVE HEALTH (Google Sheets Mirror + Live Diagnostics)
+            TAB: SYNC, LIVE HEALTH & ANALYTICS (System & Security)
            ================================================================== */}
         {activeTab === 'sync_health' && isSuperAdmin && (
           <SyncHealthPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
             sheetsSyncHistory={snapshot.sheetsSyncHistory ?? []}
+            products={products}
+            orders={orders}
             onRefreshWorkspace={fetchWorkspace}
           />
-        )}
-
-        {/* ==================================================================
-            TAB: VISITOR & PRODUCT ANALYTICS (first-party, consent-gated)
-           ================================================================== */}
-        {activeTab === 'analytics' && isSuperAdmin && (
-          <AnalyticsPanel locale={locale} isSuperAdmin={isSuperAdmin} />
         )}
 
         {/* ==================================================================
