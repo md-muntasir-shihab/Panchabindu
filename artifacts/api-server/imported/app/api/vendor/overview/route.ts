@@ -2,14 +2,21 @@ import { backendRoute } from '@/src/lib/db/backend-route';
 import { ApiRequest as NextRequest, ApiResponse as NextResponse } from '@/src/lib/http';
 import { getActorSecurityContext } from '@/src/lib/admin/phase4a-service';
 import { readErpState } from '@/src/lib/db/repository';
-import { ADMIN_SESSION_COOKIE_NAME, verifyAdminSessionToken } from '@/src/lib/security/crypto-session';
+import { ADMIN_SESSION_COOKIE_NAME, isAuthBypassEnabled, verifyAdminSessionToken } from '@/src/lib/security/crypto-session';
 import { isFirstLoginGateCleared } from '@/src/types/permissions';
 
 async function handleGET(req: NextRequest) {
   const session = verifyAdminSessionToken(req.cookies.get(ADMIN_SESSION_COOKIE_NAME)?.value);
   if (!session || session.purpose === 'enrollment') return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const actor = getActorSecurityContext(session.userId);
-  if (!actor || actor.roleSlug !== 'vendor' || !actor.vendorId || !isFirstLoginGateCleared(actor) || actor.roleSlug !== session.roleSlug) {
+  const isBypassSession = isAuthBypassEnabled() && session.sessionId === 'bypass-admin-session';
+  const actor = getActorSecurityContext(isBypassSession ? 'usr-vendor-001' : session.userId);
+  if (
+    !actor ||
+    actor.roleSlug !== 'vendor' ||
+    !actor.vendorId ||
+    !isFirstLoginGateCleared(actor) ||
+    (!isBypassSession && actor.roleSlug !== session.roleSlug)
+  ) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 

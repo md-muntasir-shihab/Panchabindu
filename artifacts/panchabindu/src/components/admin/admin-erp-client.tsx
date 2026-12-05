@@ -125,10 +125,8 @@ import type {
 } from '@/lib/db/repository';
 import type { PromoRuleInput, VendorEscrowBalance } from '@/types/domain';
 import {
-  BD_DISTRICTS,
   getDistrictById,
   getDistrictDeliveryRates,
-  getThanasByDistrict,
 } from '@/lib/geo/bd-geocode';
 import {
   applyBasisPointsHalfUp,
@@ -193,7 +191,17 @@ import {
   type OrderStageTab,
   type PendingMfsSubmissionLike,
 } from '@/lib/admin/order-management';
-import { resolveCourierGeoForAddress } from '@/lib/geo/bd-courier-geo';
+import {
+  composeCourierRecipientArea,
+  deriveCourierFieldsFromAddress,
+  extractLocalityArea,
+  resolveCourierGeoForAddress,
+} from '@/lib/geo/bd-courier-geo';
+import {
+  getDivisionForDistrict,
+  resolveDirectoryDefaultsForGeo,
+} from '@/lib/geo/bd-address-directory';
+import { BangladeshAddressPicker } from '@/components/geo/bangladesh-address-picker';
 import { summarizeProductIntake } from '@/lib/catalog/product-intake';
 import { resolveStockIntakeOptions } from '@/lib/admin/stock-intake-options';
 import type { StockIntakeVariantDTO } from '@/lib/admin/phase4c-service';
@@ -1185,12 +1193,32 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       }),
     []
   );
+  const initialSmartDirDefaults = React.useMemo(
+    () =>
+      resolveDirectoryDefaultsForGeo({
+        districtId: initialSmartDistrictId,
+        upazilaId: initialSmartUpazilaId,
+        existingPostCode: initialSmartGeo.postCode,
+      }),
+    [initialSmartGeo.postCode]
+  );
   const [smartPhone, setSmartPhone] = React.useState('');
   const [smartName, setSmartName] = React.useState('');
   const [smartSource, setSmartSource] = React.useState<OrderSource>('facebook');
+  const [smartDivisionId, setSmartDivisionId] = React.useState<number>(
+    initialSmartDirDefaults.divisionId
+  );
   const [smartDistrictId, setSmartDistrictId] = React.useState<number>(initialSmartDistrictId);
   const [smartUpazilaId, setSmartUpazilaId] = React.useState<number>(initialSmartUpazilaId);
-  const [smartPostCode, setSmartPostCode] = React.useState<string>(initialSmartGeo.postCode);
+  const [smartLocalityArea, setSmartLocalityArea] = React.useState<string>(
+    initialSmartDirDefaults.area
+  );
+  const [smartPostOffice, setSmartPostOffice] = React.useState<string>(
+    initialSmartDirDefaults.postOffice
+  );
+  const [smartPostCode, setSmartPostCode] = React.useState<string>(
+    initialSmartDirDefaults.postCode || initialSmartGeo.postCode
+  );
   const [smartRecipientCity, setSmartRecipientCity] = React.useState<string>(initialSmartGeo.recipientCity);
   const [smartRecipientZone, setSmartRecipientZone] = React.useState<string>(initialSmartGeo.recipientZone);
   const [smartRecipientArea, setSmartRecipientArea] = React.useState<string>(initialSmartGeo.recipientArea);
@@ -1223,9 +1251,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     recentOrderNos: string[];
     savedProfile?: {
       customerName?: string;
+      divisionId?: number;
       districtId: number;
       upazilaId: number;
       postCode: string;
+      postOffice?: string;
       recipientCity: string;
       recipientZone: string;
       recipientArea?: string;
@@ -1825,25 +1855,50 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           if (prof.customerName && !smartName.trim()) {
             setSmartName(prof.customerName);
           }
-          if (prof.districtId) setSmartDistrictId(prof.districtId);
-          if (prof.upazilaId) setSmartUpazilaId(prof.upazilaId);
-          const geoFallback = prof.districtId
-            ? resolveCourierGeoForAddress({
-                districtId: prof.districtId,
-                upazilaId: prof.upazilaId,
-                streetAddress: prof.streetAddress || smartStreet,
-              })
-            : null;
-          if (prof.postCode || geoFallback?.postCode) {
-            setSmartPostCode(prof.postCode || geoFallback!.postCode);
-          }
-          if (prof.recipientCity || geoFallback?.recipientCity) {
-            setSmartRecipientCity(prof.recipientCity || geoFallback!.recipientCity);
-          }
-          if (prof.recipientZone || geoFallback?.recipientZone) {
-            setSmartRecipientZone(prof.recipientZone || geoFallback!.recipientZone);
-          }
-          setSmartRecipientArea(prof.recipientArea || geoFallback?.recipientArea || '');
+          const dId = prof.districtId || smartDistrictId;
+          const uId = prof.upazilaId || smartUpazilaId;
+          const nextStreet =
+            prof.streetAddress && !smartStreet.trim()
+              ? prof.streetAddress
+              : smartStreet;
+          const extractedArea = extractLocalityArea(
+            prof.recipientArea,
+            nextStreet
+          );
+          const dirDefaults = resolveDirectoryDefaultsForGeo({
+            districtId: dId,
+            upazilaId: uId,
+            existingPostCode: prof.postCode,
+            existingArea: extractedArea,
+            existingPostOffice: prof.postOffice,
+          });
+          setSmartDivisionId(
+            prof.divisionId ??
+              getDivisionForDistrict(dId)?.id ??
+              dirDefaults.divisionId
+          );
+          setSmartDistrictId(dId);
+          setSmartUpazilaId(uId);
+          setSmartLocalityArea(extractedArea || dirDefaults.area);
+          setSmartPostOffice(prof.postOffice || dirDefaults.postOffice);
+          const geoFallback = resolveCourierGeoForAddress({
+            districtId: dId,
+            upazilaId: uId,
+            streetAddress: nextStreet,
+          });
+          setSmartPostCode(
+            prof.postCode || dirDefaults.postCode || geoFallback.postCode
+          );
+          setSmartRecipientCity(prof.recipientCity || geoFallback.recipientCity);
+          setSmartRecipientZone(prof.recipientZone || geoFallback.recipientZone);
+          setSmartRecipientArea(
+            prof.recipientArea ||
+              composeCourierRecipientArea(
+                extractedArea || dirDefaults.area,
+                nextStreet
+              ) ||
+              geoFallback.recipientArea
+          );
           if (prof.streetAddress && !smartStreet.trim()) {
             setSmartStreet(prof.streetAddress);
           }
@@ -2198,7 +2253,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
   const smartDistrict =
     getDistrictById(smartDistrictId) ?? getDistrictById(47)!;
-  const smartUpazilas = getThanasByDistrict(smartDistrict.id);
   const smartBaseRates = getDistrictDeliveryRates(
     smartDistrict.id,
     siteSettings.bdPostDefaultPerKgPoisha
@@ -3672,9 +3726,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                         idempotencyKey: idemKey,
                         customerName: smartName.trim(),
                         customerPhone: smartPhone.trim(),
+                        divisionId: smartDivisionId,
                         districtId: smartDistrictId,
                         upazilaId: smartUpazilaId,
                         postCode: smartPostCode.trim() || undefined,
+                        postOffice: smartPostOffice.trim() || undefined,
                         recipientCity: smartRecipientCity.trim() || undefined,
                         recipientZone: smartRecipientZone.trim() || undefined,
                         recipientArea: smartRecipientArea.trim() || undefined,
@@ -3741,9 +3797,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                     setSmartQuantity(1);
                     setSmartPaymentMethod('cod');
                     setSmartCustomerHistory(null);
+                    setSmartDivisionId(initialSmartDirDefaults.divisionId);
                     setSmartDistrictId(initialSmartDistrictId);
                     setSmartUpazilaId(initialSmartUpazilaId);
-                    setSmartPostCode(initialSmartGeo.postCode);
+                    setSmartLocalityArea(initialSmartDirDefaults.area);
+                    setSmartPostOffice(initialSmartDirDefaults.postOffice);
+                    setSmartPostCode(
+                      initialSmartDirDefaults.postCode || initialSmartGeo.postCode
+                    );
                     setSmartRecipientCity(initialSmartGeo.recipientCity);
                     setSmartRecipientZone(initialSmartGeo.recipientZone);
                     setSmartRecipientArea(initialSmartGeo.recipientArea);
@@ -3862,85 +3923,53 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   </div>
                 )}
 
-                {/* 64-District -> Upazila Cascade + Auto-Synced PostCode & Pathao Zone */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-medium text-ink">
-                      {locale === 'bn' ? 'জেলা (৬৪ জেলা) *' : 'District (64 Districts) *'}
-                    </label>
-                    <select
-                      aria-label={uiText("District", locale)}
-                      value={smartDistrictId}
-                      onChange={(e) => {
-                        const dId = Number(e.target.value);
-                        setSmartDistrictId(dId);
-                        const firstU = getThanasByDistrict(dId)[0];
-                        const uId = firstU ? firstU.id : smartUpazilaId;
-                        if (firstU) setSmartUpazilaId(firstU.id);
-                        const geo = resolveCourierGeoForAddress({
-                          districtId: dId,
-                          upazilaId: uId,
-                          streetAddress: smartStreet,
-                        });
-                        setSmartPostCode(geo.postCode);
-                        setSmartRecipientCity(geo.recipientCity);
-                        setSmartRecipientZone(geo.recipientZone);
-                        setSmartRecipientArea(geo.recipientArea);
-                      }}
-                      className="w-full min-h-[44px] px-3 py-2 text-sm bg-bg text-ink border border-border rounded-[var(--radius-md)]"
-                    >
-                      {BD_DISTRICTS.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {locale === 'bn' ? `${d.name_bn} (${d.name_en})` : `${d.name_en} (${d.name_bn})`}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                {/* Full Bangladesh Address Picker (Quick Search + Division -> District -> Upazila + Area/Post Office/4-Digit Post Code Auto-Fill) */}
+                <BangladeshAddressPicker
+                  variant="checkout"
+                  locale={locale}
+                  idPrefix="smart-order"
+                  divisionId={smartDivisionId}
+                  districtId={smartDistrictId}
+                  upazilaId={smartUpazilaId}
+                  area={smartLocalityArea}
+                  postOffice={smartPostOffice}
+                  postCode={smartPostCode}
+                  onChange={(patch) => {
+                    const nextDistrictId = patch.districtId ?? smartDistrictId;
+                    const nextUpazilaId = patch.upazilaId ?? smartUpazilaId;
+                    const nextArea = patch.area ?? smartLocalityArea;
+                    const nextPostCode = patch.postCode ?? smartPostCode;
+                    if (patch.divisionId !== undefined) {
+                      setSmartDivisionId(patch.divisionId);
+                    }
+                    if (patch.districtId !== undefined) {
+                      setSmartDistrictId(patch.districtId);
+                    }
+                    if (patch.upazilaId !== undefined) {
+                      setSmartUpazilaId(patch.upazilaId);
+                    }
+                    if (patch.area !== undefined) {
+                      setSmartLocalityArea(patch.area);
+                    }
+                    if (patch.postOffice !== undefined) {
+                      setSmartPostOffice(patch.postOffice);
+                    }
+                    const derivedCourier = deriveCourierFieldsFromAddress({
+                      districtId: nextDistrictId,
+                      upazilaId: nextUpazilaId,
+                      area: nextArea,
+                      streetAddress: smartStreet,
+                      postCode: nextPostCode,
+                    });
+                    setSmartPostCode(derivedCourier.postCode);
+                    setSmartRecipientCity(derivedCourier.recipientCity);
+                    setSmartRecipientZone(derivedCourier.recipientZone);
+                    setSmartRecipientArea(derivedCourier.recipientArea);
+                  }}
+                />
 
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-medium text-ink">
-                      {locale === 'bn' ? 'উপজেলা / থানা *' : 'Upazila / Thana *'}
-                    </label>
-                    <select
-                      aria-label={uiText("Upazila", locale)}
-                      value={smartUpazilaId}
-                      onChange={(e) => {
-                        const uId = Number(e.target.value);
-                        setSmartUpazilaId(uId);
-                        const geo = resolveCourierGeoForAddress({
-                          districtId: smartDistrictId,
-                          upazilaId: uId,
-                          streetAddress: smartStreet,
-                        });
-                        setSmartPostCode(geo.postCode);
-                        setSmartRecipientCity(geo.recipientCity);
-                        setSmartRecipientZone(geo.recipientZone);
-                        setSmartRecipientArea(geo.recipientArea);
-                      }}
-                      className="w-full min-h-[44px] px-3 py-2 text-sm bg-bg text-ink border border-border rounded-[var(--radius-md)]"
-                    >
-                      {smartUpazilas.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {locale === 'bn' ? `${u.name_bn} (${u.name_en})` : `${u.name_en} (${u.name_bn})`}
-                        </option>
-                      ))}
-                    </select>
-                    <p className="text-[11px] text-muted">
-                      {locale === 'bn'
-                        ? `${smartUpazilas.length}টি উপজেলা/থানা — মেট্রো থানাও অন্তর্ভুক্ত`
-                        : `${smartUpazilas.length} upazila/thana options, metropolitan thanas included`}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Auto-Synced PostCode & Pathao City/Zone/Area Bar */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 border border-border rounded-[var(--radius-md)] bg-surface text-xs">
-                  <Input
-                    label={locale === 'bn' ? 'পোস্টকোড (৪ ডিজিট)' : 'Post Code'}
-                    value={smartPostCode}
-                    onChange={(e) => setSmartPostCode(e.target.value)}
-                    maxLength={4}
-                  />
+                {/* Auto-Synced Pathao City/Zone/Area Bar */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 border border-border rounded-[var(--radius-md)] bg-surface text-xs">
                   <Input
                     label="Pathao City(*)"
                     value={smartRecipientCity}
@@ -3962,7 +3991,18 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   <Input
                     label={locale === 'bn' ? 'বাড়ি, রোড ও এলাকার ঠিকানা *' : 'Street Address & House *'}
                     value={smartStreet}
-                    onChange={(e) => setSmartStreet(e.target.value)}
+                    onChange={(e) => {
+                      const nextStreet = e.target.value;
+                      setSmartStreet(nextStreet);
+                      const derivedCourier = deriveCourierFieldsFromAddress({
+                        districtId: smartDistrictId,
+                        upazilaId: smartUpazilaId,
+                        area: smartLocalityArea,
+                        streetAddress: nextStreet,
+                        postCode: smartPostCode,
+                      });
+                      setSmartRecipientArea(derivedCourier.recipientArea);
+                    }}
                     placeholder={locale === 'bn' ? 'বাড়ি ২৪, রোড ৭/এ, ধানমন্ডি' : 'House 24, Road 7/A, Dhanmondi'}
                     required
                   />
