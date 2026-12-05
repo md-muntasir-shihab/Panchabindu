@@ -2,16 +2,20 @@
 
 import * as React from 'react';
 import {
-  Ban,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
+  Download,
   ExternalLink,
   Search,
+  ShieldAlert,
   ShoppingCart,
+  TrendingUp,
   UserCheck,
   Users,
 } from 'lucide-react';
 import { adminFetch } from '@/lib/admin/admin-fetch';
+import { downloadCsv } from '@/lib/analytics/csv';
 import type { CustomerInquiryRecord } from '@/lib/db/repository';
 import type { Customer360ProfileDTO, ManagedAbandonedCartRecord } from '@/lib/admin/phase6-service';
 import type { PendingMfsSubmissionLike } from '@/lib/admin/order-management';
@@ -22,7 +26,7 @@ import type { ImmutableAuditLogRecord } from '@/lib/admin/phase4a-service';
 import { normalizeBdPhone } from '@/lib/validators';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
-import { Button, EmptyState, Input } from '../ui/primitives';
+import { Badge, Button, EmptyState, FunctionInfoBadge, Input } from '../ui/primitives';
 import {
   CustomerAZProfileView,
   type ContactOrder,
@@ -83,7 +87,11 @@ export function CrmContactsPanel({
   const [subTab, setSubTab] = React.useState<CrmSubTab>('directory');
   const [search, setSearch] = React.useState('');
   const [segment, setSegment] = React.useState<SegmentFilter>('all');
+  const [districtFilter, setDistrictFilter] = React.useState<string>('all');
   const [sortBy, setSortBy] = React.useState<SortOption>('recent');
+  const [directoryPage, setDirectoryPage] = React.useState<number>(1);
+  const [cartFilter, setCartFilter] = React.useState<'all' | 'pending' | 'recovered'>('all');
+  const [blacklistSearch, setBlacklistSearch] = React.useState<string>('');
   const [selectedPhone, setSelectedPhone] = React.useState<string | null>(null);
   const [busyKey, setBusyKey] = React.useState<string | null>(null);
   const [feedback, setFeedback] = React.useState<{
@@ -417,13 +425,32 @@ export function CrmContactsPanel({
     t,
   ]);
 
+  const districtOptions = React.useMemo(() => {
+    const set = new Set<string>();
+    for (const c of unifiedContacts) {
+      if (c.districtNameBn && c.districtNameBn !== '—') {
+        set.add(c.districtNameBn);
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [unifiedContacts]);
+
+  const contactByPhone = React.useMemo(() => {
+    const map = new Map<string, CustomerAZProfile>();
+    for (const c of unifiedContacts) {
+      map.set(c.phoneKey, c);
+    }
+    return map;
+  }, [unifiedContacts]);
+
   const filteredContacts = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = unifiedContacts.filter((c) => {
       if (segment === 'repeat' && !c.isRepeatCustomer) return false;
-      if (segment === 'high_risk' && c.fraudScore < 55) return false;
+      if (segment === 'high_risk' && c.fraudScore < 60) return false;
       if (segment === 'blacklisted' && !c.isBlacklisted) return false;
       if (segment === 'has_inquiry' && c.inquiries.length === 0) return false;
+      if (districtFilter !== 'all' && c.districtNameBn !== districtFilter) return false;
       if (!q) return true;
       return (
         c.name.toLowerCase().includes(q) ||
@@ -443,7 +470,22 @@ export function CrmContactsPanel({
       if (sortBy === 'risk_desc') return b.fraudScore - a.fraudScore;
       return (b.lastActivityAt || '').localeCompare(a.lastActivityAt || '');
     });
-  }, [unifiedContacts, segment, search, sortBy]);
+  }, [unifiedContacts, segment, districtFilter, search, sortBy]);
+
+  const DIRECTORY_PAGE_SIZE = 25;
+  React.useEffect(() => {
+    setDirectoryPage(1);
+  }, [search, segment, districtFilter, sortBy]);
+
+  const totalDirectoryPages = Math.max(
+    1,
+    Math.ceil(filteredContacts.length / DIRECTORY_PAGE_SIZE),
+  );
+  const safeDirectoryPage = Math.min(directoryPage, totalDirectoryPages);
+  const pagedContacts = React.useMemo(() => {
+    const start = (safeDirectoryPage - 1) * DIRECTORY_PAGE_SIZE;
+    return filteredContacts.slice(start, start + DIRECTORY_PAGE_SIZE);
+  }, [filteredContacts, safeDirectoryPage]);
 
   const selectedCustomer = React.useMemo(() => {
     if (!selectedPhone) return null;
@@ -462,14 +504,47 @@ export function CrmContactsPanel({
     () => abandonedCarts.filter((c) => !c.isRecovered),
     [abandonedCarts]
   );
+  const recoveredCarts = React.useMemo(
+    () => abandonedCarts.filter((c) => c.isRecovered),
+    [abandonedCarts]
+  );
+  const pendingCartValuePoisha = React.useMemo(
+    () => pendingCarts.reduce((sum, c) => sum + c.subtotalPoisha, 0),
+    [pendingCarts]
+  );
+  const filteredCarts = React.useMemo(() => {
+    if (cartFilter === 'pending') return pendingCarts;
+    if (cartFilter === 'recovered') return recoveredCarts;
+    return abandonedCarts;
+  }, [abandonedCarts, pendingCarts, recoveredCarts, cartFilter]);
   const repeatCount = React.useMemo(
     () => unifiedContacts.filter((c) => c.isRepeatCustomer).length,
+    [unifiedContacts]
+  );
+  const highRiskCount = React.useMemo(
+    () => unifiedContacts.filter((c) => c.fraudScore >= 60).length,
+    [unifiedContacts]
+  );
+  const totalLifetimeSpendPoisha = React.useMemo(
+    () => unifiedContacts.reduce((sum, c) => sum + c.lifetimeSpendPoisha, 0),
     [unifiedContacts]
   );
   const blacklistEntries = React.useMemo(
     () => Object.entries(blacklistedPhones),
     [blacklistedPhones]
   );
+  const filteredBlacklistEntries = React.useMemo(() => {
+    const q = blacklistSearch.trim().toLowerCase();
+    if (!q) return blacklistEntries;
+    return blacklistEntries.filter(([phone, entry]) => {
+      const contact = contactByPhone.get(toNormalizedPhone(phone));
+      return (
+        phone.toLowerCase().includes(q) ||
+        entry.reasonBn.toLowerCase().includes(q) ||
+        (contact?.name.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [blacklistEntries, blacklistSearch, contactByPhone]);
 
   const handleBlacklistMutation = async (
     phone: string,
@@ -627,13 +702,25 @@ export function CrmContactsPanel({
       {/* Header + Segmented Mode Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-border pb-4">
         <div>
-          <h1 className="text-lg font-bold text-ink tracking-tight">
-            {t('সিআরএম ও কন্টাক্টস', 'CRM & Contacts')}
-          </h1>
+          <div className="flex items-center gap-1.5">
+            <h1 className="text-lg font-bold text-ink tracking-tight">
+              {t('সিআরএম, কন্টাক্ট ডিরেক্টরি ও রিকভারি', 'CRM, Contacts Directory & Recovery')}
+            </h1>
+            <FunctionInfoBadge
+              locale={locale}
+              titleBn="সমন্বিত কাস্টমার ৩৬০ ও ঝুঁকি মডিউল"
+              termEn="CRM & Fraud Guard"
+              explanationBn="গ্রাহক ডিরেক্টরি, রিপিট বায়ার, পরিত্যক্ত কার্ট রিকভারি এবং ফ্রড ব্ল্যাকলিস্ট একত্রে পরিচালনা করে। যেকোনো গ্রাহকে ক্লিক করে A-Z ইতিহাস ও গোপনীয়তা (DSR) নিয়ন্ত্রণ দেখা যায়।"
+              explanationEn="Unifies customer 360 directory, high-risk fraud scoring (>= 60), abandoned cart WhatsApp/SMS recovery, and checkout phone blocking."
+              formula="High Risk = Fraud Score >= 60/100 (Returns + Repeated Cancellations + Blacklist)"
+              impactBn="ব্ল্যাকলিস্টেড নম্বর চেকআউট, স্মার্ট অর্ডার এন্ট্রি এবং কার্ট রিকভারিতে স্বয়ংক্রিয়ভাবে ব্লক বা সতর্ক করা হয়।"
+              impactEn="Blacklisted phones trigger immediate fraud warnings across checkout, manual order entry, and cart recovery."
+            />
+          </div>
           <p className="text-xs text-muted mt-0.5">
             {t(
-              'যেকোনো গ্রাহকের ওপর ক্লিক করে তাঁর সম্পূর্ণ A-Z প্রোফাইল, অর্ডার, পেমেন্ট, কুরিয়ার ও টাইমলাইন দেখুন।',
-              'Click any customer to open their full A-Z profile, orders, payments, courier details, and timeline.'
+              'যেকোনো গ্রাহকের ওপর ক্লিক করে তাঁর সম্পূর্ণ A-Z প্রোফাইল, অর্ডার, পেমেন্ট, কুরিয়ার ও গোপনীয়তা দেখুন।',
+              'Click any customer to open their full A-Z profile, orders, payments, courier details, and DSR privacy controls.'
             )}
           </p>
         </div>
@@ -671,8 +758,8 @@ export function CrmContactsPanel({
         </div>
       </div>
 
-      {/* 4-Metric Hairline KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 border border-border rounded-[var(--radius-md)] bg-surface divide-y sm:divide-y-0 sm:divide-x divide-border">
+      {/* 5-Metric Hairline KPI Strip */}
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 border border-border rounded-[var(--radius-md)] bg-surface divide-y md:divide-y-0 md:divide-x divide-border">
         <div className="p-3.5 sm:p-4">
           <div className="flex items-center justify-between text-xs text-muted">
             <span>{t('মোট কাস্টমার', 'Total Customers')}</span>
@@ -684,7 +771,7 @@ export function CrmContactsPanel({
         </div>
         <div className="p-3.5 sm:p-4">
           <div className="flex items-center justify-between text-xs text-muted">
-            <span>{t('রিপিট কাস্টমার', 'Repeat Customers')}</span>
+            <span>{t('রিপিট কাস্টমার', 'Repeat Buyers')}</span>
             <UserCheck className="w-4 h-4" aria-hidden="true" />
           </div>
           <p className="text-xl font-bold text-ink tabular-nums mt-1">
@@ -693,20 +780,32 @@ export function CrmContactsPanel({
         </div>
         <div className="p-3.5 sm:p-4">
           <div className="flex items-center justify-between text-xs text-muted">
-            <span>{t('অপেক্ষমাণ কার্ট', 'Pending Carts')}</span>
-            <ShoppingCart className="w-4 h-4" aria-hidden="true" />
+            <span>{t('উচ্চ ঝুঁকি (৬০+)', 'High Risk (60+)')}</span>
+            <ShieldAlert className="w-4 h-4 text-danger" aria-hidden="true" />
           </div>
-          <p className="text-xl font-bold text-ink tabular-nums mt-1">
-            {formatLocaleNumber(pendingCarts.length, locale)}
+          <p className="text-xl font-bold text-danger tabular-nums mt-1">
+            {formatLocaleNumber(highRiskCount, locale)}
           </p>
         </div>
         <div className="p-3.5 sm:p-4">
           <div className="flex items-center justify-between text-xs text-muted">
-            <span>{t('ব্ল্যাকলিস্টেড', 'Blacklisted')}</span>
-            <Ban className="w-4 h-4" aria-hidden="true" />
+            <span>{t('অপেক্ষমাণ কার্ট', 'Pending Carts')}</span>
+            <ShoppingCart className="w-4 h-4 text-warning" aria-hidden="true" />
           </div>
           <p className="text-xl font-bold text-ink tabular-nums mt-1">
-            {formatLocaleNumber(blacklistEntries.length, locale)}
+            {formatLocaleNumber(pendingCarts.length, locale)}
+          </p>
+          <p className="text-[11px] font-mono text-muted tabular-nums">
+            {formatPoishaToBdt(pendingCartValuePoisha, locale)}
+          </p>
+        </div>
+        <div className="p-3.5 sm:p-4 col-span-2 md:col-span-1">
+          <div className="flex items-center justify-between text-xs text-muted">
+            <span>{t('মোট গ্রাহক ব্যয়', 'Lifetime Revenue')}</span>
+            <TrendingUp className="w-4 h-4 text-success" aria-hidden="true" />
+          </div>
+          <p className="text-lg font-bold font-mono text-success tabular-nums mt-1">
+            {formatPoishaToBdt(totalLifetimeSpendPoisha, locale)}
           </p>
         </div>
       </div>
@@ -744,7 +843,7 @@ export function CrmContactsPanel({
                   'নাম, ফোন, ইমেইল, জেলা বা অর্ডার নম্বর দিয়ে খুঁজুন...',
                   'Search by name, phone, email, district, or order no...'
                 )}
-                className="w-full min-h-[44px] pl-9 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-sm text-ink focus:outline-none focus:border-ink"
+                className="w-full min-h-[44px] pl-9 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-base md:text-sm text-ink focus:outline-none focus:border-ink"
               />
             </div>
 
@@ -775,11 +874,27 @@ export function CrmContactsPanel({
               </div>
 
               <label className="inline-flex items-center gap-1.5 text-xs text-muted">
+                <span className="sr-only">{t('জেলা ফিল্টার', 'Filter by district')}</span>
+                <select
+                  value={districtFilter}
+                  onChange={(e) => setDistrictFilter(e.target.value)}
+                  className="min-h-[40px] px-3 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-xs text-ink focus:outline-none focus:border-ink"
+                >
+                  <option value="all">{t('সব জেলা', 'All Districts')}</option>
+                  {districtOptions.map((dist) => (
+                    <option key={dist} value={dist}>
+                      {dist}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="inline-flex items-center gap-1.5 text-xs text-muted">
                 <span className="sr-only">{t('সাজানোর ক্রম', 'Sort customers')}</span>
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as SortOption)}
-                  className="min-h-[40px] px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs text-ink focus:outline-none focus:border-ink"
+                  className="min-h-[40px] px-3 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-xs text-ink focus:outline-none focus:border-ink"
                 >
                   <option value="recent">{t('সর্বশেষ অ্যাক্টিভিটি', 'Recent Activity')}</option>
                   <option value="spend_desc">{t('সর্বোচ্চ ক্রয় (LTV)', 'Highest Spend')}</option>
@@ -787,6 +902,45 @@ export function CrmContactsPanel({
                   <option value="risk_desc">{t('সর্বোচ্চ ঝুঁকি', 'Highest Risk')}</option>
                 </select>
               </label>
+
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-[40px]"
+                disabled={filteredContacts.length === 0}
+                onClick={() =>
+                  downloadCsv('crm-contacts.csv', [
+                    [
+                      'name',
+                      'maskedPhone',
+                      'district',
+                      'upazila',
+                      'totalOrders',
+                      'deliveredOrders',
+                      'lifetimeSpendBdt',
+                      'fraudScore',
+                      'blacklisted',
+                      'lastOrderNo',
+                    ],
+                    ...filteredContacts.map((c) => [
+                      c.name,
+                      c.displayPhone,
+                      c.districtNameBn,
+                      c.upazilaNameBn,
+                      c.totalOrders,
+                      c.deliveredOrders,
+                      (c.lifetimeSpendPoisha / 100).toFixed(2),
+                      c.fraudScore,
+                      c.isBlacklisted ? 'yes' : 'no',
+                      c.lastOrderNo ?? '',
+                    ]),
+                  ])
+                }
+                leftIcon={<Download className="w-3.5 h-3.5" aria-hidden="true" />}
+              >
+                {t('CSV', 'CSV')}
+              </Button>
             </div>
           </div>
 
@@ -799,127 +953,213 @@ export function CrmContactsPanel({
               )}
             />
           ) : (
-            <div className="border border-border rounded-[var(--radius-md)] bg-surface overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-border text-muted bg-bg/60">
-                    <th className="py-3 px-4 font-medium">{t('গ্রাহক ও যোগাযোগ', 'Customer')}</th>
-                    <th className="py-3 px-3 font-medium hidden md:table-cell">
-                      {t('অবস্থান', 'Location')}
-                    </th>
-                    <th className="py-3 px-3 font-medium text-right">{t('অর্ডার', 'Orders')}</th>
-                    <th className="py-3 px-3 font-medium text-right">{t('মোট ক্রয়', 'Lifetime Spend')}</th>
-                    <th className="py-3 px-3 font-medium text-right hidden sm:table-cell">
-                      {t('ডেলিভারি / ঝুঁকি', 'Delivery / Risk')}
-                    </th>
-                    <th className="py-3 px-4 font-medium text-right hidden xl:table-cell">
-                      {t('সর্বশেষ অ্যাক্টিভিটি', 'Last Activity')}
-                    </th>
-                    <th className="py-3 pr-3 w-8" aria-hidden="true" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {filteredContacts.map((c) => {
-                    const ratePct = Math.round(c.deliverySuccessRateBp / 100);
-                    return (
-                      <tr
-                        key={c.phoneKey}
-                        tabIndex={0}
-                        role="button"
-                        onClick={() => openCustomerProfile(c.phoneKey)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            openCustomerProfile(c.phoneKey);
-                          }
-                        }}
-                        className="cursor-pointer hover:bg-bg/60 focus-visible:outline-none focus-visible:bg-bg transition-colors group"
-                      >
-                        <td className="py-3 px-4">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                            <span className="text-sm font-semibold text-ink group-hover:underline">
-                              {c.name}
-                            </span>
+            <div className="space-y-3">
+              {/* Mobile Stacked Contact Cards (< sm) — eliminates table crowding/overflow */}
+              <div className="sm:hidden divide-y divide-border border border-border rounded-[var(--radius-md)] bg-surface">
+                {pagedContacts.map((c) => {
+                  const ratePct = Math.round(c.deliverySuccessRateBp / 100);
+                  return (
+                    <button
+                      key={c.phoneKey}
+                      type="button"
+                      onClick={() => openCustomerProfile(c.phoneKey)}
+                      className="w-full p-3.5 text-left hover:bg-bg/60 transition-colors space-y-2 cursor-pointer"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-semibold text-ink">{c.name}</span>
                             {c.isBlacklisted && (
-                              <span className="text-[11px] font-semibold text-danger">
-                                · {t('ব্লকড', 'Blocked')}
-                              </span>
+                              <Badge status="danger">{t('ব্লকড', 'Blocked')}</Badge>
+                            )}
+                            {c.isRepeatCustomer && !c.isBlacklisted && (
+                              <Badge status="success">{t('রিপিট', 'Repeat')}</Badge>
                             )}
                           </div>
-                          <p className="text-muted font-mono tabular-nums mt-0.5">
-                            {c.displayPhone}
-                            {c.emails[0] ? ` · ${c.emails[0]}` : ''}
-                            {c.inquiries.length > 0
-                              ? ` · ${formatLocaleNumber(c.inquiries.length, locale)} ${t('ইনকোয়ারি', 'inq')}`
-                              : ''}
+                          <p className="text-xs font-mono text-muted tabular-nums mt-0.5">
+                            {c.displayPhone} · {c.districtNameBn}
                           </p>
-                        </td>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-muted shrink-0 mt-1" aria-hidden="true" />
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                        <span className="text-ink font-semibold tabular-nums">
+                          {formatLocaleNumber(c.totalOrders, locale)} {t('অর্ডার', 'orders')} ·{' '}
+                          {formatPoishaToBdt(c.lifetimeSpendPoisha, locale)}
+                        </span>
+                        <span
+                          className={
+                            c.fraudScore >= 60
+                              ? 'text-danger font-semibold'
+                              : c.fraudScore >= 30
+                                ? 'text-warning'
+                                : 'text-muted'
+                          }
+                        >
+                          {ratePct}% · {t('ঝুঁকি', 'Risk')} {c.fraudScore}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
 
-                        <td className="py-3 px-3 text-muted hidden md:table-cell">
-                          <span className="text-ink">{c.districtNameBn}</span>
-                          {c.upazilaNameBn && c.upazilaNameBn !== '—' && (
-                            <span className="block text-[11px] text-muted">{c.upazilaNameBn}</span>
-                          )}
-                        </td>
+              {/* Desktop Table (>= sm) */}
+              <div className="hidden sm:block border border-border rounded-[var(--radius-md)] bg-surface overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-border text-muted bg-bg/60">
+                      <th className="py-3 px-4 font-medium">{t('গ্রাহক ও যোগাযোগ', 'Customer')}</th>
+                      <th className="py-3 px-3 font-medium hidden md:table-cell">
+                        {t('অবস্থান', 'Location')}
+                      </th>
+                      <th className="py-3 px-3 font-medium text-right">{t('অর্ডার', 'Orders')}</th>
+                      <th className="py-3 px-3 font-medium text-right">{t('মোট ক্রয়', 'Lifetime Spend')}</th>
+                      <th className="py-3 px-3 font-medium text-right">
+                        {t('ডেলিভারি / ঝুঁকি', 'Delivery / Risk')}
+                      </th>
+                      <th className="py-3 px-4 font-medium text-right hidden xl:table-cell">
+                        {t('সর্বশেষ অ্যাক্টিভিটি', 'Last Activity')}
+                      </th>
+                      <th className="py-3 pr-3 w-8" aria-hidden="true" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {pagedContacts.map((c) => {
+                      const ratePct = Math.round(c.deliverySuccessRateBp / 100);
+                      return (
+                        <tr
+                          key={c.phoneKey}
+                          tabIndex={0}
+                          role="button"
+                          onClick={() => openCustomerProfile(c.phoneKey)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              openCustomerProfile(c.phoneKey);
+                            }
+                          }}
+                          className="cursor-pointer hover:bg-bg/60 focus-visible:outline-none focus-visible:bg-bg transition-colors group"
+                        >
+                          <td className="py-3 px-4">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span className="text-sm font-semibold text-ink group-hover:underline">
+                                {c.name}
+                              </span>
+                              {c.isBlacklisted && (
+                                <span className="text-[11px] font-semibold text-danger">
+                                  · {t('ব্লকড', 'Blocked')}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-muted font-mono tabular-nums mt-0.5">
+                              {c.displayPhone}
+                              {c.emails[0] ? ` · ${c.emails[0]}` : ''}
+                              {c.inquiries.length > 0
+                                ? ` · ${formatLocaleNumber(c.inquiries.length, locale)} ${t('ইনকোয়ারি', 'inq')}`
+                                : ''}
+                            </p>
+                          </td>
 
-                        <td className="py-3 px-3 text-right tabular-nums">
-                          <span className="text-ink font-semibold">
-                            {formatLocaleNumber(c.totalOrders, locale)}
-                          </span>
-                          <span className="block text-[11px] text-muted">
-                            {c.isRepeatCustomer ? t('রিপিট', 'Repeat') : t('একক', 'Single')}
-                            {c.activeOrders > 0
-                              ? ` · ${formatLocaleNumber(c.activeOrders, locale)} ${t('চলমান', 'open')}`
-                              : ''}
-                          </span>
-                        </td>
+                          <td className="py-3 px-3 text-muted hidden md:table-cell">
+                            <span className="text-ink">{c.districtNameBn}</span>
+                            {c.upazilaNameBn && c.upazilaNameBn !== '—' && (
+                              <span className="block text-[11px] text-muted">{c.upazilaNameBn}</span>
+                            )}
+                          </td>
 
-                        <td className="py-3 px-3 text-right tabular-nums">
-                          <span className="text-ink font-semibold">
-                            {formatPoishaToBdt(c.lifetimeSpendPoisha, locale)}
-                          </span>
-                          {c.averageOrderValuePoisha > 0 && (
-                            <span className="block text-[11px] text-muted">
-                              {t('গড়', 'Avg')} {formatPoishaToBdt(c.averageOrderValuePoisha, locale)}
+                          <td className="py-3 px-3 text-right tabular-nums">
+                            <span className="text-ink font-semibold">
+                              {formatLocaleNumber(c.totalOrders, locale)}
                             </span>
-                          )}
-                        </td>
+                            <span className="block text-[11px] text-muted">
+                              {c.isRepeatCustomer ? t('রিপিট', 'Repeat') : t('একক', 'Single')}
+                              {c.activeOrders > 0
+                                ? ` · ${formatLocaleNumber(c.activeOrders, locale)} ${t('চলমান', 'open')}`
+                                : ''}
+                            </span>
+                          </td>
 
-                        <td className="py-3 px-3 text-right tabular-nums hidden sm:table-cell">
-                          <span className="text-ink font-medium">{ratePct}%</span>
-                          <span
-                            className={`block text-[11px] ${
-                              c.fraudScore >= 60
-                                ? 'text-danger font-semibold'
-                                : c.fraudScore >= 30
-                                  ? 'text-warning'
-                                  : 'text-muted'
-                            }`}
-                          >
-                            {t('ঝুঁকি', 'Risk')} {c.fraudScore}/100
-                          </span>
-                        </td>
+                          <td className="py-3 px-3 text-right tabular-nums">
+                            <span className="text-ink font-semibold">
+                              {formatPoishaToBdt(c.lifetimeSpendPoisha, locale)}
+                            </span>
+                            {c.averageOrderValuePoisha > 0 && (
+                              <span className="block text-[11px] text-muted">
+                                {t('গড়', 'Avg')} {formatPoishaToBdt(c.averageOrderValuePoisha, locale)}
+                              </span>
+                            )}
+                          </td>
 
-                        <td className="py-3 px-4 text-right tabular-nums hidden xl:table-cell">
-                          <span className="font-mono text-ink block">{c.lastOrderNo || '—'}</span>
-                          <span className="text-[11px] text-muted">
-                            {c.lastActivityAt
-                              ? formatLocaleDateTime(c.lastActivityAt, locale)
-                              : '—'}
-                          </span>
-                        </td>
+                          <td className="py-3 px-3 text-right tabular-nums">
+                            <span className="text-ink font-medium">{ratePct}%</span>
+                            <span
+                              className={`block text-[11px] ${
+                                c.fraudScore >= 60
+                                  ? 'text-danger font-semibold'
+                                  : c.fraudScore >= 30
+                                    ? 'text-warning'
+                                    : 'text-muted'
+                              }`}
+                            >
+                              {t('ঝুঁকি', 'Risk')} {c.fraudScore}/100
+                            </span>
+                          </td>
 
-                        <td className="py-3 pr-3 text-right">
-                          <ChevronRight
-                            className="w-4 h-4 text-muted group-hover:text-ink transition-colors inline-block"
-                            aria-hidden="true"
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                          <td className="py-3 px-4 text-right tabular-nums hidden xl:table-cell">
+                            <span className="font-mono text-ink block">{c.lastOrderNo || '—'}</span>
+                            <span className="text-[11px] text-muted">
+                              {c.lastActivityAt
+                                ? formatLocaleDateTime(c.lastActivityAt, locale)
+                                : '—'}
+                            </span>
+                          </td>
+
+                          <td className="py-3 pr-3 text-right">
+                            <ChevronRight
+                              className="w-4 h-4 text-muted group-hover:text-ink transition-colors inline-block"
+                              aria-hidden="true"
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pagination Controls */}
+              {totalDirectoryPages > 1 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted pt-1">
+                  <span className="font-mono tabular-nums">
+                    {t('পৃষ্ঠা', 'Page')} {formatLocaleNumber(safeDirectoryPage, locale)} /{' '}
+                    {formatLocaleNumber(totalDirectoryPages, locale)} (
+                    {formatLocaleNumber(filteredContacts.length, locale)} {t('জন', 'contacts')})
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={safeDirectoryPage <= 1}
+                      onClick={() => setDirectoryPage((p) => Math.max(1, p - 1))}
+                      leftIcon={<ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />}
+                    >
+                      {t('পূর্ববর্তী', 'Previous')}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={safeDirectoryPage >= totalDirectoryPages}
+                      onClick={() => setDirectoryPage((p) => Math.min(totalDirectoryPages, p + 1))}
+                      rightIcon={<ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />}
+                    >
+                      {t('পরবর্তী', 'Next')}
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -930,93 +1170,145 @@ export function CrmContactsPanel({
          ==================================================================== */}
       {subTab === 'abandoned' && (
         <div className="space-y-3">
-          {abandonedCarts.length === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              {(
+                [
+                  ['all', t('সব', 'All'), abandonedCarts.length],
+                  ['pending', t('অপেক্ষমাণ', 'Pending'), pendingCarts.length],
+                  ['recovered', t('রিকভার্ড', 'Recovered'), recoveredCarts.length],
+                ] as const
+              ).map(([key, lbl, cnt]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setCartFilter(key)}
+                  className={`min-h-[40px] px-3 rounded-[var(--radius-md)] border transition-colors ${
+                    cartFilter === key
+                      ? 'border-ink bg-ink text-bg font-medium'
+                      : 'border-border bg-surface text-muted hover:text-ink'
+                  }`}
+                >
+                  {lbl} ({formatLocaleNumber(cnt, locale)})
+                </button>
+              ))}
+              <FunctionInfoBadge
+                locale={locale}
+                titleBn="পরিত্যক্ত কার্ট রিকভারি"
+                termEn="Cart Recovery"
+                explanationBn="চেকআউটে ড্রপ হওয়া কার্টগুলোতে WhatsApp বা SMS রিমাইন্ডার পাঠিয়ে এবং প্রয়োজনে এক ক্লিকে অর্ডারে রূপান্তর করুন। ব্ল্যাকলিস্টেড নম্বর এখানে সতর্কতা সহ ব্লক থাকে।"
+                explanationEn="Follow up on dropped checkouts via WhatsApp/SMS or convert valid carts into orders. Blacklisted numbers are flagged and conversion is blocked."
+                impactBn="ব্ল্যাকলিস্টেড নম্বরের কার্ট থেকে অসতর্ক ভুয়া অর্ডার তৈরি হওয়া প্রতিহত করে।"
+                impactEn="Prevents accidental manual order creation from known fraudulent phone numbers."
+              />
+            </div>
+            <p className="text-xs font-mono text-muted tabular-nums">
+              {t('সম্ভাব্য রিকভারি:', 'Recoverable:')} {formatPoishaToBdt(pendingCartValuePoisha, locale)}
+            </p>
+          </div>
+
+          {filteredCarts.length === 0 ? (
             <EmptyState
               title={t('কোনো পরিত্যক্ত কার্ট নেই', 'No abandoned carts')}
               description={t(
-                'চেকআউটে ড্রপ-অফ হওয়া কার্টগুলো এখানে স্বয়ংক্রিয়ভাবে জমা হবে।',
-                'Incomplete checkouts will appear here automatically for follow-up.'
+                'এই ফিল্টারে কোনো পরিত্যক্ত কার্ট পাওয়া যায়নি।',
+                'No carts match the selected recovery filter.'
               )}
             />
           ) : (
             <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-surface">
-              {abandonedCarts.map((cart) => (
-                <div
-                  key={cart.cartId}
-                  className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                      <button
-                        type="button"
-                        onClick={() => openCustomerProfile(toNormalizedPhone(cart.customerPhone))}
-                        className="font-semibold text-sm text-ink hover:underline text-left"
-                      >
-                        {cart.customerName}
-                      </button>
-                      <span className="text-xs font-mono text-muted tabular-nums">
-                        {cart.customerPhone}
-                      </span>
-                      <span
-                        className={`text-xs font-medium ${
-                          cart.isRecovered ? 'text-success' : 'text-warning'
-                        }`}
-                      >
-                        ·{' '}
-                        {cart.isRecovered
-                          ? `${t('রিকভার্ড', 'Recovered')}${cart.recoveredOrderNo ? ` (${cart.recoveredOrderNo})` : ''}`
-                          : t('অপেক্ষমাণ', 'Pending')}
-                      </span>
+              {filteredCarts.map((cart) => {
+                const cartNormPhone = toNormalizedPhone(cart.customerPhone);
+                const blEntry = blacklistedPhones[cartNormPhone];
+                const isCartBlacklisted = Boolean(blEntry);
+                return (
+                  <div
+                    key={cart.cartId}
+                    className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openCustomerProfile(cartNormPhone)}
+                          className="font-semibold text-sm text-ink hover:underline text-left"
+                        >
+                          {cart.customerName}
+                        </button>
+                        <span className="text-xs font-mono text-muted tabular-nums">
+                          {cart.customerPhone}
+                        </span>
+                        <Badge status={cart.isRecovered ? 'success' : 'warning'}>
+                          {cart.isRecovered
+                            ? `${t('রিকভার্ড', 'Recovered')}${cart.recoveredOrderNo ? ` (${cart.recoveredOrderNo})` : ''}`
+                            : t('অপেক্ষমাণ', 'Pending')}
+                        </Badge>
+                        {isCartBlacklisted && (
+                          <Badge status="danger">
+                            {t('ব্ল্যাকলিস্টেড · ব্লক', 'Blacklisted · Blocked')}
+                          </Badge>
+                        )}
+                      </div>
+                      {blEntry && (
+                        <p className="text-xs text-danger font-medium">
+                          {t('সতর্কতা:', 'Fraud Flag:')} {blEntry.reasonBn}
+                        </p>
+                      )}
+                      <p className="text-xs text-muted">
+                        {cart.districtNameBn} ·{' '}
+                        {cart.items
+                          .map((i) => `${i.productNameBn} (${i.variantTitleBn}) ×${i.quantity}`)
+                          .join(', ')}
+                      </p>
+                      <p className="text-xs text-ink tabular-nums">
+                        {t('মোট', 'Subtotal')}:{' '}
+                        <strong>{formatPoishaToBdt(cart.subtotalPoisha, locale)}</strong> ·{' '}
+                        {t('রিমাইন্ডার', 'Reminders')}:{' '}
+                        {formatLocaleNumber(cart.reminderSentCount, locale)} ·{' '}
+                        {formatLocaleDateTime(cart.updatedAt, locale)}
+                      </p>
                     </div>
-                    <p className="text-xs text-muted">
-                      {cart.districtNameBn} ·{' '}
-                      {cart.items
-                        .map((i) => `${i.productNameBn} (${i.variantTitleBn}) ×${i.quantity}`)
-                        .join(', ')}
-                    </p>
-                    <p className="text-xs text-ink tabular-nums">
-                      {t('মোট', 'Subtotal')}:{' '}
-                      <strong>{formatPoishaToBdt(cart.subtotalPoisha, locale)}</strong> ·{' '}
-                      {t('রিমাইন্ডার', 'Reminders')}:{' '}
-                      {formatLocaleNumber(cart.reminderSentCount, locale)} ·{' '}
-                      {formatLocaleDateTime(cart.updatedAt, locale)}
-                    </p>
-                  </div>
 
-                  {!cart.isRecovered && (
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <a
-                        href={cart.waMeRecoveryLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={() => void handleRecordCartReminder(cart, 'wa_me')}
-                        className="inline-flex min-h-[40px] items-center gap-1 px-3 rounded-[var(--radius-md)] border border-border bg-bg text-xs font-medium text-ink hover:bg-surface whitespace-nowrap"
-                      >
-                        WhatsApp
-                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                      </a>
-                      <a
-                        href={cart.smsRecoveryLink}
-                        onClick={() => void handleRecordCartReminder(cart, 'sms')}
-                        className="inline-flex min-h-[40px] items-center gap-1 px-3 rounded-[var(--radius-md)] border border-border bg-bg text-xs font-medium text-ink hover:bg-surface whitespace-nowrap"
-                      >
-                        SMS
-                      </a>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="primary"
-                        className="min-h-[40px] whitespace-nowrap"
-                        disabled={busyKey === `rec:${cart.cartId}`}
-                        onClick={() => void handleRecoverCart(cart.cartId)}
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
-                        {t('অর্ডারে কনভার্ট', 'Convert to Order')}
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              ))}
+                    {!cart.isRecovered && (
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <a
+                          href={cart.waMeRecoveryLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => void handleRecordCartReminder(cart, 'wa_me')}
+                          className="inline-flex min-h-[40px] items-center gap-1 px-3 rounded-[var(--radius-md)] border border-border bg-bg text-xs font-medium text-ink hover:bg-surface whitespace-nowrap"
+                        >
+                          WhatsApp
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </a>
+                        <a
+                          href={cart.smsRecoveryLink}
+                          onClick={() => void handleRecordCartReminder(cart, 'sms')}
+                          className="inline-flex min-h-[40px] items-center gap-1 px-3 rounded-[var(--radius-md)] border border-border bg-bg text-xs font-medium text-ink hover:bg-surface whitespace-nowrap"
+                        >
+                          SMS
+                        </a>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="primary"
+                          className="min-h-[40px] whitespace-nowrap"
+                          disabled={busyKey === `rec:${cart.cartId}` || isCartBlacklisted}
+                          title={
+                            isCartBlacklisted
+                              ? t('ব্ল্যাকলিস্টেড নম্বর অর্ডারে কনভার্ট করা যাবে না।', 'Blocked: blacklisted phone.')
+                              : undefined
+                          }
+                          onClick={() => void handleRecoverCart(cart.cartId)}
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
+                          {t('অর্ডারে কনভার্ট', 'Convert to Order')}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -1027,6 +1319,39 @@ export function CrmContactsPanel({
          ==================================================================== */}
       {subTab === 'blacklist' && (
         <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-1.5">
+              <h2 className="text-sm font-bold text-ink">
+                {t('ফ্রড ও রিটার্ন ব্ল্যাকলিস্ট রেজিস্ট্রি', 'Fraud & Return Blacklist Registry')}
+              </h2>
+              <FunctionInfoBadge
+                locale={locale}
+                titleBn="গ্রাহক ব্ল্যাকলিস্ট সুরক্ষা"
+                termEn="Blacklist Guard"
+                explanationBn="এখানে যুক্ত মোবাইল নম্বরগুলো স্বয়ংক্রিয়ভাবে স্টোরফ্রন্ট চেকআউট ও স্মার্ট অর্ডার এন্ট্রিতে ঝুঁকি ফ্ল্যাগ পায়। সুপার অ্যাডমিন নম্বর যুক্ত বা অপসারণ করতে পারেন।"
+                explanationEn="Blocked numbers trigger instant fraud alerts at storefront checkout and manual order creation. Only Super Admin may add or remove entries."
+                impactBn="ভুয়া অর্ডার ও বারবার পার্সেল রিটার্ন লস কমায়।"
+                impactEn="Reduces fake COD dispatches and repeat courier return shipping losses."
+              />
+            </div>
+
+            {blacklistEntries.length > 0 && (
+              <div className="relative w-full sm:max-w-xs">
+                <Search
+                  className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={blacklistSearch}
+                  onChange={(e) => setBlacklistSearch(e.target.value)}
+                  placeholder={t('নম্বর বা কারণ খুঁজুন...', 'Search phone or reason...')}
+                  className="w-full min-h-[40px] pl-9 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-base md:text-xs text-ink focus:outline-none focus:border-ink"
+                />
+              </div>
+            )}
+          </div>
+
           {isSuperAdmin && (
             <div className="border border-border rounded-[var(--radius-md)] bg-surface p-4">
               <form
@@ -1071,9 +1396,9 @@ export function CrmContactsPanel({
             </div>
           )}
 
-          {blacklistEntries.length === 0 ? (
+          {filteredBlacklistEntries.length === 0 ? (
             <EmptyState
-              title={t('ব্ল্যাকলিস্ট ফাঁকা', 'No blacklisted numbers')}
+              title={t('কোনো ব্ল্যাকলিস্ট রেকর্ড নেই', 'No matching blacklisted numbers')}
               description={t(
                 'ভুয়া অর্ডার বা ফ্রড নম্বর এখানে যুক্ত করলে চেকআউট ও স্মার্ট অর্ডারে সতর্কতা দেখাবে।',
                 'Blocked phone numbers will be flagged at checkout and order entry.'
@@ -1081,39 +1406,65 @@ export function CrmContactsPanel({
             />
           ) : (
             <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-surface">
-              {blacklistEntries.map(([phone, entry]) => (
-                <div
-                  key={phone}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="space-y-0.5">
-                    <button
-                      type="button"
-                      onClick={() => openCustomerProfile(toNormalizedPhone(phone))}
-                      className="font-mono text-sm font-semibold text-ink tabular-nums hover:underline"
-                    >
-                      {phone}
-                    </button>
-                    <p className="text-xs text-danger">{entry.reasonBn}</p>
-                    <p className="text-[11px] text-muted tabular-nums">
-                      {formatLocaleDateTime(entry.addedAt, locale)}
-                    </p>
-                  </div>
+              {filteredBlacklistEntries.map(([phone, entry]) => {
+                const norm = toNormalizedPhone(phone);
+                const matchedContact = contactByPhone.get(norm);
+                return (
+                  <div
+                    key={phone}
+                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openCustomerProfile(norm)}
+                          className="font-mono text-sm font-semibold text-ink tabular-nums hover:underline"
+                        >
+                          {phone}
+                        </button>
+                        {matchedContact && (
+                          <span className="text-xs text-muted">
+                            ({matchedContact.name} ·{' '}
+                            {formatLocaleNumber(matchedContact.totalOrders, locale)}{' '}
+                            {t('অর্ডার', 'orders')},{' '}
+                            {formatLocaleNumber(matchedContact.returnedOrders, locale)}{' '}
+                            {t('রিটার্ন', 'returns')})
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-danger">{entry.reasonBn}</p>
+                      <p className="text-[11px] text-muted tabular-nums">
+                        {formatLocaleDateTime(entry.addedAt, locale)}
+                      </p>
+                    </div>
 
-                  {isSuperAdmin && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="min-h-[40px] shrink-0"
-                      disabled={busyKey === `bl:${toNormalizedPhone(phone)}`}
-                      onClick={() => void handleBlacklistMutation(phone, 'remove')}
-                    >
-                      {t('ব্ল্যাকলিস্ট সরান', 'Remove')}
-                    </Button>
-                  )}
-                </div>
-              ))}
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="min-h-[40px]"
+                        onClick={() => openCustomerProfile(norm)}
+                      >
+                        {t('৩৬০ প্রোফাইল', 'View 360')}
+                      </Button>
+                      {isSuperAdmin && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="min-h-[40px]"
+                          disabled={busyKey === `bl:${norm}`}
+                          onClick={() => void handleBlacklistMutation(phone, 'remove')}
+                        >
+                          {t('ব্ল্যাকলিস্ট সরান', 'Remove')}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

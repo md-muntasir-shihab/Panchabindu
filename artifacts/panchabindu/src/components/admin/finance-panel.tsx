@@ -1006,7 +1006,7 @@ export function FinanceProduct360AndExpensesPanel({
                       aria-label={t('খরচের ক্যাটাগরি ফিল্টার', 'Filter expense category')}
                       value={expCategoryFilter}
                       onChange={(e) => setExpCategoryFilter(e.target.value)}
-                      className="min-h-[44px] px-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-xs"
+                      className="min-h-[44px] px-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
                     >
                       <option value="all">{t('সব ক্যাটাগরি', 'All Categories')}</option>
                       {Object.entries(EXPENSE_CATEGORY_LABELS).map(([k, lbl]) => (
@@ -1020,7 +1020,7 @@ export function FinanceProduct360AndExpensesPanel({
                       aria-label={t('চ্যানেল ফিল্টার', 'Filter expense channel')}
                       value={expChannelFilter}
                       onChange={(e) => setExpChannelFilter(e.target.value)}
-                      className="min-h-[44px] px-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-xs"
+                      className="min-h-[44px] px-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
                     >
                       <option value="all">{t('সব চ্যানেল', 'All Channels')}</option>
                       {['facebook', 'instagram', 'whatsapp', 'storefront', 'general'].map((ch) => (

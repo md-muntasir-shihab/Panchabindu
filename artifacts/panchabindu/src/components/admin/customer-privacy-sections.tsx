@@ -68,7 +68,7 @@ export function CustomerPrivacySection({
   /** anonymise is super-admin only, mirroring the server check */
   canAnonymize: boolean;
   onReveal: () => Promise<string | null>;
-  onExport: () => Promise<void>;
+  onExport: () => Promise<boolean | void>;
   onAnonymize: () => Promise<{ ordersScrubbed: number } | null>;
 }) {
   const [revealed, setRevealed] = React.useState<string | null>(null);
@@ -151,7 +151,13 @@ export function CustomerPrivacySection({
           disabled={busy || busyKey === `c360-export:${phoneKey}`}
           onClick={() => {
             setBusy(true);
-            void onExport().finally(() => setBusy(false));
+            setError(null);
+            void onExport()
+              .then((ok) => {
+                if (ok === false) setError(t('এক্সপোর্ট ব্যর্থ হয়েছে।', 'Export failed.', locale));
+              })
+              .catch(() => setError(t('এক্সপোর্ট ব্যর্থ হয়েছে।', 'Export failed.', locale)))
+              .finally(() => setBusy(false));
           }}
         >
           <Download className="w-4 h-4" aria-hidden="true" />
