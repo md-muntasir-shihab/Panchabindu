@@ -17,35 +17,33 @@ interface OperationalHelpGuideItem {
 
 export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideItem> = {
   dashboard: {
-    titleBn: 'টাকার হিসাব (Money Dashboard)',
-    titleEn: 'Money Dashboard',
+    titleBn: 'ড্যাশবোর্ড (অপারেশন ও ফাইন্যান্স কমান্ড)',
+    titleEn: 'Dashboard (Operations & Finance)',
     purposeBn:
-      'কোম্পানির টাকা কোথায় আছে, কোথা থেকে আসছে আর কোথায় যাচ্ছে — লাভ-ক্ষতি, কুরিয়ারে আটকে সিওডি, ভেন্ডরের পাওনা, খরচ ও নগদ এক পর্দায়। করণীয় কাজের তালিকা আলাদা “আজকের কাজ” স্ক্রিনে।',
+      'দৈনিক অর্ডার কিউ (কল কনফার্ম, ঠিকানা সংশোধন, বিকাশ যাচাই, প্যাকিং, কুরিয়ার ও লো-স্টক) এবং কোম্পানির আর্থিক হিসাব (লাভ-ক্ষতি, কুরিয়ার সিওডি, ভেন্ডর এসক্রো, খরচ ও প্রবৃদ্ধি) এক সমন্বিত ড্যাশবোর্ডে।',
     purposeEn:
-      'Where the company money is, where it comes from and where it goes — profit and loss, COD stuck at the courier, vendor payable, expenses and cash on one screen. The action queues live on the separate Today screen.',
+      'Daily operational action queues (calls, address fixes, bKash checks, packing, courier booking, low stock) paired with company money analytics (profit & loss, courier COD, vendor escrow, expenses, and sales momentum) on one unified screen.',
     workflowBn: [
-      '১. “লাভ-ক্ষতির হিসাব” থেকে ডেলিভারি বিক্রি, সাপ্লায়ার পাওনা, বিজ্ঞাপন, প্যাকেজিং ও অন্যান্য খরচের লাইন দেখুন — নিট লাভ/লোকসান নিচে।',
-      '২. “টাকা এখন কোথায়” ও “কুরিয়ার মিলান” থেকে বোঝে নিন কত টাকা কুরিয়ারে আটকে আছে, ভেন্ডর এসক্রোতে কত, আর নিজের হাতে কত।',
-      '৩. “ভেন্ডর পাওনা ও পেআউট” টেবিলে পেন্ডিং, লকড, ছাড়যোগ্য ও হোল্ড আলাদা করে দেখুন; অনুরোধ করা পেআউট মানেই পরিশোধ নয়।',
-      '৪. “খরচের বিভাজন” ও “ক্যাম্পেইন খরচ” থেকে মাস অনুযায়ী খরচের প্রবণতা দেখুন; চ্যানেলভিত্তিক ROAS পাশে আছে।',
-      '৫. করণীয় (কল, ঠিকানা, বিকাশ, প্যাকিং, কুরিয়ার) দেখতে নিচের “আজকের কাজ খুলুন” বাটন চাপুন।',
+      '১. উপরের অপারেশন কিউ কার্ড ও করণীয় তালিকা থেকে পেন্ডিং কল, বিকাশ যাচাই, প্যাকিং ও কুরিয়ার বুকিং সম্পন্ন করুন।',
+      '২. “অর্ডার পাইপলাইন ও স্ট্যাটাস” থেকে যেকোনো স্ট্যাটাসে ক্লিক করে অর্ডার গ্রিডে ফিল্টার করুন।',
+      '৩. “লাভ-ক্ষতির হিসাব”, “টাকা এখন কোথায়”, ও “ভেন্ডর পাওনা ও পেআউট” থেকে আর্থ-হিসাব ও এসক্রো অবস্থা পর্যবেক্ষণ করুন।',
+      '৪. “খরচের বিভাজন”, “চ্যানেলভিত্তিক ROAS” এবং “বিক্রয়ের গতি” চার্ট দিয়ে গ্রোথ ও মার্কেটিং রিটার্ন বিশ্লেষণ করুন।',
     ],
     workflowEn: [
-      '1. Read the profit-and-loss lines (delivered sales, supplier payable, ads, packaging, others) with net profit or loss below them.',
-      '2. Use “Where the money sits” and “Courier reconciliation” to see how much is stuck at the courier, held in vendor escrow, or actually in hand.',
-      '3. In “Vendor payable and payouts”, pending, locked, available and hold are separate buckets; a requested payout is not a paid one.',
-      '4. “Expense breakdown” and “Campaign spend” show monthly expense trend, with channel ROAS alongside.',
-      '5. Press “Open Today’s work” for the action queues (calls, address, bKash, packing, courier).',
+      '1. Process pending calls, address fixes, bKash checks, packing, and courier handovers directly from the top queues and attention list.',
+      '2. Click any status in the order pipeline bar to jump straight to that filtered view in Orders Grid.',
+      '3. Inspect delivered P&L, where company cash sits (courier vs vendor escrow vs own cash), and escrow buckets.',
+      '4. Track monthly expenses, channel ROAS, top products/districts, and sales trends below.',
     ],
     rulesBn: [
       '• সব সংখ্যা রোল-অনুযায়ী ফিল্টার করা ওয়ার্কস্পেস স্ন্যাপশট থেকে; কোনো অনুমানযোগ্য সংখ্যা যোগ করা হয় না।',
-      '• বাতিল ও ফেরত আসা অর্ডার বিক্রির হিসাবে ধরা হয় না; সিওডি, পেআউট ও নগদ সংখ্যা মিলিয়ে দেখার আগে প্রাপ্ত টাকা নয়।',
-      '• লাভ-ক্ষতির হিসাব শুধু ডেলিভারি হওয়া অর্ডারের টাকা থেকে হয়; খরচ লেজারে যা লেখা আছে তাই ধরা হয়।',
+      '• বাতিল ও ফেরত আসা অর্ডার বিক্রির হিসাবে ধরা হয় না; প্রতিটি পেমেন্ট ও স্ট্যাটাস রূপান্তর অডিট-লগড।',
+      '• লাভ-ক্ষতির হিসাব শুধু ডেলিভারি হওয়া অর্ডারের টাকা ও খরচ লেজার অনুযায়ী হিসাব করা হয়।',
     ],
     rulesEn: [
-      '• Every figure comes from the role-filtered workspace snapshot; no estimated number is added.',
-      '• Cancelled and returned orders are excluded from revenue; COD, payout and cash figures are not received money until reconciled.',
-      '• Profit and loss only counts delivered orders, and expenses are exactly what the expense ledger records.',
+      '• Every figure comes from the role-filtered workspace snapshot; no estimated numbers are invented.',
+      '• Cancelled and returned orders are excluded from revenue totals, and every transition is audit-logged.',
+      '• P&L reflects delivered orders and recorded expense ledger entries.',
     ],
   },
   crm_contacts: {
@@ -98,32 +96,6 @@ export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideIte
       '• No events are sent before consent, and none after a visitor declines.',
       '• Revenue always comes from the orders document; browser-sent prices are never trusted.',
       '• Only Super Admin accounts can open this screen.',
-    ],
-  },
-  today_screen: {
-    titleBn: 'আজকের অপারেশনাল কমান্ড সেন্টার (Today Command)',
-    titleEn: 'Today Operational Command Center',
-    purposeBn: 'দৈনিক অর্ডারের লাইভ ভেরিফিকেশন, অ্যাড্রেস ফিক্স, বিকাশ TrxID যাচাই এবং ম্যানুয়াল কুরিয়ার ট্র্যাকিং ও হ্যান্ডওভার প্রসেসিং।',
-    purposeEn: 'Daily order live verification, address quality score checks, bKash manual TrxID verification, and manual courier tracking & handover.',
-    workflowBn: [
-      '১. ফোন কনফার্মেশন কিউ থেকে অর্ডারসমূহ ডায়াল করে নিশ্চিত করুন।',
-      '২. ঠিকানা স্কোরে লাল থাকলে বাসা/রোড নম্বর গ্রাহকের সাথে কথা বলে আপডেট করুন।',
-      '৩. ম্যানুয়াল বিকাশ টাকা জমা নিশ্চিত করে TrxID স্টেটমেন্ট ভেরিফাই করুন।',
-      '৪. প্যাকড অর্ডারে কুরিয়ার ট্র্যাকিং কোড যুক্ত করে ম্যানুয়াল হ্যান্ডওভার সম্পন্ন করুন।',
-    ],
-    workflowEn: [
-      '1. Process call verification queue by dialing pending customer orders.',
-      '2. If address score shows warning, confirm street & house details with the customer.',
-      '3. Match manual bKash TrxID entries against official transaction statement.',
-      '4. Attach manual courier tracking codes to packed orders for pickup handover.',
-    ],
-    rulesBn: [
-      '• প্রতিটি পেমেন্ট ট্রানজেকশন ডুপ্লিকেট চেকিং দিয়ে সুরক্ষিত।',
-      '• অর্ডারের স্ট্যাটাস এবং পেমেন্ট স্ট্যাটাস ডাবল-এন্ট্রি নীতি অনুযায়ী পৃথক।',
-    ],
-    rulesEn: [
-      '• Duplicate transaction check prevents double payment posting.',
-      '• Order status and payment ledger status are independently audited.',
     ],
   },
   orders_grid: {

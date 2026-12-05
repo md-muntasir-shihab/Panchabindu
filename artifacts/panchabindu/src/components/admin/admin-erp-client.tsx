@@ -44,19 +44,16 @@ import {
   Users,
   CheckCircle2,
   AlertCircle,
-  PhoneCall,
   MessageSquare,
   Truck,
   Check,
   Copy,
   RefreshCw,
   KeyRound,
-  Eye,
   LayoutDashboard,
   Package,
   Store,
   Printer,
-  Wallet,
   Banknote,
   TrendingUp,
   Sliders,
@@ -140,9 +137,8 @@ import {
   evaluateAddressQuality,
   normalizeBdPhone,
 } from '@/lib/validators';
-import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
-import { Badge, Button, Card, InfoTooltip, Input } from '../ui/primitives';
+import { Badge, Button, Card, Input } from '../ui/primitives';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
 import { PrintEnginePanel } from './print-engine-panel';
 import { CrmContactsPanel } from './crm-contacts-panel';
@@ -172,7 +168,6 @@ import type { Phase7WorkspaceOverviewDTO } from '@/lib/admin/phase7-service';
 import { ProductManagementStudioPanel } from './product-studio-panel';
 import { OperationalHelpModal } from './operational-help-modal';
 import { AdminNotificationCenter } from './admin-notification-center';
-import { DASHBOARD_STATUSES, summarizeDashboardOrders } from './dashboard-summary';
 // The dashboard pulls in the chart/animation layer, which the storefront never needs, so it is
 // split into its own chunk and requested only when an admin actually lands on it.
 const AdminCommandDashboard = React.lazy(() =>
@@ -205,7 +200,6 @@ export interface AdminErpClientProps {
 
 export type AdminTabKey =
   | 'dashboard'
-  | 'today_screen'
   | 'orders_grid'
   | 'smart_order_entry'
   | 'print_engine'
@@ -432,7 +426,7 @@ function getOrderStatusUrl(order: Partial<OrderGridRowDTO>): string {
 // Each existing page has exactly one home in the navigation; role filtering still
 // happens on the original items, not on these presentation groups.
 const ADMIN_NAV_GROUPS: Array<{ id: string; bn: string; en: string; keys: AdminTabKey[] }> = [
-  { id: 'overview', bn: 'ওভারভিউ', en: 'Overview', keys: ['dashboard', 'today_screen'] },
+  { id: 'overview', bn: 'ওভারভিউ', en: 'Overview', keys: ['dashboard'] },
   { id: 'orders', bn: 'অর্ডার ও ডেলিভারি', en: 'Orders & Delivery', keys: ['orders_grid', 'smart_order_entry', 'courier_360', 'print_engine'] },
   { id: 'catalog', bn: 'পণ্য ও ক্যাটালগ', en: 'Products & Catalog', keys: ['product_studio'] },
   { id: 'vendors', bn: 'ভেন্ডর ও পেআউট', en: 'Vendors & Payouts', keys: ['vendors_hub', 'vendor_payouts'] },
@@ -2140,7 +2134,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     lowStockVariantsCount: 0,
   };
 
-  const dashboard = summarizeDashboardOrders(orders);
   const lowStock = products.flatMap(prod => (prod.variants ?? [])
     .filter(v => v.stockAvailable <= (prod.lowStockThreshold ?? 5))
     .map(variant => ({ prod, variant })))
@@ -2292,22 +2285,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       groupLabelEn: '01. Overview',
       items: [
         {
-          // The dashboard is the money view; work queues stay on the Today screen below so the two
-          // pages never show the same tiles twice.
           key: 'dashboard',
-          labelBn: 'টাকার হিসাব',
-          labelEn: 'Money',
-          fullLabelBn: 'কোম্পানির আর্থিক ড্যাশবোর্ড',
-          fullLabelEn: 'Company Money Dashboard',
+          labelBn: 'ড্যাশবোর্ড',
+          labelEn: 'Dashboard',
+          fullLabelBn: 'অপারেশন ও ফাইন্যান্স ড্যাশবোর্ড',
+          fullLabelEn: 'Operations & Finance Dashboard',
           icon: <LayoutDashboard className="w-4 h-4 shrink-0" aria-hidden="true" />,
-        },
-        {
-          key: 'today_screen',
-          labelBn: 'আজকের কাজ',
-          labelEn: 'Today',
-          fullLabelBn: 'আজকের অপারেশনাল কমান্ড সেন্টার',
-          fullLabelEn: 'Today Operational Command Center',
-          icon: <Eye className="w-4 h-4 shrink-0" aria-hidden="true" />,
           badge:
             today.callToConfirmCount + today.readyToPackCount > 0
               ? today.callToConfirmCount + today.readyToPackCount
@@ -3195,424 +3178,32 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             loadedAt={snapshotLoadedAt}
             isSuperAdmin={isSuperAdmin}
             isVendor={isVendor}
+            lowStockItems={lowStock.map(({ prod, variant }) => ({
+              variantId: variant.variantId,
+              publicSku: variant.publicSku,
+              productNameBn: prod.nameBn ?? 'পণ্য',
+              productNameEn: prod.nameEn,
+              variantTitleBn: variant.titleBn ?? 'ভ্যারিয়েন্ট',
+              variantTitleEn: variant.titleEn,
+              stockAvailable: variant.stockAvailable ?? 0,
+            }))}
+            pendingActionOrderNos={pendingActionOrderNos}
+            nextActionLabels={NEXT_ACTION_LABELS}
             onRefresh={fetchWorkspace}
             onNavigate={(tab) => setActiveTab(tab)}
             onOpenOrderStatus={openOrderStatus}
             onOpenOrderQueue={openOrderQueue}
+            onOpenCustomerInbox={() => {
+              setMessagingSubTab('customer');
+              setActiveTab('messaging_hub');
+            }}
+            onExecuteOrderAction={(payload) => executeGridAction(payload)}
+            onOpenDispatchSheet={(orderNo) => {
+              const target = orders.find((o) => o.orderNo === orderNo);
+              if (target) openDispatchSheet(target, 'ship');
+            }}
           />
           </React.Suspense>
-        )}
-
-        {activeTab === 'today_screen' && (
-          <section className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-              <div>
-                <h1 className="text-xl font-bold text-ink">
-                  {locale === 'bn' ? 'আজকের কাজ' : "Today's work"}
-                </h1>
-                <p className="text-xs text-muted">
-                  {locale === 'bn'
-                    ? 'আজকের করণীয়: কল কনফার্ম, ঠিকানা সংশোধন, বিকাশ যাচাই, প্যাকিং ও কুরিয়ার বুকিং — এখানেই।'
-                    : "Today's action queues: calls, address fixes, bKash checks, packing and courier booking live here."}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab('dashboard')}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-border bg-surface px-3 text-[11px] font-semibold text-ink transition-colors hover:border-ink cursor-pointer"
-              >
-                <Wallet className="w-3.5 h-3.5" aria-hidden="true" />
-                {locale === 'bn' ? 'টাকার হিসাব দেখুন' : 'View the money'}
-                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            </div>
-
-            <Card surface="surface" padding="md" className="space-y-3" >
-              <div className="flex flex-wrap justify-between gap-2">
-                <div>
-                  <h2 className="font-bold text-base">{locale === 'bn' ? 'অর্ডারের সারসংক্ষেপ' : 'Order overview'}</h2>
-                  <p className="text-xs text-muted">{locale === 'bn' ? 'সব সময়ের দৃশ্যমান অর্ডার; স্ট্যাটাসে ক্লিক করলে ফিল্টার হবে।' : 'All visible orders, all time. Select a status to filter the order grid.'}</p>
-                </div>
-                <div className="text-xs text-muted">
-                  <span>{locale === 'bn' ? 'মোট অর্ডার: ' : 'Total orders: '}{formatLocaleNumber(dashboard.total, locale)}</span>
-                  {snapshotLoadedAt && <p>{locale === 'bn' ? 'তথ্য নেওয়া হয়েছে: ' : 'Data loaded: '}{snapshotLoadedAt.toLocaleString(locale === 'bn' ? 'bn-BD' : 'en-GB')}</p>}
-                </div>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2" aria-label={locale === 'bn' ? 'অর্ডার স্ট্যাটাসের সারসংক্ষেপ' : 'Order status overview'}>
-                {DASHBOARD_STATUSES.map(item => <button key={item.key} type="button" onClick={() => openOrderStatus(item.key)} className="min-h-[72px] text-left p-3 rounded-[var(--radius-md)] border border-border bg-bg hover:border-ink focus-visible:outline-2 focus-visible:outline-ink">
-                  <span className="block text-xs text-muted">{locale === 'bn' ? item.bn : item.en}</span>
-                  <span className="block text-xl font-bold tabular-nums">{formatLocaleNumber(dashboard.statusCounts[item.key] ?? 0, locale)}</span>
-                </button>)}
-              </div>
-            </Card>
-            <div role="note" className="rounded-[var(--radius-md)] border border-border bg-surface p-3 text-xs text-muted space-y-1">
-              <p>{locale === 'bn' ? 'কুরিয়ার বুকিং ও লাইভ ট্র্যাকিং সংযুক্ত নয়; রেমিট্যান্স ও পুরোনো রিটার্ন নিষ্পত্তি বন্ধ।' : 'Courier booking and live tracking are not connected; remittance and legacy return settlement are unavailable.'}</p>
-              {isSuperAdmin && <p>{locale === 'bn' ? `ম্যানুয়াল পেমেন্ট যাচাই অপেক্ষায়: ${formatLocaleNumber((snapshot.manualPaymentSubmissions ?? []).filter(s => s.status === 'pending_verification' || s.status === 'under_review').length, locale)}টি দাবি। এগুলো প্রাপ্ত টাকা হিসেবে গণ্য নয়।` : `Manual payment claims awaiting verification: ${formatLocaleNumber((snapshot.manualPaymentSubmissions ?? []).filter(s => s.status === 'pending_verification' || s.status === 'under_review').length, locale)}. Claims are not received funds.`}</p>}
-            </div>
-
-            {isSuperAdmin && <section className="grid grid-cols-1 sm:grid-cols-2 gap-3" aria-label={locale === 'bn' ? 'প্রশাসনিক করণীয়' : 'Administrative follow-up'}>
-              <button
-                type="button"
-                onClick={() => {
-                  setMessagingSubTab('customer');
-                  setActiveTab('messaging_hub');
-                }}
-                className="min-h-[72px] p-3 text-left border border-border rounded-[var(--radius-md)] bg-bg hover:border-ink cursor-pointer"
-              >
-                <span className="block text-xs text-muted">{locale === 'bn' ? 'অপঠিত গ্রাহক বার্তা' : 'Unread customer inquiries'}</span>
-                <span className="font-bold text-xl">{formatLocaleNumber((snapshot.inquiries ?? []).filter(i => i.status === 'unread').length, locale)}</span>
-              </button>
-              <button type="button" onClick={() => setActiveTab('vendor_payouts')} className="min-h-[72px] p-3 text-left border border-border rounded-[var(--radius-md)] bg-bg hover:border-ink cursor-pointer">
-                <span className="block text-xs text-muted">{locale === 'bn' ? 'পেআউট অনুরোধ ও অনুমোদন (পরিশোধ নয়)' : 'Requested or approved payouts (not paid)'}</span>
-                <span className="font-bold text-xl">{formatLocaleNumber((snapshot.vendorEscrow?.payoutRequests ?? []).filter(p => p.status === 'requested' || p.status === 'approved').length, locale)}</span>
-              </button>
-            </section>}
-
-            {/* 6 Operational Metric Cards */}
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  openOrderQueue('CALL_TO_CONFIRM');
-                }}
-                className="p-3.5 text-left border border-border rounded-[var(--radius-md)] bg-bg hover:border-ink cursor-pointer space-y-1"
-              >
-                <p className="text-xs text-muted">{locale === 'bn' ? 'কনফার্মেশন কল বাকি' : 'Pending Calls'}</p>
-                <p className="text-2xl font-bold font-mono tabular-nums text-warning">
-                  {formatLocaleNumber(today.callToConfirmCount, locale)}
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  openOrderQueue('FIX_ADDRESS');
-                }}
-                className="p-3.5 text-left border border-border rounded-[var(--radius-md)] bg-bg hover:border-ink cursor-pointer space-y-1"
-              >
-                <p className="text-xs text-muted">{locale === 'bn' ? 'ঠিকানা সংশোধন বাকি' : 'Address Issues'}</p>
-                <p className="text-2xl font-bold font-mono tabular-nums text-danger">
-                  {formatLocaleNumber(today.fixAddressCount, locale)}
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  openOrderQueue('VERIFY_BKASH_TRX');
-                }}
-                className="p-3.5 text-left border border-border rounded-[var(--radius-md)] bg-bg hover:border-ink cursor-pointer space-y-1"
-              >
-                <p className="text-xs text-muted">{locale === 'bn' ? 'বিকাশ TrxID যাচাই' : 'Verify bKash Trx'}</p>
-                <p className="text-2xl font-bold font-mono tabular-nums text-warning">
-                  {formatLocaleNumber(today.verifyBkashCount, locale)}
-                </p>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  openOrderQueue('READY_TO_PACK');
-                }}
-                className="p-3.5 text-left border border-border rounded-[var(--radius-md)] bg-bg hover:border-ink cursor-pointer space-y-1"
-              >
-                <p className="text-xs text-muted">{locale === 'bn' ? 'প্যাকিংয়ের জন্য প্রস্তুত' : 'Ready to Pack'}</p>
-                <p className="text-2xl font-bold font-mono tabular-nums text-info">
-                  {formatLocaleNumber(today.readyToPackCount, locale)}
-                </p>
-              </button>
-
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    openOrderQueue('READY_TO_BOOK_COURIER');
-                  }}
-                  className="w-full h-full p-3.5 pr-9 text-left border border-border rounded-[var(--radius-md)] bg-bg hover:border-ink cursor-pointer space-y-1"
-                >
-                  <p className="text-xs text-muted">
-                    {locale === 'bn' ? 'কুরিয়ার বুকিং বাকি' : 'Book Courier'}
-                  </p>
-                  <p className="text-2xl font-bold font-mono tabular-nums text-ink">
-                    {formatLocaleNumber(today.readyToBookCourierCount, locale)}
-                  </p>
-                </button>
-                <InfoTooltip
-                  termKey="cod_receivable"
-                  locale={locale}
-                  className="absolute top-3.5 right-3.5 z-10"
-                />
-              </div>
-
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('product_studio');
-                  }}
-                  className="w-full h-full p-3.5 pr-9 text-left border border-border rounded-[var(--radius-md)] bg-bg hover:border-ink cursor-pointer space-y-1"
-                >
-                  <p className="text-xs text-muted">
-                    {locale === 'bn' ? 'লো-স্টক ভ্যারিয়েন্ট' : 'Low Stock Alert'}
-                  </p>
-                  <p className="text-2xl font-bold font-mono tabular-nums text-danger">
-                    {formatLocaleNumber(today.lowStockVariantsCount, locale)}
-                  </p>
-                </button>
-                <InfoTooltip
-                  termKey="available_stock"
-                  locale={locale}
-                  className="absolute top-3.5 right-3.5 z-10"
-                />
-              </div>
-            </div>
-
-            {/* Financial & Technical Glossary Strip with ⓘ Tooltips (Section 7.4) */}
-            <Card surface="surface" padding="sm" className="space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-bold text-ink">
-                  {locale === 'bn'
-                    ? 'কনসাইনমেন্ট ফিন্যান্সিয়াল ও অপারেশনাল টার্ম গাইড (ⓘ ক্লিক বা হোভার করুন):'
-                    : 'Consignment Finance & Operational Glossary (Click or hover ⓘ):'}
-                </p>
-                <span className="text-[11px] font-mono text-muted">
-                  {locale === 'bn' ? 'হিসাবের তথ্য সমন্বয় ও যাচাই সাপেক্ষ' : 'Accounting figures require reconciliation'}{" "}</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink">
-                  <span>{locale === 'bn' ? 'সাপ্লায়ার প্রদেয় (Supplier Payable)' : 'Supplier Payable'}</span>
-                  <InfoTooltip termKey="supplier_payable" locale={locale} />
-                </span>
-                {!isVendor && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink">
-                    <span>{locale === 'bn' ? 'প্ল্যাটফর্ম মার্জিন (Platform Margin)' : 'Platform Margin'}</span>
-                    <InfoTooltip termKey="platform_margin" locale={locale} />
-                  </span>
-                )}
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink">
-                  <span>{locale === 'bn' ? 'এসক্রো হোল্ডিং (Escrow Holding)' : 'Escrow Holding'}</span>
-                  <InfoTooltip termKey="escrow_holding" locale={locale} />
-                </span>
-                {!isVendor && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink">
-                    <span>{locale === 'bn' ? 'সিওডি প্রাপ্য (COD Receivable)' : 'COD Receivable'}</span>
-                    <InfoTooltip termKey="cod_receivable" locale={locale} />
-                  </span>
-                )}
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink">
-                  <span>{locale === 'bn' ? 'সমন্বয় (Reconciliation)' : 'Reconciliation'}</span>
-                  <InfoTooltip termKey="reconciliation" locale={locale} />
-                </span>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink">
-                  <span>{locale === 'bn' ? 'সংরক্ষিত স্টক (Reservation)' : 'Stock Reservation'}</span>
-                  <InfoTooltip termKey="stock_reservation" locale={locale} />
-                </span>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink">
-                  <span>{locale === 'bn' ? 'পেআউট অপেক্ষমাণ (Settlement)' : 'Settlement Pending'}</span>
-                  <InfoTooltip termKey="settlement_pending" locale={locale} />
-                </span>
-                {!isVendor && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink">
-                    <span>{locale === 'bn' ? 'ফ্রড ঝুঁকি (Fraud Risk)' : 'Fraud Risk'}</span>
-                    <InfoTooltip termKey="fraud_risk" locale={locale} />
-                  </span>
-                )}
-              </div>
-            </Card>
-
-            {/* Immediate Action Queue Rows */}
-            <Card surface="bg" padding="md" className="space-y-4">
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <h2 className="text-base font-bold text-ink">
-                  {locale === 'bn'
-                    ? 'করণীয় অর্ডার (সর্বশেষ ৮টি)'
-                    : 'Orders needing attention (latest 8)'}
-                </h2>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => openOrderStatus('ALL')}
-                >
-                  {locale === 'bn' ? `সব অর্ডার দেখুন (${formatLocaleNumber(orders.length, locale)})` : `View All Orders (${formatLocaleNumber(orders.length, locale)})`}
-                </Button>
-              </div>
-
-              <div className="divide-y divide-border border border-border rounded-[var(--radius-md)]">
-                {dashboard.actionable.length === 0 && <p className="p-4 text-sm text-muted">{locale === 'bn' ? 'এই মুহূর্তে কোনো করণীয় অর্ডার নেই।' : 'No orders currently need attention.'}</p>}
-                {dashboard.actionable.slice(0, 8).map((ord) => {
-                  const badgeMeta =
-                    NEXT_ACTION_LABELS[ord.nextBestAction ?? 'COMPLETED'];
-                  const isOrderBusy = pendingActionOrderNos.includes(ord.orderNo ?? '');
-                  const waConfirmText = encodeURIComponent(
-                    `আসসালামু আলাইকুম ${ord.customerName}, ${siteSettings.brandNameBn} থেকে আপনার অর্ডার ${ord.orderNo} (মোট ${formatPoishaToBdt(
-                      ord.totalPayablePoisha ?? 0,
-                      locale
-                    )}) কনফার্ম করতে YES লিখে রিপ্লাই দিন।`
-                  );
-                  const cleanDigits = (ord.customerPhone ?? '').replace(
-                    /\D/g,
-                    ''
-                  );
-                  const waPhone = cleanDigits.startsWith('88')
-                    ? cleanDigits
-                    : `88${cleanDigits}`;
-
-                  return (
-                    <div
-                      key={ord.orderNo}
-                      className="p-3.5 bg-bg flex flex-wrap items-center justify-between gap-3 text-xs"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-sm font-bold text-ink">
-                            {ord.orderNo}
-                          </span>
-                          <Badge status={badgeMeta.status}>
-                            {locale === 'bn' ? badgeMeta.bn : badgeMeta.en}
-                          </Badge>
-                          <span className="text-muted">·</span>
-                          <span className="font-semibold text-ink">
-                            {ord.customerName}
-                          </span>
-                          <span className="font-mono text-muted">
-                            ({ord.customerPhone})
-                          </span>
-                        </div>
-                        <p className="text-muted">
-                          {localizedField(ord, "upazilaNameBn", locale)}, {localizedField(ord, "districtNameBn", locale)} —{' '}
-                          {ord.streetAddress}
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        {!isVendor && (
-                          <>
-                            <a
-                              href={`tel:${ord.customerPhone}`}
-                              aria-disabled={isOrderBusy}
-                              onClick={(e) => {
-                                if (isOrderBusy) {
-                                  e.preventDefault();
-                                  return;
-                                }
-                                void executeGridAction({
-                                  orderNos: [ord.orderNo!],
-                                  actionType: 'log_call_attempt',
-                                });
-                              }}
-                              className={`inline-flex items-center gap-1.5 min-h-11 px-3 py-1.5 border border-border rounded-[var(--radius-sm)] bg-surface text-ink hover:border-ink font-medium ${
-                                isOrderBusy ? 'opacity-50 pointer-events-none' : ''
-                              }`}
-                            >
-                              <PhoneCall
-                                className="w-3.5 h-3.5"
-                                aria-hidden="true"
-                              />
-                              <span>{locale === 'bn' ? `কল (${ord.callAttempts})` : `Call (${ord.callAttempts})`}</span>
-                            </a>
-
-                            <a
-                              href={`https://wa.me/${waPhone}?text=${waConfirmText}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 min-h-11 px-3 py-1.5 border border-border rounded-[var(--radius-sm)] bg-surface text-ink hover:border-ink font-medium"
-                            >
-                              <MessageSquare
-                                className="w-3.5 h-3.5"
-                                aria-hidden="true"
-                              />
-                              <span><LocalizedText source={"wa.me"} area="admin" /></span>
-                            </a>
-                          </>
-                        )}
-
-                        {ord.nextBestAction === 'VERIFY_BKASH_TRX' && !isVendor && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={isOrderBusy}
-                            onClick={() => openOrderQueue('VERIFY_BKASH_TRX')}
-                          >
-                            {locale === 'bn' ? 'যাচাইয়ের কিউ দেখুন' : 'Review verification queue'}
-                          </Button>
-                        )}
-
-                        {ord.status === 'pending_confirmation' && !isVendor && (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            disabled={isOrderBusy}
-                            onClick={() =>
-                              void executeGridAction({
-                                orderNos: [ord.orderNo!],
-                                actionType: 'update_status',
-                                newStatus: 'confirmed',
-                              })
-                            }
-                          >
-                            {locale === 'bn' ? 'কনফার্ম মার্ক করুন' : 'Mark Confirmed'}
-                          </Button>
-                        )}
-
-                        {ord.status === 'confirmed' && !isVendor && (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            disabled={isOrderBusy}
-                            onClick={() =>
-                              void executeGridAction({
-                                orderNos: [ord.orderNo!],
-                                actionType: 'update_status',
-                                newStatus: 'packed',
-                              })
-                            }
-                          >
-                            {locale === 'bn' ? 'প্যাকড মার্ক করুন' : 'Mark Packed'}
-                          </Button>
-                        )}
-
-                        {ord.status === 'packed' &&
-                          !isVendor && (
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              disabled={isOrderBusy}
-                              onClick={() => openDispatchSheet(ord, 'ship')}
-                            >
-                              {locale === 'bn' ? 'কুরিয়ার ও শিপ' : 'Courier & Ship'}
-                            </Button>
-                          )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </Card>
-
-            {/* Low-Stock Alert Strip */}
-            <Card surface="bg" padding="md" className="space-y-3">
-              <h2 className="text-base font-bold text-ink flex items-center gap-2">
-                <Package className="w-4 h-4" aria-hidden="true" />
-                <span>
-                  {locale === 'bn'
-                    ? 'স্টক ও কনসাইনমেন্ট ইনভেন্টরি স্ট্যাটাস'
-                    : 'Consignment Stock & Low-Stock Alerts'}
-                </span>
-              </h2>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-                <p>{locale === 'bn' ? `কম স্টকের ${formatLocaleNumber(lowStock.length, locale)}টি ভ্যারিয়েন্ট; সর্বোচ্চ ৮টি দেখানো হচ্ছে।` : `${formatLocaleNumber(lowStock.length, locale)} low-stock variants; showing up to 8.`}</p>
-                <Button variant="outline" size="sm" onClick={() => setActiveTab('product_studio')}>{locale === 'bn' ? 'পণ্য দেখুন' : 'View products'}</Button>
-              </div>
-              {lowStock.length === 0 ? <p className="text-sm text-muted">{locale === 'bn' ? 'কম স্টকের কোনো ভ্যারিয়েন্ট নেই।' : 'No low-stock variants.'}</p> : <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                {lowStock.slice(0, 8).map(({ prod, variant: v }) => <div key={v.variantId} className="p-3 border border-border rounded-[var(--radius-md)] bg-surface space-y-1">
-                  <div className="flex items-center justify-between gap-2"><span className="font-mono text-muted">{v.publicSku}</span><Badge status="warning">{locale === 'bn' ? 'স্টক' : 'Stock'}: {formatLocaleNumber(v.stockAvailable, locale)}</Badge></div>
-                  <p className="font-bold text-ink truncate">{locale === 'bn' ? prod.nameBn : prod.nameEn}</p>
-                  <p className="text-muted">{locale === 'bn' ? v.titleBn : v.titleEn}</p>
-                </div>)}
-              </div>}
-
-            </Card>
-          </section>
         )}
 
         {/* ==================================================================
@@ -4620,15 +4211,15 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         <div className="grid grid-cols-5 h-14 text-[11px]">
           <button
             type="button"
-            onClick={() => setActiveTab('today_screen')}
+            onClick={() => setActiveTab('dashboard')}
             className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
-              activeTab === 'today_screen'
+              activeTab === 'dashboard'
                 ? 'text-ink font-bold'
                 : 'text-muted'
             }`}
           >
-            <Eye className="w-4 h-4" aria-hidden="true" />
-            <span>{locale === 'bn' ? 'আজকের' : 'Today'}</span>
+            <LayoutDashboard className="w-4 h-4" aria-hidden="true" />
+            <span>{locale === 'bn' ? 'ড্যাশবোর্ড' : 'Dashboard'}</span>
           </button>
           <button
             type="button"

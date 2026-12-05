@@ -126,10 +126,12 @@ function render(overrides: {
   );
 }
 
-test('renders the money sections from a populated snapshot', () => {
+test('renders the unified dashboard with both operational queues and money sections', () => {
   const html = render({});
   for (const section of [
-    'কোম্পানির টাকার হিসাব',
+    'ড্যাশবোর্ড',
+    'কনফার্মেশন কল বাকি',
+    'অর্ডার পাইপলাইন ও স্ট্যাটাস',
     'লাভ-ক্ষতির হিসাব',
     'টাকা এখন কোথায়',
     'কুরিয়ার মিলান',
@@ -145,13 +147,12 @@ test('renders the money sections from a populated snapshot', () => {
   }
 });
 
-test('dashboard does not repeat the Today screen queues', () => {
+test('dashboard displays Today operational action queue cards without cross-tab Today links', () => {
   const html = render({});
-  for (const duplicated of ['কনফার্মেশন কল বাকি', 'কনফার্মেশন কল', 'আজকের করণীয়', 'কনফার্মেশন বাকি', 'Ready to pack', 'সিওডি রেমিট্যান্স বাকি']) {
-    assert.ok(!html.includes(duplicated), `dashboard must not duplicate Today's queue: ${duplicated}`);
+  for (const queueLabel of ['কনফার্মেশন কল বাকি', 'ঠিকানা সংশোধন বাকি', 'বিকাশ TrxID যাচাই', 'প্যাকিংয়ের জন্য প্রস্তুত']) {
+    assert.ok(html.includes(queueLabel), `dashboard must render queue card: ${queueLabel}`);
   }
-  // It points at the Today screen instead of copying it.
-  assert.ok(html.includes('আজকের কাজ খুলুন'), 'dashboard must link to the Today screen');
+  assert.ok(!html.includes('আজকের কাজ খুলুন'), 'obsolete Today tab link must be removed');
 });
 
 test('cross-checks totals instead of inventing numbers', () => {
