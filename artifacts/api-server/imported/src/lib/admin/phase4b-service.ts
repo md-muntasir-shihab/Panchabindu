@@ -940,14 +940,31 @@ export function generateOrderPrintSlips(
     const customerSafeItems = rawLines.map((l) => {
       const prod = erpState.products.find((p) => p.productId === l.productId);
       const variant = prod?.variants.find((v) => v.variantId === l.variantId);
+      const rawImage = (variant?.imageUrl ?? prod?.images[0] ?? '').trim();
+      let safeImageUrl = '';
+      if (rawImage && !hasControlChars(rawImage)) {
+        if (rawImage.startsWith('/') && !rawImage.startsWith('//')) {
+          safeImageUrl = rawImage;
+        } else {
+          try {
+            const parsedUrl = new URL(rawImage);
+            if (
+              (parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:') &&
+              !parsedUrl.username &&
+              !parsedUrl.password
+            ) {
+              safeImageUrl = parsedUrl.href;
+            }
+          } catch {
+            safeImageUrl = '';
+          }
+        }
+      }
       return {
         productNameBn: l.productNameBn,
         variantTitleBn: l.variantTitleBn,
         publicSku: l.publicSku,
-        imageUrl:
-          variant?.imageUrl ??
-          prod?.images[0] ??
-          '',
+        imageUrl: safeImageUrl,
         quantity: l.quantity,
         unitSalePricePoisha: l.snapUnitSalePricePoisha,
         lineSubtotalPoisha: l.lineSubtotalPoisha,
