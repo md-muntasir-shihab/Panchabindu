@@ -1697,6 +1697,7 @@ async function handlePOST(req: NextRequest) {
         minOrderAmountPoisha: payload.minOrderSubtotalPoisha,
         maxDiscountCapPoisha: payload.maxDiscountCapPoisha ?? null,
         vendorIdScope: null,
+        isActive: payload.isActive,
       });
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }

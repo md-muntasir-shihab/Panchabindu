@@ -17,35 +17,33 @@ interface OperationalHelpGuideItem {
 
 export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideItem> = {
   dashboard: {
-    titleBn: 'টাকার হিসাব (Money Dashboard)',
-    titleEn: 'Money Dashboard',
+    titleBn: 'ড্যাশবোর্ড (অপারেশন ও ফাইন্যান্স কমান্ড)',
+    titleEn: 'Dashboard (Operations & Finance)',
     purposeBn:
-      'কোম্পানির টাকা কোথায় আছে, কোথা থেকে আসছে আর কোথায় যাচ্ছে — লাভ-ক্ষতি, কুরিয়ারে আটকে সিওডি, ভেন্ডরের পাওনা, খরচ ও নগদ এক পর্দায়। করণীয় কাজের তালিকা আলাদা “আজকের কাজ” স্ক্রিনে।',
+      'দৈনিক অর্ডার কিউ (কল কনফার্ম, ঠিকানা সংশোধন, বিকাশ যাচাই, প্যাকিং, কুরিয়ার ও লো-স্টক) এবং কোম্পানির আর্থিক হিসাব (লাভ-ক্ষতি, কুরিয়ার সিওডি, ভেন্ডর এসক্রো, খরচ ও প্রবৃদ্ধি) এক সমন্বিত ড্যাশবোর্ডে।',
     purposeEn:
-      'Where the company money is, where it comes from and where it goes — profit and loss, COD stuck at the courier, vendor payable, expenses and cash on one screen. The action queues live on the separate Today screen.',
+      'Daily operational action queues (calls, address fixes, bKash checks, packing, courier booking, low stock) paired with company money analytics (profit & loss, courier COD, vendor escrow, expenses, and sales momentum) on one unified screen.',
     workflowBn: [
-      '১. “লাভ-ক্ষতির হিসাব” থেকে ডেলিভারি বিক্রি, সাপ্লায়ার পাওনা, বিজ্ঞাপন, প্যাকেজিং ও অন্যান্য খরচের লাইন দেখুন — নিট লাভ/লোকসান নিচে।',
-      '২. “টাকা এখন কোথায়” ও “কুরিয়ার মিলান” থেকে বোঝে নিন কত টাকা কুরিয়ারে আটকে আছে, ভেন্ডর এসক্রোতে কত, আর নিজের হাতে কত।',
-      '৩. “ভেন্ডর পাওনা ও পেআউট” টেবিলে পেন্ডিং, লকড, ছাড়যোগ্য ও হোল্ড আলাদা করে দেখুন; অনুরোধ করা পেআউট মানেই পরিশোধ নয়।',
-      '৪. “খরচের বিভাজন” ও “ক্যাম্পেইন খরচ” থেকে মাস অনুযায়ী খরচের প্রবণতা দেখুন; চ্যানেলভিত্তিক ROAS পাশে আছে।',
-      '৫. করণীয় (কল, ঠিকানা, বিকাশ, প্যাকিং, কুরিয়ার) দেখতে নিচের “আজকের কাজ খুলুন” বাটন চাপুন।',
+      '১. উপরের অপারেশন কিউ কার্ড ও করণীয় তালিকা থেকে পেন্ডিং কল, বিকাশ যাচাই, প্যাকিং ও কুরিয়ার বুকিং সম্পন্ন করুন।',
+      '২. “অর্ডার পাইপলাইন ও স্ট্যাটাস” থেকে যেকোনো স্ট্যাটাসে ক্লিক করে অর্ডার গ্রিডে ফিল্টার করুন।',
+      '৩. “লাভ-ক্ষতির হিসাব”, “টাকা এখন কোথায়”, ও “ভেন্ডর পাওনা ও পেআউট” থেকে আর্থ-হিসাব ও এসক্রো অবস্থা পর্যবেক্ষণ করুন।',
+      '৪. “খরচের বিভাজন”, “চ্যানেলভিত্তিক ROAS” এবং “বিক্রয়ের গতি” চার্ট দিয়ে গ্রোথ ও মার্কেটিং রিটার্ন বিশ্লেষণ করুন।',
     ],
     workflowEn: [
-      '1. Read the profit-and-loss lines (delivered sales, supplier payable, ads, packaging, others) with net profit or loss below them.',
-      '2. Use “Where the money sits” and “Courier reconciliation” to see how much is stuck at the courier, held in vendor escrow, or actually in hand.',
-      '3. In “Vendor payable and payouts”, pending, locked, available and hold are separate buckets; a requested payout is not a paid one.',
-      '4. “Expense breakdown” and “Campaign spend” show monthly expense trend, with channel ROAS alongside.',
-      '5. Press “Open Today’s work” for the action queues (calls, address, bKash, packing, courier).',
+      '1. Process pending calls, address fixes, bKash checks, packing, and courier handovers directly from the top queues and attention list.',
+      '2. Click any status in the order pipeline bar to jump straight to that filtered view in Orders Grid.',
+      '3. Inspect delivered P&L, where company cash sits (courier vs vendor escrow vs own cash), and escrow buckets.',
+      '4. Track monthly expenses, channel ROAS, top products/districts, and sales trends below.',
     ],
     rulesBn: [
       '• সব সংখ্যা রোল-অনুযায়ী ফিল্টার করা ওয়ার্কস্পেস স্ন্যাপশট থেকে; কোনো অনুমানযোগ্য সংখ্যা যোগ করা হয় না।',
-      '• বাতিল ও ফেরত আসা অর্ডার বিক্রির হিসাবে ধরা হয় না; সিওডি, পেআউট ও নগদ সংখ্যা মিলিয়ে দেখার আগে প্রাপ্ত টাকা নয়।',
-      '• লাভ-ক্ষতির হিসাব শুধু ডেলিভারি হওয়া অর্ডারের টাকা থেকে হয়; খরচ লেজারে যা লেখা আছে তাই ধরা হয়।',
+      '• বাতিল ও ফেরত আসা অর্ডার বিক্রির হিসাবে ধরা হয় না; প্রতিটি পেমেন্ট ও স্ট্যাটাস রূপান্তর অডিট-লগড।',
+      '• লাভ-ক্ষতির হিসাব শুধু ডেলিভারি হওয়া অর্ডারের টাকা ও খরচ লেজার অনুযায়ী হিসাব করা হয়।',
     ],
     rulesEn: [
-      '• Every figure comes from the role-filtered workspace snapshot; no estimated number is added.',
-      '• Cancelled and returned orders are excluded from revenue; COD, payout and cash figures are not received money until reconciled.',
-      '• Profit and loss only counts delivered orders, and expenses are exactly what the expense ledger records.',
+      '• Every figure comes from the role-filtered workspace snapshot; no estimated numbers are invented.',
+      '• Cancelled and returned orders are excluded from revenue totals, and every transition is audit-logged.',
+      '• P&L reflects delivered orders and recorded expense ledger entries.',
     ],
   },
   crm_contacts: {
@@ -70,60 +68,6 @@ export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideIte
     rulesEn: [
       '• Blacklisted numbers automatically flag risk during checkout and smart order entry.',
       '• Blacklist mutations are restricted to Super Admin accounts.',
-    ],
-  },
-  analytics: {
-    titleBn: 'অ্যানালিটিক্স (ভিজিটর ও পণ্য)',
-    titleEn: 'Visitor & Product Analytics',
-    purposeBn:
-      'প্রথম-পক্ষের (first-party) ভিজিট, পণ্য-দর্শন, ফানেল ও স্টোরেজ-হেলথ এক জায়গায় — সম্মতি ছাড়া কোনো ডেটা সংগ্রহ হয় না।',
-    purposeEn:
-      'First-party visits, product interest, funnel and storage health in one place — nothing is collected without visitor consent.',
-    workflowBn: [
-      '১. আজ / ৭ দিন / ৩০ দিন বেছে নিয়ে ভিউ, ভিজিটর, সেশন ও কার্টে যোগ দেখুন।',
-      '২. পণ্য তালিকা থেকে বেশি দেখা-কম বিক্রি হওয়া পণ্য খুঁজে বের করুন।',
-      '৩. স্টোরেজ হেলথ কার্ড দেখুন — ৭০% ছাড়ালে ফ্রি-টিয়ার সীমার সতর্কতা।',
-    ],
-    workflowEn: [
-      '1. Pick Today / 7 days / 30 days to read views, visitors, sessions and add-to-carts.',
-      '2. Use the product list to spot high-interest, low-sales items.',
-      '3. Watch the storage-health card — it warns at 70% of the event cap.',
-    ],
-    rulesBn: [
-      '• গ্রাহক সম্মতি না দিলে বা “না” বললে কোনো ইভেন্ট পাঠানো হয় না।',
-      '• রেভিনিউ সবসময় অর্ডার ডকুমেন্ট থেকে আসে — ব্রাউজারের পাঠানো কোনো দাম গ্রহণ করা হয় না।',
-      '• শুধুমাত্র সুপার অ্যাডমিন এই স্ক্রিন দেখতে পারেন।',
-    ],
-    rulesEn: [
-      '• No events are sent before consent, and none after a visitor declines.',
-      '• Revenue always comes from the orders document; browser-sent prices are never trusted.',
-      '• Only Super Admin accounts can open this screen.',
-    ],
-  },
-  today_screen: {
-    titleBn: 'আজকের অপারেশনাল কমান্ড সেন্টার (Today Command)',
-    titleEn: 'Today Operational Command Center',
-    purposeBn: 'দৈনিক অর্ডারের লাইভ ভেরিফিকেশন, অ্যাড্রেস ফিক্স, বিকাশ TrxID যাচাই এবং ম্যানুয়াল কুরিয়ার ট্র্যাকিং ও হ্যান্ডওভার প্রসেসিং।',
-    purposeEn: 'Daily order live verification, address quality score checks, bKash manual TrxID verification, and manual courier tracking & handover.',
-    workflowBn: [
-      '১. ফোন কনফার্মেশন কিউ থেকে অর্ডারসমূহ ডায়াল করে নিশ্চিত করুন।',
-      '২. ঠিকানা স্কোরে লাল থাকলে বাসা/রোড নম্বর গ্রাহকের সাথে কথা বলে আপডেট করুন।',
-      '৩. ম্যানুয়াল বিকাশ টাকা জমা নিশ্চিত করে TrxID স্টেটমেন্ট ভেরিফাই করুন।',
-      '৪. প্যাকড অর্ডারে কুরিয়ার ট্র্যাকিং কোড যুক্ত করে ম্যানুয়াল হ্যান্ডওভার সম্পন্ন করুন।',
-    ],
-    workflowEn: [
-      '1. Process call verification queue by dialing pending customer orders.',
-      '2. If address score shows warning, confirm street & house details with the customer.',
-      '3. Match manual bKash TrxID entries against official transaction statement.',
-      '4. Attach manual courier tracking codes to packed orders for pickup handover.',
-    ],
-    rulesBn: [
-      '• প্রতিটি পেমেন্ট ট্রানজেকশন ডুপ্লিকেট চেকিং দিয়ে সুরক্ষিত।',
-      '• অর্ডারের স্ট্যাটাস এবং পেমেন্ট স্ট্যাটাস ডাবল-এন্ট্রি নীতি অনুযায়ী পৃথক।',
-    ],
-    rulesEn: [
-      '• Duplicate transaction check prevents double payment posting.',
-      '• Order status and payment ledger status are independently audited.',
     ],
   },
   orders_grid: {
@@ -253,27 +197,27 @@ export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideIte
     ],
   },
   finance_product360: {
-    titleBn: 'ফাইন্যান্স, একাউন্টিং, ভ্যাট ও প্রোডাক্ট ৩৬০',
-    titleEn: 'Finance, Accounting, VAT & Product 360',
-    purposeBn: 'মানি ম্যাপ, লাভ-ক্ষতি (P&L), ৫% ভ্যাট লেজার, গ্রাহক রিফান্ড, অ্যাড স্পেন্ড ROAS, প্রোমো কোড এবং প্রোডাক্ট ৩৬০ ইনভেন্টরি।',
-    purposeEn: 'Money map, net P&L, 5% VAT accounting ledger, customer refunds, ad spend ROAS, margin-safe promo codes, and Product 360 inventory.',
+    titleBn: 'ফাইন্যান্স, মানি-ম্যাপ, ভ্যাট ও প্রোমো',
+    titleEn: 'Finance, Money Map, Accounting & Promo',
+    purposeBn: 'মানি ম্যাপ, লাভ-ক্ষতি (P&L), খরচ ও অ্যাড স্পেন্ড ROAS, এক্সিকিউটিভ BDT একাউন্টিং (এসক্রো দায় ও ৫% ভ্যাট), গ্রাহক রিফান্ড, প্রোমো কোড ও মার্জিন-সেফ ফ্ল্যাশ ক্যাম্পেইন।',
+    purposeEn: 'Unified Money Map, Auto Net P&L, channel ROAS & Expenses, Executive BDT Accounting (Escrow Liability & 5% VAT), customer refunds, promo rules, and margin-safe flash campaigns.',
     workflowBn: [
-      '১. মানি ম্যাপ ও খরচ ট্যাবে গ্রস সেলস, কুরিয়ার রিসিভেবল, অ্যাড স্পেন্ড ও প্রোমো কোড পরিচালনা করুন।',
-      '২. একাউন্টিং, ভ্যাট ও রিফান্ড ট্যাবে ডাবল-এন্ট্রি ৫% ভ্যাট হিসাব, পেআউট ফি শিডিউল ও গ্রাহক রিফান্ড প্রসেস করুন।',
-      '৩. প্রোডাক্ট ৩৬০ ও স্টক ট্যাবে প্রতিটি ভ্যারিয়েন্টের স্টক কভারেজ ও QC স্টক রিসিপ্ট পরিচালনা করুন।',
+      '১. মানি ম্যাপ, প্রফিট ও খরচ ট্যাবে কুরিয়ার ক্যাশ, অটো নেট প্রফিট, ROAS/CPO এবং খরচ ও অ্যাড স্পেন্ড লেজার পরিচালনা করুন।',
+      '২. একাউন্টিং, এসক্রো দায় ও ৫% ভ্যাট ট্যাবে ভেন্ডর এসক্রো দায়, পেআউট চার্জ শিডিউল এবং গ্রাহক রিফান্ড অনুমোদন/সম্পাদন করুন।',
+      '৩. প্রোমো ও ফ্ল্যাশ ক্যাম্পেইন ট্যাবে ডিসকাউন্ট কোড চালু/বন্ধ এবং মার্জিন-সেফ ফ্ল্যাশ সেল তৈরি করুন। প্রতি সেকশনের ! বাটনে বিস্তারিত সূত্র দেখুন।',
     ],
     workflowEn: [
-      '1. Track gross sales, courier receivables, ad spend ROAS, and promo rules in Money Map & P&L.',
-      '2. Inspect 5% VAT accounting, payout channel fees, and execute customer refunds in Accounting, VAT & Refunds.',
-      '3. Monitor variant stock coverage and record QC receipts in Product 360 & Stock.',
+      '1. Review Money Map, Auto Net P&L, Channel ROAS/CPO, and Expense Ledger in Tab 1.',
+      '2. Audit Executive BDT Accounting, Vendor Escrow Liabilities, 5% VAT provision, Payout Fee Schedule, and Customer Refunds in Tab 2.',
+      '3. Manage Promo Codes (toggle active/paused) and Margin-Safe Flash Campaigns in Tab 3. Click any ! badge for formal formula & impact.',
     ],
     rulesBn: [
       '• ৫% ভ্যাট শুধুমাত্র প্ল্যাটফর্মের নিট কমিশন মার্জিনের ওপর প্রযোজ্য, ভেন্ডর প্রদেয়ের ওপর নয়।',
-      '• প্রোমো ডিসকাউন্ট কেবল প্ল্যাটফর্ম মার্জিন থেকে কাটা যায়।',
+      '• প্রোমো ডিসকাউন্ট ও ফ্ল্যাশ ছাড় কেবল প্ল্যাটফর্ম মার্জিন থেকে সমন্বয় হয় — ভেন্ডর প্রদেয় অক্ষুণ্ণ থাকে।',
     ],
     rulesEn: [
       '• 5% VAT applies strictly to net platform commission margin, never vendor principal.',
-      '• Promo discounts deduct strictly from platform margin.',
+      '• Promo and flash discounts deduct strictly from platform margin without touching vendor payable.',
     ],
   },
   messaging_hub: {
@@ -301,27 +245,27 @@ export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideIte
     ],
   },
   sync_health: {
-    titleBn: 'সিঙ্ক ও লাইভ কানেকশন হেলথ (Sync & Health)',
-    titleEn: 'Google Sheets Sync & Live Connectivity Health',
-    purposeBn: 'Supabase, Vercel, কুরিয়ার, Cron এবং ফ্রন্টএন্ড-ব্যাকএন্ড সংযোগের লাইভ অবস্থা যাচাই এবং Google Sheets ওয়ান-ওয়ে মিরর সিঙ্ক।',
-    purposeEn: 'Live connectivity diagnostics for Supabase, Vercel, couriers, cron, and API bridge alongside Google Sheets one-way mirror sync.',
+    titleBn: 'সিঙ্ক, হেলথ ও অ্যানালিটিক্স (Sync, Health & Analytics)',
+    titleEn: 'Sync, Connectivity Health & Visitor Analytics',
+    purposeBn: 'Supabase, Vercel, কুরিয়ার, স্টোরেজ, API ব্রিজের লাইভ অবস্থা যাচাই, Google Sheets ওয়ান-ওয়ে মিরর সিঙ্ক এবং সম্মতিভিত্তিক ভিজিটর ও পণ্য অ্যানালিটিক্স।',
+    purposeEn: 'Unified System & Security hub combining live infrastructure diagnostics, event storage telemetry, 8-tab Google Sheets mirror sync, and consent-gated visitor & product analytics.',
     workflowBn: [
-      '১. লাইভ হেলথ ট্যাবে Supabase RPC ল্যাটেন্সি, Vercel রানটাইম, মিডিয়া স্টোরেজ ও Env ক্রেডেনশিয়াল অবস্থা দেখুন।',
-      '২. Google Sheets সিঙ্ক ট্যাবে ইনক্রিমেন্টাল বা ফুল রিসিঙ্ক চালান অথবা ৮-ট্যাব JSON স্ন্যাপশট ডাউনলোড করুন।',
-      '৩. Apps Script (Code.gs) কপি করে Google Sheet-এ ডিপ্লয় করুন এবং URL সার্ভার Env-এ সেট করুন।',
+      '১. লাইভ হেলথ ট্যাবে Supabase RPC ল্যাটেন্সি, Vercel রানটাইম, ইভেন্ট স্টোরেজ ক্যাপাসিটি, JS এরর ও Env ক্রেডেনশিয়াল অবস্থা দেখুন।',
+      '২. Google Sheets সিঙ্ক ট্যাবে ইনক্রিমেন্টাল বা ফুল রিসিঙ্ক চালান, ৮-ট্যাব JSON স্ন্যাপশট ডাউনলোড করুন অথবা Code.gs ওয়েবঅ্যাপ সেটআপ করুন।',
+      '৩. অ্যানালিটিক্স ট্যাবে আজ / ৭ দিন / ৩০ দিনের ভিজিটর, শীর্ষ পণ্যের গড় ডুয়েল সময়, কনভার্সন ফানেল ও ২৪ ঘণ্টার হিটম্যাপ বিশ্লেষণ করুন।',
     ],
     workflowEn: [
-      '1. Inspect live Supabase RPC latency, Vercel runtime, storage, and env readiness in Live Health.',
-      '2. Run Incremental or Full Resync in Google Sheets Sync, or download an 8-tab JSON snapshot.',
-      '3. Deploy the Code.gs Web App script in Google Sheets and set GOOGLE_SHEETS_APPS_SCRIPT_URL in server env.',
+      '1. Inspect live Supabase RPC latency, Vercel runtime, event storage cap, JS error count, and env readiness in Live Health.',
+      '2. Run Incremental or Full Resync in Google Sheets Sync, download an 8-tab JSON snapshot, or copy Code.gs.',
+      '3. Switch to Visitor & Product Analytics for Today/7d/30d traffic, product dwell stats, server-backed conversion funnel, and Dhaka hourly heatmap.',
     ],
     rulesBn: [
-      '• এই ডায়াগনস্টিকে কখনোই কোনো API Key বা সিক্রেটের আসল মান দেখানো হয় না।',
-      '• গুগল শিট সিঙ্ক strictly One-Way Mirror — শিটে এডিট করলে ERP ডাটাবেজ বদলায় না।',
+      '• ডায়াগনস্টিকে কখনোই কোনো API Key বা সিক্রেটের আসল মান দেখানো হয় না এবং গুগল শিট সিঙ্ক strictly One-Way Mirror।',
+      '• ভিজিটর সম্মতি ছাড়া কোনো অ্যানালিটিক্স ইভেন্ট সংগ্রহ হয় না এবং ফানেল রেভিনিউ সবসময় সার্ভার অর্ডার থেকে গণনা হয়।',
     ],
     rulesEn: [
-      '• Diagnostics never expose raw API keys or environment secrets.',
-      '• Google Sheets mirror is strictly one-way — edits in Sheets never overwrite the ERP database.',
+      '• Diagnostics never expose raw API secrets, and Google Sheets mirror is strictly one-way.',
+      '• Analytics collects nothing without visitor consent and funnel orders/revenue come strictly from server order records.',
     ],
   },
   print_engine: {

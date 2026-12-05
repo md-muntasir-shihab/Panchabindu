@@ -185,7 +185,7 @@ interface CustomerPrivacyResult {
   anonymized?: { ordersScrubbed: number; profilesScrubbed: number; eventsUnlinked: number; linksRemoved: number };
 }
 
-/** Posts one customer-privacy action; returns null on any failure (caller shows the error). */
+/** Posts one customer-privacy action; returns parsed response even on 4xx so errors aren't silently lost. */
 async function postCustomerPrivacy(
   action: 'reveal' | 'export' | 'anonymize',
   phoneKey: string,
@@ -198,8 +198,9 @@ async function postCustomerPrivacy(
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ action, phoneKey, ...extra }),
     });
-    if (!response.ok) return null;
-    return (await response.json()) as CustomerPrivacyResult;
+    const data = (await response.json().catch(() => null)) as CustomerPrivacyResult | null;
+    if (!response.ok) return data ? { ...data, success: false } : null;
+    return data;
   } catch {
     return null;
   }
@@ -1777,12 +1778,12 @@ export function CustomerAZProfileView({
             canAnonymize={isSuperAdmin}
             onReveal={async () => {
               const body = await postCustomerPrivacy('reveal', customer.phoneKey);
-              return body?.fullPhone ?? null;
+              return body?.success ? (body.fullPhone ?? null) : null;
             }}
             onExport={async () => {
               // The server assembles and audit-logs the whole payload; the browser only saves it.
               const result = await postCustomerPrivacy('export', customer.phoneKey);
-              if (!result?.success || !result.exportPayload) return;
+              if (!result?.success || !result.exportPayload) return false;
               const blob = new Blob([JSON.stringify(result.exportPayload, null, 2)], {
                 type: 'application/json;charset=utf-8',
               });
@@ -1792,6 +1793,7 @@ export function CustomerAZProfileView({
               anchor.download = `customer-${customer.phoneKey}.json`;
               anchor.click();
               URL.revokeObjectURL(url);
+              return true;
             }}
             onAnonymize={async () => {
               const result = await postCustomerPrivacy('anonymize', customer.phoneKey, { confirm: 'ANONYMIZE' });

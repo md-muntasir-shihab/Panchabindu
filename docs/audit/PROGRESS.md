@@ -54,6 +54,8 @@
 9. `/admin` — **Smart Order Entry (`smart_order_entry`)** (`audit/4-screens-2026-12-01`) — docs: `pages/smart-order-entry-threats.md`, `pages/smart-order-entry-2026-12-05.md` (**DONE** `[EXECUTED]`)
 10. `/vendor` — **Vendor Portal (7 tabs, Login/2FA, Payout drawer, Support, KYC)** (`audit/vendor-portal-2026-12-05`) — docs: `pages/vendor-portal-threats.md`, `pages/vendor-portal-2026-12-05.md` (**DONE** `[EXECUTED]`)
 11. `/admin` — **Print Engine & Invoice Studio (`print_engine`) + `OrderPrintPreviewSheet` + `/api/print/:orderNo`** (`audit/print-engine-2026-12-05`) — docs: `pages/admin-print-engine-threats.md`, `pages/print-engine-2026-12-05.md` (**DONE** `[EXECUTED]`)
+12. `/admin` — **Product & Category Studio (`product_studio`) + `CatalogImportPanel` + `/api/catalog/import` + `/api/media`** (`audit/product-studio-2026-12-05`) — docs: `pages/admin-product-studio-threats.md`, `pages/admin-product-studio-recheck-2026-11-24.md`, `pages/product-studio-2026-12-05.md` (**DONE** `[EXECUTED]`)
+13. `/admin` — **Admin Consolidation & Upgrade (`dashboard`, `sync_health`, `finance_product360`, `crm_contacts`)** (`audit/admin-consolidation-2026-12-05`) — doc: `pages/admin-consolidation-2026-12-05.md` (**DONE** `[EXECUTED]`)
 
 ## Open findings
 - **CONTROL-CENTER-01**: **RESOLVED (`audit/admin-panel-full-2026-11-30`)** (`admin-full-panel-audit-browser.mjs` + `admin-auth-csrf-abuse.test.mjs` + `gitleaks` + `pnpm audit` executed).

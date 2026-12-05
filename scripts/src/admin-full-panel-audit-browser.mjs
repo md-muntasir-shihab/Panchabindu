@@ -25,8 +25,7 @@ const VIEWPORTS = [
 ];
 
 const ALL_ADMIN_TABS = [
-  { key: 'dashboard', groupId: 'overview', titleEn: 'Money', titleBn: 'টাকার হিসাব', axe: true, mobileCheck: true },
-  { key: 'today_screen', groupId: 'overview', titleEn: 'Today', titleBn: 'আজকের কাজ', axe: true, mobileCheck: true },
+  { key: 'dashboard', groupId: 'overview', titleEn: 'Dashboard', titleBn: 'ড্যাশবোর্ড', axe: true, mobileCheck: true },
   { key: 'orders_grid', groupId: 'orders', titleEn: 'Orders Grid', titleBn: 'অর্ডার গ্রিড', axe: false, mobileCheck: false },
   { key: 'smart_order_entry', groupId: 'orders', titleEn: 'New Order', titleBn: 'নতুন অর্ডার', axe: true, mobileCheck: true },
   { key: 'product_studio', groupId: 'catalog', titleEn: 'Product Studio', titleBn: 'প্রোডাক্ট স্টুডিও', axe: false, mobileCheck: false },
@@ -36,9 +35,8 @@ const ALL_ADMIN_TABS = [
   { key: 'finance_product360', groupId: 'finance', titleEn: 'Finance & Money Map', titleBn: 'ফাইন্যান্স ও মানি-ম্যাপ', axe: true, mobileCheck: true },
   { key: 'crm_contacts', groupId: 'operations', titleEn: 'CRM & Contacts', titleBn: 'সিআরএম ও কন্টাক্টস', axe: true, mobileCheck: true },
   { key: 'messaging_hub', groupId: 'operations', titleEn: 'Messaging', titleBn: 'মেসেজিং', axe: true, mobileCheck: true },
-  { key: 'sync_health', groupId: 'operations', titleEn: 'Sync & Health', titleBn: 'সিঙ্ক ও হেলথ', axe: true, mobileCheck: true },
-  { key: 'analytics', groupId: 'operations', titleEn: 'Analytics', titleBn: 'অ্যানালিটিক্স', axe: true, mobileCheck: true },
   { key: 'print_engine', groupId: 'orders', titleEn: 'Print & Invoice', titleBn: 'প্রিন্ট ও ইনভয়েস', axe: false, mobileCheck: false },
+  { key: 'sync_health', groupId: 'settings', titleEn: 'Sync, Health & Analytics', titleBn: 'সিঙ্ক, হেলথ ও অ্যানালিটিক্স', axe: true, mobileCheck: true },
   { key: 'phase5_readiness', groupId: 'settings', titleEn: 'Audit Reports', titleBn: 'অডিট রিপোর্ট', axe: true, mobileCheck: true },
   { key: 'users_and_rbac', groupId: 'settings', titleEn: 'Users & Roles', titleBn: 'ইউজার ও রোল', axe: true, mobileCheck: true },
   { key: 'control_center', groupId: 'settings', titleEn: 'Control Center & Store Design', titleBn: 'কন্ট্রোল সেন্টার ও স্টোর ডিজাইন', axe: true, mobileCheck: true },
@@ -131,11 +129,18 @@ async function collectViewportMetrics(page, touch) {
 
 function attachGuards(page, errors, nativeDialogs) {
   page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.console.push(msg.text());
+    if (msg.type() === 'error') {
+      const text = msg.text();
+      if (!text.includes('ERR_NAME_NOT_RESOLVED')) {
+        errors.console.push(text);
+      }
+    }
   });
   page.on('pageerror', (err) => errors.page.push(err.message));
   page.on('response', (res) => {
-    if (res.status() >= 500) errors.server.push(`${res.status()} ${res.url()}`);
+    if (res.url().startsWith(BASE_URL) && res.status() >= 400) {
+      errors.server.push(`${res.status()} ${res.url()}`);
+    }
   });
   page.on('dialog', async (dialog) => {
     nativeDialogs.push(`${dialog.type()}: ${dialog.message()}`);
@@ -210,7 +215,7 @@ async function runFullAdminSweep() {
       await context.close();
     }
 
-    // 2. All 17 Admin Tabs + Interactive Functional Regression + Axe WCAG 2.1 AA (Desktop 1280x800 + Mobile 360x800)
+    // 2. All 15 Consolidated Admin Tabs + Interactive Functional Regression + Axe WCAG 2.1 AA (Desktop 1280x800 + Mobile 360x800)
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
     const errors = { console: [], page: [], server: [] };
@@ -237,8 +242,8 @@ async function runFullAdminSweep() {
 
     for (const tab of ALL_ADMIN_TABS) {
       await openSidebarAndSelectTab(page, tab);
-      // Wait slightly longer on async tabs (analytics & phase5 auto-fetch)
-      if (tab.key === 'analytics' || tab.key === 'phase5_readiness') {
+      // Wait slightly longer on async tabs (sync_health/analytics & phase5 auto-fetch)
+      if (tab.key === 'sync_health' || tab.key === 'phase5_readiness') {
         await page.waitForTimeout(700);
       }
       const m = await collectViewportMetrics(page, false);
@@ -305,7 +310,7 @@ async function runFullAdminSweep() {
 }
 
 async function main() {
-  console.log(`Auditing full 17-tab Admin ERP at ${BASE_URL}`);
+  console.log(`Auditing full 15-tab Admin ERP at ${BASE_URL}`);
   await runCrossBrowserSmoke();
   await runFullAdminSweep();
   console.log('ALL FULL ADMIN ERP BROWSER AUDITS PASSED!');

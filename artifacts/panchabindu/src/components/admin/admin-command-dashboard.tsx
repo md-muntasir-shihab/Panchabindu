@@ -2,48 +2,55 @@
 import * as React from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import {
+  AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
   CalendarClock,
   ChevronRight,
   Clock3,
   Gauge,
+  Inbox,
   LayoutDashboard,
+  MessageSquare,
+  Package,
+  PhoneCall,
   Receipt,
   RefreshCw,
   Scale,
   ShoppingBag,
+  ShoppingCart,
   Sparkles,
   Store,
   TrendingDown,
   TrendingUp,
   Truck,
-  Users,
   Wallet,
   Zap,
 } from 'lucide-react';
-import { Card } from '@/components/ui/primitives';
+import { Badge, Button, Card, InfoTooltip } from '@/components/ui/primitives';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
+import { localizedField } from '@/lib/i18n/ui-text';
 import type { AdminTabKey } from './admin-erp-client';
 import {
+  DASHBOARD_STATUSES,
   EXPENSE_CATEGORY_LABELS,
   PAYOUT_STATUS_LABELS,
   PNL_LINE_LABELS,
   buildPnlBreakdown,
   poisha,
+  summarizeDashboardOrders,
   summarizeExpenses,
   summarizeVendorEscrow,
 } from './dashboard-summary';
 
 /**
- * Module: Admin money dashboard (default landing screen).
+ * Module: Unified Admin Dashboard (default landing screen).
  *
- * This screen answers one question: **where is the company's money?** Revenue, cost, profit, cash
- * at the courier, vendor payable and the expense ledger — every figure is animated from the
- * role-filtered workspace snapshot, so a vendor sees only its own orders and nobody sees invented
- * numbers. The action queues (call to confirm, pack, book courier…) deliberately live on the Today
- * screen instead of being repeated here.
+ * Combines real-time operational action queues (call to confirm, address fixes, bKash verification,
+ * packing, courier booking, low-stock alerts) with executive company money analytics (profit & loss,
+ * courier COD, vendor escrow, expense breakdown, channel ROAS, and sales trends) from a single
+ * role-filtered workspace snapshot.
  */
 
 type Locale = 'bn' | 'en';
@@ -51,7 +58,12 @@ type Locale = 'bn' | 'en';
 export interface DashboardOrder {
   orderNo?: string;
   customerName?: string;
+  customerPhone?: string;
   districtNameBn?: string;
+  districtNameEn?: string;
+  upazilaNameBn?: string;
+  upazilaNameEn?: string;
+  streetAddress?: string;
   totalPayablePoisha?: number;
   subtotalPoisha?: number;
   discountPoisha?: number;
@@ -65,12 +77,36 @@ export interface DashboardOrder {
   source?: string;
   courierProvider?: string;
   status?: string;
+  nextBestAction?: string;
+  callAttempts?: number;
   createdAt?: string;
   items?: Array<{ productNameBn?: string; quantity?: number; lineSubtotalPoisha?: number }>;
 }
 
 export interface DashboardSnapshot {
   orders?: DashboardOrder[];
+  todayQueues?: {
+    callToConfirmCount?: number;
+    fixAddressCount?: number;
+    verifyBkashCount?: number;
+    readyToPackCount?: number;
+    readyToBookCourierCount?: number;
+    awaitingCodRemittanceCount?: number;
+    lowStockVariantsCount?: number;
+    missingCourierInfoCount?: number;
+  };
+  inquiries?: Array<{ status?: string }>;
+  manualPaymentSubmissions?: Array<{ status?: string }>;
+  pendingVendorRequests?: Array<unknown>;
+  pendingVendorKycDocs?: Array<unknown>;
+  phase6Overview?: {
+    abandonedCarts?: Array<{ isRecovered?: boolean }>;
+  } | null;
+  phase7Overview?: {
+    consignmentLots?: Array<{ status?: string }>;
+    priceProposals?: Array<{ status?: string }>;
+  } | null;
+  siteSettings?: { brandNameBn?: string; brandNameEn?: string } | null;
   moneyMapPnl?: {
     courierInTransitCodPoisha?: number;
     courierDeliveredUnsettledCodPoisha?: number;
@@ -146,16 +182,36 @@ export interface DashboardSnapshot {
   emergencyStopActive?: boolean;
 }
 
+export interface DashboardLowStockItem {
+  variantId: string;
+  publicSku: string;
+  productNameBn: string;
+  productNameEn?: string;
+  variantTitleBn: string;
+  variantTitleEn?: string;
+  stockAvailable: number;
+}
+
 export interface AdminCommandDashboardProps {
   locale: Locale;
   snapshot: DashboardSnapshot;
   loadedAt: Date | null;
   isSuperAdmin: boolean;
   isVendor: boolean;
+  lowStockItems?: DashboardLowStockItem[];
+  pendingActionOrderNos?: string[];
+  nextActionLabels?: Record<string, { bn: string; en: string; status: 'warning' | 'danger' | 'info' | 'success' | 'neutral' }>;
   onRefresh: () => Promise<unknown> | unknown;
   onNavigate: (tab: AdminTabKey) => void;
   onOpenOrderStatus: (status: string) => void;
   onOpenOrderQueue: (action: string) => void;
+  onOpenCustomerInbox?: () => void;
+  onExecuteOrderAction?: (payload: {
+    orderNos: string[];
+    actionType: 'update_status' | 'log_call_attempt';
+    newStatus?: 'confirmed' | 'packed';
+  }) => Promise<unknown> | unknown;
+  onOpenDispatchSheet?: (orderNo: string) => void;
 }
 
 /* ------------------------------------------------------------------ utilities */
@@ -631,13 +687,20 @@ export function AdminCommandDashboard({
   loadedAt,
   isSuperAdmin,
   isVendor,
+  lowStockItems = [],
+  pendingActionOrderNos = [],
+  nextActionLabels = {},
   onRefresh,
   onNavigate,
   onOpenOrderStatus,
   onOpenOrderQueue,
+  onOpenCustomerInbox,
+  onExecuteOrderAction,
+  onOpenDispatchSheet,
 }: AdminCommandDashboardProps) {
   const bn = locale === 'bn';
   const reduced = useReducedMotion();
+  const [viewMode, setViewMode] = React.useState<'all' | 'ops' | 'finance'>('all');
   const [range, setRange] = React.useState<7 | 14 | 30>(14);
   const [metric, setMetric] = React.useState<'revenue' | 'orders'>('revenue');
   const [expenseRange, setExpenseRange] = React.useState<3 | 6 | 12>(6);
@@ -736,6 +799,35 @@ export function AdminCommandDashboard({
       flagged: rows.filter((row) => row.isShortPaymentFlagged).length,
     };
   }, [snapshot.remittanceLedger]);
+
+  const orderSummary = React.useMemo(() => summarizeDashboardOrders(orders), [orders]);
+  const todayQueues = snapshot.todayQueues ?? {
+    callToConfirmCount: 0,
+    fixAddressCount: 0,
+    verifyBkashCount: 0,
+    readyToPackCount: 0,
+    readyToBookCourierCount: 0,
+    awaitingCodRemittanceCount: 0,
+    lowStockVariantsCount: 0,
+    missingCourierInfoCount: 0,
+  };
+  const pendingManualClaimsCount = (snapshot.manualPaymentSubmissions ?? []).filter(
+    (s) => s.status === 'pending_verification' || s.status === 'under_review',
+  ).length;
+  const unreadInquiriesCount = (snapshot.inquiries ?? []).filter((i) => i.status === 'unread').length;
+  const pendingPayoutsCount = (snapshot.vendorEscrow?.payoutRequests ?? []).filter(
+    (p) => p.status === 'requested' || p.status === 'approved',
+  ).length;
+  const pendingVendorGovernanceCount =
+    (snapshot.vendorEscrow?.vendors ?? []).filter((v) => v.profile?.status === 'pending_onboarding').length +
+    (snapshot.pendingVendorRequests?.length ?? 0) +
+    (snapshot.pendingVendorKycDocs?.length ?? 0) +
+    (snapshot.phase7Overview?.consignmentLots ?? []).filter((l) => l.status === 'pending_qc').length +
+    (snapshot.phase7Overview?.priceProposals ?? []).filter((p) => p.status === 'pending_review').length;
+  const pendingAbandonedCartsCount = (snapshot.phase6Overview?.abandonedCarts ?? []).filter(
+    (c) => !c.isRecovered,
+  ).length;
+  const brandLabelBn = snapshot.siteSettings?.brandNameBn || 'পঞ্চবিন্দু';
 
   /**
    * Company-wide money is only meaningful when the server sent the profit block; vendors and
@@ -970,7 +1062,7 @@ export function AdminCommandDashboard({
       ];
 
   return (
-    <section className="space-y-4 sm:space-y-5" aria-label={bn ? 'কোম্পানির আর্থিক ড্যাশবোর্ড' : 'Company money dashboard'}>
+    <section className="space-y-4 sm:space-y-5" aria-label={bn ? 'ড্যাশবোর্ড' : 'Dashboard'}>
       {/* Hero */}
       <motion.div
         initial={reduced ? false : { opacity: 0, y: -10 }}
@@ -995,9 +1087,9 @@ export function AdminCommandDashboard({
           <div className="space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 space-y-1">
-                <p className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-white/80">
+                <p className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-white/85">
                   <LayoutDashboard className="w-3 h-3" aria-hidden="true" />
-                  {bn ? 'কোম্পানির টাকার হিসাব' : 'Company money'}
+                  {bn ? 'ড্যাশবোর্ড · অপারেশন ও অর্থ' : 'Dashboard · Operations & Finance'}
                 </p>
                 <h1 className="font-display text-[1.6rem] leading-tight tracking-tight sm:text-[2rem]">
                   {greeting}, {greetingName}
@@ -1062,21 +1154,45 @@ export function AdminCommandDashboard({
 
           <div className="flex items-center justify-center gap-4 lg:flex-col">
             <Ring fraction={ringValue / 100} valueText={ringText} caption={ringCaption} tone={ringTone} locale={locale} />
-            <button
-              type="button"
-              onClick={() => onNavigate('today_screen')}
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-full border border-white/25 px-3 text-[11px] font-semibold text-white transition-colors hover:border-white/60 cursor-pointer"
-            >
-              {bn ? 'আজকের কাজ' : "Today's work"}
-              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
           </div>
         </div>
       </motion.div>
 
+      {/* Unified Section View Filter */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="group"
+          aria-label={bn ? 'ড্যাশবোর্ড সেকশন ফিল্টার' : 'Dashboard view filter'}
+          className="inline-flex items-center gap-1 rounded-[var(--radius-md)] border border-border bg-surface p-1 text-xs"
+        >
+          {(
+            [
+              ['all', bn ? 'সম্পূর্ণ ড্যাশবোর্ড' : 'All Overview'],
+              ['ops', bn ? 'অপারেশন ও কিউ' : 'Today Operations'],
+              ['finance', bn ? 'অর্থ ও প্রবৃদ্ধি' : 'Money & Analytics'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setViewMode(id)}
+              aria-pressed={viewMode === id}
+              className={`min-h-[38px] px-3 rounded-[var(--radius-sm)] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === id ? 'bg-ink text-bg font-semibold' : 'text-muted hover:text-ink'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <span className="text-[11px] font-mono text-muted">
+          {bn ? `মোট দৃশ্যমান অর্ডার: ${formatLocaleNumber(orderSummary.total, locale)}` : `Visible orders: ${formatLocaleNumber(orderSummary.total, locale)}`}
+        </span>
+      </div>
+
       {snapshot.emergencyStopActive && (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border border-danger/40 bg-danger/10 p-3 text-xs text-danger">
-          <Zap className="w-4 h-4" aria-hidden="true" />
+          <Zap className="w-4 h-4 shrink-0" aria-hidden="true" />
           {bn ? 'জরুরি স্টপ চালু আছে — নতুন অর্ডার ও লেখা বন্ধ।' : 'Emergency stop is active — new orders and writes are blocked.'}
           {isSuperAdmin && (
             <button type="button" onClick={() => onNavigate('control_center')} className="ml-auto underline underline-offset-4 cursor-pointer">
@@ -1085,6 +1201,406 @@ export function AdminCommandDashboard({
           )}
         </div>
       )}
+
+      {/* ====================================================================
+          SECTION 1: UNIFIED TODAY OPERATIONAL QUEUES & ORDER PIPELINE
+         ==================================================================== */}
+      {viewMode !== 'finance' && (
+        <motion.div
+          initial={reduced ? false : { opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35 }}
+          className="space-y-4"
+        >
+          {/* 6 Live Action Queue Cards */}
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            <button
+              type="button"
+              onClick={() => onOpenOrderQueue('CALL_TO_CONFIRM')}
+              className="min-h-[78px] p-3.5 text-left border border-border rounded-[var(--radius-md)] bg-bg hover:border-ink transition-colors cursor-pointer space-y-1"
+            >
+              <p className="text-xs text-muted">{bn ? 'কনফার্মেশন কল বাকি' : 'Pending Calls'}</p>
+              <p className="text-2xl font-bold font-mono tabular-nums text-warning">
+                {formatLocaleNumber(todayQueues.callToConfirmCount ?? 0, locale)}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenOrderQueue('FIX_ADDRESS')}
+              className="min-h-[78px] p-3.5 text-left border border-border rounded-[var(--radius-md)] bg-bg hover:border-ink transition-colors cursor-pointer space-y-1"
+            >
+              <p className="text-xs text-muted">{bn ? 'ঠিকানা সংশোধন বাকি' : 'Address Issues'}</p>
+              <p className="text-2xl font-bold font-mono tabular-nums text-danger">
+                {formatLocaleNumber(todayQueues.fixAddressCount ?? 0, locale)}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenOrderQueue('VERIFY_BKASH_TRX')}
+              className="min-h-[78px] p-3.5 text-left border border-border rounded-[var(--radius-md)] bg-bg hover:border-ink transition-colors cursor-pointer space-y-1"
+            >
+              <p className="text-xs text-muted">{bn ? 'বিকাশ TrxID যাচাই' : 'Verify bKash Trx'}</p>
+              <p className="text-2xl font-bold font-mono tabular-nums text-warning">
+                {formatLocaleNumber(todayQueues.verifyBkashCount ?? 0, locale)}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenOrderQueue('READY_TO_PACK')}
+              className="min-h-[78px] p-3.5 text-left border border-border rounded-[var(--radius-md)] bg-bg hover:border-ink transition-colors cursor-pointer space-y-1"
+            >
+              <p className="text-xs text-muted">{bn ? 'প্যাকিংয়ের জন্য প্রস্তুত' : 'Ready to Pack'}</p>
+              <p className="text-2xl font-bold font-mono tabular-nums text-info">
+                {formatLocaleNumber(todayQueues.readyToPackCount ?? 0, locale)}
+              </p>
+            </button>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => onOpenOrderQueue('READY_TO_BOOK_COURIER')}
+                className="w-full h-full min-h-[78px] p-3.5 pr-9 text-left border border-border rounded-[var(--radius-md)] bg-bg hover:border-ink transition-colors cursor-pointer space-y-1"
+              >
+                <p className="text-xs text-muted">{bn ? 'কুরিয়ার বুকিং বাকি' : 'Book Courier'}</p>
+                <p className="text-2xl font-bold font-mono tabular-nums text-ink">
+                  {formatLocaleNumber(todayQueues.readyToBookCourierCount ?? 0, locale)}
+                </p>
+              </button>
+              <InfoTooltip termKey="cod_receivable" locale={locale} className="absolute top-3 right-3 z-10" />
+            </div>
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => onNavigate('product_studio')}
+                className="w-full h-full min-h-[78px] p-3.5 pr-9 text-left border border-border rounded-[var(--radius-md)] bg-bg hover:border-ink transition-colors cursor-pointer space-y-1"
+              >
+                <p className="text-xs text-muted">{bn ? 'লো-স্টক ভ্যারিয়েন্ট' : 'Low Stock Alert'}</p>
+                <p className="text-2xl font-bold font-mono tabular-nums text-danger">
+                  {formatLocaleNumber(todayQueues.lowStockVariantsCount ?? lowStockItems.length, locale)}
+                </p>
+              </button>
+              <InfoTooltip termKey="available_stock" locale={locale} className="absolute top-3 right-3 z-10" />
+            </div>
+          </div>
+
+          {/* Super Admin Executive Attention Bar + Governance Notices */}
+          {isSuperAdmin && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+              <button
+                type="button"
+                onClick={() => (onOpenCustomerInbox ? onOpenCustomerInbox() : onNavigate('messaging_hub'))}
+                className="min-h-[68px] p-3 text-left border border-border rounded-[var(--radius-md)] bg-surface hover:border-ink transition-colors cursor-pointer flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <span className="block text-[11px] text-muted truncate">{bn ? 'অপঠিত বার্তা' : 'Unread Inquiries'}</span>
+                  <span className="font-mono text-lg font-bold text-ink tabular-nums">{formatLocaleNumber(unreadInquiriesCount, locale)}</span>
+                </div>
+                <Inbox className="w-4 h-4 text-muted shrink-0" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenOrderQueue('VERIFY_BKASH_TRX')}
+                className="min-h-[68px] p-3 text-left border border-border rounded-[var(--radius-md)] bg-surface hover:border-ink transition-colors cursor-pointer flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <span className="block text-[11px] text-muted truncate">{bn ? 'বিকাশ দাবি (অপেক্ষমাণ)' : 'Manual Claims'}</span>
+                  <span className="font-mono text-lg font-bold text-warning tabular-nums">{formatLocaleNumber(pendingManualClaimsCount, locale)}</span>
+                </div>
+                <AlertTriangle className="w-4 h-4 text-warning shrink-0" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('vendor_payouts')}
+                className="min-h-[68px] p-3 text-left border border-border rounded-[var(--radius-md)] bg-surface hover:border-ink transition-colors cursor-pointer flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <span className="block text-[11px] text-muted truncate">{bn ? 'পেআউট অপেক্ষমাণ' : 'Payout Queue'}</span>
+                  <span className="font-mono text-lg font-bold text-ink tabular-nums">{formatLocaleNumber(pendingPayoutsCount, locale)}</span>
+                </div>
+                <Wallet className="w-4 h-4 text-muted shrink-0" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('vendors_hub')}
+                className="min-h-[68px] p-3 text-left border border-border rounded-[var(--radius-md)] bg-surface hover:border-ink transition-colors cursor-pointer flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <span className="block text-[11px] text-muted truncate">{bn ? 'ভেন্ডর অনুমোদন/KYC' : 'Vendor Approvals'}</span>
+                  <span className="font-mono text-lg font-bold text-info tabular-nums">{formatLocaleNumber(pendingVendorGovernanceCount, locale)}</span>
+                </div>
+                <Store className="w-4 h-4 text-info shrink-0" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('crm_contacts')}
+                className="min-h-[68px] p-3 text-left border border-border rounded-[var(--radius-md)] bg-surface hover:border-ink transition-colors cursor-pointer flex items-center justify-between gap-2 col-span-2 sm:col-span-1"
+              >
+                <div className="min-w-0">
+                  <span className="block text-[11px] text-muted truncate">{bn ? 'পরিত্যক্ত কার্ট' : 'Abandoned Carts'}</span>
+                  <span className="font-mono text-lg font-bold text-ink tabular-nums">{formatLocaleNumber(pendingAbandonedCartsCount, locale)}</span>
+                </div>
+                <ShoppingCart className="w-4 h-4 text-muted shrink-0" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          {/* Unified Pipeline Status Strip */}
+          <Card surface="surface" padding="md" className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-ink">
+                  {bn ? 'অর্ডার পাইপলাইন ও স্ট্যাটাস' : 'Order pipeline by status'}
+                </h2>
+                <p className="text-[11px] text-muted">
+                  {bn ? 'যেকোনো স্ট্যাটাসে ক্লিক করে অর্ডার গ্রিডে ফিল্টার করুন।' : 'Click any status pill to filter the live Orders Grid.'}
+                </p>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => onOpenOrderStatus('ALL')}>
+                {bn ? `সব অর্ডার (${formatLocaleNumber(orderSummary.total, locale)})` : `View all (${formatLocaleNumber(orderSummary.total, locale)})`}
+              </Button>
+            </div>
+            <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2" aria-label={bn ? 'অর্ডার স্ট্যাটাসের সারসংক্ষেপ' : 'Order status overview'}>
+              {DASHBOARD_STATUSES.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => onOpenOrderStatus(item.key)}
+                  className="min-h-[64px] text-left p-2.5 rounded-[var(--radius-md)] border border-border bg-bg hover:border-ink focus-visible:outline-2 focus-visible:outline-ink transition-colors cursor-pointer"
+                >
+                  <span className="block text-[11px] text-muted truncate">{bn ? item.bn : item.en}</span>
+                  <span className="block text-lg font-bold font-mono tabular-nums text-ink mt-0.5">
+                    {formatLocaleNumber(orderSummary.statusCounts[item.key] ?? 0, locale)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </Card>
+
+          {/* Actionable Orders + Low Stock Alerts Split */}
+          <div className="grid gap-3 xl:grid-cols-[1.65fr_1fr]">
+            <Card surface="bg" padding="md" className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+                <div>
+                  <h2 className="text-sm font-bold text-ink">
+                    {bn ? 'করণীয় অর্ডার (সর্বশেষ ৮টি)' : 'Orders needing attention (latest 8)'}
+                  </h2>
+                  <p className="text-[11px] text-muted">
+                    {bn ? 'এক ক্লিকে কল, মেসেজ, কনফার্ম, প্যাক বা শিপ করুন।' : 'Confirm calls, check bKash, pack, or book courier in one tap.'}
+                  </p>
+                </div>
+                <span className="font-mono text-xs text-muted tabular-nums">
+                  {formatLocaleNumber(orderSummary.actionable.length, locale)} {bn ? 'টি চলমান' : 'queued'}
+                </span>
+              </div>
+
+              {orderSummary.actionable.length === 0 ? (
+                <p className="py-6 text-center text-xs text-muted">
+                  {bn ? 'এই মুহূর্তে কোনো করণীয় অর্ডার নেই।' : 'No orders currently need attention.'}
+                </p>
+              ) : (
+                <div className="divide-y divide-border border border-border rounded-[var(--radius-md)]">
+                  {orderSummary.actionable.slice(0, 8).map((ord) => {
+                    const orderNo = ord.orderNo ?? '';
+                    const badgeMeta = nextActionLabels[ord.nextBestAction ?? 'COMPLETED'] ?? {
+                      bn: ord.nextBestAction ?? 'চলমান',
+                      en: ord.nextBestAction ?? 'Action',
+                      status: 'neutral' as const,
+                    };
+                    const isOrderBusy = pendingActionOrderNos.includes(orderNo);
+                    const waConfirmText = encodeURIComponent(
+                      `আসসালামু আলাইকুম ${ord.customerName ?? ''}, ${brandLabelBn} থেকে আপনার অর্ডার ${orderNo} (মোট ${formatPoishaToBdt(ord.totalPayablePoisha ?? 0, locale)}) কনফার্ম করতে YES লিখে রিপ্লাই দিন।`,
+                    );
+                    const cleanDigits = (ord.customerPhone ?? '').replace(/\D/g, '');
+                    const waPhone = cleanDigits.startsWith('88') ? cleanDigits : `88${cleanDigits}`;
+
+                    return (
+                      <div key={orderNo} className="p-3 bg-bg flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-xs font-bold text-ink">{orderNo}</span>
+                            <Badge status={badgeMeta.status}>{bn ? badgeMeta.bn : badgeMeta.en}</Badge>
+                            <span className="text-muted">·</span>
+                            <span className="font-semibold text-ink truncate">{ord.customerName}</span>
+                            {ord.customerPhone && (
+                              <span className="font-mono text-muted">({ord.customerPhone})</span>
+                            )}
+                          </div>
+                          {(ord.upazilaNameBn || ord.districtNameBn || ord.streetAddress) && (
+                            <p className="text-[11px] text-muted truncate max-w-xl">
+                              {[localizedField(ord, 'upazilaNameBn', locale), localizedField(ord, 'districtNameBn', locale)]
+                                .filter(Boolean)
+                                .join(', ')}
+                              {ord.streetAddress ? ` — ${ord.streetAddress}` : ''}
+                            </p>
+                          )}
+                        </div>
+
+                        {!isVendor && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {ord.customerPhone && (
+                              <>
+                                <a
+                                  href={`tel:${ord.customerPhone}`}
+                                  aria-disabled={isOrderBusy}
+                                  onClick={(e) => {
+                                    if (isOrderBusy || !onExecuteOrderAction) {
+                                      if (isOrderBusy) e.preventDefault();
+                                      return;
+                                    }
+                                    void onExecuteOrderAction({ orderNos: [orderNo], actionType: 'log_call_attempt' });
+                                  }}
+                                  className={`inline-flex items-center gap-1 min-h-10 px-2.5 py-1 border border-border rounded-[var(--radius-sm)] bg-surface text-ink hover:border-ink font-medium ${
+                                    isOrderBusy ? 'opacity-50 pointer-events-none' : ''
+                                  }`}
+                                >
+                                  <PhoneCall className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>{bn ? `কল (${ord.callAttempts ?? 0})` : `Call (${ord.callAttempts ?? 0})`}</span>
+                                </a>
+                                <a
+                                  href={`https://wa.me/${waPhone}?text=${waConfirmText}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 min-h-10 px-2.5 py-1 border border-border rounded-[var(--radius-sm)] bg-surface text-ink hover:border-ink font-medium"
+                                >
+                                  <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>wa.me</span>
+                                </a>
+                              </>
+                            )}
+                            {ord.nextBestAction === 'VERIFY_BKASH_TRX' && (
+                              <Button variant="outline" size="sm" disabled={isOrderBusy} onClick={() => onOpenOrderQueue('VERIFY_BKASH_TRX')}>
+                                {bn ? 'বিকাশ যাচাই' : 'Verify bKash'}
+                              </Button>
+                            )}
+                            {ord.status === 'pending_confirmation' && onExecuteOrderAction && (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                disabled={isOrderBusy}
+                                onClick={() => void onExecuteOrderAction({ orderNos: [orderNo], actionType: 'update_status', newStatus: 'confirmed' })}
+                              >
+                                {bn ? 'কনফার্ম' : 'Confirm'}
+                              </Button>
+                            )}
+                            {ord.status === 'confirmed' && onExecuteOrderAction && (
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                disabled={isOrderBusy}
+                                onClick={() => void onExecuteOrderAction({ orderNos: [orderNo], actionType: 'update_status', newStatus: 'packed' })}
+                              >
+                                {bn ? 'প্যাকড' : 'Pack'}
+                              </Button>
+                            )}
+                            {ord.status === 'packed' && onOpenDispatchSheet && (
+                              <Button variant="primary" size="sm" disabled={isOrderBusy} onClick={() => onOpenDispatchSheet(orderNo)}>
+                                {bn ? 'কুরিয়ার ও শিপ' : 'Ship'}
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </Card>
+
+            <Card surface="bg" padding="md" className="space-y-3">
+              <div className="flex items-center justify-between gap-2 border-b border-border pb-2.5">
+                <h2 className="text-sm font-bold text-ink flex items-center gap-1.5">
+                  <Package className="w-4 h-4" aria-hidden="true" />
+                  <span>{bn ? 'লো-স্টক সতর্কতা' : 'Low-Stock Alerts'}</span>
+                </h2>
+                <Button variant="outline" size="sm" onClick={() => onNavigate('product_studio')}>
+                  {bn ? 'ক্যাটালগ' : 'Catalog'}
+                </Button>
+              </div>
+              {lowStockItems.length === 0 ? (
+                <p className="py-6 text-center text-xs text-muted">
+                  {bn ? 'কম স্টকের কোনো ভ্যারিয়েন্ট নেই।' : 'All variants have healthy stock.'}
+                </p>
+              ) : (
+                <div className="space-y-2 text-xs">
+                  {lowStockItems.slice(0, 6).map((v) => (
+                    <div key={v.variantId} className="p-2.5 border border-border rounded-[var(--radius-md)] bg-surface flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-ink truncate">{bn ? v.productNameBn : (v.productNameEn || v.productNameBn)}</p>
+                        <p className="text-[11px] text-muted truncate">
+                          <span className="font-mono">{v.publicSku}</span> · {bn ? v.variantTitleBn : (v.variantTitleEn || v.variantTitleBn)}
+                        </p>
+                      </div>
+                      <Badge status="warning">{formatLocaleNumber(v.stockAvailable, locale)}</Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          </div>
+
+          {/* Collapsible Consignment Operational & Financial Glossary */}
+          <details className="rounded-[var(--radius-md)] border border-border bg-surface px-3.5 py-2 text-xs">
+            <summary className="cursor-pointer min-h-[38px] flex items-center justify-between gap-2 font-semibold text-ink">
+              <span>{bn ? 'কনসাইনমেন্ট ফিন্যান্স ও অপারেশনাল টার্ম গাইড (ⓘ বিস্তারিত দেখতে ক্লিক করুন)' : 'Consignment Finance & Operations Glossary (Click to view ⓘ tooltips)'}</span>
+              <span className="font-mono text-[11px] text-muted">{bn ? '৮টি মূল টার্ম' : '8 core terms'}</span>
+            </summary>
+            <div className="flex flex-wrap items-center gap-2 pt-2.5 pb-1">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-ink">
+                <span>{bn ? 'সাপ্লায়ার প্রদেয়' : 'Supplier Payable'}</span>
+                <InfoTooltip termKey="supplier_payable" locale={locale} />
+              </span>
+              {!isVendor && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-ink">
+                  <span>{bn ? 'প্ল্যাটফর্ম মার্জিন' : 'Platform Margin'}</span>
+                  <InfoTooltip termKey="platform_margin" locale={locale} />
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-ink">
+                <span>{bn ? 'এসক্রো হোল্ডিং' : 'Escrow Holding'}</span>
+                <InfoTooltip termKey="escrow_holding" locale={locale} />
+              </span>
+              {!isVendor && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-ink">
+                  <span>{bn ? 'সিওডি প্রাপ্য' : 'COD Receivable'}</span>
+                  <InfoTooltip termKey="cod_receivable" locale={locale} />
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-ink">
+                <span>{bn ? 'সমন্বয়' : 'Reconciliation'}</span>
+                <InfoTooltip termKey="reconciliation" locale={locale} />
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-ink">
+                <span>{bn ? 'সংরক্ষিত স্টক' : 'Stock Reservation'}</span>
+                <InfoTooltip termKey="stock_reservation" locale={locale} />
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-ink">
+                <span>{bn ? 'পেআউট অপেক্ষমাণ' : 'Settlement Pending'}</span>
+                <InfoTooltip termKey="settlement_pending" locale={locale} />
+              </span>
+              {!isVendor && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-ink">
+                  <span>{bn ? 'ফ্রড ঝুঁকি' : 'Fraud Risk'}</span>
+                  <InfoTooltip termKey="fraud_risk" locale={locale} />
+                </span>
+              )}
+            </div>
+          </details>
+        </motion.div>
+      )}
+
+      {/* ====================================================================
+          SECTION 2: EXECUTIVE MONEY KPIs, P&L, ESCROW & GROWTH ANALYTICS
+         ==================================================================== */}
+      {viewMode !== 'ops' && (
+        <>
 
       {/* KPI row */}
       <div className={`grid grid-cols-2 gap-2.5 sm:grid-cols-3 ${showFinance ? 'xl:grid-cols-6' : 'xl:grid-cols-4'}`}>
@@ -1279,8 +1795,40 @@ export function AdminCommandDashboard({
           {vendorSummary.rows.length === 0 ? (
             <p className="py-6 text-center text-xs text-muted">{bn ? 'ভেন্ডর তালিকা খালি।' : 'No vendors on the ledger yet.'}</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[620px] border-collapse text-xs">
+            <>
+              <div className="sm:hidden space-y-2">
+                {vendorSummary.rows.slice(0, 6).map((row, index) => {
+                  const pending = poisha(row.balance.pendingPoisha);
+                  const locked = poisha(row.balance.lockedPoisha);
+                  const available = poisha(row.balance.availablePoisha);
+                  const hold = poisha(row.balance.payoutHoldPoisha);
+                  const total = pending + locked + available + hold;
+                  return (
+                    <div key={row.vendorId || index} className="rounded-[var(--radius-sm)] border border-border bg-surface p-2.5 text-xs space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-ink truncate">{bn ? row.nameBn || row.nameEn || '—' : row.nameEn || row.nameBn || '—'}</span>
+                        <span className="font-mono font-bold tabular-nums text-ink shrink-0">{formatPoishaToBdt(total, locale)}</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5 text-[11px] font-mono tabular-nums">
+                        <div>
+                          <span className="block text-[10px] font-sans text-muted">{bn ? 'পেন্ডিং+লকড' : 'Pend+Lock'}</span>
+                          <span className="text-ink">{formatPoishaToBdt(pending + locked, locale)}</span>
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-sans text-muted">{bn ? 'ছাড়যোগ্য' : 'Available'}</span>
+                          <span className="text-success">{formatPoishaToBdt(available, locale)}</span>
+                        </div>
+                        <div>
+                          <span className="block text-[10px] font-sans text-muted">{bn ? 'হোল্ড' : 'Hold'}</span>
+                          <span className="text-warning">{formatPoishaToBdt(hold, locale)}</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="hidden sm:block overflow-x-auto">
+              <table className="w-full border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-border text-left text-[10px] uppercase tracking-[0.06em] text-muted">
                     <th scope="col" className="px-2 py-2 font-semibold">{bn ? 'ভেন্ডর' : 'Vendor'}</th>
@@ -1328,7 +1876,8 @@ export function AdminCommandDashboard({
                   </tr>
                 </tfoot>
               </table>
-            </div>
+              </div>
+            </>
           )}
           <button
             type="button"
@@ -1513,31 +2062,12 @@ export function AdminCommandDashboard({
             })}
           </ul>
           <p className="text-[10px] text-muted">
-            {bn ? 'অর্ডার তালিকা ও স্ট্যাটাস ফিল্টার "আজকের কাজ" স্ক্রিনে।' : 'Order lists and status filters live on the Today screen.'}
+            {bn ? 'বিস্তারিত অর্ডার তালিকা ও স্ট্যাটাস ফিল্টার উপরের অর্ডার পাইপলাইনে রয়েছে।' : 'Full order lists and status filters live in the pipeline bar above and Orders Grid.'}
           </p>
         </Card>
       </div>
-
-      {/* Single pointer to the action screen, so the two screens never look alike */}
-      <Card surface="surface" padding="md" className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-sm font-bold text-ink">{bn ? 'করণীয় দেখতে চান?' : 'Looking for the action list?'}</h2>
-          <p className="text-[11px] text-muted">
-            {bn
-              ? 'কল কনফার্ম, ঠিকানা সংশোধন, বিকাশ যাচাই, প্যাকিং ও কুরিয়ার বুকিং — সব "আজকের কাজ" স্ক্রিনে। এখানে শুধু টাকার হিসাব।'
-              : 'Calls, address fixes, bKash checks, packing and courier booking all live on the Today screen. This screen is only about money.'}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => onNavigate('today_screen')}
-          className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full bg-ink px-4 text-xs font-bold text-white transition-transform hover:scale-[1.02] cursor-pointer"
-        >
-          <Users className="w-4 h-4" aria-hidden="true" />
-          {bn ? 'আজকের কাজ খুলুন' : "Open Today's work"}
-          <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-        </button>
-      </Card>
+        </>
+      )}
 
       <p className="px-1 text-[10px] leading-relaxed text-muted">
         {bn
