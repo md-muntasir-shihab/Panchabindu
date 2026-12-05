@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getActorSecurityContext } from './phase4a-service';
-import { readErpState } from '../db/repository';
+import { readErpState, writeErpState } from '../db/repository';
 import {
   auditAndCloseVendorContract,
   autoRecordOrderDeliveredOrReturned,
@@ -114,6 +114,26 @@ test('Phase 4B Case 1: A4 3-Part Print Slip DTO Customer-Safety & Role Cost Hidi
   });
   assert.equal(vendorPrint.success, false);
   assert.deepEqual(vendorPrint.slips, []);
+});
+
+test('Print Slip DTO sanitizes unsafe product imageUrl schemes cleanly', () => {
+  const adminCtx = getActorSecurityContext('usr-super-admin')!;
+  const originalState = readErpState();
+  const mutatedState = structuredClone(originalState);
+  const order = mutatedState.orders.find((o) => o.orderNo === 'ORD-261106-0001')!;
+  const line = mutatedState.orderLines.find((l) => l.orderId === order.id)!;
+  const prod = mutatedState.products.find((p) => p.productId === line.productId)!;
+  const variant = prod.variants.find((v) => v.variantId === line.variantId);
+  try {
+    if (variant) variant.imageUrl = 'javascript:alert(1)';
+    prod.images[0] = 'https://user:pass@evil.example/logo.png';
+    writeErpState(mutatedState);
+    const res = generateOrderPrintSlips(adminCtx, { orderNos: ['ORD-261106-0001'] });
+    assert.equal(res.success, true);
+    assert.equal(res.slips[0]!.customerAndCourierPart.items[0]!.imageUrl, '');
+  } finally {
+    writeErpState(originalState);
+  }
 });
 
 test('legacy courier and return operations fail closed without mutating orders or ledgers', () => {

@@ -117,6 +117,68 @@ function PrintBrandMark({ name, logoUrl, compact = false }: { name: string; logo
   </span>;
 }
 
+function PrintItemThumb({ src, alt }: { src?: string | null; alt: string }) {
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => setFailed(false), [src]);
+  const usableUrl = src && safeStoreUrl(src) && !src.startsWith('#') ? src : '';
+  if (!usableUrl || failed) return null;
+  return (
+    <div className="print-item-thumb-box relative w-5 h-5 border border-border rounded overflow-hidden shrink-0">
+      <img
+        src={usableUrl}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        className="print-item-thumb object-cover"
+        loading="eager"
+        decoding="async"
+        onError={() => setFailed(true)}
+        style={{ position: 'absolute', height: '100%', width: '100%', inset: 0, color: 'transparent' }}
+      />
+    </div>
+  );
+}
+
+function formatPaymentStatusLabel(status: string | undefined, locale: 'bn' | 'en'): string {
+  const bn = locale === 'bn';
+  switch (status) {
+    case 'paid':
+      return bn ? 'পরিশোধিত' : 'Paid';
+    case 'partial':
+      return bn ? 'আংশিক পরিশোধিত' : 'Partial';
+    case 'unpaid':
+      return bn ? 'বকেয়া' : 'Unpaid';
+    case 'refunded':
+      return bn ? 'ফেরত' : 'Refunded';
+    default:
+      return status || '—';
+  }
+}
+
+function formatCallStatusLabel(status: string | undefined, locale: 'bn' | 'en'): string {
+  const bn = locale === 'bn';
+  switch (status) {
+    case 'confirmed_yes':
+      return bn ? 'নিশ্চিত (হ্যাঁ)' : 'Confirmed';
+    case 'unreachable':
+      return bn ? 'ফোনে পাওয়া যায়নি' : 'Unreachable';
+    case 'pending':
+      return bn ? 'অপেক্ষমাণ' : 'Pending';
+    case 'cancelled_by_customer':
+      return bn ? 'গ্রাহক বাতিল করেছেন' : 'Cancelled by customer';
+    default:
+      return status || '—';
+  }
+}
+
+function formatFraudRiskLabel(tierBn: string | undefined, locale: 'bn' | 'en'): string {
+  if (!tierBn) return '—';
+  if (locale === 'bn') return tierBn;
+  if (tierBn.includes('Low Risk') || tierBn.includes('নিরাপদ')) return 'Low Risk';
+  if (tierBn.includes('Medium') || tierBn.includes('মাঝারি')) return 'Medium Risk';
+  if (tierBn.includes('উচ্চ')) return 'High Risk — Verify';
+  return tierBn;
+}
+
 function sanitizePrintableClone(root: HTMLElement): void {
   root
     .querySelectorAll('script, iframe, object, embed, form, meta, base')
@@ -208,12 +270,17 @@ export async function executeNativeSlipPrint({
     const pageStyle = doc.createElement('style');
     const paperWidthMm = layoutMode === 'thermal_4x6' ? 101.6 : 210;
     const paperHeightMm = layoutMode === 'thermal_4x6' ? 152.4 : 297;
+    const supportsZoom =
+      typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('zoom', '1');
     // Apply the same physical layout in the hidden frame and at print time so
     // measurement is meaningful. Each order is a separate page; never clip data.
+    const sheetScaleRule = supportsZoom
+      ? `width: calc(${paperWidthMm}mm / var(--print-scale, 1)) !important; zoom: var(--print-scale, 1);`
+      : `width: ${paperWidthMm}mm !important; transform: scale(var(--print-scale, 1)); transform-origin: top left;`;
     pageStyle.textContent = `@page { size: ${layoutMode === 'thermal_4x6' ? '101.6mm 152.4mm' : 'A4 portrait'}; margin: 0; }
       html, body { margin: 0 !important; padding: 0 !important; background: white !important; }
       .print-slips { margin: 0 !important; padding: 0 !important; }
-      .print-a4-sheet, .print-thermal-sheet { box-sizing: border-box; width: calc(${paperWidthMm}mm / var(--print-scale, 1)) !important; zoom: var(--print-scale, 1); max-width: none !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 4mm !important; display: block !important; break-after: page; page-break-after: always; overflow: visible !important; }
+      .print-a4-sheet, .print-thermal-sheet { box-sizing: border-box; ${sheetScaleRule} max-width: none !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 4mm !important; display: block !important; break-after: page; page-break-after: always; overflow: visible !important; }
       .print-a4-sheet:last-child, .print-thermal-sheet:last-child { break-after: auto; page-break-after: auto; }
       .print-slip-part { box-sizing: border-box; min-height: 0 !important; break-inside: avoid; }
       .print-slips .overflow-x-auto { overflow: visible !important; }
@@ -238,19 +305,16 @@ export async function executeNativeSlipPrint({
           ? Promise.resolve()
           : new Promise<void>((resolve) => {
               image.onload = image.onerror = () => resolve();
-              setTimeout(resolve, 2000);
+              setTimeout(resolve, 750);
             })
       )
     );
-    for (const image of Array.from(doc.querySelectorAll<HTMLImageElement>('.print-brand-logo'))) {
-      if (!image.complete || image.naturalWidth === 0) image.remove();
-    }
-    if (!CSS.supports('zoom', '1')) {
-      throw new Error(
-        locale === 'bn'
-          ? 'এই ব্রাউজারে এক পৃষ্ঠায় ফিট করা সমর্থিত নয়। Chrome বা Edge ব্যবহার করুন।'
-          : 'This browser cannot fit the slip on one page. Use Chrome or Edge.'
-      );
+    for (const image of Array.from(doc.querySelectorAll<HTMLImageElement>('.print-brand-logo, .print-item-thumb'))) {
+      if (!image.complete || image.naturalWidth === 0) {
+        const thumbBox = image.closest('.print-item-thumb-box');
+        if (thumbBox) thumbBox.remove();
+        else image.remove();
+      }
     }
     const maxHeightPx = ((paperHeightMm - 2) * 96) / 25.4;
     const maxWidthPx = (paperWidthMm * 96) / 25.4;
@@ -363,7 +427,11 @@ export function PrintableSlipsDocument({
               <div className="flex items-center justify-between gap-2 py-1">
                 <div>
                   <Code128BarcodeSvg value={p12.trackingCode || p12.orderNo} height={40} />
-                  {!p12.trackingCode && <p className="text-[9px]">অর্ডার বারকোড / Order barcode</p>}
+                  {!p12.trackingCode && (
+                    <p className="text-[9px]">
+                      {locale === 'bn' ? 'অর্ডার বারকোড' : 'Order barcode'}
+                    </p>
+                  )}
                 </div>
                 {(() => {
                   const safeQrUrl = resolveSafeQrUrl(p12.trackingUrl);
@@ -462,7 +530,8 @@ export function PrintableSlipsDocument({
                     <LocalizedText source={"ইনভয়েস:"} area="admin" />{" "}{p12.orderNo}
                   </p>
                   <p className="text-[9.5px] text-ink font-semibold">
-                    <LocalizedText source={"পেমেন্ট:"} area="admin" />{" "}{p12.paymentMethod.toUpperCase()} ({p12.paymentStatus})
+                    <LocalizedText source={"পেমেন্ট:"} area="admin" />{" "}
+                    {p12.paymentMethod.toUpperCase()} ({formatPaymentStatusLabel(p12.paymentStatus, locale)})
                   </p>
                   <p className="text-[9px] text-muted">
                     <LocalizedText source={"কুরিয়ার:"} area="admin" />{" "}{p12.courierProvider.toUpperCase()} · {p12.trackingCode}
@@ -482,7 +551,10 @@ export function PrintableSlipsDocument({
                   </p>
                   <p className="text-ink text-[10px] leading-snug">
                     {localizedField(p12, "upazilaNameBn", locale)}, {localizedField(p12, "districtNameBn", locale)}
-                    {p12.postCode ? ` (পোস্টকোড: ${p12.postCode})` : ''} — {p12.streetAddress}
+                    {p12.postCode
+                      ? ` (${locale === 'bn' ? 'পোস্টকোড' : 'Post code'}: ${p12.postCode})`
+                      : ''}{' '}
+                    — {p12.streetAddress}
                   </p>
                   {(p12.recipientCity || p12.recipientZone) && (
                     <p className="font-mono text-[9px] text-muted">
@@ -515,19 +587,10 @@ export function PrintableSlipsDocument({
                           <td className="py-1 px-1.5 font-mono text-muted">{idx + 1}</td>
                           <td className="py-1 px-1.5">
                             <div className="flex items-center gap-1.5">
-                              {item.imageUrl && safeStoreUrl(item.imageUrl) && !item.imageUrl.startsWith('#') && (
-                                <div className="relative w-5 h-5 border border-border rounded overflow-hidden shrink-0">
-                                  <img
-                                    src={item.imageUrl}
-                                    alt={item.productNameBn}
-                                    referrerPolicy="no-referrer"
-                                    className="object-cover"
-                                    loading="lazy"
-                                    decoding="async"
-                                    style={{ position: 'absolute', height: '100%', width: '100%', inset: 0, color: 'transparent' }}
-                                  />
-                                </div>
-                              )}
+                              <PrintItemThumb
+                                src={item.imageUrl}
+                                alt={localizedField(item, 'productNameBn', locale)}
+                              />
                               <div className="leading-tight">
                                 <span className="font-semibold text-ink">
                                   {localizedField(item, "productNameBn", locale)}
@@ -656,7 +719,8 @@ export function PrintableSlipsDocument({
                   )}
                   {p12.senderAddressBn && (
                     <p className="text-muted text-[8.5px]">
-                      প্রেরক ঠিকানা: {p12.senderAddressBn} {p12.senderPostCode ? `(${p12.senderPostCode})` : ''}
+                      {locale === 'bn' ? 'প্রেরক ঠিকানা:' : 'Sender address:'} {p12.senderAddressBn}{' '}
+                      {p12.senderPostCode ? `(${p12.senderPostCode})` : ''}
                     </p>
                   )}
                   {p12.landmark && (
@@ -669,7 +733,9 @@ export function PrintableSlipsDocument({
                 <div className="sm:col-span-4 flex items-center justify-center gap-2.5 py-0.5">
                   <div className="text-center">
                     <Code128BarcodeSvg value={p12.trackingCode || p12.orderNo} height={34} />
-                    {!p12.trackingCode && <p>অর্ডার বারকোড / Order barcode</p>}
+                    {!p12.trackingCode && (
+                      <p>{locale === 'bn' ? 'অর্ডার বারকোড' : 'Order barcode'}</p>
+                    )}
                   </div>
                   {(() => {
                     const safeQrUrl = resolveSafeQrUrl(p12.trackingUrl);
@@ -743,14 +809,14 @@ export function PrintableSlipsDocument({
                     {p3.customerPhone ?? p12.customerPhone}<LocalizedText source={") · সোর্স:"} area="admin" />{' '}
                     {(p3.orderSource ?? 'storefront').toUpperCase()}{" "}
                     <LocalizedText source={"· কল স্ট্যাটাস:"} area="admin" />{' '}
-                    {p3.callStatus ?? '—'}{" "}
+                    {formatCallStatusLabel(p3.callStatus, locale)}{" "}
                     <LocalizedText source={"(চেষ্টা:"} area="admin" />{' '}
                     {p3.callAttempts == null ? '—' : formatLocaleNumber(p3.callAttempts, locale)}
                     <LocalizedText source={") · ঝুঁকি:"} area="admin" />{' '}
-                    {p3.fraudRiskTierBn ?? '—'}{" "}
+                    {formatFraudRiskLabel(p3.fraudRiskTierBn, locale)}{" "}
                     <LocalizedText source={"(স্কোর:"} area="admin" />{' '}
                     {p3.addressQualityScore == null ? '—' : formatLocaleNumber(p3.addressQualityScore, locale)}%)
-                    {p3.postCode ? ` · পোস্টকোড: ${p3.postCode}` : ''}
+                    {p3.postCode ? ` · ${locale === 'bn' ? 'পোস্টকোড' : 'Post code'}: ${p3.postCode}` : ''}
                     {p3.recipientCity ? ` · ${p3.recipientCity}→${p3.recipientZone}` : ''}
                     {p3.totalWeightGrams ? ` · ${(p3.totalWeightGrams / 1000).toFixed(2)}kg` : ''}
                   </p>
@@ -763,7 +829,7 @@ export function PrintableSlipsDocument({
                   </span>
                   {p3.isReprintWarning && (
                     <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-warning bg-bg text-warning font-bold">
-                      <AlertTriangle className="w-2.5 h-2.5" />
+                      <AlertTriangle className="w-2.5 h-2.5" aria-hidden="true" />
                       <span><LocalizedText source={"ডুপ্লিকেট প্রিন্ট সতর্কতা"} area="admin" /></span>
                     </span>
                   )}
@@ -1028,7 +1094,7 @@ export function PrintableSlipsDocument({
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
                     {printConfig.checklistItemsBn.filter((chk) => chk.trim()).map((chk, idx) => (
                       <span key={idx} className="inline-flex items-center gap-1 text-ink font-medium">
-                        <CheckSquare className="w-2.5 h-2.5 text-ink shrink-0" />
+                        <CheckSquare className="w-2.5 h-2.5 text-ink shrink-0" aria-hidden="true" />
                         <span>{chk}</span>
                       </span>
                     ))}
@@ -1147,6 +1213,15 @@ export function PrintEnginePanel({
   // Print Slips & Config State
   const [printConfig, setPrintConfig] =
     React.useState<PrintTemplateConfig>(initialPrintConfig);
+  const [heightDrafts, setHeightDrafts] = React.useState<{
+    part1HeightMm: string;
+    part2HeightMm: string;
+    part3HeightMm: string;
+  }>({
+    part1HeightMm: String(initialPrintConfig.part1HeightMm),
+    part2HeightMm: String(initialPrintConfig.part2HeightMm),
+    part3HeightMm: String(initialPrintConfig.part3HeightMm),
+  });
   const [savingConfig, setSavingConfig] = React.useState(false);
   const [slips, setSlips] = React.useState<OrderPrintSlipBundle[]>([]);
   const [loadingSlips, setLoadingSlips] = React.useState(false);
@@ -1161,6 +1236,11 @@ export function PrintEnginePanel({
 
   React.useEffect(() => {
     setPrintConfig(initialPrintConfig);
+    setHeightDrafts({
+      part1HeightMm: String(initialPrintConfig.part1HeightMm),
+      part2HeightMm: String(initialPrintConfig.part2HeightMm),
+      part3HeightMm: String(initialPrintConfig.part3HeightMm),
+    });
   }, [initialPrintConfig]);
 
   React.useEffect(() => {
@@ -1192,7 +1272,8 @@ export function PrintEnginePanel({
         const data = await res.json();
         if (!res.ok || !data.success) {
           throw new Error(
-            data.errorBn ||
+            (!bn && data.errorEn) ||
+              data.errorBn ||
               (bn ? 'প্রিভিউ লোড করা যায়নি।' : 'Could not load preview.')
           );
         }
@@ -1234,7 +1315,8 @@ export function PrintEnginePanel({
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(
-          data.errorBn ||
+          (!bn && data.errorEn) ||
+            data.errorBn ||
             (bn ? 'প্রিভিউ লোড করা যায়নি।' : 'Could not load preview.')
         );
       }
@@ -1254,6 +1336,12 @@ export function PrintEnginePanel({
     }
   };
 
+  const clampHeightMm = (raw: string, fallback: number): number => {
+    const parsed = Number.parseInt(raw.trim(), 10);
+    if (!Number.isFinite(parsed)) return fallback;
+    return Math.min(120, Math.max(60, Math.round(parsed)));
+  };
+
   // Save Print Template Settings (Super Admin only)
   const handleSaveTemplateConfig = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1262,6 +1350,28 @@ export function PrintEnginePanel({
     const cleanedChecklist = printConfig.checklistItemsBn
       .map((line) => line.trim())
       .filter((line) => line.length > 0);
+    if (cleanedChecklist.length > 20) {
+      setFeedback({
+        type: 'error',
+        message: bn
+          ? 'প্যাকিং চেকলিস্টে সর্বোচ্চ ২০টি আইটেম রাখা যাবে।'
+          : 'Packing checklist supports at most 20 items.',
+      });
+      return;
+    }
+    const tooLongItem = cleanedChecklist.find((line) => line.length > 160);
+    if (tooLongItem) {
+      setFeedback({
+        type: 'error',
+        message: bn
+          ? 'চেকলিস্টের প্রতিটি আইটেম সর্বোচ্চ ১৬০ অক্ষরের হতে হবে।'
+          : 'Each checklist item must be at most 160 characters.',
+      });
+      return;
+    }
+    const h1 = clampHeightMm(heightDrafts.part1HeightMm, printConfig.part1HeightMm);
+    const h2 = clampHeightMm(heightDrafts.part2HeightMm, printConfig.part2HeightMm);
+    const h3 = clampHeightMm(heightDrafts.part3HeightMm, printConfig.part3HeightMm);
     const sanitizedPatch: PrintTemplateConfig = {
       ...printConfig,
       part1TitleBn: printConfig.part1TitleBn.trim(),
@@ -1270,9 +1380,9 @@ export function PrintEnginePanel({
       part2TitleEn: printConfig.part2TitleEn.trim(),
       part3TitleBn: printConfig.part3TitleBn.trim(),
       part3TitleEn: printConfig.part3TitleEn.trim(),
-      part1HeightMm: Math.min(120, Math.max(60, Math.round(Number(printConfig.part1HeightMm) || 95))),
-      part2HeightMm: Math.min(120, Math.max(60, Math.round(Number(printConfig.part2HeightMm) || 95))),
-      part3HeightMm: Math.min(120, Math.max(60, Math.round(Number(printConfig.part3HeightMm) || 95))),
+      part1HeightMm: h1,
+      part2HeightMm: h2,
+      part3HeightMm: h3,
       footerNoteBn: printConfig.footerNoteBn.trim(),
       checklistItemsBn: cleanedChecklist,
     };
@@ -1287,10 +1397,17 @@ export function PrintEnginePanel({
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(
-          data.errorBn || (bn ? 'সেভ করা সম্ভব হয়নি।' : 'Could not save settings.')
+          (!bn && data.errorEn) ||
+            data.errorBn ||
+            (bn ? 'সেভ করা সম্ভব হয়নি।' : 'Could not save settings.')
         );
       }
       setPrintConfig(data.printConfig);
+      setHeightDrafts({
+        part1HeightMm: String(data.printConfig.part1HeightMm),
+        part2HeightMm: String(data.printConfig.part2HeightMm),
+        part3HeightMm: String(data.printConfig.part3HeightMm),
+      });
       setLayoutMode(data.printConfig.defaultMode);
       setFeedback({
         type: 'success',
@@ -1424,7 +1541,9 @@ export function PrintEnginePanel({
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(
-          data.errorBn || (bn ? 'প্রিন্ট অনুরোধ ব্যর্থ।' : 'Print request failed.')
+          (!bn && data.errorEn) ||
+            data.errorBn ||
+            (bn ? 'প্রিন্ট অনুরোধ ব্যর্থ।' : 'Print request failed.')
         );
       }
       const updates = new Map<string, OrderPrintSlipBundle>(
@@ -1507,7 +1626,7 @@ export function PrintEnginePanel({
               aria-selected={activeSubTab === 'queue'}
               aria-controls={`${idPrefix}-panel-queue`}
               onClick={() => setActiveSubTab('queue')}
-              className={`min-h-[44px] sm:min-h-[38px] max-w-full px-3 py-1.5 rounded-[var(--radius-sm)] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+              className={`min-h-[44px] lg:min-h-[38px] max-w-full px-3 py-1.5 rounded-[var(--radius-sm)] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
                 activeSubTab === 'queue'
                   ? 'bg-ink text-surface shadow-sm'
                   : 'text-muted hover:text-ink'
@@ -1527,7 +1646,7 @@ export function PrintEnginePanel({
                 aria-selected={activeSubTab === 'templates'}
                 aria-controls={`${idPrefix}-panel-templates`}
                 onClick={() => setActiveSubTab('templates')}
-                className={`min-h-[44px] sm:min-h-[38px] max-w-full px-3 py-1.5 rounded-[var(--radius-sm)] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                className={`min-h-[44px] lg:min-h-[38px] max-w-full px-3 py-1.5 rounded-[var(--radius-sm)] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
                   activeSubTab === 'templates'
                     ? 'bg-ink text-surface shadow-sm'
                     : 'text-muted hover:text-ink'
@@ -1545,7 +1664,7 @@ export function PrintEnginePanel({
               aria-selected={activeSubTab === 'history'}
               aria-controls={`${idPrefix}-panel-history`}
               onClick={() => setActiveSubTab('history')}
-              className={`min-h-[44px] sm:min-h-[38px] max-w-full px-3 py-1.5 rounded-[var(--radius-sm)] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+              className={`min-h-[44px] lg:min-h-[38px] max-w-full px-3 py-1.5 rounded-[var(--radius-sm)] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
                 activeSubTab === 'history'
                   ? 'bg-ink text-surface shadow-sm'
                   : 'text-muted hover:text-ink'
@@ -1566,10 +1685,10 @@ export function PrintEnginePanel({
           <div
             role={feedback.type === 'error' ? 'alert' : 'status'}
             aria-live={feedback.type === 'error' ? 'assertive' : 'polite'}
-            className={`p-3 border text-xs font-semibold rounded-[var(--radius-md)] flex items-center justify-between gap-2 ${
+            className={`p-3 border text-xs font-semibold rounded-[var(--radius-md)] flex items-center justify-between gap-2 text-ink ${
               feedback.type === 'error'
-                ? 'border-red-500/40 bg-red-500/10 text-red-800 dark:text-red-300'
-                : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-900 dark:text-emerald-300'
+                ? 'border-danger/50 bg-danger/10'
+                : 'border-success/40 bg-success/10'
             }`}
           >
             <span>{feedback.message}</span>
@@ -1577,7 +1696,7 @@ export function PrintEnginePanel({
               type="button"
               onClick={() => setFeedback(null)}
               aria-label={bn ? 'বার্তা বন্ধ করুন' : 'Dismiss message'}
-              className="min-h-[44px] min-w-[44px] sm:min-h-[28px] sm:min-w-[28px] inline-flex items-center justify-center rounded text-ink/70 hover:text-ink text-xs font-bold cursor-pointer"
+              className="min-h-[44px] min-w-[44px] lg:min-h-[28px] lg:min-w-[28px] inline-flex items-center justify-center rounded text-ink/80 hover:text-ink text-xs font-bold cursor-pointer"
             >
               ✕
             </button>
@@ -1595,42 +1714,42 @@ export function PrintEnginePanel({
           aria-labelledby={`${idPrefix}-tab-queue`}
           className="space-y-4"
         >
-          <div className="print:hidden rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 text-slate-900">
+          <div className="print:hidden rounded-xl border border-success/30 bg-surface p-4 text-ink">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold">
+                <h2 className="text-sm font-bold text-ink">
                   {bn ? 'কোন কপিতে কী থাকবে' : 'What goes on each copy'}
                 </h2>
-                <p className="mt-1 text-xs text-slate-700">
+                <p className="mt-1 text-xs text-muted">
                   {bn
                     ? 'প্রতি অর্ডারে একটি A4 পাতায় নির্বাচিত অংশগুলো থাকে; কেটে আলাদা করুন।'
                     : 'Each order uses one A4 page with the selected sections; cut them apart.'}
                 </p>
               </div>
-              <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-900">
+              <span className="rounded-full border border-success/40 bg-success/10 px-2.5 py-1 text-xs font-semibold text-ink">
                 {bn ? 'স্টোরের ব্র্যান্ডিং সিঙ্ক' : 'Store branding synced'}
               </span>
             </div>
             <div className="mt-3 grid gap-2 sm:grid-cols-3 text-xs leading-relaxed">
-              <div className="rounded-lg border border-emerald-200 bg-white p-3">
-                <strong>{bn ? '১ · গ্রাহক ইনভয়েস' : '1 · Customer invoice'}</strong>
-                <p className="mt-1 text-slate-700">
+              <div className="rounded-lg border border-success/30 bg-bg p-3">
+                <strong className="text-ink">{bn ? '১ · গ্রাহক ইনভয়েস' : '1 · Customer invoice'}</strong>
+                <p className="mt-1 text-muted">
                   {bn
                     ? 'ব্র্যান্ড, গ্রাহক ও ঠিকানা, পণ্য, বিক্রয়মূল্য, ছাড়, ডেলিভারি, পরিশোধ ও বকেয়া। অভ্যন্তরীণ খরচ বা ভেন্ডরের তথ্য নয়।'
                     : 'Brand, customer and address, items, sale prices, discounts, delivery, payment and balance. No internal costs or vendor details.'}
                 </p>
               </div>
-              <div className="rounded-lg border border-sky-200 bg-white p-3">
-                <strong>{bn ? '২ · কুরিয়ার লেবেল' : '2 · Courier label'}</strong>
-                <p className="mt-1 text-slate-700">
+              <div className="rounded-lg border border-info/30 bg-bg p-3">
+                <strong className="text-ink">{bn ? '২ · কুরিয়ার লেবেল' : '2 · Courier label'}</strong>
+                <p className="mt-1 text-muted">
                   {bn
                     ? 'প্রেরক, প্রাপক, ফোন ও ঠিকানা, কুরিয়ার, অর্ডার/বারকোড এবং সংগ্রহযোগ্য টাকা।'
                     : 'Sender, recipient, phone and address, courier, order/barcode and amount to collect.'}
                 </p>
               </div>
-              <div className="rounded-lg border border-amber-200 bg-white p-3">
-                <strong>{bn ? '৩ · অভ্যন্তরীণ কপি' : '3 · Internal copy'}</strong>
-                <p className="mt-1 text-slate-700">
+              <div className="rounded-lg border border-warning/30 bg-bg p-3">
+                <strong className="text-ink">{bn ? '৩ · অভ্যন্তরীণ কপি' : '3 · Internal copy'}</strong>
+                <p className="mt-1 text-muted">
                   {isSuperAdmin
                     ? bn
                       ? 'প্যাকিং ও যাচাই, স্টাফ নোট এবং সুপার অ্যাডমিনের জন্য ভেন্ডর ও হিসাবের তথ্য। গ্রাহক বা কুরিয়ারকে দেবেন না।'
@@ -1641,7 +1760,7 @@ export function PrintEnginePanel({
                 </p>
               </div>
             </div>
-            <p className="mt-3 text-xs text-slate-700">
+            <p className="mt-3 text-xs text-muted">
               {bn
                 ? '৪×৬ থার্মাল: শুধু কুরিয়ার লেবেল। লোগো ও নাম স্টোর ডিজাইন সেটিংস থেকে আসে; পরিবর্তন সেভ করে রিলোড করুন। লোগো লোড না হলে নামের প্রথম অক্ষর দেখাবে। রঙ প্রিন্টার ও প্রিন্ট ডায়ালগের ওপর নির্ভর করে—থার্মাল সাধারণত সাদা-কালো।'
                 : '4×6 thermal: courier label only. Logo and name come from store design settings; save changes and reload. If the logo cannot load, the first letter is used. Colors depend on your printer and print dialog; thermal is usually monochrome.'}
@@ -1674,12 +1793,12 @@ export function PrintEnginePanel({
                         ? 'অর্ডার, নাম, ফোন বা ট্র্যাকিং কোড...'
                         : 'Order, name, phone or tracking...'
                     }
-                    className="w-full min-h-[44px] sm:min-h-[36px] pl-8 pr-2.5 py-1.5 text-base lg:text-xs bg-surface border border-border rounded-[var(--radius-sm)] text-ink placeholder:text-muted"
+                    className="w-full min-h-[44px] lg:min-h-[36px] pl-8 pr-2.5 py-1.5 text-base lg:text-xs bg-surface border border-border rounded-[var(--radius-sm)] text-ink placeholder:text-muted"
                   />
                 </div>
 
                 {/* Sort Option */}
-                <div className="flex items-center gap-1.5 bg-surface border border-border rounded-[var(--radius-sm)] px-2 min-h-[44px] sm:min-h-[36px] lg:col-span-3">
+                <div className="flex items-center gap-1.5 bg-surface border border-border rounded-[var(--radius-sm)] px-2 min-h-[44px] lg:min-h-[36px] lg:col-span-3">
                   <label htmlFor={`${idPrefix}-queue-sort`} className="sr-only">
                     {bn ? 'সর্ট অর্ডার' : 'Sort print queue'}
                   </label>
@@ -1688,7 +1807,7 @@ export function PrintEnginePanel({
                     id={`${idPrefix}-queue-sort`}
                     value={sortOption}
                     onChange={(e) => setSortOption(e.target.value as PrintSortOption)}
-                    className="w-full py-1.5 text-base lg:text-xs bg-transparent text-ink border-0 focus:ring-0 cursor-pointer font-medium"
+                    className="w-full min-h-[44px] lg:min-h-[36px] py-1.5 text-base lg:text-xs bg-transparent text-ink border-0 focus:ring-0 cursor-pointer font-medium"
                   >
                     <option value="newest">
                       {bn ? 'নতুন অর্ডার আগে' : 'Newest orders first'}
@@ -1709,7 +1828,7 @@ export function PrintEnginePanel({
                 </div>
 
                 {/* Courier Filter */}
-                <div className="flex items-center gap-1.5 bg-surface border border-border rounded-[var(--radius-sm)] px-2 min-h-[44px] sm:min-h-[36px] lg:col-span-2">
+                <div className="flex items-center gap-1.5 bg-surface border border-border rounded-[var(--radius-sm)] px-2 min-h-[44px] lg:min-h-[36px] lg:col-span-2">
                   <label htmlFor={`${idPrefix}-queue-courier`} className="sr-only">
                     {bn ? 'কুরিয়ার ফিল্টার' : 'Filter by courier'}
                   </label>
@@ -1718,7 +1837,7 @@ export function PrintEnginePanel({
                     id={`${idPrefix}-queue-courier`}
                     value={courierFilter}
                     onChange={(e) => setCourierFilter(e.target.value)}
-                    className="w-full py-1.5 text-base lg:text-xs bg-transparent text-ink border-0 focus:ring-0 cursor-pointer font-medium"
+                    className="w-full min-h-[44px] lg:min-h-[36px] py-1.5 text-base lg:text-xs bg-transparent text-ink border-0 focus:ring-0 cursor-pointer font-medium"
                   >
                     <option value="ALL">{bn ? 'সব কুরিয়ার' : 'All couriers'}</option>
                     <option value="steadfast">Steadfast</option>
@@ -1729,7 +1848,7 @@ export function PrintEnginePanel({
                 </div>
 
                 {/* Layout Mode Toggle */}
-                <div className="flex items-center gap-1.5 bg-surface border border-border rounded-[var(--radius-sm)] px-2 min-h-[44px] sm:min-h-[36px] lg:col-span-3">
+                <div className="flex items-center gap-1.5 bg-surface border border-border rounded-[var(--radius-sm)] px-2 min-h-[44px] lg:min-h-[36px] lg:col-span-3">
                   <label htmlFor={`${idPrefix}-queue-layout`} className="sr-only">
                     {bn ? 'কাগজের ধরন' : 'Paper layout mode'}
                   </label>
@@ -1740,7 +1859,7 @@ export function PrintEnginePanel({
                     onChange={(e) =>
                       setLayoutMode(e.target.value as 'a4_3part' | 'thermal_4x6')
                     }
-                    className="w-full py-1.5 text-base lg:text-xs bg-transparent text-ink font-bold border-0 focus:ring-0 cursor-pointer"
+                    className="w-full min-h-[44px] lg:min-h-[36px] py-1.5 text-base lg:text-xs bg-transparent text-ink font-bold border-0 focus:ring-0 cursor-pointer"
                   >
                     <option value="a4_3part">
                       {bn ? 'A4 ইনভয়েস ও লেবেল' : 'A4 invoice and labels'}
@@ -1760,7 +1879,7 @@ export function PrintEnginePanel({
                   {partOptions.map(({ index, label }) => (
                     <label
                       key={index}
-                      className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 cursor-pointer select-none"
+                      className="inline-flex items-center gap-1.5 min-h-[44px] lg:min-h-0 cursor-pointer select-none"
                     >
                       <input
                         type="checkbox"
@@ -1799,7 +1918,7 @@ export function PrintEnginePanel({
                   <button
                     type="button"
                     onClick={handleSelectAll}
-                    className="min-h-[44px] sm:min-h-[34px] px-3 py-1 rounded bg-surface border border-border text-ink hover:bg-bg font-semibold cursor-pointer"
+                    className="min-h-[44px] lg:min-h-[34px] px-3 py-1 rounded bg-surface border border-border text-ink hover:bg-bg font-semibold cursor-pointer"
                   >
                     {bn
                       ? `সব সিলেক্ট (${formatLocaleNumber(filteredAndSortedSlips.length, locale)})`
@@ -1808,7 +1927,7 @@ export function PrintEnginePanel({
                   <button
                     type="button"
                     onClick={handleDeselectAll}
-                    className="min-h-[44px] sm:min-h-[34px] px-3 py-1 rounded bg-surface border border-border text-muted hover:text-ink font-semibold cursor-pointer"
+                    className="min-h-[44px] lg:min-h-[34px] px-3 py-1 rounded bg-surface border border-border text-muted hover:text-ink font-semibold cursor-pointer"
                   >
                     {bn ? 'আনসেলেক্ট' : 'Deselect'}
                   </button>
@@ -1823,7 +1942,7 @@ export function PrintEnginePanel({
                   <Button
                     variant="outline"
                     size="sm"
-                    className="min-h-[44px] sm:min-h-[36px]"
+                    className="min-h-[44px] lg:min-h-[36px]"
                     onClick={() => void Promise.all([loadSlips(), onRefreshWorkspace()])}
                     disabled={loadingSlips}
                     leftIcon={<RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -1840,7 +1959,7 @@ export function PrintEnginePanel({
                   <Button
                     variant="primary"
                     size="md"
-                    className="min-h-[44px] sm:min-h-[38px]"
+                    className="min-h-[44px] lg:min-h-[38px]"
                     onClick={() => void handlePrint()}
                     disabled={
                       activeSlipsToPrint.length === 0 ||
@@ -1882,7 +2001,7 @@ export function PrintEnginePanel({
                         setSearchQuery('');
                         setCourierFilter('ALL');
                       }}
-                      className="min-h-[44px] sm:min-h-[34px] px-3 py-1 rounded border border-border bg-surface text-xs font-semibold text-ink hover:border-ink cursor-pointer"
+                      className="min-h-[44px] lg:min-h-[34px] px-3 py-1 rounded border border-border bg-surface text-xs font-semibold text-ink hover:border-ink cursor-pointer"
                     >
                       {bn ? 'ফিল্টার রিসেট করুন' : 'Clear filters'}
                     </button>
@@ -2010,7 +2129,7 @@ export function PrintEnginePanel({
                 {bn ? 'ডিফল্ট কাগজ' : 'Default paper'}
                 <select
                   id={`${idPrefix}-tpl-default-mode`}
-                  className="block w-full mt-1 min-h-[44px] sm:min-h-[38px] text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
+                  className="block w-full mt-1 min-h-[44px] lg:min-h-[38px] text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
                   value={printConfig.defaultMode}
                   onChange={(e) =>
                     setPrintConfig((p) => ({
@@ -2111,13 +2230,14 @@ export function PrintEnginePanel({
                   min={60}
                   max={120}
                   required
-                  value={String(printConfig.part1HeightMm)}
-                  onChange={(e) => {
-                    const parsed = Number.parseInt(e.target.value, 10);
-                    setPrintConfig((p) => ({
-                      ...p,
-                      part1HeightMm: Number.isFinite(parsed) ? parsed : 95,
-                    }));
+                  value={heightDrafts.part1HeightMm}
+                  onChange={(e) =>
+                    setHeightDrafts((d) => ({ ...d, part1HeightMm: e.target.value }))
+                  }
+                  onBlur={() => {
+                    const clamped = clampHeightMm(heightDrafts.part1HeightMm, 95);
+                    setHeightDrafts((d) => ({ ...d, part1HeightMm: String(clamped) }));
+                    setPrintConfig((p) => ({ ...p, part1HeightMm: clamped }));
                   }}
                 />
                 <Input
@@ -2126,13 +2246,14 @@ export function PrintEnginePanel({
                   min={60}
                   max={120}
                   required
-                  value={String(printConfig.part2HeightMm)}
-                  onChange={(e) => {
-                    const parsed = Number.parseInt(e.target.value, 10);
-                    setPrintConfig((p) => ({
-                      ...p,
-                      part2HeightMm: Number.isFinite(parsed) ? parsed : 95,
-                    }));
+                  value={heightDrafts.part2HeightMm}
+                  onChange={(e) =>
+                    setHeightDrafts((d) => ({ ...d, part2HeightMm: e.target.value }))
+                  }
+                  onBlur={() => {
+                    const clamped = clampHeightMm(heightDrafts.part2HeightMm, 95);
+                    setHeightDrafts((d) => ({ ...d, part2HeightMm: String(clamped) }));
+                    setPrintConfig((p) => ({ ...p, part2HeightMm: clamped }));
                   }}
                 />
                 <Input
@@ -2141,13 +2262,14 @@ export function PrintEnginePanel({
                   min={60}
                   max={120}
                   required
-                  value={String(printConfig.part3HeightMm)}
-                  onChange={(e) => {
-                    const parsed = Number.parseInt(e.target.value, 10);
-                    setPrintConfig((p) => ({
-                      ...p,
-                      part3HeightMm: Number.isFinite(parsed) ? parsed : 95,
-                    }));
+                  value={heightDrafts.part3HeightMm}
+                  onChange={(e) =>
+                    setHeightDrafts((d) => ({ ...d, part3HeightMm: e.target.value }))
+                  }
+                  onBlur={() => {
+                    const clamped = clampHeightMm(heightDrafts.part3HeightMm, 95);
+                    setHeightDrafts((d) => ({ ...d, part3HeightMm: String(clamped) }));
+                    setPrintConfig((p) => ({ ...p, part3HeightMm: clamped }));
                   }}
                 />
 
@@ -2168,16 +2290,24 @@ export function PrintEnginePanel({
                 </div>
               </div>
 
-              <label
-                htmlFor={`${idPrefix}-tpl-checklist`}
-                className="block text-sm font-medium text-ink"
-              >
-                {bn
-                  ? 'প্যাকিং চেকলিস্ট (প্রতি লাইনে একটি, সর্বোচ্চ ২০টি)'
-                  : 'Packing checklist (one item per line, max 20)'}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2 text-sm font-medium text-ink">
+                  <label htmlFor={`${idPrefix}-tpl-checklist`}>
+                    {bn
+                      ? 'প্যাকিং চেকলিস্ট (প্রতি লাইনে একটি, সর্বোচ্চ ২০টি)'
+                      : 'Packing checklist (one item per line, max 20)'}
+                  </label>
+                  <span className="font-mono text-xs text-muted">
+                    {formatLocaleNumber(
+                      printConfig.checklistItemsBn.filter((l) => l.trim().length > 0).length,
+                      locale
+                    )}
+                    /{formatLocaleNumber(20, locale)}
+                  </span>
+                </div>
                 <textarea
                   id={`${idPrefix}-tpl-checklist`}
-                  className="block w-full mt-1 text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
+                  className="block w-full text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
                   rows={5}
                   value={printConfig.checklistItemsBn.join('\n')}
                   onChange={(e) =>
@@ -2187,7 +2317,7 @@ export function PrintEnginePanel({
                     }))
                   }
                 />
-              </label>
+              </div>
 
               <div className="flex justify-end pt-2 border-t border-border">
                 <Button
@@ -2195,7 +2325,7 @@ export function PrintEnginePanel({
                   variant="primary"
                   size="md"
                   disabled={savingConfig}
-                  className="min-h-[44px] sm:min-h-[38px]"
+                  className="min-h-[44px] lg:min-h-[38px]"
                 >
                   {savingConfig
                     ? bn
@@ -2260,7 +2390,7 @@ export function PrintEnginePanel({
                   <button
                     type="button"
                     onClick={() => setActiveSubTab('queue')}
-                    className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg text-xs font-semibold hover:opacity-90 cursor-pointer"
+                    className="min-h-[44px] lg:min-h-[36px] px-3.5 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg text-xs font-semibold hover:opacity-90 cursor-pointer"
                   >
                     {bn ? 'প্রিন্ট কিউতে যান' : 'Go to Print queue'}
                   </button>
@@ -2330,10 +2460,12 @@ export function PrintEnginePanel({
                         <button
                           type="button"
                           onClick={() => {
+                            setSearchQuery('');
+                            setCourierFilter('ALL');
                             setSelectedOrderNos([slip.orderNo]);
                             setActiveSubTab('queue');
                           }}
-                          className="min-h-[44px] sm:min-h-[34px] px-3 py-1 rounded bg-surface border border-border text-ink hover:border-ink font-semibold cursor-pointer"
+                          className="min-h-[44px] lg:min-h-[34px] px-3 py-1 rounded bg-surface border border-border text-ink hover:border-ink font-semibold cursor-pointer"
                         >
                           {bn ? 'পুনরায় প্রিন্ট করুন' : 'Reprint'}
                         </button>

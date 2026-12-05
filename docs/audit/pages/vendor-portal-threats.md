@@ -1,0 +1,39 @@
+# Threat Matrix & Stack Advisories — Vendor Portal (`/vendor`)
+
+> Step B output for `VendorClient` (`/vendor`), audited 2026-12-05 on branch `audit/vendor-portal-2026-12-05`.
+> Baseline frameworks: OWASP Top 10:2025, OWASP API Security Top 10:2023, OWASP ASVS.
+
+## 1. Stack Security Advisories (Verified Dependencies & Web Research — 2026-12-05)
+
+Live search sources consulted: GitHub Security Advisories, OSV.dev, Express/React/Vite/Zod advisories (2025–2026); local lockfile checked via `osv-scanner 2.7.1` & `pnpm audit`.
+
+| Package | Pinned / Used Version | Advisory / CVE / GHSA | Severity | Fixed Version | Reachable from `/vendor`? | Verification / Mitigation |
+| --- | --- | --- | --- | --- | --- | --- |
+| `react` / `react-dom` | `19.3.1` (`artifacts/panchabindu/package.json`) | CVE-2025-55182, CVE-2025-55183, CVE-2025-55184, CVE-2026-126187 (RSC/Flight protocol RCE/DoS) | Critical | `19.3.1` (`>=19.0.1/19.1.2/19.2.1/19.3.1`) | **Not reachable** (pure client SPA via Vite, no RSC server protocol; also on patched `19.3.1`) | Verified in `pnpm-lock.yaml` / `package.json` `[TRACED]` |
+| `vite` | `8.3.8` (`artifacts/panchabindu/package.json`) | GHSA-p4f5-76q4-ffq7 / CVE-2026-39364 / GHSA-v2wj-q39q-566r (`__vite-browser-external` RCE / `server.fs.deny` bypass) | High / Critical | Vite 8.x latest patched (`8.3.8`) | **Dev preview only** (production serves prebuilt static bundle via Express) | Local dev server binds `127.0.0.1` / `preview.mjs` sandbox `[TRACED]` |
+| `express` | `5.3.0` (`artifacts/api-server/package.json`) | Express 5 ecosystem query parsing / middleware bounds | Medium | `5.3.0` | **Reachable** (serves all `/api/vendor/*`) | Hardened in `app.ts` (`X-Powered-By` disabled, `1mb` JSON cap, strict CORS allowlist) `[TRACED]` |
+| `zod` | `4.6.7` (workspace) | CVE-2023-54404-class unbounded array/nested input DoS | High | Bounded arrays + body caps | **Reachable** (`products`, `profile`, `payouts`, `stock`, `price-proposals`, `onboarding`, `support`) | Verify `.max()` array/string bounds, `.strict()` object validation, and `assertJsonBodySize` on every `/api/vendor/*` POST `[TRACED]` |
+| `cross-spawn` (transitive dev dep) | `7.0.6` (`pnpm-lock.yaml`) | GHSA-ghv9-86vm-4v8m | Critical (dev-only) | `7.1.0` | **Not reachable** in runtime bundle (`eslint`/`orval` devDependency chain only) | Verified via `osv-scanner` / `pnpm why cross-spawn` `[EXECUTED]` |
+| `qrcode.react` | `4.2.0` (`AccountSecurity`) | Local SVG generation of `otpauth://` TOTP secret | Low | N/A | **Reachable** (Profile -> Account Security) | Must only show `setupUri` / recovery codes to authenticated caller (`no-store`) `[TRACED]` |
+
+---
+
+## 2. Page-Type Threat Matrix (`/vendor` Multi-Tenant Consignment Portal)
+
+Attack pattern references:
+- OWASP API Security Top 10:2023 — API1:2023 BOLA, API2:2023 Broken Auth, API3:2023 BOPLA, API4:2023 Unrestricted Resource Consumption, API5:2023 BFLA, API6:2023 Sensitive Business Flows, API8:2023 Security Misconfiguration (https://owasp.org/API-Security/editions/2023/en/0x11-t10/, 2023 / indexed 2026)
+- OWASP Top 10:2025 — A01–A10 (Access Control, Supply Chain, Injection, Insecure Design, Auth Failures, Data Integrity)
+- OWASP CSV Formula Injection & File Upload Cheat Sheets
+
+| ID / Threat | OWASP / CWE Mapping | Applies to `/vendor`? | Attack Vector & Business Impact | How Tested / Remediation |
+| --- | --- | --- | --- | --- |
+| **TM-VND-01: Cross-Tenant Data Access (BOLA / IDOR)** | API1:2023 / A01:2025 / CWE-639 | **YES (Critical)** | Vendor supplies `?vendorId=...`, foreign `productId`, `variantId`, `ticketId`, `documentId`, or `orderNo` to read/modify another vendor's ledger, KYC files, support tickets, or payouts. | HTTP/API probes with 2nd vendor / tampered IDs -> must resolve strictly from `actor.vendorId` and return `404`/`409` on foreign objects. |
+| **TM-VND-02: Vertical Privilege Escalation / Staff Session Confusion (BFLA)** | API5:2023 / A01:2025 / CWE-285 | **YES (Critical)** | Staff/Admin session calls `/api/vendor/*` or Vendor session calls `/api/admin/*`; or vendor bypasses admin capability flags (`canCreateProduct`, `canEditProduct`, `canRequestPayout`, `canEditProfile`). | Raw HTTP probes with `super_admin`/`marketing_manager` session against `/api/vendor/*` (`403`), vendor session against `/api/admin/*` (`403`), and disabled capabilities (`400`). |
+| **TM-VND-03: Platform Margin, Net Profit & Customer PII Leakage (BOPLA)** | API3:2023 / A01:2025 / CWE-200 | **YES (Critical)** | Response exposes `platformMargin`, `estimatedNetProfit`, `internalVendorSku`, `customerPhone`, `customerName`, `streetAddress`, raw `payoutAccountNo`, or raw `review` pending/rejected items. | Inspect `/api/vendor/workspace`, `/api/vendor/overview`, `/api/vendor/statement`, `/api/vendor/support` JSON payloads for forbidden keys + masked payout account (`••••`). |
+| **TM-VND-04: Escrow & Payout Manipulation / Race Conditions** | API6:2023 / A06:2025 / CWE-362 / CWE-840 | **YES (Critical)** | Concurrent payout requests draining withdrawable balance beyond `withdrawablePoisha`, negative/decimal/below-min amounts, cancelled orders inflating vendor payable/commission totals, or double-counted clawbacks. | Concurrency test on `POST /api/vendor/payouts`, negative/fractional boundary tests, unit & integration assertions on `vendor-commission-core.ts` & `totalOwedPoisha`. |
+| **TM-VND-05: Missing CSRF / Cross-Origin State Mutation** | A01:2025 / CWE-352 | **YES (High)** | Forged cross-origin POST from attacker site to `/api/vendor/payouts`, `/profile`, `/products`, `/stock`, `/price-proposals`, `/onboarding`, `/support`, `/kyc` using HttpOnly session cookie. | Raw HTTP POST with valid cookie, missing `x-csrf-token` or hostile `Origin` -> must fail with `403`. |
+| **TM-VND-06: Unsafe URL / Stored XSS (`proofUrl`, `qcProofUrl`, product `images`)** | A05:2025 / CWE-79 | **YES (High)** | Attacker/imported data places `javascript:` or `data:text/html` URI in `payout.proofUrl`, `entry.proofUrl`, `lot.qcProofUrl`, or `product.images`. Clicking "View proof" triggers script execution in vendor origin. | Code inspection (`vendor-tabs.tsx:785, 1454, 1518`) + Playwright / Vitest rendering probe with `javascript:`/`data:` URLs -> must use `isSafeHttpUrl` & `rel="noopener noreferrer"`. |
+| **TM-VND-07: CSV Formula Injection (`statement` & `commission` exports)** | A05:2025 / CWE-1236 | **YES (High)** | Malicious product title, SKU, description, or note starting with `=`, `+`, `-`, `@`, `|`, tab, CR, or control chars executes formula in Excel/Sheets on CSV export. | Test `/api/vendor/statement` CSV + `buildCommissionCsv` with leading whitespace/control chars + `=HYPERLINK(...)` -> must prefix `'`. |
+| **TM-VND-08: Unsafe File Upload (KYC Documents)** | API4:2023 / A08:2025 / CWE-434 | **YES (High)** | Oversized upload (>5 MB), non-image polyglot (HTML/SVG/PHP/PDF disguised with `.jpg`), malformed category, or public storage bucket leaking KYC IDs. | Test `POST /api/vendor/kyc` with fake JPEG magic bytes, SVG/HTML, >5MB, invalid category, public bucket check (`PRIVATE_STORAGE_UNAVAILABLE`). |
+| **TM-VND-09: Mass Assignment & Unbounded Payloads** | API3:2023 / API4:2023 / CWE-915 | **YES (Medium)** | Extra properties (`vendorId`, `status`, `roleSlug`) or huge JSON payloads sent to `/api/vendor/support`, `/payouts`, `/products`, `/profile`, `/stock`, `/price-proposals`. | Zod `.strict()` schema tests + `assertJsonBodySize` > limit `413` probes across every POST endpoint. |
+| **TM-VND-10: Auth Enrollment / Suspended & Closed Account Bypass** | A07:2025 / CWE-287 | **YES (High)** | Vendor with `mustChangePassword` / `enrollment` token or `suspended` / `closed` status calls `/api/vendor/*` mutations (`support`, `kyc`, `payouts`, `products`). | Auth test with enrollment token (`401`) and suspended/closed vendor mutations. |

@@ -18,7 +18,7 @@ const lotSchema = z.object({
   dispatchedQty: z.number().int().min(1, 'কমপক্ষে ১ পিস পাঠাতে হবে।').max(100_000),
   challanRef: z.string().trim().min(1, 'চালান রেফারেন্স আবশ্যক।').max(80),
   noteBn: z.string().trim().max(500).default(''),
-});
+}).strict();
 
 async function handlePOST(req: NextRequest) {
   const auth = authenticateVendorRequest(req, { requireCsrf: true });

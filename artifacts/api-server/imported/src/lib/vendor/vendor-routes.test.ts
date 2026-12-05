@@ -1091,3 +1091,117 @@ test('admin consignment intake updates warehouse stock and vendor dispatch/recei
     writePhase7Store(restoreP7);
   }
 });
+
+test('vendor portal hardening: URL validation, mass assignment strictness, support size cap, and clawback math parity', async () => {
+  const { readPhase4BStore, writePhase4BStore } = await import('@/src/lib/admin/phase4b-service');
+  const { getVendorWorkspace } = await import('@/src/lib/vendor/vendor-workspace-service');
+  const vendorApiSupport = await import('../../../app/api/vendor/support/route');
+  const vendorApiStatement = await import('../../../app/api/vendor/statement/route');
+  const admin = adminSession();
+  const vendor = vendorSession();
+  const targetVendorId = vendor.actor.vendorId!;
+
+  // 1. Mass-assignment strict schemas reject unexpected fields across vendor POST routes.
+  assert.equal(
+    (await postPayout(vendorRequest('/api/vendor/payouts', {
+      method: 'POST', token: vendor.token, csrf: vendor.csrf,
+      body: { requestedAmountPoisha: 50000, vendorId: '00000000-0000-4000-8000-000000000902' },
+    }))).status,
+    400
+  );
+  assert.equal(
+    (await postProfile(vendorRequest('/api/vendor/profile', {
+      method: 'POST', token: vendor.token, csrf: vendor.csrf,
+      body: { contactPhone: '01711901999', status: 'active' },
+    }))).status,
+    400
+  );
+
+  // 2. Support POST enforces 16 KiB body size limit (413).
+  assert.equal(
+    (await vendorApiSupport.POST(vendorRequest('/api/vendor/support', {
+      method: 'POST', token: vendor.token, csrf: vendor.csrf,
+      body: { action: 'create', subject: 'Size check', text: 'x'.repeat(20 * 1024) },
+    }))).status,
+    413
+  );
+
+  // 3. Statement CSV escapes pipe and leading control chars safely.
+  const store = readPhase4BStore();
+  const origLedger = [...store.vendorLedger];
+  const seed = origLedger[0]!;
+  try {
+    store.vendorLedger = [
+      { ...seed, id: 'pipe-test', vendorId: targetVendorId, orderNo: 'PIPE-1', descriptionBn: '\u0001|cmd|calc', amountPoisha: 1000, createdAt: '2026-01-10T00:00:00.000Z' },
+    ];
+    writePhase4BStore(store);
+    const stmtRes = await vendorApiStatement.GET(
+      vendorRequest('/api/vendor/statement?from=2026-01-01&to=2026-01-31', { token: vendor.token })
+    );
+    assert.equal(stmtRes.status, 200);
+    const csv = await stmtRes.text();
+    assert.ok(csv.includes('"\''), `Pipe/control cell must be formula-escaped: ${csv}`);
+  } finally {
+    const restore = readPhase4BStore();
+    restore.vendorLedger = origLedger;
+    writePhase4BStore(restore);
+  }
+
+  // 4. totalOwedPoisha must NOT double-subtract clawbackDebtPoisha when positive available exists.
+  const p4b = readPhase4BStore();
+  const prevLedger = [...p4b.vendorLedger];
+  const prevPayouts = [...p4b.payoutRequests];
+  try {
+    p4b.payoutRequests = [];
+    p4b.vendorLedger = [
+      { ...seed, id: 'avail-pos', vendorId: targetVendorId, escrowBucket: 'available', entryType: 'EARNING_MATURED', amountPoisha: 100_000, orderNo: 'ORD-CLAW-1' },
+      { ...seed, id: 'claw-neg', vendorId: targetVendorId, escrowBucket: 'available', entryType: 'POST_PAYOUT_CLAWBACK', amountPoisha: -30_000, orderNo: 'ORD-CLAW-1' },
+    ];
+    writePhase4BStore(p4b);
+    const ws = getVendorWorkspace(vendor.actor);
+    assert.equal(ws.escrow.availablePoisha, 70_000);
+    assert.equal(ws.escrow.clawbackDebtPoisha, 30_000);
+    assert.equal(ws.escrow.totalOwedPoisha, 70_000, 'clawbackDebtPoisha must not be subtracted twice');
+  } finally {
+    const restore = readPhase4BStore();
+    restore.vendorLedger = prevLedger;
+    restore.payoutRequests = prevPayouts;
+    writePhase4BStore(restore);
+  }
+
+  // 5. Vendor product upsert rejects javascript:/data: image URLs even when creation is enabled.
+  await postAdminVendors(
+    vendorRequest('/api/admin/vendors', {
+      method: 'POST', token: admin.token, csrf: admin.csrf,
+      body: { operation: 'set_capabilities', vendorId: targetVendorId, capabilities: { canCreateProduct: true } },
+    })
+  );
+  try {
+    const badImgRes = await postProduct(
+      vendorRequest('/api/vendor/products', {
+        method: 'POST', token: vendor.token, csrf: vendor.csrf,
+        body: {
+          action: 'upsert',
+          product: {
+            categoryId: 'cat-fashion',
+            nameBn: 'অবৈধ ছবি টেস্ট',
+            nameEn: 'Unsafe Image Test',
+            descriptionBn: 'জাভাস্ক্রিপ্ট লিংক প্রত্যাখ্যান পরীক্ষা',
+            images: ['javascript:alert(1)'],
+            variants: [
+              { publicSku: 'VND-XSS-IMG', titleBn: 'স্ট্যান্ডার্ড', supplierCostPoisha: 10000, salePricePoisha: 20000 },
+            ],
+          },
+        },
+      })
+    );
+    assert.equal(badImgRes.status, 400);
+  } finally {
+    await postAdminVendors(
+      vendorRequest('/api/admin/vendors', {
+        method: 'POST', token: admin.token, csrf: admin.csrf,
+        body: { operation: 'reset_capabilities', vendorId: targetVendorId },
+      })
+    );
+  }
+});

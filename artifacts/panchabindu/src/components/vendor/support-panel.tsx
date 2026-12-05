@@ -1,5 +1,7 @@
 import * as React from 'react';
 import { adminFetch } from '@/lib/admin/admin-fetch';
+import { localizedFetch } from '@/lib/i18n/localized-fetch';
+import { Skeleton } from '@/components/ui/primitives';
 
 export interface VendorSupportTicketDTO {
   ticketId: string;
@@ -33,7 +35,11 @@ export function SupportPanel({
 }) {
   const t = React.useCallback((bn: string, en: string) => (locale === 'bn' ? bn : en), [locale]);
   const url = mode === 'vendor' ? '/api/vendor/support' : '/api/admin/vendor-support';
-  const fetcher = mode === 'admin' ? adminFetch : fetch;
+  const fetcher = React.useCallback(
+    (input: RequestInfo | URL, init?: RequestInit) =>
+      mode === 'admin' ? adminFetch(input, init) : localizedFetch(input, init, 'admin'),
+    [mode]
+  );
   const [tickets, setTickets] = React.useState<VendorSupportTicketDTO[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
@@ -50,9 +56,19 @@ export function SupportPanel({
   }, [vendors]);
 
   const input =
-    'block w-full rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 text-sm text-ink focus:outline-none focus:border-ink';
+    'block w-full min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 text-base md:text-sm text-ink focus:outline-none focus:border-ink';
+  const textarea =
+    'block w-full min-h-[88px] rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 text-base md:text-sm text-ink focus:outline-none focus:border-ink';
   const button =
-    'min-h-[44px] rounded-[var(--radius-md)] border border-border px-3 text-xs font-medium text-ink hover:bg-bg disabled:opacity-50 transition-colors';
+    'min-h-[44px] rounded-[var(--radius-md)] border border-border px-3 text-xs font-medium text-ink hover:bg-bg disabled:opacity-50 transition-colors cursor-pointer';
+
+  const mountedRef = React.useRef(true);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -63,13 +79,15 @@ export function SupportPanel({
         tickets?: VendorSupportTicketDTO[];
       };
       if (!res.ok || !data.success || !Array.isArray(data.tickets)) throw new Error();
-      setTickets(data.tickets);
+      if (mountedRef.current) setTickets(data.tickets);
       return true;
     } catch {
-      setNotice(t('সহায়তার তালিকা লোড করা যায়নি।', 'Could not load support tickets.'));
+      if (mountedRef.current) {
+        setNotice(t('সহায়তার তালিকা লোড করা যায়নি।', 'Could not load support tickets.'));
+      }
       return false;
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, [fetcher, url, t]);
 
@@ -83,7 +101,11 @@ export function SupportPanel({
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (mode === 'vendor') {
-        headers['x-csrf-token'] = window.sessionStorage.getItem('bg_vendor_csrf_token') || '';
+        try {
+          headers['x-csrf-token'] = window.sessionStorage.getItem('bg_vendor_csrf_token') || '';
+        } catch {
+          // Ignore restricted sessionStorage contexts.
+        }
       }
       const res = await fetcher(url, {
         method: 'POST',
@@ -130,7 +152,13 @@ export function SupportPanel({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void send({ action: 'create', subject, text });
+            const cleanSubject = subject.trim();
+            const cleanText = text.trim();
+            if (cleanSubject.length < 3 || cleanText.length < 3) {
+              setNotice(t('বিষয় ও বার্তায় কমপক্ষে ৩ অক্ষর লিখুন।', 'Subject and message must each be at least 3 characters.'));
+              return;
+            }
+            void send({ action: 'create', subject: cleanSubject, text: cleanText });
           }}
           className="space-y-2.5"
         >
@@ -152,7 +180,7 @@ export function SupportPanel({
               minLength={3}
               maxLength={2000}
               rows={3}
-              className={`${input} mt-1`}
+              className={`${textarea} mt-1`}
               value={text}
               onChange={(e) => setText(e.target.value)}
             />
@@ -175,7 +203,10 @@ export function SupportPanel({
       )}
 
       {loading ? (
-        <p className="text-xs text-muted">{t('লোড হচ্ছে…', 'Loading…')}</p>
+        <div className="space-y-2" aria-busy="true" aria-label={t('লোড হচ্ছে…', 'Loading…')}>
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-full" />
+        </div>
       ) : tickets.length === 0 ? (
         <p className="text-xs text-muted">{t('কোনো টিকিট নেই।', 'No tickets yet.')}</p>
       ) : (
@@ -235,7 +266,7 @@ export function SupportPanel({
                       <label className="block text-xs text-ink">
                         {t('উত্তর', 'Reply')}
                         <textarea
-                          className={`${input} mt-1`}
+                          className={`${textarea} mt-1`}
                           required
                           rows={2}
                           maxLength={2000}

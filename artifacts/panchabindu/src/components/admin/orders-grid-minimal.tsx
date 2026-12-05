@@ -1190,7 +1190,7 @@ export function OrdersGridMinimal({
                                       }}
                                       className="w-full px-3 py-2 text-left text-ink hover:bg-surface flex items-center gap-2 cursor-pointer"
                                     >
-                                      <Printer className="w-3.5 h-3.5 text-muted" />
+                                      <Printer className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
                                       <span>{bn ? 'স্লিপ প্রিন্ট' : 'Print Slip'}</span>
                                     </button>
                                   )}

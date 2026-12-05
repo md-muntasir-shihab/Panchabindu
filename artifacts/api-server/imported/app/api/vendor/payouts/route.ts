@@ -12,7 +12,7 @@ import { isVendorNotFound, vendorRequestPayout } from '@/src/lib/vendor/vendor-w
 
 const payoutSchema = z.object({
   requestedAmountPoisha: z.number().int().min(100, 'সর্বনিম্ন ১ টাকা।'),
-});
+}).strict();
 
 async function handlePOST(req: NextRequest) {
   const auth = authenticateVendorRequest(req, { requireCsrf: true });

@@ -136,7 +136,7 @@ export function CommissionHistoryTab({
                 'অর্ডার, পণ্য, ভ্যারিয়েন্ট বা SKU খুঁজুন...',
                 'Search order, product, variant or SKU...'
               )}
-              className="w-full min-h-[40px] rounded-[var(--radius-md)] border border-border bg-bg py-2 pl-9 pr-3 text-xs text-ink focus:outline-2 focus:outline-offset-0 focus:outline-ink"
+              className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg py-2 pl-9 pr-3 text-base md:text-xs text-ink focus:outline-2 focus:outline-offset-0 focus:outline-ink"
             />
           </div>
 
@@ -144,7 +144,7 @@ export function CommissionHistoryTab({
             value={filters.month}
             onChange={(event) => setFilters((current) => ({ ...current, month: event.target.value }))}
             aria-label={t('মাস', 'Month')}
-            className="min-h-[40px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-xs text-ink"
+            className="min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-base md:text-xs text-ink"
           >
             <option value="all">{t('সব মাস', 'All months')}</option>
             {months.map((month) => (
@@ -160,7 +160,7 @@ export function CommissionHistoryTab({
               setFilters((current) => ({ ...current, productId: event.target.value }))
             }
             aria-label={t('পণ্য', 'Product')}
-            className="min-h-[40px] max-w-[220px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-xs text-ink"
+            className="min-h-[44px] max-w-[220px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-base md:text-xs text-ink"
           >
             <option value="all">{t('সব পণ্য', 'All products')}</option>
             {productOptions.map((product) => (
@@ -179,7 +179,7 @@ export function CommissionHistoryTab({
               }))
             }
             aria-label={t('এসক্রো অবস্থা', 'Escrow stage')}
-            className="min-h-[40px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-xs text-ink"
+            className="min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-base md:text-xs text-ink"
           >
             <option value="all">{t('সব অবস্থা', 'All stages')}</option>
             {(Object.keys(COMMISSION_STAGE_META) as CommissionEscrowStage[]).map((stage) => (
@@ -276,39 +276,45 @@ export function CommissionHistoryTab({
                         </span>
                       )}
                     </td>
-                    <td className="p-2.5 text-right tabular-nums">{num(entry.quantity)}</td>
-                    <td className="p-2.5 text-right tabular-nums">{money(entry.unitSalePricePoisha)}</td>
-                    <td className="p-2.5 text-right tabular-nums">
-                      {money(entry.netSalePoisha)}
-                      {entry.lineDiscountPoisha > 0 && (
-                        <span className="block text-[11px] text-muted">
-                          −{money(entry.lineDiscountPoisha)}
-                        </span>
+                    <td className="p-2.5 whitespace-nowrap text-right tabular-nums">{num(entry.quantity)}</td>
+                    <td className="p-2.5 whitespace-nowrap text-right tabular-nums">{money(entry.unitSalePricePoisha)}</td>
+                    <td className="p-2.5 whitespace-nowrap text-right tabular-nums">
+                      {entry.escrowStage === 'reversed' ? (
+                        <span className="line-through text-muted">{money(entry.lineSubtotalPoisha)}</span>
+                      ) : (
+                        <>
+                          {money(entry.netSalePoisha)}
+                          {entry.lineDiscountPoisha > 0 && (
+                            <span className="block whitespace-nowrap text-[11px] text-muted">
+                              −{money(entry.lineDiscountPoisha)}
+                            </span>
+                          )}
+                        </>
                       )}
                     </td>
-                    <td className="p-2.5 text-right tabular-nums">
+                    <td className="p-2.5 whitespace-nowrap text-right tabular-nums">
                       {formatBp(entry.commissionBp, bn ? 'bn' : 'en')}
-                      {entry.effectiveCommissionBp !== entry.commissionBp && (
-                        <span className="block text-[11px] text-muted">
+                      {entry.effectiveCommissionBp !== entry.commissionBp && entry.escrowStage !== 'reversed' && (
+                        <span className="block whitespace-nowrap text-[11px] text-muted">
                           {t('কার্যকর', 'effective')} {formatBp(entry.effectiveCommissionBp, bn ? 'bn' : 'en')}
                         </span>
                       )}
                     </td>
-                    <td className="p-2.5 text-right font-semibold tabular-nums text-ink">
+                    <td className="p-2.5 whitespace-nowrap text-right font-semibold tabular-nums text-ink">
                       {money(entry.commissionPoisha)}
                     </td>
-                    <td className="p-2.5 text-right font-semibold tabular-nums text-ink">
+                    <td className="p-2.5 whitespace-nowrap text-right font-semibold tabular-nums text-ink">
                       {money(entry.payablePoisha)}
                       {entry.settledPoisha > 0 && (
-                        <span className="block text-[11px] font-normal text-success">
+                        <span className="block whitespace-nowrap text-[11px] font-normal text-success">
                           {t('পরিশোধিত', 'settled')} {money(entry.settledPoisha)}
                         </span>
                       )}
                     </td>
-                    <td className="p-2.5">
+                    <td className="p-2.5 whitespace-nowrap">
                       <Badge status={stage.tone}>{bn ? stage.bn : stage.en}</Badge>
-                      {entry.maturesAt && (
-                        <span className="mt-1 block text-[11px] text-muted tabular-nums">
+                      {entry.maturesAt && entry.escrowStage !== 'reversed' && (
+                        <span className="mt-1 block whitespace-nowrap text-[11px] text-muted tabular-nums">
                           {t('উত্তোলনযোগ্য', 'Withdrawable')}:{' '}
                           {formatCommissionDate(entry.maturesAt, bn ? 'bn' : 'en')}
                         </span>

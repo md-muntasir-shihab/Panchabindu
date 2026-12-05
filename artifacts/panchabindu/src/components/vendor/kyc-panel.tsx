@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { adminFetch } from '@/lib/admin/admin-fetch';
+import { localizedFetch } from '@/lib/i18n/localized-fetch';
 
 type Doc = {
   documentId: string;
@@ -32,7 +33,19 @@ export function KycPanel({ locale, mode }: Props) {
 
   const t = React.useCallback((bn: string, en: string) => (locale === 'bn' ? bn : en), [locale]);
   const url = mode === 'vendor' ? '/api/vendor/kyc' : '/api/admin/vendor-kyc';
-  const fetcher = mode === 'admin' ? adminFetch : fetch;
+  const fetcher = React.useCallback(
+    (input: RequestInfo | URL, init?: RequestInit) =>
+      mode === 'admin' ? adminFetch(input, init) : localizedFetch(input, init, 'admin'),
+    [mode]
+  );
+
+  const mountedRef = React.useRef(true);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -40,11 +53,11 @@ export function KycPanel({ locale, mode }: Props) {
       const res = await fetcher(url, { cache: 'no-store' });
       const data = (await res.json()) as { success?: boolean; documents?: Doc[] };
       if (!res.ok || !data.success || !Array.isArray(data.documents)) throw new Error();
-      setDocuments(data.documents);
+      if (mountedRef.current) setDocuments(data.documents);
     } catch {
-      setMessage(t('নথির তালিকা লোড করা যায়নি।', 'Could not load document list.'));
+      if (mountedRef.current) setMessage(t('নথির তালিকা লোড করা যায়নি।', 'Could not load document list.'));
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, [fetcher, url, t]);
 
@@ -67,7 +80,11 @@ export function KycPanel({ locale, mode }: Props) {
       body.set('file', file);
       const headers: Record<string, string> = {};
       if (mode === 'vendor') {
-        headers['x-csrf-token'] = window.sessionStorage.getItem('bg_vendor_csrf_token') || '';
+        try {
+          headers['x-csrf-token'] = window.sessionStorage.getItem('bg_vendor_csrf_token') || '';
+        } catch {
+          // Ignore restricted sessionStorage contexts.
+        }
       }
       const res = await fetcher(url, { method: 'POST', headers, body });
       const data = (await res.json()) as {
@@ -162,7 +179,7 @@ export function KycPanel({ locale, mode }: Props) {
           <label className="text-xs text-ink">
             {t('ধরন', 'Category')}
             <select
-              className="mt-1 block min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-2 text-ink"
+              className="mt-1 block min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-2 text-base md:text-xs text-ink"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
             >
@@ -294,7 +311,7 @@ export function KycPanel({ locale, mode }: Props) {
                         maxLength={300}
                         value={reviewNote}
                         onChange={(e) => setReviewNote(e.target.value)}
-                        className="mt-1 block w-full min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-3 text-ink"
+                        className="mt-1 block w-full min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-3 text-base md:text-sm text-ink"
                       />
                     </label>
                     <div className="flex flex-wrap gap-2">

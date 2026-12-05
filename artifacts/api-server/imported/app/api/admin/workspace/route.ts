@@ -591,7 +591,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     sortBy: z
       .enum(['order_no', 'vendor', 'courier', 'district', 'sku'])
       .optional(),
-  }),
+  }).strict(),
   z.object({
     operation: z.literal('update_print_config'),
     patch: z.object({
@@ -607,8 +607,8 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
       part3HeightMm: z.number().int().min(60).max(120).optional(),
       checklistItemsBn: z.array(z.string().trim().max(160)).max(20).optional(),
       footerNoteBn: z.string().trim().max(300).optional(),
-    }),
-  }),
+    }).strict(),
+  }).strict(),
   z.object({
     operation: z.literal('upsert_district_rate'),
     districtId: z.number().int().min(1).max(64),

@@ -20,7 +20,7 @@ const profileSchema = z.object({
   contactPhone: z.string().trim().min(11).max(14).optional(),
   payoutMethodBn: z.string().trim().min(2).max(80).optional(),
   payoutAccountNo: z.string().trim().min(4).max(40).optional(),
-});
+}).strict();
 
 async function handlePOST(req: NextRequest) {
   const auth = authenticateVendorRequest(req, { requireCsrf: true });

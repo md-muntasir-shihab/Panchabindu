@@ -364,6 +364,11 @@ test('escrow stage, maturity and settling payout reach the row', () => {
 
   const cancelled = history.entries.find((entry) => entry.orderNo === 'ORD-261108-0004');
   assert.equal(cancelled?.escrowStage, 'reversed');
+  assert.equal(cancelled?.netSalePoisha, 0);
+  assert.equal(cancelled?.commissionPoisha, 0);
+  assert.equal(cancelled?.effectiveCommissionBp, 0);
+  assert.equal(cancelled?.payablePoisha, 0);
+  assert.equal(cancelled?.settledPoisha, 0);
 });
 
 test('totals, monthly buckets and product roll-up agree with the rows', () => {

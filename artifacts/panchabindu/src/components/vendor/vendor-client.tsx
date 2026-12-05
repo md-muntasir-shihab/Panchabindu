@@ -116,10 +116,25 @@ export function VendorClient() {
   } | null>(null);
 
   const csrfRef = useRef<string>('');
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   const notify = useCallback((tone: 'success' | 'error', message: string) => {
     setToast({ tone, message });
-    window.setTimeout(() => setToast(null), 6000);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast(null);
+    }, 6000);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -167,7 +182,6 @@ export function VendorClient() {
     return () => {
       active = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const send = useCallback(
@@ -550,7 +564,7 @@ export function VendorClient() {
         )}
         {tab === 'orders' && <OrdersTab workspace={workspace} t={t} num={num} money={money} bn={bn} />}
         {tab === 'earnings' && (
-          <EarningsTab workspace={workspace} onOpenPayout={openPayoutDrawer} t={t} num={num} money={money} />
+          <EarningsTab workspace={workspace} onOpenPayout={openPayoutDrawer} t={t} num={num} money={money} bn={bn} />
         )}
         {tab === 'commissions' && (
           <CommissionHistoryTab workspace={workspace} t={t} num={num} money={money} bn={bn} />
@@ -650,7 +664,7 @@ export function VendorClient() {
               <label className="block space-y-1 text-xs font-medium">
                 <span>{t('টাকার পরিমাণ (৳)', 'Amount (৳)')}</span>
                 <input
-                  className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 text-sm tabular-nums text-ink focus:outline-2 focus:outline-offset-0 focus:outline-ink"
+                  className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 text-base md:text-sm tabular-nums text-ink focus:outline-2 focus:outline-offset-0 focus:outline-ink"
                   inputMode="decimal"
                   value={payoutAmount}
                   onChange={(e) => setPayoutAmount(e.target.value)}
@@ -716,7 +730,7 @@ export function VendorClient() {
             type="button"
             onClick={() => setToast(null)}
             aria-label={t('বন্ধ করুন', 'Dismiss')}
-            className="min-h-[32px] min-w-[32px] rounded-[var(--radius-sm)] border border-border text-xs text-muted cursor-pointer"
+            className="min-h-[44px] min-w-[44px] rounded-[var(--radius-sm)] border border-border text-xs text-muted cursor-pointer"
           >
             ×
           </button>

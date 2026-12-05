@@ -21,6 +21,8 @@
 
 ### Root `package.json` Audit Scripts Added in M1 (`2026-12-01`) `[EXECUTED]`
 - `audit:eslint:courier` — ESLint security/a11y/TS check on Courier 360 UI, `courier-receivables.ts`, `courier-bulk-csv-panel.tsx`, `bulk-csv-exporter.ts` (FE+BE), `tracking-urls.ts` (FE+BE), `phase5-courier-notification-engine.ts` (FE+BE), `webhooks/courier/route.ts`, and `cron/courier-status/route.ts`.
+- `audit:eslint:vendor` — ESLint security/a11y/TS check across all 20 Vendor Portal frontend & `/api/vendor/*` route files (`2026-12-05`).
+- `test:vendors:browser` — Self-contained strict-auth Playwright audit on `/vendor` across 9 viewports, Chromium/Firefox/WebKit, Axe WCAG 2.1 AA, and live functional flows (`2026-12-05`).
 - `audit:knip` — `knip` (uses root `knip.json`).
 - `audit:madge` — `madge --circular --extensions ts,tsx artifacts/panchabindu/src artifacts/api-server/src artifacts/api-server/imported`.
 - `audit:gitleaks` — `gitleaks git --config=.gitleaks.toml --log-opts="main..HEAD" --no-banner`.
