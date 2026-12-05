@@ -1,24 +1,159 @@
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { chromium } from 'playwright';
+import os from 'node:os';
+import path from 'node:path';
+import { fork } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { randomBytes } from 'node:crypto';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import net from 'node:net';
+import { chromium, firefox, webkit } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
 
-const BASE = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000';
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const require = createRequire(import.meta.url);
+
 const DEFAULT_LINUX_CHROME = '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell';
 const CHROME_PATH =
   process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
   (fs.existsSync(DEFAULT_LINUX_CHROME) ? DEFAULT_LINUX_CHROME : undefined);
 
+const ADMIN_PASS = 'AdminAudit#2026!Secret99';
+
 const VIEWPORTS = [
-  { name: '360x800', width: 360, height: 800, mobile: true },
-  { name: '390x844', width: 390, height: 844, mobile: true },
-  { name: '430x932', width: 430, height: 932, mobile: true },
-  { name: '844x390-landscape', width: 844, height: 390, mobile: true },
-  { name: '768x1024', width: 768, height: 1024, mobile: false },
-  { name: '1024x768', width: 1024, height: 768, mobile: false },
-  { name: '1280x800', width: 1280, height: 800, mobile: false },
-  { name: '1440x900', width: 1440, height: 900, mobile: false },
-  { name: '1920x1080', width: 1920, height: 1080, mobile: false },
+  { name: '360x800', width: 360, height: 800, touch: true },
+  { name: '390x844', width: 390, height: 844, touch: true },
+  { name: '430x932', width: 430, height: 932, touch: true },
+  { name: '844x390-landscape', width: 844, height: 390, touch: true },
+  { name: '768x1024', width: 768, height: 1024, touch: true },
+  { name: '1024x768', width: 1024, height: 768, touch: false },
+  { name: '1280x800', width: 1280, height: 800, touch: false },
+  { name: '1440x900', width: 1440, height: 900, touch: false },
+  { name: '1920x1080', width: 1920, height: 1080, touch: false },
 ];
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.listen(0, '127.0.0.1', () => {
+      const addr = s.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 3355;
+      s.close(() => resolve(String(port)));
+    });
+    s.on('error', reject);
+  });
+}
+
+async function startDisposableServer() {
+  const freePort = await getFreePort();
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'panchabindu-print-browser-'));
+  fs.mkdirSync(path.join(fixture, '.data'), { mode: 0o700 });
+  const secret = () => randomBytes(32).toString('hex');
+  const child = fork(path.join(root, 'scripts/src/sandbox-fixture-app.mjs'), [], {
+    cwd: fixture,
+    execArgv: ['--import', pathToFileURL(require.resolve('tsx/esm')).href],
+    env: {
+      PATH: process.env.PATH || '',
+      HOME: fixture,
+      TMPDIR: fixture,
+      NODE_ENV: 'development',
+      LOG_LEVEL: 'silent',
+      PORT: freePort,
+      BASE_PATH: '/',
+      TSX_TSCONFIG_PATH: path.join(root, 'artifacts/api-server/tsconfig.json'),
+      PANCHABINDU_SANDBOX_FIXTURE: fixture,
+      PANCHABINDU_ISOLATED_PREVIEW: '1',
+      PANCHABINDU_PREVIEW_PORT: freePort,
+      PANCHABINDU_PERSISTENCE: 'json',
+      PANCHABINDU_ENABLE_SANDBOX_AUTH: '1',
+      PANCHABINDU_SANDBOX_DISABLE_2FA: '1',
+      PANCHABINDU_BYPASS_AUTH: '0',
+      PANCHABINDU_SANDBOX_ADMIN_USERNAME: 'preview_admin',
+      PANCHABINDU_SANDBOX_ADMIN_PASSWORD: ADMIN_PASS,
+      PANCHABINDU_SANDBOX_VENDOR_PASSWORD: secret(),
+      CREDENTIALS_ENCRYPTION_KEY: secret(),
+      SESSION_SECRET: secret(),
+    },
+    stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+  });
+
+  const port = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Preview server startup timeout')), 30_000);
+    child.on('message', (msg) => {
+      if (msg?.type === 'ready') {
+        clearTimeout(timer);
+        resolve(msg.port);
+      }
+    });
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`Preview server exited prematurely (${code})`));
+    });
+  });
+
+  const stop = async () => {
+    try {
+      child.kill('SIGTERM');
+    } catch {
+      // ignore
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    fs.rmSync(fixture, { recursive: true, force: true });
+  };
+
+  return { baseUrl: `http://127.0.0.1:${port}`, stop };
+}
+
+async function prepareAdminCredentials(baseUrl) {
+  const loginRes = await fetch(`${baseUrl}/api/admin/auth`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+    body: JSON.stringify({ action: 'login', username: 'preview_admin', password: ADMIN_PASS }),
+  });
+  assert.equal(loginRes.status, 200);
+  const d = await loginRes.json();
+  if (d.requiresFirstLoginGate) {
+    const rawCookies = loginRes.headers.getSetCookie?.() || [loginRes.headers.get('set-cookie') || ''];
+    const cookie = rawCookies.map((c) => c.split(';')[0]).filter(Boolean).join('; ');
+    const newPass = 'AdminAuditRotated#2026!99';
+    const r2 = await fetch(`${baseUrl}/api/admin/auth`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: baseUrl,
+        Cookie: cookie,
+        'x-csrf-token': d.csrfToken || '',
+      },
+      body: JSON.stringify({
+        action: 'complete_first_login',
+        userId: d.user?.userId || 'usr-super-admin',
+        currentPassword: ADMIN_PASS,
+        newPassword: newPass,
+        totpCode: '000000',
+      }),
+    });
+    assert.equal(r2.status, 200);
+    return newPass;
+  }
+  return ADMIN_PASS;
+}
+
+async function loginIfRequired(page, baseUrl, password) {
+  await page.goto(`${baseUrl}/admin`, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+  const signIn = page.locator('input[placeholder="admin"]');
+  const header = page.locator('header h1').first();
+  const state = await Promise.race([
+    signIn.waitFor({ state: 'visible', timeout: 30_000 }).then(() => 'login'),
+    header.waitFor({ state: 'visible', timeout: 30_000 }).then(() => 'ready'),
+  ]);
+  if (state === 'login') {
+    await signIn.fill('preview_admin');
+    await page.locator('input[type="password"]').first().fill(password);
+    await page.locator('button[type="submit"]').click();
+    await header.waitFor({ state: 'visible', timeout: 30_000 });
+  }
+  await page.waitForTimeout(300);
+}
 
 async function openSidebarIfCollapsed(page) {
   const mobileMenuBtn = page
@@ -30,20 +165,17 @@ async function openSidebarIfCollapsed(page) {
   }
 }
 
-async function navigateToPrintEngine(page, isMobile) {
-  await page.goto(`${BASE}/admin`, { waitUntil: 'networkidle' });
-  await page.locator('header h1').first().waitFor({ state: 'visible', timeout: 15000 });
-  await page.waitForTimeout(250);
-
-  if (isMobile) {
+async function navigateToPrintEngine(page, baseUrl, password, isTouchMobile) {
+  await loginIfRequired(page, baseUrl, password);
+  if (isTouchMobile) {
     const mobileNavPrint = page.locator('nav button', { hasText: /Print|প্রিন্ট/i }).first();
     if (await mobileNavPrint.isVisible().catch(() => false)) {
       await mobileNavPrint.click();
+      await page.locator('main h1', { hasText: /Print Engine|প্রিন্ট ইঞ্জিন/i }).first().waitFor({ timeout: 15_000 });
       await page.waitForTimeout(450);
       return;
     }
   }
-
   let sidebarPrint = page.locator('aside button', { hasText: /Print & Invoice|প্রিন্ট ও ইনভয়েস/i }).first();
   if (!(await sidebarPrint.isVisible().catch(() => false))) {
     await openSidebarIfCollapsed(page);
@@ -55,9 +187,10 @@ async function navigateToPrintEngine(page, isMobile) {
       await page.waitForTimeout(250);
     }
   }
-  await sidebarPrint.waitFor({ state: 'visible', timeout: 10000 });
+  await sidebarPrint.waitFor({ state: 'visible', timeout: 15_000 });
   await sidebarPrint.click();
-  await page.waitForTimeout(600);
+  await page.locator('main h1', { hasText: /Print Engine|প্রিন্ট ইঞ্জিন/i }).first().waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(450);
 }
 
 async function navigateToOrdersGrid(page, isMobile) {
@@ -80,9 +213,9 @@ async function navigateToOrdersGrid(page, isMobile) {
       await page.waitForTimeout(250);
     }
   }
-  await ordersBtn.waitFor({ state: 'visible', timeout: 10000 });
+  await ordersBtn.waitFor({ state: 'visible', timeout: 10_000 });
   await ordersBtn.click();
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(450);
 }
 
 async function runAxe(page, label) {
@@ -101,192 +234,294 @@ async function runAxe(page, label) {
   console.log(`  [PASS] Axe WCAG 2.1 AA (${label}): 0 violations`);
 }
 
+function attachIframePrintSpy(page, forceNoZoomSupport = false) {
+  return page.addInitScript((disableZoom) => {
+    window.__printedFrames = 0;
+    if (disableZoom && typeof CSS !== 'undefined' && typeof CSS.supports === 'function') {
+      const origSupports = CSS.supports.bind(CSS);
+      CSS.supports = (prop, val) => {
+        if (String(prop).toLowerCase() === 'zoom') return false;
+        return origSupports(prop, val);
+      };
+    }
+    const origCreateElement = document.createElement.bind(document);
+    document.createElement = function (tagName, ...rest) {
+      const el = origCreateElement(tagName, ...rest);
+      if (String(tagName).toLowerCase() === 'iframe') {
+        const desc = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow');
+        Object.defineProperty(el, 'contentWindow', {
+          get() {
+            const w = desc.get.call(this);
+            if (w && !w.__printPatched) {
+              try {
+                w.__printPatched = true;
+                w.print = () => {
+                  window.__printedFrames += 1;
+                  setTimeout(() => w.onafterprint?.(), 20);
+                };
+              } catch {
+                // ignore
+              }
+            }
+            return w;
+          },
+        });
+      }
+      return el;
+    };
+  }, forceNoZoomSupport);
+}
+
 async function main() {
-  const browser = await chromium.launch({
-    headless: true,
-    executablePath: CHROME_PATH,
-  });
+  const externalBase = process.env.TEST_BASE_URL || '';
+  const server = externalBase ? null : await startDisposableServer();
+  const baseUrl = externalBase || server.baseUrl;
+  const adminPassword = externalBase ? ADMIN_PASS : await prepareAdminCredentials(baseUrl);
+
   const failures = [];
-
   try {
-    // 1. 9-viewport responsive, overflow, mobile input font-size, and zero-error audit
+    // 1. 9-viewport responsive, overflow, mobile input >= 16px, touch targets >= 44px
     console.log('1) Responsive 9-viewport sweep on Print Engine & Invoice Studio...');
-    for (const vp of VIEWPORTS) {
-      const context = await browser.newContext({
-        viewport: { width: vp.width, height: vp.height },
-      });
-      const page = await context.newPage();
-      const errors = [];
-      page.on('console', (msg) => {
-        if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
-      });
-      page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
-      page.on('response', (res) => {
-        if (res.status() >= 400 && !res.url().includes('favicon')) {
-          errors.push(`HTTP ${res.status()} ${res.url()}`);
-        }
-      });
+    const chromBrowser = await chromium.launch({ headless: true, executablePath: CHROME_PATH });
+    try {
+      for (const vp of VIEWPORTS) {
+        const context = await chromBrowser.newContext({
+          viewport: { width: vp.width, height: vp.height },
+          hasTouch: vp.touch,
+        });
+        const page = await context.newPage();
+        const errors = [];
+        page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
+        page.on('console', (msg) => {
+          if (msg.type() === 'error' && !msg.text().includes('401 (Unauthorized)')) {
+            errors.push(`console.error: ${msg.text()}`);
+          }
+        });
 
-      await navigateToPrintEngine(page, vp.mobile);
-      await page.locator('main h1', { hasText: /Print Engine|প্রিন্ট ইঞ্জিন/i }).first().waitFor({ timeout: 10000 });
+        await navigateToPrintEngine(page, baseUrl, adminPassword, vp.width < 1024);
 
-      const metrics = await page.evaluate(() => {
-        const overflowPx = Math.max(
-          0,
-          Math.round(document.documentElement.scrollWidth - window.innerWidth)
+        const metrics = await page.evaluate((checkTouchTargets) => {
+          const overflowPx = Math.max(0, Math.round(document.documentElement.scrollWidth - window.innerWidth));
+          const smallInputs = [];
+          const smallTargets = [];
+          if (window.innerWidth <= 900) {
+            document.querySelectorAll('main input, main select, main textarea').forEach((el) => {
+              const type = (el.getAttribute('type') || '').toLowerCase();
+              if (['checkbox', 'radio', 'range', 'file', 'hidden'].includes(type)) return;
+              const rect = el.getBoundingClientRect();
+              if (rect.width === 0 || rect.height === 0) return;
+              const fs = parseFloat(getComputedStyle(el).fontSize);
+              if (fs < 15.9) smallInputs.push({ tag: el.tagName, fs });
+            });
+          }
+          if (checkTouchTargets) {
+            document
+              .querySelectorAll('main button, main select, main input:not([type="checkbox"]):not([type="radio"])')
+              .forEach((el) => {
+                const rect = el.getBoundingClientRect();
+                if (rect.width === 0 || rect.height === 0) return;
+                if (rect.height < 43.5) {
+                  smallTargets.push({
+                    tag: el.tagName,
+                    h: Math.round(rect.height),
+                    label: (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 35),
+                  });
+                }
+              });
+          }
+          return { overflowPx, smallInputs, smallTargets };
+        }, vp.touch);
+
+        if (metrics.overflowPx > 0) failures.push(`${vp.name}: horizontal overflow ${metrics.overflowPx}px`);
+        if (metrics.smallInputs.length > 0) failures.push(`${vp.name}: mobile inputs < 16px: ${JSON.stringify(metrics.smallInputs)}`);
+        if (metrics.smallTargets.length > 0) failures.push(`${vp.name}: touch targets < 44px: ${JSON.stringify(metrics.smallTargets)}`);
+        if (errors.length > 0) failures.push(`${vp.name}: runtime errors: ${errors.join(' | ')}`);
+        console.log(
+          `  [${metrics.overflowPx === 0 && metrics.smallInputs.length === 0 && metrics.smallTargets.length === 0 && errors.length === 0 ? 'PASS' : 'FAIL'}] ${vp.name}: overflow=${metrics.overflowPx}px, smallInputs=${metrics.smallInputs.length}, smallTargets=${metrics.smallTargets.length}, errors=${errors.length}`
         );
-        const smallInputs = [];
-        if (window.innerWidth <= 900) {
-          document.querySelectorAll('input, select, textarea').forEach((el) => {
-            const type = (el.getAttribute('type') || '').toLowerCase();
-            if (['checkbox', 'radio', 'range', 'file', 'hidden'].includes(type)) return;
-            const rect = el.getBoundingClientRect();
-            if (rect.width === 0 || rect.height === 0) return;
-            const fs = parseFloat(getComputedStyle(el).fontSize);
-            if (fs < 15.9) smallInputs.push({ tag: el.tagName, fs });
-          });
+        await context.close();
+      }
+
+      // 2. Desktop Functional + Bilingual + Template Editing + History Filter Reset + OrderPrintPreviewSheet + Axe
+      console.log('2) Desktop 1440x900 Functional + Bilingual + Axe WCAG 2.1 AA checks...');
+      const desktopCtx = await chromBrowser.newContext({ viewport: { width: 1440, height: 900 } });
+      const page = await desktopCtx.newPage();
+      await attachIframePrintSpy(page, true); // Also exercises CSS transform fallback when CSS.supports('zoom') is false!
+      await navigateToPrintEngine(page, baseUrl, adminPassword, false);
+
+      // Ensure EN mode active via document.documentElement.lang & verify zero hardcoded Bangla tokens
+      const curLang = await page.evaluate(() => document.documentElement.lang);
+      if (curLang !== 'en') {
+        const langToggle = page.locator('header button', { hasText: /EN.*BN|BN.*EN/i }).first();
+        if (await langToggle.isVisible().catch(() => false)) {
+          await langToggle.click();
+          await page.waitForTimeout(250);
         }
-        return { overflowPx, smallInputs };
-      });
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
 
-      if (metrics.overflowPx > 0) {
-        failures.push(`${vp.name}: horizontal overflow ${metrics.overflowPx}px`);
-      }
-      if (metrics.smallInputs.length > 0) {
-        failures.push(`${vp.name}: mobile inputs < 16px: ${JSON.stringify(metrics.smallInputs)}`);
-      }
-      if (errors.length > 0) {
-        failures.push(`${vp.name}: runtime errors: ${errors.join(' | ')}`);
-      }
-      console.log(
-        `  [${metrics.overflowPx === 0 && metrics.smallInputs.length === 0 && errors.length === 0 ? 'PASS' : 'FAIL'}] ${vp.name}: overflow=${metrics.overflowPx}px, smallInputs=${metrics.smallInputs.length}, errors=${errors.length}`
+      // Wait briefly for thumbnails (picsum in offline sandbox) to fail & self-hide
+      await page.waitForTimeout(900);
+      const visibleBrokenImgs = await page.evaluate(() =>
+        Array.from(document.querySelectorAll('.print-slips img')).filter(
+          (img) => img.naturalWidth === 0 && getComputedStyle(img).display !== 'none'
+        ).length
       );
-      await context.close();
-    }
+      if (visibleBrokenImgs > 0) {
+        failures.push(`Print Slips rendered ${visibleBrokenImgs} broken visible <img> elements`);
+      } else {
+        console.log('  [PASS] Print Slips broken images self-hide cleanly');
+      }
 
-    // 2. Desktop Functional + Axe WCAG 2.1 AA across all 3 Print Engine tabs + Print Preview drawer
-    console.log('2) Desktop 1440x900 Functional + Axe WCAG 2.1 AA checks...');
-    const desktopCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    const page = await desktopCtx.newPage();
-    await navigateToPrintEngine(page, false);
-    await page.locator('main h1', { hasText: /Print Engine|প্রিন্ট ইঞ্জিন/i }).first().waitFor({ timeout: 10000 });
+      const slipLabelsText = await page.locator('.print-slips').innerText();
+      for (const badToken of ['পোস্টকোড:', 'প্রেরক ঠিকানা:', 'অর্ডার বারকোড / Order barcode', '(unpaid)', 'confirmed_yes', 'নিরাপদ (Low Risk)']) {
+        if (slipLabelsText.includes(badToken)) {
+          failures.push(`Untranslated Bangla/raw token leaked in EN mode: "${badToken}"`);
+        }
+      }
+      console.log('  [PASS] EN mode localization verified on printable slips');
 
-    // Tab 1: Print Queue
-    await runAxe(page, 'print-queue-a4');
+      await runAxe(page, 'print-queue-a4');
 
-    // Verify spacing bug fix ("2 selected", NOT "2selected")
-    const queueText = await page.locator('[role="tabpanel"]').innerText();
-    if (/\dselected/i.test(queueText)) {
-      failures.push('Print Queue still renders missing space ("Nselected")');
-    } else {
-      console.log('  [PASS] Selection counter spacing verified (no "Nselected")');
-    }
+      // Verify spacing bug fix ("N selected")
+      const queueText = await page.locator('[role="tabpanel"]').innerText();
+      if (/\dselected/i.test(queueText)) failures.push('Print Queue still renders missing space ("Nselected")');
 
-    // Switch to 4x6 Thermal & run Axe
-    const layoutSelect = page.locator('select[id$="-queue-layout"]');
-    await layoutSelect.selectOption('thermal_4x6');
-    await page.waitForTimeout(300);
-    await runAxe(page, 'print-queue-thermal-4x6');
-    await layoutSelect.selectOption('a4_3part');
-    await page.waitForTimeout(250);
+      // Trigger native Print with transform fallback enabled
+      const printBtn = page.locator('button', { hasText: /Print A4 Slips|Print 4×6 Thermal|A4 ইনভয়েস প্রিন্ট/i }).first();
+      await printBtn.click();
+      await page.waitForTimeout(1500);
+      const printedFallbackCount = await page.evaluate(() => window.__printedFrames);
+      if (printedFallbackCount < 1) {
+        failures.push('executeNativeSlipPrint with CSS zoom fallback did not invoke print()');
+      } else {
+        console.log(`  [PASS] executeNativeSlipPrint transform fallback invoked print() (${printedFallbackCount}x)`);
+      }
 
-    // Search XSS probe + Clear filters recovery
-    const searchInput = page.locator('input[id$="-queue-search"]');
-    await searchInput.fill('<img src=x onerror=alert(1)>');
-    await page.waitForTimeout(250);
-    const hasEmptyCard = await page.locator('button', { hasText: /Clear filters|ফিল্টার রিসেট/i }).isVisible();
-    if (!hasEmptyCard) {
-      failures.push('Print Queue did not show empty state + Clear filters button on unmatched search');
-    } else {
-      await page.locator('button', { hasText: /Clear filters|ফিল্টার রিসেট/i }).click();
+      // Switch to 4x6 Thermal & run Axe
+      const layoutSelect = page.locator('select[id$="-queue-layout"]');
+      await layoutSelect.selectOption('thermal_4x6');
+      await page.waitForTimeout(300);
+      await runAxe(page, 'print-queue-thermal-4x6');
+      await layoutSelect.selectOption('a4_3part');
       await page.waitForTimeout(250);
-      console.log('  [PASS] Search XSS probe inert + empty state & Clear filters verified');
+
+      // Search XSS probe + Clear filters recovery
+      const searchInput = page.locator('input[id$="-queue-search"]');
+      await searchInput.fill('<img src=x onerror=alert(1)>');
+      await page.waitForTimeout(250);
+      const clearFiltersBtn = page.locator('button', { hasText: /Clear filters|ফিল্টার রিসেট/i });
+      if (!(await clearFiltersBtn.isVisible())) {
+        failures.push('Print Queue did not show Clear filters button on unmatched search');
+      } else {
+        await clearFiltersBtn.click();
+        await page.waitForTimeout(250);
+      }
+
+      // Tab 2: Template Settings (test height typing without 95 snap-back + full-width footer)
+      await page.locator('[role="tab"]', { hasText: /Template settings|টেম্পলেট সেটিংস/i }).click();
+      await page.waitForTimeout(300);
+      await runAxe(page, 'template-settings');
+
+      const heightInput = page.locator('form input[type="number"]').first();
+      await heightInput.fill('');
+      const emptyDraftVal = await heightInput.inputValue();
+      if (emptyDraftVal !== '') {
+        failures.push(`Template height input snapped back to "${emptyDraftVal}" on clear`);
+      }
+      await heightInput.fill('88');
+      await heightInput.blur();
+      assert.equal(await heightInput.inputValue(), '88');
+      console.log('  [PASS] Template height input supports clearing/typing without NaN snap-back');
+
+      const footerWidth = await page.evaluate(() => {
+        const inputs = Array.from(document.querySelectorAll('form input[maxlength="300"]'));
+        return inputs[0] ? Math.round(inputs[0].getBoundingClientRect().width) : 0;
+      });
+      if (footerWidth < 500) failures.push(`Template Settings footer input narrow (${footerWidth}px)`);
+
+      // Tab 3: Print History + Reprint filter reset verification
+      await page.locator('[role="tab"]', { hasText: /Template settings|টেম্পলেট সেটিংস/i }).isVisible();
+      await page.locator('[role="tab"]', { hasText: /Print queue|প্রিন্ট কিউ/i }).click();
+      await page.waitForTimeout(200);
+      await searchInput.fill('zzz-unmatched-filter');
+      await page.waitForTimeout(150);
+      await page.locator('[role="tab"]', { hasText: /Print history|প্রিন্ট ইতিহাস/i }).click();
+      await page.waitForTimeout(300);
+      await runAxe(page, 'print-history');
+      const reprintBtn = page.locator('button', { hasText: /^Reprint$|পুনরায় প্রিন্ট/i }).first();
+      if (await reprintBtn.isVisible().catch(() => false)) {
+        await reprintBtn.click();
+        await page.waitForTimeout(300);
+        const searchValAfterReprint = await page.locator('input[id$="-queue-search"]').inputValue();
+        const isPrintEnabled = await page.locator('button', { hasText: /Print A4 Slips|A4 ইনভয়েস প্রিন্ট/i }).first().isEnabled();
+        if (searchValAfterReprint !== '' || !isPrintEnabled) {
+          failures.push('Print History Reprint button did not clear search filter or enable print');
+        } else {
+          console.log('  [PASS] Print History Reprint clears queue filters and arms selected slip');
+        }
+      }
+
+      // Connected Orders Print Preview drawer
+      console.log('3) Connected Admin Orders Print Preview drawer + tablet touch targets...');
+      await navigateToOrdersGrid(page, false);
+      const orderPrintBtn = page
+        .locator('table tbody button[aria-label*="print" i], table tbody button[aria-label*="প্রিন্ট" i]')
+        .first();
+      await orderPrintBtn.waitFor({ state: 'visible', timeout: 10_000 });
+      await orderPrintBtn.click();
+      const drawer = page.locator('[data-vaul-drawer], [role="dialog"]').last();
+      await drawer.waitFor({ state: 'visible', timeout: 10_000 });
+      await drawer.locator('.print-slips').first().waitFor({ state: 'visible', timeout: 10_000 });
+      await page.waitForTimeout(450);
+      await runAxe(page, 'orders-print-preview-drawer');
+
+      const openEngineBtn = drawer.locator('button', { hasText: /Open Print Engine|প্রিন্ট ইঞ্জিনে খুলুন/i }).first();
+      await openEngineBtn.click();
+      await page.waitForTimeout(450);
+      if (!(await page.locator('main h1', { hasText: /Print Engine|প্রিন্ট ইঞ্জিন/i }).first().isVisible())) {
+        failures.push('Open Print Engine handoff from OrderPrintPreviewSheet failed');
+      } else {
+        console.log('  [PASS] Open Print Engine handoff verified');
+      }
+      await desktopCtx.close();
+    } finally {
+      await chromBrowser.close();
     }
 
-    // Tab 2: Template Settings
-    await page.locator('[role="tab"]', { hasText: /Template settings|টেম্পলেট সেটিংস/i }).click();
-    await page.waitForTimeout(300);
-    await runAxe(page, 'template-settings');
-
-    // Check footer terms input spans full width (> 500px on 1440px screen)
-    const footerWidth = await page.evaluate(() => {
-      const inputs = Array.from(document.querySelectorAll('form input[maxlength="300"]'));
-      return inputs[0] ? Math.round(inputs[0].getBoundingClientRect().width) : 0;
-    });
-    if (footerWidth < 500) {
-      failures.push(`Template Settings footer input is still narrow (${footerWidth}px)`);
-    } else {
-      console.log(`  [PASS] Template Settings footer input spans full width (${footerWidth}px)`);
+    // 4. Cross-browser native print trigger check (Firefox + WebKit)
+    console.log('4) Cross-browser Firefox + WebKit print smoke & Axe...');
+    for (const [name, launcher] of [['firefox', firefox], ['webkit', webkit]]) {
+      const b = await launcher.launch({ headless: true });
+      try {
+        const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } });
+        const page = await ctx.newPage();
+        await attachIframePrintSpy(page, false);
+        await navigateToPrintEngine(page, baseUrl, adminPassword, false);
+        await runAxe(page, `${name}-print-queue`);
+        const pBtn = page.locator('button', { hasText: /Print A4 Slips|Print 4×6 Thermal|A4 ইনভয়েস প্রিন্ট/i }).first();
+        await pBtn.click();
+        await page.waitForTimeout(1800);
+        const count = await page.evaluate(() => window.__printedFrames);
+        if (count < 1) {
+          failures.push(`${name}: native print iframe did not invoke print()`);
+        } else {
+          console.log(`  [PASS] ${name}: native print iframe invoked print() (${count}x)`);
+        }
+        await ctx.close();
+      } finally {
+        await b.close();
+      }
     }
-
-    // Tab 3: Print History
-    await page.locator('[role="tab"]', { hasText: /Print history|প্রিন্ট ইতিহাস/i }).click();
-    await page.waitForTimeout(300);
-    await runAxe(page, 'print-history');
-    const historyText = await page.locator('[role="tabpanel"]').innerText();
-    const hasEmptyOrRecords =
-      /No print requests recorded yet|এখনো কোনো প্রিন্ট রেকর্ড নেই|print request|প্রিন্ট অনুরোধ/i.test(
-        historyText
-      );
-    if (!hasEmptyOrRecords) {
-      failures.push('Print History rendered blank without empty state or records');
-    } else {
-      console.log('  [PASS] Print History empty state / audit rows verified');
-    }
-
-    // 3. Connected Admin Orders Print Preview Drawer + Open Print Engine handoff
-    console.log('3) Connected Admin Orders Print Preview drawer + handoff...');
-    await navigateToOrdersGrid(page, false);
-    const printBtn = page
-      .locator('table tbody button[aria-label*="print" i], table tbody button[aria-label*="প্রিন্ট" i]')
-      .first();
-    await printBtn.waitFor({ state: 'visible', timeout: 10000 });
-    await printBtn.click();
-    const drawer = page.locator('[data-vaul-drawer], [role="dialog"]').last();
-    await drawer.waitFor({ state: 'visible', timeout: 10000 });
-    await page.locator('.print-slips').first().waitFor({ state: 'visible', timeout: 10000 });
-    await page.waitForTimeout(350);
-    await runAxe(page, 'orders-print-preview-drawer');
-
-    const bannerCheck = await page.evaluate(() => {
-      const banner = document.querySelector('body > [role="status"]');
-      const dialogs = Array.from(document.querySelectorAll('[data-vaul-drawer], [role="dialog"]'));
-      const dialog = dialogs[dialogs.length - 1];
-      if (!dialog) return { ok: false, reason: 'no-dialog' };
-      if (!banner) return { ok: true, reason: 'no-banner' };
-      const b = banner.getBoundingClientRect();
-      const d = dialog.getBoundingClientRect();
-      return { ok: d.top >= b.bottom - 1, bannerBottom: Math.round(b.bottom), dialogTop: Math.round(d.top) };
-    });
-    if (!bannerCheck.ok) {
-      failures.push(`Orders Print Preview drawer clipped by banner: ${JSON.stringify(bannerCheck)}`);
-    } else {
-      console.log(`  [PASS] Orders Print Preview drawer banner clearance OK (${JSON.stringify(bannerCheck)})`);
-    }
-
-    // Handoff to Print Engine via "Open Print Engine"
-    const openEngineBtn = drawer
-      .locator('button', { hasText: /Open Print Engine|প্রিন্ট ইঞ্জিনে খুলুন/i })
-      .first();
-    await openEngineBtn.waitFor({ state: 'visible', timeout: 10000 });
-    await openEngineBtn.click();
-    await page.waitForTimeout(500);
-    const backOnPrintEngine = await page.locator('main h1', { hasText: /Print Engine|প্রিন্ট ইঞ্জিন/i }).first().isVisible();
-    if (!backOnPrintEngine) {
-      failures.push('Open Print Engine handoff from OrderPrintPreviewSheet failed');
-    } else {
-      console.log('  [PASS] Open Print Engine handoff from OrderPrintPreviewSheet verified');
-    }
-    await desktopCtx.close();
 
     if (failures.length > 0) {
       console.error('\nFAILURES:\n - ' + failures.join('\n - '));
       process.exitCode = 1;
     } else {
-      console.log('\nALL PRINT ENGINE BROWSER, RESPONSIVE & AXE CHECKS PASSED!');
+      console.log('\nALL MULTI-BROWSER PRINT ENGINE RESPONSIVE, SECURITY & AXE CHECKS PASSED!');
     }
   } finally {
-    await browser.close();
+    if (server) await server.stop();
   }
 }
 

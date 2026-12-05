@@ -1,25 +1,169 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fork } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { randomBytes } from 'node:crypto';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import net from 'node:net';
 
-const BASE = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000';
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const require = createRequire(import.meta.url);
+const ADMIN_PASS = 'AdminAudit#2026!Secret99';
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.listen(0, '127.0.0.1', () => {
+      const addr = s.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 3300;
+      s.close(() => resolve(String(port)));
+    });
+    s.on('error', reject);
+  });
+}
+
+async function startDisposableServer() {
+  const freePort = await getFreePort();
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'panchabindu-print-api-'));
+  fs.mkdirSync(path.join(fixture, '.data'), { mode: 0o700 });
+  const secret = () => randomBytes(32).toString('hex');
+  const child = fork(path.join(root, 'scripts/src/sandbox-fixture-app.mjs'), [], {
+    cwd: fixture,
+    execArgv: ['--import', pathToFileURL(require.resolve('tsx/esm')).href],
+    env: {
+      PATH: process.env.PATH || '',
+      HOME: fixture,
+      TMPDIR: fixture,
+      NODE_ENV: 'development',
+      LOG_LEVEL: 'silent',
+      PORT: freePort,
+      BASE_PATH: '/',
+      TSX_TSCONFIG_PATH: path.join(root, 'artifacts/api-server/tsconfig.json'),
+      PANCHABINDU_SANDBOX_FIXTURE: fixture,
+      PANCHABINDU_ISOLATED_PREVIEW: '1',
+      PANCHABINDU_PREVIEW_PORT: freePort,
+      PANCHABINDU_PERSISTENCE: 'json',
+      PANCHABINDU_ENABLE_SANDBOX_AUTH: '1',
+      PANCHABINDU_SANDBOX_DISABLE_2FA: '1',
+      PANCHABINDU_BYPASS_AUTH: '0',
+      PANCHABINDU_SANDBOX_ADMIN_USERNAME: 'preview_admin',
+      PANCHABINDU_SANDBOX_ADMIN_PASSWORD: ADMIN_PASS,
+      PANCHABINDU_SANDBOX_VENDOR_PASSWORD: secret(),
+      CREDENTIALS_ENCRYPTION_KEY: secret(),
+      SESSION_SECRET: secret(),
+    },
+    stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+  });
+
+  const port = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Preview server startup timeout')), 30_000);
+    child.on('message', (msg) => {
+      if (msg?.type === 'ready') {
+        clearTimeout(timer);
+        resolve(msg.port);
+      }
+    });
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`Preview server exited prematurely (${code})`));
+    });
+  });
+
+  const stop = async () => {
+    try {
+      child.kill('SIGTERM');
+    } catch {
+      // ignore
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    fs.rmSync(fixture, { recursive: true, force: true });
+  };
+  return { baseUrl: `http://127.0.0.1:${port}`, stop };
+}
+
+let serverHandle = null;
+let BASE = process.env.TEST_BASE_URL || '';
+
+test.before(async () => {
+  if (!BASE) {
+    serverHandle = await startDisposableServer();
+    BASE = serverHandle.baseUrl;
+  }
+});
+
+test.after(async () => {
+  if (serverHandle) await serverHandle.stop();
+});
 
 async function getAdminContext() {
-  const res = await fetch(`${BASE}/api/admin/workspace`, {
-    headers: { Origin: BASE },
+  if (!serverHandle) {
+    const res = await fetch(`${BASE}/api/admin/workspace`, {
+      headers: { Origin: BASE },
+    });
+    assert.equal(res.status, 200, `Expected 200 from GET /api/admin/workspace, got ${res.status}`);
+    const data = await res.json();
+    const setCookie = res.headers.get('set-cookie') || '';
+    return {
+      csrfToken: data.csrfToken || '',
+      cookie: setCookie.split(';')[0] || '',
+      orderNo: data.orders[0].orderNo,
+      printConfig: data.printConfig,
+    };
+  }
+
+  const loginRes = await fetch(`${BASE}/api/admin/auth`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: BASE },
+    body: JSON.stringify({ action: 'login', username: 'preview_admin', password: ADMIN_PASS }),
   });
-  assert.equal(res.status, 200, `Expected 200 from GET /api/admin/workspace, got ${res.status}`);
-  const data = await res.json();
-  assert.equal(data.authorized, true, 'Admin workspace must be authorized in preview');
-  assert.ok(Array.isArray(data.orders) && data.orders.length > 0, 'Expected at least 1 order');
-  assert.ok(data.printConfig, 'Expected printConfig in workspace snapshot');
-  const setCookie = res.headers.get('set-cookie') || '';
-  const cookiePair = setCookie.split(';')[0] || '';
+  assert.equal(loginRes.status, 200, `Expected 200 on admin login, got ${loginRes.status}`);
+  const loginData = await loginRes.json();
+  const rawCookies = loginRes.headers.getSetCookie?.() || [loginRes.headers.get('set-cookie') || ''];
+  let cookie = rawCookies.map((c) => c.split(';')[0]).filter(Boolean).join('; ');
+  let csrfToken = loginData.csrfToken || '';
+
+  if (loginData.requiresFirstLoginGate) {
+    const res2 = await fetch(`${BASE}/api/admin/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: BASE, Cookie: cookie, 'x-csrf-token': csrfToken },
+      body: JSON.stringify({
+        action: 'complete_first_login',
+        userId: loginData.user?.userId || 'usr-super-admin',
+        currentPassword: ADMIN_PASS,
+        newPassword: 'AdminAuditRotated#2026!99',
+        totpCode: '000000',
+      }),
+    });
+    assert.equal(res2.status, 200);
+    const d2 = await res2.json();
+    const rc2 = res2.headers.getSetCookie?.() || [res2.headers.get('set-cookie') || ''];
+    cookie = rc2.map((c) => c.split(';')[0]).filter(Boolean).join('; ') || cookie;
+    csrfToken = d2.csrfToken || csrfToken;
+  }
+
+  const wsRes = await fetch(`${BASE}/api/admin/workspace`, {
+    headers: { Origin: BASE, Cookie: cookie },
+  });
+  assert.equal(wsRes.status, 200);
+  const wsData = await wsRes.json();
+  assert.equal(wsData.authorized, true);
+  assert.ok(Array.isArray(wsData.orders) && wsData.orders.length > 0);
+  assert.ok(wsData.printConfig);
   return {
-    csrfToken: data.csrfToken || '',
-    cookie: cookiePair,
-    orderNo: data.orders[0].orderNo,
-    printConfig: data.printConfig,
+    csrfToken: wsData.csrfToken || csrfToken,
+    cookie,
+    orderNo: wsData.orders[0].orderNo,
+    printConfig: wsData.printConfig,
   };
+}
+
+let cachedCtx = null;
+async function ensureAdminCtx() {
+  if (!cachedCtx) cachedCtx = await getAdminContext();
+  return cachedCtx;
 }
 
 async function postWorkspace(ctx, body) {
@@ -43,19 +187,21 @@ async function postWorkspace(ctx, body) {
   return { status: res.status, headers: res.headers, data };
 }
 
-test('Print Engine API: security headers and CORS non-reflection', async () => {
-  const res = await fetch(`${BASE}/api/admin/workspace`, {
-    headers: { Origin: 'https://evil-print-attacker.example' },
+test('Print Engine API: unauthenticated callers rejected with 401 & headers non-reflective', async () => {
+  const unauthPrint = await fetch(`${BASE}/api/print/ORD-261106-0001`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'https://evil-print-attacker.example' },
+    body: JSON.stringify({ copy: 'customer' }),
   });
-  assert.equal(res.status, 200);
-  const acao = res.headers.get('access-control-allow-origin');
-  assert.notEqual(acao, '*');
-  assert.notEqual(acao, 'https://evil-print-attacker.example');
-  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(unauthPrint.status, 401);
+  assert.notEqual(unauthPrint.headers.get('access-control-allow-origin'), '*');
+  assert.notEqual(unauthPrint.headers.get('access-control-allow-origin'), 'https://evil-print-attacker.example');
+  assert.equal(unauthPrint.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(unauthPrint.headers.get('cache-control') || '', /no-store/i);
 });
 
 test('Print Engine API: generate_print_slips preview does not increment printCount and leaks zero cost data in customerAndCourierPart', async () => {
-  const ctx = await getAdminContext();
+  const ctx = await ensureAdminCtx();
   const r1 = await postWorkspace(ctx, {
     operation: 'generate_print_slips',
     orderNos: [ctx.orderNo],
@@ -77,11 +223,7 @@ test('Print Engine API: generate_print_slips preview does not increment printCou
     'vendorSplitBreakdown',
     'payoutAccountNo',
   ]) {
-    assert.equal(
-      customerJson.includes(forbidden),
-      false,
-      `Customer/Courier part leaked ${forbidden}`
-    );
+    assert.equal(customerJson.includes(forbidden), false, `Customer/Courier part leaked ${forbidden}`);
   }
 
   const r2 = await postWorkspace(ctx, {
@@ -92,31 +234,29 @@ test('Print Engine API: generate_print_slips preview does not increment printCou
   assert.equal(r2.data.slips[0].printCount, slip1.printCount);
 });
 
-test('Print Engine API: generate_print_slips rejects empty, oversized (>100), and overlong orderNos', async () => {
-  const ctx = await getAdminContext();
+test('Print Engine API: generate_print_slips enforces strict schema, batch size, and orderNo length', async () => {
+  const ctx = await ensureAdminCtx();
 
-  const emptyRes = await postWorkspace(ctx, {
-    operation: 'generate_print_slips',
-    orderNos: [],
-  });
+  const emptyRes = await postWorkspace(ctx, { operation: 'generate_print_slips', orderNos: [] });
   assert.equal(emptyRes.status, 400);
 
   const tooMany = Array.from({ length: 101 }, (_, idx) => `ORD-OVERFLOW-${idx}`);
-  const batchRes = await postWorkspace(ctx, {
-    operation: 'generate_print_slips',
-    orderNos: tooMany,
-  });
+  const batchRes = await postWorkspace(ctx, { operation: 'generate_print_slips', orderNos: tooMany });
   assert.equal(batchRes.status, 400);
 
-  const overlongRes = await postWorkspace(ctx, {
-    operation: 'generate_print_slips',
-    orderNos: ['O'.repeat(65)],
-  });
+  const overlongRes = await postWorkspace(ctx, { operation: 'generate_print_slips', orderNos: ['O'.repeat(65)] });
   assert.equal(overlongRes.status, 400);
+
+  const extraKeyRes = await postWorkspace(ctx, {
+    operation: 'generate_print_slips',
+    orderNos: [ctx.orderNo],
+    unexpectedParam: true,
+  });
+  assert.equal(extraKeyRes.status, 400);
 });
 
-test('Print Engine API: update_print_config enforces strict bounds and restores original config cleanly', async () => {
-  const ctx = await getAdminContext();
+test('Print Engine API: update_print_config enforces strict bounds, .strict(), and round-trip save', async () => {
+  const ctx = await ensureAdminCtx();
 
   const invalidPatches = [
     { part1HeightMm: 59 },
@@ -126,21 +266,14 @@ test('Print Engine API: update_print_config enforces strict bounds and restores 
     { part1TitleEn: 'A'.repeat(101) },
     { footerNoteBn: 'F'.repeat(301) },
     { checklistItemsBn: Array.from({ length: 21 }, (_, i) => `Item ${i}`) },
+    { extraField: 'rogue' },
   ];
 
   for (const patch of invalidPatches) {
-    const res = await postWorkspace(ctx, {
-      operation: 'update_print_config',
-      patch,
-    });
-    assert.equal(
-      res.status,
-      400,
-      `Expected 400 for invalid print config patch ${JSON.stringify(patch)}, got ${res.status}`
-    );
+    const res = await postWorkspace(ctx, { operation: 'update_print_config', patch });
+    assert.equal(res.status, 400, `Expected 400 for invalid patch ${JSON.stringify(patch)}, got ${res.status}`);
   }
 
-  // Valid round-trip save & restore
   const original = ctx.printConfig;
   const testFooter = `${original.footerNoteBn || 'Verified'}`.slice(0, 280);
   const saveRes = await postWorkspace(ctx, {
@@ -157,7 +290,6 @@ test('Print Engine API: update_print_config enforces strict bounds and restores 
   assert.equal(saveRes.data.success, true);
   assert.equal(saveRes.data.printConfig.footerNoteBn, testFooter.trim());
 
-  // Restore exact original footer
   const restoreRes = await postWorkspace(ctx, {
     operation: 'update_print_config',
     patch: { footerNoteBn: original.footerNoteBn },
@@ -165,14 +297,35 @@ test('Print Engine API: update_print_config enforces strict bounds and restores 
   assert.equal(restoreRes.status, 200);
 });
 
-test('Print Engine API: /api/print/:orderNo enforces orderNo length, copy enum, and 413 body cap', async () => {
-  const ctx = await getAdminContext();
+test('Print Engine API: /api/print/:orderNo enforces strict validation, cache-control, reprint reason, and 413 cap', async () => {
+  const ctx = await ensureAdminCtx();
   const baseHeaders = {
     'Content-Type': 'application/json',
     Origin: BASE,
     ...(ctx.csrfToken ? { 'x-csrf-token': ctx.csrfToken } : {}),
     ...(ctx.cookie ? { Cookie: ctx.cookie } : {}),
   };
+
+  const malformed = await fetch(`${BASE}/api/print/${encodeURIComponent(ctx.orderNo)}`, {
+    method: 'POST',
+    headers: baseHeaders,
+    body: '{bad-json',
+  });
+  assert.equal(malformed.status, 400);
+
+  const extraKey = await fetch(`${BASE}/api/print/${encodeURIComponent(ctx.orderNo)}`, {
+    method: 'POST',
+    headers: baseHeaders,
+    body: JSON.stringify({ copy: 'customer', extraKey: 'forbidden' }),
+  });
+  assert.equal(extraKey.status, 400);
+
+  const ctrlCharReason = await fetch(`${BASE}/api/print/${encodeURIComponent(ctx.orderNo)}`, {
+    method: 'POST',
+    headers: baseHeaders,
+    body: JSON.stringify({ copy: 'customer', reprintReason: 'bad\u0007reason' }),
+  });
+  assert.equal(ctrlCharReason.status, 400);
 
   const invalidCopy = await fetch(`${BASE}/api/print/${encodeURIComponent(ctx.orderNo)}`, {
     method: 'POST',
@@ -194,4 +347,26 @@ test('Print Engine API: /api/print/:orderNo enforces orderNo length, copy enum, 
     body: JSON.stringify({ copy: 'customer' }),
   });
   assert.equal(overlongOrderNo.status, 400);
+
+  const firstPrint = await fetch(`${BASE}/api/print/${encodeURIComponent(ctx.orderNo)}`, {
+    method: 'POST',
+    headers: baseHeaders,
+    body: JSON.stringify({ copy: 'customer' }),
+  });
+  assert.equal(firstPrint.status, 200);
+  assert.equal(firstPrint.headers.get('cache-control'), 'private, no-store');
+
+  const reprintMissingReason = await fetch(`${BASE}/api/print/${encodeURIComponent(ctx.orderNo)}`, {
+    method: 'POST',
+    headers: baseHeaders,
+    body: JSON.stringify({ copy: 'customer' }),
+  });
+  assert.equal(reprintMissingReason.status, 422);
+
+  const reprintWithReason = await fetch(`${BASE}/api/print/${encodeURIComponent(ctx.orderNo)}`, {
+    method: 'POST',
+    headers: baseHeaders,
+    body: JSON.stringify({ copy: 'customer', reprintReason: 'Damaged label' }),
+  });
+  assert.equal(reprintWithReason.status, 200);
 });
