@@ -1729,10 +1729,16 @@ export interface UpdateFullOrderPayload {
   orderNo: string;
   customerName: string;
   customerPhone: string;
+  divisionId?: number;
   districtId: number;
   upazilaId: number;
   streetAddress: string;
   landmark?: string;
+  postCode?: string;
+  postOffice?: string;
+  recipientCity?: string;
+  recipientZone?: string;
+  recipientArea?: string;
   items?: Array<{
     productId?: string;
     variantId: string;

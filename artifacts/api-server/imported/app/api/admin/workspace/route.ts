@@ -126,7 +126,7 @@ import {
   verifyAdminSessionToken,
   verifyOriginAndCsrf,
 } from '@/src/lib/security/crypto-session';
-import { createOrderInputSchema, normalizeBdPhone } from '@/src/lib/validators';
+import { createOrderInputSchema, normalizeBdPhone, normalizeDigits } from '@/src/lib/validators';
 import {
   canAccessAdminWorkspace,
   hasModulePermission,
@@ -414,14 +414,24 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     orderNo: z.string().min(1),
     customerName: z.string().trim().min(2),
     customerPhone: z.string().trim().min(11),
+    divisionId: z.number().int().min(1).max(8).optional(),
     districtId: z.number().int().min(1).max(64),
     upazilaId: z.number().int().min(1),
     streetAddress: z.string().trim().min(2),
     landmark: z.string().trim().optional().default(''),
-    postCode: z.string().trim().max(10).optional(),
+    postCode: z
+      .string()
+      .trim()
+      .max(10)
+      .transform((val) => {
+        const clean = normalizeDigits(val).replace(/\D/g, '').slice(0, 4);
+        return clean || undefined;
+      })
+      .optional(),
+    postOffice: z.string().trim().max(120).optional(),
     recipientCity: z.string().trim().max(80).optional(),
     recipientZone: z.string().trim().max(120).optional(),
-    recipientArea: z.string().trim().max(120).optional(),
+    recipientArea: z.string().trim().max(300).optional(),
     pathaoItemType: z.enum(['parcel', 'document', 'fragile']).optional(),
     pathaoStoreName: z.string().trim().max(100).optional(),
     totalWeightGrams: z.number().int().min(50).max(50000).optional(),
@@ -1302,14 +1312,24 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     orderNo: z.string().min(1),
     customerName: z.string().trim().min(2).max(120).optional(),
     customerPhone: z.string().trim().min(11).max(20).optional(),
+    divisionId: z.number().int().min(1).max(8).optional(),
     districtId: z.number().int().min(1).max(64).optional(),
     upazilaId: z.number().int().min(1).optional(),
     streetAddress: z.string().trim().min(2).max(350).optional(),
     landmark: z.string().trim().max(160).optional(),
-    postCode: z.string().trim().max(10).optional(),
+    postCode: z
+      .string()
+      .trim()
+      .max(10)
+      .transform((val) => {
+        const clean = normalizeDigits(val).replace(/\D/g, '').slice(0, 4);
+        return clean || undefined;
+      })
+      .optional(),
+    postOffice: z.string().trim().max(120).optional(),
     recipientCity: z.string().trim().max(80).optional(),
     recipientZone: z.string().trim().max(120).optional(),
-    recipientArea: z.string().trim().max(120).optional(),
+    recipientArea: z.string().trim().max(300).optional(),
     pathaoItemType: z.enum(['parcel', 'document', 'fragile']).optional(),
     pathaoStoreName: z.string().trim().max(100).optional(),
     totalWeightGrams: z.number().int().min(50).max(50000).optional(),

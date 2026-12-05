@@ -38,14 +38,17 @@ import type {
   PublicSafeSiteSettingsDTO,
 } from '@/lib/db/repository';
 import {
-  BD_DISTRICTS,
   getDistrictById,
   getThanasByDistrict,
 } from '@/lib/geo/bd-geocode';
 import {
-  getPathaoAreasByZone,
-  resolveGeoCourierDefaults,
+  deriveCourierFieldsFromAddress,
+  extractLocalityArea,
 } from '@/lib/geo/bd-courier-geo';
+import {
+  getDivisionForDistrict,
+  resolveDirectoryDefaultsForGeo,
+} from '@/lib/geo/bd-address-directory';
 import { formatPoishaToBdt as formatMoney } from '@/lib/money';
 import {
   evaluateAddressQuality,
@@ -57,8 +60,10 @@ import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
 import { useCartStore } from '@/store/use-cart-store';
 import { Badge, Button, Card, EmptyState, Input } from '../ui/primitives';
+import { BangladeshAddressPicker } from '../geo/bangladesh-address-picker';
 import { StorefrontShell } from './storefront-shell';
 import type { SavedCustomerAddress } from './account-client';
+import { trackEvent, trackPurchase } from '@/lib/analytics/tracker';
 
 export interface CheckoutClientProps {
   siteSettings: PublicSafeSiteSettingsDTO;
@@ -85,32 +90,29 @@ export function CheckoutClient({
   const [savedAddresses, setSavedAddresses] = React.useState<SavedCustomerAddress[]>([]);
   const [districtConfirmed, setDistrictConfirmed] = React.useState(false);
   const [thanaConfirmed, setThanaConfirmed] = React.useState(false);
+  const [divisionId, setDivisionId] = React.useState<number>(6); // Default Dhaka Division (6)
   const [districtId, setDistrictId] = React.useState<number>(47); // Default Dhaka (47)
-  // With 500+ upazilas/thanas, typing filters the list instead of scrolling it.
-  const [thanaQuery, setThanaQuery] = React.useState('');
-  const upazilasForDistrict = React.useMemo(
-    () => getThanasByDistrict(districtId),
-    [districtId]
-  );
-  const visibleThanas = React.useMemo(() => {
-    const needle = thanaQuery.trim().toLowerCase();
-    if (!needle) return upazilasForDistrict;
-    return upazilasForDistrict.filter(
-      (u) =>
-        u.name_en.toLowerCase().includes(needle) ||
-        u.name_bn.includes(thanaQuery.trim())
-    );
-  }, [upazilasForDistrict, thanaQuery]);
   const [upazilaId, setUpazilaId] = React.useState<number>(
     () => getThanasByDistrict(47)[0]?.id ?? 365
   );
   const [postCode, setPostCode] = React.useState<string>('1209');
-  const [recipientCity, setRecipientCity] = React.useState<string>('Dhaka');
-  const [recipientZone, setRecipientZone] = React.useState<string>('Dhanmondi');
-  const [recipientArea, setRecipientArea] = React.useState<string>('Dhanmondi 27');
+  const [postOffice, setPostOffice] = React.useState<string>('Jigatola TSO');
+  const [localityArea, setLocalityArea] = React.useState<string>('');
   const [streetAddress, setStreetAddress] = React.useState('');
   const [landmark, setLandmark] = React.useState('');
   const [customerNote, setCustomerNote] = React.useState('');
+
+  const derivedCourier = React.useMemo(
+    () =>
+      deriveCourierFieldsFromAddress({
+        districtId,
+        upazilaId,
+        area: localityArea,
+        streetAddress,
+        postCode,
+      }),
+    [districtId, upazilaId, localityArea, streetAddress, postCode]
+  );
 
   const [deliveryMethod, setDeliveryMethod] = React.useState<
     'courier' | 'post_office'
@@ -140,6 +142,15 @@ export function CheckoutClient({
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const submittingRef = React.useRef(false);
   const [sessionStatus, setSessionStatus] = React.useState<'loading' | 'authenticated' | 'anonymous' | 'error'>('loading');
+  const checkoutTrackedRef = React.useRef(false);
+  const hasCartItems = cartItems.length > 0;
+
+  React.useEffect(() => {
+    if (hasCartItems && !checkoutTrackedRef.current) {
+      checkoutTrackedRef.current = true;
+      trackEvent('checkout_step', { path: '/checkout' });
+    }
+  }, [hasCartItems]);
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -159,9 +170,11 @@ export function CheckoutClient({
             customerName: string;
             customerPhone: string;
             customerEmail: string | null;
+            divisionId?: number;
             districtId: number;
             upazilaId: number;
             postCode?: string;
+            postOffice?: string;
             recipientCity?: string;
             recipientZone?: string;
             recipientArea?: string;
@@ -182,20 +195,21 @@ export function CheckoutClient({
             if (getDistrictById(profile.districtId) && getThanasByDistrict(profile.districtId).some(t => t.id === profile.upazilaId)) {
               setDistrictId(profile.districtId); setUpazilaId(profile.upazilaId);
               setDistrictConfirmed(true); setThanaConfirmed(true);
-              const synced = resolveGeoCourierDefaults({
+              const extractedArea = extractLocalityArea(
+                profile.recipientArea,
+                profile.streetAddress
+              );
+              const dirDefaults = resolveDirectoryDefaultsForGeo({
                 districtId: profile.districtId,
                 upazilaId: profile.upazilaId,
-                streetAddress: profile.streetAddress,
-                landmark: profile.landmark,
                 existingPostCode: profile.postCode,
-                existingCity: profile.recipientCity,
-                existingZone: profile.recipientZone,
-                existingArea: profile.recipientArea,
+                existingArea: extractedArea,
+                existingPostOffice: profile.postOffice,
               });
-              setPostCode(synced.postCode);
-              setRecipientCity(synced.recipientCity);
-              setRecipientZone(synced.recipientZone);
-              setRecipientArea(synced.recipientArea);
+              setDivisionId(profile.divisionId ?? getDivisionForDistrict(profile.districtId)?.id ?? dirDefaults.divisionId);
+              setPostCode(profile.postCode || dirDefaults.postCode);
+              setPostOffice(profile.postOffice || dirDefaults.postOffice);
+              setLocalityArea(extractedArea || dirDefaults.area);
             }
           }
         }
@@ -216,29 +230,6 @@ export function CheckoutClient({
     } catch { /* A missing or invalid local address never blocks checkout. */ }
   }, []);
 
-  // Keep upazilaId and courier geo defaults in sync when districtId changes
-  const handleDistrictChange = (newDistrictId: number) => {
-    setDistrictId(newDistrictId);
-    setDistrictConfirmed(true);
-    setThanaConfirmed(false);
-    setThanaQuery('');
-    const list = getThanasByDistrict(newDistrictId);
-    const nextUpzId = list[0]?.id ?? upazilaId;
-    if (list[0]) {
-      setUpazilaId(list[0].id);
-    }
-    const synced = resolveGeoCourierDefaults({
-      districtId: newDistrictId,
-      upazilaId: nextUpzId,
-      streetAddress,
-      landmark,
-    });
-    setPostCode(synced.postCode);
-    setRecipientCity(synced.recipientCity);
-    setRecipientZone(synced.recipientZone);
-    setRecipientArea(synced.recipientArea);
-  };
-
   // Only identifiers and quantities go to the server; stored cart prices are not trusted.
   const quoteQuery = JSON.stringify({
     districtId,
@@ -248,7 +239,6 @@ export function CheckoutClient({
   const [checkoutResult, setCheckoutResult] = React.useState<{ key: string; data: CheckoutData } | null>(null);
   const [quoteError, setQuoteError] = React.useState<string | null>(null);
   const [quoteRetry, setQuoteRetry] = React.useState(0);
-  const hasCartItems = cartItems.length > 0;
   React.useEffect(() => {
     if (!hasCartItems) return;
     const controller = new AbortController();
@@ -448,12 +438,14 @@ export function CheckoutClient({
           customerName: customerName.trim(),
           customerPhone: normalizedPhone,
           customerEmail: customerEmail.trim() || undefined,
+          divisionId,
           districtId,
           upazilaId,
-          postCode: postCode.trim() || undefined,
-          recipientCity: recipientCity.trim() || undefined,
-          recipientZone: recipientZone.trim() || undefined,
-          recipientArea: recipientArea.trim() || undefined,
+          postCode: postCode.trim() || derivedCourier.postCode || undefined,
+          postOffice: postOffice.trim() || undefined,
+          recipientCity: derivedCourier.recipientCity || undefined,
+          recipientZone: derivedCourier.recipientZone || undefined,
+          recipientArea: derivedCourier.recipientArea || undefined,
           streetAddress: streetAddress.trim(),
           landmark: landmark.trim(),
           source: 'storefront',
@@ -515,6 +507,10 @@ export function CheckoutClient({
         // Ignore storage error
       }
 
+      trackPurchase({
+        orderNo: result.order.orderNo,
+        valuePoisha: totalPayablePoisha,
+      });
       clearCart();
       navigate(`/order-tracking/${encodeURIComponent(trackingRef)}`);
     } catch (error) {
@@ -634,201 +630,72 @@ export function CheckoutClient({
                   />
                 </div>
 
-                {savedAddresses.length > 0 && <div className="space-y-1"><label htmlFor="saved-checkout-address" className="text-xs font-medium">{locale === 'bn' ? 'সংরক্ষিত ঠিকানা (শুধু এই ব্রাউজারে)' : 'Saved address (this browser only)'}</label><select id="saved-checkout-address" className="w-full min-h-[44px] border border-border rounded bg-bg px-3" defaultValue="" onChange={e => {
+                {savedAddresses.length > 0 && <div className="space-y-1"><label htmlFor="saved-checkout-address" className="text-xs font-medium">{locale === 'bn' ? 'সংরক্ষিত ঠিকানা (শুধু এই ব্রাউজারে)' : 'Saved address (this browser only)'}</label><select id="saved-checkout-address" className="w-full min-h-[44px] border border-border rounded bg-bg px-3 text-base sm:text-sm" defaultValue="" onChange={e => {
                   const address = savedAddresses.find(a => a.id === e.target.value);
                   if (!address) return;
                   setDistrictId(address.districtId); setDistrictConfirmed(true); setUpazilaId(address.upazilaId); setThanaConfirmed(true);
-                  setThanaQuery(''); setStreetAddress(address.streetAddress); setLandmark(address.landmark);
-                  const synced = resolveGeoCourierDefaults({
+                  setStreetAddress(address.streetAddress); setLandmark(address.landmark);
+                  const extractedArea =
+                    address.area?.trim() ||
+                    extractLocalityArea(address.recipientArea, address.streetAddress);
+                  const dirDefaults = resolveDirectoryDefaultsForGeo({
                     districtId: address.districtId,
                     upazilaId: address.upazilaId,
-                    streetAddress: address.streetAddress,
-                    landmark: address.landmark,
                     existingPostCode: address.postCode,
-                    existingCity: address.recipientCity,
-                    existingZone: address.recipientZone,
-                    existingArea: address.recipientArea,
+                    existingArea: extractedArea,
+                    existingPostOffice: address.postOffice,
                   });
-                  setPostCode(synced.postCode);
-                  setRecipientCity(synced.recipientCity);
-                  setRecipientZone(synced.recipientZone);
-                  setRecipientArea(synced.recipientArea);
+                  setDivisionId(address.divisionId ?? getDivisionForDistrict(address.districtId)?.id ?? dirDefaults.divisionId);
+                  setPostCode(address.postCode || dirDefaults.postCode);
+                  setPostOffice(address.postOffice || dirDefaults.postOffice);
+                  setLocalityArea(extractedArea || dirDefaults.area);
                 }}><option value="">{locale === 'bn' ? 'ঠিকানা নির্বাচন করুন' : 'Choose an address'}</option>{savedAddresses.map(a => <option key={a.id} value={a.id}>{a.label} — {a.streetAddress}</option>)}</select></div>}
                 <Input type="email" autoComplete="email" maxLength={254} label={locale === 'bn' ? 'ইমেইল (ঐচ্ছিক)' : 'Email (optional)'} placeholder="name@example.com" value={customerEmail} onChange={e => setCustomerEmail(e.target.value)} />
-                {/* Cascading 64 District -> Upazila Selectors */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="checkout-district"
-                      className="block text-xs font-medium text-ink"
-                    >
-                      {locale === 'bn'
-                        ? 'জেলা *'
-                        : 'District *'}
-                    </label>
-                    <select
-                      id="checkout-district"
-                      value={districtConfirmed ? districtId : ''}
-                      onChange={(e) => { if (e.target.value) handleDistrictChange(Number(e.target.value)); else { setDistrictConfirmed(false); setThanaConfirmed(false); setThanaQuery(''); } }}
-                      required
-                      className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-bg text-ink border border-border rounded-[var(--radius-md)] focus:outline-2 focus:outline-ink"
-                    >
-                      <option value="">{locale === 'bn' ? 'জেলা নির্বাচন করুন' : 'Choose district'}</option>
-                      {BD_DISTRICTS.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {locale === 'bn' ? d.name_bn : d.name_en}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
 
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="checkout-upazila"
-                      className="block text-xs font-medium text-ink"
-                    >
-                      {locale === 'bn'
-                        ? 'উপজেলা / থানা *'
-                        : 'Upazila / Thana *'}
-                    </label>
-                    <Input
-                      id="checkout-thana-search"
-                      type="search"
-                      disabled={!districtConfirmed}
-                      aria-label={locale === 'bn' ? 'উপজেলা বা থানা খুঁজুন' : 'Search upazila or thana'}
-                      placeholder={
-                        locale === 'bn'
-                          ? (districtConfirmed ? 'থানার নাম লিখে খুঁজুন (যেমন: ধানমন্ডি)' : 'আগে জেলা নির্বাচন করুন')
-                          : (districtConfirmed ? 'Type to search a thana (e.g. Dhanmondi)' : 'Select a district first')
-                      }
-                      value={thanaQuery}
-                      onChange={(e) => {
-                        const value = e.target.value;
-                        setThanaQuery(value);
-                        const selected = upazilasForDistrict.find(u => u.id === upazilaId);
-                        if (value.trim() && selected && !`${selected.name_bn} ${selected.name_en}`.toLowerCase().includes(value.trim().toLowerCase())) setThanaConfirmed(false);
-                      }}
-                      className="min-h-[40px]"
-                    />
-                    <select
-                      id="checkout-upazila"
-                      value={thanaConfirmed && visibleThanas.some(u => u.id === upazilaId) ? upazilaId : ''}
-                      onChange={(e) => {
-                        const nextUpz = Number(e.target.value);
-                        setUpazilaId(nextUpz);
-                        setThanaConfirmed(Boolean(e.target.value));
-                        if (nextUpz) {
-                          const synced = resolveGeoCourierDefaults({
-                            districtId,
-                            upazilaId: nextUpz,
-                            streetAddress,
-                            landmark,
-                          });
-                          setPostCode(synced.postCode);
-                          setRecipientCity(synced.recipientCity);
-                          setRecipientZone(synced.recipientZone);
-                          setRecipientArea(synced.recipientArea);
-                        }
-                      }}
-                      required disabled={!districtConfirmed}
-                      className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-bg text-ink border border-border rounded-[var(--radius-md)] focus:outline-2 focus:outline-ink"
-                    >
-                      <option value="">{locale === 'bn' ? 'উপজেলা / থানা নির্বাচন করুন' : 'Choose upazila / thana'}</option>
-                      {visibleThanas.length === 0 ? (
-                        <option value="" disabled>
-                          {locale === 'bn'
-                            ? 'এই নামে কোনো থানা পাওয়া যায়নি'
-                            : 'No thana matches that name'}
-                        </option>
-                      ) : (
-                        visibleThanas.map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {locale === 'bn'
-                              ? `${u.name_bn}${u.is_metropolitan_thana ? ' (মেট্রো থানা)' : ''}`
-                              : `${u.name_en}${u.is_metropolitan_thana ? ' (Metro thana)' : ''}`}
-                          </option>
-                        ))
-                      )}
-                    </select>
-                    <p className="text-[11px] text-muted">
-                      {locale === 'bn'
-                        ? (districtConfirmed ? 'উপজেলার বাইরের সিটি এলাকায় থাকলে মেট্রো থানাও নির্বাচন করতে পারবেন।' : 'প্রথমে জেলা বেছে নিন, তারপর উপজেলা বা থানা নির্বাচন করুন।')
-                        : (districtConfirmed ? 'Inside a city area you can also pick the metropolitan thana.' : 'Select a district first, then choose your upazila or thana.')}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Auto-Synced Post Code & Courier City/Zone/Area Bar */}
-                {districtConfirmed && thanaConfirmed && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 border border-border rounded-[var(--radius-md)] bg-surface">
-                    <Input
-                      label={locale === 'bn' ? 'পোস্ট কোড (৪ সংখ্যা — অটো সিঙ্কড)' : 'Post Code (4-digit — Auto-Synced)'}
-                      value={postCode}
-                      maxLength={4}
-                      onChange={(e) => setPostCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                      placeholder="1209"
-                    />
-                    <div className="space-y-1 min-w-0">
-                      <label className="block text-xs font-medium text-ink">
-                        {locale === 'bn' ? 'কুরিয়ার জোন (Auto-Synced)' : 'Courier Zone (Auto-Synced)'}
-                      </label>
-                      <div className="min-h-[44px] px-3 py-2 text-xs font-mono bg-bg border border-border rounded-[var(--radius-md)] flex items-center justify-between gap-2 text-ink min-w-0">
-                        <span className="truncate min-w-0">{recipientCity} → {recipientZone}</span>
-                        <Badge status="neutral" className="shrink-0">Auto</Badge>
-                      </div>
-                    </div>
-                    <div className="space-y-1">
-                      <label htmlFor="checkout-recipient-area" className="block text-xs font-medium text-ink">
-                        {locale === 'bn' ? 'ডেলিভারি এরিয়া (Area)' : 'Delivery Area'}
-                      </label>
-                      <select
-                        id="checkout-recipient-area"
-                        value={recipientArea}
-                        onChange={(e) => setRecipientArea(e.target.value)}
-                        className="w-full min-h-[44px] px-3 py-2 text-xs bg-bg text-ink border border-border rounded-[var(--radius-md)]"
-                      >
-                        {Array.from(
-                          new Set([recipientArea, ...getPathaoAreasByZone(recipientZone)])
-                        )
-                          .filter(Boolean)
-                          .map((areaName) => (
-                            <option key={areaName} value={areaName}>
-                              {areaName}
-                            </option>
-                          ))}
-                      </select>
-                    </div>
-                  </div>
-                )}
+                {/* Global Search + Cascading Division / District / Upazila / Area / Post Office / Post Code */}
+                <BangladeshAddressPicker
+                  variant="checkout"
+                  locale={locale}
+                  idPrefix="checkout"
+                  divisionId={divisionId}
+                  districtId={districtId}
+                  upazilaId={upazilaId}
+                  districtConfirmed={districtConfirmed}
+                  thanaConfirmed={thanaConfirmed}
+                  requireConfirmed={true}
+                  area={localityArea}
+                  postOffice={postOffice}
+                  postCode={postCode}
+                  onChange={(patch) => {
+                    setDivisionId(patch.divisionId);
+                    setDistrictId(patch.districtId);
+                    setUpazilaId(patch.upazilaId);
+                    setLocalityArea(patch.area);
+                    setPostOffice(patch.postOffice);
+                    setPostCode(patch.postCode);
+                    if (patch.districtConfirmed !== undefined) {
+                      setDistrictConfirmed(patch.districtConfirmed);
+                    }
+                    if (patch.thanaConfirmed !== undefined) {
+                      setThanaConfirmed(patch.thanaConfirmed);
+                    }
+                  }}
+                />
 
                 <Input
                   label={
                     locale === 'bn'
-                      ? 'বাড়ি, রোড ও এলাকার বিস্তারিত ঠিকানা *'
-                      : 'House, Road & Area Address *'
+                      ? 'স্ট্রিট অ্যাড্রেস (বাসা নং, রোড) *'
+                      : 'Street Address (House No., Road) *'
                   }
                   placeholder={
                     locale === 'bn'
-                      ? 'যেমন: বাড়ি ২৪, রোড ৭/এ, ধানমন্ডি আবাসিক এলাকা'
-                      : 'e.g. House 24, Road 7/A, Dhanmondi'
+                      ? 'যেমন: বাসা ২৪, রোড ৭/এ, ফ্ল্যাট ৩বি'
+                      : 'e.g. House 24, Road 7/A, Flat 3B'
                   }
                   autoComplete="street-address"
                   value={streetAddress}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setStreetAddress(val);
-                    if (districtConfirmed && thanaConfirmed) {
-                      const synced = resolveGeoCourierDefaults({
-                        districtId,
-                        upazilaId,
-                        streetAddress: val,
-                        landmark,
-                        existingPostCode: postCode,
-                      });
-                      setRecipientZone(synced.recipientZone);
-                      setRecipientArea(synced.recipientArea);
-                    }
-                  }}
+                  onChange={(e) => setStreetAddress(e.target.value)}
                   required
                 />
 

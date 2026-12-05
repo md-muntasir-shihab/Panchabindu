@@ -1057,3 +1057,118 @@ export function getPathaoZonesForDistrict(districtId: number): string[] {
   const city = DISTRICT_COURIER_META[districtId]?.pathaoCity ?? dist?.name_en ?? 'Dhaka';
   return getPathaoZonesByCity(city);
 }
+
+/**
+ * Composes Courier `recipientArea` from the selected/custom Area and Street Address
+ * without duplicating the area name when the street address already includes it.
+ */
+export function composeCourierRecipientArea(
+  area?: string | null,
+  streetAddress?: string | null,
+  maxLength = 280
+): string {
+  const cleanArea = (area ?? '').trim();
+  const cleanStreet = (streetAddress ?? '').trim();
+
+  if (!cleanArea && !cleanStreet) return '';
+  if (!cleanArea) return cleanStreet.slice(0, maxLength);
+  if (!cleanStreet) return cleanArea.slice(0, maxLength);
+
+  const areaLower = cleanArea.toLowerCase();
+  const streetLower = cleanStreet.toLowerCase();
+
+  if (streetLower.includes(areaLower)) {
+    return cleanStreet.slice(0, maxLength);
+  }
+  if (areaLower.includes(streetLower)) {
+    return cleanArea.slice(0, maxLength);
+  }
+
+  return `${cleanArea}, ${cleanStreet}`.slice(0, maxLength);
+}
+
+/**
+ * Extracts the standalone locality Area from a stored combined `recipientArea`
+ * when hydrating an existing profile or order back into an address form.
+ */
+export function extractLocalityArea(
+  recipientArea?: string | null,
+  streetAddress?: string | null
+): string {
+  const cleanRec = (recipientArea ?? '').trim();
+  const cleanStreet = (streetAddress ?? '').trim();
+  if (!cleanRec) return '';
+  if (!cleanStreet) return cleanRec;
+
+  const recLower = cleanRec.toLowerCase();
+  const streetLower = cleanStreet.toLowerCase();
+  if (recLower === streetLower) return '';
+
+  const trailingSuffix = `, ${streetLower}`;
+  if (recLower.endsWith(trailingSuffix)) {
+    return cleanRec.slice(0, cleanRec.length - trailingSuffix.length).trim();
+  }
+
+  const leadingPrefix = `${streetLower}, `;
+  if (recLower.startsWith(leadingPrefix)) {
+    return cleanRec.slice(leadingPrefix.length).trim();
+  }
+
+  return cleanRec;
+}
+
+/**
+ * Deterministically maps structured Bangladesh address fields to courier routing:
+ * - District -> recipientCity
+ * - Upazila / Thana -> recipientZone
+ * - Area + Street Address -> recipientArea
+ */
+export function deriveCourierFieldsFromAddress(input: {
+  districtId: number;
+  upazilaId?: number | null;
+  area?: string | null;
+  streetAddress?: string | null;
+  postCode?: string | null;
+}): {
+  postCode: string;
+  recipientCity: string;
+  recipientZone: string;
+  recipientArea: string;
+} {
+  const district = getDistrictById(input.districtId);
+  const upazila = input.upazilaId ? getUpazilaById(input.upazilaId) : undefined;
+  const districtMeta = DISTRICT_COURIER_META[input.districtId];
+  const override = upazila ? UPAZILA_COURIER_OVERRIDES[upazila.id] : undefined;
+
+  const postCode = isValidBdPostCode(input.postCode)
+    ? input.postCode!.trim()
+    : resolveDefaultPostCode(input.districtId, input.upazilaId);
+
+  const recipientCity =
+    districtMeta?.pathaoCity || district?.name_en || 'Dhaka';
+
+  const recipientZone =
+    override?.pathaoZone ||
+    upazila?.name_en ||
+    districtMeta?.defaultZone ||
+    (district ? `${district.name_en} Sadar` : 'Dhaka');
+
+  const composedArea = composeCourierRecipientArea(
+    input.area,
+    input.streetAddress
+  );
+
+  const recipientArea =
+    composedArea ||
+    override?.pathaoArea ||
+    upazila?.name_en ||
+    districtMeta?.defaultZone ||
+    '';
+
+  return {
+    postCode,
+    recipientCity,
+    recipientZone,
+    recipientArea,
+  };
+}

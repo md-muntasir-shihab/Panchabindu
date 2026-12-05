@@ -370,3 +370,55 @@ test('Print Engine API: /api/print/:orderNo enforces strict validation, cache-co
   });
   assert.equal(reprintWithReason.status, 200);
 });
+
+test('Print Engine API: ORD-261106-0002 has seeded order lines, generates 2-item slip, and enforces finance copy reprintReason', async () => {
+  const ctx = await ensureAdminCtx();
+  const baseHeaders = {
+    'Content-Type': 'application/json',
+    Origin: BASE,
+    ...(ctx.csrfToken ? { 'x-csrf-token': ctx.csrfToken } : {}),
+    ...(ctx.cookie ? { Cookie: ctx.cookie } : {}),
+  };
+
+  const slipRes = await postWorkspace(ctx, {
+    operation: 'generate_print_slips',
+    orderNos: ['ORD-261106-0002'],
+  });
+  assert.equal(slipRes.status, 200);
+  assert.equal(slipRes.data.slips.length, 1);
+  const slip2 = slipRes.data.slips[0];
+  assert.equal(slip2.customerAndCourierPart.items.length, 2, 'ORD-261106-0002 must have 2 seeded order lines');
+  assert.equal(slip2.customerAndCourierPart.subtotalPoisha, 143000);
+  assert.equal(slip2.customerAndCourierPart.totalPayablePoisha, 146000);
+  assert.equal(slip2.customerAndCourierPart.codCollectablePoisha, 133000);
+
+  // First finance print on ORD-261106-0002 succeeds without reprintReason
+  const financeFirst = await fetch(`${BASE}/api/print/ORD-261106-0002`, {
+    method: 'POST',
+    headers: baseHeaders,
+    body: JSON.stringify({ copy: 'finance' }),
+  });
+  assert.equal(financeFirst.status, 200);
+  const financeFirstData = await financeFirst.json();
+  assert.equal(financeFirstData.success, true);
+  assert.equal(financeFirstData.copy, 'finance');
+  assert.ok(financeFirstData.data);
+
+  // Second finance print on ORD-261106-0002 (even though printCount is still 0) must require reprintReason via PRINT_FINANCE audit trail
+  const financeRepeatNoReason = await fetch(`${BASE}/api/print/ORD-261106-0002`, {
+    method: 'POST',
+    headers: baseHeaders,
+    body: JSON.stringify({ copy: 'finance' }),
+  });
+  assert.equal(financeRepeatNoReason.status, 422);
+  const financeRepeatErr = await financeRepeatNoReason.json();
+  assert.equal(financeRepeatErr.code, 'REPRINT_REASON_REQUIRED');
+
+  const financeRepeatWithReason = await fetch(`${BASE}/api/print/ORD-261106-0002`, {
+    method: 'POST',
+    headers: baseHeaders,
+    body: JSON.stringify({ copy: 'finance', reprintReason: 'Finance reconciliation copy' }),
+  });
+  assert.equal(financeRepeatWithReason.status, 200);
+});
+

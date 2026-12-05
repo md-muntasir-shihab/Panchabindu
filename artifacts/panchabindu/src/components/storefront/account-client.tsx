@@ -25,11 +25,9 @@ import {
   LogOut,
   Copy,
   Check,
-  ChevronDown,
   Plus,
   Phone,
   Mail,
-  SlidersHorizontal,
   MapPin,
   Eye,
   EyeOff,
@@ -42,31 +40,37 @@ import type {
 } from '@/lib/db/repository';
 import type { StorefrontProductDTO } from '@/types/domain';
 import {
-  BD_DISTRICTS,
   getDistrictById,
   getUpazilaById,
   getThanasByDistrict,
 } from '@/lib/geo/bd-geocode';
 import {
-  getPathaoAreasByZone,
-  getPathaoZonesByCity,
-  resolveGeoCourierDefaults,
+  deriveCourierFieldsFromAddress,
+  extractLocalityArea,
 } from '@/lib/geo/bd-courier-geo';
+import {
+  getDivisionForDistrict,
+  resolveDirectoryDefaultsForGeo,
+} from '@/lib/geo/bd-address-directory';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
 import { useCartStore } from '@/store/use-cart-store';
 import { useWishlistStore } from '@/store/use-wishlist-store';
 import { EmptyState } from '../ui/primitives';
+import { BangladeshAddressPicker } from '../geo/bangladesh-address-picker';
 import { ProductCard } from './product-card';
 import { StorefrontShell } from './storefront-shell';
 
 export interface SavedCustomerAddress {
   id: string;
   label: string;
+  divisionId?: number;
   districtId: number;
   upazilaId: number;
+  area?: string;
   postCode?: string;
+  postOffice?: string;
   recipientCity?: string;
   recipientZone?: string;
   recipientArea?: string;
@@ -119,9 +123,11 @@ export function AccountClient({
     customerName: string;
     customerPhone: string;
     customerEmail: string | null;
+    divisionId?: number;
     districtId?: number;
     upazilaId?: number;
     postCode?: string;
+    postOffice?: string;
     recipientCity?: string;
     recipientZone?: string;
     recipientArea?: string;
@@ -141,15 +147,14 @@ export function AccountClient({
   const [profName, setProfName] = React.useState('');
   const [profPhone, setProfPhone] = React.useState('');
   const [profEmail, setProfEmail] = React.useState('');
+  const [profDivisionId, setProfDivisionId] = React.useState<number>(6);
   const [profDistrictId, setProfDistrictId] = React.useState<number>(47);
   const [profUpazilaId, setProfUpazilaId] = React.useState<number>(365);
+  const [profLocalityArea, setProfLocalityArea] = React.useState('Dhanmondi');
+  const [profPostOffice, setProfPostOffice] = React.useState('Jigatola TSO');
   const [profPostCode, setProfPostCode] = React.useState('1209');
-  const [profCity, setProfCity] = React.useState('Dhaka');
-  const [profZone, setProfZone] = React.useState('Dhanmondi');
-  const [profArea, setProfArea] = React.useState('Dhanmondi 27');
   const [profStreet, setProfStreet] = React.useState('');
   const [profLandmark, setProfLandmark] = React.useState('');
-  const [showDefaultCourierAdvanced, setShowDefaultCourierAdvanced] = React.useState(false);
   const [orderLookupNo, setOrderLookupNo] = React.useState('');
   const [recentOrders, setRecentOrders] = React.useState<string[]>([]);
 
@@ -174,17 +179,40 @@ export function AccountClient({
     SavedCustomerAddress[]
   >([]);
   const [isAddAddressOpen, setIsAddAddressOpen] = React.useState(false);
-  const [showAddCourierAdvanced, setShowAddCourierAdvanced] = React.useState(false);
   const [addrLabel, setAddrLabel] = React.useState('');
+  const [addrDivisionId, setAddrDivisionId] = React.useState<number>(6);
   const [addrDistrictId, setAddrDistrictId] = React.useState<number>(47);
   const [addrUpazilaId, setAddrUpazilaId] = React.useState<number>(365);
+  const [addrLocalityArea, setAddrLocalityArea] = React.useState('Dhanmondi');
+  const [addrPostOffice, setAddrPostOffice] = React.useState('Jigatola TSO');
   const [addrPostCode, setAddrPostCode] = React.useState('1209');
-  const [addrCity, setAddrCity] = React.useState('Dhaka');
-  const [addrZone, setAddrZone] = React.useState('Dhanmondi');
-  const [addrArea, setAddrArea] = React.useState('Dhanmondi 27');
   const [addrStreet, setAddrStreet] = React.useState('');
   const [addrLandmark, setAddrLandmark] = React.useState('');
   const [isCopiedId, setIsCopiedId] = React.useState(false);
+
+  const profCourier = React.useMemo(
+    () =>
+      deriveCourierFieldsFromAddress({
+        districtId: profDistrictId,
+        upazilaId: profUpazilaId,
+        area: profLocalityArea,
+        streetAddress: profStreet,
+        postCode: profPostCode,
+      }),
+    [profDistrictId, profUpazilaId, profLocalityArea, profStreet, profPostCode]
+  );
+
+  const addrCourier = React.useMemo(
+    () =>
+      deriveCourierFieldsFromAddress({
+        districtId: addrDistrictId,
+        upazilaId: addrUpazilaId,
+        area: addrLocalityArea,
+        streetAddress: addrStreet,
+        postCode: addrPostCode,
+      }),
+    [addrDistrictId, addrUpazilaId, addrLocalityArea, addrStreet, addrPostCode]
+  );
 
   // Policy-Aware Return Request State (Phase 6 Section 9.3)
   const [returnTargetOrderNo, setReturnTargetOrderNo] = React.useState<string | null>(null);
@@ -223,9 +251,11 @@ export function AccountClient({
             customerName: string;
             customerPhone: string;
             customerEmail: string | null;
+            divisionId?: number;
             districtId?: number;
             upazilaId?: number;
             postCode?: string;
+            postOffice?: string;
             recipientCity?: string;
             recipientZone?: string;
             recipientArea?: string;
@@ -249,23 +279,28 @@ export function AccountClient({
             const dId = prof.districtId ?? 47;
             const uId =
               prof.upazilaId ?? getThanasByDistrict(dId)[0]?.id ?? 365;
-            const resolved = resolveGeoCourierDefaults({
+            const extractedArea = extractLocalityArea(
+              prof.recipientArea,
+              prof.streetAddress
+            );
+            const dirDefaults = resolveDirectoryDefaultsForGeo({
               districtId: dId,
               upazilaId: uId,
-              streetAddress: prof.streetAddress,
-              landmark: prof.landmark,
               existingPostCode: prof.postCode,
-              existingCity: prof.recipientCity,
-              existingZone: prof.recipientZone,
-              existingArea: prof.recipientArea,
+              existingArea: extractedArea,
+              existingPostOffice: prof.postOffice,
             });
             setProfName(prof.customerName || '');
+            setProfDivisionId(
+              prof.divisionId ??
+                getDivisionForDistrict(dId)?.id ??
+                dirDefaults.divisionId
+            );
             setProfDistrictId(dId);
             setProfUpazilaId(uId);
-            setProfPostCode(resolved.postCode);
-            setProfCity(resolved.recipientCity);
-            setProfZone(resolved.recipientZone);
-            setProfArea(resolved.recipientArea);
+            setProfLocalityArea(extractedArea || dirDefaults.area);
+            setProfPostOffice(prof.postOffice || dirDefaults.postOffice);
+            setProfPostCode(prof.postCode || dirDefaults.postCode);
             setProfStreet(prof.streetAddress || '');
             setProfLandmark(prof.landmark || '');
           }
@@ -351,7 +386,7 @@ export function AccountClient({
         ? { action: 'register', ...(identifier.includes('@') ? { email: identifier } : { phone: identifier }), password, ...analyticsFields }
         : { action: 'login', identifier, password, ...analyticsFields };
       const res = await fetchWithTimeout('/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-      const data = await res.json() as { success: boolean; errorBn?: string; errorEn?: string; customerPhone?: string; identifier?: string; deliveryProfile?: { customerName: string; customerPhone: string; customerEmail: string | null; districtId?: number; upazilaId?: number; postCode?: string; recipientCity?: string; recipientZone?: string; recipientArea?: string; streetAddress: string; landmark: string } | null; orders?: PublicOrderTrackingDTO[] };
+      const data = await res.json() as { success: boolean; errorBn?: string; errorEn?: string; customerPhone?: string; identifier?: string; deliveryProfile?: { customerName: string; customerPhone: string; customerEmail: string | null; divisionId?: number; districtId?: number; upazilaId?: number; postOffice?: string; postCode?: string; recipientCity?: string; recipientZone?: string; recipientArea?: string; streetAddress: string; landmark: string } | null; orders?: PublicOrderTrackingDTO[] };
       if (!res.ok || !data.success) setAuthError((locale === 'bn' ? data.errorBn : data.errorEn) ?? (locale === 'bn' ? 'লগইন করা যায়নি।' : 'Unable to sign in.'));
       else {
         queryClient.removeQueries({ predicate: query => query.queryKey[0] === 'page-data' && String(query.queryKey[1]).startsWith('/order-tracking') });
@@ -366,12 +401,27 @@ export function AccountClient({
         if (prof) {
           const dId = prof.districtId ?? 47;
           const uId = prof.upazilaId ?? getThanasByDistrict(dId)[0]?.id ?? 365;
+          const extractedArea = extractLocalityArea(
+            prof.recipientArea,
+            prof.streetAddress
+          );
+          const dirDefaults = resolveDirectoryDefaultsForGeo({
+            districtId: dId,
+            upazilaId: uId,
+            existingPostCode: prof.postCode,
+            existingArea: extractedArea,
+            existingPostOffice: prof.postOffice,
+          });
+          setProfDivisionId(
+            prof.divisionId ??
+              getDivisionForDistrict(dId)?.id ??
+              dirDefaults.divisionId
+          );
           setProfDistrictId(dId);
           setProfUpazilaId(uId);
-          setProfPostCode(prof.postCode || '1209');
-          setProfCity(prof.recipientCity || 'Dhaka');
-          setProfZone(prof.recipientZone || 'Dhanmondi');
-          setProfArea(prof.recipientArea || 'Dhanmondi 27');
+          setProfLocalityArea(extractedArea || dirDefaults.area);
+          setProfPostOffice(prof.postOffice || dirDefaults.postOffice);
+          setProfPostCode(prof.postCode || dirDefaults.postCode);
           setProfStreet(prof.streetAddress || '');
           setProfLandmark(prof.landmark || '');
         }
@@ -574,12 +624,14 @@ export function AccountClient({
           customerName: profName.trim() || deliveryProfile?.customerName || 'গ্রাহক',
           customerPhone: profPhone.trim() || undefined,
           customerEmail: profEmail.trim() || null,
+          divisionId: profDivisionId,
           districtId: profDistrictId,
           upazilaId: profUpazilaId,
-          postCode: profPostCode.trim(),
-          recipientCity: profCity.trim(),
-          recipientZone: profZone.trim(),
-          recipientArea: profArea.trim(),
+          postCode: profPostCode.trim() || profCourier.postCode,
+          postOffice: profPostOffice.trim() || undefined,
+          recipientCity: profCourier.recipientCity,
+          recipientZone: profCourier.recipientZone,
+          recipientArea: profCourier.recipientArea,
           streetAddress: profStreet.trim(),
           landmark: profLandmark.trim(),
         }),
@@ -626,26 +678,19 @@ export function AccountClient({
   const handleSaveAddress = (e: React.FormEvent) => {
     e.preventDefault();
     if (!addrStreet.trim()) return;
-    const resolved = resolveGeoCourierDefaults({
-      districtId: addrDistrictId,
-      upazilaId: addrUpazilaId,
-      streetAddress: addrStreet.trim(),
-      landmark: addrLandmark.trim(),
-      existingPostCode: addrPostCode,
-      existingCity: addrCity,
-      existingZone: addrZone,
-      existingArea: addrArea,
-    });
     const next: SavedCustomerAddress[] = [
       {
         id: `addr-${Date.now()}`,
         label: addrLabel.trim() || (locale === 'bn' ? 'ডেলিভারি ঠিকানা' : 'Delivery Address'),
+        divisionId: addrDivisionId,
         districtId: addrDistrictId,
         upazilaId: addrUpazilaId,
-        postCode: resolved.postCode,
-        recipientCity: resolved.recipientCity,
-        recipientZone: resolved.recipientZone,
-        recipientArea: resolved.recipientArea,
+        area: addrLocalityArea.trim() || undefined,
+        postOffice: addrPostOffice.trim() || undefined,
+        postCode: addrPostCode.trim() || addrCourier.postCode,
+        recipientCity: addrCourier.recipientCity,
+        recipientZone: addrCourier.recipientZone,
+        recipientArea: addrCourier.recipientArea,
         streetAddress: addrStreet.trim(),
         landmark: addrLandmark.trim(),
       },
@@ -655,7 +700,6 @@ export function AccountClient({
     setAddrLabel('');
     setAddrStreet('');
     setAddrLandmark('');
-    setShowAddCourierAdvanced(false);
     setIsAddAddressOpen(false);
     try {
       window.localStorage.setItem('bg_saved_addresses', JSON.stringify(next));
@@ -665,22 +709,26 @@ export function AccountClient({
   };
 
   const handlePromoteAddressToDefault = (addr: SavedCustomerAddress) => {
-    const resolved = resolveGeoCourierDefaults({
+    const extractedArea =
+      addr.area?.trim() ||
+      extractLocalityArea(addr.recipientArea, addr.streetAddress);
+    const dirDefaults = resolveDirectoryDefaultsForGeo({
       districtId: addr.districtId,
       upazilaId: addr.upazilaId,
-      streetAddress: addr.streetAddress,
-      landmark: addr.landmark,
       existingPostCode: addr.postCode,
-      existingCity: addr.recipientCity,
-      existingZone: addr.recipientZone,
-      existingArea: addr.recipientArea,
+      existingArea: extractedArea,
+      existingPostOffice: addr.postOffice,
     });
+    setProfDivisionId(
+      addr.divisionId ??
+        getDivisionForDistrict(addr.districtId)?.id ??
+        dirDefaults.divisionId
+    );
     setProfDistrictId(addr.districtId);
     setProfUpazilaId(addr.upazilaId);
-    setProfPostCode(resolved.postCode);
-    setProfCity(resolved.recipientCity);
-    setProfZone(resolved.recipientZone);
-    setProfArea(resolved.recipientArea);
+    setProfLocalityArea(extractedArea || dirDefaults.area);
+    setProfPostOffice(addr.postOffice || dirDefaults.postOffice);
+    setProfPostCode(addr.postCode || dirDefaults.postCode);
     setProfStreet(addr.streetAddress);
     setProfLandmark(addr.landmark);
     setProfileFeedback({
@@ -1580,130 +1628,50 @@ export function AccountClient({
                         <span className="inline-flex max-w-full min-w-0 items-center gap-1.5 px-3 py-1 rounded-lg bg-surface border border-border font-mono text-[11px] text-ink/75">
                           <MapPin className="w-3.5 h-3.5 text-[var(--store-terracotta)] shrink-0" aria-hidden="true" />
                           <span className="truncate">
-                            {profCity} → {profZone} ({profPostCode})
+                            {profCourier.recipientCity} → {profCourier.recipientZone} ({profPostCode || profCourier.postCode})
                           </span>
                         </span>
                       </div>
 
                       <form onSubmit={handleSaveDefaultProfile} className="space-y-5">
-                        {/* Primary Row 1: District, Upazila / Thana, Post Code */}
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                          <div className="space-y-1.5">
-                            <label htmlFor="prof-district" className={editorialFieldLabel}>
-                              {locale === 'bn' ? 'জেলা' : 'District'}
-                            </label>
-                            <select
-                              id="prof-district"
-                              aria-label={locale === 'bn' ? 'ডিফল্ট জেলা' : 'Default District'}
-                              value={profDistrictId}
-                              onChange={(e) => {
-                                const dId = Number(e.target.value);
-                                setProfDistrictId(dId);
-                                const firstUpz = getThanasByDistrict(dId)[0];
-                                const uId = firstUpz?.id ?? 365;
-                                setProfUpazilaId(uId);
-                                const synced = resolveGeoCourierDefaults({
-                                  districtId: dId,
-                                  upazilaId: uId,
-                                  streetAddress: profStreet,
-                                  landmark: profLandmark,
-                                });
-                                setProfPostCode(synced.postCode);
-                                setProfCity(synced.recipientCity);
-                                setProfZone(synced.recipientZone);
-                                setProfArea(synced.recipientArea);
-                              }}
-                              className={editorialSelectClass}
-                            >
-                              {BD_DISTRICTS.map((d) => (
-                                <option key={d.id} value={d.id}>
-                                  {locale === 'bn' ? d.name_bn : d.name_en}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
+                        {/* Unified Address Cascade: Quick Search -> Division -> District -> Upazila -> Area -> Post Office -> Post Code */}
+                        <BangladeshAddressPicker
+                          variant="account"
+                          locale={locale}
+                          idPrefix="prof"
+                          divisionId={profDivisionId}
+                          districtId={profDistrictId}
+                          upazilaId={profUpazilaId}
+                          area={profLocalityArea}
+                          postOffice={profPostOffice}
+                          postCode={profPostCode}
+                          onChange={(patch) => {
+                            setProfDivisionId(patch.divisionId);
+                            setProfDistrictId(patch.districtId);
+                            setProfUpazilaId(patch.upazilaId);
+                            setProfLocalityArea(patch.area);
+                            setProfPostOffice(patch.postOffice);
+                            setProfPostCode(patch.postCode);
+                          }}
+                        />
 
-                          <div className="space-y-1.5">
-                            <label htmlFor="prof-upazila" className={editorialFieldLabel}>
-                              {locale === 'bn' ? 'উপজেলা / থানা' : 'Upazila / Thana'}
-                            </label>
-                            <select
-                              id="prof-upazila"
-                              aria-label={
-                                locale === 'bn' ? 'ডিফল্ট উপজেলা বা থানা' : 'Default Upazila or Thana'
-                              }
-                              value={profUpazilaId}
-                              onChange={(e) => {
-                                const uId = Number(e.target.value);
-                                setProfUpazilaId(uId);
-                                const synced = resolveGeoCourierDefaults({
-                                  districtId: profDistrictId,
-                                  upazilaId: uId,
-                                  streetAddress: profStreet,
-                                  landmark: profLandmark,
-                                });
-                                setProfPostCode(synced.postCode);
-                                setProfCity(synced.recipientCity);
-                                setProfZone(synced.recipientZone);
-                                setProfArea(synced.recipientArea);
-                              }}
-                              className={editorialSelectClass}
-                            >
-                              {getThanasByDistrict(profDistrictId).map((u) => (
-                                <option key={u.id} value={u.id}>
-                                  {locale === 'bn' ? u.name_bn : u.name_en}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-
-                          <div className="space-y-1.5">
-                            <label htmlFor="prof-postcode" className={editorialFieldLabel}>
-                              {locale === 'bn' ? 'পোস্ট কোড' : 'Post Code'}
-                            </label>
-                            <input
-                              id="prof-postcode"
-                              type="text"
-                              inputMode="numeric"
-                              value={profPostCode}
-                              maxLength={4}
-                              onChange={(e) =>
-                                setProfPostCode(e.target.value.replace(/\D/g, '').slice(0, 4))
-                              }
-                              autoComplete="postal-code"
-                              className={`${editorialInputClass} font-mono`}
-                            />
-                          </div>
-                        </div>
-
-                        {/* Primary Row 2: Street Address & Landmark */}
+                        {/* Street Address (House No., Road) & Landmark (Always Last) */}
                         <div className="grid grid-cols-1 md:grid-cols-[2fr_1fr] gap-4">
                           <div className="space-y-1.5">
                             <label htmlFor="prof-street" className={editorialFieldLabel}>
                               {locale === 'bn'
-                                ? 'বাড়ি, রোড ও এলাকার ঠিকানা *'
-                                : 'Street Address (House, Road & Area) *'}
+                                ? 'স্ট্রিট অ্যাড্রেস (বাসা নং, রোড) *'
+                                : 'Street Address (House No., Road) *'}
                             </label>
                             <input
                               id="prof-street"
                               type="text"
                               value={profStreet}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setProfStreet(val);
-                                const synced = resolveGeoCourierDefaults({
-                                  districtId: profDistrictId,
-                                  upazilaId: profUpazilaId,
-                                  streetAddress: val,
-                                  landmark: profLandmark,
-                                });
-                                setProfZone(synced.recipientZone);
-                                setProfArea(synced.recipientArea);
-                              }}
+                              onChange={(e) => setProfStreet(e.target.value)}
                               placeholder={
                                 locale === 'bn'
-                                  ? 'বাড়ি ২৪, রোড ৭/এ, ধানমন্ডি'
-                                  : 'House 24, Road 7/A, Dhanmondi'
+                                  ? 'যেমন: বাসা ২৪, রোড ৭/এ, ফ্ল্যাট ৩বি'
+                                  : 'e.g. House 24, Road 7/A, Flat 3B'
                               }
                               minLength={6}
                               maxLength={500}
@@ -1713,14 +1681,14 @@ export function AccountClient({
                             />
                             <p className="text-[11px] text-ink/55">
                               {locale === 'bn'
-                                ? 'কমপক্ষে ৬ অক্ষর — বাসা/রোড ও এলাকা লিখুন।'
-                                : 'Minimum 6 characters — include house/road and area.'}
+                                ? 'কমপক্ষে ৬ অক্ষর — বাসা নম্বর ও রোড লিখুন (কুরিয়ার সিটি, জোন ও এরিয়া স্বয়ংক্রিয়ভাবে যুক্ত হবে)।'
+                                : 'Minimum 6 characters — enter house & road (courier city, zone & area are auto-synced).'}
                             </p>
                           </div>
 
                           <div className="space-y-1.5">
                             <label htmlFor="prof-landmark" className={editorialFieldLabel}>
-                              {locale === 'bn' ? 'পরিচিত স্থান (ঐচ্ছিক)' : 'Nearby Landmark (Optional)'}
+                              {locale === 'bn' ? 'ল্যান্ডমার্ক / পরিচিত স্থান (ঐচ্ছিক)' : 'Landmark (Optional)'}
                             </label>
                             <input
                               id="prof-landmark"
@@ -1734,95 +1702,6 @@ export function AccountClient({
                               className={editorialInputClass}
                             />
                           </div>
-                        </div>
-
-                        {/* Collapsible Courier Routing (Advanced) Toggle */}
-                        <div className="pt-1">
-                          <button
-                            type="button"
-                            onClick={() => setShowDefaultCourierAdvanced((prev) => !prev)}
-                            aria-expanded={showDefaultCourierAdvanced}
-                            className="inline-flex min-h-[44px] items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-ink/75 hover:text-ink hover:bg-surface border border-transparent hover:border-border transition-colors cursor-pointer"
-                          >
-                            <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>
-                              {locale === 'bn'
-                                ? 'কুরিয়ার জোন ও এরিয়া (অ্যাডভান্সড)'
-                                : 'Courier Zone & Area (Advanced)'}
-                            </span>
-                            <ChevronDown
-                              className={`w-3.5 h-3.5 transition-transform duration-150 ${
-                                showDefaultCourierAdvanced ? 'rotate-180' : ''
-                              }`}
-                              aria-hidden="true"
-                            />
-                          </button>
-
-                          {showDefaultCourierAdvanced && (
-                            <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-4 bg-surface p-4 rounded-xl border border-border">
-                              <div className="space-y-1.5">
-                                <label htmlFor="prof-city" className={editorialFieldLabel}>
-                                  {locale === 'bn' ? 'কুরিয়ার সিটি' : 'Courier City'}
-                                </label>
-                                <input
-                                  id="prof-city"
-                                  type="text"
-                                  value={profCity}
-                                  onChange={(e) => setProfCity(e.target.value)}
-                                  className={editorialInputClass}
-                                />
-                              </div>
-
-                              <div className="space-y-1.5">
-                                <label htmlFor="prof-zone" className={editorialFieldLabel}>
-                                  {locale === 'bn' ? 'জোন' : 'Zone'}
-                                </label>
-                                <select
-                                  id="prof-zone"
-                                  value={profZone}
-                                  onChange={(e) => {
-                                    const z = e.target.value;
-                                    setProfZone(z);
-                                    const areas = getPathaoAreasByZone(z);
-                                    if (areas[0]) setProfArea(areas[0]);
-                                  }}
-                                  className={editorialSelectClass}
-                                >
-                                  {Array.from(
-                                    new Set([profZone, ...getPathaoZonesByCity(profCity)])
-                                  )
-                                    .filter(Boolean)
-                                    .map((z) => (
-                                      <option key={z} value={z}>
-                                        {z}
-                                      </option>
-                                    ))}
-                                </select>
-                              </div>
-
-                              <div className="space-y-1.5">
-                                <label htmlFor="prof-area" className={editorialFieldLabel}>
-                                  {locale === 'bn' ? 'এরিয়া' : 'Area'}
-                                </label>
-                                <select
-                                  id="prof-area"
-                                  value={profArea}
-                                  onChange={(e) => setProfArea(e.target.value)}
-                                  className={editorialSelectClass}
-                                >
-                                  {Array.from(
-                                    new Set([profArea, ...getPathaoAreasByZone(profZone)])
-                                  )
-                                    .filter(Boolean)
-                                    .map((a) => (
-                                      <option key={a} value={a}>
-                                        {a}
-                                      </option>
-                                    ))}
-                                </select>
-                              </div>
-                            </div>
-                          )}
                         </div>
 
                         {profileFeedback && (
@@ -1934,15 +1813,15 @@ export function AccountClient({
                       {savedAddresses.map((addr) => {
                         const dist = getDistrictById(addr.districtId);
                         const upz = getUpazilaById(addr.upazilaId);
-                        const geo = resolveGeoCourierDefaults({
+                        const savedLocality =
+                          addr.area?.trim() ||
+                          extractLocalityArea(addr.recipientArea, addr.streetAddress);
+                        const geo = deriveCourierFieldsFromAddress({
                           districtId: addr.districtId,
                           upazilaId: addr.upazilaId,
+                          area: savedLocality,
                           streetAddress: addr.streetAddress,
-                          landmark: addr.landmark,
-                          existingPostCode: addr.postCode,
-                          existingCity: addr.recipientCity,
-                          existingZone: addr.recipientZone,
-                          existingArea: addr.recipientArea,
+                          postCode: addr.postCode,
                         });
                         return (
                           <div
@@ -1960,6 +1839,8 @@ export function AccountClient({
                                   {addr.streetAddress}
                                 </p>
                                 <p className="text-ink/70">
+                                  {savedLocality ? `${savedLocality}, ` : ''}
+                                  {addr.postOffice ? `${addr.postOffice}, ` : ''}
                                   {locale === 'bn' ? upz?.name_bn : upz?.name_en},{' '}
                                   {locale === 'bn' ? dist?.name_bn : dist?.name_en}
                                   {addr.landmark ? ` (${addr.landmark})` : ''}
@@ -2005,121 +1886,55 @@ export function AccountClient({
                     </div>
                   )}
 
-                  {/* On-Demand Compact Add New Address Form */}
+                  {/* On-Demand Unified Add New Address Form */}
                   {isAddAddressOpen && (
                     <form
                       onSubmit={handleSaveAddress}
                       className="p-4 sm:p-6 rounded-xl bg-surface border border-border space-y-4"
                     >
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="space-y-1.5">
-                          <label htmlFor="addr-label" className={editorialFieldLabel}>
-                            {locale === 'bn'
-                              ? 'ঠিকানার নাম (বাসা / অফিস)'
-                              : 'Address Label (Home / Office)'}
-                          </label>
-                          <input
-                            id="addr-label"
-                            type="text"
-                            value={addrLabel}
-                            onChange={(e) => setAddrLabel(e.target.value)}
-                            placeholder={locale === 'bn' ? 'যেমন: অফিস' : 'e.g. Office'}
-                            className={editorialInputClass}
-                          />
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <label htmlFor="addr-postcode" className={editorialFieldLabel}>
-                            {locale === 'bn' ? 'পোস্ট কোড' : 'Post Code'}
-                          </label>
-                          <input
-                            id="addr-postcode"
-                            type="text"
-                            inputMode="numeric"
-                            value={addrPostCode}
-                            maxLength={4}
-                            placeholder="1200"
-                            onChange={(e) =>
-                              setAddrPostCode(e.target.value.replace(/\D/g, '').slice(0, 4))
-                            }
-                            className={`${editorialInputClass} font-mono`}
-                          />
-                        </div>
+                      <div className="space-y-1.5">
+                        <label htmlFor="addr-label" className={editorialFieldLabel}>
+                          {locale === 'bn'
+                            ? 'ঠিকানার নাম (বাসা / অফিস)'
+                            : 'Address Label (Home / Office)'}
+                        </label>
+                        <input
+                          id="addr-label"
+                          type="text"
+                          value={addrLabel}
+                          onChange={(e) => setAddrLabel(e.target.value)}
+                          placeholder={locale === 'bn' ? 'যেমন: অফিস' : 'e.g. Office'}
+                          className={editorialInputClass}
+                        />
                       </div>
 
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="space-y-1.5">
-                          <label htmlFor="addr-district" className={editorialFieldLabel}>
-                            {locale === 'bn' ? 'জেলা' : 'District'}
-                          </label>
-                          <select
-                            id="addr-district"
-                            aria-label={uiText('Select District', locale)}
-                            value={addrDistrictId}
-                            onChange={(e) => {
-                              const dId = Number(e.target.value);
-                              setAddrDistrictId(dId);
-                              const firstUpz = getThanasByDistrict(dId)[0];
-                              const uId = firstUpz?.id ?? 365;
-                              setAddrUpazilaId(uId);
-                              const synced = resolveGeoCourierDefaults({
-                                districtId: dId,
-                                upazilaId: uId,
-                                streetAddress: addrStreet,
-                                landmark: addrLandmark,
-                              });
-                              setAddrPostCode(synced.postCode);
-                              setAddrCity(synced.recipientCity);
-                              setAddrZone(synced.recipientZone);
-                              setAddrArea(synced.recipientArea);
-                            }}
-                            className={editorialSelectClass}
-                          >
-                            {BD_DISTRICTS.map((d) => (
-                              <option key={d.id} value={d.id}>
-                                {locale === 'bn' ? d.name_bn : d.name_en}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <label htmlFor="addr-upazila" className={editorialFieldLabel}>
-                            {locale === 'bn' ? 'উপজেলা / থানা' : 'Upazila / Thana'}
-                          </label>
-                          <select
-                            id="addr-upazila"
-                            aria-label={uiText('Select Upazila', locale)}
-                            value={addrUpazilaId}
-                            onChange={(e) => {
-                              const uId = Number(e.target.value);
-                              setAddrUpazilaId(uId);
-                              const synced = resolveGeoCourierDefaults({
-                                districtId: addrDistrictId,
-                                upazilaId: uId,
-                                streetAddress: addrStreet,
-                                landmark: addrLandmark,
-                              });
-                              setAddrPostCode(synced.postCode);
-                              setAddrCity(synced.recipientCity);
-                              setAddrZone(synced.recipientZone);
-                              setAddrArea(synced.recipientArea);
-                            }}
-                            className={editorialSelectClass}
-                          >
-                            {getThanasByDistrict(addrDistrictId).map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {locale === 'bn' ? u.name_bn : u.name_en}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
+                      {/* Unified Address Cascade: Quick Search -> Division -> District -> Upazila -> Area -> Post Office -> Post Code */}
+                      <BangladeshAddressPicker
+                        variant="account"
+                        locale={locale}
+                        idPrefix="addr"
+                        divisionId={addrDivisionId}
+                        districtId={addrDistrictId}
+                        upazilaId={addrUpazilaId}
+                        area={addrLocalityArea}
+                        postOffice={addrPostOffice}
+                        postCode={addrPostCode}
+                        onChange={(patch) => {
+                          setAddrDivisionId(patch.divisionId);
+                          setAddrDistrictId(patch.districtId);
+                          setAddrUpazilaId(patch.upazilaId);
+                          setAddrLocalityArea(patch.area);
+                          setAddrPostOffice(patch.postOffice);
+                          setAddrPostCode(patch.postCode);
+                        }}
+                      />
 
                       <div className="grid grid-cols-1 md:grid-cols-[2fr_1fr] gap-4">
                         <div className="space-y-1.5">
                           <label htmlFor="addr-street" className={editorialFieldLabel}>
-                            {locale === 'bn' ? 'বিস্তারিত ঠিকানা *' : 'Street Address *'}
+                            {locale === 'bn'
+                              ? 'স্ট্রিট অ্যাড্রেস (বাসা নং, রোড) *'
+                              : 'Street Address (House No., Road) *'}
                           </label>
                           <input
                             id="addr-street"
@@ -2128,8 +1943,8 @@ export function AccountClient({
                             onChange={(e) => setAddrStreet(e.target.value)}
                             placeholder={
                               locale === 'bn'
-                                ? 'বাড়ি, রোড ও এলাকার নাম'
-                                : 'House, Road & Area'
+                                ? 'যেমন: বাসা ২৪, রোড ৭/এ'
+                                : 'e.g. House 24, Road 7/A'
                             }
                             required
                             className={editorialInputClass}
@@ -2138,7 +1953,7 @@ export function AccountClient({
 
                         <div className="space-y-1.5">
                           <label htmlFor="addr-landmark" className={editorialFieldLabel}>
-                            {locale === 'bn' ? 'পরিচিত স্থান (ঐচ্ছিক)' : 'Nearby Landmark'}
+                            {locale === 'bn' ? 'ল্যান্ডমার্ক / পরিচিত স্থান (ঐচ্ছিক)' : 'Landmark (Optional)'}
                           </label>
                           <input
                             id="addr-landmark"
@@ -2151,93 +1966,6 @@ export function AccountClient({
                             className={editorialInputClass}
                           />
                         </div>
-                      </div>
-
-                      {/* Optional Advanced Courier Routing inside Add Address */}
-                      <div>
-                        <button
-                          type="button"
-                          onClick={() => setShowAddCourierAdvanced((prev) => !prev)}
-                          aria-expanded={showAddCourierAdvanced}
-                          className="inline-flex min-h-[44px] items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium text-ink/75 hover:text-ink hover:bg-white border border-transparent hover:border-border transition-colors cursor-pointer"
-                        >
-                          <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>
-                            {locale === 'bn'
-                              ? 'কুরিয়ার জোন ও এরিয়া (অ্যাডভান্সড)'
-                              : 'Courier Zone & Area (Advanced)'}
-                          </span>
-                          <ChevronDown
-                            className={`w-3.5 h-3.5 transition-transform duration-150 ${
-                              showAddCourierAdvanced ? 'rotate-180' : ''
-                            }`}
-                            aria-hidden="true"
-                          />
-                        </button>
-
-                        {showAddCourierAdvanced && (
-                          <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-4 bg-white p-4 rounded-xl border border-border">
-                            <div className="space-y-1.5">
-                              <label htmlFor="addr-city" className={editorialFieldLabel}>
-                                {locale === 'bn' ? 'কুরিয়ার সিটি' : 'Courier City'}
-                              </label>
-                              <input
-                                id="addr-city"
-                                type="text"
-                                value={addrCity}
-                                onChange={(e) => setAddrCity(e.target.value)}
-                                className={editorialInputClass}
-                              />
-                            </div>
-                            <div className="space-y-1.5">
-                              <label htmlFor="addr-zone" className={editorialFieldLabel}>
-                                {locale === 'bn' ? 'জোন' : 'Zone'}
-                              </label>
-                              <select
-                                id="addr-zone"
-                                value={addrZone}
-                                onChange={(e) => {
-                                  const z = e.target.value;
-                                  setAddrZone(z);
-                                  const areas = getPathaoAreasByZone(z);
-                                  if (areas[0]) setAddrArea(areas[0]);
-                                }}
-                                className={editorialSelectClass}
-                              >
-                                {Array.from(
-                                  new Set([addrZone, ...getPathaoZonesByCity(addrCity)])
-                                )
-                                  .filter(Boolean)
-                                  .map((z) => (
-                                    <option key={z} value={z}>
-                                      {z}
-                                    </option>
-                                  ))}
-                              </select>
-                            </div>
-                            <div className="space-y-1.5">
-                              <label htmlFor="addr-area" className={editorialFieldLabel}>
-                                {locale === 'bn' ? 'এরিয়া' : 'Area'}
-                              </label>
-                              <select
-                                id="addr-area"
-                                value={addrArea}
-                                onChange={(e) => setAddrArea(e.target.value)}
-                                className={editorialSelectClass}
-                              >
-                                {Array.from(
-                                  new Set([addrArea, ...getPathaoAreasByZone(addrZone)])
-                                )
-                                  .filter(Boolean)
-                                  .map((a) => (
-                                    <option key={a} value={a}>
-                                      {a}
-                                    </option>
-                                  ))}
-                              </select>
-                            </div>
-                          </div>
-                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center justify-end gap-2.5 sm:gap-3 pt-2">

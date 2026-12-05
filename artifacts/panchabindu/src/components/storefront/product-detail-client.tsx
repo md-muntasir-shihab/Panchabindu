@@ -55,6 +55,7 @@ import { Button, Input } from '../ui/primitives';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
 import { ProductCard } from './product-card';
 import { StorefrontShell } from './storefront-shell';
+import { trackProductView } from '@/lib/analytics/tracker';
 
 export interface ProductDetailClientProps {
   siteSettings: PublicSafeSiteSettingsDTO;
@@ -111,6 +112,14 @@ export function ProductDetailClient({
   const selectedVariant =
     product.variants.find((v) => v.variantId === selectedVariantId) ??
     product.variants[0];
+
+  const initialPricePoishaRef = React.useRef<number | undefined>(
+    selectedVariant?.salePricePoisha
+  );
+  initialPricePoishaRef.current = selectedVariant?.salePricePoisha;
+  React.useEffect(() => {
+    trackProductView(product.productId, initialPricePoishaRef.current);
+  }, [product.productId]);
 
   if (!selectedVariant) return null;
 
