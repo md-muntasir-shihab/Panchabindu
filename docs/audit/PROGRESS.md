@@ -11,7 +11,7 @@
 | **M2** | Screen 1: `02. ORDERS — Orders Grid & Verification` (`orders_grid`) | **DONE (`[EXECUTED]`)** | `docs/audit/pages/orders-grid-threats.md`, `docs/audit/pages/orders-grid-2026-12-05.md` (`b1c1b77`) |
 | **M3** | Screen 2: `02. ORDERS — Smart Order Entry` (`smart_order_entry`) | **DONE (`[EXECUTED]`)** | `docs/audit/pages/smart-order-entry-threats.md`, `docs/audit/pages/smart-order-entry-2026-12-05.md` (`d318764`) |
 | **M4** | Screen 3: `06. COURIER — Courier 360, Manifest & Rates` (`courier_360`) | **QUEUED** | — |
-| **M5** | Screen 4: `10. PRINT & INVOICE — Print Engine & Invoice Studio` (`print_engine`) | **QUEUED** | — |
+| **M5** | Screen 4: `10. PRINT & INVOICE — Print Engine & Invoice Studio` (`print_engine`) | **DONE (`[EXECUTED]`)** | `docs/audit/pages/admin-print-engine-threats.md`, `docs/audit/pages/print-engine-2026-12-05.md` |
 | **M6** | Final Whole-Project Verification, Shared-Consumer Re-Test & Reconciliation | **PLANNED** | — |
 
 ## Full Admin ERP Carryover (2026-11-30 — `audit/admin-panel-full-2026-11-30`)
@@ -53,6 +53,7 @@
 8. `/admin` — **Orders Grid & Verification (`orders_grid`) + 4 Sheets & Message Studio** (`audit/4-screens-2026-12-01`) — docs: `pages/orders-grid-threats.md`, `pages/orders-grid-2026-12-05.md` (**DONE** `[EXECUTED]`)
 9. `/admin` — **Smart Order Entry (`smart_order_entry`)** (`audit/4-screens-2026-12-01`) — docs: `pages/smart-order-entry-threats.md`, `pages/smart-order-entry-2026-12-05.md` (**DONE** `[EXECUTED]`)
 10. `/vendor` — **Vendor Portal (7 tabs, Login/2FA, Payout drawer, Support, KYC)** (`audit/vendor-portal-2026-12-05`) — docs: `pages/vendor-portal-threats.md`, `pages/vendor-portal-2026-12-05.md` (**DONE** `[EXECUTED]`)
+11. `/admin` — **Print Engine & Invoice Studio (`print_engine`) + `OrderPrintPreviewSheet` + `/api/print/:orderNo`** (`audit/print-engine-2026-12-05`) — docs: `pages/admin-print-engine-threats.md`, `pages/print-engine-2026-12-05.md` (**DONE** `[EXECUTED]`)
 
 ## Open findings
 - **CONTROL-CENTER-01**: **RESOLVED (`audit/admin-panel-full-2026-11-30`)** (`admin-full-panel-audit-browser.mjs` + `admin-auth-csrf-abuse.test.mjs` + `gitleaks` + `pnpm audit` executed).
