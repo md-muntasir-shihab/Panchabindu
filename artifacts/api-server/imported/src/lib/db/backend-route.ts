@@ -33,15 +33,19 @@ function localizedResponse(response: Response, request: unknown): Promise<Respon
       if (Array.isArray(value)) { value.forEach(decorate); return; }
       if (!value || typeof value !== 'object') return;
       const record = value as Record<string, unknown>;
+      const effectiveStatus =
+        (record.success === false || record.ok === false) && response.status < 400
+          ? 400
+          : response.status;
       for (const stem of ['error', 'message']) {
         const original = record[`${stem}Bn`];
         if (typeof original === 'string') {
           const explicit = record[`${stem}En`];
-          record[`${stem}En`] = englishMessage(typeof explicit === 'string' && explicit ? explicit : original, response.status);
+          record[`${stem}En`] = englishMessage(typeof explicit === 'string' && explicit ? explicit : original, effectiveStatus);
         }
       }
       if (typeof record.message === 'string') {
-        record.message = locale === 'en' ? englishMessage(record.message, response.status) : uiText(record.message, 'bn');
+        record.message = locale === 'en' ? englishMessage(record.message, effectiveStatus) : uiText(record.message, 'bn');
       }
       Object.values(record).forEach(decorate);
     };

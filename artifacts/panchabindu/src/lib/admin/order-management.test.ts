@@ -226,4 +226,65 @@ describe('order-management pure helpers', () => {
     ]);
     assert.deepEqual(getAllowedNextStatuses('cancelled'), []);
   });
+
+  it('suppresses pending bKash verification CTA on cancelled or returned orders', () => {
+    const cancelledSummary = computeOrderPaymentSummary(
+      {
+        status: 'cancelled',
+        paymentMethod: 'bkash_manual',
+        paymentStatus: 'unpaid',
+        manualPaymentTrxId: 'BKASH-013KLKLM',
+        totalPayablePoisha: 495000,
+        advancePaidPoisha: 0,
+      },
+      {
+        orderNo: 'ORD-261106-0005',
+        trxId: 'BKASH-013KLKLM',
+        submittedAmountPoisha: 13000,
+        status: 'pending_verification',
+      }
+    );
+    assert.equal(cancelledSummary.hasPendingVerification, false);
+
+    const returnedSummary = computeOrderPaymentSummary({
+      status: 'returned',
+      paymentMethod: 'bkash_manual',
+      paymentStatus: 'unpaid',
+      manualPaymentTrxId: 'RET1234',
+      totalPayablePoisha: 200000,
+      advancePaidPoisha: 0,
+    });
+    assert.equal(returnedSummary.hasPendingVerification, false);
+  });
+
+  it('rejects URL/query fragments as tracking codes and neutralizes legacy corrupted links', () => {
+    for (const bad of [
+      'NG/?CONSIGNMENT_ID=NONE',
+      'NG/?CONSIGNMENT_ID=NONEASAAS',
+      'https://evil.test/track/123',
+      'javascript:alert(1)',
+      'consignment_id=none',
+      'SF 1234',
+      'n/a',
+    ]) {
+      const res = validateDispatchInput({
+        courierProvider: 'pathao',
+        customCourierName: '',
+        trackingCode: bad,
+        customTrackingUrl: '',
+      });
+      assert.equal(res.valid, false, `Expected "${bad}" to be rejected`);
+    }
+
+    const legacyDisplay = resolveOrderTrackingDisplay(
+      {
+        courierProvider: 'bd_post',
+        trackingCode: 'NG/?CONSIGNMENT_ID=NONEASAAS',
+      },
+      'en'
+    );
+    assert.equal(legacyDisplay.hasInvalidTrackingCode, true);
+    assert.equal(legacyDisplay.trackingUrl, null);
+    assert.equal(legacyDisplay.hasTracking, false);
+  });
 });

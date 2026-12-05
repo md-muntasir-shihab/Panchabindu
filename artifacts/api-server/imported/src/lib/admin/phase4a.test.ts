@@ -19,6 +19,7 @@ import {
   getCurrentTotpCodeForUser,
   getSingleOrderForActorOr404,
   upsertCustomRolePermissionMatrix,
+  verifyAdvancePayment,
 } from './phase4a-service';
 
 test('Phase 4A Case 1: Strict Login, First-Login Gate, and Super Admin User Creation', () => {
@@ -564,6 +565,55 @@ test('all-stage order editing works on packed, shipped, and advance-paid orders 
       trackingCode: 'steadfast-unique-01',
     });
     assert.equal(duplicateTrack.results[0].ok, false);
+  }
+
+  // 7) Security/Integrity regressions: reject URL/query-fragment tracking codes, retired redx,
+  //    and advance verification/submission on cancelled or returned orders.
+  for (const corruptedCode of [
+    'NG/?CONSIGNMENT_ID=NONE',
+    'NG/?CONSIGNMENT_ID=NONEASAAS',
+    'https://evil.test/track',
+    'javascript:alert(1)',
+  ]) {
+    const rejectedTrack = executeOrderGridAction(actor, {
+      orderNos: [orderNo],
+      actionType: 'attach_tracking',
+      courierProvider: 'pathao',
+      trackingCode: corruptedCode,
+    });
+    assert.equal(
+      rejectedTrack.results[0].ok,
+      false,
+      `Expected corrupted tracking "${corruptedCode}" to be rejected`
+    );
+  }
+
+  const redxTrack = executeOrderGridAction(actor, {
+    orderNos: [orderNo],
+    actionType: 'attach_tracking',
+    courierProvider: 'redx',
+    trackingCode: 'RX-999111',
+  });
+  assert.equal(redxTrack.results[0].ok, false);
+
+  const pendingOrderForCancel = beforeShipEdit.orders.find(
+    (o) => o.status === 'pending_confirmation' && o.orderNo !== orderNo
+  );
+  if (pendingOrderForCancel) {
+    const cancelRes = executeOrderGridAction(actor, {
+      orderNos: [pendingOrderForCancel.orderNo],
+      actionType: 'update_status',
+      newStatus: 'cancelled',
+    });
+    assert.equal(cancelRes.results[0].ok, true);
+    const verifyClosed = verifyAdvancePayment(actor, {
+      orderNo: pendingOrderForCancel.orderNo,
+      trxId: 'CAN998877',
+      amountPoisha: 10000,
+      reasonBn: 'বাতিল অর্ডার যাচাই পরীক্ষা',
+    });
+    assert.equal(verifyClosed.success, false);
+    assert.equal(verifyClosed.code, 'ORDER_CLOSED');
   }
 });
 

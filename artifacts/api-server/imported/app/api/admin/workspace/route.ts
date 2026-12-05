@@ -342,7 +342,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
   }),
   z.object({
     operation: z.literal('order_grid_action'),
-    orderNos: z.array(z.string().min(1)).min(1),
+    orderNos: z.array(z.string().min(1)).min(1).max(200),
     actionType: z.enum([
       'update_status',
       'fix_address',

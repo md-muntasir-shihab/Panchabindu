@@ -512,7 +512,7 @@ export function CourierBulkCsvPanel({
               placeholder="e.g. Panchabindu Store"
             />
           </div>
-          <div className={compact ? 'lg:col-span-2' : 'lg:col-span-2'}>
+          <div className={compact ? 'sm:col-span-2 lg:col-span-3' : 'lg:col-span-3'}>
             <label
               htmlFor={`${idPrefix}-courier-filter`}
               className="mb-1 block text-[11px] font-semibold text-muted"
@@ -534,7 +534,7 @@ export function CourierBulkCsvPanel({
               <option value="manual">কাস্টম কুরিয়ার (Custom)</option>
             </select>
           </div>
-          <div className={compact ? 'sm:col-span-2 lg:col-span-2' : 'lg:col-span-3'}>
+          <div className={compact ? 'sm:col-span-2 lg:col-span-4' : 'lg:col-span-4'}>
             <label
               htmlFor={`${idPrefix}-search-orders`}
               className="mb-1 block text-[11px] font-semibold text-muted"

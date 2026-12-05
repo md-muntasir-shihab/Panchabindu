@@ -1540,7 +1540,13 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       ...order,
     }));
     if (exportRows.length === 0) {
-      setActionFeedback({ type: 'error', text: 'এক্সপোর্ট করার মতো কোনো অর্ডার নেই।' });
+      setActionFeedback({
+        type: 'error',
+        text:
+          locale === 'bn'
+            ? 'এক্সপোর্ট করার মতো কোনো অর্ডার নেই।'
+            : 'No matching orders to export.',
+      });
       return;
     }
 
@@ -1576,7 +1582,15 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       }
       const lead = raw.charAt(idx);
       const text =
-        lead === '=' || lead === '+' || lead === '-' || lead === '@' || lead === '|'
+        lead === '=' ||
+        lead === '+' ||
+        lead === '-' ||
+        lead === '@' ||
+        lead === '|' ||
+        lead === '\uFF1D' ||
+        lead === '\uFF0B' ||
+        lead === '\uFF0D' ||
+        lead === '\uFF20'
           ? `'${raw}`
           : raw;
       return `"${text.replace(/"/g, '""')}"`;
@@ -1594,7 +1608,10 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     setActionFeedback({
       type: 'success',
-      text: `${exportRows.length} টি অর্ডারের CSV ব্যাকআপ ফাইল সফলভাবে ডাউনলোড হয়েছে।`,
+      text:
+        locale === 'bn'
+          ? `${exportRows.length} টি অর্ডারের CSV ব্যাকআপ ফাইল সফলভাবে ডাউনলোড হয়েছে।`
+          : `Downloaded CSV backup for ${exportRows.length} order(s).`,
     });
   };
 
@@ -2661,7 +2678,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                         isOpen ? open.filter((id) => id !== group.id) : [...open, group.id]
                       )
                     }
-                    className={`flex w-full min-h-10 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-bg/70 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink cursor-pointer ${
+                    className={`flex w-full min-h-11 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-bg/70 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink cursor-pointer ${
                       hasActive ? 'text-ink font-semibold' : 'text-muted'
                     }`}
                   >
@@ -2789,8 +2806,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       {/* Main Content Workspace Layout */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Sticky Top Bar for Workspace Status, Title & Quick Actions */}
-        <header className="sticky top-[var(--preview-banner-h,0px)] z-40 flex min-h-[3.75rem] items-center justify-between gap-2 border-b border-border bg-bg/95 px-3 py-1.5 backdrop-blur-xs sm:gap-4 sm:px-6 min-w-0">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-[var(--preview-banner-h,0px)] z-40 flex min-h-[3.75rem] flex-wrap sm:flex-nowrap items-center justify-between gap-2 border-b border-border bg-bg/95 px-3 py-1.5 backdrop-blur-xs sm:gap-4 sm:px-6 min-w-0">
+          <div className="flex flex-1 min-w-[200px] items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => {
@@ -2833,7 +2850,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             </div>
           </div>
 
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0 ml-auto">
             {/* Bilingual Toggle Button (EN / বাং) */}
             <button
               type="button"
@@ -2909,6 +2926,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             <Button
               variant="outline"
               size="sm"
+              className="min-w-11 min-h-11 sm:min-w-0"
               onClick={() => void fetchWorkspace()}
               aria-label={locale === 'bn' ? 'রিফ্রেশ' : 'Refresh'}
               leftIcon={<RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -2920,6 +2938,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 <Button
                   variant="secondary"
                   size="sm"
+                  className="min-w-11 min-h-11 sm:min-w-0"
                   onClick={handleLogout}
                   aria-label={locale === 'bn' ? 'লগআউট' : 'Logout'}
                   leftIcon={<LogOut className="w-3.5 h-3.5" aria-hidden="true" />}

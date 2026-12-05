@@ -169,11 +169,15 @@ export function computeOrderPaymentSummary(
     ? Math.max(0, Math.round(pendingSubmission.submittedAmountPoisha ?? 0))
     : 0;
 
+  const isClosedOrder =
+    ord.status === 'cancelled' || ord.status === 'returned';
+
   const hasPendingVerification =
-    isPendingSubmission ||
-    (Boolean(ord.manualPaymentTrxId) &&
-      verifiedPaidPoisha === 0 &&
-      ord.paymentStatus === 'unpaid');
+    !isClosedOrder &&
+    (isPendingSubmission ||
+      (Boolean(ord.manualPaymentTrxId) &&
+        verifiedPaidPoisha === 0 &&
+        ord.paymentStatus === 'unpaid'));
 
   const isFullyPaid =
     rawDue === 0 &&
@@ -203,6 +207,7 @@ export interface OrderTrackingDisplay {
   courierLabel: string;
   isCustomCourier: boolean;
   trackingCode: string | null;
+  hasInvalidTrackingCode: boolean;
   consignmentId: string | null;
   trackingUrl: string | null;
   isCustomTrackingUrl: boolean;
@@ -247,6 +252,44 @@ export function getSuggestedTrackingUrl(
   return null;
 }
 
+const PLACEHOLDER_TRACKING_CODES = new Set([
+  'none',
+  'n/a',
+  'na',
+  'null',
+  'undefined',
+  'nil',
+  '-',
+  '--',
+  'pending',
+  'test',
+  'tbd',
+  'xxx',
+  'dummy',
+  'sample',
+  'consignment_id=none',
+]);
+
+const VALID_TRACKING_CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/;
+
+export function isInvalidOrPlaceholderTrackingCode(
+  raw: string | null | undefined
+): boolean {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed || trimmed.length < 3 || trimmed.length > 64) {
+    return true;
+  }
+  const lower = trimmed.toLowerCase();
+  if (
+    PLACEHOLDER_TRACKING_CODES.has(lower) ||
+    lower.includes('consignment_id=none') ||
+    /^[._-]+$/.test(trimmed)
+  ) {
+    return true;
+  }
+  return !VALID_TRACKING_CODE_PATTERN.test(trimmed);
+}
+
 export function resolveOrderTrackingDisplay(
   ord: Partial<OrderGridRowDTO>,
   locale: 'bn' | 'en' = 'bn'
@@ -254,6 +297,10 @@ export function resolveOrderTrackingDisplay(
   const provider: CourierProvider = ord.courierProvider ?? 'steadfast';
   const isCustomCourier = provider === 'manual';
   const trackingCode = (ord.trackingCode ?? '').trim() || null;
+  const hasInvalidTrackingCode = Boolean(
+    trackingCode && isInvalidOrPlaceholderTrackingCode(trackingCode)
+  );
+  const usableTrackingCode = hasInvalidTrackingCode ? null : trackingCode;
   const consignmentId = (ord.consignmentId ?? '').trim() || null;
   const rawCustomUrl = (ord.customTrackingUrl ?? '').trim();
   const hasCustomUrl = isSafeHttpUrl(rawCustomUrl);
@@ -266,7 +313,7 @@ export function resolveOrderTrackingDisplay(
     provider === 'pathao' ||
     provider === 'bd_post'
   ) {
-    trackingUrl = getSuggestedTrackingUrl(provider, trackingCode, consignmentId);
+    trackingUrl = getSuggestedTrackingUrl(provider, usableTrackingCode, consignmentId);
   }
 
   return {
@@ -274,10 +321,11 @@ export function resolveOrderTrackingDisplay(
     courierLabel: getCourierProviderLabel(provider, ord.customCourierName, locale),
     isCustomCourier,
     trackingCode,
+    hasInvalidTrackingCode,
     consignmentId,
     trackingUrl,
     isCustomTrackingUrl: hasCustomUrl,
-    hasTracking: Boolean(trackingCode || consignmentId),
+    hasTracking: Boolean(usableTrackingCode || consignmentId),
   };
 }
 
@@ -324,19 +372,6 @@ export function validateDispatchInput(
     };
   }
 
-const PLACEHOLDER_TRACKING_CODES = new Set([
-  'none',
-  'n/a',
-  'na',
-  'null',
-  'undefined',
-  'nil',
-  '-',
-  '--',
-  'pending',
-  'test',
-]);
-
   const trackingCode = input.trackingCode.trim();
   const consignmentId = (input.consignmentId ?? '').trim();
   const requireTracking = input.requireTracking !== false;
@@ -347,11 +382,13 @@ const PLACEHOLDER_TRACKING_CODES = new Set([
       errorEn: 'Tracking code must be at least 3 characters.',
     };
   }
-  if (trackingCode && PLACEHOLDER_TRACKING_CODES.has(trackingCode.toLowerCase())) {
+  if (trackingCode && isInvalidOrPlaceholderTrackingCode(trackingCode)) {
     return {
       valid: false,
-      errorBn: 'ডামি বা প্লেসহোল্ডার ট্র্যাকিং কোড গ্রহণযোগ্য নয় (আসল কুরিয়ার কোড দিন)।',
-      errorEn: 'Placeholder tracking codes (e.g. N/A, none, pending) are not allowed.',
+      errorBn:
+        'ডামি টেক্সট, URL বা প্লেসহোল্ডার ট্র্যাকিং কোড গ্রহণযোগ্য নয় (শুধুমাত্র আসল কুরিয়ার কোড যেমন SF-1234 দিন)।',
+      errorEn:
+        'Placeholder text, URLs, or query fragments are not valid tracking codes (use a courier ID such as SF-1234).',
     };
   }
 

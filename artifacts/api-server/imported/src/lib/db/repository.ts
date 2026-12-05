@@ -3093,7 +3093,7 @@ export function submitManualBkashPayment(input: {
   submittedByUsername?: string;
 }): {
   success: boolean;
-  code?: 'ORDER_NOT_FOUND' | 'DUPLICATE_TRX_ID' | 'INVALID_AMOUNT';
+  code?: 'ORDER_NOT_FOUND' | 'DUPLICATE_TRX_ID' | 'INVALID_AMOUNT' | 'ORDER_CLOSED';
   errorBn?: string;
   submission?: ManualBkashSubmissionDTO;
 } {
@@ -3122,6 +3122,14 @@ export function submitManualBkashPayment(input: {
       success: false,
       code: 'ORDER_NOT_FOUND',
       errorBn: 'প্রদত্ত অর্ডার নম্বরটি খুঁজে পাওয়া যায়নি।',
+    };
+  }
+
+  if (targetOrder.status === 'cancelled' || targetOrder.status === 'returned') {
+    return {
+      success: false,
+      code: 'ORDER_CLOSED',
+      errorBn: 'বাতিল বা রিটার্ন হওয়া অর্ডারে বিকাশ পেমেন্ট দাবি জমা দেওয়া যাবে না।',
     };
   }
 
@@ -3344,6 +3352,16 @@ export function reviewManualBkashSubmission(
   );
   if (!targetOrder) {
     return { success: false, errorBn: 'অর্ডারটি খুঁজে পাওয়া যায়নি।' };
+  }
+
+  if (
+    input.decision === 'approved' &&
+    (targetOrder.status === 'cancelled' || targetOrder.status === 'returned')
+  ) {
+    return {
+      success: false,
+      errorBn: 'বাতিল বা রিটার্ন হওয়া অর্ডারে বিকাশ পেমেন্ট অনুমোদন করা যাবে না।',
+    };
   }
 
   const trimmedTrx = input.trxId?.trim().toUpperCase();

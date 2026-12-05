@@ -247,7 +247,7 @@ export function OrdersGridMinimal({
           type="button"
           disabled={isBusy}
           onClick={() => onUpdateStatus([ord.orderNo!], 'confirmed')}
-          className="min-h-[34px] px-3 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+          className="min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
         >
           {isBusy ? (
             <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -265,7 +265,7 @@ export function OrdersGridMinimal({
           type="button"
           disabled={isBusy}
           onClick={() => onUpdateStatus([ord.orderNo!], 'packed')}
-          className="min-h-[34px] px-3 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+          className="min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
         >
           {isBusy && <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
           <span>{bn ? 'প্যাকড করুন' : 'Mark Packed'}</span>
@@ -279,7 +279,7 @@ export function OrdersGridMinimal({
           type="button"
           disabled={isBusy}
           onClick={() => onOpenDispatch(ord, 'ship')}
-          className="min-h-[34px] px-3 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+          className="min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
         >
           <Truck className="w-3.5 h-3.5" aria-hidden="true" />
           <span>{bn ? 'কুরিয়ার ও শিপ' : 'Courier & Ship'}</span>
@@ -294,7 +294,7 @@ export function OrdersGridMinimal({
             type="button"
             disabled={isBusy}
             onClick={() => onOpenDispatch(ord, 'out_for_delivery')}
-            className="min-h-[34px] px-3 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+            className="min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
           >
             <Truck className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{bn ? 'আউট ফর ডেলিভারি' : 'Out for Delivery'}</span>
@@ -326,7 +326,7 @@ export function OrdersGridMinimal({
           type="button"
           disabled={isBusy}
           onClick={() => onUpdateStatus([ord.orderNo!], 'delivered')}
-          className="min-h-[34px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-ink bg-bg text-ink hover:bg-ink hover:text-bg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors"
+          className="min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-ink bg-bg text-ink hover:bg-ink hover:text-bg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 transition-colors"
         >
           {isBusy ? (
             <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -344,7 +344,7 @@ export function OrdersGridMinimal({
           type="button"
           disabled={isBusy}
           onClick={() => onUpdateStatus([ord.orderNo!], 'returned')}
-          className="min-h-[34px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink hover:border-ink text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+          className="min-h-[44px] md:min-h-[34px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink hover:border-ink text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
         >
           {bn ? 'রিটার্ন সম্পন্ন' : 'Mark Returned'}
         </button>
@@ -377,7 +377,7 @@ export function OrdersGridMinimal({
               type="button"
               disabled={isSyncingTracking}
               onClick={onSyncTracking}
-              className="min-h-[36px] px-3 py-1.5 border border-border bg-bg hover:bg-surface text-ink font-medium rounded-[var(--radius-sm)] inline-flex items-center gap-1.5 text-xs transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 border border-border bg-bg hover:bg-surface text-ink font-medium rounded-[var(--radius-sm)] inline-flex items-center gap-1.5 text-xs transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${isSyncingTracking ? 'animate-spin' : ''}`}
@@ -396,10 +396,10 @@ export function OrdersGridMinimal({
                 ? 'সাপ্তাহিক ব্যাকআপের জন্য সব অর্ডার CSV ফাইলে ডাউনলোড করুন (Export Orders to CSV)'
                 : 'Download weekly backup of orders as CSV'
             }
-            className="min-h-[36px] px-3 py-1.5 border border-border bg-bg hover:bg-surface text-ink font-medium rounded-[var(--radius-sm)] inline-flex items-center gap-1.5 text-xs transition-colors cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 border border-border bg-bg hover:bg-surface text-ink font-medium rounded-[var(--radius-sm)] inline-flex items-center gap-1.5 text-xs transition-colors cursor-pointer whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
-            <span>{bn ? 'Export Orders to CSV' : 'Export Orders to CSV'}</span>
+            <span>{bn ? 'অর্ডার CSV এক্সপোর্ট' : 'Export Orders to CSV'}</span>
           </button>
 
           {!isVendor && (
@@ -407,7 +407,7 @@ export function OrdersGridMinimal({
               <button
                 type="button"
                 onClick={onOpenBulkCsv}
-                className="min-h-[36px] px-3 py-1.5 border border-border bg-bg hover:bg-surface text-ink font-medium rounded-[var(--radius-sm)] inline-flex items-center gap-1.5 text-xs transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 border border-border bg-bg hover:bg-surface text-ink font-medium rounded-[var(--radius-sm)] inline-flex items-center gap-1.5 text-xs transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Truck className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
                 <span>{bn ? 'কুরিয়ার CSV' : 'Courier CSV'}</span>
@@ -416,7 +416,7 @@ export function OrdersGridMinimal({
               <button
                 type="button"
                 onClick={onNewOrder}
-                className="min-h-[36px] px-3.5 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 font-semibold inline-flex items-center gap-1.5 text-xs transition-opacity cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] md:min-h-[36px] px-3.5 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 font-semibold inline-flex items-center gap-1.5 text-xs transition-opacity cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{bn ? 'নতুন অর্ডার' : 'New Order'}</span>
@@ -443,7 +443,7 @@ export function OrdersGridMinimal({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onStageFilterChange(tab.key)}
-                className={`px-3 py-2 text-xs whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                className={`min-h-[44px] md:min-h-[36px] px-3 py-2 text-xs whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
                   active
                     ? 'border-ink text-ink font-semibold'
                     : 'border-transparent text-muted hover:text-ink font-medium'
@@ -473,7 +473,7 @@ export function OrdersGridMinimal({
                   ? 'অর্ডার নম্বর, গ্রাহকের নাম, ফোন, কুরিয়ার বা ট্র্যাকিং কোড খুঁজুন...'
                   : 'Search order no, customer, phone, courier, or tracking...'
               }
-              className="w-full min-h-[38px] pl-9 pr-3 py-1.5 text-xs bg-bg text-ink border border-border rounded-[var(--radius-sm)] focus:outline-none focus:border-ink"
+              className="w-full min-h-[44px] md:min-h-[38px] pl-9 pr-3 py-1.5 text-base md:text-xs bg-bg text-ink border border-border rounded-[var(--radius-sm)] focus:outline-none focus:border-ink"
             />
           </div>
 
@@ -482,7 +482,7 @@ export function OrdersGridMinimal({
               aria-label={bn ? 'করণীয় ফিল্টার' : 'Filter by queue'}
               value={queueFilter}
               onChange={(e) => onQueueFilterChange(e.target.value as OrderQueueFilter)}
-              className="min-h-[38px] px-3 py-1.5 text-xs bg-bg text-ink border border-border rounded-[var(--radius-sm)] focus:outline-none focus:border-ink cursor-pointer"
+              className="min-h-[44px] md:min-h-[38px] px-3 py-1.5 text-base md:text-xs bg-bg text-ink border border-border rounded-[var(--radius-sm)] focus:outline-none focus:border-ink cursor-pointer"
             >
               <option value="ALL">
                 {bn ? 'সব করণীয়' : 'All Queues'}
@@ -703,6 +703,11 @@ export function OrdersGridMinimal({
                           <span className="font-mono text-muted">
                             {tracking.trackingCode}
                           </span>
+                          {tracking.hasInvalidTrackingCode && (
+                            <span className="text-[10px] font-medium text-rose-700 dark:text-rose-400">
+                              ({bn ? 'অবৈধ কোড' : 'Invalid code'})
+                            </span>
+                          )}
                         </>
                       )}
                       {tracking.trackingUrl && (
@@ -710,7 +715,7 @@ export function OrdersGridMinimal({
                           href={tracking.trackingUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-ink underline inline-flex items-center gap-0.5 ml-1"
+                          className="min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 px-1.5 md:px-0 text-ink underline inline-flex items-center justify-center gap-0.5 ml-1"
                         >
                           <span>{bn ? 'ট্র্যাকিং' : 'Track'}</span>
                           <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
@@ -926,9 +931,18 @@ export function OrdersGridMinimal({
                             </div>
 
                             {tracking.trackingCode ? (
-                              <p className="font-mono text-[11px] text-muted">
-                                {tracking.trackingCode}
-                              </p>
+                              <div className="space-y-0.5">
+                                <p className="font-mono text-[11px] text-muted">
+                                  {tracking.trackingCode}
+                                </p>
+                                {tracking.hasInvalidTrackingCode && (
+                                  <p className="text-[10px] font-medium text-rose-700 dark:text-rose-400">
+                                    {bn
+                                      ? 'অবৈধ ট্র্যাকিং কোড — এডিট করুন'
+                                      : 'Invalid tracking code — edit to fix'}
+                                  </p>
+                                )}
+                              </div>
                             ) : (
                               <p className="text-[11px] text-muted">
                                 {bn ? 'ট্র্যাকিং যুক্ত হয়নি' : 'No tracking yet'}
@@ -1015,6 +1029,8 @@ export function OrdersGridMinimal({
                             {!payment.hasPendingVerification &&
                               payment.isAdvanceMandatory &&
                               payment.verifiedPaidPoisha === 0 &&
+                              ord.status !== 'cancelled' &&
+                              ord.status !== 'returned' &&
                               !isVendor && (
                                 <button
                                   type="button"

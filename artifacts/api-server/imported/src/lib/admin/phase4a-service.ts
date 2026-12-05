@@ -1599,6 +1599,7 @@ export function verifyAdvancePayment(
   success: boolean;
   code?:
     | 'ORDER_NOT_FOUND'
+    | 'ORDER_CLOSED'
     | 'INVALID_TRX'
     | 'INVALID_AMOUNT'
     | 'AMOUNT_EXCEEDS_DUE'
@@ -1632,6 +1633,14 @@ export function verifyAdvancePayment(
   const order = state.orders.find((o) => o.orderNo.toUpperCase() === orderNo);
   if (!order) {
     return { success: false, code: 'ORDER_NOT_FOUND', errorBn: 'অর্ডারটি খুঁজে পাওয়া যায়নি।' };
+  }
+
+  if (order.status === 'cancelled' || order.status === 'returned') {
+    return {
+      success: false,
+      code: 'ORDER_CLOSED',
+      errorBn: 'বাতিল বা রিটার্ন হওয়া অর্ডারে অগ্রিম পেমেন্ট যাচাই বা যোগ করা যাবে না।',
+    };
   }
 
   const existing = (state.manualBkashSubmissions ?? []).find(
@@ -1871,6 +1880,25 @@ export function executeOrderGridAction(
       const prevStatus = ord.status;
       const changed = transition(payload.newStatus);
       if (!changed.success) { results.push({ orderNo: ord.orderNo, ok: false, messageBn: changed.errorBn || 'অবস্থা পরিবর্তন করা যায়নি।' }); continue; }
+      if (payload.newStatus === 'cancelled' || payload.newStatus === 'returned') {
+        const closedAt = new Date().toISOString();
+        let closedSubs = false;
+        for (const sub of erpState.manualBkashSubmissions ?? []) {
+          if (
+            sub.orderNo.toUpperCase() === ord.orderNo.toUpperCase() &&
+            (sub.status === 'pending_verification' || sub.status === 'under_review')
+          ) {
+            sub.status = 'rejected';
+            sub.reviewedByUsername = ctx.username;
+            sub.reviewedAt = closedAt;
+            sub.reviewNoteBn = 'অর্ডার বাতিল বা রিটার্ন হওয়ায় স্বয়ংক্রিয়ভাবে বাতিল হয়েছে।';
+            closedSubs = true;
+          }
+        }
+        if (closedSubs) {
+          writeErpState(erpState);
+        }
+      }
       ord.nextBestAction = deriveNextBestAction(ord);
 
       appendImmutableAuditLog(adminStore, {
@@ -1902,12 +1930,28 @@ export function executeOrderGridAction(
         '--',
         'pending',
         'test',
+        'tbd',
+        'xxx',
+        'dummy',
+        'sample',
+        'consignment_id=none',
       ]);
-      if (!nextTracking || nextTracking.length < 3 || placeholderTrackings.has(nextTracking.toLowerCase())) {
+      const lowerTracking = nextTracking.toLowerCase();
+      const validTrackingPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/;
+      if (
+        !nextTracking ||
+        nextTracking.length < 3 ||
+        nextTracking.length > 64 ||
+        placeholderTrackings.has(lowerTracking) ||
+        lowerTracking.includes('consignment_id=none') ||
+        /^[._-]+$/.test(nextTracking) ||
+        !validTrackingPattern.test(nextTracking)
+      ) {
         results.push({
           orderNo: ord.orderNo,
           ok: false,
-          messageBn: 'সঠিক কুরিয়ার ট্র্যাকিং কোড আবশ্যক (কমপক্ষে ৩ অক্ষর, N/A বা none গ্রহণযোগ্য নয়)।',
+          messageBn:
+            'সঠিক কুরিয়ার ট্র্যাকিং কোড আবশ্যক (URL, প্রশ্নবোধক চিহ্ন, N/A বা none গ্রহণযোগ্য নয়)।',
         });
         continue;
       }
@@ -1932,6 +1976,14 @@ export function executeOrderGridAction(
 
       const currentOrderNo = ord.orderNo;
       const nextProvider = payload.courierProvider ?? ord.courierProvider ?? 'steadfast';
+      if (nextProvider === 'redx') {
+        results.push({
+          orderNo: ord.orderNo,
+          ok: false,
+          messageBn: 'RedX কুরিয়ার বর্তমানে সক্রিয় নয়; Steadfast, Pathao, ডাক বিভাগ বা কাস্টম নির্বাচন করুন।',
+        });
+        continue;
+      }
       const dupTrackingOrder = erpState.orders.find(
         (other) =>
           other.orderNo !== currentOrderNo &&
