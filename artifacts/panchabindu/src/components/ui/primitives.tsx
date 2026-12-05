@@ -589,6 +589,7 @@ export interface InfoTooltipProps {
   impactBn?: string;
   impactEn?: string;
   locale?: 'bn' | 'en';
+  variant?: 'info' | 'exclaim';
   className?: string;
 }
 
@@ -602,6 +603,7 @@ export function InfoTooltip({
   impactBn,
   impactEn,
   locale,
+  variant = 'info',
   className,
 }: InfoTooltipProps) {
   const [open, setOpen] = React.useState(false);
@@ -696,8 +698,19 @@ export function InfoTooltip({
         }}
         className="inline-flex items-center justify-center w-11 h-11 -m-3 rounded-full text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-ink transition-colors cursor-pointer"
       >
-        <span className="inline-flex items-center justify-center w-5 h-5 rounded-full hover:bg-surface border border-transparent hover:border-border">
-          <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+        <span
+          className={cn(
+            'inline-flex items-center justify-center w-5 h-5 rounded-full transition-colors',
+            variant === 'exclaim'
+              ? 'border border-ink/50 bg-surface text-ink font-mono text-[11px] font-bold hover:bg-ink hover:text-bg'
+              : 'hover:bg-surface border border-transparent hover:border-border',
+          )}
+        >
+          {variant === 'exclaim' ? (
+            <span aria-hidden="true">!</span>
+          ) : (
+            <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          )}
         </span>
       </button>
 
@@ -739,5 +752,12 @@ export function InfoTooltip({
       )}
     </span>
   );
+}
+
+/**
+ * High-contrast `!` function explainer badge wrapping InfoTooltip with `variant="exclaim"`.
+ */
+export function FunctionInfoBadge(props: Omit<InfoTooltipProps, 'variant'>) {
+  return <InfoTooltip {...props} variant="exclaim" />;
 }
 

@@ -1080,6 +1080,7 @@ export function upsertPromoCodeRule(
     minOrderAmountPoisha: Poisha;
     maxDiscountCapPoisha: Poisha | null;
     vendorIdScope: string | null;
+    isActive?: boolean;
   }
 ): {
   success: boolean;
@@ -1104,6 +1105,13 @@ export function upsertPromoCodeRule(
     };
   }
 
+  if (input.discountType === 'percentage_bp' && input.discountValue > 10000) {
+    return {
+      success: false,
+      errorBn: 'শতকরা ডিসকাউন্ট ১০০% (10000 bp)-এর বেশি হতে পারবে না।',
+    };
+  }
+
   const promo: PromoRuleInput = {
     code: cleanCode,
     discountType: input.discountType,
@@ -1111,7 +1119,7 @@ export function upsertPromoCodeRule(
     minOrderSubtotalPoisha: input.minOrderAmountPoisha,
     maxDiscountPoisha: input.maxDiscountCapPoisha,
     allowedVendorIds: input.vendorIdScope ? [input.vendorIdScope] : [],
-    isActive: true,
+    isActive: input.isActive ?? true,
     expiresAt: '2027-12-31T23:59:59.000Z',
   };
 

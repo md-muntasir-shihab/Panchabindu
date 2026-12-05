@@ -2430,8 +2430,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           key: 'finance_product360',
           labelBn: 'ফাইন্যান্স ও মানি-ম্যাপ',
           labelEn: 'Finance & Money Map',
-          fullLabelBn: 'ফাইন্যান্স, মানি-ম্যাপ, প্রোমো ও প্রোডাক্ট ৩৬০',
-          fullLabelEn: 'Finance, Money Map, Promo & Product 360',
+          fullLabelBn: 'ফাইন্যান্স, মানি-ম্যাপ, ভ্যাট ও প্রোমো',
+          fullLabelEn: 'Finance, Money Map, VAT & Promo',
           icon: <TrendingUp className="w-4 h-4 shrink-0" aria-hidden="true" />,
         },
       ],
@@ -4054,7 +4054,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         )}
 
         {/* ==================================================================
-            TAB: FINANCE, ACCOUNTING, VAT, REFUNDS & PRODUCT 360
+            TAB: FINANCE, MONEY MAP, ACCOUNTING, VAT & PROMOS
            ================================================================== */}
         {activeTab === 'finance_product360' && (
           <FinanceProduct360AndExpensesPanel
@@ -4067,6 +4067,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             moneyMapPnl={snapshot.moneyMapPnl ?? null}
             expenses={snapshot.expenses ?? []}
             promoCodes={snapshot.promoCodes ?? []}
+            flashCampaigns={snapshot.phase7Overview?.flashCampaigns ?? []}
+            flashCampaignsEnabled={snapshot.phase7Overview?.flashCampaignsEnabled ?? false}
             executiveAccounting={snapshot.phase7Overview?.executiveAccounting ?? null}
             customerRefunds={snapshot.phase7Overview?.customerRefunds ?? []}
             availableOrderNos={orders.map((o) => o.orderNo!).filter(Boolean)}
