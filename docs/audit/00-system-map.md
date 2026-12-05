@@ -1,6 +1,6 @@
 # 00 — System Map (Panchabindu Storefront & Consignment Platform)
 
-> Living architectural map maintained across page-by-page audits. Updated: 2026-11-30 (Full `/admin` panel audit Baseline — 17 tabs mapped).
+> Living architectural map maintained across page-by-page audits. Updated: 2026-12-01 (4-Screen Re-Audit Baseline on `audit/4-screens-2026-12-01`; prior baseline: 2026-11-30 Full `/admin` panel audit — 17 tabs mapped).
 
 ## 1. Tech Stack & Runtime
 
@@ -12,6 +12,16 @@
 | Shared Packages | `@workspace/api-server`, `@workspace/panchabindu`, `@workspace/scripts`, `lib/*` | pnpm workspaces + `pnpm-lock.yaml` |
 | Dev Preview Server | `node scripts/src/preview.mjs` (proxies SPA + Express API) | Strict auth by default (`PANCHABINDU_BYPASS_AUTH` defaults to `'0'`; bypass disabled outright on the shared preview port 3000); exits if `NODE_ENV=production` or `VERCEL` |
 | Language & Currency | Bilingual `BN` (default) / `EN`, currency `BDT` stored in integer `poisha` (`100 poisha = 1 BDT`) | `artifacts/panchabindu/src/lib/storefront/*` |
+
+## 1.1 Environment Capability Report & .env Safety Gate (2026-12-01)
+
+- **`.env` Safety Gate Verdict**: **SAFE (Local Sandbox)** `[EXECUTED]` — `.env.local` (gitignored) sets only `PANCHAGARH_ENABLE_SANDBOX_AUTH=1`. No `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, or production secrets are configured locally; `.env.example` contains empty template placeholders only.
+- **Shell & Package Installation**: Windows PowerShell 5.1, Node `v26.13.1` (`nvm` also has `v22.20.0` matching CI `"engines": "22.x"`), `pnpm 12.23.0` (`pnpm install --frozen-lockfile` exits `0`), Python `3.12.10` (`venv` + `pip`) `[EXECUTED]`.
+- **Local App Startup & Dev Persistence**: `scripts/src/preview.mjs` boots Express 5 + Vite SPA with strict auth default (`PANCHABINDU_BYPASS_AUTH='0'`, disabled outright on port 3000) and isolated local JSON persistence (`runtime-persistence.ts` / `.data/*.json` temp fixtures; PostgreSQL/Supabase mode inactive when `DATABASE_URL` is unset) `[TRACED]` / `[EXECUTED]`.
+- **Real Browser & Accessibility**: Playwright `1.65.1` with cached Chromium (`chromium-1255`), Firefox (`firefox-1572`), WebKit (`webkit-2388`), `@axe-core/playwright ^4.14.0`, and `@lhci/cli 0.16.1` + Google Chrome `[EXECUTED]`.
+- **Git & Scanners**: `git` clean on audit branch `audit/4-screens-2026-12-01` (`main` untouched); `gitleaks 8.30.1`, `osv-scanner 2.7.1`, `knip 6.49.0`, `madge 8.0.0`, `semgrep 1.187.0` (`.venv`), `schemathesis 4.34.4` (`.venv`) `[EXECUTED]`.
+- **Blocked Capabilities**: Docker / WSL (`docker` absent, `wsl -l -q` empty `[EXECUTED]`) -> OWASP ZAP Baseline and `testssl.sh` marked `BLOCKED` in `docs/audit/01-toolchain.md`.
+- **Web Search**: Available for live threat/advisory research in M2–M5 `[TRACED]`.
 
 ## 2. Application Routes (Client SPA — `artifacts/panchabindu/src/App.tsx`)
 
@@ -28,9 +38,10 @@
 | `/legal/:slug` | `LegalPage` | Public Customer | NOT YET PROVIDED (smoke-checked as consumer) |
 | `/vendor` | `VendorClient` | Vendor (RBAC protected; hidden from public storefront nav) | NOT YET PROVIDED |
 | `/admin` (Shell, Auth/2FA, Dashboard, Today Screen) | `AdminErpClient` -> `AdminCommandDashboard`, `AdminNotificationCenter`, `AccountSecurity`, `TodayScreen` | Admin / Staff / Super Admin (RBAC) | IN AUDIT (2026-11-30) |
-| `/admin` (Orders Grid, Smart Order Entry & Sheets) | `AdminErpClient` -> `OrdersGridMinimal`, `OrderDetailsSheet`, `OrderDispatchSheet`, `CourierBulkCsvPanel`, `OrderPrintPreviewSheet`, Smart Order Form | Admin / Marketing / Packaging / Super Admin (RBAC) | **AUDITED (2026-11-21/24)** + re-auditing |
-| `/admin` (Print Engine & Invoice Studio) | `AdminErpClient` -> `PrintEnginePanel` (`Print queue`, `Template settings`, `Print history`) + `OrderPrintPreviewSheet` + `/api/print/:orderNo` | Super Admin (full) / Warehouse & Ops Staff (`print_engine:create`, Part 3 server-redacted) | **AUDITED (2026-11-21)** + re-auditing |
-| `/admin` (Courier 360) | `AdminErpClient` -> `CourierAndEscrowPanel` (`ops`), `CourierReceivablesPanel` | Super Admin / Packaging / Marketing (role-gated subtabs) | **AUDITED (2026-11-24)** + re-auditing |
+| `/admin` (Orders Grid & Verification — `orders_grid`) | `AdminErpClient` -> `OrdersGridMinimal`, `OrderDetailsSheet`, `OrderDispatchSheet`, `CourierBulkCsvPanel` modal, `OrderPrintPreviewSheet` | Admin / Marketing / Packaging / Super Admin (RBAC) | **AUDITED & FIXED (2026-12-05)** (`orders-grid-2026-12-05.md`) |
+| `/admin` (Smart Order Entry — `smart_order_entry`) | `AdminErpClient` -> Smart Order Form (`createSmartAdminOrder`, phone lookup, 64-district/Pathao geo, margin math) | Admin / Marketing / Super Admin (RBAC) | **AUDITED & FIXED (2026-12-05)** (`smart-order-entry-2026-12-05.md`) |
+| `/admin` (Print Engine & Invoice Studio — `print_engine`) | `AdminErpClient` -> `PrintEnginePanel` (`Print queue`, `Template settings`, `Print history`) + `OrderPrintPreviewSheet` + `/api/print/:orderNo` | Super Admin (full) / Warehouse & Ops Staff (`print_engine:create`, Part 3 server-redacted) | **PROVIDED NOW (2026-12-01 re-audit)** (prior: **AUDITED (2026-11-21)** & 2026-11-30) |
+| `/admin` (Courier 360, Manifest & Rates — `courier_360`) | `AdminErpClient` -> `Courier360AndRatesPanel` (`courier-and-escrow-panel.tsx`), `CourierReceivablesPanel`, `CourierBulkCsvPanel` | Super Admin / Packaging / Marketing (role-gated subtabs) | **PROVIDED NOW (2026-12-01 re-audit)** (prior: **AUDITED (2026-11-24)** & 2026-11-30) |
 | `/admin` (Vendors Hub & Payouts) | `AdminErpClient` -> `VendorsHubPanel` (directory, approvals, ledger/supply, perf, commissions, KYC/360° drawer), `VendorPayoutsLedgerPanel` | Super Admin (finance/control) / Staff (consignment supply intake) | **AUDITED (2026-11-24)** + re-auditing |
 | `/admin` (Product & Category Studio) | `AdminErpClient` -> `ProductManagementStudioPanel` (4 tabs + 4 modals) + `CatalogImportPanel` + `/api/catalog/import` + `/api/media` | Super Admin (catalog/category/CSV/media/publish writes) + Marketing Manager (review moderation) | **AUDITED (2026-11-21)** + re-auditing |
 | `/admin` (Finance & Product 360) | `AdminErpClient` -> `FinanceProduct360AndExpensesPanel` | Super Admin (Money Map / P&L / Product 360 / refunds) + Marketing (ad spend / promo codes) | **AUDITED (2026-11-24)** + re-auditing |

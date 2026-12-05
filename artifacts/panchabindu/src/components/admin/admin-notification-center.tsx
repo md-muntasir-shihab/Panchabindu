@@ -22,7 +22,13 @@ import { ResponsiveSheet } from '../ui/responsive-sheet';
 
 export interface AdminNotificationItem {
   id: string;
-  type: 'vendor_approval' | 'stock_alert' | 'order_alert' | 'address_alert';
+  type:
+    | 'vendor_approval'
+    | 'stock_alert'
+    | 'order_alert'
+    | 'address_alert'
+    | 'crm_inbox'
+    | 'system_alert';
   titleBn: string;
   titleEn: string;
   descBn: string;
@@ -36,7 +42,13 @@ export interface AdminNotificationItem {
 
 export type AdminNotificationLocale = 'bn' | 'en';
 
-type NotificationFilterKey = 'all' | 'vendor_approval' | 'stock_alert' | 'order_alert';
+type NotificationFilterKey =
+  | 'all'
+  | 'order_alert'
+  | 'vendor_approval'
+  | 'stock_alert'
+  | 'crm_inbox'
+  | 'system_alert';
 
 export interface AdminNotificationCenterProps {
   locale: AdminNotificationLocale;
@@ -176,11 +188,13 @@ export function AdminNotificationCenter({
       notifications.filter((n) => predicate(n) && !readSet.has(n.id)).length;
     return {
       all: notifications.filter((n) => !readSet.has(n.id)).length,
-      vendor_approval: unreadBy((n) => n.type === 'vendor_approval'),
-      stock_alert: unreadBy((n) => n.type === 'stock_alert'),
       order_alert: unreadBy(
         (n) => n.type === 'order_alert' || n.type === 'address_alert'
       ),
+      vendor_approval: unreadBy((n) => n.type === 'vendor_approval'),
+      stock_alert: unreadBy((n) => n.type === 'stock_alert'),
+      crm_inbox: unreadBy((n) => n.type === 'crm_inbox'),
+      system_alert: unreadBy((n) => n.type === 'system_alert'),
     } as Record<NotificationFilterKey, number>;
   }, [notifications, readSet]);
 
@@ -202,9 +216,11 @@ export function AdminNotificationCenter({
 
   const filterChips: Array<{ key: NotificationFilterKey; bn: string; en: string }> = [
     { key: 'all', bn: 'সব', en: 'All' },
-    { key: 'vendor_approval', bn: 'ভেন্ডর', en: 'Vendor' },
-    { key: 'stock_alert', bn: 'স্টক', en: 'Stock' },
-    { key: 'order_alert', bn: 'অর্ডার', en: 'Orders' },
+    { key: 'order_alert', bn: 'অর্ডার ও কুরিয়ার', en: 'Orders & Courier' },
+    { key: 'vendor_approval', bn: 'ভেন্ডর ও পেআউট', en: 'Vendors & Payouts' },
+    { key: 'stock_alert', bn: 'স্টক ও পণ্য', en: 'Stock & Catalog' },
+    { key: 'crm_inbox', bn: 'ইনবক্স ও CRM', en: 'Inbox & CRM' },
+    { key: 'system_alert', bn: 'সিস্টেম', en: 'System' },
   ];
 
   return (

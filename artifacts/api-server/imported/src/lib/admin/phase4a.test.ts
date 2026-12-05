@@ -19,6 +19,7 @@ import {
   getCurrentTotpCodeForUser,
   getSingleOrderForActorOr404,
   upsertCustomRolePermissionMatrix,
+  verifyAdvancePayment,
 } from './phase4a-service';
 
 test('Phase 4A Case 1: Strict Login, First-Login Gate, and Super Admin User Creation', () => {
@@ -565,6 +566,124 @@ test('all-stage order editing works on packed, shipped, and advance-paid orders 
     });
     assert.equal(duplicateTrack.results[0].ok, false);
   }
+
+  // 7) Security/Integrity regressions: reject URL/query-fragment tracking codes, retired redx,
+  //    and advance verification/submission on cancelled or returned orders.
+  for (const corruptedCode of [
+    'NG/?CONSIGNMENT_ID=NONE',
+    'NG/?CONSIGNMENT_ID=NONEASAAS',
+    'https://evil.test/track',
+    'javascript:alert(1)',
+  ]) {
+    const rejectedTrack = executeOrderGridAction(actor, {
+      orderNos: [orderNo],
+      actionType: 'attach_tracking',
+      courierProvider: 'pathao',
+      trackingCode: corruptedCode,
+    });
+    assert.equal(
+      rejectedTrack.results[0].ok,
+      false,
+      `Expected corrupted tracking "${corruptedCode}" to be rejected`
+    );
+  }
+
+  const redxTrack = executeOrderGridAction(actor, {
+    orderNos: [orderNo],
+    actionType: 'attach_tracking',
+    courierProvider: 'redx',
+    trackingCode: 'RX-999111',
+  });
+  assert.equal(redxTrack.results[0].ok, false);
+
+  const pendingOrderForCancel = beforeShipEdit.orders.find(
+    (o) => o.status === 'pending_confirmation' && o.orderNo !== orderNo
+  );
+  if (pendingOrderForCancel) {
+    const cancelRes = executeOrderGridAction(actor, {
+      orderNos: [pendingOrderForCancel.orderNo],
+      actionType: 'update_status',
+      newStatus: 'cancelled',
+    });
+    assert.equal(cancelRes.results[0].ok, true);
+    const verifyClosed = verifyAdvancePayment(actor, {
+      orderNo: pendingOrderForCancel.orderNo,
+      trxId: 'CAN998877',
+      amountPoisha: 10000,
+      reasonBn: 'বাতিল অর্ডার যাচাই পরীক্ষা',
+    });
+    assert.equal(verifyClosed.success, false);
+    assert.equal(verifyClosed.code, 'ORDER_CLOSED');
+  }
+});
+
+test('Smart Order Entry: rejects archived products and incorporates repeat-return history in risk score', () => {
+  const actor = getActorSecurityContext('usr-super-admin')!;
+  const snapshotBefore = readErpState();
+  const sampleProduct = snapshotBefore.products.find((p) => p.variants.some((v) => v.stockAvailable > 0))!;
+  const sampleVariant = sampleProduct.variants.find((v) => v.stockAvailable > 0)!;
+
+  // Archived product must be rejected
+  const origStatus = sampleProduct.status;
+  sampleProduct.status = 'archived';
+  writeErpState(snapshotBefore);
+  try {
+    const archivedTry = createSmartAdminOrder(actor, {
+      idempotencyKey: `smart-arch-${Date.now()}`,
+      customerName: 'Archived Guard',
+      customerPhone: '01755001122',
+      districtId: 47,
+      upazilaId: 365,
+      streetAddress: 'House 2, Road 3, Savar',
+      landmark: '',
+      source: 'facebook',
+      deliveryMethod: 'courier',
+      paymentMethod: 'cod',
+      advancePaidPoisha: 0,
+      customerNote: '',
+      internalStaffNote: '',
+      items: [{ productId: sampleProduct.productId, variantId: sampleVariant.variantId, quantity: 1 }],
+    });
+    assert.equal(archivedTry.success, false);
+  } finally {
+    const restore = readErpState();
+    const p = restore.products.find((x) => x.productId === sampleProduct.productId)!;
+    p.status = origStatus;
+    writeErpState(restore);
+  }
+
+  // Repeat-return customer must reflect returned history in risk score instead of hardcoded (0, 0)
+  const repeatPhone = '01755009988';
+  const freshState = readErpState();
+  freshState.orders.push({
+    ...freshState.orders[0],
+    id: `ord-ret-test-${Date.now()}`,
+    orderNo: `ORD-RET-${Date.now().toString().slice(-4)}`,
+    customerPhone: repeatPhone,
+    status: 'returned',
+  });
+  writeErpState(freshState);
+
+  const repeatOrder = createSmartAdminOrder(actor, {
+    idempotencyKey: `smart-repeat-${Date.now()}`,
+    customerName: 'Repeat Returner',
+    customerPhone: repeatPhone,
+    districtId: 47,
+    upazilaId: 365,
+    streetAddress: 'House 2, Road 3, Savar',
+    landmark: '',
+    source: 'facebook',
+    deliveryMethod: 'courier',
+    paymentMethod: 'cod',
+    advancePaidPoisha: 0,
+    customerNote: '',
+    internalStaffNote: '',
+    duplicateOverrideReason: 'কাস্টমার ফোনে পুনরায় কনফার্ম করেছেন',
+    items: [{ productId: sampleProduct.productId, variantId: sampleVariant.variantId, quantity: 1 }],
+  });
+  assert.equal(repeatOrder.success, true, repeatOrder.errorBn);
+  const createdRec = readErpState().orders.find((o) => o.orderNo === repeatOrder.orderNo)!;
+  assert.ok(createdRec.riskScore > 0, `Expected non-zero risk score for repeat returner, got ${createdRec.riskScore}`);
 });
 
 

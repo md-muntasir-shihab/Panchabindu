@@ -1805,6 +1805,16 @@ export function createStorefrontOrder(input: CreateOrderInput, customerSessionTo
       };
     }
 
+    if (
+      foundProduct.status === 'archived' ||
+      foundProduct.status === 'draft'
+    ) {
+      return {
+        success: false,
+        errorBn: `"${foundProduct.nameBn}" পণ্যটি বর্তমানে সক্রিয় নয় বা আর্কাইভ করা হয়েছে।`,
+      };
+    }
+
     const trueAvailable = Math.max(
       0,
       Math.min(
@@ -1974,9 +1984,19 @@ function isCustomerPhoneBlacklisted(rawPhone: string): boolean {
 }
 
   const isCustomerBlacklisted = isCustomerPhoneBlacklisted(input.customerPhone);
+  const normalizedCustomerPhone = normalizeBdPhone(input.customerPhone);
+  const customerHistoryOrders = normalizedCustomerPhone
+    ? state.orders.filter(
+        (o) => normalizeBdPhone(o.customerPhone) === normalizedCustomerPhone
+      )
+    : [];
+  const customerTotalOrders = customerHistoryOrders.length;
+  const customerReturnedOrders = customerHistoryOrders.filter(
+    (o) => o.status === 'returned' || o.status === 'return_initiated'
+  ).length;
   const riskEval = calculateOrderRiskScore({
-    customerTotalOrders: 0,
-    customerReturnedOrders: 0,
+    customerTotalOrders,
+    customerReturnedOrders,
     isCustomerBlacklisted,
     addressQualityScore: addrQuality.score,
     districtSuccessRateBp: 9000,
@@ -3093,7 +3113,7 @@ export function submitManualBkashPayment(input: {
   submittedByUsername?: string;
 }): {
   success: boolean;
-  code?: 'ORDER_NOT_FOUND' | 'DUPLICATE_TRX_ID' | 'INVALID_AMOUNT';
+  code?: 'ORDER_NOT_FOUND' | 'DUPLICATE_TRX_ID' | 'INVALID_AMOUNT' | 'ORDER_CLOSED';
   errorBn?: string;
   submission?: ManualBkashSubmissionDTO;
 } {
@@ -3122,6 +3142,14 @@ export function submitManualBkashPayment(input: {
       success: false,
       code: 'ORDER_NOT_FOUND',
       errorBn: 'প্রদত্ত অর্ডার নম্বরটি খুঁজে পাওয়া যায়নি।',
+    };
+  }
+
+  if (targetOrder.status === 'cancelled' || targetOrder.status === 'returned') {
+    return {
+      success: false,
+      code: 'ORDER_CLOSED',
+      errorBn: 'বাতিল বা রিটার্ন হওয়া অর্ডারে বিকাশ পেমেন্ট দাবি জমা দেওয়া যাবে না।',
     };
   }
 
@@ -3344,6 +3372,16 @@ export function reviewManualBkashSubmission(
   );
   if (!targetOrder) {
     return { success: false, errorBn: 'অর্ডারটি খুঁজে পাওয়া যায়নি।' };
+  }
+
+  if (
+    input.decision === 'approved' &&
+    (targetOrder.status === 'cancelled' || targetOrder.status === 'returned')
+  ) {
+    return {
+      success: false,
+      errorBn: 'বাতিল বা রিটার্ন হওয়া অর্ডারে বিকাশ পেমেন্ট অনুমোদন করা যাবে না।',
+    };
   }
 
   const trimmedTrx = input.trxId?.trim().toUpperCase();

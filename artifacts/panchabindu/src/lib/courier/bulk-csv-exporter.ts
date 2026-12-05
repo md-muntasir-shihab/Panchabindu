@@ -202,7 +202,11 @@ export function escapeCsvCell(raw: string | number | null | undefined): string {
     firstVisibleChar === '+' ||
     firstVisibleChar === '-' ||
     firstVisibleChar === '@' ||
-    firstVisibleChar === '|'
+    firstVisibleChar === '|' ||
+    firstVisibleChar === '\uFF1D' ||
+    firstVisibleChar === '\uFF0B' ||
+    firstVisibleChar === '\uFF0D' ||
+    firstVisibleChar === '\uFF20'
       ? `'${normalized}`
       : normalized;
   if (/[",\n\r]/.test(safe) || safe.startsWith("'")) {

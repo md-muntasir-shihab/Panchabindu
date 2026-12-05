@@ -55,7 +55,7 @@ import type {
 import type { MinimalOrderRow } from './orders-grid-minimal';
 import type { PublicSafeSiteSettingsDTO } from '@/lib/db/repository';
 
-export interface ProductCatalogOption {
+interface ProductCatalogOption {
   productId?: string;
   nameBn?: string;
   nameEn?: string;
@@ -994,7 +994,7 @@ export function OrderDetailsSheet({
           return;
         }
         if (staffNote.trim() !== (order.internalStaffNote ?? '').trim()) {
-          await fetch('/api/admin/workspace', {
+          const noteRes = await fetch('/api/admin/workspace', {
             method: 'POST',
             headers: adminMutationHeaders(),
             body: JSON.stringify({
@@ -1004,6 +1004,23 @@ export function OrderDetailsSheet({
               staffNote: staffNote.trim(),
             }),
           });
+          const noteData = (await noteRes.json().catch(() => ({}))) as {
+            success?: boolean;
+            errorBn?: string;
+            results?: Array<{ ok: boolean; messageBn?: string }>;
+          };
+          if (!noteRes.ok || !noteData.success) {
+            setPanelFeedback({
+              type: 'error',
+              text:
+                noteData.errorBn ||
+                noteData.results?.[0]?.messageBn ||
+                (bn
+                  ? 'স্টাফ নোট সংরক্ষণ করা যায়নি।'
+                  : 'Could not save staff note.'),
+            });
+            return;
+          }
         }
         completedSteps.push(bn ? 'কুরিয়ার ও নোট' : 'courier & notes');
       }

@@ -1,7 +1,22 @@
 # Audit Progress
 
-- **Current Phase**: Full Admin ERP (`/admin` A-to-Z Audit, Security Research & Root-Cause Auto-Fix) completed on branch `audit/admin-panel-full-2026-11-30`.
-- **Active Branch**: `audit/admin-panel-full-2026-11-30` (`main` untouched).
+- **Current Phase**: 4-Screen Re-Audit, Threat Research, Root-Cause Fix & Verification (`orders_grid`, `smart_order_entry`, `courier_360`, `print_engine`) on branch `audit/4-screens-2026-12-01` (building on 2026-11-30 Full Admin ERP audit).
+- **Active Branch**: `audit/4-screens-2026-12-01` (`main` untouched).
+
+## 4-Screen Re-Audit Progress (2026-12-01 — `audit/4-screens-2026-12-01`)
+
+| Milestone | Scope | Status | Evidence |
+| --- | --- | --- | --- |
+| **M1** | Audit branch (`audit/4-screens-2026-12-01`), `.env` safety gate, pinned toolchain installs (`knip@6.49.0`, `madge@8.0.0`, `@lhci/cli@0.16.1`, `.venv` `semgrep==1.187.0` + `schemathesis==4.34.4`), `knip.json`, `audit:*` scripts, and global baseline scans | **DONE (`[EXECUTED]`)** | `docs/audit/01-toolchain.md` § 1B, `docs/audit/00-system-map.md` § 1.1 |
+| **M2** | Screen 1: `02. ORDERS — Orders Grid & Verification` (`orders_grid`) | **DONE (`[EXECUTED]`)** | `docs/audit/pages/orders-grid-threats.md`, `docs/audit/pages/orders-grid-2026-12-05.md` (`b1c1b77`) |
+| **M3** | Screen 2: `02. ORDERS — Smart Order Entry` (`smart_order_entry`) | **DONE (`[EXECUTED]`)** | `docs/audit/pages/smart-order-entry-threats.md`, `docs/audit/pages/smart-order-entry-2026-12-05.md` (`d318764`) |
+| **M4** | Screen 3: `06. COURIER — Courier 360, Manifest & Rates` (`courier_360`) | **QUEUED** | — |
+| **M5** | Screen 4: `10. PRINT & INVOICE — Print Engine & Invoice Studio` (`print_engine`) | **QUEUED** | — |
+| **M6** | Final Whole-Project Verification, Shared-Consumer Re-Test & Reconciliation | **PLANNED** | — |
+
+## Full Admin ERP Carryover (2026-11-30 — `audit/admin-panel-full-2026-11-30`)
+
+- **Prior Phase**: Full Admin ERP (`/admin` A-to-Z Audit, Security Research & Root-Cause Auto-Fix) completed on branch `audit/admin-panel-full-2026-11-30`.
 - **Resolved Carryover Findings**:
   - `AUTH-01`: Removed remaining `bg_admin_session_token` sessionStorage reads/writes from `admin-erp-client.tsx`.
   - `CRM-01` / `CRM-02`: Enforced fraud blacklist across `createStorefrontOrder`, `updateFullOrderDetails`, and `recoverAbandonedCartToOrder`; aligned UI `fraudScore`.
@@ -35,6 +50,8 @@
 5. `/admin` — Vendors & Payouts money-core security trace (`audit/admin-panel-2026-11-24`, `[TRACED]`) — doc: `modules/vendors-payouts-security-trace-2026-11-24.md`
 6. Storefront shared pages (loading/404/error) + AUTH-01 frontend cleanup phase 1 (`audit/account-2026-11-24`)
 7. `/admin` — **Full Admin ERP (all 17 tabs, sheets, modals, auth & APIs)** (`audit/admin-panel-full-2026-11-30`) — doc: `pages/admin-full-audit-2026-11-30.md` (**DONE** `[EXECUTED]`)
+8. `/admin` — **Orders Grid & Verification (`orders_grid`) + 4 Sheets & Message Studio** (`audit/4-screens-2026-12-01`) — docs: `pages/orders-grid-threats.md`, `pages/orders-grid-2026-12-05.md` (**DONE** `[EXECUTED]`)
+9. `/admin` — **Smart Order Entry (`smart_order_entry`)** (`audit/4-screens-2026-12-01`) — docs: `pages/smart-order-entry-threats.md`, `pages/smart-order-entry-2026-12-05.md` (**DONE** `[EXECUTED]`)
 
 ## Open findings
 - **CONTROL-CENTER-01**: **RESOLVED (`audit/admin-panel-full-2026-11-30`)** (`admin-full-panel-audit-browser.mjs` + `admin-auth-csrf-abuse.test.mjs` + `gitleaks` + `pnpm audit` executed).

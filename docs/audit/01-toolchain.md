@@ -1,27 +1,60 @@
 # 01 — Audit Toolchain & Security Scanners
 
-> Updated: 2026-11-30. All npm packages installed strictly from official npm registry; native binaries installed via official `winget` sources.
+> Updated: 2026-12-01 (Milestone M1 Baseline on `audit/4-screens-2026-12-01`). All npm packages installed strictly from official npm registry (`pnpm add -Dw --save-exact`); native binaries installed via official `winget` sources; Python SAST/API tools installed in isolated local `.venv` from PyPI.
 
 ## 1. Installed & Available Tools (`[EXECUTED]`)
 
 | Category | Tool | Version / Source | How to Run |
 | --- | --- | --- | --- |
-| Static Analysis & Security/A11y Lint | `eslint` + `typescript-eslint` + `eslint-plugin-security` + `eslint-plugin-jsx-a11y` + `@eslint/js` | `eslint ^10.15.0`, `eslint-plugin-security ^4.2.1`, `eslint-plugin-jsx-a11y ^6.10.2` (root `eslint.config.mjs`) | `npm run audit:eslint` |
+| Static Analysis & Security/A11y Lint | `eslint` + `typescript-eslint` + `eslint-plugin-security` + `eslint-plugin-jsx-a11y` + `@eslint/js` | `eslint ^10.15.0`, `eslint-plugin-security ^4.2.1`, `eslint-plugin-jsx-a11y ^6.10.2` (root `eslint.config.mjs`) | `npm run audit:eslint`, `audit:eslint:orders`, `audit:eslint:print`, `audit:eslint:catalog`, `audit:eslint:courier` |
 | Type Safety | TypeScript (`tsc --build`, workspace `typecheck`) | `typescript ~5.9.3` | `npm run typecheck` |
-| Dependency & Supply Chain Audit | `OSV-Scanner` (`winget` `Google.OSVScanner`) + `pnpm audit` | `osv-scanner 2.7.1` (`osv-scalibr 0.5.3`), `pnpm 12.23.0` | `osv-scanner --lockfile=pnpm-lock.yaml` / `pnpm audit` |
-| Secret Scanning | `Gitleaks` (`winget` `Gitleaks.Gitleaks`) | `gitleaks 8.30.1` (uses `.gitleaks.toml`) | `gitleaks detect --source="." --verbose` / `gitleaks git --verbose` |
-| Real Browser & Responsive QA | Playwright Chromium, Firefox & WebKit | `playwright ^1.65.0` (`chromium 159.0.8154.6`, `firefox 159.0`, `webkit 27.2`) | `npm run test:home:browser` / Playwright audit scripts |
+| Dependency & Supply Chain Audit | `OSV-Scanner` (`winget` `Google.OSVScanner`) + `pnpm audit` | `osv-scanner 2.7.1` (`osv-scalibr 0.5.3`), `pnpm 12.23.0` | `npm run audit:osv` (`osv-scanner --lockfile=pnpm-lock.yaml`) / `pnpm audit` |
+| Secret Scanning | `Gitleaks` (`winget` `Gitleaks.Gitleaks`) | `gitleaks 8.30.1` (uses `.gitleaks.toml`) | `npm run audit:gitleaks` / `gitleaks detect --source="." --no-banner --redact` |
+| Real Browser & Responsive QA | Playwright Chromium, Firefox & WebKit | `playwright ^1.65.1` (`chromium-1255`, `firefox-1572`, `webkit-2388`) | `npm run test:orders:browser`, `npm run test:print:browser`, etc. |
 | Accessibility Scanner | `@axe-core/playwright` (WCAG 2.0/2.1 A + AA) | `@axe-core/playwright ^4.14.0` | Used in Playwright browser audit scripts |
-| API & Contract Regression | Node built-in `node:test` + live HTTP probes | Node `v26.13.1` (`nvm` also has `v22.20.0` matching CI) | `npm run test:payments --workspace=@workspace/scripts` / API scripts |
-| Domain & RBAC Security Suites | `tsx --test` isolated fixtures | `@workspace/scripts` | `npm run test:domain --workspace=@workspace/scripts`, `npm run test:security --workspace=@workspace/scripts` |
-| Dead Code & Dependency Graph | `knip` & `madge` | Installed via `npx` / `@workspace/scripts` workflow | `npx --yes knip` / `npx --yes madge --circular --extensions ts,tsx artifacts/panchabindu/src artifacts/api-server/src` |
+| Performance & Web Vitals | `@lhci/cli` (Lighthouse CI + local Google Chrome) | `@lhci/cli 0.16.1` (pinned root `devDependencies`) | `npm run audit:lhci -- --url=http://127.0.0.1:3100/admin` / `npx lhci --version` |
+| Dead Code & Dependency Graph | `knip` & `madge` | `knip 6.49.0`, `madge 8.0.0` (pinned root `devDependencies`, root `knip.json`) | `npm run audit:knip` / `npm run audit:madge` |
+| Deep SAST (Native Windows `.venv`) | `semgrep` CE (Python `3.12.10` isolated `.venv`) | `semgrep 1.187.0` (`.venv\Scripts\semgrep.exe`) | `.\.venv\Scripts\semgrep.exe --metrics=off --config p/typescript --config p/react --config p/owasp-top-ten <paths>` |
+| OpenAPI Fuzzing (Native `.venv`) | `schemathesis` (Python `3.12.10` isolated `.venv`) | `schemathesis 4.34.4` (`.venv\Scripts\schemathesis.exe`) | `.\.venv\Scripts\schemathesis.exe run lib/api-spec/openapi.yaml --url http://127.0.0.1:3100/api` (note: `openapi.yaml` covers `/page-data` and `/healthz` only `[TRACED]`; admin/print routes covered by Node `node:test` / abuse suites) |
+| API & Contract Regression | Node built-in `node:test` + live HTTP probes | Node `v26.13.1` (`nvm` also has `v22.20.0` matching CI `"engines": "22.x"`) | `npm run test:orders:api`, `npm run test:print:api`, `npm run test:payments` |
+| Domain & RBAC Security Suites | `tsx --test` isolated fixtures | `@workspace/scripts` (`tsx ^4.21.0`) | `npm run test:domain --workspace=@workspace/scripts`, `npm run test:security --workspace=@workspace/scripts`, `npm run test:admin:abuse` |
+
+### Root `package.json` Audit Scripts Added in M1 (`2026-12-01`) `[EXECUTED]`
+- `audit:eslint:courier` — ESLint security/a11y/TS check on Courier 360 UI, `courier-receivables.ts`, `courier-bulk-csv-panel.tsx`, `bulk-csv-exporter.ts` (FE+BE), `tracking-urls.ts` (FE+BE), `phase5-courier-notification-engine.ts` (FE+BE), `webhooks/courier/route.ts`, and `cron/courier-status/route.ts`.
+- `audit:knip` — `knip` (uses root `knip.json`).
+- `audit:madge` — `madge --circular --extensions ts,tsx artifacts/panchabindu/src artifacts/api-server/src artifacts/api-server/imported`.
+- `audit:gitleaks` — `gitleaks git --config=.gitleaks.toml --log-opts="main..HEAD" --no-banner`.
+- `audit:osv` — `osv-scanner --lockfile=pnpm-lock.yaml`.
+- `audit:lhci` — `lhci collect`.
+
+## 1B. M1 Global Baseline Scan Results — 2026-12-01 (`[EXECUTED]`)
+
+| Check / Command | Exit Code | Verified Summary |
+| --- | --- | --- |
+| `pnpm install --frozen-lockfile` | `0` | Scope: all 9 workspace projects; lockfile up to date and passes supply-chain policies. |
+| `npm run typecheck` | `0` | All 4 targets pass (`typecheck:libs`, `@workspace/api-server`, `@workspace/panchabindu`, `@workspace/scripts`). |
+| `npm run audit:eslint` | `0` | 0 errors, 0 warnings. |
+| `npm run audit:eslint:orders` | `0` | 0 errors, 0 warnings. |
+| `npm run audit:eslint:print` | `0` | 0 errors, 0 warnings. |
+| `npm run audit:eslint:catalog` | `0` | 0 errors, 0 warnings. |
+| `npm run audit:eslint:courier` | `0` | 0 errors, 0 warnings across all 12 Courier 360 / webhook / cron files. |
+| `npm run audit:gitleaks` | `0` | `1 commits scanned` (`main..HEAD` with `.gitleaks.toml`), `no leaks found`. |
+| `gitleaks detect --source="." --no-banner --redact` | `1` | `269 commits scanned` (~57.86 MB); `146` historical/source hits. |
+| `gitleaks detect --source="." --no-git --no-banner --redact` | `1` | Working tree scan (~210.25 MB); `82` hits total (`14` in source on `ONBOARDING` `key: 'q...'` literals in `phase4b-service.ts` FE/BE, `vendors-hub-panel.tsx`, `courier-and-escrow-panel.tsx` verified via `--config=.gitleaks.toml` on `artifacts/*/src` [`10` FE + `4` BE]; remainder inside gitignored `.next/`, `.data/`, `dist/`, `.venv/`). |
+| `npm run audit:osv` (`osv-scanner --lockfile=pnpm-lock.yaml`) | `1` | Scanned `1053` packages; `1 Critical` (`CVSS 9.2`): `cross-spawn@7.0.6` (`https://osv.dev/GHSA-ghv9-86vm-4v8m`, fixed in `7.1.0`). |
+| `pnpm audit` (`pnpm why cross-spawn`) | `1` | `1 critical` (`cross-spawn >=7.0.0 <7.1.0`, `15 paths`). `pnpm why cross-spawn` confirms devDependencies-only (`eslint@10.15.0` chain and `@workspace/api-spec` `orval@8.48.0 > execa@9.6.1`); `0` production dependency vulnerabilities. |
+| `npm run audit:madge` | `1` | Processed `346` files (`133` warnings); `19 circular dependencies` across `api-server/imported/src/lib/*`, `panchabindu/src/lib/*`, and `panchabindu/src/components/admin/*`. |
+| `npx madge --circular --extensions ts,tsx artifacts/panchabindu/src artifacts/api-server/src` | `1` | Processed `268` files (`127` warnings); `17 circular dependencies`. |
+| `npm run audit:knip` | `1` | `0` config errors, `0` config hints; `Unused files (9)` (client-side lib mirrors, `use-toast.ts`, `supabase/client.ts`), `Unused dependencies (6)`, `Unused devDependencies (41)`, `Unlisted dependencies (6)`, `Unused exports (274)` (genuinely surfaces `VendorEscrowAndReturnPanel` at `artifacts/panchabindu/src/components/admin/courier-and-escrow-panel.tsx:379:17`), `Unused exported types (179)` (`VendorEscrowAndReturnPanelProps` at line `359:18`), `Duplicate exports (13)`. |
+| `npx lhci --version` | `0` | `0.16.1`. |
+| `.\.venv\Scripts\semgrep.exe --version` & smoke scan | `0` | `1.187.0`; `semgrep --metrics=off --config p/typescript artifacts/panchabindu/src/lib/money.ts` ran `74` rules, `0` findings. |
+| `.\.venv\Scripts\schemathesis.exe --version` | `0` | `4.34.4`. |
 
 ## 2. Blocked External Tools (Not Installed on Host)
 
-The following Docker-based external tools are not present on this Windows host because Docker is not installed (`[BLOCKED]`). Run them in an environment with Docker Engine if needed:
+The following Docker-based external tools remain `[BLOCKED]` on this Windows host because Docker Engine is not installed (`where.exe docker` failed, `wsl -l -q` reports no installed distributions `[EXECUTED]`). Run them in an environment with Docker Desktop / Docker Engine if needed:
 
 | Tool | Purpose | Exact Local Command |
 | --- | --- | --- |
-| OWASP ZAP Baseline | Dynamic Web App Security Scan (DAST) | `docker run --rm -t --network host ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t http://127.0.0.1:3000 -r zap-home-report.html` |
-| Semgrep | Deep SAST (OWASP Top 10 + TypeScript/Express/React rules) | `docker run --rm -v "$PWD:/src" semgrep/semgrep semgrep --config p/owasp-top-ten --config p/typescript --config p/react --config p/express /src` |
+| OWASP ZAP Baseline | Dynamic Web App Security Scan (DAST) | `winget install Docker.DockerDesktop` then `docker run --rm -t --network host ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t http://127.0.0.1:3100 -r zap-baseline-report.html` |
 | testssl.sh | TLS cipher/protocol scan against staging HTTPS endpoint | `docker run --rm -ti drwetter/testssl.sh https://<staging-domain>` |
