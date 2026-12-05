@@ -91,7 +91,8 @@ export function OrderPrintPreviewSheet({
         const data = await res.json();
         if (!res.ok || !data.success || !Array.isArray(data.slips) || !data.slips[0]) {
           throw new Error(
-            data.errorBn ||
+            (!bn && data.errorEn) ||
+              data.errorBn ||
               (bn ? 'প্রিন্ট প্রিভিউ লোড করা যায়নি।' : 'Could not load print preview.')
           );
         }
@@ -155,7 +156,9 @@ export function OrderPrintPreviewSheet({
       const data = await res.json();
       if (!res.ok || !data.success || !Array.isArray(data.slips) || !data.slips[0]) {
         throw new Error(
-          data.errorBn || (bn ? 'প্রিন্ট অনুরোধ ব্যর্থ হয়েছে।' : 'Print request failed.')
+          (!bn && data.errorEn) ||
+            data.errorBn ||
+            (bn ? 'প্রিন্ট অনুরোধ ব্যর্থ হয়েছে।' : 'Print request failed.')
         );
       }
 
@@ -232,7 +235,7 @@ export function OrderPrintPreviewSheet({
                   onClose();
                   onOpenPrintEngineTab(target);
                 }}
-                className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink hover:border-ink font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] lg:min-h-[36px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink hover:border-ink font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <ExternalLink className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
                 <span>{bn ? 'প্রিন্ট ইঞ্জিনে খুলুন' : 'Open Print Engine'}</span>
@@ -243,7 +246,7 @@ export function OrderPrintPreviewSheet({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink hover:border-ink font-medium cursor-pointer"
+              className="min-h-[44px] lg:min-h-[36px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink hover:border-ink font-medium cursor-pointer"
             >
               {bn ? 'বন্ধ করুন' : 'Close'}
             </button>
@@ -256,7 +259,7 @@ export function OrderPrintPreviewSheet({
                 (layoutMode === 'a4_3part' && !effectiveVisibleParts.some(Boolean))
               }
               onClick={() => void handlePrint()}
-              className="min-h-[44px] sm:min-h-[36px] px-4 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 font-semibold disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] lg:min-h-[36px] px-4 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 font-semibold disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               {printing ? (
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -293,7 +296,7 @@ export function OrderPrintPreviewSheet({
               type="button"
               aria-pressed={layoutMode === 'a4_3part'}
               onClick={() => setLayoutMode('a4_3part')}
-              className={`min-h-[44px] sm:min-h-[32px] px-3 py-1 rounded-[var(--radius-sm)] text-xs font-medium cursor-pointer transition-colors ${
+              className={`min-h-[44px] lg:min-h-[32px] px-3 py-1 rounded-[var(--radius-sm)] text-xs font-medium cursor-pointer transition-colors ${
                 layoutMode === 'a4_3part'
                   ? 'bg-ink text-bg'
                   : 'text-muted hover:text-ink'
@@ -305,7 +308,7 @@ export function OrderPrintPreviewSheet({
               type="button"
               aria-pressed={layoutMode === 'thermal_4x6'}
               onClick={() => setLayoutMode('thermal_4x6')}
-              className={`min-h-[44px] sm:min-h-[32px] px-3 py-1 rounded-[var(--radius-sm)] text-xs font-medium cursor-pointer transition-colors ${
+              className={`min-h-[44px] lg:min-h-[32px] px-3 py-1 rounded-[var(--radius-sm)] text-xs font-medium cursor-pointer transition-colors ${
                 layoutMode === 'thermal_4x6'
                   ? 'bg-ink text-bg'
                   : 'text-muted hover:text-ink'
@@ -326,7 +329,7 @@ export function OrderPrintPreviewSheet({
               ].map(({ idx, label }) => (
                 <label
                   key={idx}
-                  className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 cursor-pointer select-none"
+                  className="inline-flex items-center gap-1.5 min-h-[44px] lg:min-h-0 cursor-pointer select-none"
                 >
                   <input
                     type="checkbox"
@@ -349,7 +352,7 @@ export function OrderPrintPreviewSheet({
               type="button"
               disabled={loading}
               onClick={() => void fetchSlip(orderNo)}
-              className="min-h-[44px] sm:min-h-[32px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-surface text-ink hover:border-ink inline-flex items-center gap-1 text-xs cursor-pointer disabled:opacity-50"
+              className="min-h-[44px] lg:min-h-[32px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-surface text-ink hover:border-ink inline-flex items-center gap-1 text-xs cursor-pointer disabled:opacity-50"
             >
               <RefreshCw
                 className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`}
@@ -364,14 +367,14 @@ export function OrderPrintPreviewSheet({
         {error && (
           <div
             role="alert"
-            className="p-3 rounded-[var(--radius-sm)] border border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300 flex items-center justify-between gap-2"
+            className="p-3 rounded-[var(--radius-sm)] border border-danger/50 bg-danger/10 text-ink flex items-center justify-between gap-2"
           >
             <span>{error}</span>
             {orderNo && (
               <button
                 type="button"
                 onClick={() => void fetchSlip(orderNo)}
-                className="min-h-[44px] sm:min-h-[30px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-red-500/40 font-semibold cursor-pointer"
+                className="min-h-[44px] lg:min-h-[30px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-danger/40 font-semibold cursor-pointer"
               >
                 {bn ? 'আবার চেষ্টা করুন' : 'Retry'}
               </button>
@@ -382,7 +385,7 @@ export function OrderPrintPreviewSheet({
         {feedback && (
           <div
             role="status"
-            className="p-3 rounded-[var(--radius-sm)] border border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+            className="p-3 rounded-[var(--radius-sm)] border border-success/40 bg-success/10 text-ink"
           >
             {feedback}
           </div>
