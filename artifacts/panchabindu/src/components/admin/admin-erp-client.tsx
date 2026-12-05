@@ -50,7 +50,6 @@ import {
   Check,
   Copy,
   RefreshCw,
-  FileText,
   KeyRound,
   Eye,
   LayoutDashboard,
@@ -71,6 +70,7 @@ import {
   Filter,
   ArrowUpRight,
   Activity,
+  ShieldAlert,
 } from 'lucide-react';
 import type {
   CourierProvider,
@@ -159,6 +159,7 @@ import {
   SuperAdminControlCenterPanel,
 } from './phase4c-panels';
 import { Phase5ReadinessPanel } from './phase5-readiness-panel';
+import { UsersRbacPanel } from './users-rbac-panel';
 import type {
   ConsignmentLifecycleDryRunDTO,
   Phase5AuditReportDTO,
@@ -1265,28 +1266,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   } | null>(null);
   const [smartSubmitting, setSmartSubmitting] = React.useState(false);
 
-  // User & RBAC Creation State
-  const [newUsername, setNewUsername] = React.useState('');
-  const [newDisplayNameBn, setNewDisplayNameBn] = React.useState('');
-  const [newRoleSlug, setNewRoleSlug] =
-    React.useState<SystemRoleSlug>('marketing_manager');
-  const [newVendorId, setNewVendorId] = React.useState('');
-  const [newMaxDiscountBp, setNewMaxDiscountBp] = React.useState<number>(1000);
+  // User & RBAC Creation State (one-time credential display shared with security reset modal)
   const [createdTempCredentials, setCreatedTempCredentials] = React.useState<{
     username: string;
     tempPassword: string;
     roleSlug: string;
   } | null>(null);
-  const [copiedCredentials, setCopiedCredentials] = React.useState(false);
-
-  // 4-Role Policy Update State
-  const [customRoleSlug, setCustomRoleSlug] =
-    React.useState<SystemRoleSlug>('marketing_manager');
-  const [customRoleNameBn, setCustomRoleNameBn] = React.useState(
-    'মার্কেটিং ম্যানেজার'
-  );
-  const [customRoleMaxDiscBp, setCustomRoleMaxDiscBp] =
-    React.useState<number>(1000);
 
   const createSmartDraftKey = () =>
     typeof globalThis.crypto?.randomUUID === 'function'
@@ -3052,61 +3037,158 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
         {/* Workspace Body */}
         <main className="flex-1 max-w-7xl w-full min-w-0 mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6">
-        {activeTab === 'control_center' && isSuperAdmin && <section className="border border-border rounded-[var(--radius-md)] bg-surface p-4 space-y-3" aria-label={locale === 'bn' ? 'জরুরি নিয়ন্ত্রণ' : 'Emergency control'}>
-          <h2 className="font-bold text-sm">{locale === 'bn' ? 'জরুরি কার্যক্রম নিয়ন্ত্রণ' : 'Emergency operations control'}</h2>
-          <p className="text-xs">{snapshot.emergencyStopActive ? (locale === 'bn' ? 'জরুরি বন্ধ চালু: নতুন ব্যবসায়িক কার্যক্রম বন্ধ আছে।' : 'Emergency stop is active: new business operations are blocked.') : (locale === 'bn' ? 'জরুরি বন্ধ চালু করলে নতুন ব্যবসায়িক কার্যক্রম বন্ধ হবে; লগইন ও পুনরুদ্ধার চালু থাকবে।' : 'Activating emergency stop blocks new business operations; sign-in and recovery remain available.')}</p>
-          {!emergencyConfirmOpen ? (
-            <Button variant="outline" size="sm" onClick={() => { setEmergencyReason(''); setEmergencyConfirmOpen(true); }}>
-              {snapshot.emergencyStopActive ? (locale === 'bn' ? 'কার্যক্রম পুনরায় চালু করুন' : 'Resume operations') : (locale === 'bn' ? 'জরুরি বন্ধ চালু করুন' : 'Activate emergency stop')}
-            </Button>
-          ) : (
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const active = !snapshot.emergencyStopActive;
-                const reason = emergencyReason.trim();
-                if (reason.length < 5) {
-                  setActionFeedback({ type: 'error', text: locale === 'bn' ? 'অন্তত ৫ অক্ষরের কারণ প্রয়োজন।' : 'A reason of at least 5 characters is required.' });
-                  return;
-                }
-                setEmergencySubmitting(true);
-                try {
-                  const res = await fetch('/api/admin/emergency', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active, reason }) });
-                  const data = await res.json() as { success?: boolean; errorBn?: string; errorEn?: string };
-                  if (!res.ok || !data.success) {
-                    setActionFeedback({ type: 'error', text: (locale === 'bn' ? data.errorBn : data.errorEn) || (locale === 'bn' ? 'পরিবর্তন করা যায়নি।' : 'Unable to change emergency status.') });
+        {activeTab === 'control_center' && isSuperAdmin && (
+          <section
+            className={`border rounded-[var(--radius-md)] p-4 space-y-3 ${
+              snapshot.emergencyStopActive
+                ? 'border-danger bg-surface'
+                : 'border-border bg-surface'
+            }`}
+            aria-label={locale === 'bn' ? 'জরুরি নিয়ন্ত্রণ' : 'Emergency control'}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <ShieldAlert
+                  className={`w-4 h-4 mt-0.5 shrink-0 ${
+                    snapshot.emergencyStopActive ? 'text-danger' : 'text-amber-700 dark:text-amber-400'
+                  }`}
+                  aria-hidden="true"
+                />
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-bold text-sm text-ink">
+                      {locale === 'bn' ? 'জরুরি কার্যক্রম নিয়ন্ত্রণ' : 'Emergency operations control'}
+                    </h2>
+                    <Badge status={snapshot.emergencyStopActive ? 'danger' : 'success'}>
+                      {snapshot.emergencyStopActive
+                        ? locale === 'bn' ? 'স্টপ চালু' : 'Stop Active'
+                        : locale === 'bn' ? 'স্বাভাবিক' : 'Operational'}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted">
+                    {snapshot.emergencyStopActive
+                      ? locale === 'bn'
+                        ? 'জরুরি বন্ধ চালু: নতুন ব্যবসায়িক কার্যক্রম বন্ধ আছে।'
+                        : 'Emergency stop is active: new business operations are blocked.'
+                      : locale === 'bn'
+                        ? 'জরুরি বন্ধ চালু করলে নতুন ব্যবসায়িক কার্যক্রম বন্ধ হবে; লগইন ও পুনরুদ্ধার চালু থাকবে।'
+                        : 'Activating emergency stop blocks new business operations; sign-in and recovery remain available.'}
+                  </p>
+                </div>
+              </div>
+
+              {!emergencyConfirmOpen && (
+                <Button
+                  variant={snapshot.emergencyStopActive ? 'primary' : 'outline'}
+                  size="sm"
+                  className="shrink-0"
+                  onClick={() => {
+                    setEmergencyReason('');
+                    setEmergencyConfirmOpen(true);
+                  }}
+                >
+                  {snapshot.emergencyStopActive
+                    ? locale === 'bn' ? 'কার্যক্রম পুনরায় চালু করুন' : 'Resume operations'
+                    : locale === 'bn' ? 'জরুরি বন্ধ চালু করুন' : 'Activate emergency stop'}
+                </Button>
+              )}
+            </div>
+
+            {emergencyConfirmOpen && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const active = !snapshot.emergencyStopActive;
+                  const reason = emergencyReason.trim();
+                  if (reason.length < 5) {
+                    setActionFeedback({
+                      type: 'error',
+                      text:
+                        locale === 'bn'
+                          ? 'অন্তত ৫ অক্ষরের কারণ প্রয়োজন।'
+                          : 'A reason of at least 5 characters is required.',
+                    });
                     return;
                   }
-                  setEmergencyConfirmOpen(false);
-                  setEmergencyReason('');
-                  await fetchWorkspace();
-                  setActionFeedback({ type: 'success', text: active ? (locale === 'bn' ? 'জরুরি বন্ধ চালু হয়েছে।' : 'Emergency stop activated.') : (locale === 'bn' ? 'কার্যক্রম পুনরায় চালু হয়েছে।' : 'Operations resumed.') });
-                } catch {
-                  setActionFeedback({ type: 'error', text: locale === 'bn' ? 'নেটওয়ার্ক সমস্যা হয়েছে।' : 'Network error.' });
-                } finally {
-                  setEmergencySubmitting(false);
-                }
-              }}
-              className="space-y-2.5 border border-border rounded-[var(--radius-sm)] bg-bg p-3"
-            >
-              <Input
-                label={locale === 'bn' ? 'কারণ লিখুন (অন্তত ৫ অক্ষর; ব্যক্তিগত তথ্য নয়)' : 'Reason (at least 5 characters; no personal data)'}
-                value={emergencyReason}
-                onChange={(e) => setEmergencyReason(e.target.value)}
-                minLength={5}
-                required
-              />
-              <div className="flex flex-wrap gap-2">
-                <Button type="submit" variant="primary" size="sm" disabled={emergencySubmitting}>
-                  {emergencySubmitting ? (locale === 'bn' ? 'প্রক্রিয়াকরণ...' : 'Processing...') : (snapshot.emergencyStopActive ? (locale === 'bn' ? 'নিশ্চিত ও চালু করুন' : 'Confirm Resume') : (locale === 'bn' ? 'নিশ্চিত ও বন্ধ করুন' : 'Confirm Stop'))}
-                </Button>
-                <Button type="button" variant="outline" size="sm" onClick={() => setEmergencyConfirmOpen(false)}>
-                  {locale === 'bn' ? 'বাতিল' : 'Cancel'}
-                </Button>
-              </div>
-            </form>
-          )}
-        </section>}
+                  setEmergencySubmitting(true);
+                  try {
+                    const res = await fetch('/api/admin/emergency', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ active, reason }),
+                    });
+                    const data = (await res.json()) as {
+                      success?: boolean;
+                      errorBn?: string;
+                      errorEn?: string;
+                    };
+                    if (!res.ok || !data.success) {
+                      setActionFeedback({
+                        type: 'error',
+                        text:
+                          (locale === 'bn' ? data.errorBn : data.errorEn) ||
+                          (locale === 'bn'
+                            ? 'পরিবর্তন করা যায়নি।'
+                            : 'Unable to change emergency status.'),
+                      });
+                      return;
+                    }
+                    setEmergencyConfirmOpen(false);
+                    setEmergencyReason('');
+                    await fetchWorkspace();
+                    setActionFeedback({
+                      type: 'success',
+                      text: active
+                        ? locale === 'bn'
+                          ? 'জরুরি বন্ধ চালু হয়েছে।'
+                          : 'Emergency stop activated.'
+                        : locale === 'bn'
+                          ? 'কার্যক্রম পুনরায় চালু হয়েছে।'
+                          : 'Operations resumed.',
+                    });
+                  } catch {
+                    setActionFeedback({
+                      type: 'error',
+                      text: locale === 'bn' ? 'নেটওয়ার্ক সমস্যা হয়েছে।' : 'Network error.',
+                    });
+                  } finally {
+                    setEmergencySubmitting(false);
+                  }
+                }}
+                className="space-y-3 border border-border rounded-[var(--radius-sm)] bg-bg p-3.5"
+              >
+                <Input
+                  label={
+                    locale === 'bn'
+                      ? 'কারণ লিখুন (অন্তত ৫ অক্ষর; ব্যক্তিগত তথ্য নয়)'
+                      : 'Reason (at least 5 characters; no personal data)'
+                  }
+                  value={emergencyReason}
+                  onChange={(e) => setEmergencyReason(e.target.value)}
+                  minLength={5}
+                  required
+                />
+                <div className="flex flex-wrap gap-2">
+                  <Button type="submit" variant="primary" size="sm" disabled={emergencySubmitting}>
+                    {emergencySubmitting
+                      ? locale === 'bn' ? 'প্রক্রিয়াকরণ...' : 'Processing...'
+                      : snapshot.emergencyStopActive
+                        ? locale === 'bn' ? 'নিশ্চিত ও চালু করুন' : 'Confirm Resume'
+                        : locale === 'bn' ? 'নিশ্চিত ও বন্ধ করুন' : 'Confirm Stop'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setEmergencyConfirmOpen(false)}
+                  >
+                    {locale === 'bn' ? 'বাতিল' : 'Cancel'}
+                  </Button>
+                </div>
+              </form>
+            )}
+          </section>
+        )}
         {snapshot.emergencyStopActive && activeTab !== 'control_center' && (
           <div role="alert" className="border border-danger bg-surface rounded-[var(--radius-md)] p-3 text-sm text-danger">
             {locale === 'bn' ? 'জরুরি বন্ধ চালু: নতুন ব্যবসায়িক কার্যক্রম বন্ধ আছে।' : 'Emergency stop is active: new business operations are blocked.'}
@@ -3143,34 +3225,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               <LocalizedText source={"বন্ধ করুন"} area="admin" />{" "}</button>
           </div>
         )}
-
-        {/* Role Context Strip */}
-        {activeTab === 'users_and_rbac' && <div className="p-3 border border-border rounded-[var(--radius-md)] bg-surface flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-bold text-ink">
-              {locale === 'bn' ? 'সক্রিয় রোল:' : 'Active Role:'}{' '}
-              {localizedField(snapshot.activeRole, "nameBn", locale)}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="text-muted">
-              {isSuperAdmin
-                ? 'সকল কস্ট, প্ল্যাটফর্ম মার্জিন ও নেট প্রফিট দৃশ্যমান (Full Access)'
-                : isVendor
-                ? 'শুধুমাত্র নিজস্ব কনসাইনমেন্ট পণ্য দৃশ্যমান; গ্রাহকের ফোন/ঠিকানা মাস্কড এবং প্ল্যাটফর্ম প্রফিট লুকানো'
-                : 'কেনা দাম (Supplier Cost) এবং প্ল্যাটফর্ম নেট প্রফিট সার্ভার থেকে লুকানো (RLS Field-Hiding Active)'}
-            </span>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void fetchWorkspace()}
-            leftIcon={<RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />}
-          >
-            {locale === 'bn' ? 'রিফ্রেশ' : 'Refresh'}
-          </Button>
-        </div>
-
-        }
 
         {/* ==================================================================
             TAB 1: TODAY OPERATIONAL COMMAND SCREEN (MODULE M)
@@ -4281,390 +4335,32 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         {/* ==================================================================
             TAB 4: USERS, FORCED 2FA, CUSTOM ROLES & IMMUTABLE AUDIT LOG
            ================================================================== */}
+        {/* ==================================================================
+            TAB 4: USERS, OPTIONAL 2FA & GRANULAR RBAC MATRIX
+           ================================================================== */}
         {activeTab === 'users_and_rbac' && (
-          <section className="space-y-8">
-            <div className="border-b border-border pb-3">
-              <h1 className="text-xl font-bold text-ink">
-                {locale === 'bn'
-                  ? 'ইউজার সিকিউরিটি, ঐচ্ছিক 2FA ও পারমিশন ম্যাট্রিক্স'
-                  : 'Users, Optional 2FA & Granular Permission Matrix'}
-              </h1>
-              <p className="text-xs text-muted">
-                <LocalizedText source={"সুপার অ্যাডমিন থেকে নতুন ইউজার তৈরি (ওয়ান-টাইম টেম্পোরারি পাসওয়ার্ডসহ), 2FA রিসেট, কাস্টম রোল এবং অপরিবর্তনীয় অডিট লগ।"} area="admin" />{" "}</p>
-            </div>
-
-            {isSuperAdmin && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                {/* Create New User with One-Time Temp Password */}
-                <Card
-                  surface="bg"
-                  padding="md"
-                  className="lg:col-span-6 space-y-4"
-                >
-                  <h2 className="text-base font-bold text-ink border-b border-border pb-2">
-                    {locale === 'bn' ? 'নতুন স্টাফ / ভেন্ডর ইউজার তৈরি করুন (No Public Signup)' : 'Create Staff / Vendor User (No Public Signup)'}
-                  </h2>
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      setCreatedTempCredentials(null);
-                      const res = await fetch('/api/admin/workspace', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                          operation: 'create_user',
-                          username: newUsername,
-                          displayNameBn: newDisplayNameBn,
-                          displayNameEn: newDisplayNameBn,
-                          roleSlug: newRoleSlug,
-                          vendorId: newRoleSlug === 'vendor' ? newVendorId : undefined,
-                          maxDiscountBp: newMaxDiscountBp,
-                        }),
-                      });
-                      const data = (await res.json()) as {
-                        success: boolean;
-                        errorBn?: string;
-                        user?: SanitizedAdminUserDTO;
-                        oneTimeTempPassword?: string;
-                      };
-                      if (!res.ok || !data.success || !data.oneTimeTempPassword) {
-                        setActionFeedback({
-                          type: 'error',
-                          text: data.errorBn ?? (locale === 'bn' ? 'ইউজার তৈরি করা যায়নি।' : 'Failed to create user.'),
-                        });
-                      } else {
-                        setCreatedTempCredentials({
-                          username: data.user!.username,
-                          tempPassword: data.oneTimeTempPassword,
-                          roleSlug: data.user!.roleSlug,
-                        });
-                        setNewUsername('');
-                        setNewDisplayNameBn('');
-                        await fetchWorkspace();
-                      }
-                    }}
-                    className="space-y-3"
-                  >
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <Input
-                        label={locale === 'bn' ? 'ইউজারনেম (ছোট হাতের ইংরেজি) *' : 'Username (lowercase) *'}
-                        value={newUsername}
-                        onChange={(e) => setNewUsername(e.target.value)}
-                        placeholder="staff_rahim"
-                        required
-                      />
-                      <Input
-                        label={locale === 'bn' ? 'পূর্ণ নাম (Display Name) *' : 'Full Name (Display Name) *'}
-                        value={newDisplayNameBn}
-                        onChange={(e) => setNewDisplayNameBn(e.target.value)}
-                        placeholder={locale === 'bn' ? 'রহিম উদ্দিন' : 'Rahim Uddin'}
-                        required
-                      />
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1.5">
-                        <label className="block text-xs font-medium text-ink">
-                          {locale === 'bn' ? 'রোল নির্বাচন করুন *' : 'Select Role *'}
-                        </label>
-                        <select
-                          aria-label={uiText("Select Role", locale)}
-                          value={newRoleSlug}
-                          onChange={(e) =>
-                            setNewRoleSlug(e.target.value as SystemRoleSlug)
-                          }
-                          className="w-full min-h-[42px] px-3 py-1.5 text-xs bg-bg text-ink border border-border rounded-[var(--radius-md)]"
-                        >
-                          {(snapshot.roles ?? []).map((r) => (
-                            <option key={r.roleSlug} value={r.roleSlug}>
-                              {locale === 'bn' ? `${r.nameBn} (${r.roleSlug})` : `${r.nameEn} (${r.roleSlug})`}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <Input
-                        label={locale === 'bn' ? 'সর্বোচ্চ ছাড় সীমা (Basis Points, 1000 = 10%)' : 'Max Discount Cap (Basis Points, 1000 = 10%)'}
-                        type="number"
-                        value={String(newMaxDiscountBp)}
-                        onChange={(e) =>
-                          setNewMaxDiscountBp(Number(e.target.value) || 0)
-                        }
-                      />
-                    </div>
-                    {newRoleSlug === 'vendor' && <label className="block text-xs font-medium">{locale === 'bn' ? 'ভেন্ডর নির্বাচন করুন' : 'Select vendor'}
-                      <select required value={newVendorId} onChange={e => setNewVendorId(e.target.value)} className="w-full min-h-[42px] bg-bg border border-border rounded-[var(--radius-md)]">
-                        <option value="">{locale === 'bn' ? 'ভেন্ডর বেছে নিন' : 'Choose vendor'}</option>
-                        {(snapshot.vendors ?? snapshot.vendorEscrow?.vendors.map(v => v.profile) ?? []).map(v => <option key={v.vendorId} value={v.vendorId}>{locale === 'bn' ? v.businessNameBn : v.businessNameEn}</option>)}
-                      </select></label>}
-                    <Button type="submit" variant="primary" size="md">
-                      {locale === 'bn' ? 'ইউজার তৈরি ও ওয়ান-টাইম পাসওয়ার্ড জেনারেট করুন' : 'Create User & Generate Temp Password'}
-                    </Button>
-                  </form>
-
-                  {/* One-Time Temporary Password Display with Copy & WhatsApp Share */}
-                  {createdTempCredentials && (
-                    <div className="p-4 border border-ink rounded-[var(--radius-md)] bg-surface space-y-2.5 text-xs">
-                      <Badge status="warning">
-                        {locale === 'bn'
-                          ? 'শুধুমাত্র একবার প্রদর্শিত — এখনই কপি বা শেয়ার করুন'
-                          : 'Displayed once only — copy or share now'}
-                      </Badge>
-                      <p className="font-mono text-ink">
-                        <LocalizedText source={"Username:"} area="admin" />{" "}<strong>{createdTempCredentials.username}</strong>{' '}
-                        <LocalizedText source={"· Temp Password:"} area="admin" />{' '}
-                        <strong>{createdTempCredentials.tempPassword}</strong>
-                      </p>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            void navigator.clipboard?.writeText(
-                              `BongoConsign ERP Login\nUsername: ${createdTempCredentials.username}\nTemp Password: ${createdTempCredentials.tempPassword}`
-                            );
-                            setCopiedCredentials(true);
-                            window.setTimeout(
-                              () => setCopiedCredentials(false),
-                              1500
-                            );
-                          }}
-                          leftIcon={
-                            copiedCredentials ? (
-                              <Check className="w-3.5 h-3.5" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )
-                          }
-                        >
-                          {copiedCredentials ? (locale === 'bn' ? 'কপি হয়েছে' : 'Copied') : (locale === 'bn' ? 'কপি করুন' : 'Copy Credentials')}
-                        </Button>
-                        <a
-                          href={`https://wa.me/?text=${encodeURIComponent(
-                            `BongoConsign ERP Login\nUsername: ${createdTempCredentials.username}\nTemp Password: ${createdTempCredentials.tempPassword}\nপ্রথম লগইনে পাসওয়ার্ড পরিবর্তন করুন। 2FA আপনার নিরাপত্তা সেটিংসে চালু করা যায়।`
-                          )}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 border border-border rounded-[var(--radius-sm)] bg-bg text-ink font-semibold"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" />
-                          <span>{locale === 'bn' ? 'WhatsApp-এ শেয়ার' : 'Share on WhatsApp'}</span>
-                        </a>
-                      </div>
-                    </div>
-                  )}
-                </Card>
-
-                {/* 4-Role Policy & Discount Cap Editor */}
-                <Card
-                  surface="bg"
-                  padding="md"
-                  className="lg:col-span-6 space-y-4"
-                >
-                  <h2 className="text-base font-bold text-ink border-b border-border pb-2">
-                    {locale === 'bn' ? '৪টি অনুমোদিত সিস্টেম রোল ও ডিসকাউন্ট ক্যাপ কন্ট্রোল' : '4 Authorized System Roles & Discount Caps'}
-                  </h2>
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      const res = await fetch('/api/admin/workspace', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                          operation: 'upsert_role_matrix',
-                          roleSlug: customRoleSlug,
-                          nameBn: customRoleNameBn,
-                          nameEn: customRoleNameBn,
-                          maxDiscountBp: customRoleMaxDiscBp,
-                          maskCustomerPiiForVendor: customRoleSlug === 'vendor',
-                        }),
-                      });
-                      const data = (await res.json()) as {
-                        success: boolean;
-                        errorBn?: string;
-                      };
-                      if (data.success) {
-                        setActionFeedback({
-                          type: 'success',
-                          text: locale === 'bn' ? 'সিস্টেম রোলের পলিসি ও ছাড় সীমা সংরক্ষিত হয়েছে।' : 'Role policy and discount cap saved.',
-                        });
-                        await fetchWorkspace();
-                      } else {
-                        setActionFeedback({
-                          type: 'error',
-                          text: data.errorBn ?? (locale === 'bn' ? 'রোল পলিসি আপডেট ব্যর্থ হয়েছে।' : 'Failed to update role policy.'),
-                        });
-                      }
-                    }}
-                    className="space-y-3"
-                  >
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div className="space-y-1.5">
-                        <label htmlFor="rbac-role-slug-select" className="block text-xs font-semibold text-ink">
-                          {locale === 'bn' ? 'অনুমোদিত সিস্টেম রোল (4-Role Strict Lock) *' : 'Authorized Role (4-Role Lock) *'}
-                        </label>
-                        <select
-                          id="rbac-role-slug-select"
-                          value={customRoleSlug}
-                          onChange={(e) =>
-                            setCustomRoleSlug(e.target.value as SystemRoleSlug)
-                          }
-                          className="w-full min-h-[44px] px-3 bg-surface border border-border rounded-[var(--radius-sm)] text-base md:text-sm text-ink"
-                        >
-                          <option value="marketing_manager">
-                            {locale === 'bn' ? 'marketing_manager (মার্কেটিং ম্যানেজার)' : 'marketing_manager (Marketing Manager)'}
-                          </option>
-                          <option value="packaging_manager">
-                            {locale === 'bn' ? 'packaging_manager (প্যাকেজিং ম্যানেজার)' : 'packaging_manager (Packaging Manager)'}
-                          </option>
-                          <option value="vendor">
-                            {locale === 'bn' ? 'vendor (ভেন্ডর / সাপ্লায়ার)' : 'vendor (Vendor / Supplier)'}
-                          </option>
-                          <option value="super_admin">
-                            {locale === 'bn' ? 'super_admin (সুপার অ্যাডমিন)' : 'super_admin (Super Admin)'}
-                          </option>
-                        </select>
-                      </div>
-                      <Input
-                        label={locale === 'bn' ? 'রোলের বাংলা নাম *' : 'Role Name (BN) *'}
-                        value={customRoleNameBn}
-                        onChange={(e) => setCustomRoleNameBn(e.target.value)}
-                        placeholder={uiText("মার্কেটিং ম্যানেজার", locale)}
-                        required
-                      />
-                    </div>
-                    <Input
-                      label={locale === 'bn' ? 'সর্বোচ্চ অনুমোদিত ডিসকাউন্ট (Basis Points)' : 'Max Authorized Discount (Basis Points)'}
-                      type="number"
-                      value={String(customRoleMaxDiscBp)}
-                      onChange={(e) =>
-                        setCustomRoleMaxDiscBp(Number(e.target.value) || 0)
-                      }
-                    />
-                    <Button type="submit" variant="outline" size="md">
-                      {locale === 'bn' ? 'রোল পলিসি আপডেট করুন' : 'Update Role Policy'}
-                    </Button>
-                  </form>
-                </Card>
-              </div>
-            )}
-
-            {/* Active Users Table */}
-            <Card surface="bg" padding="md" className="space-y-3">
-              <h2 className="text-base font-bold text-ink flex items-center gap-2">
-                <Users className="w-4 h-4" aria-hidden="true" />
-                <span>{locale === 'bn' ? 'সিস্টেম ইউজার ও ২এফএ স্ট্যাটাস তালিকা' : 'System Users & 2FA Status Directory'}</span>
-              </h2>
-              <div className="border border-border rounded-[var(--radius-md)] overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="border-b border-border bg-surface text-muted">
-                      <th className="p-3">{locale === 'bn' ? 'ইউজারনেম ও নাম' : 'Username & Name'}</th>
-                      <th className="p-3">{locale === 'bn' ? 'রোল' : 'Role'}</th>
-                      <th className="p-3"><LocalizedText source={"First-Login / 2FA Gate"} area="admin" /></th>
-                      <th className="p-3">{locale === 'bn' ? 'সর্বোচ্চ ছাড় সীমা' : 'Max Discount Cap'}</th>
-                      {isSuperAdmin && (
-                        <th className="p-3 text-right">{locale === 'bn' ? 'সিকিউরিটি অ্যাকশন' : 'Security Actions'}</th>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {(snapshot.users ?? []).map((u) => (
-                      <tr key={u.userId}>
-                        <td className="p-3">
-                          <div className="font-bold text-ink">
-                            {locale === 'bn' ? u.displayNameBn : u.displayNameEn}
-                          </div>
-                          <div className="font-mono text-muted">
-                            @{u.username} ({u.internalEmailAlias})
-                          </div>
-                        </td>
-                        <td className="p-3 font-mono">{u.roleSlug}</td>
-                        <td className="p-3">
-                          {u.mustChangePassword ? (
-                            <Badge status="warning">
-                              <LocalizedText source={"First-Login Gate Pending"} area="admin" />{" "}</Badge>
-                          ) : u.require2fa && u.totpEnrolled ? (
-                            <Badge status="success"><LocalizedText source={"2FA Enrolled & Active"} area="admin" /></Badge>
-                          ) : (
-                            <Badge status="neutral">{locale === 'bn' ? '2FA বন্ধ' : '2FA Off'}</Badge>
-                          )}
-                        </td>
-                        <td className="p-3 font-mono tabular-nums">
-                          {(u.maxDiscountBp / 100).toFixed(1)}%
-                        </td>
-                        {isSuperAdmin && (
-                          <td className="p-3 text-right space-x-2">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                setSecurityResetTotp('');
-                                setSecurityResetModal({
-                                  userId: u.userId,
-                                  username: u.username,
-                                  roleSlug: u.roleSlug,
-                                  action: 'reset_password',
-                                });
-                              }}
-                            >
-                              {locale === 'bn' ? 'পাসওয়ার্ড রিসেট' : 'Reset password'}
-                            </Button>
-                            {u.require2fa && u.totpEnrolled && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => {
-                                  setSecurityResetTotp('');
-                                  setSecurityResetModal({
-                                    userId: u.userId,
-                                    username: u.username,
-                                    roleSlug: u.roleSlug,
-                                    action: 'reset_2fa',
-                                  });
-                                }}
-                              >
-                                <LocalizedText source={"2FA রিসেট"} area="admin" />{" "}
-                              </Button>
-                            )}
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
-
-            {/* Immutable Audit Log Viewer */}
-            <Card surface="bg" padding="md" className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-ink flex items-center gap-2">
-                  <FileText className="w-4 h-4" aria-hidden="true" />
-                  <span>{locale === 'bn' ? 'অপরিবর্তনীয় অডিট লগ (Immutable Append-Only Audit Log)' : 'Immutable Append-Only Audit Log'}</span>
-                </h2>
-                <Badge status="info"><LocalizedText source={"DELETE / UPDATE BLOCKED"} area="admin" /></Badge>
-              </div>
-              <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] text-xs">
-                {(snapshot.auditLogs ?? []).map((log) => (
-                  <div
-                    key={log.id}
-                    className="p-3 bg-bg flex flex-wrap items-center justify-between gap-2"
-                  >
-                    <div>
-                      <span className="font-mono font-bold text-ink">
-                        [{log.actionCode}]
-                      </span>{' '}
-                      <span className="text-ink">{log.summaryBn}</span>
-                    </div>
-                    <div className="font-mono text-muted text-[11px] tabular-nums">
-                      @{log.actorUsername} ({log.actorRole}) ·{' '}
-                      {new Date(log.createdAt).toLocaleTimeString('bn-BD')}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </Card>
-          </section>
+          <UsersRbacPanel
+            locale={locale}
+            isSuperAdmin={isSuperAdmin}
+            isVendor={isVendor}
+            activeRole={snapshot.activeRole}
+            users={snapshot.users ?? []}
+            roles={snapshot.roles ?? []}
+            vendors={
+              snapshot.vendors ??
+              snapshot.vendorEscrow?.vendors.map((v) => v.profile) ??
+              []
+            }
+            auditLogs={snapshot.auditLogs ?? []}
+            createdTempCredentials={createdTempCredentials}
+            onCreatedTempCredentialsChange={setCreatedTempCredentials}
+            onOpenSecurityReset={(target) => {
+              setSecurityResetTotp('');
+              setSecurityResetModal(target);
+            }}
+            onActionFeedback={setActionFeedback}
+            onRefreshWorkspace={fetchWorkspace}
+          />
         )}
 
         {/* ==================================================================

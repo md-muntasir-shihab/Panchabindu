@@ -1,25 +1,18 @@
 'use client';
-import { localizedField } from '@/lib/i18n/ui-text';
-
-import { LocalizedText } from '@/components/ui/localized-text';
-
-
-// src/components/admin/phase5-readiness-panel.tsx
-// Phase 5 (Module Q): Pre-Launch Readiness, 12-Point Security & Financial Audit Center,
-// Interactive Role/DTO Sanitization Inspector, 9-Stage E2E Consignment Lifecycle Simulator, & Go-Live Runbook
 
 import * as React from 'react';
 import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
 import {
-  ShieldCheck,
-  CheckCircle2,
   AlertCircle,
+  CheckCircle2,
+  Database,
+  Eye,
+  FileCode2,
+  Layers,
   Lock,
   Play,
-  FileCode2,
   RefreshCw,
-  Eye,
-  Layers,
+  ShieldCheck,
 } from 'lucide-react';
 import type {
   ConsignmentLifecycleDryRunDTO,
@@ -27,9 +20,11 @@ import type {
   RoleSanitizationInspectionDTO,
 } from '@/lib/admin/phase5-service';
 import type { SystemRoleSlug } from '@/types/permissions';
+import { localizedField } from '@/lib/i18n/ui-text';
+import { LocalizedText } from '@/components/ui/localized-text';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
-import { Badge, Button, Card } from '../ui/primitives';
+import { Badge, Button, Card, Skeleton } from '../ui/primitives';
 
 export interface Phase5ReadinessPanelProps {
   locale: 'bn' | 'en';
@@ -44,11 +39,11 @@ const ROLE_OPTIONS: Array<{
   labelBn: string;
   labelEn: string;
 }> = [
-  { slug: 'public_customer', labelBn: '১. পাবলিক কাস্টমার (Storefront Visitor)', labelEn: '1. Public Customer (Storefront Visitor)' },
-  { slug: 'vendor', labelBn: '২. কনসাইনমেন্ট ভেন্ডর (Supplier Portal)', labelEn: '2. Consignment Vendor (Supplier Portal)' },
-  { slug: 'marketing_manager', labelBn: '৩. মার্কেটিং ম্যানেজার (Order & Promo Ops)', labelEn: '3. Marketing Manager (Order & Promo Ops)' },
-  { slug: 'packaging_manager', labelBn: '৪. প্যাকেজিং ম্যানেজার (Packing & Dispatch)', labelEn: '4. Packaging Manager (Packing & Dispatch)' },
-  { slug: 'super_admin', labelBn: '৫. সুপার অ্যাডমিন (Full Margin & Profit Owner)', labelEn: '5. Super Admin (Full Margin & Profit Owner)' },
+  { slug: 'public_customer', labelBn: '১. পাবলিক কাস্টমার', labelEn: '1. Public Customer' },
+  { slug: 'vendor', labelBn: '২. কনসাইনমেন্ট ভেন্ডর', labelEn: '2. Consignment Vendor' },
+  { slug: 'marketing_manager', labelBn: '৩. মার্কেটিং ম্যানেজার', labelEn: '3. Marketing Manager' },
+  { slug: 'packaging_manager', labelBn: '৪. প্যাকেজিং ম্যানেজার', labelEn: '4. Packaging Manager' },
+  { slug: 'super_admin', labelBn: '৫. সুপার অ্যাডমিন', labelEn: '5. Super Admin' },
 ];
 
 export function Phase5ReadinessPanel({
@@ -58,9 +53,13 @@ export function Phase5ReadinessPanel({
   initialLifecycleDryRun,
   onRefreshWorkspace,
 }: Phase5ReadinessPanelProps) {
+  const bn = locale === 'bn';
+  const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
+
   const [activeSubTab, setActiveSubTab] = React.useState<
     'audit_12' | 'role_inspector' | 'e2e_simulator' | 'migrations_runbook'
   >('audit_12');
+  const [auditCategory, setAuditCategory] = React.useState<string>('all');
 
   const [auditReport, setAuditReport] =
     React.useState<Phase5AuditReportDTO | null>(initialAuditReport);
@@ -95,16 +94,16 @@ export function Phase5ReadinessPanel({
       if (data.success && data.auditReport) {
         setAuditReport(data.auditReport);
         setFeedback(
-          locale === 'bn'
+          bn
             ? `১২-দফা প্রি-লঞ্চ সিকিউরিটি ও ফিন্যান্সিয়াল অডিট সফলভাবে সম্পন্ন হয়েছে (${data.auditReport.passedChecks}/${data.auditReport.totalChecks} পাস)।`
-            : `12-Point Pre-Launch Security & Financial Audit completed successfully (${data.auditReport.passedChecks}/${data.auditReport.totalChecks} passed).`
+            : `12-Point Pre-Launch Security & Financial Audit completed (${data.auditReport.passedChecks}/${data.auditReport.totalChecks} passed).`
         );
         await onRefreshWorkspace();
       }
     } finally {
       setIsRunningAudit(false);
     }
-  }, [locale, onRefreshWorkspace]);
+  }, [bn, onRefreshWorkspace]);
 
   const handleInspectRole = React.useCallback(
     async (roleSlug: SystemRoleSlug | 'public_customer') => {
@@ -152,7 +151,7 @@ export function Phase5ReadinessPanel({
       if (data.success && data.simulation) {
         setLifecycleSim(data.simulation);
         setFeedback(
-          locale === 'bn'
+          bn
             ? `৯-ধাপের কনসাইনমেন্ট অর্ডার লাইফসাইকেল ড্রাই-রান (${data.simulation.simulationId}) সফলভাবে যাচাই হয়েছে!`
             : `9-Stage Consignment Order Lifecycle Dry-Run (${data.simulation.simulationId}) verified successfully!`
         );
@@ -160,7 +159,7 @@ export function Phase5ReadinessPanel({
     } finally {
       setIsRunningSim(false);
     }
-  }, [locale, simDistrictId, simPromoTaka]);
+  }, [bn, simDistrictId, simPromoTaka]);
 
   React.useEffect(() => {
     if (autoLoadedRef.current) return;
@@ -168,38 +167,70 @@ export function Phase5ReadinessPanel({
     if (!auditReport) void handleRunLiveAudit();
     if (!roleInspection) void handleInspectRole('public_customer');
     if (!lifecycleSim) void handleRunLifecycleSimulator();
-  }, [auditReport, roleInspection, lifecycleSim, handleRunLiveAudit, handleInspectRole, handleRunLifecycleSimulator]);
+  }, [
+    auditReport,
+    roleInspection,
+    lifecycleSim,
+    handleRunLiveAudit,
+    handleInspectRole,
+    handleRunLifecycleSimulator,
+  ]);
+
+  const auditCategories = React.useMemo(() => {
+    if (!auditReport) return [];
+    return Array.from(new Set(auditReport.checks.map((c) => c.category)));
+  }, [auditReport]);
+
+  const filteredAuditChecks = React.useMemo(() => {
+    if (!auditReport) return [];
+    if (auditCategory === 'all') return auditReport.checks;
+    return auditReport.checks.filter((c) => c.category === auditCategory);
+  }, [auditReport, auditCategory]);
+
+  const readinessPercent = auditReport?.readinessScorePercent ?? 0;
 
   return (
-    <section className="space-y-6">
-      {/* 1. Top Header & Readiness Score Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-        <div>
-          <div className="flex items-center gap-2">
+    <section className="space-y-5">
+      {/* 1. Executive Header & Go-Live Status */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border pb-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-[var(--radius-md)] border border-border bg-surface flex items-center justify-center shrink-0">
             <ShieldCheck className="w-5 h-5 text-ink" aria-hidden="true" />
-            <h1 className="text-xl font-bold text-ink">
-              {locale === 'bn'
-                ? 'প্রি-লঞ্চ সিকিউরিটি অডিট, রোল স্যানিটাইজেশন ও গো-লাইভ ভেরিফিকেশন'
-                : 'Pre-Launch Security Audit, Role Sanitization & Go-Live Center'}
-            </h1>
           </div>
-          <p className="text-xs text-muted mt-1">
-            {locale === 'bn'
-              ? '১২-দফা স্বয়ংক্রিয় সিকিউরিটি ও পয়সা সমীকরণ অডিট, ৫-রোল ডিটিও ফিল্ড স্যানিটাইজেশন ইন্সপেক্টর, ৯-ধাপ কনসাইনমেন্ট লাইফসাইকেল সিমুলেটর এবং ৭টি পোস্টগ্রেস আরএলএস মাইগ্রেশন।'
-              : '12-point automated security & poisha math audit, 5-role DTO field sanitization inspector, 9-stage consignment lifecycle simulator, and 7 PostgreSQL RLS migrations.'}
-          </p>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg sm:text-xl font-bold text-ink tracking-tight">
+                {t(
+                  'প্রি-লঞ্চ সিকিউরিটি অডিট, রোল স্যানিটাইজেশন ও গো-লাইভ সেন্টার',
+                  'Pre-Launch Security Audit, Role Sanitization & Go-Live Center'
+                )}
+              </h1>
+              <Badge
+                status={
+                  auditReport?.readyForProduction
+                    ? 'success'
+                    : auditReport
+                      ? 'danger'
+                      : 'info'
+                }
+              >
+                {auditReport
+                  ? auditReport.readyForProduction
+                    ? `GO-LIVE READY (${auditReport.readinessScorePercent}%)`
+                    : `AUDIT PENDING (${auditReport.readinessScorePercent}%)`
+                  : t('অডিট চলছে...', 'LOADING AUDIT...')}
+              </Badge>
+            </div>
+            <p className="text-xs text-muted mt-1 max-w-2xl">
+              {t(
+                '১২-দফা স্বয়ংক্রিয় সিকিউরিটি ও পয়সা সমীকরণ অডিট, ৫-রোল ডিটিও ফিল্ড স্যানিটাইজেশন ইন্সপেক্টর, ৯-ধাপ কনসাইনমেন্ট লাইফসাইকেল সিমুলেটর এবং ৭টি পোস্টগ্রেস আরএলএস মাইগ্রেশন।',
+                '12-point automated security & poisha math audit, 5-role DTO field sanitization inspector, 9-stage consignment lifecycle simulator, and 7 PostgreSQL RLS migrations.'
+              )}
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Badge status={auditReport?.readyForProduction ? 'success' : auditReport ? 'danger' : 'info'}>
-            {auditReport
-              ? auditReport.readyForProduction
-                ? `GO-LIVE READY (${auditReport.readinessScorePercent}%)`
-                : `AUDIT PENDING (${auditReport.readinessScorePercent}%)`
-              : locale === 'bn'
-                ? 'অডিট চলছে...'
-                : 'LOADING AUDIT...'}
-          </Badge>
+        <div className="flex items-center gap-2 shrink-0">
           <Button
             type="button"
             variant="primary"
@@ -209,16 +240,13 @@ export function Phase5ReadinessPanel({
             leftIcon={
               <RefreshCw
                 className={`w-3.5 h-3.5 ${isRunningAudit ? 'animate-spin' : ''}`}
+                aria-hidden="true"
               />
             }
           >
             {isRunningAudit
-              ? locale === 'bn'
-                ? 'অডিট চলছে...'
-                : 'Auditing...'
-              : locale === 'bn'
-                ? '১২-দফা লাইভ অডিট পুনরায় চালান'
-                : 'Re-run 12-Point Live Audit'}
+              ? t('অডিট চলছে...', 'Auditing...')
+              : t('১২-দফা লাইভ অডিট চালান', 'Re-run 12-Point Live Audit')}
           </Button>
         </div>
       </div>
@@ -226,333 +254,382 @@ export function Phase5ReadinessPanel({
       {feedback && (
         <div
           role="status"
-          className="p-3.5 border border-success rounded-[var(--radius-md)] bg-surface text-xs font-semibold text-success flex items-center justify-between gap-3"
+          className="px-4 py-3 border border-success rounded-[var(--radius-md)] bg-surface text-xs font-semibold text-success flex items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>{feedback}</span>
           </div>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="underline cursor-pointer text-ink"
+            className="underline cursor-pointer text-ink shrink-0"
           >
-            {locale === 'bn' ? 'বন্ধ করুন' : 'Dismiss'}
+            {t('বন্ধ করুন', 'Dismiss')}
           </button>
         </div>
       )}
 
       {/* 2. Executive KPI Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-4 border-2 border-ink bg-bg rounded-[var(--radius-md)] space-y-1">
-          <div className="flex items-center justify-between text-xs font-bold text-ink">
-            <span>
-              {locale === 'bn' ? 'প্রি-লঞ্চ রেডিনেস স্কোর' : 'Pre-Launch Readiness Score'}
-            </span>
-            <Badge status="success"><LocalizedText source={"PASSED"} area="admin" /></Badge>
+        <div className="p-4 border border-ink/50 bg-bg rounded-[var(--radius-md)] space-y-2">
+          <div className="flex items-center justify-between text-xs font-semibold text-ink">
+            <span>{t('প্রি-লঞ্চ রেডিনেস স্কোর', 'Readiness Score')}</span>
+            <Badge status={auditReport?.readyForProduction ? 'success' : 'warning'}>
+              {auditReport?.readyForProduction ? 'PASSED' : 'CHECK'}
+            </Badge>
           </div>
-          <p className="text-2xl font-bold font-mono text-success">
+          <p className="text-2xl font-bold font-mono text-emerald-700 dark:text-emerald-400 tabular-nums">
             {auditReport ? (
               <>
-                {formatLocaleNumber(auditReport.passedChecks, locale)} /{' '}
-                {formatLocaleNumber(auditReport.totalChecks, locale)} (
-                {formatLocaleNumber(auditReport.readinessScorePercent, locale)}%)
+                {formatLocaleNumber(auditReport.passedChecks, locale)}/
+                {formatLocaleNumber(auditReport.totalChecks, locale)}{' '}
+                <span className="text-sm font-semibold">
+                  ({formatLocaleNumber(readinessPercent, locale)}%)
+                </span>
               </>
             ) : (
               '—'
             )}
           </p>
-          <p className="text-[11px] text-muted">
-            {locale === 'bn'
-              ? 'সব ক্রিটিক্যাল পয়সা, আরবিএসি ও এসক্রো ইনভ্যারিয়েন্ট ভেরিফায়েড'
-              : 'All critical poisha, RBAC & escrow invariants verified'}
-          </p>
-        </div>
-
-        <div className="p-4 border border-border bg-surface rounded-[var(--radius-md)] space-y-1">
-          <div className="flex items-center justify-between text-xs font-semibold text-ink">
-            <span>
-              {locale === 'bn'
-                ? 'ডিটিও স্যানিটাইজেশন ও পিআইআই গার্ড'
-                : 'DTO Sanitization & PII Guard'}
-            </span>
-            <Badge status="info"><LocalizedText source={"5 ROLES"} area="admin" /></Badge>
+          <div className="h-1.5 w-full rounded-full bg-surface border border-border overflow-hidden">
+            <div
+              className="h-full bg-emerald-600 dark:bg-emerald-400 transition-all"
+              style={{ width: `${Math.max(0, Math.min(100, readinessPercent))}%` }}
+            />
           </div>
-          <p className="text-xl font-bold font-mono text-ink"><LocalizedText source={"100% Stripped"} area="admin" /></p>
-          <p className="text-[11px] text-muted">
-            {locale === 'bn'
-              ? 'কাস্টমার ও স্টাফ ভিউ থেকে কেনা দাম ও নেট প্রফিট সম্পূর্ণ গোপন'
-              : 'Cost price & net profit fully hidden from customer & staff views'}
-          </p>
         </div>
 
-        <div className="p-4 border border-border bg-surface rounded-[var(--radius-md)] space-y-1">
+        <div className="p-4 border border-border bg-surface rounded-[var(--radius-md)] space-y-1.5">
           <div className="flex items-center justify-between text-xs font-semibold text-ink">
-            <span>
-              {locale === 'bn'
-                ? '৯-ধাপ লাইফসাইকেল সিমুলেটর'
-                : '9-Stage Lifecycle Simulator'}
-            </span>
-            <Badge status="success"><LocalizedText source={"POISHA EXACT"} area="admin" /></Badge>
+            <span>{t('ডিটিও স্যানিটাইজেশন', 'DTO Sanitization')}</span>
+            <Badge status="info">
+              <LocalizedText source="5 ROLES" area="admin" />
+            </Badge>
           </div>
           <p className="text-xl font-bold font-mono text-ink">
-            <LocalizedText source={"9 / 9 Stages Valid"} area="admin" />{" "}</p>
-          <p className="text-[11px] text-muted">
-            <LocalizedText source={"Order → Pack → Ship → Remit → Hold → Mature → Payout"} area="admin" />{" "}</p>
+            <LocalizedText source="100% Stripped" area="admin" />
+          </p>
+          <p className="text-[11px] text-muted leading-snug">
+            {t(
+              'কাস্টমার ও স্টাফ ভিউ থেকে কেনা দাম ও নেট প্রফিট লুকানো',
+              'Cost price & net profit hidden from customer & staff views'
+            )}
+          </p>
         </div>
 
-        <div className="p-4 border border-border bg-surface rounded-[var(--radius-md)] space-y-1">
+        <div className="p-4 border border-border bg-surface rounded-[var(--radius-md)] space-y-1.5">
           <div className="flex items-center justify-between text-xs font-semibold text-ink">
-            <span>
-              {locale === 'bn'
-                ? 'পোস্টগ্রেস আরএলএস মাইগ্রেশন'
-                : 'PostgreSQL RLS Migrations'}
-            </span>
+            <span>{t('লাইফসাইকেল সিমুলেটর', 'Lifecycle Simulator')}</span>
+            <Badge status="success">
+              <LocalizedText source="POISHA EXACT" area="admin" />
+            </Badge>
+          </div>
+          <p className="text-xl font-bold font-mono text-ink">
+            <LocalizedText source="9 / 9 Stages Valid" area="admin" />
+          </p>
+          <p className="text-[11px] text-muted leading-snug">
+            <LocalizedText
+              source="Order → Pack → Ship → Remit → Hold → Mature → Payout"
+              area="admin"
+            />
+          </p>
+        </div>
+
+        <div className="p-4 border border-border bg-surface rounded-[var(--radius-md)] space-y-1.5">
+          <div className="flex items-center justify-between text-xs font-semibold text-ink">
+            <span>{t('পোস্টগ্রেস আরএলএস', 'PostgreSQL RLS')}</span>
             <Badge status="info">0001..0007</Badge>
           </div>
-          <p className="text-xl font-bold font-mono text-ink">
-            {auditReport ? formatLocaleNumber(auditReport.sqlMigrations.length, locale) : '—'} {" "}<LocalizedText source={"SQL Files"} area="admin" />{" "}</p>
-          <p className="text-[11px] text-muted">
-            {locale === 'bn'
-              ? '৩১টি টেবিল, আরএলএস পলিসি ও অ্যাপেন্ড-অনলি ট্রিগার প্রস্তুত'
-              : '31 tables, RLS policies & append-only triggers ready'}
+          <p className="text-xl font-bold font-mono text-ink tabular-nums">
+            {auditReport
+              ? formatLocaleNumber(auditReport.sqlMigrations.length, locale)
+              : '—'}{' '}
+            <LocalizedText source="SQL Files" area="admin" />
+          </p>
+          <p className="text-[11px] text-muted leading-snug">
+            {t(
+              '৩১টি টেবিল, আরএলএস পলিসি ও অ্যাপেন্ড-অনলি ট্রিগার প্রস্তুত',
+              '31 tables, RLS policies & append-only triggers ready'
+            )}
           </p>
         </div>
       </div>
 
-      {/* 3. Sub-Navigation Tabs */}
-      <div className="border-b border-border flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('audit_12')}
-          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer flex items-center gap-2 ${
-            activeSubTab === 'audit_12'
-              ? 'border-ink text-ink bg-surface rounded-t-[var(--radius-sm)]'
-              : 'border-transparent text-muted hover:text-ink'
-          }`}
-        >
-          <ShieldCheck className="w-4 h-4" />
-          <span>
-            {locale === 'bn'
-              ? `১. ১২-দফা সিকিউরিটি ও ফিন্যান্স অডিট (${auditReport ? auditReport.checks.length : '…'})`
-              : `1. 12-Point Security & Finance Audit (${auditReport ? auditReport.checks.length : '…'})`}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('role_inspector')}
-          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer flex items-center gap-2 ${
-            activeSubTab === 'role_inspector'
-              ? 'border-ink text-ink bg-surface rounded-t-[var(--radius-sm)]'
-              : 'border-transparent text-muted hover:text-ink'
-          }`}
-        >
-          <Eye className="w-4 h-4" />
-          <span>
-            {locale === 'bn'
-              ? '২. রোল ও ডিটিও স্যানিটাইজেশন ইন্সপেক্টর'
-              : '2. Role & DTO Sanitization Inspector'}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('e2e_simulator')}
-          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer flex items-center gap-2 ${
-            activeSubTab === 'e2e_simulator'
-              ? 'border-ink text-ink bg-surface rounded-t-[var(--radius-sm)]'
-              : 'border-transparent text-muted hover:text-ink'
-          }`}
-        >
-          <Play className="w-4 h-4" />
-          <span>
-            {locale === 'bn'
-              ? '৩. ৯-ধাপ কনসাইনমেন্ট লাইফসাইকেল সিমুলেটর'
-              : '3. 9-Stage Consignment Lifecycle Simulator'}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('migrations_runbook')}
-          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer flex items-center gap-2 ${
-            activeSubTab === 'migrations_runbook'
-              ? 'border-ink text-ink bg-surface rounded-t-[var(--radius-sm)]'
-              : 'border-transparent text-muted hover:text-ink'
-          }`}
-        >
-          <FileCode2 className="w-4 h-4" />
-          <span>
-            {locale === 'bn'
-              ? '৪. পোস্টগ্রেস মাইগ্রেশন ও গো-লাইভ রানবুক'
-              : '4. Postgres Migrations & Go-Live Runbook'}
-          </span>
-        </button>
+      {/* 3. Clean Underline Sub-Navigation */}
+      <div
+        role="tablist"
+        aria-label={t('অডিট ও গো-লাইভ ট্যাব', 'Audit and go-live sections')}
+        className="border-b border-border flex items-center gap-1 overflow-x-auto"
+      >
+        {(
+          [
+            {
+              key: 'audit_12' as const,
+              icon: ShieldCheck,
+              labelBn: `১. ১২-দফা সিকিউরিটি ও ফিন্যান্স অডিট (${auditReport ? formatLocaleNumber(auditReport.checks.length, locale) : '…'})`,
+              labelEn: `1. 12-Point Security & Finance Audit (${auditReport ? auditReport.checks.length : '…'})`,
+            },
+            {
+              key: 'role_inspector' as const,
+              icon: Eye,
+              labelBn: '২. রোল ও ডিটিও ইন্সপেক্টর',
+              labelEn: '2. Role & DTO Inspector',
+            },
+            {
+              key: 'e2e_simulator' as const,
+              icon: Play,
+              labelBn: '৩. ৯-ধাপ লাইফসাইকেল সিমুলেটর',
+              labelEn: '3. 9-Stage Lifecycle Simulator',
+            },
+            {
+              key: 'migrations_runbook' as const,
+              icon: FileCode2,
+              labelBn: '৪. মাইগ্রেশন ও গো-লাইভ রানবুক',
+              labelEn: '4. Migrations & Go-Live Runbook',
+            },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = activeSubTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveSubTab(tab.key)}
+              className={`min-h-[44px] px-3.5 py-2 text-xs whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer inline-flex items-center gap-2 ${
+                active
+                  ? 'border-ink text-ink font-semibold'
+                  : 'border-transparent text-muted hover:text-ink font-medium'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{bn ? tab.labelBn : tab.labelEn}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* SUB-TAB 1: 12-POINT LIVE SECURITY & FINANCIAL AUDIT */}
       {activeSubTab === 'audit_12' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="space-y-4">
+          {auditReport && auditCategories.length > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAuditCategory('all')}
+                  className={`min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] border text-xs font-medium cursor-pointer transition-colors ${
+                    auditCategory === 'all'
+                      ? 'bg-ink text-bg border-ink'
+                      : 'bg-bg text-ink border-border hover:border-ink'
+                  }`}
+                >
+                  {t('সব চেক', 'All')} ({formatLocaleNumber(auditReport.checks.length, locale)})
+                </button>
+                {auditCategories.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setAuditCategory(cat)}
+                    className={`min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] border text-xs font-medium uppercase cursor-pointer transition-colors ${
+                      auditCategory === cat
+                        ? 'bg-ink text-bg border-ink'
+                        : 'bg-bg text-ink border-border hover:border-ink'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[11px] text-muted tabular-nums">
+                {formatLocaleNumber(filteredAuditChecks.length, locale)}{' '}
+                {t('টি অডিট পয়েন্ট', 'audit checks')}
+              </span>
+            </div>
+          )}
+
           {!auditReport ? (
-            <div className="md:col-span-2 p-6 border border-border rounded-[var(--radius-md)] bg-surface text-xs text-muted text-center">
-              {locale === 'bn' ? '১২-দফা অডিট রিপোর্ট লোড হচ্ছে...' : 'Loading 12-point audit report...'}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <Skeleton className="h-36 w-full" />
+              <Skeleton className="h-36 w-full" />
+              <Skeleton className="h-36 w-full" />
+              <Skeleton className="h-36 w-full" />
             </div>
-          ) : auditReport.checks.map((chk) => (
-            <div
-              key={chk.checkId}
-              className="p-4 border border-border rounded-[var(--radius-md)] bg-surface space-y-2 text-xs"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono font-bold text-[11px] px-2 py-0.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink">
-                      {chk.checkId}
-                    </span>
-                    <Badge status={chk.passed ? 'success' : 'danger'}>
-                      {chk.passed ? 'VERIFIED PASS' : 'FAILED'}
-                    </Badge>
-                    <span className="font-mono text-[10px] uppercase text-muted">
-                      {chk.category} · {chk.severity}
-                    </span>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {filteredAuditChecks.map((chk) => (
+                <div
+                  key={chk.checkId}
+                  className="p-4 border border-border rounded-[var(--radius-md)] bg-surface flex flex-col justify-between gap-3 text-xs"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono font-bold text-[10px] px-2 py-0.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink">
+                            {chk.checkId}
+                          </span>
+                          <Badge status={chk.passed ? 'success' : 'danger'}>
+                            {chk.passed ? 'VERIFIED PASS' : 'FAILED'}
+                          </Badge>
+                          <span className="font-mono text-[10px] uppercase text-muted">
+                            {chk.category} · {chk.severity}
+                          </span>
+                        </div>
+                        <h2 className="font-bold text-ink text-sm">
+                          {bn ? chk.titleBn : chk.titleEn || chk.titleBn}
+                        </h2>
+                      </div>
+                      {chk.passed ? (
+                        <CheckCircle2
+                          className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <AlertCircle className="w-5 h-5 text-danger shrink-0" aria-hidden="true" />
+                      )}
+                    </div>
+
+                    <p className="text-muted leading-relaxed text-xs">
+                      {localizedField(chk, 'verifiedDetailBn', locale)}
+                    </p>
                   </div>
-                  <h3 className="font-bold text-ink text-sm pt-0.5">
-                    {locale === 'bn' ? chk.titleBn : chk.titleEn || chk.titleBn}
-                  </h3>
-                </div>
-                {chk.passed ? (
-                  <CheckCircle2 className="w-5 h-5 text-success shrink-0" />
-                ) : (
-                  <AlertCircle className="w-5 h-5 text-danger shrink-0" />
-                )}
-              </div>
 
-              <p className="text-muted leading-relaxed text-[11px]">
-                {localizedField(chk, "verifiedDetailBn", locale)}
-              </p>
-
-              <div className="p-2.5 rounded-[var(--radius-sm)] bg-bg border border-border font-mono text-[10px] space-y-1">
-                <div className="text-muted">
-                  <LocalizedText source={"Invariant:"} area="admin" />{" "}<strong className="text-ink">{chk.invariantRule}</strong>
+                  <div className="p-3 rounded-[var(--radius-sm)] bg-bg border border-border font-mono text-[11px] space-y-1">
+                    <div className="text-muted break-words">
+                      <LocalizedText source="Invariant:" area="admin" />{' '}
+                      <strong className="text-ink">{chk.invariantRule}</strong>
+                    </div>
+                    <div className="text-ink break-words">
+                      <LocalizedText source="Live Proof:" area="admin" />{' '}
+                      <span>{chk.sampleProof}</span>
+                    </div>
+                  </div>
                 </div>
-                <div className="text-ink truncate">
-                  <LocalizedText source={"Live Proof:"} area="admin" />{" "}<span>{chk.sampleProof}</span>
-                </div>
-              </div>
+              ))}
             </div>
-          ))}
+          )}
         </div>
       )}
 
       {/* SUB-TAB 2: INTERACTIVE ROLE & DTO SANITIZATION INSPECTOR */}
       {activeSubTab === 'role_inspector' && (
-        <div className="space-y-4">
-          <Card surface="surface" padding="md" className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-              <div>
-                <h2 className="text-sm font-bold text-ink flex items-center gap-2">
-                  <Lock className="w-4 h-4 text-ink" />
-                  <span>
-                    {locale === 'bn'
-                      ? 'সার্ভার-সাইড রোল ও ডিটিও ফিল্ড স্যানিটাইজেশন ইন্সপেক্টর (Rule S1–S5)'
-                      : 'Server-Side Role & DTO Field Sanitization Inspector (Rule S1–S5)'}
-                  </span>
-                </h2>
-                <p className="text-[11px] text-muted mt-0.5">
-                  {locale === 'bn'
-                    ? 'যেকোনো রোলে ক্লিক করে যাচাই করুন সার্ভার কোন ফিল্ডগুলো পাঠায় এবং কোন সংবেদনশীল ফিল্ডগুলো (কেনা দাম, কমিশন, নেট প্রফিট, কাস্টমার ফোন) সম্পূর্ণ স্ট্রিপ বা মাস্ক করে।'
-                    : 'Click any role to inspect which fields the server sends and which sensitive fields (cost price, commission, net profit, phone) it strips or masks.'}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                {ROLE_OPTIONS.map((r) => (
-                  <button
-                    key={r.slug}
-                    type="button"
-                    onClick={() => handleInspectRole(r.slug)}
-                    className={`px-3 py-1.5 rounded-[var(--radius-sm)] border font-semibold cursor-pointer transition-colors ${
-                      selectedRoleSlug === r.slug
-                        ? 'bg-ink text-bg border-ink'
-                        : 'bg-bg text-ink border-border hover:border-ink'
-                    }`}
-                  >
-                    {locale === 'bn' ? r.labelBn : r.labelEn}
-                  </button>
-                ))}
-              </div>
+        <Card surface="surface" padding="md" className="space-y-4">
+          <div className="flex flex-col gap-3 border-b border-border pb-4">
+            <div>
+              <h2 className="text-sm font-bold text-ink flex items-center gap-2">
+                <Lock className="w-4 h-4 text-ink" aria-hidden="true" />
+                <span>
+                  {t(
+                    'সার্ভার-সাইড রোল ও ডিটিও ফিল্ড স্যানিটাইজেশন ইন্সপেক্টর (Rule S1–S5)',
+                    'Server-Side Role & DTO Field Sanitization Inspector (Rule S1–S5)'
+                  )}
+                </span>
+              </h2>
+              <p className="text-xs text-muted mt-1">
+                {t(
+                  'যেকোনো রোলে ক্লিক করে যাচাই করুন সার্ভার কোন ফিল্ডগুলো পাঠায় এবং কোন সংবেদনশীল ফিল্ডগুলো (কেনা দাম, কমিশন, নেট প্রফিট, কাস্টমার ফোন) স্ট্রিপ বা মাস্ক করে।',
+                  'Select any role to inspect which fields the server transmits and which sensitive fields (cost price, commission, net profit, phone) are stripped or masked.'
+                )}
+              </p>
             </div>
 
-            {!roleInspection ? (
-              <div className="p-6 text-xs text-muted text-center">
-                {locale === 'bn' ? 'রোল স্যানিটাইজেশন তথ্য লোড হচ্ছে...' : 'Loading role sanitization inspection...'}
-              </div>
-            ) : (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              {ROLE_OPTIONS.map((r) => (
+                <button
+                  key={r.slug}
+                  type="button"
+                  onClick={() => handleInspectRole(r.slug)}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-[var(--radius-sm)] border font-semibold cursor-pointer transition-colors ${
+                    selectedRoleSlug === r.slug
+                      ? 'bg-ink text-bg border-ink'
+                      : 'bg-bg text-ink border-border hover:border-ink'
+                  }`}
+                >
+                  {bn ? r.labelBn : r.labelEn}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {!roleInspection ? (
+            <div className="space-y-3">
+              <Skeleton className="h-28 w-full" />
+              <Skeleton className="h-44 w-full" />
+            </div>
+          ) : (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
               {/* Left: Policy Summary & Stripped vs Exposed Fields */}
               <div className="lg:col-span-5 space-y-3">
-                <div className="p-3.5 border border-border rounded-[var(--radius-md)] bg-bg space-y-2">
-                  <div className="flex items-center justify-between">
+                <div className="p-4 border border-border rounded-[var(--radius-md)] bg-bg space-y-3">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-ink text-sm">
-                      {localizedField(roleInspection, "roleLabelBn", locale)}
+                      {localizedField(roleInspection, 'roleLabelBn', locale)}
                     </span>
-                    <Badge
-                      status={
-                        roleInspection.costAndMarginHidden ? 'success' : 'warning'
-                      }
-                    >
+                    <Badge status={roleInspection.costAndMarginHidden ? 'success' : 'warning'}>
                       {roleInspection.costAndMarginHidden
                         ? 'Margin Stripped'
                         : 'Full Owner Access'}
                     </Badge>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border text-[11px]">
+                  <dl className="grid grid-cols-2 gap-3 pt-3 border-t border-border text-[11px]">
                     <div>
-                      {locale === 'bn' ? 'অ্যাডমিন প্যানেল অ্যাক্সেস:' : 'Admin ERP Access:'}{' '}
-                      <strong className="text-ink">
+                      <dt className="text-muted">
+                        {t('অ্যাডমিন ERP অ্যাক্সেস', 'Admin ERP Access')}
+                      </dt>
+                      <dd className="font-semibold text-ink mt-0.5">
                         {roleInspection.canAccessAdminErp
-                          ? locale === 'bn' ? 'হ্যাঁ' : 'Yes'
-                          : locale === 'bn' ? 'না (৪০৩ ব্লকড)' : 'No (403 Blocked)'}
-                      </strong>
+                          ? t('অনুমোদিত', 'Allowed')
+                          : t('ব্লকড (৪০৩)', 'Blocked (403)')}
+                      </dd>
                     </div>
                     <div>
-                      {locale === 'bn' ? 'কাস্টমার PII মাস্কিং:' : 'Customer PII Masking:'}{' '}
-                      <strong className="text-ink">
+                      <dt className="text-muted">
+                        {t('কাস্টমার PII মাস্কিং', 'Customer PII Masking')}
+                      </dt>
+                      <dd className="font-semibold text-ink mt-0.5">
                         {roleInspection.piiMasked
-                          ? locale === 'bn' ? 'মাস্কড (017****)' : 'Masked (017****)'
-                          : locale === 'bn' ? 'আনমাস্কড' : 'Unmasked'}
-                      </strong>
+                          ? t('মাস্কড (017****)', 'Masked (017****)')
+                          : t('আনমাস্কড', 'Unmasked')}
+                      </dd>
                     </div>
                     <div>
-                      {locale === 'bn' ? 'ক্রস-ভেন্ডর আইসোলেশন:' : 'Cross-Vendor Isolation:'}{' '}
-                      <strong className="text-ink">
+                      <dt className="text-muted">
+                        {t('ক্রস-ভেন্ডর আইসোলেশন', 'Cross-Vendor Isolation')}
+                      </dt>
+                      <dd className="font-semibold text-ink mt-0.5">
                         {roleInspection.crossVendorBlocked
-                          ? locale === 'bn' ? '৪০৪ আইসোলেটেড' : '404 Isolated'
-                          : locale === 'bn' ? 'সব ভেন্ডর দৃশ্যমান' : 'All Vendors Visible'}
-                      </strong>
+                          ? t('৪০৪ আইসোলেটেড', '404 Isolated')
+                          : t('সব ভেন্ডর দৃশ্যমান', 'All Vendors Visible')}
+                      </dd>
                     </div>
                     <div>
-                      {locale === 'bn' ? 'ফোন ভিউ:' : 'Phone View:'}{' '}
-                      <strong className="font-mono text-ink">
+                      <dt className="text-muted">{t('ফোন ভিউ নমুনা', 'Phone Sample')}</dt>
+                      <dd className="font-mono font-semibold text-ink mt-0.5">
                         {roleInspection.customerPhoneSample}
-                      </strong>
+                      </dd>
                     </div>
-                  </div>
+                  </dl>
                 </div>
 
-                <div className="p-3.5 border border-border rounded-[var(--radius-md)] bg-bg space-y-2">
-                  <h4 className="font-bold text-danger">
-                    {locale === 'bn'
-                      ? 'সার্ভার থেকে স্ট্রিপকৃত গোপন ফিল্ডসমূহ (Stripped from JSON):'
-                      : 'Secret Fields Stripped from Server Response (Stripped from JSON):'}
-                  </h4>
+                <div className="p-4 border border-border rounded-[var(--radius-md)] bg-bg space-y-2.5">
+                  <h3 className="font-bold text-rose-700 dark:text-rose-400 text-xs">
+                    {t(
+                      'সার্ভার থেকে স্ট্রিপকৃত গোপন ফিল্ডসমূহ',
+                      'Secret Fields Stripped from JSON'
+                    )}
+                  </h3>
                   {roleInspection.strippedProductFields.length === 0 &&
                   roleInspection.strippedOrderFields.length === 0 ? (
                     <p className="text-muted text-[11px]">
-                      {locale === 'bn'
-                        ? 'সুপার অ্যাডমিনের জন্য কোনো ফিল্ড স্ট্রিপ করা হয়নি।'
-                        : 'No fields stripped for Super Admin.'}
+                      {t(
+                        'সুপার অ্যাডমিনের জন্য কোনো ফিল্ড স্ট্রিপ করা হয়নি।',
+                        'No fields stripped for Super Admin.'
+                      )}
                     </p>
                   ) : (
                     <div className="flex flex-wrap gap-1.5 font-mono text-[11px]">
@@ -562,7 +639,7 @@ export function Phase5ReadinessPanel({
                       ].map((f) => (
                         <span
                           key={f}
-                          className="px-2 py-0.5 rounded-[var(--radius-sm)] border border-danger text-danger bg-surface"
+                          className="px-2 py-0.5 rounded-[var(--radius-sm)] border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-400 bg-surface"
                         >
                           ✕ {f}
                         </span>
@@ -571,12 +648,10 @@ export function Phase5ReadinessPanel({
                   )}
                 </div>
 
-                <div className="p-3.5 border border-border rounded-[var(--radius-md)] bg-bg space-y-2">
-                  <h4 className="font-bold text-success">
-                    {locale === 'bn'
-                      ? 'অনুমোদিত দৃশ্যমান ফিল্ডসমূহ (Exposed in DTO):'
-                      : 'Allowed Visible Fields (Exposed in DTO):'}
-                  </h4>
+                <div className="p-4 border border-border rounded-[var(--radius-md)] bg-bg space-y-2.5">
+                  <h3 className="font-bold text-emerald-700 dark:text-emerald-400 text-xs">
+                    {t('অনুমোদিত দৃশ্যমান ফিল্ডসমূহ', 'Allowed Visible Fields (DTO)')}
+                  </h3>
                   <div className="flex flex-wrap gap-1.5 font-mono text-[11px]">
                     {[
                       ...roleInspection.exposedProductFields,
@@ -596,277 +671,270 @@ export function Phase5ReadinessPanel({
               {/* Right: Live Sanitized JSON Payload Preview */}
               <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-3.5 border border-border rounded-[var(--radius-md)] bg-bg space-y-2">
-                  <h4 className="font-bold text-ink border-b border-border pb-1.5 font-mono text-[11px]">
-                    <LocalizedText source={"Sanitized Product DTO ("} area="admin" />{roleInspection.roleSlug})
-                  </h4>
-                  <pre className="text-[11px] font-mono text-ink overflow-x-auto leading-relaxed">
-                    {JSON.stringify(
-                      roleInspection.sanitizedProductPreview,
-                      null,
-                      2
-                    )}
+                  <h3 className="font-bold text-ink border-b border-border pb-2 font-mono text-[11px]">
+                    <LocalizedText source="Sanitized Product DTO (" area="admin" />
+                    {roleInspection.roleSlug})
+                  </h3>
+                  <pre className="text-[11px] font-mono text-ink overflow-auto max-h-96 leading-relaxed">
+                    {JSON.stringify(roleInspection.sanitizedProductPreview, null, 2)}
                   </pre>
                 </div>
 
                 <div className="p-3.5 border border-border rounded-[var(--radius-md)] bg-bg space-y-2">
-                  <h4 className="font-bold text-ink border-b border-border pb-1.5 font-mono text-[11px]">
-                    <LocalizedText source={"Sanitized Order DTO ("} area="admin" />{roleInspection.roleSlug})
-                  </h4>
-                  <pre className="text-[11px] font-mono text-ink overflow-x-auto leading-relaxed">
-                    {JSON.stringify(
-                      roleInspection.sanitizedOrderPreview,
-                      null,
-                      2
-                    )}
+                  <h3 className="font-bold text-ink border-b border-border pb-2 font-mono text-[11px]">
+                    <LocalizedText source="Sanitized Order DTO (" area="admin" />
+                    {roleInspection.roleSlug})
+                  </h3>
+                  <pre className="text-[11px] font-mono text-ink overflow-auto max-h-96 leading-relaxed">
+                    {JSON.stringify(roleInspection.sanitizedOrderPreview, null, 2)}
                   </pre>
                 </div>
               </div>
             </div>
-            )}
-          </Card>
-        </div>
+          )}
+        </Card>
       )}
 
       {/* SUB-TAB 3: 9-STAGE E2E CONSIGNMENT LIFECYCLE SIMULATOR */}
       {activeSubTab === 'e2e_simulator' && (
-        <div className="space-y-4">
-          <Card surface="surface" padding="md" className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-              <div>
-                <h2 className="text-sm font-bold text-ink flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-ink" />
-                  <span>
-                    {locale === 'bn'
-                      ? '৯-ধাপ কনসাইনমেন্ট অর্ডার ও এসক্রো লাইফসাইকেল ড্রাই-রান সিমুলেটর'
-                      : '9-Stage Consignment Order & Escrow Lifecycle Dry-Run Simulator'}
-                  </span>
-                </h2>
-                <p className="text-[11px] text-muted mt-0.5">
-                  {locale === 'bn'
-                    ? 'অর্ডার এন্ট্রি থেকে শুরু করে কুরিয়ার ডেলিভারি, ৭-দিন এসক্রো হোল্ড, ম্যাচুরিটি এবং ১.৮৫% বিকাশ ক্যাশ-আউট চার্জ বাদে নিট পেআউট পর্যন্ত সম্পূর্ণ হিসাব পয়সায় যাচাই করুন।'
-                    : 'Verify exact poisha math from order entry to courier delivery, 7-day escrow hold, maturity, and net payout minus 1.85% bKash cash-out fee.'}
-                </p>
-              </div>
+        <Card surface="surface" padding="md" className="space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border pb-4">
+            <div>
+              <h2 className="text-sm font-bold text-ink flex items-center gap-2">
+                <Layers className="w-4 h-4 text-ink" aria-hidden="true" />
+                <span>
+                  {t(
+                    '৯-ধাপ কনসাইনমেন্ট অর্ডার ও এসক্রো লাইফসাইকেল ড্রাই-রান সিমুলেটর',
+                    '9-Stage Consignment Order & Escrow Lifecycle Dry-Run Simulator'
+                  )}
+                </span>
+              </h2>
+              <p className="text-xs text-muted mt-1">
+                {t(
+                  'অর্ডার এন্ট্রি থেকে কুরিয়ার ডেলিভারি, ৭-দিন এসক্রো হোল্ড, ম্যাচুরিটি এবং ১.৮৫% বিকাশ ক্যাশ-আউট চার্জ বাদে নিট পেআউট পর্যন্ত সম্পূর্ণ হিসাব পয়সায় যাচাই করুন।',
+                  'Verify exact poisha math from order entry to courier delivery, 7-day escrow hold, maturity, and net payout minus 1.85% bKash cash-out fee.'
+                )}
+              </p>
+            </div>
 
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <select
-                  value={simDistrictId}
-                  onChange={(e) => setSimDistrictId(Number(e.target.value))}
-                  className="px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink font-semibold"
-                >
-                  <option value={1}>
-                    {locale === 'bn' ? 'ঢাকা জেলা (৳৭০ বেস ডেলিভারি)' : 'Dhaka District (৳70 Base Delivery)'}
-                  </option>
-                  <option value={2}>
-                    {locale === 'bn' ? 'চট্টগ্রাম জেলা (৳১২০ বেস ডেলিভারি)' : 'Chattogram District (৳120 Base Delivery)'}
-                  </option>
-                  <option value={45}>
-                    {locale === 'bn' ? 'সিলেট জেলা (৳১২০ বেস ডেলিভারি)' : 'Sylhet District (৳120 Base Delivery)'}
-                  </option>
-                </select>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <select
+                aria-label={t('জেলা নির্বাচন', 'Select district')}
+                value={simDistrictId}
+                onChange={(e) => setSimDistrictId(Number(e.target.value))}
+                className="min-h-[44px] px-3 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink font-medium text-base md:text-xs"
+              >
+                <option value={1}>
+                  {t('ঢাকা জেলা (৳৭০ বেস ডেলিভারি)', 'Dhaka District (৳70 Base Delivery)')}
+                </option>
+                <option value={2}>
+                  {t('চট্টগ্রাম জেলা (৳১২০ বেস ডেলিভারি)', 'Chattogram District (৳120 Base Delivery)')}
+                </option>
+                <option value={45}>
+                  {t('সিলেট জেলা (৳১২০ বেস ডেলিভারি)', 'Sylhet District (৳120 Base Delivery)')}
+                </option>
+              </select>
 
-                <div className="flex items-center gap-1">
-                  <span className="text-muted">
-                    {locale === 'bn' ? 'প্রোমো ছাড় (৳):' : 'Promo Discount (৳):'}
+              <label className="flex items-center gap-1.5">
+                <span className="text-muted whitespace-nowrap">
+                  {t('প্রোমো ছাড় (৳):', 'Promo (৳):')}
+                </span>
+                <input
+                  type="number"
+                  value={simPromoTaka}
+                  onChange={(e) => setSimPromoTaka(e.target.value)}
+                  className="w-24 min-h-[44px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg font-mono font-bold text-ink text-base md:text-xs"
+                />
+              </label>
+
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={handleRunLifecycleSimulator}
+                disabled={isRunningSim}
+                leftIcon={<Play className="w-3.5 h-3.5" aria-hidden="true" />}
+              >
+                {isRunningSim
+                  ? t('হিসাব হচ্ছে...', 'Simulating...')
+                  : t('ড্রাই-রান চালান', 'Run Dry-Run')}
+              </Button>
+            </div>
+          </div>
+
+          {!lifecycleSim ? (
+            <div className="space-y-3">
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-56 w-full" />
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs font-mono">
+                <div className="p-3 border border-border rounded-[var(--radius-sm)] bg-bg space-y-1">
+                  <span className="text-[11px] text-muted block font-sans">
+                    {t('১. সাপ্লায়ার কেনা দাম', '1. Supplier Cost')}
                   </span>
-                  <input
-                    type="number"
-                    value={simPromoTaka}
-                    onChange={(e) => setSimPromoTaka(e.target.value)}
-                    className="w-20 px-2 py-1 border border-border rounded-[var(--radius-sm)] bg-bg font-mono font-bold text-ink"
-                  />
+                  <strong className="text-ink text-sm tabular-nums">
+                    {formatPoishaToBdt(lifecycleSim.pricingBreakdown.supplierCostPoisha, locale)}
+                  </strong>
                 </div>
 
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  onClick={handleRunLifecycleSimulator}
-                  disabled={isRunningSim}
-                  leftIcon={<Play className="w-3.5 h-3.5" />}
-                >
-                  {isRunningSim
-                    ? locale === 'bn' ? 'হিসাব হচ্ছে...' : 'Simulating...'
-                    : locale === 'bn' ? 'ড্রাই-রান সিমুলেশন চালান' : 'Run Dry-Run Simulation'}
-                </Button>
-              </div>
-            </div>
+                <div className="p-3 border border-border rounded-[var(--radius-sm)] bg-bg space-y-1">
+                  <span className="text-[11px] text-muted block font-sans">
+                    {t('২. সাপ্লায়ার মুনাফা', '2. Supplier Profit')}
+                  </span>
+                  <strong className="text-ink text-sm tabular-nums">
+                    + {formatPoishaToBdt(lifecycleSim.pricingBreakdown.supplierProfitPoisha, locale)}
+                  </strong>
+                </div>
 
-            {/* Pricing & Margin Invariant Summary */}
-            {!lifecycleSim ? (
-              <div className="p-6 text-xs text-muted text-center">
-                {locale === 'bn' ? '৯-ধাপ লাইফসাইকেল সিমুলেশন লোড হচ্ছে...' : 'Loading 9-stage lifecycle simulation...'}
-              </div>
-            ) : (
-            <>
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5 text-xs font-mono">
-              <div className="p-3 border border-border rounded-[var(--radius-sm)] bg-bg">
-                <span className="text-[10px] text-muted block font-sans">
-                  {locale === 'bn' ? '১. সাপ্লায়ার কেনা দাম' : '1. Supplier Cost Price'}
-                </span>
-                <strong className="text-ink text-sm">
-                  {formatPoishaToBdt(
-                    lifecycleSim.pricingBreakdown.supplierCostPoisha,
-                    locale
-                  )}
-                </strong>
-              </div>
+                <div className="p-3 border border-ink/60 rounded-[var(--radius-sm)] bg-bg space-y-1">
+                  <span className="text-[11px] text-ink font-semibold block font-sans">
+                    {t('৩. ভেন্ডর পেঅ্যাবল', '3. Vendor Payable')}
+                  </span>
+                  <strong className="text-emerald-700 dark:text-emerald-400 text-sm tabular-nums">
+                    {formatPoishaToBdt(lifecycleSim.pricingBreakdown.supplierPayablePoisha, locale)}
+                  </strong>
+                </div>
 
-              <div className="p-3 border border-border rounded-[var(--radius-sm)] bg-bg">
-                <span className="text-[10px] text-muted block font-sans">
-                  {locale === 'bn' ? '২. সাপ্লায়ার মুনাফা' : '2. Supplier Profit'}
-                </span>
-                <strong className="text-ink text-sm">
-                  +{' '}
-                  {formatPoishaToBdt(
-                    lifecycleSim.pricingBreakdown.supplierProfitPoisha,
-                    locale
-                  )}
-                </strong>
-              </div>
+                <div className="p-3 border border-border rounded-[var(--radius-sm)] bg-bg space-y-1">
+                  <span className="text-[11px] text-muted block font-sans">
+                    {t('৪. প্রোমো পর মার্জিন', '4. Margin Post-Promo')}
+                  </span>
+                  <strong className="text-sky-700 dark:text-sky-400 text-sm tabular-nums">
+                    {formatPoishaToBdt(
+                      lifecycleSim.pricingBreakdown.effectivePlatformMarginPoisha,
+                      locale
+                    )}
+                  </strong>
+                </div>
 
-              <div className="p-3 border-2 border-ink rounded-[var(--radius-sm)] bg-bg">
-                <span className="text-[10px] text-ink font-bold block font-sans">
-                  {locale === 'bn' ? '৩. ভেন্ডর পেঅ্যাবল (সুরক্ষিত)' : '3. Vendor Payable (Protected)'}
-                </span>
-                <strong className="text-success text-sm">
-                  {formatPoishaToBdt(
-                    lifecycleSim.pricingBreakdown.supplierPayablePoisha,
-                    locale
-                  )}
-                </strong>
+                <div className="p-3 border border-border rounded-[var(--radius-sm)] bg-bg space-y-1">
+                  <span className="text-[11px] text-muted block font-sans">
+                    {t('৫. বিকাশ চার্জ (১.৮৫%)', '5. bKash Fee (1.85%)')}
+                  </span>
+                  <strong className="text-rose-700 dark:text-rose-400 text-sm tabular-nums">
+                    -{' '}
+                    {formatPoishaToBdt(
+                      lifecycleSim.pricingBreakdown.bkashCashoutFee185BpPoisha,
+                      locale
+                    )}
+                  </strong>
+                </div>
+
+                <div className="p-3 border border-border rounded-[var(--radius-sm)] bg-bg space-y-1">
+                  <span className="text-[11px] text-muted block font-sans">
+                    {t('৬. নিট ভেন্ডর প্রাপ্তি', '6. Net Disbursed')}
+                  </span>
+                  <strong className="text-emerald-700 dark:text-emerald-400 text-sm tabular-nums">
+                    {formatPoishaToBdt(
+                      lifecycleSim.pricingBreakdown.netVendorDisbursedPoisha,
+                      locale
+                    )}
+                  </strong>
+                </div>
               </div>
 
-              <div className="p-3 border border-border rounded-[var(--radius-sm)] bg-bg">
-                <span className="text-[10px] text-muted block font-sans">
-                  {locale === 'bn' ? '৪. প্রোমো পরবর্তী মার্জিন' : '4. Net Margin Post-Promo'}
-                </span>
-                <strong className="text-info text-sm">
-                  {formatPoishaToBdt(
-                    lifecycleSim.pricingBreakdown.effectivePlatformMarginPoisha,
-                    locale
-                  )}
-                </strong>
-              </div>
-
-              <div className="p-3 border border-border rounded-[var(--radius-sm)] bg-bg">
-                <span className="text-[10px] text-muted block font-sans">
-                  {locale === 'bn' ? '৫. বিকাশ ক্যাশ-আউট ফি (১.৮৫%)' : '5. bKash Cash-Out Fee (1.85%)'}
-                </span>
-                <strong className="text-danger text-sm">
-                  -{' '}
-                  {formatPoishaToBdt(
-                    lifecycleSim.pricingBreakdown.bkashCashoutFee185BpPoisha,
-                    locale
-                  )}
-                </strong>
-              </div>
-
-              <div className="p-3 border border-border rounded-[var(--radius-sm)] bg-bg">
-                <span className="text-[10px] text-muted block font-sans">
-                  {locale === 'bn' ? '৬. ভেন্ডরের নিট প্রাপ্তি' : '6. Net Vendor Disbursed'}
-                </span>
-                <strong className="text-success text-sm">
-                  {formatPoishaToBdt(
-                    lifecycleSim.pricingBreakdown.netVendorDisbursedPoisha,
-                    locale
-                  )}
-                </strong>
-              </div>
-            </div>
-
-            {/* 9-Stage Step-by-Step Timeline */}
-            <div className="border border-border rounded-[var(--radius-md)] overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-border bg-bg text-muted">
-                    <th className="p-3">{locale === 'bn' ? 'ধাপ (Stage)' : 'Stage'}</th>
-                    <th className="p-3">{locale === 'bn' ? 'অর্ডার স্ট্যাটাস' : 'Order Status'}</th>
-                    <th className="p-3">{locale === 'bn' ? 'স্টক পরিবর্তন' : 'Stock Transition'}</th>
-                    <th className="p-3">{locale === 'bn' ? 'এসক্রো বাকেট' : 'Escrow Bucket'}</th>
-                    <th className="p-3">{locale === 'bn' ? 'লেজার এন্ট্রি' : 'Ledger Entry'}</th>
-                    <th className="p-3 text-right">{locale === 'bn' ? 'পরিমাণ (BDT)' : 'Amount (BDT)'}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {lifecycleSim.stages.map((st) => (
-                    <tr key={st.stageCode} className="hover:bg-bg/60">
-                      <td className="p-3">
-                        <div className="font-bold text-ink">
-                          {locale === 'bn'
-                            ? `ধাপ ${formatLocaleNumber(st.stageNo, locale)}: ${st.titleBn}`
-                            : `Stage ${st.stageNo}: ${st.titleEn || st.titleBn}`}
-                        </div>
-                        <div className="text-[11px] text-muted mt-0.5">
-                          {locale === 'bn' ? st.noteBn : st.noteEn || st.noteBn}
-                        </div>
-                      </td>
-                      <td className="p-3 font-mono">
-                        <Badge status="info">{st.orderStatus}</Badge>
-                      </td>
-                      <td className="p-3 font-mono text-[11px] text-ink">
-                        {st.stockStateText}
-                      </td>
-                      <td className="p-3 font-mono text-[11px] font-bold text-ink">
-                        {st.escrowBucketText}
-                      </td>
-                      <td className="p-3 font-mono text-[11px] text-muted">
-                        {st.ledgerEntryType}
-                      </td>
-                      <td
-                        className={`p-3 text-right font-mono font-bold ${
-                          st.amountPoisha < 0
-                            ? 'text-danger'
-                            : st.amountPoisha > 0
-                            ? 'text-success'
-                            : 'text-muted'
-                        }`}
-                      >
-                        {st.amountPoisha === 0
-                          ? '—'
-                          : formatPoishaToBdt(st.amountPoisha, locale)}
-                      </td>
+              <div className="border border-border rounded-[var(--radius-md)] bg-bg overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-border bg-surface text-[11px] font-semibold text-muted">
+                      <th className="p-3">{t('ধাপ (Stage)', 'Stage')}</th>
+                      <th className="p-3">{t('অর্ডার স্ট্যাটাস', 'Order Status')}</th>
+                      <th className="p-3">{t('স্টক পরিবর্তন', 'Stock Transition')}</th>
+                      <th className="p-3">{t('এসক্রো বাকেট', 'Escrow Bucket')}</th>
+                      <th className="p-3">{t('লেজার এন্ট্রি', 'Ledger Entry')}</th>
+                      <th className="p-3 text-right">{t('পরিমাণ (BDT)', 'Amount (BDT)')}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {lifecycleSim.stages.map((st) => (
+                      <tr key={st.stageCode} className="hover:bg-surface/60 transition-colors">
+                        <td className="p-3 min-w-[220px]">
+                          <div className="font-semibold text-ink">
+                            {bn
+                              ? `ধাপ ${formatLocaleNumber(st.stageNo, locale)}: ${st.titleBn}`
+                              : `Stage ${st.stageNo}: ${st.titleEn || st.titleBn}`}
+                          </div>
+                          <div className="text-[11px] text-muted mt-0.5">
+                            {bn ? st.noteBn : st.noteEn || st.noteBn}
+                          </div>
+                        </td>
+                        <td className="p-3 font-mono whitespace-nowrap">
+                          <Badge status="info">{st.orderStatus}</Badge>
+                        </td>
+                        <td className="p-3 font-mono text-[11px] text-ink">
+                          {st.stockStateText}
+                        </td>
+                        <td className="p-3 font-mono text-[11px] font-semibold text-ink whitespace-nowrap">
+                          {st.escrowBucketText}
+                        </td>
+                        <td className="p-3 font-mono text-[11px] text-muted">
+                          {st.ledgerEntryType}
+                        </td>
+                        <td
+                          className={`p-3 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
+                            st.amountPoisha < 0
+                              ? 'text-rose-700 dark:text-rose-400'
+                              : st.amountPoisha > 0
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-muted'
+                          }`}
+                        >
+                          {st.amountPoisha === 0
+                            ? '—'
+                            : formatPoishaToBdt(st.amountPoisha, locale)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </>
-            )}
-          </Card>
-        </div>
+          )}
+        </Card>
       )}
 
       {/* SUB-TAB 4: POSTGRESQL MIGRATION MANIFEST & GO-LIVE RUNBOOK */}
       {activeSubTab === 'migrations_runbook' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <Card surface="surface" padding="md" className="lg:col-span-7 space-y-4">
-            <h2 className="text-base font-bold text-ink border-b border-border pb-2">
-              {locale === 'bn'
-                ? 'পোস্টগ্রেস আরএলএস মাইগ্রেশন ম্যানিফেস্ট (`supabase/migrations/0001..0007`)'
-                : 'PostgreSQL RLS Migrations Manifest (`supabase/migrations/0001..0007`)'}
-            </h2>
-            <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] text-xs">
+            <div className="flex items-center justify-between border-b border-border pb-2.5">
+              <h2 className="text-sm font-bold text-ink flex items-center gap-2">
+                <Database className="w-4 h-4 text-muted" aria-hidden="true" />
+                <span>
+                  {t(
+                    'পোস্টগ্রেস আরএলএস মাইগ্রেশন ম্যানিফেস্ট (0001..0007)',
+                    'PostgreSQL RLS Migrations Manifest (0001..0007)'
+                  )}
+                </span>
+              </h2>
+              <span className="text-[11px] font-mono text-muted">supabase/migrations/</span>
+            </div>
+
+            <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-bg text-xs">
               {(auditReport?.sqlMigrations ?? []).map((m) => (
-                <div key={m.migrationId} className="p-3.5 bg-bg space-y-1.5">
+                <div key={m.migrationId} className="p-3.5 space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono font-bold text-ink">
-                      {m.fileName}
-                    </span>
+                    <span className="font-mono font-bold text-ink">{m.fileName}</span>
                     <div className="flex items-center gap-1.5">
                       {m.rlsEnforced && (
-                        <Badge status="success"><LocalizedText source={"RLS ENABLED"} area="admin" /></Badge>
+                        <Badge status="success">
+                          <LocalizedText source="RLS ENABLED" area="admin" />
+                        </Badge>
                       )}
                       {m.appendOnlyTriggers && (
-                        <Badge status="info"><LocalizedText source={"APPEND-ONLY TRIGGER"} area="admin" /></Badge>
+                        <Badge status="info">
+                          <LocalizedText source="APPEND-ONLY TRIGGER" area="admin" />
+                        </Badge>
                       )}
                     </div>
                   </div>
                   <p className="text-ink font-medium">
-                    {locale === 'bn' ? m.titleBn : m.titleEn || m.titleBn}
+                    {bn ? m.titleBn : m.titleEn || m.titleBn}
                   </p>
-                  <p className="text-[11px] font-mono text-muted">
-                    <LocalizedText source={"Tables:"} area="admin" />{" "}{m.tablesCovered.join(', ')}
+                  <p className="text-[11px] font-mono text-muted break-words">
+                    <LocalizedText source="Tables:" area="admin" /> {m.tablesCovered.join(', ')}
                   </p>
                 </div>
               ))}
@@ -874,67 +942,77 @@ export function Phase5ReadinessPanel({
           </Card>
 
           <Card surface="surface" padding="md" className="lg:col-span-5 space-y-4">
-            <h2 className="text-base font-bold text-ink border-b border-border pb-2">
-              {locale === 'bn'
-                ? 'প্রোডাকশন ডিপ্লয়মেন্ট ও গো-লাইভ রানবুক চেকলিস্ট'
-                : 'Production Deployment & Go-Live Runbook Checklist'}
+            <h2 className="text-sm font-bold text-ink border-b border-border pb-2.5">
+              {t(
+                'প্রোডাকশন ডিপ্লয়মেন্ট ও গো-লাইভ রানবুক',
+                'Production Deployment & Go-Live Runbook'
+              )}
             </h2>
-            <ol className="space-y-2.5 text-xs text-ink list-decimal list-inside leading-relaxed">
-              <li className="p-2.5 border border-border rounded-[var(--radius-sm)] bg-bg">
-                {locale === 'bn' ? (
-                  <>
-                    <strong>ধাপ ১ (Database Migrations):</strong> Supabase SQL Editor বা CLI-তে `0001` থেকে `0007` মাইগ্রেশন স্ক্রিপ্টগুলো ক্রমানুসারে রান করুন।
-                  </>
-                ) : (
-                  <>
-                    <strong>Step 1 (Database Migrations):</strong> Run migration scripts `0001` through `0007` sequentially in Supabase SQL Editor or CLI.
-                  </>
-                )}
-              </li>
-              <li className="p-2.5 border border-border rounded-[var(--radius-sm)] bg-bg">
-                {locale === 'bn' ? (
-                  <>
-                    <strong>ধাপ ২ (Environment Variables):</strong> `.env.example` অনুযায়ী `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, এবং `CRON_SECRET` সেট করুন।
-                  </>
-                ) : (
-                  <>
-                    <strong>Step 2 (Environment Variables):</strong> Set `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `CRON_SECRET` per `.env.example`.
-                  </>
-                )}
-              </li>
-              <li className="p-2.5 border border-border rounded-[var(--radius-sm)] bg-bg">
-                {locale === 'bn' ? (
-                  <>
-                    <strong>ধাপ ৩ (Super Admin 2FA Rotation):</strong> প্রথম লগইনের পর ডিফল্ট পাসওয়ার্ড পরিবর্তন করে Google Authenticator TOTP 2FA এনরোল করুন।
-                  </>
-                ) : (
-                  <>
-                    <strong>Step 3 (Super Admin 2FA Rotation):</strong> Change default password after first login and enroll Google Authenticator TOTP 2FA.
-                  </>
-                )}
-              </li>
-              <li className="p-2.5 border border-border rounded-[var(--radius-sm)] bg-bg">
-                {locale === 'bn' ? (
-                  <>
-                    <strong>ধাপ ৪ (Courier & Messaging Keys):</strong> কন্ট্রোল সেন্টার থেকে Steadfast/Pathao/RedX কী যুক্ত করুন, অথবা ফ্রি ওয়ান-ট্যাপ `wa.me` / `sms:` ফলব্যাক মোডে অপারেশন শুরু করুন।
-                  </>
-                ) : (
-                  <>
-                    <strong>Step 4 (Courier & Messaging Keys):</strong> Add Steadfast/Pathao/RedX credentials in Control Center or use free one-tap `wa.me` / `sms:` fallback mode.
-                  </>
-                )}
-              </li>
-              <li className="p-2.5 border border-border rounded-[var(--radius-sm)] bg-bg">
-                {locale === 'bn' ? (
-                  <>
-                    <strong>ধাপ ৫ (Pre-Launch Audit Gate):</strong> এই প্যানেলের ১২-দফা অডিট স্কোর ১০০% নিশ্চিত করে প্রোডাকশন ট্রাফিক উন্মুক্ত করুন।
-                  </>
-                ) : (
-                  <>
-                    <strong>Step 5 (Pre-Launch Audit Gate):</strong> Ensure 100% audit score on this panel before opening production traffic.
-                  </>
-                )}
-              </li>
+            <ol className="space-y-2.5 text-xs text-ink">
+              {[
+                {
+                  step: '01',
+                  titleBn: 'Database Migrations',
+                  titleEn: 'Database Migrations',
+                  descBn:
+                    'Supabase SQL Editor বা CLI-তে 0001 থেকে 0007 মাইগ্রেশন স্ক্রিপ্টগুলো ক্রমানুসারে রান করুন।',
+                  descEn:
+                    'Run migration scripts 0001 through 0007 sequentially in Supabase SQL Editor or CLI.',
+                },
+                {
+                  step: '02',
+                  titleBn: 'Environment Variables',
+                  titleEn: 'Environment Variables',
+                  descBn:
+                    '.env.example অনুযায়ী NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY এবং CRON_SECRET সেট করুন।',
+                  descEn:
+                    'Set NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, and CRON_SECRET per .env.example.',
+                },
+                {
+                  step: '03',
+                  titleBn: 'Super Admin 2FA Rotation',
+                  titleEn: 'Super Admin 2FA Rotation',
+                  descBn:
+                    'প্রথম লগইনের পর ডিফল্ট পাসওয়ার্ড পরিবর্তন করে Google Authenticator TOTP 2FA এনরোল করুন।',
+                  descEn:
+                    'Change default password after first login and enroll Google Authenticator TOTP 2FA.',
+                },
+                {
+                  step: '04',
+                  titleBn: 'Courier & Messaging Keys',
+                  titleEn: 'Courier & Messaging Keys',
+                  descBn:
+                    'কন্ট্রোল সেন্টার থেকে Steadfast/Pathao কী যুক্ত করুন, অথবা ফ্রি ওয়ান-ট্যাপ wa.me/sms: মোডে চালান।',
+                  descEn:
+                    'Add Steadfast/Pathao keys in Control Center, or operate with one-tap wa.me/sms: fallback.',
+                },
+                {
+                  step: '05',
+                  titleBn: 'Pre-Launch Audit Gate',
+                  titleEn: 'Pre-Launch Audit Gate',
+                  descBn:
+                    'এই প্যানেলের ১২-দফা অডিট স্কোর ১০০% নিশ্চিত করে প্রোডাকশন ট্রাফিক উন্মুক্ত করুন।',
+                  descEn:
+                    'Ensure 100% pass score on this 12-point audit gate before opening production traffic.',
+                },
+              ].map((item) => (
+                <li
+                  key={item.step}
+                  className="p-3 border border-border rounded-[var(--radius-sm)] bg-bg flex items-start gap-3"
+                >
+                  <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-[var(--radius-sm)] border border-border bg-surface text-ink shrink-0">
+                    {item.step}
+                  </span>
+                  <div className="space-y-0.5 leading-relaxed">
+                    <p className="font-semibold text-ink">
+                      {bn ? item.titleBn : item.titleEn}
+                    </p>
+                    <p className="text-muted text-[11px]">
+                      {bn ? item.descBn : item.descEn}
+                    </p>
+                  </div>
+                </li>
+              ))}
             </ol>
           </Card>
         </div>
