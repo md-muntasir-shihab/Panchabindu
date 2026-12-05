@@ -32,6 +32,9 @@ import {
 } from 'lucide-react';
 import { Badge, Button, Card, EmptyState } from '@/components/ui/primitives';
 import { cn } from '@/lib/utils';
+import { isSafeHttpUrl } from '@/lib/admin/order-management';
+import { localizedFetch } from '@/lib/i18n/localized-fetch';
+import { uiText } from '@/lib/i18n/ui-text';
 import type {
   VendorProductDTO,
   VendorWorkspaceDTO,
@@ -70,15 +73,32 @@ export interface MutatingTabProps extends TabProps {
 }
 
 const inputClass =
-  'w-full min-h-[44px] px-3 py-2 text-sm bg-bg text-ink border border-border rounded-[var(--radius-md)] focus:outline-2 focus:outline-offset-0 focus:outline-ink disabled:opacity-60';
+  'w-full min-h-[44px] px-3 py-2 text-base md:text-sm bg-bg text-ink border border-border rounded-[var(--radius-md)] focus:outline-2 focus:outline-offset-0 focus:outline-ink disabled:opacity-60';
 const textareaClass =
-  'w-full min-h-[80px] px-3 py-2 text-sm bg-bg text-ink border border-border rounded-[var(--radius-md)] focus:outline-2 focus:outline-offset-0 focus:outline-ink';
+  'w-full min-h-[80px] px-3 py-2 text-base md:text-sm bg-bg text-ink border border-border rounded-[var(--radius-md)] focus:outline-2 focus:outline-offset-0 focus:outline-ink';
+
+/** Allow only safe http/https URLs or single-slash site-relative paths for proof links. */
+function isSafeProofHref(raw: string | null | undefined): raw is string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return false;
+  if (isSafeHttpUrl(trimmed)) return true;
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return false;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return false;
+  }
+  return true;
+}
 
 /** Exact Taka → poisha, no floating point. Returns null for invalid input. */
 export function parseTaka(value: string): number | null {
   const clean = value.replace(/[৳,\s]/g, '');
-  if (!/^\d+(\.\d{0,2})?$/.test(clean)) return null;
-  const [whole, fraction = ''] = clean.split('.');
+  if (!clean) return null;
+  const parts = clean.split('.');
+  if (parts.length > 2) return null;
+  const [whole, fraction = ''] = parts;
+  if (!/^\d+$/.test(whole) || fraction.length > 2) return null;
+  if (fraction.length > 0 && !/^\d+$/.test(fraction)) return null;
   return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
 }
 
@@ -90,18 +110,31 @@ function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' |
   return 'neutral';
 }
 
-const STATUS_BN: Record<string, string> = {
-  active: 'সক্রিয়', draft: 'ড্রাফট', archived: 'আর্কাইভড',
-  pending_qc: 'কিউসি অপেক্ষমাণ', approved_stocked: 'গৃহীত ও স্টকড', rejected: 'প্রত্যাখ্যাত',
-  pending_review: 'যাচাই অপেক্ষমাণ', approved: 'অনুমোদিত',
-  requested: 'অনুরোধকৃত', paid: 'পরিশোধিত',
-  pending_confirmation: 'নিশ্চিতকরণ অপেক্ষমাণ', confirmed: 'নিশ্চিত', packed: 'প্যাকড',
-  shipped: 'শিপড', out_for_delivery: 'ডেলিভারির পথে', delivered: 'ডেলিভারড',
-  return_initiated: 'রিটার্ন শুরু', returned: 'ফেরত', cancelled: 'বাতিল',
+const STATUS_LABELS: Record<string, [string, string]> = {
+  active: ['সক্রিয়', 'Active'],
+  draft: ['ড্রাফট', 'Draft'],
+  archived: ['আর্কাইভড', 'Archived'],
+  pending_qc: ['কিউসি অপেক্ষমাণ', 'Pending QC'],
+  approved_stocked: ['গৃহীত ও স্টকড', 'Approved & Stocked'],
+  rejected: ['প্রত্যাখ্যাত', 'Rejected'],
+  pending_review: ['যাচাই অপেক্ষমাণ', 'Pending Review'],
+  approved: ['অনুমোদিত', 'Approved'],
+  requested: ['অনুরোধকৃত', 'Requested'],
+  paid: ['পরিশোধিত', 'Paid'],
+  pending_confirmation: ['নিশ্চিতকরণ অপেক্ষমাণ', 'Pending Confirmation'],
+  confirmed: ['নিশ্চিত', 'Confirmed'],
+  packed: ['প্যাকড', 'Packed'],
+  shipped: ['শিপড', 'Shipped'],
+  out_for_delivery: ['ডেলিভারির পথে', 'Out for Delivery'],
+  delivered: ['ডেলিভার্ড', 'Delivered'],
+  return_initiated: ['রিটার্ন শুরু', 'Return Initiated'],
+  returned: ['ফেরত', 'Returned'],
+  cancelled: ['বাতিল', 'Cancelled'],
 };
 
 function StatusBadge({ status, t }: { status: string; t: Translate }) {
-  return <Badge status={statusTone(status)}>{t(STATUS_BN[status] ?? status, status)}</Badge>;
+  const pair = STATUS_LABELS[status];
+  return <Badge status={statusTone(status)}>{pair ? t(pair[0], pair[1]) : status}</Badge>;
 }
 
 function Kpi({
@@ -201,8 +234,15 @@ export function DashboardTab({
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         <Kpi
           label={t('মোট পাওনা বাকি', 'Total Owed')}
-          value={money(escrow.totalOwedPoisha ?? (escrow.pendingPoisha + escrow.lockedPoisha + escrow.withdrawablePoisha))}
-          hint={t('পেন্ডিং + লকড + উত্তোলনযোগ্য', 'Pending + Locked + Withdrawable')}
+          value={money(escrow.totalOwedPoisha ?? (escrow.pendingPoisha + escrow.lockedPoisha + escrow.withdrawablePoisha + (escrow.payoutHoldPoisha ?? 0)))}
+          hint={
+            escrow.pendingPoisha > 0
+              ? t(
+                  `পেন্ডিং ${money(escrow.pendingPoisha)} + হোল্ড + উত্তোলনযোগ্য`,
+                  `Incl. ${money(escrow.pendingPoisha)} pending delivery`
+                )
+              : t('পেন্ডিং + লকড + উত্তোলনযোগ্য + অনুরোধাধীন', 'Pending + Locked + Withdrawable + Requested')
+          }
           tone={(escrow.totalOwedPoisha ?? 0) > 0 ? 'positive' : 'neutral'}
           icon={<Wallet className="h-4 w-4" aria-hidden="true" />}
         />
@@ -216,7 +256,11 @@ export function DashboardTab({
         <Kpi
           label={t('উত্তোলনযোগ্য', 'Withdrawable')}
           value={money(escrow.withdrawablePoisha)}
-          hint={t('এখনই পেআউট অনুরোধযোগ্য', 'Ready for payout request')}
+          hint={
+            (escrow.payoutHoldPoisha ?? 0) > 0
+              ? t(`পেআউট অনুরোধে: ${money(escrow.payoutHoldPoisha ?? 0)}`, `In request: ${money(escrow.payoutHoldPoisha ?? 0)}`)
+              : t('এখনই পেআউট অনুরোধযোগ্য', 'Ready for payout request')
+          }
           tone={escrow.withdrawablePoisha > 0 ? 'positive' : 'neutral'}
           icon={<Wallet className="h-4 w-4" aria-hidden="true" />}
         />
@@ -360,7 +404,7 @@ export function DashboardTab({
               ))}
             </ul>
           )}
-          <Button variant="outline" size="sm" onClick={() => onNavigate('products')} className="min-h-[40px]">
+          <Button variant="outline" size="sm" onClick={() => onNavigate('products')}>
             {t('সব পণ্য ও রিভিউ দেখুন', 'View Products & All Reviews')}
           </Button>
         </Card>
@@ -404,7 +448,7 @@ export function DashboardTab({
               ))}
             </ul>
           )}
-          <Button variant="outline" size="sm" onClick={() => onNavigate('products')} className="min-h-[40px]">
+          <Button variant="outline" size="sm" onClick={() => onNavigate('products')}>
             {t('পূর্ণ রিসিভ ইতিহাস দেখুন', 'View Full Stock History')}
           </Button>
         </Card>
@@ -781,8 +825,8 @@ export function ProductsTab({
                       <td className="p-2.5 space-y-1">
                         <StatusBadge status={lot.status} t={t} />
                         {lot.noteBn && <p className="text-[11px] text-muted">{lot.noteBn}</p>}
-                        {lot.qcProofUrl && (
-                          <a href={lot.qcProofUrl} target="_blank" rel="noreferrer" className="block text-[11px] underline text-ink">
+                        {isSafeProofHref(lot.qcProofUrl) && (
+                          <a href={lot.qcProofUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center text-[11px] underline text-ink">
                             {t('রিসিভ প্রমাণ দেখুন', 'View receipt proof')}
                           </a>
                         )}
@@ -810,7 +854,7 @@ export function ProductsTab({
                 aria-label={t('পণ্য অনুযায়ী রিভিউ ফিল্টার', 'Filter reviews by product')}
                 value={reviewProductFilter}
                 onChange={(e) => setReviewProductFilter(e.target.value)}
-                className="min-h-[44px] rounded-[var(--radius-md)] border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink"
+                className="min-h-[44px] rounded-[var(--radius-md)] border border-border bg-surface px-3 py-1.5 text-base md:text-xs font-medium text-ink"
               >
                 <option value="all">{t(`সব পণ্য (${num(approvedReviews.length)})`, `All products (${num(approvedReviews.length)})`)}</option>
                 {products.map((p) => (
@@ -1056,7 +1100,7 @@ function ProductEditor({
           <label className="flex items-center gap-2">
             <span>{t('লিড টাইম (দিন)', 'Lead time (days)')}</span>
             <input
-              className="w-16 rounded-[var(--radius-sm)] border border-border bg-bg px-2 py-1 text-xs"
+              className="w-20 min-h-[44px] rounded-[var(--radius-sm)] border border-border bg-bg px-2 py-1 text-base md:text-xs"
               inputMode="numeric"
               value={leadTime}
               onChange={(e) => setLeadTime(e.target.value.replace(/\D/g, ''))}
@@ -1192,7 +1236,7 @@ export function OrdersTab({ workspace, t, num, money, bn }: TabProps & { bn: boo
                 size="sm"
                 variant={filter === key ? 'primary' : 'outline'}
                 onClick={() => setFilter(key)}
-                className="min-h-[40px] whitespace-nowrap"
+                className="whitespace-nowrap"
               >
                 {label} ({num(count)})
               </Button>
@@ -1251,7 +1295,7 @@ export function OrdersTab({ workspace, t, num, money, bn }: TabProps & { bn: boo
                   <span className="font-mono text-xs font-bold text-ink">{order.orderNo}</span>
                   <StatusBadge status={order.status} t={t} />
                   <span className="text-[11px] text-muted">
-                    {t('পেমেন্ট', 'Payment')}: {order.paymentStatus}
+                    {t('পেমেন্ট', 'Payment')}: {uiText(order.paymentStatus, bn ? 'bn' : 'en')}
                   </span>
                   {order.courierProvider && (
                     <span className="text-[11px] font-medium text-ink">
@@ -1321,6 +1365,24 @@ export function OrdersTab({ workspace, t, num, money, bn }: TabProps & { bn: boo
 // 4. EARNINGS, 7-DAY ESCROW & PAYOUT HISTORY
 // ===========================================================================
 
+const LEDGER_ENTRY_LABELS: Record<string, [string, string]> = {
+  EARNING_PENDING: ['অপেক্ষমাণ আয়', 'Pending Earning'],
+  EARNING_LOCKED: ['হোল্ড আয় (৭ দিন)', 'Locked Earning'],
+  EARNING_MATURED: ['ম্যাচিউরড আয়', 'Matured Earning'],
+  PAYOUT_HOLD: ['পেআউট হোল্ড', 'Payout Hold'],
+  PAYOUT_HOLD_RELEASE: ['হোল্ড রিলিজ', 'Hold Released'],
+  PAYOUT_DISBURSED: ['পেআউট পরিশোধিত', 'Payout Disbursed'],
+  HOLD_PERIOD_RETURN_REVERSAL: ['হোল্ড রিটার্ন সমন্বয়', 'Hold Return Reversal'],
+  POST_PAYOUT_CLAWBACK: ['পরবর্তী সমন্বয় (Clawback)', 'Post-Payout Clawback'],
+  MANUAL_ADJUSTMENT: ['ম্যানুয়াল সমন্বয়', 'Manual Adjustment'],
+};
+
+const BUCKET_LABELS: Record<string, [string, string]> = {
+  pending: ['অপেক্ষমাণ', 'Pending'],
+  locked: ['লকড', 'Locked'],
+  available: ['উপলব্ধ', 'Available'],
+};
+
 type LedgerStatement = {
   from: string; to: string; generatedAt: string; ledgerEntryCount: number;
   buckets: Array<{ bucket: 'pending' | 'locked' | 'available'; openingPoisha: number; creditsPoisha: number; debitsPoisha: number; closingPoisha: number }>;
@@ -1333,7 +1395,8 @@ export function EarningsTab({
   t,
   num,
   money,
-}: TabProps & { onOpenPayout: () => void }) {
+  bn = true,
+}: TabProps & { onOpenPayout: () => void; bn?: boolean }) {
   const { escrow, ledger, payouts, profile, rules, capabilities } = workspace;
   const holdDays = profile.escrowHoldDaysOverride ?? rules.globalEscrowHoldDays;
 
@@ -1349,7 +1412,7 @@ export function EarningsTab({
     setStatementError(false); setStatement(null); setStatementLoading(true);
     try {
       const query = new URLSearchParams({ from, to, format: 'summary' });
-      const response = await fetch(`/api/vendor/statement?${query}`, { credentials: 'same-origin', cache: 'no-store' });
+      const response = await localizedFetch(`/api/vendor/statement?${query}`, { credentials: 'same-origin', cache: 'no-store' }, 'admin');
       const body = await response.json() as { success?: boolean; statement?: LedgerStatement };
       if (!response.ok || !body.success || !body.statement) throw new Error('Statement failed');
       setStatement(body.statement);
@@ -1360,7 +1423,7 @@ export function EarningsTab({
     setExportError(false); setExporting(true);
     try {
       const query = new URLSearchParams({ from, to });
-      const response = await fetch(`/api/vendor/statement?${query}`, { credentials: 'same-origin' });
+      const response = await localizedFetch(`/api/vendor/statement?${query}`, { credentials: 'same-origin' }, 'admin');
       if (!response.ok) throw new Error('Export failed');
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement('a'); link.href = url; link.download = 'vendor-ledger.csv';
@@ -1442,16 +1505,16 @@ export function EarningsTab({
                 </div>
                 <p className="text-[11px] text-muted tabular-nums">
                   {payout.payoutMethodBn} · {payout.payoutAccountMasked} ·{' '}
-                  {new Date(payout.resolvedAt ?? payout.requestedAt).toLocaleString()}
+                  {formatShortDate(payout.resolvedAt ?? payout.requestedAt, bn)}
                   {payout.paymentTrxId ? ` · TrxID: ${payout.paymentTrxId}` : ''}
                   {payout.status === 'paid' && typeof payout.netPaidPoisha === 'number'
                     ? ` · ${t('চার্জ', 'Fee')}: ${money(payout.feePoisha ?? 0)} · ${t('নিট প্রাপ্তি', 'Net')}: ${money(payout.netPaidPoisha)}`
                     : ''}
                 </p>
                 {payout.noteBn && <p className="text-[11px] text-muted">{t('নোট', 'Note')}: {payout.noteBn}</p>}
-                {payout.proofUrl && (
+                {isSafeProofHref(payout.proofUrl) && (
                   <p className="text-[11px]">
-                    <a href={payout.proofUrl} target="_blank" rel="noreferrer" className="underline text-ink">
+                    <a href={payout.proofUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center underline text-ink">
                       {t('পেমেন্ট প্রমাণ দেখুন', 'View payment proof')}
                     </a>
                   </p>
@@ -1490,41 +1553,49 @@ export function EarningsTab({
                     </td>
                   </tr>
                 )}
-                {ledger.map((entry) => (
-                  <tr key={entry.id} className="border-t border-border">
-                    <td className="p-2.5 whitespace-nowrap font-mono text-[11px] tabular-nums">
-                      {new Date(entry.createdAt).toLocaleString()}
-                    </td>
-                    <td className="p-2.5">
-                      <span className="block font-mono text-[10px] text-ink">{entry.entryType}</span>
-                      <span className="text-[11px] text-muted">{entry.escrowBucket}</span>
-                    </td>
-                    <td className="p-2.5 font-mono text-[11px]">
-                      <span>{entry.orderNo ?? '—'}</span>
-                      {entry.referenceNo && <span className="block text-muted">Ref: {entry.referenceNo}</span>}
-                    </td>
-                    <td className="p-2.5 space-y-0.5">
-                      <span className="text-ink">{entry.descriptionBn}</span>
-                      {entry.maturesAt && (
-                        <span className="block text-[11px] text-warning tabular-nums">
-                          {t('উত্তোলনযোগ্য হবে', 'Unlocks at')}: {new Date(entry.maturesAt).toLocaleString()}
+                {ledger.map((entry) => {
+                  const typePair = LEDGER_ENTRY_LABELS[entry.entryType];
+                  const bucketPair = BUCKET_LABELS[entry.escrowBucket];
+                  return (
+                    <tr key={entry.id} className="border-t border-border">
+                      <td className="p-2.5 whitespace-nowrap font-mono text-[11px] tabular-nums">
+                        {formatShortDate(entry.createdAt, bn)}
+                      </td>
+                      <td className="p-2.5">
+                        <span className="block text-[11px] font-medium text-ink">
+                          {typePair ? t(typePair[0], typePair[1]) : entry.entryType}
                         </span>
-                      )}
-                      {entry.paymentMethodBn && (
-                        <span className="block text-[11px] text-muted">{entry.paymentMethodBn}</span>
-                      )}
-                      {entry.noteBn && <span className="block text-[11px] text-muted">{entry.noteBn}</span>}
-                      {entry.proofUrl && (
-                        <a href={entry.proofUrl} target="_blank" rel="noreferrer" className="inline-block text-[11px] underline text-ink">
-                          {t('প্রমাণ দেখুন', 'View proof')}
-                        </a>
-                      )}
-                    </td>
-                    <td className={cn('p-2.5 text-right font-semibold tabular-nums', entry.amountPoisha < 0 ? 'text-danger' : 'text-ink')}>
-                      {money(entry.amountPoisha)}
-                    </td>
-                  </tr>
-                ))}
+                        <span className="text-[11px] text-muted">
+                          {bucketPair ? t(bucketPair[0], bucketPair[1]) : entry.escrowBucket}
+                        </span>
+                      </td>
+                      <td className="p-2.5 font-mono text-[11px]">
+                        <span>{entry.orderNo ?? '—'}</span>
+                        {entry.referenceNo && <span className="block text-muted">Ref: {entry.referenceNo}</span>}
+                      </td>
+                      <td className="p-2.5 space-y-0.5">
+                        <span className="text-ink">{bn ? entry.descriptionBn : uiText(entry.descriptionBn, 'en')}</span>
+                        {entry.maturesAt && (
+                          <span className="block text-[11px] text-warning tabular-nums">
+                            {t('উত্তোলনযোগ্য হবে', 'Unlocks at')}: {formatShortDate(entry.maturesAt, bn)}
+                          </span>
+                        )}
+                        {entry.paymentMethodBn && (
+                          <span className="block text-[11px] text-muted">{entry.paymentMethodBn}</span>
+                        )}
+                        {entry.noteBn && <span className="block text-[11px] text-muted">{entry.noteBn}</span>}
+                        {isSafeProofHref(entry.proofUrl) && (
+                          <a href={entry.proofUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center text-[11px] underline text-ink">
+                            {t('প্রমাণ দেখুন', 'View proof')}
+                          </a>
+                        )}
+                      </td>
+                      <td className={cn('p-2.5 whitespace-nowrap text-right font-semibold tabular-nums', entry.amountPoisha < 0 ? 'text-danger' : 'text-ink')}>
+                        {money(entry.amountPoisha)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -1672,7 +1743,7 @@ export function ProfileTab({
           </div>
           <div>
             <p className="text-[11px] text-muted">{t('যোগদানের তারিখ', 'Joined Date')}</p>
-            <p className="mt-0.5 font-semibold tabular-nums text-ink">{new Date(profile.joinedAt).toLocaleDateString()}</p>
+            <p className="mt-0.5 font-semibold tabular-nums text-ink">{formatCommissionDate(profile.joinedAt, bn ? 'bn' : 'en')}</p>
           </div>
         </div>
       </Card>
@@ -1925,7 +1996,7 @@ export function ProfileTab({
                 <span className="text-muted">
                   {request.kind === 'profile_update' ? t('প্রোফাইল পরিবর্তন', 'Profile change') : t('অনবোর্ডিং', 'Onboarding')}
                 </span>
-                <span className="text-[10px] text-muted">{new Date(request.requestedAt).toLocaleDateString()}</span>
+                <span className="text-[10px] text-muted">{formatCommissionDate(request.requestedAt, bn ? 'bn' : 'en')}</span>
                 {request.reviewNoteBn && <span className="w-full text-[10px] text-muted">{request.reviewNoteBn}</span>}
               </li>
             ))}
