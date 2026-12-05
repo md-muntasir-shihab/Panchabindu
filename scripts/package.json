@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@types/node": "^25.3.3",
-    "playwright": "^1.65.1",
+    "playwright": "^1.65.2",
     "tsx": "^4.21.0"
   }
 }
