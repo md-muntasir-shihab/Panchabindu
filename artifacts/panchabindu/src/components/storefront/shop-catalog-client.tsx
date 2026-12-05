@@ -19,6 +19,7 @@ import { LocalizedText } from '@/components/ui/localized-text';
 //   - Search Suggestions & Zero-Result Fallback Recommendations
 
 import * as React from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Link } from 'wouter';
 import {
   ChevronRight,
@@ -47,6 +48,11 @@ import { ResponsiveSheet } from '../ui/responsive-sheet';
 import { ProductCard } from './product-card';
 import { StorefrontShell } from './storefront-shell';
 
+const CARD_ENTRY_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
+const CARD_ENTRY_DURATION = 0.24;
+const CARD_STAGGER_STEP = 0.035;
+const CARD_STAGGER_MAX = 0.245;
+
 export interface ShopCatalogClientProps {
   siteSettings: PublicSafeSiteSettingsDTO;
   categories: CategoryRecord[];
@@ -66,6 +72,7 @@ export function ShopCatalogClient({
 }: ShopCatalogClientProps) {
   const locale = useLocaleStore((s) => s.locale);
   const dict = useLocaleStore((s) => s.t());
+  const prefersReducedMotion = useReducedMotion();
 
   const facets = React.useMemo(() => extractCatalogFacets(products), [products]);
   const defaultMinBdt = Math.floor(facets.minPricePoisha / 100);
@@ -125,6 +132,11 @@ export function ShopCatalogClient({
   const suggestions = React.useMemo(
     () => getSearchSuggestions(products, categories, searchQuery),
     [products, categories, searchQuery]
+  );
+
+  const catalogGridKey = React.useMemo(
+    () => queryResult.items.map((item) => item.productId).join('|'),
+    [queryResult.items]
   );
 
   const toggleSize = (sizeVal: string) => {
@@ -757,8 +769,27 @@ export function ShopCatalogClient({
                         : 'Recommended In-Stock Products'}
                     </h2>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-                      {suggestions.fallbackRecommendations.map((prod) => (
-                        <ProductCard key={prod.productId} product={prod} />
+                      {suggestions.fallbackRecommendations.map((prod, index) => (
+                        <motion.div
+                          key={prod.productId}
+                          className="min-w-0 grid"
+                          initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={
+                            prefersReducedMotion
+                              ? { duration: 0 }
+                              : {
+                                  duration: CARD_ENTRY_DURATION,
+                                  delay: Math.min(
+                                    index * CARD_STAGGER_STEP,
+                                    CARD_STAGGER_MAX
+                                  ),
+                                  ease: CARD_ENTRY_EASE,
+                                }
+                          }
+                        >
+                          <ProductCard product={prod} />
+                        </motion.div>
                       ))}
                     </div>
                   </div>
@@ -766,9 +797,31 @@ export function ShopCatalogClient({
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-x-3 sm:gap-x-5 gap-y-6 sm:gap-y-8">
-                  {queryResult.items.map((product) => (
-                    <ProductCard key={product.productId} product={product} />
+                <div
+                  key={catalogGridKey}
+                  className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-x-3 sm:gap-x-5 gap-y-6 sm:gap-y-8"
+                >
+                  {queryResult.items.map((product, index) => (
+                    <motion.div
+                      key={product.productId}
+                      className="min-w-0 grid"
+                      initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0 }
+                          : {
+                              duration: CARD_ENTRY_DURATION,
+                              delay: Math.min(
+                                index * CARD_STAGGER_STEP,
+                                CARD_STAGGER_MAX
+                              ),
+                              ease: CARD_ENTRY_EASE,
+                            }
+                      }
+                    >
+                      <ProductCard product={product} />
+                    </motion.div>
                   ))}
                 </div>
 

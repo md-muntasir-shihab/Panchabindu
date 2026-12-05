@@ -8,6 +8,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { assertIntegerPoisha } from '../lib/money';
 import type { Poisha } from '../types/domain';
+import { trackEvent } from '../lib/analytics/tracker';
 
 export interface CartItem {
   productId: string;
@@ -106,6 +107,7 @@ export const useCartStoreBase = create<CartState>()(
         assertIntegerPoisha(newItem.unitSalePricePoisha, 'unitSalePricePoisha');
         const safeQty = Math.max(1, Math.floor(qty));
 
+        let didAdd = false;
         set((state) => {
           const existingIndex = state.items.findIndex(
             (i) => i.variantId === newItem.variantId
@@ -119,17 +121,22 @@ export const useCartStoreBase = create<CartState>()(
               current.quantity + safeQty
             );
             updated[existingIndex] = { ...current, quantity: nextQty };
+            didAdd = nextQty > current.quantity;
             return { items: updated, isDrawerOpen: true };
           }
 
           const boundedQty = Math.min(newItem.maxStockAvailable, safeQty);
           if (boundedQty <= 0) return state;
 
+          didAdd = true;
           return {
             items: [...state.items, { ...newItem, quantity: boundedQty }],
             isDrawerOpen: true,
           };
         });
+        if (didAdd) {
+          trackEvent('add_to_cart', { product_id: newItem.productId });
+        }
       },
 
       updateQuantity: (variantId, quantity) => {

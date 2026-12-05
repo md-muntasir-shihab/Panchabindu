@@ -1,9 +1,18 @@
 /**
- * Lean first-party analytics tracker — the SINGLE place for all behavior tracking.
+ * Lean first-party analytics tracker — the SINGLE place for all behavior tracking,
+ * Core Web Vitals collection, API/JS error reporting, and consent-gated Meta Pixel / GA4 hooks.
  * Nothing fires before consent. Decline = no behavior tracking. Never throws into app code.
- *
- * [ASSUMED] — written without a shell; verify with: pnpm --filter @workspace/panchabindu run typecheck
  */
+import {
+  ensureExternalTagsLoaded,
+  forwardExternalAddToCart,
+  forwardExternalCheckout,
+  forwardExternalPageView,
+  forwardExternalProductView,
+  forwardExternalPurchase,
+  revokeExternalConsent,
+  setExternalTrackingConfig,
+} from './external-hooks';
 
 export interface AnalyticsEvent {
   type: string;
@@ -23,7 +32,8 @@ const HEARTBEAT_MS = 60_000;
 const MAX_BATCH = 20;
 const MAX_BUFFER = 200;
 const FLUSH_INTERVAL_MS = 15_000;
-const MAX_EVENT_BYTES = 300;
+const MAX_EVENT_BYTES = 450;
+const MAX_ERRORS_PER_MIN = 5;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export interface ConsentRecord {
@@ -71,10 +81,30 @@ export function setConsent(choice: ConsentRecord['choice'], detailed = false): v
     );
     writeConsentCookie(choice);
     // Changing consent changes live behavior immediately.
-    if (choice === 'decline') hardReset();
-    else startSessionIfIdle();
+    if (choice === 'decline') {
+      hardReset();
+    } else if (typeof window !== 'undefined' && !isStaffPath()) {
+      ensureExternalTagsLoaded(true);
+      trackPageView(window.location.pathname || '/');
+      window.setTimeout(() => void flush('consent-accept'), 500);
+    }
   } catch {
     /* storage unavailable: no tracking, consistent with privacy-by-default */
+  }
+}
+
+/**
+ * Registers public Meta Pixel & GA4 IDs from storefront settings.
+ * Tags never load until visitor consent is granted on non-staff routes.
+ */
+export function configureExternalAnalytics(cfg: {
+  metaPixelId?: string;
+  ga4MeasurementId?: string;
+}): void {
+  try {
+    setExternalTrackingConfig(cfg, analyticsEnabled() && !isStaffPath());
+  } catch {
+    /* ignore */
   }
 }
 
@@ -150,6 +180,28 @@ let dwellScrollPct = 0;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let flushTimer: ReturnType<typeof setInterval> | null = null;
 let idleResetTimer: ReturnType<typeof setTimeout> | null = null;
+let lifecycleInstalled = false;
+
+// Rate limiter for JS/API error events (max 5/min per client)
+let errorWindowStart = 0;
+let errorWindowCount = 0;
+
+// Web Vitals accumulator (reported once on visibilitychange/pagehide)
+let latestLcpMs: number | null = null;
+let latestInpMs: number | null = null;
+let latestCls = 0;
+let clsSeen = false;
+let vitalsFlushed = false;
+
+function allowErrorReport(): boolean {
+  const now = Date.now();
+  if (now - errorWindowStart > 60_000) {
+    errorWindowStart = now;
+    errorWindowCount = 0;
+  }
+  errorWindowCount += 1;
+  return errorWindowCount <= MAX_ERRORS_PER_MIN;
+}
 
 function queue(event: AnalyticsEvent): void {
   if (!analyticsEnabled()) return;
@@ -172,12 +224,12 @@ function post(body: string, useBeacon: boolean): void {
       navigator.sendBeacon('/api/analytics/ingest', new Blob([body], { type: 'application/json' }));
       return;
     }
-    void fetch('/api/analytics/ingest', {
+    void globalThis.fetch('/api/analytics/ingest', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body,
       keepalive: true,
-      credentials: 'omit',
+      credentials: 'same-origin',
       mode: 'same-origin',
     }).catch(() => {
       /* analytics failure must never affect the shop */
@@ -190,10 +242,15 @@ function post(body: string, useBeacon: boolean): void {
 export async function flush(reason: string): Promise<void> {
   if (!analyticsEnabled()) return;
   if (buffer.length === 0) return;
-  const env = envelope();
-  env.events = buffer;
+  const pending = buffer;
   buffer = [];
-  post(JSON.stringify(env), reason === 'pagehide' || reason === 'visibilitychange');
+  const useBeacon = reason === 'pagehide' || reason === 'visibilitychange';
+  for (let i = 0; i < pending.length; i += MAX_BATCH) {
+    const env = envelope();
+    env.events = pending.slice(i, i + MAX_BATCH);
+    if (!env.vid || !env.sid || env.events.length === 0) continue;
+    post(JSON.stringify(env), useBeacon);
+  }
 }
 
 function markActivity(): void {
@@ -243,12 +300,17 @@ function startSessionIfIdle(): void {
     } catch {
       /* storage blocked: treat as a returning visitor, never invent a new one */
     }
+    const sp = new URLSearchParams(location.search);
     queue({
       type: 'session_start',
       ts: Date.now(),
       event_uuid: uuid(),
       new_visitor: newVisitor,
       device: deviceBucket(),
+      ref: referrerHost(),
+      utm_source: cap(sp.get('utm_source'), 60),
+      utm_medium: cap(sp.get('utm_medium'), 40),
+      utm_campaign: cap(sp.get('utm_campaign'), 60),
     });
   }
   if (!heartbeatTimer) {
@@ -296,6 +358,74 @@ function stopDwell(): void {
   dwellScrollPct = 0;
 }
 
+function flushWebVitals(): void {
+  if (vitalsFlushed || !analyticsEnabled() || isStaffPath()) return;
+  if (latestLcpMs === null && latestInpMs === null && !clsSeen) return;
+  vitalsFlushed = true;
+  queue({
+    type: 'web_vitals',
+    ts: Date.now(),
+    event_uuid: uuid(),
+    path: cap(location.pathname, 120),
+    ...(latestLcpMs !== null ? { lcp_ms: Math.round(latestLcpMs) } : {}),
+    ...(latestInpMs !== null ? { inp_ms: Math.round(latestInpMs) } : {}),
+    ...(clsSeen ? { cls_x1000: Math.round(latestCls * 1000) } : {}),
+  });
+}
+
+function installWebVitalsObservers(): void {
+  if (typeof PerformanceObserver === 'undefined') return;
+  try {
+    const supported = PerformanceObserver.supportedEntryTypes ?? [];
+
+    if (supported.includes('largest-contentful-paint')) {
+      const lcpObserver = new PerformanceObserver((list) => {
+        const entries = list.getEntries();
+        const last = entries[entries.length - 1];
+        if (last && Number.isFinite(last.startTime) && last.startTime > 0) {
+          latestLcpMs = last.startTime;
+        }
+      });
+      lcpObserver.observe({ type: 'largest-contentful-paint', buffered: true });
+    }
+
+    if (supported.includes('layout-shift')) {
+      const clsObserver = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          const shift = entry as PerformanceEntry & {
+            value?: number;
+            hadRecentInput?: boolean;
+          };
+          if (!shift.hadRecentInput && typeof shift.value === 'number' && Number.isFinite(shift.value)) {
+            latestCls += shift.value;
+            clsSeen = true;
+          }
+        }
+      });
+      clsObserver.observe({ type: 'layout-shift', buffered: true });
+    }
+
+    if (supported.includes('event')) {
+      const inpObserver = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          const ev = entry as PerformanceEntry & { interactionId?: number };
+          if ((ev.interactionId ?? 0) > 0 && Number.isFinite(ev.duration)) {
+            latestInpMs = Math.max(latestInpMs ?? 0, ev.duration);
+          }
+        }
+      });
+      inpObserver.observe({
+        type: 'event',
+        buffered: true,
+        durationThreshold: 40,
+      } as PerformanceObserverInit);
+    }
+  } catch {
+    /* unsupported browser observer options are non-fatal */
+  }
+}
+
+
 export function trackPageView(path: string): void {
   try {
     if (!analyticsEnabled() || isStaffPath()) return;
@@ -318,6 +448,7 @@ export function trackPageView(path: string): void {
       utm_campaign: cap(sp.get('utm_campaign'), 60),
       device: deviceBucket(),
     });
+    forwardExternalPageView(path, true);
   } catch {
     /* ignore */
   }
@@ -340,14 +471,16 @@ function cap(value: string | null, max: number): string {
 export function trackProductView(productId: string, pricePoisha?: number): void {
   try {
     if (!analyticsEnabled() || isStaffPath()) return;
+    const safeId = String(productId).slice(0, 60);
     queue({
       type: 'product_view',
       ts: Date.now(),
       event_uuid: uuid(),
-      product_id: String(productId).slice(0, 60),
+      product_id: safeId,
       price_poisha: typeof pricePoisha === 'number' && Number.isFinite(pricePoisha) ? Math.round(pricePoisha) : undefined,
     });
-    startDwell(String(productId).slice(0, 60));
+    startDwell(safeId);
+    forwardExternalProductView(safeId, pricePoisha, true);
   } catch {
     /* ignore */
   }
@@ -357,6 +490,24 @@ export function trackEvent(type: string, props: Record<string, unknown> = {}): v
   try {
     if (!analyticsEnabled() || isStaffPath()) return;
     queue({ type, ts: Date.now(), event_uuid: uuid(), ...props });
+    if (type === 'add_to_cart' && typeof props.product_id === 'string') {
+      forwardExternalAddToCart(props.product_id, true);
+    } else if (type === 'checkout_step') {
+      forwardExternalCheckout(true);
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Forwards confirmed order placement to consent-gated external ad tags (Meta Pixel / GA4).
+ * First-party purchase counts always remain server-truth from ERP orders (never browser events).
+ */
+export function trackPurchase(input: { orderNo: string; valuePoisha?: number }): void {
+  try {
+    if (!analyticsEnabled() || isStaffPath()) return;
+    forwardExternalPurchase(input, true);
   } catch {
     /* ignore */
   }
@@ -365,7 +516,38 @@ export function trackEvent(type: string, props: Record<string, unknown> = {}): v
 export function trackError(message: string, stackTop: string, path: string): void {
   try {
     if (!analyticsEnabled() || isStaffPath()) return;
-    queue({ type: 'js_error', ts: Date.now(), event_uuid: uuid(), message: cap(message, 200), stack_top: cap(stackTop, 200), path: cap(path, 120) });
+    if (!allowErrorReport()) return;
+    queue({
+      type: 'js_error',
+      ts: Date.now(),
+      event_uuid: uuid(),
+      message: cap(message, 200),
+      stack_top: cap(stackTop, 200),
+      path: cap(path, 120),
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
+export function trackApiFailure(
+  path: string,
+  httpStatus: number,
+  latencyMs: number,
+  message: string,
+): void {
+  try {
+    if (!analyticsEnabled() || isStaffPath()) return;
+    if (!allowErrorReport()) return;
+    queue({
+      type: 'api_failure',
+      ts: Date.now(),
+      event_uuid: uuid(),
+      path: cap(path, 120),
+      ...(httpStatus >= 100 && httpStatus <= 599 ? { http_status: Math.round(httpStatus) } : {}),
+      latency_ms: Math.max(0, Math.round(latencyMs)),
+      message: cap(message, 200),
+    });
   } catch {
     /* ignore */
   }
@@ -374,10 +556,16 @@ export function trackError(message: string, stackTop: string, path: string): voi
 // --- Lifecycle wiring (one call from the app bootstrap) ---
 
 export function installLifecycle(): void {
-  if (typeof window === 'undefined') return;
-  window.addEventListener('visibilitychange', () => {
+  if (typeof window === 'undefined' || lifecycleInstalled) return;
+  lifecycleInstalled = true;
+
+  try {
+    installWebVitalsObservers();
+
+    window.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       stopDwell();
+      flushWebVitals();
       void flush('visibilitychange');
     } else {
       dwellStart = Date.now();
@@ -385,6 +573,7 @@ export function installLifecycle(): void {
   });
   window.addEventListener('pagehide', () => {
     stopDwell();
+    flushWebVitals();
     void flush('pagehide');
   });
   ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((evt) =>
@@ -406,9 +595,12 @@ export function installLifecycle(): void {
   window.addEventListener('error', (ev) => {
     trackError(String(ev.message ?? 'error'), String((ev.error?.stack ?? '').split('\n')[1] ?? ''), location.pathname);
   });
-  window.addEventListener('unhandledrejection', (ev) => {
-    trackError(`unhandledrejection:${String((ev.reason as Error)?.message ?? ev.reason).slice(0, 100)}`, '', location.pathname);
-  });
+    window.addEventListener('unhandledrejection', (ev) => {
+      trackError(`unhandledrejection:${String((ev.reason as Error)?.message ?? ev.reason).slice(0, 100)}`, '', location.pathname);
+    });
+  } catch {
+    /* analytics lifecycle must never crash app startup */
+  }
 }
 
 export function hardReset(): void {
@@ -423,6 +615,7 @@ export function hardReset(): void {
   dwellTimer = null;
   if (heartbeatTimer) clearInterval(heartbeatTimer);
   heartbeatTimer = null;
+  revokeExternalConsent();
   try {
     localStorage.removeItem(SESSION_KEY);
     writeConsentCookie('decline');

@@ -161,6 +161,7 @@ export function StorefrontShell({
     setIsMenuOpen(false);
     setIsMobileSearchOpen(false);
     setIsSearchFocused(false);
+    setAccountMenuOpen(false);
     setHoveredNavId(null);
   }, [pathname]);
 
@@ -187,15 +188,11 @@ export function StorefrontShell({
   }, []);
 
   const openAccountMenu = React.useCallback(() => {
+    setIsMobileSearchOpen(false);
+    setIsSearchFocused(false);
     setAccountMenuOpen((open) => !open);
     void refreshAccountStatus();
   }, [refreshAccountStatus]);
-
-  React.useEffect(() => {
-    if (isMenuOpen) {
-      void refreshAccountStatus();
-    }
-  }, [isMenuOpen, refreshAccountStatus]);
 
   const handleShellLogout = React.useCallback(async () => {
     if (accountBusy) return;
@@ -745,6 +742,7 @@ export function StorefrontShell({
                 ref={mobileSearchToggleRef}
                 type="button"
                 onClick={() => {
+                  setAccountMenuOpen(false);
                   setIsMobileSearchOpen((prev) => {
                     const next = !prev;
                     setIsSearchFocused(next);
@@ -790,8 +788,8 @@ export function StorefrontShell({
                 <span className="sr-only"> — {uiText("Toggle language", locale)}</span>
               </button>
 
-              {/* Circular Account Trigger + Menu (sign in / sign out) */}
-              <div className="relative hidden sm:block">
+              {/* Circular Account Trigger + Menu (mobile + desktop top bar) */}
+              <div className="relative">
                 <button
                   type="button"
                   onClick={openAccountMenu}
@@ -799,7 +797,7 @@ export function StorefrontShell({
                   aria-haspopup="menu"
                   aria-expanded={accountMenuOpen}
                   className={`inline-flex items-center justify-center w-11 h-11 rounded-full border transition-colors cursor-pointer ${
-                    accountMenuOpen || pathname === '/account'
+                    accountMenuOpen || (pathname === '/account' && !isWishlistTab)
                       ? 'border-[var(--store-accent)] bg-[var(--store-accent)] text-white'
                       : 'border-border/80 bg-surface/70 text-ink hover:border-[var(--store-accent)] hover:bg-bg'
                   }`}
@@ -821,7 +819,7 @@ export function StorefrontShell({
                     <div
                       role="menu"
                       aria-label={dict.common.account}
-                      className="absolute right-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-xl border border-border bg-bg shadow-[0_18px_40px_rgba(27,67,50,0.14)]"
+                      className="absolute right-0 top-full z-50 mt-2 w-60 max-w-[calc(100vw-1.75rem)] overflow-hidden rounded-xl border border-border bg-bg shadow-[0_18px_40px_rgba(27,67,50,0.14)]"
                     >
                       <p className="border-b border-border px-3.5 py-2.5 font-mono text-[10px] uppercase tracking-[0.1em] text-ink/60 break-all">
                         {accountIdentifier
@@ -881,12 +879,12 @@ export function StorefrontShell({
                 )}
               </Link>
 
-              {/* Soft-Rounded Cart CTA */}
+              {/* Soft-Rounded Cart CTA (md+; mobile uses bottom tab bar Cart) */}
               <button
                 type="button"
                 onClick={() => setCartOpen(true)}
                 aria-label={dict.common.cart}
-                className="inline-flex items-center justify-center gap-1.5 sm:gap-2 min-h-[44px] px-3 sm:px-4 rounded-full bg-[var(--store-accent)] text-white hover:bg-[var(--store-accent-hover)] font-mono text-[11px] uppercase tracking-[0.08em] tabular-nums cursor-pointer transition-colors whitespace-nowrap shrink-0 shadow-[var(--store-shadow-card)]"
+                className="hidden md:inline-flex items-center justify-center gap-1.5 sm:gap-2 min-h-[44px] px-3 sm:px-4 rounded-full bg-[var(--store-accent)] text-white hover:bg-[var(--store-accent-hover)] font-mono text-[11px] uppercase tracking-[0.08em] tabular-nums cursor-pointer transition-colors whitespace-nowrap shrink-0 shadow-[var(--store-shadow-card)]"
               >
                 <ShoppingBag className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">{dict.common.cart}</span>
@@ -1233,6 +1231,7 @@ export function StorefrontShell({
           <button
             type="button"
             onClick={() => {
+              setAccountMenuOpen(false);
               setIsMenuOpen(false);
               setCartOpen(true);
             }}
@@ -1255,6 +1254,7 @@ export function StorefrontShell({
           <button
             type="button"
             onClick={() => {
+              setAccountMenuOpen(false);
               setCartOpen(false);
               setIsMenuOpen(true);
             }}
@@ -1439,77 +1439,8 @@ export function StorefrontShell({
           transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
           className="space-y-5 pb-3"
         >
-          {/* 1. Primary Account & Order Tracking Group */}
+          {/* 1. Primary Order Tracking Action */}
           <div className="space-y-2.5">
-            <div
-              className={`overflow-hidden rounded-2xl border bg-bg shadow-[var(--store-shadow-chrome)] transition-colors ${
-                pathname === '/account' && !isWishlistTab
-                  ? 'border-[var(--store-accent)]'
-                  : 'border-border'
-              }`}
-            >
-              <Link
-                href="/account"
-                aria-current={pathname === '/account' && !isWishlistTab ? 'page' : undefined}
-                onClick={() => setIsMenuOpen(false)}
-                className="group/menu flex min-h-[64px] items-center justify-between gap-3 px-4 py-3.5 transition-colors duration-150 hover:bg-surface/70 active:scale-[0.995]"
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <span
-                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors ${
-                      pathname === '/account' && !isWishlistTab
-                        ? 'bg-[var(--store-accent)] text-white'
-                        : 'bg-[var(--store-accent-soft)] text-[var(--store-accent)]'
-                    }`}
-                  >
-                    {accountIdentifier ? (
-                      <CircleUserRound className="h-5 w-5" aria-hidden="true" />
-                    ) : (
-                      <User className="h-5 w-5" aria-hidden="true" />
-                    )}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ink leading-snug">
-                      {locale === 'bn' ? 'আমার অ্যাকাউন্ট' : 'My Account'}
-                    </p>
-                    <p
-                      className={`text-xs text-ink/65 mt-0.5 truncate ${
-                        accountIdentifier ? 'font-mono tabular-nums' : ''
-                      }`}
-                    >
-                      {accountIdentifier
-                        ? accountIdentifier
-                        : locale === 'bn'
-                        ? 'সাইন ইন, অর্ডার ও ঠিকানা দেখুন'
-                        : 'Sign in, orders & addresses'}
-                    </p>
-                  </div>
-                </div>
-                <ChevronRight
-                  className="h-4 w-4 shrink-0 text-ink/45 transition-transform duration-150 group-hover/menu:translate-x-0.5 group-hover/menu:text-ink"
-                  aria-hidden="true"
-                />
-              </Link>
-
-              {accountIdentifier && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsMenuOpen(false);
-                    void handleShellLogout();
-                  }}
-                  disabled={accountBusy}
-                  className="flex min-h-[44px] w-full items-center justify-between gap-2 border-t border-border/80 bg-surface/40 px-4 py-2 text-xs font-medium text-[var(--store-terracotta)] transition-colors hover:bg-surface disabled:opacity-60 cursor-pointer"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>{locale === 'bn' ? 'লগ আউট করুন' : 'Sign out'}</span>
-                  </span>
-                  <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-
             <Link
               href="/order-tracking"
               aria-current={

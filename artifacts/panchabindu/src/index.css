@@ -271,3 +271,55 @@
     bottom: calc(4.5rem + var(--safe-bottom) + 10.5rem) !important;
   }
 }
+
+/* ==========================================================================
+   MODERN ATELIER WORKSPACE (Scoped to Account & Order Tracking pages)
+   Crisp gallery white/stone canvas, charcoal ink, and burnished bronze accent.
+   ========================================================================== */
+.atelier-workspace {
+  --atelier-bg: #F8F7F4;
+  --atelier-surface: #FFFFFF;
+  --atelier-subtle: #F2F0EC;
+  --atelier-border: #E6E3DD;
+  --atelier-ink: #18181B;
+  --atelier-muted: #57534E;
+  --atelier-bronze: #9E5A27;
+  --atelier-bronze-hover: #7F461B;
+  --atelier-bronze-soft: #FAF3EC;
+  --atelier-success: #15803D;
+  --atelier-danger: #B91C1C;
+  --atelier-warning: #B45309;
+  --atelier-font-display: 'Fraunces', var(--font-noto-bengali), Georgia, serif;
+  --atelier-font-sans: 'Plus Jakarta Sans', var(--font-noto-bengali), system-ui, -apple-system, sans-serif;
+  --atelier-font-mono: var(--font-space-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-bg: var(--atelier-surface);
+  --color-surface: var(--atelier-subtle);
+  --color-border: var(--atelier-border);
+  --color-ink: var(--atelier-ink);
+  --color-muted: var(--atelier-muted);
+  --store-accent: var(--atelier-bronze);
+
+  font-family: var(--atelier-font-sans);
+  background-color: var(--atelier-bg);
+  color: var(--atelier-ink);
+}
+
+.atelier-workspace .atelier-display {
+  font-family: var(--atelier-font-display);
+  text-wrap: balance;
+}
+
+.atelier-workspace .atelier-mono {
+  font-family: var(--atelier-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.atelier-workspace a:focus-visible,
+.atelier-workspace button:focus-visible,
+.atelier-workspace input:focus-visible,
+.atelier-workspace select:focus-visible {
+  outline: 2px solid var(--atelier-bronze);
+  outline-offset: 2px;
+}
+

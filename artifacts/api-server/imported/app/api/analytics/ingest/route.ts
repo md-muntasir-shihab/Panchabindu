@@ -67,6 +67,13 @@ function boundedInt(raw: unknown, min: number, max: number): number | undefined 
   return Math.min(Math.max(Math.round(value), min), max);
 }
 
+function sanitizePath(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const withoutQuery = raw.trim().split(/[?#]/, 1)[0] ?? '';
+  const value = withoutQuery.slice(0, 120);
+  return value.length > 0 ? value : undefined;
+}
+
 /**
  * Maps one client event onto the canonical stored record. Property names are translated
  * here exactly once: the browser sends `event_uuid` / `active_dwell_ms` / `scroll_pct` /
@@ -90,13 +97,20 @@ function sanitizeEvent(
   const euid = cap(event.event_uuid, 64);
   if (!euid || !ID_RE.test(euid)) return null;
 
+  const clsRaw =
+    typeof event.cls_x1000 === 'number'
+      ? event.cls_x1000
+      : typeof event.cls === 'number' && Number.isFinite(event.cls)
+      ? Math.round(event.cls * 1000)
+      : undefined;
+
   return {
     ts: Math.round(ts),
     euid,
     type,
     vid: envelope.vid,
     sid: envelope.sid,
-    path: cap(event.path, 120),
+    path: sanitizePath(event.path),
     product_id: cap(event.product_id, 60),
     dwell_ms: boundedInt(event.active_dwell_ms, 0, MAX_DWELL_MS),
     scroll: boundedInt(event.scroll_pct, 0, 100),
@@ -107,6 +121,11 @@ function sanitizeEvent(
     utm_campaign: cap(event.utm_campaign, 60),
     msg: cap(event.message, 200),
     stack: cap(event.stack_top, 200),
+    lcp_ms: boundedInt(event.lcp_ms ?? event.lcp, 0, 60_000),
+    inp_ms: boundedInt(event.inp_ms ?? event.inp, 0, 60_000),
+    cls_x1000: boundedInt(clsRaw, 0, 10_000),
+    http_status: boundedInt(event.http_status ?? event.status, 100, 599),
+    latency_ms: boundedInt(event.latency_ms ?? event.ms, 0, 120_000),
     new_visitor: typeof event.new_visitor === 'boolean' ? event.new_visitor : undefined,
     customer_id: customerId ?? undefined,
   };

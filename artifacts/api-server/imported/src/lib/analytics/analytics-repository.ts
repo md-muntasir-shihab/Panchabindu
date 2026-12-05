@@ -32,6 +32,13 @@ export interface AnalyticsEventRecord {
   utm_campaign?: string;
   msg?: string;
   stack?: string;
+  /** Core Web Vitals (rounded integers; cls_x1000 stores CLS * 1000). */
+  lcp_ms?: number;
+  inp_ms?: number;
+  cls_x1000?: number;
+  /** API failure diagnostics (status code and round-trip latency in ms). */
+  http_status?: number;
+  latency_ms?: number;
   /** Set only when a consented visitor is linked to a signed-in customer. */
   customer_id?: string;
   new_visitor?: boolean;

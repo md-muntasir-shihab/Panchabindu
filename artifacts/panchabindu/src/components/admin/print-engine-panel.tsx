@@ -188,15 +188,15 @@ function sanitizePrintableClone(root: HTMLElement): void {
     for (const attr of Array.from(el.attributes)) {
       const name = attr.name.toLowerCase();
       const val = attr.value.trim().toLowerCase();
-      if (name.startsWith('on')) {
+      if (name.startsWith('on') || name === 'srcdoc' || name === 'formaction') {
         el.removeAttribute(attr.name);
         continue;
       }
       if (
-        (name === 'href' || name === 'src' || name === 'xlink:href') &&
+        (name === 'href' || name === 'src' || name === 'xlink:href' || name === 'action') &&
         (val.startsWith('javascript:') ||
           val.startsWith('vbscript:') ||
-          val.startsWith('data:text/html'))
+          val.startsWith('data:'))
       ) {
         el.removeAttribute(attr.name);
       }
@@ -249,7 +249,7 @@ export async function executeNativeSlipPrint({
     const safeBaseHref = resolveSafeQrUrl(document.baseURI);
     doc.open();
     doc.write(
-      `<!doctype html><html><head><meta charset="utf-8">${
+      `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none';">${
         safeBaseHref
           ? `<base href="${safeBaseHref.replace(/"/g, '&quot;')}">`
           : ''
@@ -498,7 +498,7 @@ export function PrintableSlipsDocument({
             <div
               className="print-slip-part print-customer-part border border-ink/80 rounded-[var(--radius-sm)] p-2.5 space-y-1.5 bg-bg"
               style={{
-                minHeight: `${printConfig.part1HeightMm * heightScale}mm`,
+                minHeight: `${safePart1H * heightScale}mm`,
                 display: visibleParts[0] ? undefined : 'none',
               }}
             >
@@ -534,7 +534,9 @@ export function PrintableSlipsDocument({
                     {p12.paymentMethod.toUpperCase()} ({formatPaymentStatusLabel(p12.paymentStatus, locale)})
                   </p>
                   <p className="text-[9px] text-muted">
-                    <LocalizedText source={"কুরিয়ার:"} area="admin" />{" "}{p12.courierProvider.toUpperCase()} · {p12.trackingCode}
+                    <LocalizedText source={"কুরিয়ার:"} area="admin" />{" "}
+                    {p12.courierProvider.toUpperCase()}
+                    {p12.trackingCode ? ` · ${p12.trackingCode}` : ''}
                   </p>
                 </div>
               </div>
@@ -582,39 +584,49 @@ export function PrintableSlipsDocument({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {p12.items.map((item, idx) => (
-                        <tr key={idx}>
-                          <td className="py-1 px-1.5 font-mono text-muted">{idx + 1}</td>
-                          <td className="py-1 px-1.5">
-                            <div className="flex items-center gap-1.5">
-                              <PrintItemThumb
-                                src={item.imageUrl}
-                                alt={localizedField(item, 'productNameBn', locale)}
-                              />
-                              <div className="leading-tight">
-                                <span className="font-semibold text-ink">
-                                  {localizedField(item, "productNameBn", locale)}
-                                </span>{' '}
-                                <span className="text-muted text-[9px]">
-                                  ({localizedField(item, "variantTitleBn", locale)})
-                                </span>
-                                <div className="font-mono text-[8.5px] text-muted">
-                                  <LocalizedText source={"SKU:"} area="admin" />{" "}{item.publicSku}
-                                </div>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="py-1 px-1.5 text-center font-mono font-bold">
-                            {formatLocaleNumber(item.quantity, locale)}
-                          </td>
-                          <td className="py-1 px-1.5 text-right font-mono">
-                            {formatPoishaToBdt(item.unitSalePricePoisha, locale)}
-                          </td>
-                          <td className="py-1 px-1.5 text-right font-mono font-bold text-ink">
-                            {formatPoishaToBdt(item.lineSubtotalPoisha, locale)}
+                      {p12.items.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="py-2 px-1.5 text-center text-muted">
+                            {locale === 'bn'
+                              ? 'এই অর্ডারে কোনো পণ্যের লাইন পাওয়া যায়নি।'
+                              : 'No item lines recorded for this order.'}
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        p12.items.map((item, idx) => (
+                          <tr key={idx}>
+                            <td className="py-1 px-1.5 font-mono text-muted">{idx + 1}</td>
+                            <td className="py-1 px-1.5">
+                              <div className="flex items-center gap-1.5">
+                                <PrintItemThumb
+                                  src={item.imageUrl}
+                                  alt={localizedField(item, 'productNameBn', locale)}
+                                />
+                                <div className="leading-tight">
+                                  <span className="font-semibold text-ink">
+                                    {localizedField(item, "productNameBn", locale)}
+                                  </span>{' '}
+                                  <span className="text-muted text-[9px]">
+                                    ({localizedField(item, "variantTitleBn", locale)})
+                                  </span>
+                                  <div className="font-mono text-[8.5px] text-muted">
+                                    <LocalizedText source={"SKU:"} area="admin" />{" "}{item.publicSku}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="py-1 px-1.5 text-center font-mono font-bold">
+                              {formatLocaleNumber(item.quantity, locale)}
+                            </td>
+                            <td className="py-1 px-1.5 text-right font-mono">
+                              {formatPoishaToBdt(item.unitSalePricePoisha, locale)}
+                            </td>
+                            <td className="py-1 px-1.5 text-right font-mono font-bold text-ink">
+                              {formatPoishaToBdt(item.lineSubtotalPoisha, locale)}
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
 
@@ -659,7 +671,7 @@ export function PrintableSlipsDocument({
             {/* CUT LINE 1 */}
             <div
               style={{
-                display: visibleParts[0] && (visibleParts[1] || canShowPart3) ? undefined : 'none',
+                display: visibleParts[0] && visibleParts[1] ? undefined : 'none',
               }}
               className="flex items-center gap-2 text-[8.5px] font-mono text-muted py-0"
             >
@@ -734,7 +746,9 @@ export function PrintableSlipsDocument({
                   <div className="text-center">
                     <Code128BarcodeSvg value={p12.trackingCode || p12.orderNo} height={34} />
                     {!p12.trackingCode && (
-                      <p>{locale === 'bn' ? 'অর্ডার বারকোড' : 'Order barcode'}</p>
+                      <p className="text-[9px] text-muted">
+                        {locale === 'bn' ? 'অর্ডার বারকোড' : 'Order barcode'}
+                      </p>
                     )}
                   </div>
                   {(() => {
@@ -770,7 +784,12 @@ export function PrintableSlipsDocument({
             {isSuperAdmin && p3 && (
               <>
             <div
-              style={{ display: visibleParts[1] && visibleParts[2] ? undefined : 'none' }}
+              style={{
+                display:
+                  (visibleParts[0] || visibleParts[1]) && canShowPart3
+                    ? undefined
+                    : 'none',
+              }}
               className="flex items-center gap-2 text-[8.5px] font-mono text-muted py-0"
             >
               <Scissors className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -1250,8 +1269,13 @@ export function PrintEnginePanel({
     }
   }, [isSuperAdmin]);
 
+  const bnRef = React.useRef(bn);
   React.useEffect(() => {
-    const orders = JSON.parse(orderKey) as string[];
+    bnRef.current = bn;
+  }, [bn]);
+
+  React.useEffect(() => {
+    const orders = (JSON.parse(orderKey) as string[]).slice(0, 100);
     setSelectedOrderNos((previous) => {
       const available = new Set(orders);
       const kept = previous.filter((order) => available.has(order));
@@ -1270,23 +1294,25 @@ export function PrintEnginePanel({
     })
       .then(async (res) => {
         const data = await res.json();
+        const isBn = bnRef.current;
         if (!res.ok || !data.success) {
           throw new Error(
-            (!bn && data.errorEn) ||
+            (!isBn && data.errorEn) ||
               data.errorBn ||
-              (bn ? 'প্রিভিউ লোড করা যায়নি।' : 'Could not load preview.')
+              (isBn ? 'প্রিভিউ লোড করা যায়নি।' : 'Could not load preview.')
           );
         }
         if (id === requestId.current) setSlips(data.slips || []);
       })
       .catch((error) => {
         if (id === requestId.current) {
+          const isBn = bnRef.current;
           setFeedback({
             type: 'error',
             message:
               error instanceof Error
                 ? error.message
-                : bn
+                : isBn
                 ? 'প্রিভিউ লোড করা যায়নি।'
                 : 'Could not load preview.',
           });
@@ -1298,10 +1324,10 @@ export function PrintEnginePanel({
     return () => {
       requestId.current++;
     };
-  }, [orderKey, bn]);
+  }, [orderKey]);
 
   const loadSlips = async () => {
-    const orders = JSON.parse(orderKey) as string[];
+    const orders = (JSON.parse(orderKey) as string[]).slice(0, 100);
     if (!orders.length) return;
     const id = ++requestId.current;
     setLoadingSlips(true);
@@ -1439,11 +1465,13 @@ export function PrintEnginePanel({
       result = result.filter((s) => {
         const p = s.customerAndCourierPart;
         return (
-          p.orderNo.toLowerCase().includes(q) ||
-          p.customerName.toLowerCase().includes(q) ||
-          p.customerPhone.includes(q) ||
-          p.districtNameBn.toLowerCase().includes(q) ||
-          p.trackingCode.toLowerCase().includes(q)
+          (p.orderNo || '').toLowerCase().includes(q) ||
+          (p.customerName || '').toLowerCase().includes(q) ||
+          (p.customerPhone || '').includes(q) ||
+          (p.districtNameBn || '').toLowerCase().includes(q) ||
+          (p.upazilaNameBn || '').toLowerCase().includes(q) ||
+          (p.trackingCode || '').toLowerCase().includes(q) ||
+          (p.consignmentId || '').toLowerCase().includes(q)
         );
       });
     }
@@ -1569,6 +1597,7 @@ export function PrintEnginePanel({
           ? 'প্রিন্ট অনুরোধ নথিভুক্ত হয়েছে। প্রিন্ট ডায়ালগে কাগজের আকার ও স্কেল যাচাই করুন; বাতিল করলেও অনুরোধের সংখ্যা থাকবে।'
           : 'Print request recorded. Check paper size and scale in the print dialog; cancelled requests are also counted.',
       });
+      void onRefreshWorkspace();
     } catch (error) {
       setFeedback({
         type: 'error',
@@ -1933,8 +1962,8 @@ export function PrintEnginePanel({
                   </button>
                   <span className="font-mono text-ink font-bold bg-surface px-2.5 py-1 rounded border border-border">
                     {bn
-                      ? `${formatLocaleNumber(selectedOrderNos.length, locale)}টি সিলেক্টেড`
-                      : `${selectedOrderNos.length} selected`}
+                      ? `${formatLocaleNumber(activeSlipsToPrint.length, locale)}টি সিলেক্টেড`
+                      : `${activeSlipsToPrint.length} selected`}
                   </span>
                 </div>
 

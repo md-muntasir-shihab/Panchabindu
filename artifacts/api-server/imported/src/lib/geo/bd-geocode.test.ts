@@ -16,6 +16,11 @@ import {
   getUpazilaById,
   searchThanasByDistrict,
 } from './bd-geocode';
+import {
+  composeCourierRecipientArea,
+  deriveCourierFieldsFromAddress,
+  extractLocalityArea,
+} from './bd-courier-geo';
 
 const officialUpazilas = BD_UPAZILAS.filter((row) => !row.is_metropolitan_thana);
 const metroThanas = BD_UPAZILAS.filter((row) => row.is_metropolitan_thana);
@@ -126,4 +131,87 @@ test('generated geo artifacts stay identical across api, web, JSON and SQL seeds
   );
   assert.match(upazilaInsert, /\(495, 14, 'Mokamtola'/);
   assert.match(upazilaInsert, /\(5064, 47, 'Dhanmondi'/);
+
+  const apiCourierGeo = fs.readFileSync(
+    new URL('./bd-courier-geo.ts', import.meta.url),
+    'utf8'
+  );
+  const webCourierGeo = fs.readFileSync(
+    new URL('../../../../../panchabindu/src/lib/geo/bd-courier-geo.ts', import.meta.url),
+    'utf8'
+  );
+  assert.equal(
+    webCourierGeo,
+    apiCourierGeo,
+    'bd-courier-geo.ts must remain identical across api and web'
+  );
 });
+
+test('composeCourierRecipientArea combines Area + Street cleanly with deduplication and length cap', () => {
+  assert.equal(
+    composeCourierRecipientArea('Dhanmondi', 'House 24, Road 7/A'),
+    'Dhanmondi, House 24, Road 7/A'
+  );
+  assert.equal(
+    composeCourierRecipientArea('Dhanmondi', 'House 24, Road 7/A, Dhanmondi'),
+    'House 24, Road 7/A, Dhanmondi',
+    'does not duplicate Area when already present inside Street Address'
+  );
+  assert.equal(
+    composeCourierRecipientArea('ধানমন্ডি ৯/এ', 'বাড়ি ১৪, রোড ৯/এ'),
+    'ধানমন্ডি ৯/এ, বাড়ি ১৪, রোড ৯/এ',
+    'preserves Bengali/Unicode strings cleanly'
+  );
+  assert.equal(composeCourierRecipientArea('', 'House 12, Road 3'), 'House 12, Road 3');
+  assert.equal(composeCourierRecipientArea('Banani', ''), 'Banani');
+  assert.equal(composeCourierRecipientArea('', ''), '');
+
+  const veryLongStreet = 'House 123, ' + 'A'.repeat(350);
+  const capped = composeCourierRecipientArea('Mirpur 10', veryLongStreet, 280);
+  assert.equal(capped.length, 280);
+});
+
+test('extractLocalityArea recovers standalone Area from composed recipientArea on reload', () => {
+  assert.equal(
+    extractLocalityArea('Dhanmondi, House 24, Road 7/A', 'House 24, Road 7/A'),
+    'Dhanmondi'
+  );
+  assert.equal(
+    extractLocalityArea('House 24, Road 7/A', 'House 24, Road 7/A'),
+    '',
+    'returns empty area when recipientArea was purely streetAddress'
+  );
+  assert.equal(
+    extractLocalityArea('ধানমন্ডি, বাড়ি ২৪, রোড ৭/এ', 'বাড়ি ২৪, রোড ৭/এ'),
+    'ধানমন্ডি'
+  );
+  assert.equal(extractLocalityArea('Banani', ''), 'Banani');
+  assert.equal(extractLocalityArea('', 'House 24'), '');
+});
+
+test('deriveCourierFieldsFromAddress maps District->City, Upazila->Zone, Area+Street->recipientArea', () => {
+  const dhakaMetro = deriveCourierFieldsFromAddress({
+    districtId: 47,
+    upazilaId: 5064, // Dhanmondi metro thana
+    area: 'Jigatola',
+    streetAddress: 'House 24, Road 7/A',
+    postCode: '1209',
+  });
+  assert.equal(dhakaMetro.recipientCity, 'Dhaka');
+  assert.equal(dhakaMetro.recipientZone, 'Dhanmondi');
+  assert.equal(dhakaMetro.recipientArea, 'Jigatola, House 24, Road 7/A');
+  assert.equal(dhakaMetro.postCode, '1209');
+
+  const rural = deriveCourierFieldsFromAddress({
+    districtId: 53, // Panchagarh
+    upazilaId: 399, // Panchagarh Sadar
+    area: 'Station Road',
+    streetAddress: 'House 5, Bazar Lane',
+    postCode: 'bad',
+  });
+  assert.equal(rural.recipientCity, 'Panchagarh');
+  assert.equal(rural.recipientZone, 'Panchagarh Sadar');
+  assert.equal(rural.recipientArea, 'Station Road, House 5, Bazar Lane');
+  assert.match(rural.postCode, /^\d{4}$/, 'falls back to valid 4-digit default postCode');
+});
+

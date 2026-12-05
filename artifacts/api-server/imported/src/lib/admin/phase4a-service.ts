@@ -50,6 +50,10 @@ import {
 } from '../db/repository';
 import { resolveGeoCourierDefaults } from '../geo/bd-courier-geo';
 import {
+  getDivisionForDistrict,
+  resolveDirectoryDefaultsForGeo,
+} from '../geo/bd-address-directory';
+import {
   buildOrderItemSummary,
   computeOrderWeightGrams,
   evaluateOrderCourierReadiness,
@@ -79,6 +83,7 @@ import {
   calculateOrderRiskScore,
   evaluateAddressQuality,
   normalizeBdPhone,
+  normalizeDigits,
   type CreateOrderInput,
 } from '../validators';
 
@@ -1149,15 +1154,23 @@ export function getSanitizedOrdersForActor(
       erpState.manualBkashSubmissions
     );
 
+    const dirGeo = resolveDirectoryDefaultsForGeo({
+      districtId: ord.districtId,
+      upazilaId: ord.upazilaId,
+      existingPostCode: ord.postCode,
+      existingArea: ord.recipientArea,
+      existingPostOffice: ord.postOffice,
+    });
+    const divisionInfo = getDivisionForDistrict(ord.districtId);
     const resolvedGeo = resolveGeoCourierDefaults({
       districtId: ord.districtId,
       upazilaId: ord.upazilaId,
       streetAddress: ord.streetAddress,
       landmark: ord.landmark,
-      existingPostCode: ord.postCode,
+      existingPostCode: ord.postCode || dirGeo.postCode,
       existingCity: ord.recipientCity,
       existingZone: ord.recipientZone,
-      existingArea: ord.recipientArea,
+      existingArea: ord.recipientArea || dirGeo.area,
     });
     const weightGrams = computeOrderWeightGrams(
       ord,
@@ -1165,13 +1178,14 @@ export function getSanitizedOrdersForActor(
       erpState.products
     );
     const itemSummary = buildOrderItemSummary(ord, rawLines);
-    const postCode = ord.postCode?.trim() || resolvedGeo.postCode;
+    const postCode = ord.postCode?.trim() || dirGeo.postCode || resolvedGeo.postCode;
+    const postOffice = ord.postOffice?.trim() || dirGeo.postOffice;
     const recipientCity =
       ord.recipientCity?.trim() || resolvedGeo.recipientCity;
     const recipientZone =
       ord.recipientZone?.trim() || resolvedGeo.recipientZone;
     const recipientArea =
-      ord.recipientArea?.trim() || resolvedGeo.recipientArea;
+      ord.recipientArea?.trim() || dirGeo.area || resolvedGeo.recipientArea;
     const pathaoItemType: PathaoItemType =
       ord.pathaoItemType ||
       erpState.siteSettings.pathaoDefaultItemType ||
@@ -1193,7 +1207,11 @@ export function getSanitizedOrdersForActor(
 
     const hydratedOrder: OrderGridRowDTO = {
       ...ord,
+      divisionId: ord.divisionId ?? divisionInfo?.id ?? dirGeo.divisionId,
+      divisionNameBn: ord.divisionNameBn ?? divisionInfo?.name_bn,
+      divisionNameEn: ord.divisionNameEn ?? divisionInfo?.name_en,
       postCode,
+      postOffice,
       recipientCity,
       recipientZone,
       recipientArea,
@@ -2361,11 +2379,13 @@ export interface UpdateFullOrderPayload {
   orderNo: string;
   customerName: string;
   customerPhone: string;
+  divisionId?: number;
   districtId: number;
   upazilaId: number;
   streetAddress: string;
   landmark?: string;
   postCode?: string;
+  postOffice?: string;
   recipientCity?: string;
   recipientZone?: string;
   recipientArea?: string;
@@ -2674,29 +2694,45 @@ export function updateFullOrderDetails(
   });
 
   // 4. Mutate Order Record
+  const normPostCode = payload.postCode
+    ? normalizeDigits(payload.postCode).replace(/\D/g, '').slice(0, 4)
+    : undefined;
+  const divisionInfo = getDivisionForDistrict(payload.districtId);
+  const dirResolved = resolveDirectoryDefaultsForGeo({
+    districtId: payload.districtId,
+    upazilaId: payload.upazilaId,
+    existingPostCode: normPostCode ?? ord.postCode,
+    existingArea: payload.recipientArea ?? ord.recipientArea,
+    existingPostOffice: payload.postOffice ?? ord.postOffice,
+  });
   const geoResolved = resolveGeoCourierDefaults({
     districtId: payload.districtId,
     upazilaId: payload.upazilaId,
     streetAddress: payload.streetAddress,
     landmark: payload.landmark ?? '',
-    existingPostCode: payload.postCode ?? ord.postCode,
+    existingPostCode: normPostCode ?? ord.postCode ?? dirResolved.postCode,
     existingCity: payload.recipientCity ?? ord.recipientCity,
     existingZone: payload.recipientZone ?? ord.recipientZone,
-    existingArea: payload.recipientArea ?? ord.recipientArea,
+    existingArea: payload.recipientArea ?? ord.recipientArea ?? dirResolved.area,
   });
 
   ord.customerName = payload.customerName.trim();
   ord.customerPhone = normPhone;
+  ord.divisionId = payload.divisionId ?? divisionInfo?.id ?? dirResolved.divisionId;
+  ord.divisionNameBn = divisionInfo?.name_bn ?? ord.divisionNameBn;
+  ord.divisionNameEn = divisionInfo?.name_en ?? ord.divisionNameEn;
   ord.districtId = payload.districtId;
   ord.districtNameBn = dist?.name_bn ?? ord.districtNameBn;
   ord.upazilaId = payload.upazilaId;
   ord.upazilaNameBn = upz?.name_bn ?? ord.upazilaNameBn;
   ord.streetAddress = payload.streetAddress.trim();
   ord.landmark = (payload.landmark ?? '').trim();
-  ord.postCode = payload.postCode?.trim() || geoResolved.postCode;
+  ord.postCode = normPostCode || dirResolved.postCode || geoResolved.postCode;
+  ord.postOffice = payload.postOffice?.trim() || dirResolved.postOffice;
   ord.recipientCity = payload.recipientCity?.trim() || geoResolved.recipientCity;
   ord.recipientZone = payload.recipientZone?.trim() || geoResolved.recipientZone;
-  ord.recipientArea = payload.recipientArea?.trim() || geoResolved.recipientArea;
+  ord.recipientArea =
+    payload.recipientArea?.trim() || dirResolved.area || geoResolved.recipientArea;
   ord.pathaoItemType =
     payload.pathaoItemType ||
     ord.pathaoItemType ||
@@ -2852,11 +2888,13 @@ export function updateOrderCourierMeta(
     orderNo: string;
     customerName?: string;
     customerPhone?: string;
+    divisionId?: number;
     districtId?: number;
     upazilaId?: number;
     streetAddress?: string;
     landmark?: string;
     postCode?: string;
+    postOffice?: string;
     recipientCity?: string;
     recipientZone?: string;
     recipientArea?: string;
@@ -2957,21 +2995,42 @@ export function updateOrderCourierMeta(
     ord.landmark = input.landmark.trim();
   }
 
+  const divisionInfo = getDivisionForDistrict(ord.districtId);
+  ord.divisionId =
+    input.divisionId ?? divisionInfo?.id ?? ord.divisionId;
+  ord.divisionNameBn = divisionInfo?.name_bn ?? ord.divisionNameBn;
+  ord.divisionNameEn = divisionInfo?.name_en ?? ord.divisionNameEn;
+
+  const normInputPostCode = input.postCode
+    ? normalizeDigits(input.postCode).replace(/\D/g, '').slice(0, 4)
+    : undefined;
   const forceResync = Boolean(input.autoSyncGeo) || districtOrUpazilaChanged;
+  const dirGeo = resolveDirectoryDefaultsForGeo({
+    districtId: ord.districtId,
+    upazilaId: ord.upazilaId,
+    existingPostCode: forceResync ? undefined : normInputPostCode ?? ord.postCode,
+    existingArea: forceResync ? undefined : input.recipientArea ?? ord.recipientArea,
+    existingPostOffice: forceResync ? undefined : input.postOffice ?? ord.postOffice,
+  });
   const resolvedGeo = resolveGeoCourierDefaults({
     districtId: ord.districtId,
     upazilaId: ord.upazilaId,
     streetAddress: ord.streetAddress,
     landmark: ord.landmark,
-    existingPostCode: forceResync ? undefined : input.postCode ?? ord.postCode,
+    existingPostCode: forceResync
+      ? dirGeo.postCode
+      : normInputPostCode ?? ord.postCode ?? dirGeo.postCode,
     existingCity: forceResync ? undefined : input.recipientCity ?? ord.recipientCity,
     existingZone: forceResync ? undefined : input.recipientZone ?? ord.recipientZone,
-    existingArea: forceResync ? undefined : input.recipientArea ?? ord.recipientArea,
+    existingArea: forceResync
+      ? dirGeo.area
+      : input.recipientArea ?? ord.recipientArea ?? dirGeo.area,
   });
 
-  ord.postCode =
-    (input.postCode !== undefined ? input.postCode.trim() : '') ||
-    resolvedGeo.postCode;
+  ord.postCode = normInputPostCode || dirGeo.postCode || resolvedGeo.postCode;
+  ord.postOffice =
+    (input.postOffice !== undefined ? input.postOffice.trim() : '') ||
+    dirGeo.postOffice;
   ord.recipientCity =
     (input.recipientCity !== undefined ? input.recipientCity.trim() : '') ||
     resolvedGeo.recipientCity;
@@ -2980,6 +3039,7 @@ export function updateOrderCourierMeta(
     resolvedGeo.recipientZone;
   ord.recipientArea =
     (input.recipientArea !== undefined ? input.recipientArea.trim() : '') ||
+    dirGeo.area ||
     resolvedGeo.recipientArea;
 
   if (input.pathaoItemType) {

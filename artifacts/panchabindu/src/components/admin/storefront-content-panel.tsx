@@ -18,6 +18,8 @@ const labels: Record<string, [string, string]> = {
   showBrandName: ['নাম দেখান', 'Show store name'], showTagline: ['হেডারে ট্যাগলাইন দেখান', 'Show header tagline'], showSupportPhone: ['হেডারে ফোন দেখান', 'Show header phone'], showWhatsApp: ['হোয়াটসঅ্যাপ বাটন দেখান', 'Show WhatsApp button'],
   accentColor: ['বাটন ও হাইলাইটের রং', 'Button & accent colour'], navigation: ['প্রধান মেনু', 'Main menu'], footerLinks: ['ফুটারের লিংক', 'Footer links'], socialLinks: ['সামাজিক যোগাযোগের লিংক', 'Social links'],
   enabled: ['চালু', 'Enabled'], href: ['লিংক', 'Link'], ctaHref: ['বাটনের লিংক', 'Button link'], imageHref: ['ছবিতে ক্লিক করলে যাবে', 'Image click goes to'], heroRotateSeconds: ['ব্যানার বদলের সময় (সেকেন্ড)', 'Banner rotation (seconds)'], imageUrl: ['ছবির URL', 'Image URL'], order: ['ক্রম (ছোটটি আগে)', 'Order (lowest first)'], type: ['সেকশনের ধরন', 'Section type'], id: ['পরিচিতি', 'ID'], code: ['সক্রিয় কুপনের কোড', 'Active coupon code'],
+  metaPixelId: ['Meta Pixel ID (কনসেন্ট-ভিত্তিক)', 'Meta Pixel ID (consent-gated)'],
+  ga4MeasurementId: ['GA4 Measurement ID (কনসেন্ট-ভিত্তিক, যেমন G-XXXXXXXXXX)', 'GA4 Measurement ID (consent-gated, e.g. G-XXXXXXXXXX)'],
 };
 const pairs: Record<string, string> = { label: 'লেবেল', title: 'শিরোনাম', subtitle: 'উপশিরোনাম', ctaLabel: 'বাটনের লেখা', badge: 'ব্যাজ', desc: 'বিবরণ', message: 'বার্তা', discountLabel: 'ছাড়ের লেখা', content: 'বিস্তারিত', footerText: 'ফুটারের বিবরণ', copyright: 'কপিরাইট ({year}, {brand})', footerNote: 'ফুটারের নিচের বার্তা', collectionTitle: 'পণ্যসম্ভারের শিরোনাম', collectionSubtitle: 'পণ্যসম্ভারের বিবরণ', seoTitle: 'SEO টাইটেল', seoDescription: 'SEO বিবরণ' };
 const sections = ['hero', 'trust_strip', 'categories', 'featured_products', 'promo_banner', 'new_arrivals', 'best_sellers'];

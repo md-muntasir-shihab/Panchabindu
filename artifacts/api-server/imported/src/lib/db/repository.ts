@@ -1234,6 +1234,46 @@ function getInitialSeedState(): ErpPersistentState {
       lineDiscountPoisha: 0,
       lineNetPlatformMarginPoisha: 45000,
     },
+    {
+      orderId: '00000000-0000-4000-8000-000000000502',
+      productId: '00000000-0000-4000-8000-000000000102',
+      variantId: '00000000-0000-4000-8000-000000000203',
+      vendorId: '00000000-0000-4000-8000-000000000902',
+      productNameBn: 'ফুল-গ্রেইন কাউহাইড লেদার এক্সিকিউটিভ ওয়ালেট',
+      variantTitleBn: 'ভিন্টেজ ব্রাউন',
+      publicSku: 'BG-WAL-203',
+      internalVendorSku: 'VND002-WAL-BRN',
+      quantity: 1,
+      weightGrams: 200,
+      snapSupplierCostPoisha: 42000,
+      snapSupplierProfitPoisha: 13000,
+      snapSupplierPayablePoisha: 55000,
+      snapPlatformMarginPoisha: 20000,
+      snapUnitSalePricePoisha: 75000,
+      lineSubtotalPoisha: 75000,
+      lineDiscountPoisha: 5245,
+      lineNetPlatformMarginPoisha: 14755,
+    },
+    {
+      orderId: '00000000-0000-4000-8000-000000000502',
+      productId: '00000000-0000-4000-8000-000000000103',
+      variantId: '00000000-0000-4000-8000-000000000205',
+      vendorId: '00000000-0000-4000-8000-000000000903',
+      productNameBn: 'সুন্দরবনের প্রাকৃতিক খলিশা ফুলের মধু (আনপ্রসেসড)',
+      variantTitleBn: '৫০০ গ্রাম কাঁচের জার',
+      publicSku: 'BG-HNY-205',
+      internalVendorSku: 'VND003-HNY-500G',
+      quantity: 1,
+      weightGrams: 750,
+      snapSupplierCostPoisha: 45000,
+      snapSupplierProfitPoisha: 10000,
+      snapSupplierPayablePoisha: 55000,
+      snapPlatformMarginPoisha: 13000,
+      snapUnitSalePricePoisha: 68000,
+      lineSubtotalPoisha: 68000,
+      lineDiscountPoisha: 4755,
+      lineNetPlatformMarginPoisha: 8245,
+    },
   ];
 
   const defaultInquiries: CustomerInquiryRecord[] = [];
@@ -2437,9 +2477,11 @@ export function getCustomerLastDeliveryProfile(sessionToken: string | undefined)
       customerName: saved.fullName,
       customerPhone: saved.phone || session.phone,
       customerEmail: saved.email ?? null,
+      divisionId: saved.divisionId,
       districtId: saved.districtId,
       upazilaId: saved.upazilaId,
       postCode: saved.postCode,
+      postOffice: saved.postOffice,
       recipientCity: saved.recipientCity,
       recipientZone: saved.recipientZone,
       recipientArea: saved.recipientArea,
@@ -2467,9 +2509,11 @@ export function getCustomerLastDeliveryProfile(sessionToken: string | undefined)
     customerName: latest.customerName,
     customerPhone: latest.customerPhone,
     customerEmail: latest.customerEmail ?? null,
+    divisionId: latest.divisionId,
     districtId: latest.districtId,
     upazilaId: latest.upazilaId,
     postCode: latest.postCode || geo.postCode,
+    postOffice: latest.postOffice,
     recipientCity: latest.recipientCity || geo.recipientCity,
     recipientZone: latest.recipientZone || geo.recipientZone,
     recipientArea: latest.recipientArea || geo.recipientArea,
@@ -2484,9 +2528,11 @@ export function saveCustomerDeliveryProfile(
     customerName: string;
     customerPhone?: string;
     customerEmail?: string | null;
+    divisionId?: number;
     districtId: number;
     upazilaId: number;
     postCode?: string;
+    postOffice?: string;
     recipientCity?: string;
     recipientZone?: string;
     recipientArea?: string;
@@ -2525,9 +2571,11 @@ export function saveCustomerDeliveryProfile(
     fullName: input.customerName.trim(),
     phone: (input.customerPhone || session.phone || '').trim(),
     email: input.customerEmail?.trim() || null,
+    divisionId: input.divisionId ?? district.division_id,
     districtId: district.id,
     upazilaId: upazila.id,
     postCode: isValidBdPostCode(input.postCode) ? input.postCode!.trim() : geo.postCode,
+    postOffice: input.postOffice?.trim() || undefined,
     recipientCity: input.recipientCity?.trim() || geo.recipientCity,
     recipientZone: input.recipientZone?.trim() || geo.recipientZone,
     recipientArea: input.recipientArea?.trim() || geo.recipientArea,

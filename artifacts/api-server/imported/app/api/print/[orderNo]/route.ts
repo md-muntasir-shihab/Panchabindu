@@ -63,7 +63,8 @@ export const POST = backendRoute(async (request: NextRequest, context: { params:
   const audit = readAdminStore();
   const hasPreviousPrint =
     input.copy === 'finance'
-      ? (order.printCount ?? 0) > 0
+      ? (order.printCount ?? 0) > 0 ||
+        audit.auditLogs.some((log) => log.targetId === orderNo && log.actionCode === 'PRINT_FINANCE')
       : audit.auditLogs.some((log) => log.targetId === orderNo && log.actionCode === `PRINT_${input.copy.toUpperCase()}`);
   if (hasPreviousPrint && !input.reprintReason) {
     return Response.json({ success: false, code: 'REPRINT_REASON_REQUIRED' }, { status: 422, headers: PRINT_HEADERS });
