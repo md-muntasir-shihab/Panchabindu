@@ -10,7 +10,7 @@ Use the artifact-owned workflows:
 
 - `artifacts/panchabindu: web` — React + Vite storefront at `/`.
 - `artifacts/api-server: API Server` — Express API at `/api`, plus robots, sitemap and web manifest.
-- The canvas/mockup package is pre-existing scaffolding, not part of this storefront.
+- The unused canvas/mockup scaffolding package was deleted on 2026-11-19.
 
 The workflows supply `PORT` and `BASE_PATH`; do not run a root-level `pnpm dev`.
 

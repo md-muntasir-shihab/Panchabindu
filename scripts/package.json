@@ -4,7 +4,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "hello": "tsx ./src/hello.ts",
     "test:migration": "node --test ./src/migration-smoke.test.mjs",
     "test:shopping": "node ./src/migration-browser.mjs",
     "test:sandbox": "node --test ./src/sandbox-smoke.mjs",

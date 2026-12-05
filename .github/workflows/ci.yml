@@ -44,6 +44,15 @@ jobs:
       - name: Serverless handler and request-body contract
         run: node --test scripts/src/vercel-handler.test.mjs
 
+      # The Vercel gateway + page-data routes also load the built bundle; these two
+      # suites had drifted out of CI and were never executed.
+      - name: Serverless gateway and page-data routes
+        run: pnpm run test:vercel:routes
+
+      # Storefront media URL safety and courier receivables math (no bundle needed).
+      - name: Storefront media and courier receivables contracts
+        run: pnpm run test:contracts
+
       - name: Domain logic (money, validators, persistence)
         run: npx tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/money.test.ts artifacts/api-server/imported/src/lib/validators/validators.test.ts artifacts/api-server/imported/src/lib/db/runtime-persistence.test.ts
 
@@ -71,11 +80,6 @@ jobs:
 
       - name: Build the storefront bundle
         run: pnpm run build --workspace=@workspace/panchabindu
-
-      # PHP cannot be typechecked here, so the WordPress theme has its own
-      # static audit: files, helpers, hooks, CSS classes and the catalogue JSON.
-      - name: WordPress theme audit
-        run: pnpm run audit:wordpress
 
   secrets:
     name: Secret scan

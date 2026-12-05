@@ -63,8 +63,8 @@ npm run test:catalog:browser          # needs: npx playwright install chromium (
 | Item | Severity | Suggested fix | Page scope |
 |---|---|---|---|
 | CAT-01 dead frontend `catalog-import.ts` | P4 | `git rm` after import-check | This page |
-| `bun.lock` + `pnpm-lock.yaml` dual lockfiles | P4 | Remove `bun.lock` (pnpm is the configured installer per `vercel.json`) | Workspace |
-| Knip 138 unused files / 92 unused devDeps (mostly `mockup-sandbox` + shadcn `ui/` kit) | P4 | Add `knip.json`, triage per-workspace; never bulk-delete | Workspace |
+| `bun.lock` + `pnpm-lock.yaml` dual lockfiles | **RESOLVED 2026-11-19** | `bun.lock` deleted; pnpm is the only installer | Workspace |
+| Knip 138 unused files / 92 unused devDeps (mostly `mockup-sandbox` + shadcn `ui/` kit) | **RESOLVED 2026-11-19** | `artifacts/mockup-sandbox` deleted; unused `lib/db`, `lib/api-client-react` and 4 orphan deps removed (LEDGER §5) | Workspace |
 | Playwright browser script assumes Linux binary path | P4 | Use `npx playwright install chromium` + `chromium.launch()` default resolution, or set `PLAYWRIGHT_BROWSERS_PATH` | Tooling |
 | Vite/rollup Windows optional dep missing (`@rollup/rollup-win32-x64-msvc`) | P4 | `pnpm install` with `--config.optional=true` or remove `.npmrc` `auto-install-peers`/`strict-peer-dependencies` pins that block it | Tooling |
 | Owner API tests can't run without dev server on :3000 | P4 | Add a `test:setup` script that boots the preview server before `node --test` | Tooling |
