@@ -56,6 +56,11 @@ const authActionSchema = z.discriminatedUnion('action', [
     totpCode: z.string().trim().max(16).optional(),
   }),
   z.object({
+    action: z.literal('update_profile'),
+    displayNameBn: z.string().trim().min(2).max(120),
+    displayNameEn: z.string().trim().max(120).optional(),
+  }),
+  z.object({
     action: z.literal('logout'),
   }),
   z.object({
@@ -143,7 +148,13 @@ async function handlePOST(req: NextRequest) {
       );
     }
 
-    if (data.action === 'start_mfa' || data.action === 'enable_mfa' || data.action === 'disable_mfa' || data.action === 'change_password') {
+    if (
+      data.action === 'start_mfa' ||
+      data.action === 'enable_mfa' ||
+      data.action === 'disable_mfa' ||
+      data.action === 'change_password' ||
+      data.action === 'update_profile'
+    ) {
       const token = req.cookies.get(ADMIN_SESSION_COOKIE_NAME)?.value || extractAdminSessionTokenFromRequest(req);
       const session = verifyAdminSessionToken(token);
       if (!session || session.purpose === 'enrollment' || !verifyOriginAndCsrf(req, session).ok) return NextResponse.json({ success: false, errorBn: 'সঠিক সেশন ও নিরাপত্তা যাচাই প্রয়োজন।' }, { status: 403 });

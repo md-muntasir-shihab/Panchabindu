@@ -583,7 +583,15 @@ export function VendorClient() {
               onNavigate={setTab}
             />
             <KycPanel locale={locale} mode="vendor" />
-            <AccountSecurity locale={locale} csrfKey={CSRF_KEY} />
+            <AccountSecurity
+              locale={locale}
+              csrfKey={CSRF_KEY}
+              initialDisplayNameBn={profile.ownerNameBn}
+              initialDisplayNameEn={profile.ownerNameBn}
+              onProfileUpdated={async () => {
+                await refresh();
+              }}
+            />
           </div>
         )}
 

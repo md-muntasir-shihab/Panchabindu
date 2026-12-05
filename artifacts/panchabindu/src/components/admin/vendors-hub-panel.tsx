@@ -13,11 +13,16 @@ import {
   Award,
   Banknote,
   Building2,
+  Check,
   CheckCircle2,
   ChevronRight,
   ClipboardCheck,
   Coins,
+  Copy,
+  Edit3,
   ExternalLink,
+  Eye,
+  EyeOff,
   GitFork,
   KeyRound,
   MessageSquare,
@@ -30,7 +35,9 @@ import {
   Save,
   Search,
   ShieldAlert,
+  Unlock,
   User,
+  UserPlus,
   Wallet,
   XCircle,
 } from 'lucide-react';
@@ -82,6 +89,7 @@ export type VendorsHubSubTab = 'directory' | 'approvals' | 'ledger_supply' | 'pe
 export interface VendorsHubPanelProps {
   locale: 'bn' | 'en';
   isSuperAdmin: boolean;
+  currentUserRequiresTotp?: boolean;
   initialSubTab?: VendorsHubSubTab;
   focusedVendorId?: string | null;
   initialStatusFilter?: 'all' | 'active' | 'pending_onboarding' | 'suspended';
@@ -195,6 +203,7 @@ function fmtDateTime(iso: string | null | undefined, locale: 'bn' | 'en'): strin
 export function VendorsHubPanel({
   locale,
   isSuperAdmin,
+  currentUserRequiresTotp = false,
   initialSubTab,
   focusedVendorId,
   initialStatusFilter,
@@ -1538,6 +1547,7 @@ export function VendorsHubPanel({
           <Vendor360ProfileBody
             locale={locale}
             isSuperAdmin={isSuperAdmin}
+            currentUserRequiresTotp={currentUserRequiresTotp}
             vendor={selectedVendor}
             controlSnapshot={controlSnapshot}
             activeTab={profileTab}
@@ -1633,6 +1643,7 @@ interface UnifiedVendorRow {
 function Vendor360ProfileBody({
   locale,
   isSuperAdmin,
+  currentUserRequiresTotp = false,
   vendor,
   controlSnapshot,
   activeTab,
@@ -1654,6 +1665,7 @@ function Vendor360ProfileBody({
 }: {
   locale: 'bn' | 'en';
   isSuperAdmin: boolean;
+  currentUserRequiresTotp?: boolean;
   vendor: UnifiedVendorRow;
   controlSnapshot: AdminVendorControlSnapshot | null;
   activeTab: ProfileTab;
@@ -1721,6 +1733,30 @@ function Vendor360ProfileBody({
   // Inline Stock Intake toggle inside 360° profile
   const [showProfileIntake, setShowProfileIntake] = React.useState(false);
 
+  // Linked Vendor Login account management state
+  const [showCreateVendorUser, setShowCreateVendorUser] = React.useState(false);
+  const [newVUsername, setNewVUsername] = React.useState('');
+  const [newVNameBn, setNewVNameBn] = React.useState(vendor.profile.ownerNameBn);
+  const [newVNameEn, setNewVNameEn] = React.useState(vendor.profile.businessNameEn);
+  const [newVPass, setNewVPass] = React.useState('');
+  const [showNewVPass, setShowNewVPass] = React.useState(false);
+  const [newVRequire2fa, setNewVRequire2fa] = React.useState(false);
+  const [vendorTempCredential, setVendorTempCredential] = React.useState<{
+    username: string;
+    tempPassword: string;
+  } | null>(null);
+  const [copiedVendorCred, setCopiedVendorCred] = React.useState(false);
+
+  const [activeVendorUserId, setActiveVendorUserId] = React.useState<string | null>(null);
+  const [vendorUserMode, setVendorUserMode] = React.useState<'edit' | 'password'>('edit');
+  const [editVNameBn, setEditVNameBn] = React.useState('');
+  const [editVNameEn, setEditVNameEn] = React.useState('');
+  const [editVIsActive, setEditVIsActive] = React.useState(true);
+  const [editVRequire2fa, setEditVRequire2fa] = React.useState(false);
+  const [editVNewPass, setEditVNewPass] = React.useState('');
+  const [editVMustChangePass, setEditVMustChangePass] = React.useState(false);
+  const [editVAdminTotp, setEditVAdminTotp] = React.useState('');
+
   React.useEffect(() => {
     setForm({
       businessNameBn: vendor.profile.businessNameBn,
@@ -1744,7 +1780,16 @@ function Vendor360ProfileBody({
       setCapDraft({ ...vendor.control.capabilities });
       setMaxProducts(String(vendor.control.capabilities.maxActiveProducts));
       setRestrictionNote(vendor.control.restrictionNoteBn ?? '');
+    } else {
+      setCapDraft(null);
+      setMaxProducts('0');
+      setRestrictionNote('');
     }
+    setNewVNameBn(vendor.profile.ownerNameBn);
+    setNewVNameEn(vendor.profile.businessNameEn);
+    setShowCreateVendorUser(false);
+    setActiveVendorUserId(null);
+    setVendorTempCredential(null);
   }, [vendor.profile, vendor.control]);
 
   // Orders & parcels connected to this vendor
@@ -2088,42 +2133,476 @@ function Vendor360ProfileBody({
             </div>
           </form>
 
-          {/* Linked Login Accounts */}
-          <div className="rounded-[var(--radius-md)] border border-border bg-surface/50 p-3.5 text-xs space-y-2">
-            <div className="flex items-center justify-between gap-2">
+          {/* Linked Login Accounts — Create, Edit Name, Set/Reset Password, Unlock & 2FA */}
+          <div className="rounded-[var(--radius-md)] border border-border bg-surface/50 p-3.5 text-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-semibold text-ink">
                 {t('লিংকড ভেন্ডর পোর্টাল লগইন (/vendor)', 'Linked Vendor Portal Login (/vendor)')}
               </p>
-              <Button variant="ghost" size="sm" onClick={onOpenUsersRbac}>
-                {t('ইউজার ও RBAC খুলুন', 'Manage in Users & RBAC')}
-              </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {isSuperAdmin && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowCreateVendorUser((v) => !v)}
+                    leftIcon={<UserPlus className="h-3.5 w-3.5" aria-hidden="true" />}
+                  >
+                    {showCreateVendorUser
+                      ? t('বন্ধ করুন', 'Close')
+                      : t('নতুন লগইন তৈরি', 'Create Vendor Login')}
+                  </Button>
+                )}
+                <Button variant="ghost" size="sm" onClick={onOpenUsersRbac}>
+                  {t('ইউজার ও RBAC খুলুন', 'Users & RBAC')}
+                </Button>
+              </div>
             </div>
+
+            {showCreateVendorUser && isSuperAdmin && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const data = await onPostWorkspace(
+                    'create-vendor-user',
+                    {
+                      operation: 'create_user',
+                      username: newVUsername,
+                      displayNameBn: newVNameBn,
+                      displayNameEn: newVNameEn.trim() || newVNameBn.trim(),
+                      roleSlug: 'vendor',
+                      vendorId: vendor.profile.vendorId,
+                      initialPassword: newVPass.length > 0 ? newVPass : undefined,
+                      mustChangePassword: newVPass.length === 0,
+                      require2fa: newVRequire2fa,
+                    },
+                    t('ভেন্ডর লগইন অ্যাকাউন্ট তৈরি হয়েছে।', 'Vendor login account created.')
+                  );
+                  if (data) {
+                    if (typeof data.oneTimeTempPassword === 'string') {
+                      setVendorTempCredential({
+                        username:
+                          (data.user as { username?: string } | undefined)?.username ?? newVUsername,
+                        tempPassword: data.oneTimeTempPassword,
+                      });
+                    }
+                    setNewVUsername('');
+                    setNewVPass('');
+                    setShowCreateVendorUser(false);
+                  }
+                }}
+                className="space-y-2.5 rounded-[var(--radius-sm)] border border-border bg-bg p-3"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <label className="space-y-1">
+                    <span className="font-medium text-ink">{t('ইউজারনেম *', 'Username *')}</span>
+                    <input
+                      className={inputCls}
+                      value={newVUsername}
+                      onChange={(e) => setNewVUsername(e.target.value)}
+                      placeholder={`vendor_${vendor.profile.vendorCode.toLowerCase().replace(/[^a-z0-9]/g, '')}`}
+                      required
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-medium text-ink">{t('বাংলা নাম *', 'Display Name (BN) *')}</span>
+                    <input
+                      className={inputCls}
+                      value={newVNameBn}
+                      onChange={(e) => setNewVNameBn(e.target.value)}
+                      required
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-medium text-ink">{t('ইংরেজি নাম', 'Display Name (EN)')}</span>
+                    <input
+                      className={inputCls}
+                      value={newVNameEn}
+                      onChange={(e) => setNewVNameEn(e.target.value)}
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-medium text-ink">
+                      {t('পাসওয়ার্ড (খালি রাখলে ১-কালীন পাসওয়ার্ড)', 'Password (blank = temp pass)')}
+                    </span>
+                    <div className="relative">
+                      <input
+                        type={showNewVPass ? 'text' : 'password'}
+                        className={cn(inputCls, 'pr-10')}
+                        value={newVPass}
+                        onChange={(e) => setNewVPass(e.target.value)}
+                        placeholder={t('কমপক্ষে ৮ অক্ষর...', 'Min 8 chars...')}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewVPass((v) => !v)}
+                        className="absolute right-1 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center text-muted hover:text-ink cursor-pointer"
+                      >
+                        {showNewVPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </label>
+                </div>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newVRequire2fa}
+                    onChange={(e) => setNewVRequire2fa(e.target.checked)}
+                    className="h-4 w-4 accent-ink"
+                  />
+                  <span>{t('লগইনে 2FA বাধ্যতামূলক করুন', 'Require 2FA on login')}</span>
+                </label>
+                <div className="flex justify-end">
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    isLoading={busyAction === 'create-vendor-user'}
+                  >
+                    {t('ভেন্ডর ইউজার তৈরি করুন', 'Create Vendor User')}
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            {vendorTempCredential && (
+              <div className="rounded-[var(--radius-sm)] border border-warning/60 bg-bg p-3 space-y-2">
+                <p className="font-semibold text-warning">
+                  {t('ওয়ান-টাইম টেম্পোরারি পাসওয়ার্ড (এখনই কপি করুন):', 'One-time temporary password (copy now):')}
+                </p>
+                <p className="font-mono text-ink">
+                  @{vendorTempCredential.username} · <strong>{vendorTempCredential.tempPassword}</strong>
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(
+                      `Vendor Login\nUsername: ${vendorTempCredential.username}\nTemp Password: ${vendorTempCredential.tempPassword}`
+                    );
+                    setCopiedVendorCred(true);
+                    window.setTimeout(() => setCopiedVendorCred(false), 1500);
+                  }}
+                  leftIcon={copiedVendorCred ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                >
+                  {copiedVendorCred ? t('কপি হয়েছে', 'Copied') : t('কপি করুন', 'Copy')}
+                </Button>
+              </div>
+            )}
 
             {!vendor.control || vendor.control.linkedUsers.length === 0 ? (
               <p className="text-muted">
                 {t(
-                  'এখনো কোনো লগইন অ্যাকাউন্ট যুক্ত নেই — Users & RBAC থেকে vendor রোল দিয়ে তৈরি করুন।',
-                  'No login linked yet — create a vendor-role account in Users & RBAC.'
+                  'এখনো কোনো লগইন অ্যাকাউন্ট যুক্ত নেই — উপরের "নতুন লগইন তৈরি" বাটন থেকে তৈরি করুন।',
+                  'No login linked yet — click "Create Vendor Login" above to add one.'
                 )}
               </p>
             ) : (
-              <ul className="space-y-1">
-                {vendor.control.linkedUsers.map((u) => (
-                  <li key={u.userId} className="flex flex-wrap items-center gap-2">
-                    <User className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-                    <span className="font-mono font-medium text-ink">@{u.username}</span>
-                    <span className="text-muted">·</span>
-                    <span className={u.isActive ? 'text-success' : 'text-danger'}>
-                      {u.isActive ? t('সক্রিয়', 'Active') : t('নিষ্ক্রিয়', 'Inactive')}
-                    </span>
-                    {u.mustChangePassword && (
-                      <span className="text-warning">
-                        · {t('প্রথম লগইন বাকি', 'First login pending')}
-                      </span>
-                    )}
-                    {u.totpEnrolled && <span className="text-muted">· 2FA</span>}
-                  </li>
-                ))}
+              <ul className="space-y-2.5">
+                {vendor.control.linkedUsers.map((u) => {
+                  const isLocked = Boolean(
+                    u.lockedUntilIso && Date.parse(u.lockedUntilIso) > Date.now()
+                  );
+                  const isEditingThis = activeVendorUserId === u.userId;
+                  return (
+                    <li
+                      key={u.userId}
+                      className="rounded-[var(--radius-sm)] border border-border bg-bg p-2.5 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <User className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                          <span className="font-semibold text-ink">
+                            {bn ? u.displayNameBn : u.displayNameEn}
+                          </span>
+                          <span className="font-mono text-muted">@{u.username}</span>
+                          <span className={u.isActive ? 'text-success font-medium' : 'text-danger font-medium'}>
+                            {u.isActive ? t('সক্রিয়', 'Active') : t('নিষ্ক্রিয়', 'Inactive')}
+                          </span>
+                          {isLocked && (
+                            <Badge status="danger">{t('লকড', 'Locked')}</Badge>
+                          )}
+                          {u.mustChangePassword && (
+                            <span className="text-warning">
+                              · {t('পাসওয়ার্ড পরিবর্তন বাকি', 'Rotation pending')}
+                            </span>
+                          )}
+                          <span className="text-muted">
+                            · {u.require2fa ? (u.totpEnrolled ? '2FA On' : '2FA Pending') : '2FA Off'}
+                          </span>
+                        </div>
+
+                        {isSuperAdmin && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                if (isEditingThis && vendorUserMode === 'edit') {
+                                  setActiveVendorUserId(null);
+                                  return;
+                                }
+                                setActiveVendorUserId(u.userId);
+                                setVendorUserMode('edit');
+                                setEditVNameBn(u.displayNameBn);
+                                setEditVNameEn(u.displayNameEn);
+                                setEditVIsActive(u.isActive);
+                                setEditVRequire2fa(u.require2fa);
+                              }}
+                              leftIcon={<Edit3 className="h-3 w-3" aria-hidden="true" />}
+                            >
+                              {t('নাম/স্ট্যাটাস', 'Edit')}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                if (isEditingThis && vendorUserMode === 'password') {
+                                  setActiveVendorUserId(null);
+                                  return;
+                                }
+                                setActiveVendorUserId(u.userId);
+                                setVendorUserMode('password');
+                                setEditVNewPass('');
+                                setEditVMustChangePass(false);
+                                setEditVAdminTotp('');
+                              }}
+                              leftIcon={<KeyRound className="h-3 w-3" aria-hidden="true" />}
+                            >
+                              {t('পাসওয়ার্ড', 'Password')}
+                            </Button>
+                            {isLocked && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                isLoading={busyAction === `unlock-${u.userId}`}
+                                onClick={() =>
+                                  void onPostWorkspace(
+                                    `unlock-${u.userId}`,
+                                    {
+                                      operation: 'update_user_profile',
+                                      targetUserId: u.userId,
+                                      unlockAccount: true,
+                                    },
+                                    t(`@${u.username} আনলক হয়েছে।`, `@${u.username} unlocked.`)
+                                  )
+                                }
+                                leftIcon={<Unlock className="h-3 w-3" aria-hidden="true" />}
+                              >
+                                {t('আনলক', 'Unlock')}
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {isEditingThis && vendorUserMode === 'edit' && (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            const res = await onPostWorkspace(
+                              `edit-vuser-${u.userId}`,
+                              {
+                                operation: 'update_user_profile',
+                                targetUserId: u.userId,
+                                displayNameBn: editVNameBn.trim(),
+                                displayNameEn: editVNameEn.trim() || editVNameBn.trim(),
+                                isActive: editVIsActive,
+                                require2fa: editVRequire2fa,
+                              },
+                              t(`@${u.username}-এর তথ্য আপডেট হয়েছে।`, `Updated @${u.username}.`)
+                            );
+                            if (res) setActiveVendorUserId(null);
+                          }}
+                          className="space-y-2.5 border-t border-border pt-2.5"
+                        >
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <label className="space-y-1">
+                              <span className="font-medium">{t('বাংলা নাম *', 'Name (BN) *')}</span>
+                              <input
+                                className={inputCls}
+                                value={editVNameBn}
+                                onChange={(e) => setEditVNameBn(e.target.value)}
+                                required
+                              />
+                            </label>
+                            <label className="space-y-1">
+                              <span className="font-medium">{t('ইংরেজি নাম', 'Name (EN)')}</span>
+                              <input
+                                className={inputCls}
+                                value={editVNameEn}
+                                onChange={(e) => setEditVNameEn(e.target.value)}
+                              />
+                            </label>
+                          </div>
+                          <div className="flex flex-wrap gap-4">
+                            <label className="flex items-center gap-2 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editVIsActive}
+                                onChange={(e) => setEditVIsActive(e.target.checked)}
+                                className="h-4 w-4 accent-ink"
+                              />
+                              <span>{t('সক্রিয় (Active)', 'Active')}</span>
+                            </label>
+                            <label className="flex items-center gap-2 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editVRequire2fa}
+                                onChange={(e) => setEditVRequire2fa(e.target.checked)}
+                                className="h-4 w-4 accent-ink"
+                              />
+                              <span>{t('2FA বাধ্যতামূলক', 'Require 2FA')}</span>
+                            </label>
+                          </div>
+                          <div className="flex justify-end gap-2">
+                            <Button type="button" variant="ghost" size="sm" onClick={() => setActiveVendorUserId(null)}>
+                              {t('বাতিল', 'Cancel')}
+                            </Button>
+                            <Button
+                              type="submit"
+                              variant="primary"
+                              size="sm"
+                              isLoading={busyAction === `edit-vuser-${u.userId}`}
+                            >
+                              {t('সংরক্ষণ করুন', 'Save')}
+                            </Button>
+                          </div>
+                        </form>
+                      )}
+
+                      {isEditingThis && vendorUserMode === 'password' && (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            const res = await onPostWorkspace(
+                              `pass-vuser-${u.userId}`,
+                              {
+                                operation: 'reset_user_security',
+                                targetUserId: u.userId,
+                                action: 'set_password',
+                                newPassword: editVNewPass,
+                                mustChangePassword: editVMustChangePass,
+                                adminTotpCode: editVAdminTotp.trim(),
+                              },
+                              t(`@${u.username}-এর নতুন পাসওয়ার্ড সেট হয়েছে।`, `Password set for @${u.username}.`)
+                            );
+                            if (res) {
+                              setEditVNewPass('');
+                              setEditVAdminTotp('');
+                              setActiveVendorUserId(null);
+                            }
+                          }}
+                          className="space-y-2.5 border-t border-border pt-2.5"
+                        >
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <label className="space-y-1">
+                              <span className="font-medium">
+                                {t('নতুন পাসওয়ার্ড (৮+ অক্ষর) *', 'New Password (8+ chars) *')}
+                              </span>
+                              <input
+                                type="password"
+                                className={inputCls}
+                                value={editVNewPass}
+                                onChange={(e) => setEditVNewPass(e.target.value)}
+                                minLength={8}
+                                required
+                              />
+                            </label>
+                            {currentUserRequiresTotp && (
+                              <label className="space-y-1">
+                                <span className="font-medium">
+                                  {t('অ্যাডমিন 2FA কোড *', 'Admin 2FA Code *')}
+                                </span>
+                                <input
+                                  inputMode="numeric"
+                                  className={cn(inputCls, 'font-mono')}
+                                  value={editVAdminTotp}
+                                  onChange={(e) => setEditVAdminTotp(e.target.value)}
+                                  required
+                                />
+                              </label>
+                            )}
+                          </div>
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={editVMustChangePass}
+                              onChange={(e) => setEditVMustChangePass(e.target.checked)}
+                              className="h-4 w-4 accent-ink"
+                            />
+                            <span>{t('পরবর্তী লগইনে পাসওয়ার্ড পরিবর্তন বাধ্যতামূলক', 'Force password change on next login')}</span>
+                          </label>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap gap-1.5">
+                              {!currentUserRequiresTotp && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  isLoading={busyAction === `temp-vuser-${u.userId}`}
+                                  onClick={async () => {
+                                    const res = await onPostWorkspace(
+                                      `temp-vuser-${u.userId}`,
+                                      {
+                                        operation: 'reset_user_security',
+                                        targetUserId: u.userId,
+                                        action: 'reset_password',
+                                        adminTotpCode: '',
+                                      },
+                                      t(`@${u.username}-এর টেম্প পাসওয়ার্ড তৈরি হয়েছে।`, `Temp password created for @${u.username}.`)
+                                    );
+                                    if (res && typeof res.oneTimeTempPassword === 'string') {
+                                      setVendorTempCredential({
+                                        username: u.username,
+                                        tempPassword: res.oneTimeTempPassword,
+                                      });
+                                    }
+                                  }}
+                                >
+                                  {t('১-কালীন টেম্প পাস', '1-Time Temp Pass')}
+                                </Button>
+                              )}
+                              {u.totpEnrolled && !currentUserRequiresTotp && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() =>
+                                    void onPostWorkspace(
+                                      `2fa-vuser-${u.userId}`,
+                                      {
+                                        operation: 'reset_user_security',
+                                        targetUserId: u.userId,
+                                        action: 'reset_2fa',
+                                        adminTotpCode: '',
+                                      },
+                                      t(`@${u.username}-এর 2FA রিসেট হয়েছে।`, `2FA reset for @${u.username}.`)
+                                    )
+                                  }
+                                >
+                                  {t('2FA রিসেট', 'Reset 2FA')}
+                                </Button>
+                              )}
+                            </div>
+                            <Button
+                              type="submit"
+                              variant="primary"
+                              size="sm"
+                              isLoading={busyAction === `pass-vuser-${u.userId}`}
+                            >
+                              {t('পাসওয়ার্ড সেট করুন', 'Set Password')}
+                            </Button>
+                          </div>
+                        </form>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

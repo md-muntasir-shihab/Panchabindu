@@ -68,6 +68,9 @@ import {
   ArrowUpRight,
   Activity,
   ShieldAlert,
+  Eye,
+  EyeOff,
+  Unlock,
 } from 'lucide-react';
 import type {
   CourierProvider,
@@ -78,9 +81,6 @@ import type {
   NextBestActionCode,
   OrderGridRowDTO,
 } from '@/types/domain';
-import type {
-  SystemRoleSlug,
-} from '@/types/permissions';
 import type {
   ImmutableAuditLogRecord,
   RoleDefinitionRecord,
@@ -154,7 +154,7 @@ import {
   SuperAdminControlCenterPanel,
 } from './phase4c-panels';
 import { Phase5ReadinessPanel } from './phase5-readiness-panel';
-import { UsersRbacPanel } from './users-rbac-panel';
+import { UsersRbacPanel, type SecurityResetTarget } from './users-rbac-panel';
 import type {
   ConsignmentLifecycleDryRunDTO,
   Phase5AuditReportDTO,
@@ -440,6 +440,99 @@ const ADMIN_NAV_GROUPS: Array<{ id: string; bn: string; en: string; keys: AdminT
   { id: 'operations', bn: 'সিআরএম ও মেসেজিং', en: 'CRM & Messaging', keys: ['crm_contacts', 'messaging_hub'] },
   { id: 'settings', bn: 'সিস্টেম ও নিরাপত্তা', en: 'System & Security', keys: ['sync_health', 'phase5_readiness', 'users_and_rbac', 'control_center'] },
 ];
+
+const NAV_GROUP_THEMES: Record<
+  string,
+  {
+    headerTint: string;
+    chipNum: string;
+    dot: string;
+    activeCard: string;
+    activeBar: string;
+    activeIcon: string;
+    restIcon: string;
+    activeBadge: string;
+    hoverItem: string;
+  }
+> = {
+  overview: {
+    headerTint: 'text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/10',
+    chipNum: 'bg-emerald-600/15 text-emerald-700 border-emerald-500/30 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-400/30',
+    dot: 'bg-emerald-500',
+    activeCard: 'border-emerald-500/40 bg-gradient-to-r from-emerald-500/14 via-teal-500/8 to-transparent text-emerald-950 dark:text-emerald-50 shadow-xs',
+    activeBar: 'bg-emerald-600 dark:bg-emerald-400',
+    activeIcon: 'bg-gradient-to-br from-emerald-600 to-teal-600 text-white shadow-xs',
+    restIcon: 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 group-hover:bg-emerald-500/20',
+    activeBadge: 'bg-emerald-600 text-white',
+    hoverItem: 'hover:border-emerald-500/25 hover:bg-emerald-500/[0.06]',
+  },
+  orders: {
+    headerTint: 'text-blue-800 dark:text-blue-200 hover:bg-blue-500/10',
+    chipNum: 'bg-blue-600/15 text-blue-700 border-blue-500/30 dark:bg-blue-500/20 dark:text-blue-300 dark:border-blue-400/30',
+    dot: 'bg-blue-500',
+    activeCard: 'border-blue-500/40 bg-gradient-to-r from-blue-500/14 via-indigo-500/8 to-transparent text-blue-950 dark:text-blue-50 shadow-xs',
+    activeBar: 'bg-blue-600 dark:bg-blue-400',
+    activeIcon: 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-xs',
+    restIcon: 'bg-blue-500/12 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 group-hover:bg-blue-500/20',
+    activeBadge: 'bg-blue-600 text-white',
+    hoverItem: 'hover:border-blue-500/25 hover:bg-blue-500/[0.06]',
+  },
+  catalog: {
+    headerTint: 'text-amber-800 dark:text-amber-200 hover:bg-amber-500/10',
+    chipNum: 'bg-amber-600/15 text-amber-800 border-amber-500/30 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-400/30',
+    dot: 'bg-amber-500',
+    activeCard: 'border-amber-500/40 bg-gradient-to-r from-amber-500/14 via-orange-500/8 to-transparent text-amber-950 dark:text-amber-50 shadow-xs',
+    activeBar: 'bg-amber-600 dark:bg-amber-400',
+    activeIcon: 'bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-xs',
+    restIcon: 'bg-amber-500/12 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 group-hover:bg-amber-500/20',
+    activeBadge: 'bg-amber-600 text-white',
+    hoverItem: 'hover:border-amber-500/25 hover:bg-amber-500/[0.06]',
+  },
+  vendors: {
+    headerTint: 'text-cyan-800 dark:text-cyan-200 hover:bg-cyan-500/10',
+    chipNum: 'bg-cyan-600/15 text-cyan-800 border-cyan-500/30 dark:bg-cyan-500/20 dark:text-cyan-300 dark:border-cyan-400/30',
+    dot: 'bg-cyan-500',
+    activeCard: 'border-cyan-500/40 bg-gradient-to-r from-cyan-500/14 via-teal-500/8 to-transparent text-cyan-950 dark:text-cyan-50 shadow-xs',
+    activeBar: 'bg-cyan-600 dark:bg-cyan-400',
+    activeIcon: 'bg-gradient-to-br from-cyan-600 to-teal-600 text-white shadow-xs',
+    restIcon: 'bg-cyan-500/12 text-cyan-700 dark:bg-cyan-500/15 dark:text-cyan-300 group-hover:bg-cyan-500/20',
+    activeBadge: 'bg-cyan-600 text-white',
+    hoverItem: 'hover:border-cyan-500/25 hover:bg-cyan-500/[0.06]',
+  },
+  finance: {
+    headerTint: 'text-violet-800 dark:text-violet-200 hover:bg-violet-500/10',
+    chipNum: 'bg-violet-600/15 text-violet-700 border-violet-500/30 dark:bg-violet-500/20 dark:text-violet-300 dark:border-violet-400/30',
+    dot: 'bg-violet-500',
+    activeCard: 'border-violet-500/40 bg-gradient-to-r from-violet-500/14 via-purple-500/8 to-transparent text-violet-950 dark:text-violet-50 shadow-xs',
+    activeBar: 'bg-violet-600 dark:bg-violet-400',
+    activeIcon: 'bg-gradient-to-br from-violet-600 to-purple-600 text-white shadow-xs',
+    restIcon: 'bg-violet-500/12 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300 group-hover:bg-violet-500/20',
+    activeBadge: 'bg-violet-600 text-white',
+    hoverItem: 'hover:border-violet-500/25 hover:bg-violet-500/[0.06]',
+  },
+  operations: {
+    headerTint: 'text-rose-800 dark:text-rose-200 hover:bg-rose-500/10',
+    chipNum: 'bg-rose-600/15 text-rose-700 border-rose-500/30 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-400/30',
+    dot: 'bg-rose-500',
+    activeCard: 'border-rose-500/40 bg-gradient-to-r from-rose-500/14 via-pink-500/8 to-transparent text-rose-950 dark:text-rose-50 shadow-xs',
+    activeBar: 'bg-rose-600 dark:bg-rose-400',
+    activeIcon: 'bg-gradient-to-br from-rose-600 to-pink-600 text-white shadow-xs',
+    restIcon: 'bg-rose-500/12 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 group-hover:bg-rose-500/20',
+    activeBadge: 'bg-rose-600 text-white',
+    hoverItem: 'hover:border-rose-500/25 hover:bg-rose-500/[0.06]',
+  },
+  settings: {
+    headerTint: 'text-indigo-800 dark:text-indigo-200 hover:bg-indigo-500/10',
+    chipNum: 'bg-indigo-600/15 text-indigo-700 border-indigo-500/30 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-400/30',
+    dot: 'bg-indigo-500',
+    activeCard: 'border-indigo-500/40 bg-gradient-to-r from-indigo-500/14 via-slate-500/8 to-transparent text-indigo-950 dark:text-indigo-50 shadow-xs',
+    activeBar: 'bg-indigo-600 dark:bg-indigo-400',
+    activeIcon: 'bg-gradient-to-br from-indigo-600 to-slate-700 text-white shadow-xs',
+    restIcon: 'bg-indigo-500/12 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300 group-hover:bg-indigo-500/20',
+    activeBadge: 'bg-indigo-600 text-white',
+    hoverItem: 'hover:border-indigo-500/25 hover:bg-indigo-500/[0.06]',
+  },
+};
 
 export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientProps) {
   const locale = useLocaleStore((s) => s.adminLocale);
@@ -1166,13 +1259,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const [emergencyConfirmOpen, setEmergencyConfirmOpen] = React.useState(false);
   const [emergencyReason, setEmergencyReason] = React.useState('');
   const [emergencySubmitting, setEmergencySubmitting] = React.useState(false);
-  const [securityResetModal, setSecurityResetModal] = React.useState<{
-    userId: string;
-    username: string;
-    roleSlug: SystemRoleSlug;
-    action: 'reset_password' | 'reset_2fa';
-  } | null>(null);
+  const [securityResetModal, setSecurityResetModal] = React.useState<SecurityResetTarget | null>(null);
   const [securityResetTotp, setSecurityResetTotp] = React.useState('');
+  const [securityResetNewPass, setSecurityResetNewPass] = React.useState('');
+  const [securityResetMustChange, setSecurityResetMustChange] = React.useState(false);
+  const [securityResetShowPass, setSecurityResetShowPass] = React.useState(false);
   const [securityResetSubmitting, setSecurityResetSubmitting] = React.useState(false);
 
   // Smart Order Entry State
@@ -2626,26 +2717,26 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         />
       )}
 
-      {/* Admin ERP Side Navigation Panel — editorial rail */}
+      {/* Admin ERP Side Navigation Panel — colorful executive rail */}
       <aside
         aria-label={locale === 'bn' ? 'অ্যাডমিন নেভিগেশন' : 'Admin navigation'}
-        className={`fixed lg:sticky top-0 lg:top-[var(--preview-banner-h,0px)] left-0 z-50 flex h-[100dvh] shrink-0 flex-col border-r border-border bg-surface transition-[width,transform] duration-200 ease-out motion-reduce:transition-none lg:h-[calc(100dvh-var(--preview-banner-h,0px))] w-[min(17.5rem,86vw)] ${
+        className={`fixed lg:sticky top-0 lg:top-[var(--preview-banner-h,0px)] left-0 z-50 flex h-[100dvh] shrink-0 flex-col border-r border-border bg-gradient-to-b from-surface via-surface to-bg/95 transition-[width,transform] duration-200 ease-out motion-reduce:transition-none lg:h-[calc(100dvh-var(--preview-banner-h,0px))] w-[min(17.5rem,86vw)] ${
           isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         } ${isSidebarCollapsed ? 'lg:w-[4.75rem]' : 'lg:w-[17.5rem]'}`}
       >
-        {/* Brand zone — brand tile + account chip share one block and one hairline. */}
-        <div className="shrink-0 border-b border-border/80 bg-bg/50">
+        {/* Brand zone — vivid emerald brand crest + user badge */}
+        <div className="shrink-0 border-b border-border/80 bg-gradient-to-br from-emerald-500/[0.11] via-teal-500/[0.05] to-transparent dark:from-emerald-500/[0.16] dark:via-teal-500/[0.07]">
           <div className="flex min-h-[3.75rem] items-center justify-between gap-2.5 px-3.5 py-2.5">
             <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#1B4332] text-sm font-bold text-[#FDFCF8] shadow-xs ring-1 ring-[#1B4332]/15">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 via-teal-600 to-emerald-800 text-sm font-bold text-white shadow-sm ring-1 ring-emerald-400/40">
                 <LocalizedText source={"প"} area="admin" />{" "}
               </div>
               {!isSidebarCollapsed && (
                 <div className="min-w-0">
-                  <p className="truncate font-display text-[1.2rem] font-bold leading-tight tracking-tight text-ink">
+                  <p className="truncate font-display text-[1.18rem] font-bold leading-tight tracking-tight text-ink">
                     {brandName}
                   </p>
-                  <p className="truncate font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-muted">
+                  <p className="truncate font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-emerald-700 dark:text-emerald-300">
                     <LocalizedText source={"Panchabindu ERP"} area="admin" />{" "}
                   </p>
                 </div>
@@ -2657,7 +2748,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               <button
                 type="button"
                 onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-                className="hidden lg:flex min-w-11 min-h-11 items-center justify-center rounded-lg border border-transparent text-muted transition-colors hover:border-border/80 hover:bg-bg hover:text-ink cursor-pointer"
+                className="hidden lg:flex min-w-11 min-h-11 items-center justify-center rounded-lg border border-transparent text-muted transition-colors hover:border-emerald-500/30 hover:bg-emerald-500/10 hover:text-emerald-800 dark:hover:text-emerald-200 cursor-pointer"
                 title={isSidebarCollapsed ? 'সাইডবার প্রসারিত করুন' : 'সাইডবার সংকুচিত করুন'}
                 aria-label={isSidebarCollapsed ? (locale === 'bn' ? 'সাইডবার প্রসারিত করুন' : 'Expand sidebar') : (locale === 'bn' ? 'সাইডবার সংকুচিত করুন' : 'Collapse sidebar')}
               >
@@ -2670,7 +2761,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               <button
                 type="button"
                 onClick={() => setIsMobileSidebarOpen(false)}
-                className="lg:hidden w-11 h-11 flex items-center justify-center rounded-lg border border-transparent text-muted cursor-pointer hover:border-border/80 hover:bg-bg hover:text-ink"
+                className="lg:hidden w-11 h-11 flex items-center justify-center rounded-lg border border-transparent text-muted cursor-pointer hover:border-emerald-500/30 hover:bg-emerald-500/10 hover:text-ink"
                 aria-label={locale === 'bn' ? 'মেনু বন্ধ করুন' : 'Close menu'}
               >
                 <ChevronLeft className="w-4 h-4" aria-hidden="true" />
@@ -2678,34 +2769,49 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             </div>
           </div>
 
-          {/* Account chip — refined card surface inside the brand header */}
+          {/* Account chip — gradient avatar + name + color-coded role pill */}
           <div className={isSidebarCollapsed ? 'px-2 pb-3 lg:px-2' : 'px-3.5 pb-3.5'}>
             <div
-              className={`flex items-center gap-2.5 rounded-xl border border-border/80 bg-bg px-3 py-2.5 shadow-[0_1px_2px_rgba(9,9,11,0.03)] ${
+              className={`flex items-center gap-2.5 rounded-xl border border-emerald-500/25 bg-surface/90 px-3 py-2.5 shadow-xs ${
                 isSidebarCollapsed ? 'justify-center px-1.5' : ''
               }`}
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-surface font-mono text-[11px] font-bold text-ink">
-                {currentUser.username.slice(0, 2).toUpperCase()}
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-600 to-cyan-600 font-mono text-[11px] font-bold text-white shadow-xs">
+                {(currentUser.displayNameEn || currentUser.username).slice(0, 2).toUpperCase()}
               </span>
               {!isSidebarCollapsed && (
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-bold leading-tight text-ink">
-                    @{currentUser.username}
+                    {localizedField(currentUser, 'displayNameBn', locale) || `@${currentUser.username}`}
                   </p>
-                  <p className="mt-0.5 truncate font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-muted">
-                    {currentUser.roleSlug}
-                  </p>
+                  <div className="mt-1 flex items-center gap-1.5 min-w-0">
+                    <span className="truncate font-mono text-[10px] text-muted">
+                      @{currentUser.username}
+                    </span>
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider ${
+                        currentUser.roleSlug === 'super_admin'
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          : currentUser.roleSlug === 'vendor'
+                            ? 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                            : currentUser.roleSlug === 'marketing_manager'
+                              ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                              : 'bg-blue-500/15 text-blue-700 dark:text-blue-300'
+                      }`}
+                    >
+                      {currentUser.roleSlug.replace('_', ' ')}
+                    </span>
+                  </div>
                 </div>
               )}
             </div>
           </div>
         </div>
 
-        {/* Grouped navigation; collapsed desktop mode retains direct icon links. */}
+        {/* Grouped navigation; each group carries its own harmonious color system. */}
         <nav
           aria-label={uiText("Admin ERP Sidebar", locale)}
-          className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-2.5 space-y-1.5 text-xs font-medium"
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-2.5 space-y-2 text-xs font-medium"
         >
           {ADMIN_NAV_GROUPS.map((group, groupIndex) => {
             const allItems = NAV_SECTIONS.flatMap((section) => section.items);
@@ -2716,6 +2822,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             const isOpen = openNavGroups.includes(group.id);
             const hasActive = visibleItems.some((item) => item.key === activeTab);
             const groupName = locale === 'bn' ? group.bn : group.en;
+            const theme = NAV_GROUP_THEMES[group.id] ?? NAV_GROUP_THEMES.overview;
             return (
               <div
                 key={group.id}
@@ -2736,16 +2843,24 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                         isOpen ? open.filter((id) => id !== group.id) : [...open, group.id]
                       )
                     }
-                    className={`flex w-full min-h-11 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-bg/70 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink cursor-pointer ${
-                      hasActive ? 'text-ink font-semibold' : 'text-muted'
+                    className={`flex w-full min-h-11 items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink cursor-pointer ${
+                      hasActive ? `${theme.headerTint} font-bold` : `text-muted ${theme.headerTint}`
                     }`}
                   >
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-border/70 bg-bg px-1 font-mono text-[10px] font-semibold tabular-nums text-muted">
+                    <span
+                      className={`inline-flex h-5 min-w-5 items-center justify-center rounded-md border px-1 font-mono text-[10px] font-bold tabular-nums ${theme.chipNum}`}
+                    >
                       {String(groupIndex + 1).padStart(2, '0')}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-[11px] font-semibold tracking-wide">
+                    <span className="min-w-0 flex-1 truncate text-[11px] font-bold tracking-wide">
                       {groupName}
                     </span>
+                    {hasActive && (
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${theme.dot}`}
+                        aria-hidden="true"
+                      />
+                    )}
                     <ChevronDown
                       className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none ${
                         isOpen ? 'rotate-180' : ''
@@ -2771,18 +2886,22 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                         }}
                         title={locale === 'bn' ? item.labelBn : item.labelEn}
                         aria-current={isActive ? 'page' : undefined}
-                        className={`group relative w-full min-h-11 flex items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-left transition-colors duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink ${
+                        className={`group relative w-full min-h-11 flex items-center gap-2.5 rounded-xl border px-2.5 py-1.5 text-left transition-all duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink ${
                           isActive
-                            ? 'border-border bg-bg font-bold text-ink shadow-[0_1px_2px_rgba(9,9,11,0.04)]'
-                            : 'border-transparent text-ink/90 hover:border-border/70 hover:bg-bg/70 hover:text-ink'
+                            ? `${theme.activeCard} font-bold`
+                            : `border-transparent text-ink/90 ${theme.hoverItem} hover:text-ink`
                         } ${isSidebarCollapsed ? 'justify-center px-0' : 'justify-between'}`}
                       >
+                        {isActive && !isSidebarCollapsed && (
+                          <span
+                            aria-hidden="true"
+                            className={`absolute left-0 top-2 bottom-2 w-1 rounded-r-full ${theme.activeBar}`}
+                          />
+                        )}
                         <span className="flex min-w-0 items-center gap-2.5">
                           <span
-                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors ${
-                              isActive
-                                ? 'bg-[#1B4332] text-[#FDFCF8]'
-                                : 'bg-bg/80 text-muted group-hover:text-ink'
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all ${
+                              isActive ? theme.activeIcon : theme.restIcon
                             }`}
                           >
                             {item.icon}
@@ -2795,10 +2914,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                         </span>
                         {!isSidebarCollapsed && item.badge !== undefined && (
                           <span
-                            className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                            className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
                               isActive
-                                ? 'bg-[#1B4332] text-[#FDFCF8]'
-                                : 'border border-border bg-bg text-muted'
+                                ? theme.activeBadge
+                                : item.badgeStatus === 'warning'
+                                  ? 'border border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                                  : 'border border-border bg-bg text-muted'
                             }`}
                           >
                             {item.badge}
@@ -2814,22 +2935,22 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         </nav>
 
         {/* Footer — storefront + locale share one polished action bar */}
-        <div className="shrink-0 border-t border-border/80 bg-bg/50 px-3 py-2.5">
+        <div className="shrink-0 border-t border-border/80 bg-gradient-to-t from-emerald-500/[0.06] to-transparent px-3 py-2.5">
           {!isSidebarCollapsed ? (
             <div className="flex items-center gap-2">
               <Link
                 href="/"
-                className="inline-flex flex-1 min-h-11 items-center gap-2 rounded-lg border border-border/80 bg-bg px-3 py-2 text-xs font-semibold text-ink shadow-[0_1px_2px_rgba(9,9,11,0.03)] transition-colors hover:border-ink/40 hover:bg-surface"
+                className="inline-flex flex-1 min-h-11 items-center gap-2 rounded-xl border border-emerald-500/25 bg-surface px-3 py-2 text-xs font-semibold text-ink shadow-xs transition-colors hover:border-emerald-500/60 hover:bg-emerald-500/10"
               >
-                <Store className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+                <Store className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
                 <span className="truncate">{locale === 'bn' ? 'স্টোরফ্রন্ট দেখুন' : 'View Store'}</span>
-                <ArrowUpRight className="ml-auto w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+                <ArrowUpRight className="ml-auto w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
               </Link>
               <button
                 type="button"
                 onClick={toggleLocale}
                 title={locale === 'bn' ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
-                className="min-w-11 min-h-11 shrink-0 inline-flex items-center justify-center rounded-lg border border-border/80 bg-bg px-2.5 font-mono text-[11px] font-bold text-ink shadow-[0_1px_2px_rgba(9,9,11,0.03)] transition-colors hover:border-ink hover:bg-surface cursor-pointer"
+                className="min-w-11 min-h-11 shrink-0 inline-flex items-center justify-center rounded-xl border border-indigo-500/25 bg-surface px-2.5 font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-300 shadow-xs transition-colors hover:border-indigo-500/60 hover:bg-indigo-500/10 cursor-pointer"
               >
                 <span aria-hidden="true">{locale === 'bn' ? 'EN' : 'বাং'}</span>
                 <span className="sr-only">{locale === 'bn' ? 'Switch to English (EN)' : 'বাংলায় পরিবর্তন করুন (বাং)'}</span>
@@ -2841,7 +2962,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 href="/"
                 title={uiText("স্টোরফ্রন্ট", locale)}
                 aria-label={locale === 'bn' ? 'স্টোরফ্রন্ট' : 'Store'}
-                className="w-11 h-11 flex items-center justify-center rounded-lg border border-border/80 bg-bg text-ink hover:border-ink hover:bg-surface"
+                className="w-11 h-11 flex items-center justify-center rounded-xl border border-emerald-500/25 bg-surface text-emerald-700 dark:text-emerald-300 hover:border-emerald-500/60 hover:bg-emerald-500/10"
               >
                 <Store className="w-4 h-4" aria-hidden="true" />
               </Link>
@@ -2849,7 +2970,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 type="button"
                 onClick={toggleLocale}
                 title={locale === 'bn' ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
-                className="w-11 h-11 flex items-center justify-center rounded-lg border border-border/80 bg-bg text-xs font-mono font-bold text-ink hover:border-ink hover:bg-surface cursor-pointer"
+                className="w-11 h-11 flex items-center justify-center rounded-xl border border-indigo-500/25 bg-surface text-xs font-mono font-bold text-indigo-700 dark:text-indigo-300 hover:border-indigo-500/60 hover:bg-indigo-500/10 cursor-pointer"
               >
                 <span aria-hidden="true">{locale === 'bn' ? 'EN' : 'বাং'}</span>
                 <span className="sr-only">
@@ -3169,7 +3290,13 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         )}
         {/* Keep security state mounted while navigating so one-time recovery codes are not lost. */}
         <div hidden={activeTab !== 'users_and_rbac'}>
-          <AccountSecurity locale={locale} csrfKey="bg_admin_csrf_token" />
+          <AccountSecurity
+            locale={locale}
+            csrfKey="bg_admin_csrf_token"
+            initialDisplayNameBn={currentUser.displayNameBn}
+            initialDisplayNameEn={currentUser.displayNameEn}
+            onProfileUpdated={fetchWorkspace}
+          />
         </div>
         {/* Action Feedback Toast Banner */}
         {actionFeedback && (
@@ -3923,6 +4050,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             locale={locale}
             isSuperAdmin={isSuperAdmin}
             isVendor={isVendor}
+            currentUserId={currentUser.userId}
+            currentUserRequiresTotp={Boolean(currentUser.require2fa && currentUser.totpEnrolled)}
             activeRole={snapshot.activeRole}
             users={snapshot.users ?? []}
             roles={snapshot.roles ?? []}
@@ -3936,6 +4065,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             onCreatedTempCredentialsChange={setCreatedTempCredentials}
             onOpenSecurityReset={(target) => {
               setSecurityResetTotp('');
+              setSecurityResetNewPass('');
+              setSecurityResetMustChange(false);
+              setSecurityResetShowPass(false);
               setSecurityResetModal(target);
             }}
             onActionFeedback={setActionFeedback}
@@ -3990,6 +4122,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           <VendorsHubPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
+            currentUserRequiresTotp={Boolean(currentUser.require2fa && currentUser.totpEnrolled)}
             initialSubTab={vendorsHubSubTab}
             focusedVendorId={focusedVendorId}
             initialStatusFilter={vendorsStatusFilter}
@@ -4783,35 +4916,68 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           if (!nextOpen) {
             setSecurityResetModal(null);
             setSecurityResetTotp('');
+            setSecurityResetNewPass('');
+            setSecurityResetMustChange(false);
+            setSecurityResetShowPass(false);
           }
         }}
         title={
           securityResetModal?.action === 'reset_2fa'
             ? locale === 'bn'
               ? `@${securityResetModal.username}-এর 2FA রিসেট করুন`
-              : `Reset 2FA for @${securityResetModal?.username}`
-            : locale === 'bn'
-              ? `@${securityResetModal?.username ?? ''}-এর পাসওয়ার্ড রিসেট করুন`
-              : `Reset password for @${securityResetModal?.username ?? ''}`
+              : `Reset 2FA for @${securityResetModal.username}`
+            : securityResetModal?.action === 'set_password'
+              ? locale === 'bn'
+                ? `@${securityResetModal.username}-এর নতুন পাসওয়ার্ড সেট করুন`
+                : `Set new password for @${securityResetModal.username}`
+              : securityResetModal?.action === 'unlock_account'
+                ? locale === 'bn'
+                  ? `@${securityResetModal.username} অ্যাকাউন্ট আনলক করুন`
+                  : `Unlock account @${securityResetModal.username}`
+                : securityResetModal?.action === 'toggle_active'
+                  ? locale === 'bn'
+                    ? `@${securityResetModal.username} স্ট্যাটাস পরিবর্তন করুন`
+                    : `Toggle active status for @${securityResetModal.username}`
+                  : locale === 'bn'
+                    ? `@${securityResetModal?.username ?? ''}-এর পাসওয়ার্ড রিসেট করুন`
+                    : `Reset password for @${securityResetModal?.username ?? ''}`
         }
       >
         {securityResetModal && (
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              const actorNeedsTotp = Boolean(currentUser.require2fa && currentUser.totpEnrolled);
               const adminTotpCode = securityResetTotp.trim();
-              if (!adminTotpCode) return;
+              if (actorNeedsTotp && !adminTotpCode) return;
+              if (securityResetModal.action === 'set_password' && securityResetNewPass.length < 8) {
+                setActionFeedback({
+                  type: 'error',
+                  text:
+                    locale === 'bn'
+                      ? 'নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।'
+                      : 'New password must be at least 8 characters.',
+                });
+                return;
+              }
               setSecurityResetSubmitting(true);
               try {
+                const payload: Record<string, unknown> = {
+                  operation: 'reset_user_security',
+                  targetUserId: securityResetModal.userId,
+                  action: securityResetModal.action,
+                };
+                if (adminTotpCode) {
+                  payload.adminTotpCode = adminTotpCode;
+                }
+                if (securityResetModal.action === 'set_password') {
+                  payload.newPassword = securityResetNewPass;
+                  payload.mustChangePassword = securityResetMustChange;
+                }
                 const res = await fetch('/api/admin/workspace', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    operation: 'reset_user_security',
-                    targetUserId: securityResetModal.userId,
-                    action: securityResetModal.action,
-                    adminTotpCode,
-                  }),
+                  body: JSON.stringify(payload),
                 });
                 const data = (await res.json()) as {
                   success?: boolean;
@@ -4824,8 +4990,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                     text:
                       data.errorBn ||
                       (locale === 'bn'
-                        ? 'নিরাপত্তা রিসেট সম্পন্ন হয়নি।'
-                        : 'Security reset failed.'),
+                        ? 'নিরাপত্তা অপারেশন সম্পন্ন হয়নি।'
+                        : 'Security operation failed.'),
                   });
                   return;
                 }
@@ -4853,14 +5019,44 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                         ? 'অস্থায়ী পাসওয়ার্ড উপরের ইউজার বিভাগে দেখানো হয়েছে।'
                         : 'The temporary password is shown in the user section above.',
                   });
+                } else if (securityResetModal.action === 'set_password') {
+                  setActionFeedback({
+                    type: 'success',
+                    text:
+                      locale === 'bn'
+                        ? `@${securityResetModal.username}-এর নতুন পাসওয়ার্ড সেট করা হয়েছে।`
+                        : `New password has been set for @${securityResetModal.username}.`,
+                  });
+                } else if (securityResetModal.action === 'unlock_account') {
+                  setActionFeedback({
+                    type: 'success',
+                    text:
+                      locale === 'bn'
+                        ? `@${securityResetModal.username}-এর অ্যাকাউন্ট আনলক করা হয়েছে।`
+                        : `Account @${securityResetModal.username} has been unlocked.`,
+                  });
+                } else if (securityResetModal.action === 'toggle_active') {
+                  setActionFeedback({
+                    type: 'success',
+                    text:
+                      locale === 'bn'
+                        ? `@${securityResetModal.username}-এর অ্যাকাউন্ট স্ট্যাটাস আপডেট করা হয়েছে।`
+                        : `Active status updated for @${securityResetModal.username}.`,
+                  });
                 } else {
                   setActionFeedback({
                     type: 'success',
-                    text: `@${securityResetModal.username}-এর 2FA রিসেট করা হয়েছে; ব্যবহারকারী চাইলে আবার চালু করতে পারবেন।`,
+                    text:
+                      locale === 'bn'
+                        ? `@${securityResetModal.username}-এর 2FA রিসেট করা হয়েছে; ব্যবহারকারী আবার সেটআপ করতে পারবেন।`
+                        : `2FA has been reset for @${securityResetModal.username}; they can re-enroll on next login.`,
                   });
                 }
                 setSecurityResetModal(null);
                 setSecurityResetTotp('');
+                setSecurityResetNewPass('');
+                setSecurityResetMustChange(false);
+                setSecurityResetShowPass(false);
                 await fetchWorkspace();
               } catch {
                 setActionFeedback({
@@ -4873,19 +5069,94 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             }}
             className="space-y-4 text-xs"
           >
-            <Input
-              label={
-                locale === 'bn'
-                  ? 'আপনার অথেনটিকেটর অ্যাপের নতুন ৬-ডিজিট TOTP কোড দিন *'
-                  : 'Enter a fresh 6-digit authenticator TOTP code *'
-              }
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              value={securityResetTotp}
-              onChange={(e) => setSecurityResetTotp(e.target.value)}
-              required
-            />
+            {securityResetModal.action === 'set_password' && (
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <label className="block font-semibold text-ink">
+                    {locale === 'bn'
+                      ? 'নতুন পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর) *'
+                      : 'New Password (min 8 chars) *'}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type={securityResetShowPass ? 'text' : 'password'}
+                      value={securityResetNewPass}
+                      onChange={(e) => setSecurityResetNewPass(e.target.value)}
+                      minLength={8}
+                      required
+                      autoComplete="new-password"
+                      placeholder={
+                        locale === 'bn' ? 'কমপক্ষে ৮ অক্ষরের পাসওয়ার্ড' : 'At least 8 characters'
+                      }
+                      className="flex-1 min-h-[44px] px-3 py-2 text-base md:text-xs bg-bg text-ink border border-border rounded-[var(--radius-md)] focus:outline-2 focus:outline-offset-0 focus:outline-ink"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setSecurityResetShowPass((prev) => !prev)}
+                      aria-label={
+                        securityResetShowPass
+                          ? locale === 'bn'
+                            ? 'পাসওয়ার্ড লুকান'
+                            : 'Hide password'
+                          : locale === 'bn'
+                            ? 'পাসওয়ার্ড দেখুন'
+                            : 'Show password'
+                      }
+                      className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-[var(--radius-md)] border border-border bg-bg text-ink hover:bg-surface cursor-pointer"
+                    >
+                      {securityResetShowPass ? (
+                        <EyeOff className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+                <label className="flex items-center gap-2.5 min-h-[44px] cursor-pointer text-ink">
+                  <input
+                    type="checkbox"
+                    checked={securityResetMustChange}
+                    onChange={(e) => setSecurityResetMustChange(e.target.checked)}
+                    className="h-4 w-4 accent-emerald-600"
+                  />
+                  <span>
+                    {locale === 'bn'
+                      ? 'পরবর্তী লগইনে পাসওয়ার্ড পরিবর্তন বাধ্যতামূলক করুন'
+                      : 'Require password change on next sign-in'}
+                  </span>
+                </label>
+              </div>
+            )}
+
+            {currentUser.require2fa && currentUser.totpEnrolled ? (
+              <Input
+                label={
+                  locale === 'bn'
+                    ? 'আপনার অথেনটিকেটর অ্যাপের নতুন ৬-ডিজিট TOTP কোড দিন *'
+                    : 'Enter a fresh 6-digit authenticator TOTP code *'
+                }
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={securityResetTotp}
+                onChange={(e) => setSecurityResetTotp(e.target.value)}
+                required
+              />
+            ) : (
+              <div className="rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2.5 text-[11px] text-muted flex items-center gap-2">
+                {securityResetModal.action === 'unlock_account' ? (
+                  <Unlock className="w-4 h-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                ) : (
+                  <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                )}
+                <span>
+                  {locale === 'bn'
+                    ? 'আপনার অ্যাকাউন্টে 2FA সক্রিয় নেই, তাই অতিরিক্ত TOTP কোড ছাড়াই নিশ্চিত করতে পারবেন।'
+                    : '2FA is not enrolled on your admin account, so you can confirm directly.'}
+                </span>
+              </div>
+            )}
+
             <div className="flex flex-wrap justify-end gap-2">
               <Button
                 type="button"
@@ -4894,6 +5165,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 onClick={() => {
                   setSecurityResetModal(null);
                   setSecurityResetTotp('');
+                  setSecurityResetNewPass('');
+                  setSecurityResetMustChange(false);
+                  setSecurityResetShowPass(false);
                 }}
               >
                 {locale === 'bn' ? 'বাতিল' : 'Cancel'}
@@ -4902,15 +5176,21 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 type="submit"
                 variant="primary"
                 size="sm"
-                disabled={securityResetSubmitting || !securityResetTotp.trim()}
+                disabled={
+                  securityResetSubmitting ||
+                  (Boolean(currentUser.require2fa && currentUser.totpEnrolled) &&
+                    !securityResetTotp.trim()) ||
+                  (securityResetModal.action === 'set_password' &&
+                    securityResetNewPass.length < 8)
+                }
               >
                 {securityResetSubmitting
                   ? locale === 'bn'
                     ? 'প্রক্রিয়াকরণ...'
                     : 'Processing...'
                   : locale === 'bn'
-                    ? 'নিশ্চিত ও রিসেট করুন'
-                    : 'Confirm Reset'}
+                    ? 'নিশ্চিত ও সেভ করুন'
+                    : 'Confirm & Apply'}
               </Button>
             </div>
           </form>

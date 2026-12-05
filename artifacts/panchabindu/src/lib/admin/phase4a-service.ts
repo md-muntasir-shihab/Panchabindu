@@ -24,6 +24,7 @@ import type {
 } from '../../types/domain';
 import {
   APPROVED_SYSTEM_ROLES,
+  DEFAULT_ROLE_MODULE_PERMISSIONS,
   assertVendorOwnershipOr404,
   hasModulePermission,
   isFirstLoginGateCleared,
@@ -190,100 +191,42 @@ function buildDefaultRolePermissions(
   roleSlug: SystemRoleSlug
 ): Record<PermissionModuleKey, ModulePermissionRule> {
   const matrix = {} as Record<PermissionModuleKey, ModulePermissionRule>;
+  const defaults = DEFAULT_ROLE_MODULE_PERMISSIONS[roleSlug];
 
   for (const mod of ALL_MODULES) {
-    if (roleSlug === 'super_admin') {
-      matrix[mod] = {
-        moduleKey: mod,
-        canRead: true,
-        canCreate: true,
-        canUpdate: true,
-        canDelete: mod !== 'audit_logs' && mod !== 'vendor_ledger',
-        allowedFields: ['*'],
-        hiddenFields: [],
-        maskedFields: [],
-      };
-    } else if (roleSlug === 'vendor') {
-      const vendorAllowedMods: PermissionModuleKey[] = [
-        'today_screen',
-        'orders',
-        'vendors',
-        'vendor_ledger',
-        'payouts',
-        'catalog',
-        'inventory',
-      ];
-      const canAccess = vendorAllowedMods.includes(mod);
-      matrix[mod] = {
-        moduleKey: mod,
-        canRead: canAccess,
-        canCreate: mod === 'payouts',
-        canUpdate: mod === 'vendors',
-        canDelete: false,
-        allowedFields: ['*'],
-        hiddenFields: [
-          'platformMarginPoisha',
-          'estimatedNetProfitPoisha',
-          'internalStaffNote',
-        ],
-        maskedFields: ['customerPhone', 'streetAddress'],
-      };
-    } else if (roleSlug === 'marketing_manager') {
-      const mktAllowedMods: PermissionModuleKey[] = [
-        'today_screen',
-        'orders',
-        'catalog',
-        'expenses',
-        'promos',
-        'messaging',
-      ];
-      const canAccess = mktAllowedMods.includes(mod);
-      matrix[mod] = {
-        moduleKey: mod,
-        canRead: canAccess,
-        canCreate:
-          mod === 'orders' || mod === 'expenses' || mod === 'messaging',
-        canUpdate: mod === 'orders',
-        canDelete: false,
-        allowedFields: ['*'],
-        hiddenFields: [
-          'supplierCostPoisha',
-          'snapTotalSupplierPayablePoisha',
-          'platformMarginPoisha',
-          'estimatedNetProfitPoisha',
-        ],
-        maskedFields: [],
-      };
-    } else {
-      // packaging_manager or custom
-      const pkgAllowedMods: PermissionModuleKey[] = [
-        'today_screen',
-        'orders',
-        'print_engine',
-        'couriers',
-        'catalog',
-        'inventory',
-      ];
-      const canAccess = pkgAllowedMods.includes(mod);
-      matrix[mod] = {
-        moduleKey: mod,
-        canRead: canAccess,
-        canCreate: mod === 'couriers' || mod === 'inventory',
-        canUpdate:
-          mod === 'orders' ||
-          mod === 'print_engine' ||
-          mod === 'couriers' ||
-          mod === 'inventory',
-        canDelete: false,
-        allowedFields: ['*'],
-        hiddenFields: [
-          'supplierCostPoisha',
-          'platformMarginPoisha',
-          'estimatedNetProfitPoisha',
-        ],
-        maskedFields: [],
-      };
-    }
+    const base = defaults?.[mod];
+    const isImmutableDelete = mod === 'audit_logs' || mod === 'vendor_ledger';
+    matrix[mod] = {
+      moduleKey: mod,
+      canRead: Boolean(base?.read),
+      canCreate: Boolean(base?.create),
+      canUpdate: Boolean(base?.update),
+      canDelete: isImmutableDelete ? false : Boolean(base?.delete),
+      allowedFields: ['*'],
+      hiddenFields:
+        roleSlug === 'super_admin'
+          ? []
+          : roleSlug === 'vendor'
+            ? [
+                'platformMarginPoisha',
+                'estimatedNetProfitPoisha',
+                'internalStaffNote',
+              ]
+            : roleSlug === 'marketing_manager'
+              ? [
+                  'supplierCostPoisha',
+                  'snapTotalSupplierPayablePoisha',
+                  'platformMarginPoisha',
+                  'estimatedNetProfitPoisha',
+                ]
+              : [
+                  'supplierCostPoisha',
+                  'platformMarginPoisha',
+                  'estimatedNetProfitPoisha',
+                ],
+      maskedFields:
+        roleSlug === 'vendor' ? ['customerPhone', 'streetAddress'] : [],
+    };
   }
 
   return matrix;
@@ -1001,6 +944,7 @@ export function getActorSecurityContext(
   const store = readAdminStore();
   const user = store.users.find((u) => u.userId === userId && u.isActive);
   if (!user) return null;
+  const role = store.roles.find((r) => r.roleSlug === user.roleSlug);
 
   return {
     userId: user.userId,
@@ -1012,6 +956,7 @@ export function getActorSecurityContext(
     require2fa: user.require2fa,
     maxDiscountBp: user.maxDiscountBp,
     maskCustomerPiiForVendor: user.maskCustomerPiiForVendor,
+    customOverrides: role?.permissions,
   };
 }
 
@@ -2129,12 +2074,16 @@ export function createAdminUserBySuperAdmin(
     roleSlug: SystemRoleSlug;
     vendorId?: string | null;
     maxDiscountBp?: number;
+    initialPassword?: string;
+    mustChangePassword?: boolean;
+    require2fa?: boolean;
   }
 ): {
   success: boolean;
   errorBn?: string;
   user?: SanitizedAdminUserDTO;
   oneTimeTempPassword?: string;
+  passwordSet?: boolean;
 } {
   if (ctx.roleSlug !== 'super_admin') {
     return {
@@ -2171,7 +2120,20 @@ export function createAdminUserBySuperAdmin(
   }
 
   if (input.roleSlug === 'vendor' && !input.vendorId) return { success: false, errorBn: 'ভেন্ডরের পরিচয় আবশ্যক।' };
-  const oneTimeTempPassword = `Tmp#${crypto.randomBytes(24).toString('base64url')}`;
+  const hasCustomPassword = typeof input.initialPassword === 'string' && input.initialPassword.length > 0;
+  if (hasCustomPassword && (input.initialPassword!.trim().length < 8 || input.initialPassword!.length > 128)) {
+    return {
+      success: false,
+      errorBn: 'পাসওয়ার্ড কমপক্ষে ৮ থেকে ১২৮ অক্ষরের হতে হবে।',
+    };
+  }
+
+  const roleDef = store.roles.find((r) => r.roleSlug === input.roleSlug);
+  const oneTimeTempPassword = hasCustomPassword
+    ? input.initialPassword!
+    : `Tmp#${crypto.randomBytes(24).toString('base64url')}`;
+  const mustChangePassword = hasCustomPassword ? Boolean(input.mustChangePassword) : true;
+  const require2fa = input.require2fa !== undefined ? Boolean(input.require2fa) : Boolean(roleDef?.require2fa ?? true);
   const uniqueTotpSecret = generateUniqueTotpSecret();
   const newUser: AdminUserAccount = {
     userId: `usr-${crypto.randomUUID()}`,
@@ -2185,15 +2147,17 @@ export function createAdminUserBySuperAdmin(
         ? input.vendorId!
         : null,
     passwordHash: hashPassword(oneTimeTempPassword),
-    temporaryPasswordExpiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
-    mustChangePassword: true,
+    temporaryPasswordExpiresAt: hasCustomPassword
+      ? null
+      : new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+    mustChangePassword,
     totpEnrolled: false,
-    require2fa: true,
+    require2fa,
     totpSecretEncrypted: encryptSecretAtRest(uniqueTotpSecret),
     lastUsedTotpStep: null,
     backupCodeHashes: generateRecoveryBackupCodes(6).codeHashes,
-    maxDiscountBp: input.maxDiscountBp ?? 0,
-    maskCustomerPiiForVendor: input.roleSlug === 'vendor',
+    maxDiscountBp: input.maxDiscountBp ?? roleDef?.maxDiscountBp ?? 0,
+    maskCustomerPiiForVendor: input.roleSlug === 'vendor' ? (roleDef?.maskCustomerPiiForVendor ?? true) : false,
     isActive: true,
     failedLoginAttempts: 0,
     lockedUntilIso: null,
@@ -2210,14 +2174,151 @@ export function createAdminUserBySuperAdmin(
     targetType: 'user',
     targetId: newUser.userId,
     summaryBn: `সুপার অ্যাডমিন নতুন ইউজার @${newUser.username} (${newUser.roleSlug}) তৈরি করেছেন।`,
-    metadata: { roleSlug: newUser.roleSlug, require2fa: true },
+    metadata: { roleSlug: newUser.roleSlug, require2fa: newUser.require2fa, customPasswordSet: hasCustomPassword },
   });
 
   writeAdminStore(store);
   return {
     success: true,
     user: sanitizeUserAccount(newUser),
-    oneTimeTempPassword,
+    ...(hasCustomPassword ? { passwordSet: true } : { oneTimeTempPassword }),
+  };
+}
+
+export function updateAdminUserBySuperAdmin(
+  ctx: ActorSecurityContext,
+  input: {
+    targetUserId: string;
+    displayNameBn?: string;
+    displayNameEn?: string;
+    roleSlug?: SystemRoleSlug;
+    vendorId?: string | null;
+    maxDiscountBp?: number;
+    maskCustomerPiiForVendor?: boolean;
+    require2fa?: boolean;
+    isActive?: boolean;
+    unlockAccount?: boolean;
+  }
+): {
+  success: boolean;
+  errorBn?: string;
+  user?: SanitizedAdminUserDTO;
+} {
+  if (ctx.roleSlug !== 'super_admin') {
+    return {
+      success: false,
+      errorBn: 'শুধুমাত্র সুপার অ্যাডমিন ইউজারের তথ্য ও অনুমতি পরিবর্তন করতে পারবেন।',
+    };
+  }
+
+  const store = readAdminStore();
+  const target = store.users.find((u) => u.userId === input.targetUserId);
+  if (!target) {
+    return { success: false, errorBn: 'টার্গেট ইউজার পাওয়া যায়নি।' };
+  }
+
+  if (input.roleSlug !== undefined && !APPROVED_SYSTEM_ROLES.includes(input.roleSlug)) {
+    return {
+      success: false,
+      errorBn: 'অনুমোদিত ৪টি সিস্টেম রোল ব্যতীত অন্য কোনো রোল অনুমোদিত নয়।',
+    };
+  }
+
+  const nextRole = input.roleSlug ?? target.roleSlug;
+  const nextIsActive = input.isActive !== undefined ? input.isActive : target.isActive;
+  const nextVendorId =
+    nextRole === 'vendor'
+      ? input.vendorId !== undefined
+        ? input.vendorId
+        : target.vendorId
+      : null;
+
+  if (nextRole === 'vendor' && !nextVendorId) {
+    return { success: false, errorBn: 'ভেন্ডর রোলের জন্য ভেন্ডর প্রোফাইল নির্বাচন আবশ্যক।' };
+  }
+
+  if (target.userId === ctx.userId && nextIsActive === false) {
+    return { success: false, errorBn: 'নিজের সক্রিয় সুপার অ্যাডমিন অ্যাকাউন্ট নিষ্ক্রিয় করা যাবে না।' };
+  }
+
+  if (target.userId === ctx.userId && nextRole !== 'super_admin') {
+    return { success: false, errorBn: 'নিজের সুপার অ্যাডমিন রোল পরিবর্তন করা যাবে না।' };
+  }
+
+  if (target.roleSlug === 'super_admin' && (nextRole !== 'super_admin' || !nextIsActive)) {
+    const otherActiveSuperAdmins = store.users.filter(
+      (u) => u.userId !== target.userId && u.roleSlug === 'super_admin' && u.isActive
+    ).length;
+    if (otherActiveSuperAdmins === 0) {
+      return {
+        success: false,
+        errorBn: 'সিস্টেমে অন্তত একজন সক্রিয় সুপার অ্যাডমিন থাকতে হবে।',
+      };
+    }
+  }
+
+  if (input.displayNameBn !== undefined) {
+    const bn = input.displayNameBn.trim();
+    if (bn.length < 2) {
+      return { success: false, errorBn: 'ইউজারের নাম কমপক্ষে ২ অক্ষরের হতে হবে।' };
+    }
+    target.displayNameBn = bn;
+    if (input.displayNameEn === undefined && !target.displayNameEn.trim()) {
+      target.displayNameEn = bn;
+    }
+  }
+  if (input.displayNameEn !== undefined) {
+    const en = input.displayNameEn.trim();
+    if (en.length >= 2) {
+      target.displayNameEn = en;
+    } else if (target.displayNameBn) {
+      target.displayNameEn = target.displayNameBn;
+    }
+  }
+
+  const roleChanged = target.roleSlug !== nextRole;
+  const deactivated = target.isActive && !nextIsActive;
+
+  target.roleSlug = nextRole;
+  target.vendorId = nextVendorId ?? null;
+  target.isActive = nextIsActive;
+
+  if (input.maxDiscountBp !== undefined) {
+    target.maxDiscountBp = Math.max(0, Math.min(5000, Math.round(input.maxDiscountBp)));
+  }
+  if (input.maskCustomerPiiForVendor !== undefined) {
+    target.maskCustomerPiiForVendor = input.maskCustomerPiiForVendor;
+  } else if (roleChanged) {
+    target.maskCustomerPiiForVendor = nextRole === 'vendor';
+  }
+  if (input.require2fa !== undefined) {
+    target.require2fa = input.require2fa;
+  }
+  if (input.unlockAccount) {
+    target.failedLoginAttempts = 0;
+    target.lockedUntilIso = null;
+    target.temporaryPasswordExpiresAt = null;
+  }
+
+  if (roleChanged || deactivated) {
+    revokeAllUserSessions(target.userId);
+  }
+
+  appendImmutableAuditLog(store, {
+    actorUserId: ctx.userId,
+    actorUsername: ctx.username,
+    actorRole: ctx.roleSlug,
+    actionCode: 'ADMIN_USER_PROFILE_UPDATED',
+    targetType: 'user',
+    targetId: target.userId,
+    summaryBn: `সুপার অ্যাডমিন @${target.username}-এর নাম, রোল (${target.roleSlug}) ও সেটিংস আপডেট করেছেন।`,
+    metadata: {},
+  });
+
+  writeAdminStore(store);
+  return {
+    success: true,
+    user: sanitizeUserAccount(target),
   };
 }
 
@@ -2228,14 +2329,17 @@ export function adminResetUserSecurity(
   ctx: ActorSecurityContext,
   input: {
     targetUserId: string;
-    action: 'reset_password' | 'reset_2fa' | 'toggle_active';
-    adminTotpCode: string;
+    action: 'reset_password' | 'set_password' | 'reset_2fa' | 'toggle_active' | 'unlock_account';
+    adminTotpCode?: string;
+    newPassword?: string;
+    mustChangePassword?: boolean;
     timestampMs?: number;
   }
 ): {
   success: boolean;
   errorBn?: string;
   oneTimeTempPassword?: string;
+  passwordSet?: boolean;
 } {
   if (ctx.roleSlug !== 'super_admin') {
     return {
@@ -2244,17 +2348,26 @@ export function adminResetUserSecurity(
     };
   }
 
-  const adminTotpCheck = verifyAdminActorTotp(ctx.userId, input.adminTotpCode, {
-    enforceReplayGuard: true,
-    timestampMs: input.timestampMs,
-  });
-  if (!adminTotpCheck.valid) {
-    return {
-      success: false,
-      errorBn:
-        adminTotpCheck.reasonBn ??
-        'অ্যাডমিন TOTP 2FA রি-অথেনটিকেশন কোড সঠিক নয়।',
-    };
+  const preStore = readAdminStore();
+  const actorUser = preStore.users.find((u) => u.userId === ctx.userId && u.isActive);
+  if (!actorUser) {
+    return { success: false, errorBn: 'অ্যাডমিন অ্যাকাউন্ট সক্রিয় নয়।' };
+  }
+
+  const suppliedTotp = (input.adminTotpCode ?? '').trim();
+  if ((actorUser.require2fa && actorUser.totpEnrolled) || suppliedTotp.length > 0) {
+    const adminTotpCheck = verifyAdminActorTotp(ctx.userId, suppliedTotp, {
+      enforceReplayGuard: true,
+      timestampMs: input.timestampMs,
+    });
+    if (!adminTotpCheck.valid) {
+      return {
+        success: false,
+        errorBn:
+          adminTotpCheck.reasonBn ??
+          'অ্যাডমিন TOTP 2FA রি-অথেনটিকেশন কোড সঠিক নয়।',
+      };
+    }
   }
 
   const store = readAdminStore();
@@ -2264,6 +2377,7 @@ export function adminResetUserSecurity(
   }
 
   let tempPass: string | undefined;
+  let passwordSet = false;
   if (input.action === 'reset_password') {
     tempPass = `Rst#${crypto.randomBytes(24).toString('base64url')}`;
     target.passwordHash = hashPassword(tempPass);
@@ -2271,6 +2385,17 @@ export function adminResetUserSecurity(
     target.mustChangePassword = true;
     target.failedLoginAttempts = 0;
     target.lockedUntilIso = null;
+  } else if (input.action === 'set_password') {
+    const nextPass = input.newPassword ?? '';
+    if (nextPass.trim().length < 8 || nextPass.length > 128) {
+      return { success: false, errorBn: 'নতুন পাসওয়ার্ড কমপক্ষে ৮ থেকে ১২৮ অক্ষরের হতে হবে।' };
+    }
+    target.passwordHash = hashPassword(nextPass);
+    target.temporaryPasswordExpiresAt = null;
+    target.mustChangePassword = Boolean(input.mustChangePassword);
+    target.failedLoginAttempts = 0;
+    target.lockedUntilIso = null;
+    passwordSet = true;
   } else if (input.action === 'reset_2fa') {
     target.totpEnrolled = false;
     target.backupCodeHashes = [];
@@ -2278,10 +2403,15 @@ export function adminResetUserSecurity(
     target.lastUsedTotpStep = null;
   } else if (input.action === 'toggle_active') {
     target.isActive = !target.isActive;
+  } else if (input.action === 'unlock_account') {
+    target.failedLoginAttempts = 0;
+    target.lockedUntilIso = null;
+    target.temporaryPasswordExpiresAt = null;
   }
 
-  // Always revoke all active sessions of the target user when security state changes
-  revokeAllUserSessions(target.userId);
+  if (input.action !== 'unlock_account') {
+    revokeAllUserSessions(target.userId);
+  }
 
   appendImmutableAuditLog(store, {
     actorUserId: ctx.userId,
@@ -2298,6 +2428,7 @@ export function adminResetUserSecurity(
   return {
     success: true,
     oneTimeTempPassword: tempPass,
+    passwordSet: passwordSet || undefined,
   };
 }
 
@@ -2312,6 +2443,7 @@ export function upsertCustomRolePermissionMatrix(
     nameEn: string;
     maxDiscountBp: number;
     maskCustomerPiiForVendor: boolean;
+    require2fa?: boolean;
     moduleUpdates?: Array<{
       moduleKey: PermissionModuleKey;
       canRead: boolean;
@@ -2356,24 +2488,35 @@ export function upsertCustomRolePermissionMatrix(
 
   role.nameBn = input.nameBn.trim() || role.nameBn;
   role.nameEn = input.nameEn.trim() || role.nameEn;
-  role.maxDiscountBp = input.maxDiscountBp;
+  role.maxDiscountBp = Math.max(0, Math.min(5000, Math.round(input.maxDiscountBp)));
   role.maskCustomerPiiForVendor = input.maskCustomerPiiForVendor;
+  if (input.require2fa !== undefined) {
+    role.require2fa = input.require2fa;
+  }
+  if (cleanSlug === 'vendor') {
+    for (const u of store.users) {
+      if (u.roleSlug === 'vendor') {
+        u.maskCustomerPiiForVendor = input.maskCustomerPiiForVendor;
+      }
+    }
+  }
 
   if (input.moduleUpdates) {
     for (const upd of input.moduleUpdates) {
+      if (!ALL_MODULES.includes(upd.moduleKey)) continue;
       const existing = role.permissions[upd.moduleKey];
-      if (existing) {
-        role.permissions[upd.moduleKey] = {
-          ...existing,
-          canRead: upd.canRead,
-          canCreate: upd.canCreate,
-          canUpdate: upd.canUpdate,
-          canDelete:
-            upd.moduleKey === 'audit_logs' || upd.moduleKey === 'vendor_ledger'
-              ? false
-              : upd.canDelete,
-        };
-      }
+      const isImmutableDelete = upd.moduleKey === 'audit_logs' || upd.moduleKey === 'vendor_ledger';
+      const lockSuperAdminRbac = cleanSlug === 'super_admin' && upd.moduleKey === 'users_security';
+      role.permissions[upd.moduleKey] = {
+        moduleKey: upd.moduleKey,
+        allowedFields: existing?.allowedFields ?? ['*'],
+        hiddenFields: existing?.hiddenFields ?? [],
+        maskedFields: existing?.maskedFields ?? [],
+        canRead: lockSuperAdminRbac ? true : upd.canRead,
+        canCreate: upd.canCreate,
+        canUpdate: lockSuperAdminRbac ? true : upd.canUpdate,
+        canDelete: isImmutableDelete ? false : upd.canDelete,
+      };
     }
   }
 

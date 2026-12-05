@@ -57,9 +57,14 @@ export interface AdminVendorRowDTO {
   linkedUsers: Array<{
     userId: string;
     username: string;
+    displayNameBn: string;
+    displayNameEn: string;
     isActive: boolean;
     mustChangePassword: boolean;
     totpEnrolled: boolean;
+    require2fa: boolean;
+    maxDiscountBp: number;
+    lockedUntilIso: string | null;
   }>;
 }
 
@@ -193,9 +198,14 @@ export function getAdminVendorControlSnapshot(): AdminVendorControlSnapshot {
         .map((user) => ({
           userId: user.userId,
           username: user.username,
+          displayNameBn: user.displayNameBn,
+          displayNameEn: user.displayNameEn,
           isActive: user.isActive,
           mustChangePassword: user.mustChangePassword,
           totpEnrolled: user.totpEnrolled,
+          require2fa: user.require2fa,
+          maxDiscountBp: user.maxDiscountBp,
+          lockedUntilIso: user.lockedUntilIso ?? null,
         })),
     };
   });

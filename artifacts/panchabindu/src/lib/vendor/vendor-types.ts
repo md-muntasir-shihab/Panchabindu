@@ -408,9 +408,14 @@ export interface AdminVendorRowDTO {
   linkedUsers: Array<{
     userId: string;
     username: string;
+    displayNameBn: string;
+    displayNameEn: string;
     isActive: boolean;
     mustChangePassword: boolean;
     totpEnrolled: boolean;
+    require2fa: boolean;
+    maxDiscountBp: number;
+    lockedUntilIso: string | null;
   }>;
 }
 

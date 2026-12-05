@@ -5,7 +5,7 @@ export const WORKSPACE_ACTIONS = {
   lookup_phone: ['orders', 'read'], create_smart_order: ['orders', 'create'],
   order_grid_action: ['orders', 'update'], update_full_order: ['orders', 'update'],
   record_dispatched_message: ['messaging', 'create'],
-  create_user: ['users_security', 'create'], reset_user_security: ['users_security', 'update'], upsert_role_matrix: ['users_security', 'update'],
+  create_user: ['users_security', 'create'], update_user_profile: ['users_security', 'update'], reset_user_security: ['users_security', 'update'], upsert_role_matrix: ['users_security', 'update'],
   generate_print_slips: ['print_engine', 'create'], update_print_config: ['settings_control_center', 'update'],
   upsert_district_rate: ['settings_control_center', 'update'], create_pickup_batch: ['couriers', 'create'], confirm_batch_handover: ['couriers', 'update'],
   settle_courier_remittance: ['finance', 'update'], process_four_way_return: ['finance', 'update'],

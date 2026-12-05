@@ -26,6 +26,7 @@ import {
   getAdminWorkspaceSnapshot,
   lookupCustomerHistoryByPhone,
   readAdminStore,
+  updateAdminUserBySuperAdmin,
   updateFullOrderDetails,
   updateOrderCourierMeta,
   upsertCustomRolePermissionMatrix,
@@ -562,12 +563,43 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     ]),
     vendorId: z.string().nullable().optional(),
     maxDiscountBp: z.number().int().min(0).max(5000).optional(),
+    initialPassword: z.string().max(128).optional(),
+    mustChangePassword: z.boolean().optional(),
+    require2fa: z.boolean().optional(),
+  }),
+  z.object({
+    operation: z.literal('update_user_profile'),
+    targetUserId: z.string().min(1),
+    displayNameBn: z.string().trim().min(2).max(120).optional(),
+    displayNameEn: z.string().trim().max(120).optional(),
+    roleSlug: z
+      .enum([
+        'super_admin',
+        'vendor',
+        'marketing_manager',
+        'packaging_manager',
+      ])
+      .optional(),
+    vendorId: z.string().nullable().optional(),
+    maxDiscountBp: z.number().int().min(0).max(5000).optional(),
+    maskCustomerPiiForVendor: z.boolean().optional(),
+    require2fa: z.boolean().optional(),
+    isActive: z.boolean().optional(),
+    unlockAccount: z.boolean().optional(),
   }),
   z.object({
     operation: z.literal('reset_user_security'),
     targetUserId: z.string().min(1),
-    action: z.enum(['reset_password', 'reset_2fa', 'toggle_active']),
-    adminTotpCode: z.string().trim().length(6),
+    action: z.enum([
+      'reset_password',
+      'set_password',
+      'reset_2fa',
+      'toggle_active',
+      'unlock_account',
+    ]),
+    adminTotpCode: z.string().trim().max(16).optional().default(''),
+    newPassword: z.string().max(128).optional(),
+    mustChangePassword: z.boolean().optional(),
   }),
   z.object({
     operation: z.literal('upsert_role_matrix'),
@@ -581,6 +613,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     nameEn: z.string().trim().optional().default(''),
     maxDiscountBp: z.number().int().min(0).max(5000),
     maskCustomerPiiForVendor: z.boolean(),
+    require2fa: z.boolean().optional(),
     moduleUpdates: z
       .array(
         z.object({
@@ -1589,6 +1622,14 @@ async function handlePOST(req: NextRequest) {
       }
       const res = createAdminUserBySuperAdmin(ctx, payload);
       return NextResponse.json(res, { status: res.success ? 201 : 400 });
+    }
+
+    if (payload.operation === 'update_user_profile') {
+      if (payload.roleSlug === 'vendor' && !readPhase4BStore().vendors.some(v => v.vendorId === payload.vendorId)) {
+        return NextResponse.json({ success: false, errorBn: 'সঠিক ভেন্ডর প্রোফাইল নির্বাচন করুন।' }, { status: 400 });
+      }
+      const res = updateAdminUserBySuperAdmin(ctx, payload);
+      return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }
 
     if (payload.operation === 'reset_user_security') {

@@ -360,6 +360,23 @@ export function hasModulePermission(
   if (!ctx || !ctx.roleSlug) return false;
   if (!isFirstLoginGateCleared(ctx)) return false;
   if (ctx.roleSlug === 'super_admin') return true;
+  const override = ctx.customOverrides?.[moduleKey];
+  if (override) {
+    const overrideFlag =
+      action === 'read'
+        ? override.canRead
+        : action === 'create'
+          ? override.canCreate
+          : action === 'update'
+            ? override.canUpdate
+            : override.canDelete;
+    if (typeof overrideFlag === 'boolean') {
+      if ((moduleKey === 'audit_logs' || moduleKey === 'vendor_ledger') && action === 'delete') {
+        return false;
+      }
+      return overrideFlag;
+    }
+  }
   const roleMap = DEFAULT_ROLE_MODULE_PERMISSIONS[ctx.roleSlug];
   if (!roleMap) return false;
   const modPerms = roleMap[moduleKey];
