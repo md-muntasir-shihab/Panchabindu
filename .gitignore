@@ -72,9 +72,6 @@ Thumbs.db
 /public/
 /src/
 
-# Build artifact — regenerate with: cd artifacts/wordpress-theme && zip -r panchabindu.zip panchabindu
-artifacts/wordpress-theme/*.zip
-
 # Audit / Lighthouse CI artifacts & local Python security venv
 .lighthouseci/
 .venv/

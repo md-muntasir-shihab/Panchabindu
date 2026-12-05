@@ -1,11 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "vite": false,
-  "drizzle": false,
-  "ignore": [
-    "artifacts/mockup-sandbox/**",
-    "artifacts/wordpress-theme/**"
-  ],
   "ignoreBinaries": [
     "gitleaks",
     "osv-scanner"
@@ -23,7 +18,6 @@
         "api/**/*.mjs"
       ],
       "ignoreDependencies": [
-        "@replit/connectors-sdk",
         "prettier"
       ]
     },
@@ -60,16 +54,6 @@
       ],
       "project": [
         "src/**/*.{mjs,ts}!"
-      ]
-    },
-    "lib/db": {
-      "project": [
-        "src/**/*.ts!"
-      ]
-    },
-    "lib/api-client-react": {
-      "project": [
-        "src/**/*.ts!"
       ]
     },
     "lib/api-zod": {

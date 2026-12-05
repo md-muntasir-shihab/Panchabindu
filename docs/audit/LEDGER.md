@@ -18,11 +18,11 @@
 | Vendor Portal | `/vendor` (7 tabs, Login/2FA, Payout drawer, KYC, Support) | Vendor (RBAC) | **DONE** (`pages/vendor-portal-2026-12-05.md`) | `audit/vendor-portal-2026-12-05` | 2026-12-05 |
 | Admin ERP — Orders Grid & 4 Sheets | `/admin` (Orders tab) | Admin / Staff / Super Admin (RBAC) | **DONE** | `audit/admin-orders-2026-11-21` | 2026-11-21 |
 | Admin ERP — Orders Grid & Manual bKash Verification chain | `/admin` (orders_grid + today_screen queue) | Super Admin (review), staff RBAC | **TRACE DONE 2026-11-24** — `pages/orders-verification-trace-2026-11-24.md`; ORD-V03 needs user-run `test:payments`/`test:security` before PASS | `audit/admin-panel-2026-11-24` | 2026-11-24 |
-| Admin ERP — Orders Grid live-view round (screenshot) | `/admin` (orders_grid) | Super Admin | **LIVE-VIEW TRACE DONE 2026-11-24** — `pages/orders-grid-liveview-2026-11-24.md`; **OG-01 (P2) duplicate tracking not rejected + OG-02 (P3) NONE placeholder accepted — fix patch committed, code application pending user**; OG-03 self-approval override verified safe | `audit/admin-panel-2026-11-24` | 2026-11-24 |
+| Admin ERP — Orders Grid live-view round (screenshot) | `/admin` (orders_grid) | Super Admin | **DONE** — OG-01 (duplicate tracking) and OG-02 (NONE placeholder) now enforced in `phase4a-service.ts` (cross-order uniqueness + placeholder regex); stale patch doc removed 2026-11-19. OG-03 self-approval override verified safe | `audit/admin-panel-2026-11-24` | 2026-11-24 |
 | Admin ERP — Print Engine & Invoice Studio + Print Preview | `/admin` (Print & Invoice tab + Orders Print Preview) | Super Admin + Warehouse/Ops Staff (Part 3 server-redacted) | **DONE** | `audit/admin-print-engine-2026-11-21` | 2026-11-21 |
 | Admin ERP — Product & Category Studio | `/admin` (Product Studio: 4 tabs, CSV Import, 4 modals) | Super Admin (catalog/category/CSV/media writes) + Marketing Manager (review moderation) | **DONE** (`pages/product-studio-2026-12-05.md`) | `audit/product-studio-2026-12-05` | 2026-12-05 |
 | Admin ERP — Vendors & Payouts money-core (security trace) | `/admin` (vendors_hub + vendor_payouts) | Super Admin | PASS WITH KNOWN RISKS `[TRACED 2026-11-24]` | `audit/admin-panel-2026-11-24` | 2026-11-24 |
-| Admin ERP — Courier 360 (accounts / bulk CSV / district rates) | `/admin` (courier_360) | Super Admin | **TRACE DONE 2026-11-24** — `pages/courier360-trace-2026-11-24.md` + `pages/courier360-fix-patch.md`; CR-01/02/03 patch pending user apply + retest | `audit/admin-panel-2026-11-24` | 2026-11-24 |
+| Admin ERP — Courier 360 (accounts / bulk CSV / district rates) | `/admin` (courier_360) | Super Admin | **DONE** — CR-01/02/03 applied (see §2); stale patch doc removed 2026-11-19. Trace: `pages/courier360-trace-2026-11-24.md` | `audit/admin-panel-2026-11-24` | 2026-11-24 |
 | Admin ERP — Full panel inventory + Threat Matrix (Step A+B) | `/admin` (all 15 tabs mapped) | Super Admin + RBAC staff | **INVENTORY + THREATS DONE** (see `pages/admin-panel-threats-2026-11-24.md`) | `audit/admin-panel-2026-11-24` | 2026-11-24 |
 | Admin ERP — Remaining Tabs (Today screen actions, Smart Order Entry, Finance, CRM, Messaging, Sync, Users/RBAC, Control Center, Phase5, Analytics, Vendors/Payouts, Courier 360, Orders) | `/admin` (all 17 tabs) | Super Admin + RBAC staff | **FIXED & AUDITED 2026-11-30** (`pages/admin-full-audit-2026-11-30.md`) | `audit/admin-panel-full-2026-11-30` | 2026-11-30 |
 | Admin ERP — 02. ORDERS — Orders Grid & Verification (`orders_grid`) | `/admin` (`orders_grid` + 4 sheets + Message Studio) | Admin / Marketing / Packaging / Super Admin (RBAC) | **DONE** (`pages/orders-grid-2026-12-05.md`, commit `b1c1b77`) | `audit/4-screens-2026-12-01` | 2026-12-05 |
@@ -150,3 +150,51 @@
   - `artifacts/api-server/imported/src/lib/courier/bulk-csv-exporter.ts` & `artifacts/panchabindu/src/lib/courier/bulk-csv-exporter.ts` (FE/BE CSV formula-injection parity incl. `\r\n`, control chars, `|`, `＝＋－＠`).
   - `artifacts/panchabindu/src/components/admin/{orders-grid-minimal.tsx,order-details-sheet.tsx,courier-bulk-csv-panel.tsx,admin-erp-client.tsx}` (mobile header wrap, `>=44px` tap targets, BN CSV localization, staff-note error check, Savar Geo sync, UUID draft key, bKash advance input + persistent Staff Note, 1% COD fee profit parity, full post-submit form reset).
 - **Post-edit verification `[EXECUTED]`:** `npm run typecheck` (exit 0), `audit:eslint:orders` & ESLint `admin-erp-client.tsx` (0 warnings), Semgrep SAST on all 11 changed TS/TSX files (79 rules, 0 findings), `audit:gitleaks` (`main..HEAD`, 5 commits, 0 leaks), `order-management.test.ts` (8/8), `test:domain` (25/25), `test:payments` (5/5 files), `test:admin:abuse` (5/5), `npm run build` (exit 0), and strict-auth multi-browser Playwright audits for `orders_grid` & `smart_order_entry` across 9 viewports x Chromium/Firefox/WebKit (`smallTouch=0`, `smallFont=0`, `overflow=false`, Axe `[]`). Pre-existing branch failures in `test:security` (2 `EMAIL-01` snapshot assertions) and `test:sandbox` (Windows `execArgv` ESM URL path) documented in §3.
+
+## 5. Repository Cleanup (2026-11-19)
+
+Owner request: "রেপোজিটরি একদম ক্লিন করো — যা লাগবে না বা জাংক হয়ে আছে সেগুলো রিমুভ করো; WordPress-সংক্রান্ত সব কাজ বাদ দাও।"
+
+**Removed — WordPress (all of it):**
+
+| Path | What it was |
+| --- | --- |
+| `artifacts/wordpress-theme/**` | Installable PHP theme (23 files, ~920 KB) that mirrored the React storefront |
+| `docs/design/wordpress-theme.md` | Theme design/install notes |
+| `scripts/src/wordpress-theme-audit.mjs`, `wordpress-theme-preview.mjs`, `wordpress-catalog-export.mjs` | Theme audit, static preview and catalogue export |
+| `package.json` → `audit:wordpress`, `wordpress:preview`, `wordpress:export` | Scripts for the above |
+| `.github/workflows/ci.yml` → "WordPress theme audit" step | PHP audit that no longer has a target |
+| `knip.json` / `.gitignore` / `README.md` → WordPress entries | Ignores, zip rule and the theme section |
+
+**Removed — dead scaffolding and stale artifacts:**
+
+| Path | Why it was junk |
+| --- | --- |
+| `artifacts/mockup-sandbox/**` | 69-file Replit/shader UI sandbox, never imported by any workspace; already excluded from knip |
+| `lib/db/**`, `lib/api-client-react/**` | Drizzle scaffolding and an orval-generated API client; zero imports anywhere (`@workspace/db`, `@workspace/api-client-react` deps + tsconfig references dropped) |
+| `bun.lock` | Second lockfile; pnpm is the only configured installer (CI, Vercel) |
+| `patches/admin-notification-center-wireup.patch` | Already applied in `admin-erp-client.tsx`; `git apply --check` fails, so the file could never be reused |
+| `.github/workflows/sync-lockfile.yml` | One-off lockfile sync + patch workflow bound to `feat/analytics-customers-2026-11-24` |
+| `scripts/src/hello.ts` + `scripts/package.json` → `hello` | "Hello from @workspace/scripts" stub |
+| `cookie-parser`, `@types/cookie-parser`, `drizzle-orm` (api-server), `@replit/connectors-sdk` (root) | Dependencies with zero imports |
+| `docs/audit/patches/{crm-01,msg-01-02,rbac-01}.md`, `docs/audit/pages/{courier360-fix-patch,orders-grid-liveview-2026-11-24}.md` | Patch docs whose fixes are already in code (CRM-01 blacklist at storefront/phase4a/phase6, MSG-01/02 preview guards, RBAC-01 via the `adminFetch` shim, CR-01/02/03, OG-01/02) |
+
+**Not removed (owner decision):** Replit config (`.replit`, `.replitignore`, `replit.md`, `scripts/post-merge.sh`) and the dated audit reports under `docs/audit/`.
+
+**Also fixed while cleaning:** four regression suites existed but no script ran them —
+`vercel-gateway.test.mjs`, `vercel-page-data.test.mjs`, `product-image-ui.test.ts` and
+`courier-receivables.test.ts`. They pass; they are now wired as `test:vercel:routes` and
+`test:contracts` and run in CI.
+
+**Verification after cleanup**
+
+| Check | Result |
+| --- | --- |
+| `pnpm install --frozen-lockfile` | PASS (lockfile regenerated: 801 deletions / 160 insertions) |
+| `pnpm run typecheck` (all workspaces) | PASS |
+| `pnpm run build` (api bundle + storefront + stage-dist) | PASS |
+| `test:payments` / `test:analytics` / `test:dashboard` | 4 / 44 / 15 pass |
+| `test:vendors` / `test:vendors:commission` | 25 / 11 pass |
+| `test:intake` / `test:catalog:visibility` / `test:print:api` | 16 / 19 / 6 pass |
+| `test:contracts` / `test:vercel:routes` | 4 / 2 pass (newly wired) |
+| Preview smoke (`/api/storefront`, `/api/admin/workspace`, `/admin`) | 200 / 200 / 200 |

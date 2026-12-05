@@ -11,7 +11,6 @@ export default [
       '**/dist/**',
       '**/.migration-backup/**',
       '**/build/**',
-      'artifacts/mockup-sandbox/**',
     ],
   },
   js.configs.recommended,

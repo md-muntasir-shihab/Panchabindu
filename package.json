@@ -49,14 +49,11 @@
     "test:vendors:browser": "node scripts/src/vendor-portal-audit-browser.mjs",
     "test:vendors:commission": "tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/vendor/vendor-commission-core.test.ts",
     "test:intake": "tsx --tsconfig artifacts/panchabindu/tsconfig.json --test scripts/src/product-intake.test.ts artifacts/panchabindu/src/components/shared/catalog-intake-panel.test.ts artifacts/panchabindu/src/components/vendor/vendor-tabs-intake.test.ts",
-    "test:catalog:visibility": "tsx --tsconfig artifacts/panchabindu/tsconfig.json --test artifacts/panchabindu/src/lib/admin/product-visibility.test.ts artifacts/panchabindu/src/lib/admin/stock-intake-options.test.ts artifacts/panchabindu/src/components/admin/product-studio-panel.test.ts && tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/admin/stock-intake.test.ts",
-    "audit:wordpress": "node scripts/src/wordpress-theme-audit.mjs",
-    "wordpress:export": "node scripts/src/wordpress-catalog-export.mjs",
-    "wordpress:preview": "node scripts/src/wordpress-theme-preview.mjs"
+    "test:contracts": "tsx --tsconfig artifacts/panchabindu/tsconfig.json --test scripts/src/product-image-ui.test.ts && tsx --tsconfig artifacts/api-server/tsconfig.json --test scripts/src/courier-receivables.test.ts",
+    "test:vercel:routes": "node --test scripts/src/vercel-gateway.test.mjs scripts/src/vercel-page-data.test.mjs",
+    "test:catalog:visibility": "tsx --tsconfig artifacts/panchabindu/tsconfig.json --test artifacts/panchabindu/src/lib/admin/product-visibility.test.ts artifacts/panchabindu/src/lib/admin/stock-intake-options.test.ts artifacts/panchabindu/src/components/admin/product-studio-panel.test.ts && tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/admin/stock-intake.test.ts"
   },
-  "dependencies": {
-    "@replit/connectors-sdk": "^0.7.0"
-  },
+  "dependencies": {},
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
