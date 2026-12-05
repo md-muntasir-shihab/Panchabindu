@@ -936,9 +936,9 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
   }),
   z.object({
     operation: z.literal('moderate_product_review'),
-    reviewId: z.string().min(1),
+    reviewId: z.string().trim().min(1).max(100),
     decision: z.enum(['approved', 'rejected']),
-  }),
+  }).strict(),
   z.object({
     operation: z.literal('create_system_backup_snapshot'),
   }),
@@ -1067,7 +1067,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
             labelEn: z.string().trim().max(100),
             valueBn: z.string().trim().max(240),
             valueEn: z.string().trim().max(240),
-          })
+          }).strict()
         )
         .max(30)
         .optional(),
@@ -1089,24 +1089,24 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
             mrpPricePoisha: z.number().int().nonnegative().max(1_000_000_000).optional(),
             stockOnHand: z.number().int().nonnegative().max(1_000_000),
             stockReserved: z.number().int().nonnegative().max(1_000_000).optional(),
-            weightGrams: z.number().int().min(10).max(100_000).optional(),
+            weightGrams: z.number().int().min(100, 'ওজন কমপক্ষে ১০০ গ্রাম হতে হবে।').max(100_000).optional(),
             barcode: z.string().trim().max(64).optional(),
             isActive: z.boolean().optional(),
-          })
+          }).strict()
         )
         .min(1, 'কমপক্ষে একটি ভ্যারিয়েন্ট থাকা আবশ্যক।')
         .max(50),
-    }),
-  }),
+    }).strict(),
+  }).strict(),
   z.object({
     operation: z.literal('delete_product'),
     productId: z.string().trim().min(1, 'প্রোডাক্ট আইডি আবশ্যক।').max(100),
-  }),
+  }).strict(),
   z.object({
     operation: z.literal('set_product_status'),
     productId: z.string().trim().min(1, 'প্রোডাক্ট আইডি আবশ্যক।').max(100),
     status: z.enum(['draft', 'active', 'archived']),
-  }),
+  }).strict(),
   z.object({
     operation: z.literal('upsert_category'),
     category: z.object({
@@ -1119,8 +1119,8 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
       iconName: z.string().trim().max(40).regex(/^[A-Za-z0-9_-]+$/, 'আইকন নাম বৈধ নয়।').optional(),
       sortOrder: z.number().int().min(0).max(9999).optional(),
       isActive: z.boolean().optional(),
-    }),
-  }),
+    }).strict(),
+  }).strict(),
   // Customer Inquiries & About/Contact Page Content Operations
   z.object({
     operation: z.literal('update_inquiry_status'),

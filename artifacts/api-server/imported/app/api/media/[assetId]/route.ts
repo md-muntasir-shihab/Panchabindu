@@ -10,41 +10,47 @@ import { prioritizeApprovedImage } from '@/src/lib/media/product-gallery';
 
 type Context = { params: Promise<{ assetId: string }> };
 
+const MEDIA_HEADERS = { 'Cache-Control': 'private, no-store' } as const;
+
 export const GET = backendRoute(async (request: NextRequest, context: Context) => {
   const session = verifyAdminSessionToken(extractAdminSessionTokenFromRequest(request));
   const actor = session && session.purpose !== 'enrollment' ? getActorSecurityContext(session.userId) : null;
-  if (!actor || actor.roleSlug !== session?.roleSlug || !isFirstLoginGateCleared(actor)) return Response.json({ success: false }, { status: 401 });
-  const { assetId } = await context.params;
+  if (!actor || actor.roleSlug !== session?.roleSlug || !isFirstLoginGateCleared(actor)) return Response.json({ success: false }, { status: 401, headers: MEDIA_HEADERS });
+  const { assetId: rawAssetId } = await context.params;
+  const assetId = (rawAssetId ?? '').trim();
+  if (!assetId || assetId.length > 100) return Response.json({ success: false }, { status: 400, headers: MEDIA_HEADERS });
   const asset = readErpState().mediaAssets?.find(asset => asset.assetId === assetId);
   if (!asset || (actor.roleSlug !== 'super_admin' && (actor.roleSlug !== 'vendor' || actor.vendorId !== asset.vendorId))) {
-    return Response.json({ success: false }, { status: 404 });
+    return Response.json({ success: false }, { status: 404, headers: MEDIA_HEADERS });
   }
-  if (!isSupabaseAdminConfigured()) return Response.json({ success: false, code: 'STORAGE_NOT_CONFIGURED' }, { status: 503 });
+  if (!isSupabaseAdminConfigured()) return Response.json({ success: false, code: 'STORAGE_NOT_CONFIGURED' }, { status: 503, headers: MEDIA_HEADERS });
   const result = await createSupabaseAdminClient().storage.from('product-staging').createSignedUrl(asset.stagingPath, 600);
-  if (result.error) return Response.json({ success: false }, { status: 503 });
-  return Response.json({ success: true, assetId, status: asset.status, previewUrl: result.data.signedUrl });
+  if (result.error) return Response.json({ success: false }, { status: 503, headers: MEDIA_HEADERS });
+  return Response.json({ success: true, assetId, status: asset.status, previewUrl: result.data.signedUrl }, { headers: MEDIA_HEADERS });
 });
 
 export const POST = backendRoute(async (request: NextRequest, context: Context) => {
   const session = verifyAdminSessionToken(extractAdminSessionTokenFromRequest(request));
   const actor = session && session.purpose !== 'enrollment' ? getActorSecurityContext(session.userId) : null;
-  if (!actor || actor.roleSlug !== session?.roleSlug || !isFirstLoginGateCleared(actor)) return Response.json({ success: false }, { status: 401 });
-  if (actor.roleSlug !== 'super_admin' || !verifyOriginAndCsrf(request, session).ok) return Response.json({ success: false }, { status: 403 });
-  const { assetId } = await context.params;
+  if (!actor || actor.roleSlug !== session?.roleSlug || !isFirstLoginGateCleared(actor)) return Response.json({ success: false }, { status: 401, headers: MEDIA_HEADERS });
+  if (actor.roleSlug !== 'super_admin' || !verifyOriginAndCsrf(request, session).ok) return Response.json({ success: false }, { status: 403, headers: MEDIA_HEADERS });
+  const { assetId: rawAssetId } = await context.params;
+  const assetId = (rawAssetId ?? '').trim();
+  if (!assetId || assetId.length > 100) return Response.json({ success: false }, { status: 400, headers: MEDIA_HEADERS });
   const state = readErpState();
   const asset = state.mediaAssets?.find(asset => asset.assetId === assetId);
   const product = asset && state.products.find(product => product.productId === asset.productId && product.vendorId === asset.vendorId);
-  if (!asset || !product) return Response.json({ success: false }, { status: 404 });
-  if (!isSupabaseAdminConfigured()) return Response.json({ success: false, code: 'STORAGE_NOT_CONFIGURED' }, { status: 503 });
+  if (!asset || !product) return Response.json({ success: false }, { status: 404, headers: MEDIA_HEADERS });
+  if (!isSupabaseAdminConfigured()) return Response.json({ success: false, code: 'STORAGE_NOT_CONFIGURED' }, { status: 503, headers: MEDIA_HEADERS });
   const storage = createSupabaseAdminClient().storage;
   if (asset.status === 'approved' && asset.publicPath) {
-    return Response.json({ success: true, url: storage.from('public-catalog-media').getPublicUrl(asset.publicPath).data.publicUrl });
+    return Response.json({ success: true, url: storage.from('public-catalog-media').getPublicUrl(asset.publicPath).data.publicUrl }, { headers: MEDIA_HEADERS });
   }
   const source = await storage.from('product-staging').download(asset.stagingPath);
-  if (source.error) return Response.json({ success: false }, { status: 503 });
+  if (source.error) return Response.json({ success: false }, { status: 503, headers: MEDIA_HEADERS });
   const publicPath = `${asset.vendorId}/${asset.assetId}.webp`;
   const result = await storage.from('public-catalog-media').upload(publicPath, source.data, { contentType: 'image/webp', upsert: false });
-  if (result.error) return Response.json({ success: false }, { status: 503 });
+  if (result.error) return Response.json({ success: false }, { status: 503, headers: MEDIA_HEADERS });
   onRuntimeRollback(() => storage.from('public-catalog-media').remove([publicPath]));
   const url = storage.from('public-catalog-media').getPublicUrl(publicPath).data.publicUrl;
   asset.status = 'approved';
@@ -59,5 +65,5 @@ export const POST = backendRoute(async (request: NextRequest, context: Context) 
     summaryBn: 'পণ্যের ছবি পর্যালোচনা শেষে প্রকাশের অনুমোদন দেওয়া হয়েছে।', metadata: { assetId },
   });
   writeAdminStore(audit);
-  return Response.json({ success: true, assetId, url });
+  return Response.json({ success: true, assetId, url }, { headers: MEDIA_HEADERS });
 });

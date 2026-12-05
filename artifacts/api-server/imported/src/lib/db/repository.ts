@@ -2824,14 +2824,6 @@ export function upsertAdminProduct(input: {
     return { success: false, errorBn: 'সর্বোচ্চ ৩০টি স্পেসিফিকেশন যোগ করা যাবে।' };
   }
 
-  // Derive or validate slug
-  const baseSlug = (input.slug?.trim() || nameEn || nameBn)
-    .toLowerCase()
-    .replace(/[^\w\s-]/g, '')
-    .replace(/\s+/g, '-')
-    .slice(0, 120);
-  const targetSlug = baseSlug || `prod-${Date.now().toString().slice(-6)}`;
-
   const productId = input.productId || crypto.randomUUID();
 
   // Never invent a vendor when the registry is missing, invalid or the ID is unknown.
@@ -2844,6 +2836,22 @@ export function upsertAdminProduct(input: {
   const vendorBusinessName = vendor.businessNameBn;
 
   const existingProduct = state.products.find((product) => product.productId === productId);
+  // Derive slug cleanly, preserving existing slug on edit when no explicit slug override is given.
+  const baseSlug = input.slug?.trim()
+    ? input.slug
+        .trim()
+        .toLowerCase()
+        .replace(/[^\w\s-]/g, '')
+        .replace(/\s+/g, '-')
+        .slice(0, 120)
+    : existingProduct?.slug ||
+      (nameEn || nameBn)
+        .toLowerCase()
+        .replace(/[^\w\s-]/g, '')
+        .replace(/\s+/g, '-')
+        .slice(0, 120);
+  const targetSlug = baseSlug || `prod-${Date.now().toString().slice(-6)}`;
+
   if (state.products.some(product => product.slug === targetSlug && product.productId !== productId)) {
     return { success: false, errorBn: 'এই পণ্যের slug ইতিমধ্যে ব্যবহৃত হয়েছে। অন্য slug দিন।' };
   }
@@ -2902,6 +2910,12 @@ export function upsertAdminProduct(input: {
     if (previousVariant && v.stockOnHand !== undefined && v.stockOnHand !== previousVariant.stockOnHand) {
       return { success: false, errorBn: 'স্টক পরিবর্তনের জন্য কারণসহ ইনভেন্টরি সমন্বয় ব্যবহার করুন।' };
     }
+    if (
+      v.weightGrams !== undefined &&
+      (!Number.isSafeInteger(v.weightGrams) || v.weightGrams < 100 || v.weightGrams > 100_000)
+    ) {
+      return { success: false, errorBn: 'ভ্যারিয়েন্টের ওজন ১০০ থেকে ১০০,০০০ গ্রামের মধ্যে পূর্ণসংখ্যা হতে হবে।' };
+    }
 
     normalizedVariants.push({
       variantId,
@@ -2918,7 +2932,7 @@ export function upsertAdminProduct(input: {
       platformMarginPoisha: marginPoisha,
       salePricePoisha: salePoisha,
       compareAtPricePoisha: v.compareAtPricePoisha ? Math.round(v.compareAtPricePoisha) : null,
-      weightGrams: Math.max(100, Math.min(100_000, Math.round(v.weightGrams ?? 500))),
+      weightGrams: v.weightGrams ?? 500,
       stockOnHand,
       stockReserved: previousVariant?.stockReserved ?? 0,
       stockInTransit: previousVariant?.stockInTransit ?? 0,
@@ -2959,12 +2973,10 @@ export function upsertAdminProduct(input: {
     nameEn: nameEn || nameBn,
     descriptionBn: descriptionBn || 'প্রিমিয়াম কনসাইনমেন্ট পণ্য।',
     descriptionEn: descriptionEn || descriptionBn || 'Premium consignment product.',
-    specs: normalizedSpecs.length > 0 ? normalizedSpecs : [
-      { labelBn: 'মান নিয়ন্ত্রণ', labelEn: 'Quality QC', valueBn: '১০০% অরিজিনাল ও ভেরিফাইড', valueEn: '100% Original & Verified' }
-    ],
+    specs: normalizedSpecs,
     variantAxes: Object.keys(normalizedVariants[0]?.attributes ?? { Version: 'Standard' }),
     images: input.images && input.images.length > 0 ? input.images : normalizedVariants[0]?.imageUrl ? [normalizedVariants[0].imageUrl] : [],
-    isFeatured: input.isFeatured ?? true,
+    isFeatured: input.isFeatured ?? existingProduct?.isFeatured ?? false,
     isFreeDelivery: input.isFreeDelivery ?? false,
     requiresAdvanceCourierCharge: input.requiresAdvanceCourierCharge ?? false,
     customAdvanceDepositPoisha: input.customAdvanceDepositPoisha ?? 0,
@@ -2975,7 +2987,7 @@ export function upsertAdminProduct(input: {
     totalReturnedCount: existingProduct?.totalReturnedCount ?? 0,
     ratingAvgBp: existingProduct?.ratingAvgBp ?? 500,
     reviewCount: existingProduct?.reviewCount ?? 0,
-    status: input.status ?? 'active',
+    status: input.status ?? existingProduct?.status ?? 'draft',
     createdAt,
     updatedAt: nowIso,
     variants: normalizedVariants,
@@ -3093,12 +3105,22 @@ export function upsertAdminCategory(input: {
   }
 
   const categoryId = input.id?.trim() || `cat-${Date.now().toString().slice(-6)}`;
-  const rawSlug = (input.slug?.trim() || nameEn || nameBn)
-    .toLowerCase()
-    .replace(/[^\w\s-]/g, '')
-    .replace(/\s+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 100);
+  const existingCategory = state.categories.find((c) => c.id === categoryId);
+  const rawSlug = input.slug?.trim()
+    ? input.slug
+        .trim()
+        .toLowerCase()
+        .replace(/[^\w\s-]/g, '')
+        .replace(/\s+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 100)
+    : existingCategory?.slug ||
+      (nameEn || nameBn)
+        .toLowerCase()
+        .replace(/[^\w\s-]/g, '')
+        .replace(/\s+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 100);
   const targetSlug = rawSlug || categoryId;
 
   if (state.categories.some((c) => c.slug === targetSlug && c.id !== categoryId)) {
