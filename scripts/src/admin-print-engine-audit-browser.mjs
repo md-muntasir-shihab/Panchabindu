@@ -379,13 +379,22 @@ async function main() {
           failures.push(`Untranslated Bangla/raw token leaked in EN mode: "${badToken}"`);
         }
       }
-      console.log('  [PASS] EN mode localization verified on printable slips');
+      if (/Courier:\s*[A-Z0-9_-]+\s*·\s*$/m.test(slipLabelsText)) {
+        failures.push('Part 1 rendered dangling trailing dot on empty trackingCode');
+      }
+      console.log('  [PASS] EN mode localization & clean courier label verified on printable slips');
 
       await runAxe(page, 'print-queue-a4');
 
-      // Verify spacing bug fix ("N selected")
+      // Verify spacing bug fix ("N selected") and zero 0-item queue cards
       const queueText = await page.locator('[role="tabpanel"]').innerText();
       if (/\dselected/i.test(queueText)) failures.push('Print Queue still renders missing space ("Nselected")');
+      if (/Items:\s*0\b/i.test(queueText)) failures.push('Print Queue rendered an order card with Items: 0');
+      if (!/ORD-261106-0002[\s\S]*Items:\s*2\b/i.test(queueText)) {
+        failures.push('ORD-261106-0002 did not render Items: 2 in Print Queue');
+      } else {
+        console.log('  [PASS] ORD-261106-0002 displays Items: 2 in Print Queue');
+      }
 
       // Trigger native Print with transform fallback enabled
       const printBtn = page.locator('button', { hasText: /Print A4 Slips|Print 4×6 Thermal|A4 ইনভয়েস প্রিন্ট/i }).first();
@@ -489,9 +498,14 @@ async function main() {
       await chromBrowser.close();
     }
 
-    // 4. Cross-browser native print trigger check (Firefox + WebKit)
+    // 4. Cross-browser native print trigger check (Firefox + WebKit if binaries exist)
     console.log('4) Cross-browser Firefox + WebKit print smoke & Axe...');
     for (const [name, launcher] of [['firefox', firefox], ['webkit', webkit]]) {
+      const execPath = launcher.executablePath();
+      if (!execPath || !fs.existsSync(execPath)) {
+        console.log(`  [SKIP] ${name}: browser binary not installed at ${execPath || 'unknown'}`);
+        continue;
+      }
       const b = await launcher.launch({ headless: true });
       try {
         const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } });

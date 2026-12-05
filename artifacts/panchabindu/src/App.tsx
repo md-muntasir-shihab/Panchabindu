@@ -23,7 +23,7 @@ const VendorClient = lazy(() =>
 import { PageDataRefreshContext } from '@/lib/page-data/context';
 import { applyMetadata, type PageMetadata } from '@/lib/page-data/head';
 import { ConsentBanner } from '@/lib/analytics/consent-banner';
-import { trackPageView } from '@/lib/analytics/tracker';
+import { configureExternalAnalytics, trackApiFailure, trackPageView } from '@/lib/analytics/tracker';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 0 } },
@@ -43,11 +43,24 @@ async function fetchPageData(path: string, search: string): Promise<PageDataPayl
   const category = sp.get('category');
   if (q !== null) qs.set('q', q);
   if (category !== null) qs.set('category', category);
-  const response = await fetch(`/api/page-data?${qs.toString()}`, {
-    credentials: 'include',
-    cache: 'no-store',
-    headers: { Accept: 'application/json' },
-  });
+  const startedAt = Date.now();
+  let response: Response;
+  try {
+    response = await fetch(`/api/page-data?${qs.toString()}`, {
+      credentials: 'include',
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    });
+  } catch (err) {
+    if (!(err instanceof DOMException && err.name === 'AbortError')) {
+      const msg = err instanceof Error ? err.message : 'Network request failed';
+      trackApiFailure('/api/page-data', 0, Date.now() - startedAt, msg);
+    }
+    throw err;
+  }
+  if (response.status >= 500) {
+    trackApiFailure('/api/page-data', response.status, Date.now() - startedAt, `HTTP ${response.status} /api/page-data`);
+  }
   let body: { success?: boolean; data?: PageDataPayload } | null;
   try {
     body = await response.json();
@@ -123,7 +136,17 @@ function PageDataRoute() {
   refetchRef.current = refetch;
 
   useEffect(() => {
-    if (data) applyMetadata(data.metadata);
+    if (!data) return;
+    applyMetadata(data.metadata);
+    const siteSettings = data.props?.siteSettings as
+      | { storefront?: { metaPixelId?: string; ga4MeasurementId?: string } }
+      | undefined;
+    if (siteSettings?.storefront) {
+      configureExternalAnalytics({
+        metaPixelId: siteSettings.storefront.metaPixelId,
+        ga4MeasurementId: siteSettings.storefront.ga4MeasurementId,
+      });
+    }
   }, [data]);
 
   // First-party page view: consent-gated and staff-excluded inside the tracker.

@@ -61,6 +61,8 @@ const labels: Record<string, [string, string]> = {
   type: ['সেকশনের ধরন', 'Section type'],
   id: ['পরিচিতি', 'ID'],
   code: ['সক্রিয় কুপনের কোড', 'Active coupon code'],
+  metaPixelId: ['Meta Pixel ID (কনসেন্ট-ভিত্তিক)', 'Meta Pixel ID (consent-gated)'],
+  ga4MeasurementId: ['GA4 Measurement ID (কনসেন্ট-ভিত্তিক, যেমন G-XXXXXXXXXX)', 'GA4 Measurement ID (consent-gated, e.g. G-XXXXXXXXXX)'],
 };
 
 const pairs: Record<string, string> = {

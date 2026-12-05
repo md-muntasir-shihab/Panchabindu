@@ -1,20 +1,8 @@
 'use client';
 import { localizedField } from '@/lib/i18n/ui-text';
-import { uiText } from '@/lib/i18n/ui-text';
-
-import { LocalizedText } from '@/components/ui/localized-text';
-
-
-// src/components/storefront/order-tracking-client.tsx
-// Live Order Confirmation & 5-Step Tracking Stepper
-// Enforces:
-//   - Zero vendor identity or cost fields exposed to customer
-//   - 5-step progress tracker (Pending -> Confirmed -> Packed -> Dispatched -> Delivered)
-//   - Search bar to look up any Order No
 
 import * as React from 'react';
-import { Link } from 'wouter';
-import { useLocation } from 'wouter';
+import { Link, useLocation } from 'wouter';
 import {
   CheckCircle2,
   Clock,
@@ -26,6 +14,9 @@ import {
   FileText,
   ArrowLeft,
   AlertTriangle,
+  Copy,
+  Check,
+  XCircle,
 } from 'lucide-react';
 import type {
   CategoryRecord,
@@ -39,7 +30,6 @@ import {
   formatLocaleNumber,
 } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
-import { Badge, Button, Card, EmptyState } from '../ui/primitives';
 import { StorefrontShell } from './storefront-shell';
 
 export interface OrderTrackingClientProps {
@@ -103,8 +93,56 @@ function getStepIndexForStatus(status: OrderStatus): number {
     case 'delivered':
       return 4;
     default:
-      return -1; // cancelled / return_initiated / returned
+      return -1;
   }
+}
+
+function getTrackingStatusMeta(
+  status: OrderStatus,
+  locale: 'bn' | 'en'
+): {
+  label: string;
+  toneClass: string;
+  Icon: typeof Clock;
+} {
+  const bnMap: Record<string, string> = {
+    pending_confirmation: 'নিশ্চিতকরণ বাকি',
+    confirmed: 'নিশ্চিত',
+    packed: 'প্যাকিং সম্পন্ন',
+    shipped: 'প্রেরিত',
+    out_for_delivery: 'ডেলিভারির পথে',
+    delivered: 'ডেলিভারি সম্পন্ন',
+    cancelled: 'বাতিল',
+    return_initiated: 'রিটার্ন প্রক্রিয়াধীন',
+    returned: 'ফেরত',
+  };
+  const enMap: Record<string, string> = {
+    pending_confirmation: 'Pending confirmation',
+    confirmed: 'Confirmed',
+    packed: 'Packed',
+    shipped: 'Dispatched',
+    out_for_delivery: 'Out for delivery',
+    delivered: 'Delivered',
+    cancelled: 'Cancelled',
+    return_initiated: 'Return in progress',
+    returned: 'Returned',
+  };
+
+  const label = (locale === 'bn' ? bnMap[status] : enMap[status]) ?? status;
+
+  if (status === 'delivered' || status === 'confirmed') {
+    return { label, toneClass: 'text-[#15803D]', Icon: CheckCircle2 };
+  }
+  if (status === 'cancelled' || status === 'return_initiated' || status === 'returned') {
+    return { label, toneClass: 'text-[#B91C1C]', Icon: XCircle };
+  }
+  if (status === 'shipped' || status === 'out_for_delivery') {
+    return { label, toneClass: 'text-[var(--atelier-bronze)]', Icon: Truck };
+  }
+  if (status === 'packed') {
+    return { label, toneClass: 'text-[var(--atelier-ink)]', Icon: Package };
+  }
+  return { label, toneClass: 'text-[#B45309]', Icon: Clock };
 }
 
 export function OrderTrackingClient({
@@ -120,6 +158,7 @@ export function OrderTrackingClient({
   const dict = useLocaleStore((s) => s.t());
 
   const [lookupInput, setLookupInput] = React.useState(initialOrderNo);
+  const [copiedTracking, setCopiedTracking] = React.useState(false);
 
   const handleLookupSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,281 +168,435 @@ export function OrderTrackingClient({
     }
   };
 
+  const handleCopyTrackingCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedTracking(true);
+      window.setTimeout(() => setCopiedTracking(false), 1500);
+    } catch {
+      // Ignore clipboard permission failure
+    }
+  };
+
   const activeStepIdx = order ? getStepIndexForStatus(order.status) : -1;
   const isCancelledOrReturned =
-    order &&
-    ['cancelled', 'return_initiated', 'returned'].includes(order.status);
+    order && ['cancelled', 'return_initiated', 'returned'].includes(order.status);
+
+  const statusMeta = order ? getTrackingStatusMeta(order.status, locale) : null;
 
   return (
     <StorefrontShell siteSettings={siteSettings} categories={categories}>
-      <div className="max-w-4xl mx-auto px-3.5 sm:px-4 py-5 sm:py-8 space-y-5 sm:space-y-6">
-        {/* Top Lookup Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
-          <div className="min-w-0">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-ink mb-1"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{dict.common.continueShopping}</span>
-            </Link>
-            <h1 className="text-xl sm:text-2xl font-bold text-ink">
-              {locale === 'bn'
-                ? 'অর্ডারের বিস্তারিত'
-                : 'Order details'}
-            </h1>
-            <p className="mt-1 text-xs sm:text-sm text-muted">{locale === 'bn' ? 'এখানে সাইটে নথিভুক্ত অবস্থা দেখানো হয়; লাইভ কুরিয়ার ট্র্যাকিং সংযুক্ত নয়।' : 'This shows the status recorded by the store; live courier tracking is not connected.'}</p>
-          </div>
-
-          <form onSubmit={handleLookupSubmit} className="flex items-center gap-2 w-full sm:w-auto min-w-0">
-            <input
-              type="text"
-              value={lookupInput}
-              onChange={(e) => setLookupInput(e.target.value)}
-              placeholder={locale === 'bn' ? 'অর্ডার আইডি অথবা trk_...' : 'Order ID or trk_...'}
-              aria-label={locale === 'bn' ? 'অর্ডার আইডি বা ট্র্যাকিং টোকেন' : 'Order ID or tracking token'}
-              className="min-w-0 flex-1 sm:w-56 min-h-[44px] px-3 py-1.5 text-sm sm:text-xs font-mono bg-surface text-ink border border-border rounded-[var(--radius-md)]"
-            />
-            <Button
-              type="submit"
-              variant="outline"
-              size="sm"
-              className="min-h-[44px] shrink-0"
-              leftIcon={<Search className="w-3.5 h-3.5" aria-hidden="true" />}
-            >
-              {locale === 'bn' ? 'ট্র্যাক করুন' : 'Track'}
-            </Button>
-          </form>
-        </div>
-
-        {!order ? (
-          <Card surface="surface" padding="md" className="space-y-3">
-            <h2 className="font-semibold">{!initialOrderNo ? (locale === 'bn' ? 'অর্ডার ট্র্যাক করুন' : 'Track an order') : (locale === 'bn' ? 'অর্ডার পাওয়া যায়নি' : 'Order unavailable')}</h2>
-            <p className="text-sm text-muted">{trackingErrorBn || (locale === 'bn'
-              ? 'অর্ডার আইডি দিয়ে দেখতে অর্ডার করার সময় ব্যবহৃত অ্যাকাউন্টে লগইন করুন। অতিথি অর্ডারের জন্য সিকিউর ট্র্যাকিং লিংক বা টোকেন ব্যবহার করুন।'
-              : 'To track by order ID, sign in to the account used to place the order. For guest orders, use the secure tracking link or token.')}</p>
-            {!signedIn && <Link href={`/account?returnTo=tracking&orderNo=${encodeURIComponent(initialOrderNo)}`} className="inline-flex min-h-[44px] items-center px-4 border border-border rounded-[var(--radius-md)] font-semibold">{locale === 'bn' ? 'লগইন করুন' : 'Sign in'}</Link>}
-          </Card>
-        ) : (
-          <div className="space-y-5 sm:space-y-6">
-            {/* Order Header Banner */}
-            <Card surface="surface" padding="md" className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs text-muted">
-                      {locale === 'bn' ? 'অর্ডার নম্বর:' : 'Order No:'}
-                    </span>
-                    <span className="text-sm sm:text-base font-mono font-bold text-ink break-all">
-                      {order.orderNo}
-                    </span>
-                    <Badge
-                      status={
-                        isCancelledOrReturned
-                          ? 'danger'
-                          : activeStepIdx >= 4
-                          ? 'success'
-                          : 'info'
-                      }
-                    >
-                      {(locale === 'bn' ? { pending_confirmation: 'নিশ্চিতকরণ বাকি', confirmed: 'নিশ্চিত', packed: 'প্যাকিং সম্পন্ন', shipped: 'প্রেরিত', out_for_delivery: 'ডেলিভারির পথে', delivered: 'ডেলিভারি সম্পন্ন', cancelled: 'বাতিল', return_initiated: 'রিটার্ন প্রক্রিয়াধীন', returned: 'ফেরত' } : { pending_confirmation: 'Pending confirmation', confirmed: 'Confirmed', packed: 'Packed', shipped: 'Dispatched', out_for_delivery: 'Out for delivery', delivered: 'Delivered', cancelled: 'Cancelled', return_initiated: 'Return in progress', returned: 'Returned' })[order.status] ?? order.status}
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted">
-                    {locale === 'bn' ? 'অর্ডারের সময়:' : 'Placed on:'}{' '}
-                    {formatLocaleDateTime(order.createdAt, locale)}
-                  </p>
-                </div>
-
-                {order.trackingCode && (
-                  <div className="p-2.5 border border-border rounded-[var(--radius-sm)] bg-bg text-xs max-w-full">
-                    <span className="text-muted">
-                      {locale === 'bn'
-                        ? 'কুরিয়ার ট্র্যাকিং কোড:'
-                        : 'Courier Tracking:'}
-                    </span>{' '}
-                    <span className="font-mono font-bold text-ink break-all">
-                      {order.trackingCode}
-                    </span>
-                  </div>
-                )}
+      <div className="atelier-workspace min-h-[calc(100dvh-5rem)]">
+        <div className="max-w-[1160px] mx-auto px-4 sm:px-8 pt-6 sm:pt-10 pb-12 sm:pb-16 space-y-6 sm:space-y-8">
+          {/* 1. Top Atelier Header & Lookup Bar */}
+          <header className="bg-[var(--atelier-surface)] border border-[var(--atelier-border)] rounded-xl p-5 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--atelier-muted)]">
+                <Link
+                  href="/"
+                  className="inline-flex items-center gap-1.5 font-medium hover:text-[var(--atelier-ink)] transition-colors"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{dict.common.continueShopping}</span>
+                </Link>
+                <span aria-hidden="true" className="text-[var(--atelier-border)]">
+                  /
+                </span>
+                <Link
+                  href="/account?tab=orders"
+                  className="font-medium hover:text-[var(--atelier-bronze)] transition-colors"
+                >
+                  {locale === 'bn' ? 'আমার অর্ডার' : 'My orders'}
+                </Link>
               </div>
 
-              {/* 5-Step Progress Tracker */}
-              {isCancelledOrReturned ? (
-                <div className="p-4 border border-danger rounded-[var(--radius-md)] bg-bg flex items-center gap-3 text-danger text-sm font-medium">
-                  <AlertTriangle className="w-5 h-5 shrink-0" aria-hidden="true" />
-                  <span>
-                    {locale === 'bn'
-                      ? 'এই অর্ডারটি বাতিল অথবা রিটার্ন প্রক্রিয়ায় রয়েছে।'
-                      : 'This order has been cancelled or returned.'}
-                  </span>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 pt-2">
-                  {TRACKING_STEPS.map((step, idx) => {
-                    const IconComp = step.icon;
-                    const isCompleted = idx <= activeStepIdx;
-                    const isCurrent = idx === activeStepIdx;
-                    return (
-                      <div
-                        key={step.key}
-                        className={`p-3 rounded-[var(--radius-md)] border flex sm:flex-col items-center sm:items-start gap-3 sm:gap-2 ${
-                          isCurrent
-                            ? 'border-ink bg-bg ring-1 ring-ink'
-                            : isCompleted
-                            ? 'border-ink bg-bg'
-                            : 'border-border bg-surface opacity-60'
-                        }`}
-                      >
-                        <div
-                          className={`w-8 h-8 rounded-[var(--radius-sm)] flex items-center justify-center border ${
-                            isCompleted
-                              ? 'bg-ink text-bg border-ink'
-                              : 'bg-surface text-muted border-border'
-                          }`}
-                        >
-                          <IconComp className="w-4 h-4" aria-hidden="true" />
-                        </div>
-                        <div>
-                          <p className="text-xs font-bold text-ink">
-                            {locale === 'bn' ? step.labelBn : step.labelEn}
-                          </p>
-                          <p className="text-[11px] text-muted">
-                            {isCurrent
-                              ? locale === 'bn'
-                                ? 'বর্তমান ধাপ'
-                                : 'Current Stage'
-                              : isCompleted
-                              ? locale === 'bn'
-                                ? 'সম্পন্ন'
-                                : 'Completed'
-                              : locale === 'bn'
-                              ? 'অপেক্ষমান'
-                              : 'Pending'}
-                          </p>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </Card>
+              <h1 className="atelier-display text-2xl sm:text-[2rem] font-semibold text-[var(--atelier-ink)] leading-tight">
+                {locale === 'bn' ? 'অর্ডারের বিস্তারিত' : 'Order Details & Tracking'}
+              </h1>
 
-            <Link href="/account?tab=orders" className="inline-flex min-h-[44px] items-center gap-2 text-sm font-semibold underline"><ArrowLeft className="w-4 h-4" aria-hidden="true" />{locale === 'bn' ? 'আমার অর্ডারে ফিরে যান' : 'Back to my orders'}</Link>
-
-            {/* Customer Details & Financial Summary */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <Card surface="bg" padding="md" className="space-y-3">
-                <div className="flex items-center gap-2 border-b border-border pb-2.5">
-                  <MapPin className="w-4 h-4 text-ink" aria-hidden="true" />
-                  <h2 className="text-sm font-bold text-ink">
-                    {locale === 'bn'
-                      ? 'ডেলিভারি ঠিকানা ও প্রাপক'
-                      : 'Delivery Recipient & Address'}
-                  </h2>
-                </div>
-                <div className="space-y-1.5 text-xs sm:text-sm">
-                  <p className="font-bold text-ink">{order.customerName}</p>
-                  <p className="text-muted font-mono tabular-nums">
-                    {order.customerPhoneMasked}
-                  </p>
-                  <p className="text-muted font-medium">
-                    {localizedField(order, "upazilaNameBn", locale)}, {localizedField(order, "districtNameBn", locale)}
-                  </p>
-                  <p className="text-[11px] text-muted pt-1">
-                    {locale === 'bn'
-                      ? 'গ্রাহকের গোপনীয়তা রক্ষায় সম্পূর্ণ বাসার ঠিকানা পাবলিক পেজে লুকানো রয়েছে।'
-                      : 'Full street address is hidden on public tracking for privacy.'}
-                  </p>
-                </div>
-              </Card>
-
-              <Card surface="bg" padding="md" className="space-y-3">
-                <div className="flex items-center gap-2 border-b border-border pb-2.5">
-                  <FileText className="w-4 h-4 text-ink" aria-hidden="true" />
-                  <h2 className="text-sm font-bold text-ink">
-                    {locale === 'bn'
-                      ? 'পেমেন্ট ও হিসাব বিবরণী'
-                      : 'Payment & Bill Summary'}
-                  </h2>
-                </div>
-                <div className="space-y-1.5 text-xs sm:text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-muted">{dict.common.subtotal}</span>
-                    <span className="font-semibold text-ink tabular-nums">
-                      {formatPoishaToBdt(order.subtotalPoisha, locale)}
-                    </span>
-                  </div>
-                  {order.discountPoisha > 0 && (
-                    <div className="flex justify-between text-success">
-                      <span>{dict.common.discount}</span>
-                      <span className="font-semibold tabular-nums">
-                        -{formatPoishaToBdt(order.discountPoisha, locale)}
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex justify-between">
-                    <span className="text-muted">
-                      {dict.common.deliveryCharge}
-                    </span>
-                    <span className="font-semibold text-ink tabular-nums">
-                      {order.deliveryChargePoisha === 0
-                        ? dict.common.freeDelivery
-                        : formatPoishaToBdt(order.deliveryChargePoisha, locale)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between border-t border-border pt-2 font-bold text-ink">
-                    <span>{dict.common.total}</span>
-                    <span className="tabular-nums">
-                      {formatPoishaToBdt(order.totalPayablePoisha, locale)}
-                    </span>
-                  </div>
-                  {order.advancePaidPoisha > 0 && <div className="flex justify-between gap-3 text-xs pt-1"><span className="text-muted">{locale === 'bn' ? 'যাচাইকৃত অগ্রিম' : 'Verified advance'}</span><span className="font-semibold tabular-nums">{formatPoishaToBdt(order.advancePaidPoisha, locale)}</span></div>}
-                  <div className="flex justify-between gap-3 text-xs pt-1">
-                    <span className="text-muted">
-                      {locale === 'bn'
-                        ? 'ডেলিভারির সময় পরিশোধযোগ্য (COD):'
-                        : 'Cash Collectable on Delivery:'}
-                    </span>
-                    <span className="font-bold text-ink tabular-nums">
-                      {formatPoishaToBdt(order.codCollectablePoisha, locale)}
-                    </span>
-                  </div>
-                </div>
-              </Card>
+              <p className="text-xs sm:text-sm text-[var(--atelier-muted)] max-w-2xl">
+                {locale === 'bn'
+                  ? 'এখানে সাইটে নথিভুক্ত অবস্থা দেখানো হয়; লাইভ কুরিয়ার ট্র্যাকিং সংযুক্ত নয়।'
+                  : 'This shows the status recorded by the store; live courier tracking is not connected.'}
+              </p>
             </div>
 
-            {/* Ordered Items Table */}
-            <Card surface="bg" padding="md" className="space-y-3">
-              <h2 className="text-sm font-bold text-ink border-b border-border pb-2.5">
-                {locale === 'bn' ? 'অর্ডারকৃত পণ্যসমূহ' : 'Ordered Items'}
-              </h2>
-              <div className="divide-y divide-border text-xs sm:text-sm">
-                {order.items.map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="py-2.5 flex flex-wrap items-start justify-between gap-3"
-                  >
-                    <div>
-                      <p className="font-semibold text-ink">
-                        {localizedField(item, "productNameBn", locale)}
-                      </p>
-                      <p className="text-xs text-muted">
-                        {localizedField(item, "variantTitleBn", locale)} {" "}<LocalizedText source={"· SKU:"} area="storefront" />{" "}{item.publicSku} ·{' '}
-                        {locale === 'bn' ? 'পরিমাণ:' : 'Qty:'}{' '}
-                        {formatLocaleNumber(item.quantity, locale)}
-                      </p>
-                    </div>
-                    <span className="font-bold text-ink tabular-nums">
-                      {formatPoishaToBdt(item.lineSubtotalPoisha, locale)}
-                    </span>
-                  </div>
-                ))}
+            <form
+              onSubmit={handleLookupSubmit}
+              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto shrink-0"
+            >
+              <div className="relative min-w-0 flex-1 sm:w-64">
+                <Search
+                  className="w-4 h-4 text-[var(--atelier-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={lookupInput}
+                  onChange={(e) => setLookupInput(e.target.value)}
+                  placeholder={locale === 'bn' ? 'অর্ডার আইডি অথবা trk_...' : 'Order ID or trk_...'}
+                  aria-label={
+                    locale === 'bn'
+                      ? 'অর্ডার আইডি বা ট্র্যাকিং টোকেন'
+                      : 'Order ID or tracking token'
+                  }
+                  className="w-full min-h-[44px] rounded-lg border border-[var(--atelier-border)] bg-[var(--atelier-bg)] pl-10 pr-3.5 py-2 text-base sm:text-xs atelier-mono text-[var(--atelier-ink)] placeholder:text-[var(--atelier-muted)]/60 focus:border-[var(--atelier-bronze)] focus:bg-[var(--atelier-surface)] focus:outline-none transition-colors"
+                />
               </div>
-            </Card>
-          </div>
-        )}
+              <button
+                type="submit"
+                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 rounded-lg bg-[var(--atelier-bronze)] hover:bg-[var(--atelier-bronze-hover)] text-white text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              >
+                <span>{locale === 'bn' ? 'ট্র্যাক করুন' : 'Track'}</span>
+              </button>
+            </form>
+          </header>
+
+          {!order ? (
+            <section className="bg-[var(--atelier-surface)] border border-[var(--atelier-border)] rounded-xl p-6 sm:p-10 space-y-4">
+              <span className="text-xs font-medium text-[var(--atelier-bronze)] block">
+                {locale === 'bn' ? 'অর্ডার অনুসন্ধান' : 'Order Lookup'}
+              </span>
+              <h2 className="atelier-display text-2xl font-semibold text-[var(--atelier-ink)]">
+                {!initialOrderNo
+                  ? locale === 'bn'
+                    ? 'অর্ডার ট্র্যাক করুন'
+                    : 'Track an order'
+                  : locale === 'bn'
+                  ? 'অর্ডার পাওয়া যায়নি'
+                  : 'Order unavailable'}
+              </h2>
+              <p className="text-sm text-[var(--atelier-muted)] max-w-2xl leading-relaxed">
+                {trackingErrorBn ||
+                  (locale === 'bn'
+                    ? 'অর্ডার আইডি দিয়ে দেখতে অর্ডার করার সময় ব্যবহৃত অ্যাকাউন্টে লগইন করুন। অতিথি অর্ডারের জন্য সিকিউর ট্র্যাকিং লিংক বা টোকেন ব্যবহার করুন।'
+                    : 'To track by order ID, sign in to the account used to place the order. For guest orders, use the secure tracking link or token.')}
+              </p>
+              {!signedIn && (
+                <div className="pt-2">
+                  <Link
+                    href={`/account?returnTo=tracking&orderNo=${encodeURIComponent(initialOrderNo)}`}
+                    className="inline-flex min-h-[44px] items-center px-5 rounded-lg bg-[var(--atelier-ink)] hover:bg-[var(--atelier-bronze)] text-white text-xs sm:text-sm font-semibold transition-colors"
+                  >
+                    {locale === 'bn' ? 'লগইন করুন' : 'Sign in'}
+                  </Link>
+                </div>
+              )}
+            </section>
+          ) : (
+            <div className="space-y-6">
+              {/* 2. Order Masthead & 5-Step Architectural Timeline */}
+              <section className="bg-[var(--atelier-surface)] border border-[var(--atelier-border)] rounded-xl overflow-hidden">
+                <div className="p-5 sm:p-8 border-b border-[var(--atelier-border)] flex flex-wrap items-start justify-between gap-4">
+                  <div className="space-y-1.5 min-w-0">
+                    <span className="text-xs font-medium text-[var(--atelier-muted)] block">
+                      {locale === 'bn' ? 'অর্ডার রেফারেন্স' : 'Order Reference'}
+                    </span>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                      <span className="atelier-mono text-lg sm:text-xl font-bold text-[var(--atelier-ink)] break-all">
+                        {order.orderNo}
+                      </span>
+                      {statusMeta && (
+                        <>
+                          <span aria-hidden="true" className="text-[var(--atelier-border)]">
+                            ·
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold ${statusMeta.toneClass}`}
+                          >
+                            <statusMeta.Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                            <span>{statusMeta.label}</span>
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    <p className="text-xs text-[var(--atelier-muted)]">
+                      {locale === 'bn' ? 'অর্ডারের সময়:' : 'Placed on:'}{' '}
+                      {formatLocaleDateTime(order.createdAt, locale)}
+                    </p>
+                  </div>
+
+                  {order.trackingCode && (
+                    <div className="flex items-center gap-3 px-4 py-2.5 border border-[var(--atelier-border)] rounded-lg bg-[var(--atelier-bg)] text-xs max-w-full">
+                      <div className="min-w-0">
+                        <span className="block text-[11px] text-[var(--atelier-muted)]">
+                          {locale === 'bn' ? 'কুরিয়ার ট্র্যাকিং কোড' : 'Courier Tracking Code'}
+                        </span>
+                        <span className="atelier-mono font-bold text-[var(--atelier-ink)] break-all">
+                          {order.trackingCode}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyTrackingCode(order.trackingCode!)}
+                        aria-label={
+                          locale === 'bn'
+                            ? 'ট্র্যাকিং কোড কপি করুন'
+                            : 'Copy courier tracking code'
+                        }
+                        className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md text-[var(--atelier-muted)] hover:text-[var(--atelier-ink)] hover:bg-[var(--atelier-surface)] transition-colors cursor-pointer shrink-0"
+                      >
+                        {copiedTracking ? (
+                          <Check className="w-4 h-4 text-[#15803D]" aria-hidden="true" />
+                        ) : (
+                          <Copy className="w-4 h-4" aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* 5-Step Progress Timeline */}
+                <div className="p-5 sm:p-8">
+                  {isCancelledOrReturned ? (
+                    <div className="p-4 border border-[#B91C1C]/30 rounded-lg bg-[#FEF2F2] flex items-center gap-3 text-[#B91C1C] text-sm font-medium">
+                      <AlertTriangle className="w-5 h-5 shrink-0" aria-hidden="true" />
+                      <span>
+                        {locale === 'bn'
+                          ? 'এই অর্ডারটি বাতিল অথবা রিটার্ন প্রক্রিয়ায় রয়েছে।'
+                          : 'This order has been cancelled or returned.'}
+                      </span>
+                    </div>
+                  ) : (
+                    <ol className="grid grid-cols-1 sm:grid-cols-5 gap-4 sm:gap-3">
+                      {TRACKING_STEPS.map((step, idx) => {
+                        const IconComp = step.icon;
+                        const isCompleted = idx <= activeStepIdx;
+                        const isCurrent = idx === activeStepIdx;
+                        const hasNext = idx < TRACKING_STEPS.length - 1;
+                        const lineActive = idx < activeStepIdx;
+
+                        return (
+                          <li
+                            key={step.key}
+                            className="relative flex sm:flex-col items-start gap-3.5 sm:gap-3"
+                          >
+                            {/* Desktop horizontal connector rail */}
+                            {hasNext && (
+                              <span
+                                aria-hidden="true"
+                                className={`hidden sm:block absolute top-5 left-[2.75rem] right-0 h-[2px] ${
+                                  lineActive
+                                    ? 'bg-[var(--atelier-ink)]'
+                                    : 'bg-[var(--atelier-border)]'
+                                }`}
+                              />
+                            )}
+                            {/* Mobile vertical connector rail */}
+                            {hasNext && (
+                              <span
+                                aria-hidden="true"
+                                className={`sm:hidden absolute left-5 top-10 -bottom-4 w-[2px] ${
+                                  lineActive
+                                    ? 'bg-[var(--atelier-ink)]'
+                                    : 'bg-[var(--atelier-border)]'
+                                }`}
+                              />
+                            )}
+
+                            <div
+                              className={`relative z-10 w-10 h-10 rounded-lg flex items-center justify-center border shrink-0 transition-colors ${
+                                isCurrent
+                                  ? 'bg-[var(--atelier-bronze)] text-white border-[var(--atelier-bronze)] ring-4 ring-[var(--atelier-bronze-soft)]'
+                                  : isCompleted
+                                  ? 'bg-[var(--atelier-ink)] text-white border-[var(--atelier-ink)]'
+                                  : 'bg-[var(--atelier-bg)] text-[var(--atelier-muted)] border-[var(--atelier-border)]'
+                              }`}
+                            >
+                              <IconComp className="w-4 h-4" aria-hidden="true" />
+                            </div>
+
+                            <div className="pt-0.5 sm:pt-0 min-w-0">
+                              <p
+                                className={`text-xs sm:text-sm font-semibold ${
+                                  isCurrent || isCompleted
+                                    ? 'text-[var(--atelier-ink)]'
+                                    : 'text-[var(--atelier-muted)]'
+                                }`}
+                              >
+                                {locale === 'bn' ? step.labelBn : step.labelEn}
+                              </p>
+                              <p
+                                className={`text-xs mt-0.5 ${
+                                  isCurrent
+                                    ? 'font-semibold text-[var(--atelier-bronze)]'
+                                    : isCompleted
+                                    ? 'text-[#15803D]'
+                                    : 'text-[var(--atelier-muted)]'
+                                }`}
+                              >
+                                {isCurrent
+                                  ? locale === 'bn'
+                                    ? 'বর্তমান ধাপ'
+                                    : 'Current stage'
+                                  : isCompleted
+                                  ? locale === 'bn'
+                                    ? 'সম্পন্ন'
+                                    : 'Completed'
+                                  : locale === 'bn'
+                                  ? 'অপেক্ষমান'
+                                  : 'Pending'}
+                              </p>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  )}
+                </div>
+              </section>
+
+              {/* 3. Customer Details & Financial Summary Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <section className="bg-[var(--atelier-surface)] border border-[var(--atelier-border)] rounded-xl p-6 sm:p-7 space-y-4">
+                  <div className="flex items-center gap-2.5 pb-3 border-b border-[var(--atelier-border)]">
+                    <MapPin
+                      className="w-4 h-4 text-[var(--atelier-bronze)] shrink-0"
+                      aria-hidden="true"
+                    />
+                    <h2 className="atelier-display text-lg font-semibold text-[var(--atelier-ink)]">
+                      {locale === 'bn'
+                        ? 'ডেলিভারি ঠিকানা ও প্রাপক'
+                        : 'Delivery Recipient & Address'}
+                    </h2>
+                  </div>
+
+                  <div className="space-y-2 text-sm">
+                    <p className="font-semibold text-[var(--atelier-ink)]">
+                      {order.customerName}
+                    </p>
+                    <p className="atelier-mono text-xs text-[var(--atelier-muted)]">
+                      {order.customerPhoneMasked}
+                    </p>
+                    <p className="text-[var(--atelier-ink)]/85">
+                      {localizedField(order, 'upazilaNameBn', locale)},{' '}
+                      {localizedField(order, 'districtNameBn', locale)}
+                    </p>
+                    <p className="text-xs text-[var(--atelier-muted)] pt-2 border-t border-[var(--atelier-border)]">
+                      {locale === 'bn'
+                        ? 'গ্রাহকের গোপনীয়তা রক্ষায় সম্পূর্ণ বাসার ঠিকানা পাবলিক পেজে লুকানো রয়েছে।'
+                        : 'Full street address is hidden on public tracking for privacy.'}
+                    </p>
+                  </div>
+                </section>
+
+                <section className="bg-[var(--atelier-surface)] border border-[var(--atelier-border)] rounded-xl p-6 sm:p-7 space-y-4">
+                  <div className="flex items-center gap-2.5 pb-3 border-b border-[var(--atelier-border)]">
+                    <FileText
+                      className="w-4 h-4 text-[var(--atelier-bronze)] shrink-0"
+                      aria-hidden="true"
+                    />
+                    <h2 className="atelier-display text-lg font-semibold text-[var(--atelier-ink)]">
+                      {locale === 'bn'
+                        ? 'পেমেন্ট ও হিসাব বিবরণী'
+                        : 'Payment & Bill Summary'}
+                    </h2>
+                  </div>
+
+                  <div className="space-y-2.5 text-sm">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-[var(--atelier-muted)]">{dict.common.subtotal}</span>
+                      <span className="font-semibold text-[var(--atelier-ink)] tabular-nums">
+                        {formatPoishaToBdt(order.subtotalPoisha, locale)}
+                      </span>
+                    </div>
+
+                    {order.discountPoisha > 0 && (
+                      <div className="flex justify-between gap-3 text-[#15803D]">
+                        <span>{dict.common.discount}</span>
+                        <span className="font-semibold tabular-nums">
+                          -{formatPoishaToBdt(order.discountPoisha, locale)}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="flex justify-between gap-3">
+                      <span className="text-[var(--atelier-muted)]">
+                        {dict.common.deliveryCharge}
+                      </span>
+                      <span className="font-semibold text-[var(--atelier-ink)] tabular-nums">
+                        {order.deliveryChargePoisha === 0
+                          ? dict.common.freeDelivery
+                          : formatPoishaToBdt(order.deliveryChargePoisha, locale)}
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between gap-3 border-t border-[var(--atelier-border)] pt-3 font-semibold text-[var(--atelier-ink)]">
+                      <span>{dict.common.total}</span>
+                      <span className="atelier-display text-lg tabular-nums">
+                        {formatPoishaToBdt(order.totalPayablePoisha, locale)}
+                      </span>
+                    </div>
+
+                    {order.advancePaidPoisha > 0 && (
+                      <div className="flex justify-between gap-3 text-xs pt-1">
+                        <span className="text-[var(--atelier-muted)]">
+                          {locale === 'bn' ? 'যাচাইকৃত অগ্রিম' : 'Verified advance'}
+                        </span>
+                        <span className="font-semibold text-[#15803D] tabular-nums">
+                          {formatPoishaToBdt(order.advancePaidPoisha, locale)}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="flex justify-between items-center gap-3 text-xs px-3.5 py-2.5 rounded-lg bg-[var(--atelier-bronze-soft)] border border-[var(--atelier-bronze)]/25">
+                      <span className="font-medium text-[var(--atelier-ink)]">
+                        {locale === 'bn'
+                          ? 'ডেলিভারির সময় পরিশোধযোগ্য (COD)'
+                          : 'Cash Collectable on Delivery'}
+                      </span>
+                      <span className="atelier-mono font-bold text-sm text-[var(--atelier-bronze)] tabular-nums">
+                        {formatPoishaToBdt(order.codCollectablePoisha, locale)}
+                      </span>
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              {/* 4. Ordered Items Ledger */}
+              <section className="bg-[var(--atelier-surface)] border border-[var(--atelier-border)] rounded-xl overflow-hidden">
+                <div className="px-6 sm:px-7 py-4 border-b border-[var(--atelier-border)] flex items-baseline justify-between gap-3">
+                  <h2 className="atelier-display text-lg font-semibold text-[var(--atelier-ink)]">
+                    {locale === 'bn' ? 'অর্ডারকৃত পণ্যসমূহ' : 'Ordered Items'}
+                  </h2>
+                  <span className="text-xs text-[var(--atelier-muted)] tabular-nums">
+                    {locale === 'bn'
+                      ? `${formatLocaleNumber(order.items.length, locale)}টি আইটেম`
+                      : `${order.items.length} items`}
+                  </span>
+                </div>
+
+                <div className="divide-y divide-[var(--atelier-border)]">
+                  {order.items.map((item, idx) => (
+                    <div
+                      key={idx}
+                      className="px-6 sm:px-7 py-4 flex flex-wrap items-start justify-between gap-3"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <p className="text-sm font-semibold text-[var(--atelier-ink)]">
+                          {localizedField(item, 'productNameBn', locale)}
+                        </p>
+                        <p className="text-xs text-[var(--atelier-muted)]">
+                          {localizedField(item, 'variantTitleBn', locale)} ·{' '}
+                          <span className="atelier-mono">SKU: {item.publicSku}</span> ·{' '}
+                          {locale === 'bn' ? 'পরিমাণ:' : 'Qty:'}{' '}
+                          <span className="tabular-nums">
+                            {formatLocaleNumber(item.quantity, locale)}
+                          </span>
+                        </p>
+                      </div>
+                      <span className="atelier-display text-base font-semibold text-[var(--atelier-ink)] tabular-nums shrink-0">
+                        {formatPoishaToBdt(item.lineSubtotalPoisha, locale)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+          )}
+        </div>
       </div>
     </StorefrontShell>
   );

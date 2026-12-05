@@ -28,11 +28,17 @@ import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { localizedField } from '@/lib/i18n/ui-text';
-import { BD_DISTRICTS, getThanasByDistrict } from '@/lib/geo/bd-geocode';
 import {
+  composeCourierRecipientArea,
+  deriveCourierFieldsFromAddress,
+  extractLocalityArea,
   getPathaoZonesForDistrict,
-  resolveCourierGeoForAddress,
 } from '@/lib/geo/bd-courier-geo';
+import {
+  getDivisionForDistrict,
+  resolveDirectoryDefaultsForGeo,
+} from '@/lib/geo/bd-address-directory';
+import { BangladeshAddressPicker } from '@/components/geo/bangladesh-address-picker';
 import { evaluateAddressQuality, normalizeBdPhone } from '@/lib/validators';
 import {
   CUSTOM_COURIER_PRESETS,
@@ -218,8 +224,10 @@ export function OrderDetailsSheet({
   // Customer & Address state
   const [customerName, setCustomerName] = React.useState('');
   const [customerPhone, setCustomerPhone] = React.useState('');
+  const [divisionId, setDivisionId] = React.useState(6);
   const [districtId, setDistrictId] = React.useState(47);
   const [upazilaId, setUpazilaId] = React.useState(365);
+  const [localityArea, setLocalityArea] = React.useState('');
   const [streetAddress, setStreetAddress] = React.useState('');
   const [landmark, setLandmark] = React.useState('');
 
@@ -241,6 +249,7 @@ export function OrderDetailsSheet({
   const [urlManuallyEdited, setUrlManuallyEdited] = React.useState(false);
 
   const [postCode, setPostCode] = React.useState('');
+  const [postOffice, setPostOffice] = React.useState('');
   const [recipientCity, setRecipientCity] = React.useState('');
   const [recipientZone, setRecipientZone] = React.useState('');
   const [recipientArea, setRecipientArea] = React.useState('');
@@ -309,27 +318,37 @@ export function OrderDetailsSheet({
     setCustomerPhone(order.customerPhone ?? '');
     const distId = order.districtId ?? 47;
     const upzId = order.upazilaId ?? 365;
+    const extractedArea = extractLocalityArea(
+      order.recipientArea,
+      order.streetAddress
+    );
+    const dirGeo = resolveDirectoryDefaultsForGeo({
+      districtId: distId,
+      upazilaId: upzId,
+      existingPostCode: order.postCode,
+      existingArea: extractedArea,
+      existingPostOffice: order.postOffice,
+    });
+    const resolvedLocalityArea = extractedArea || dirGeo.area || '';
+    setDivisionId(order.divisionId ?? getDivisionForDistrict(distId)?.id ?? dirGeo.divisionId);
     setDistrictId(distId);
     setUpazilaId(upzId);
+    setLocalityArea(resolvedLocalityArea);
     setStreetAddress(order.streetAddress ?? '');
     setLandmark(order.landmark ?? '');
 
-    const geo = resolveCourierGeoForAddress({
+    const derivedCourier = deriveCourierFieldsFromAddress({
       districtId: distId,
-      districtNameEn: order.districtNameEn,
       upazilaId: upzId,
-      upazilaNameEn: order.upazilaNameEn,
+      area: resolvedLocalityArea,
       streetAddress: order.streetAddress,
-      landmark: order.landmark,
-      existingPostCode: order.postCode,
-      existingCity: order.recipientCity,
-      existingZone: order.recipientZone,
-      existingArea: order.recipientArea,
+      postCode: order.postCode || dirGeo.postCode,
     });
-    setPostCode(order.postCode || geo.postCode);
-    setRecipientCity(order.recipientCity || geo.recipientCity);
-    setRecipientZone(order.recipientZone || geo.recipientZone);
-    setRecipientArea(order.recipientArea || geo.recipientArea);
+    setPostCode(order.postCode || dirGeo.postCode || derivedCourier.postCode);
+    setPostOffice(order.postOffice || dirGeo.postOffice);
+    setRecipientCity(order.recipientCity || derivedCourier.recipientCity);
+    setRecipientZone(order.recipientZone || derivedCourier.recipientZone);
+    setRecipientArea(order.recipientArea || derivedCourier.recipientArea);
     setPathaoStoreName(
       order.pathaoStoreName ||
         siteSettings.pathaoDefaultStoreName ||
@@ -891,11 +910,13 @@ export function OrderDetailsSheet({
           orderNo: order.orderNo,
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
+          divisionId,
           districtId,
           upazilaId,
           streetAddress: streetAddress.trim(),
           landmark: landmark.trim(),
           postCode: postCode.trim() || undefined,
+          postOffice: postOffice.trim() || undefined,
           recipientCity: recipientCity.trim() || undefined,
           recipientZone: recipientZone.trim() || undefined,
           recipientArea: recipientArea.trim() || undefined,
@@ -961,11 +982,13 @@ export function OrderDetailsSheet({
             orderNo: order.orderNo,
             customerName: customerName.trim(),
             customerPhone: customerPhone.trim(),
+            divisionId,
             districtId,
             upazilaId,
             streetAddress: streetAddress.trim(),
             landmark: landmark.trim(),
             postCode: postCode.trim() || undefined,
+            postOffice: postOffice.trim() || undefined,
             recipientCity: recipientCity.trim() || undefined,
             recipientZone: recipientZone.trim() || undefined,
             recipientArea: recipientArea.trim() || undefined,
@@ -2123,11 +2146,12 @@ export function OrderDetailsSheet({
                       <button
                         type="button"
                         onClick={() => {
-                          const synced = resolveCourierGeoForAddress({
+                          const synced = deriveCourierFieldsFromAddress({
                             districtId,
                             upazilaId,
+                            area: localityArea,
                             streetAddress,
-                            landmark,
+                            postCode,
                           });
                           setPostCode(synced.postCode);
                           setRecipientCity(synced.recipientCity);
@@ -2372,81 +2396,85 @@ export function OrderDetailsSheet({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label
-                  htmlFor="details-district"
-                  className="block text-[11px] font-semibold text-ink"
-                >
-                  {bn ? 'জেলা (District)' : 'District'}
-                </label>
-                <select
-                  id="details-district"
-                  disabled={!canEditOperations}
-                  value={districtId}
-                  onChange={(e) => {
-                    const nextDist = Number(e.target.value);
-                    setDistrictId(nextDist);
-                    const upzList = getThanasByDistrict(nextDist);
-                    if (upzList.length > 0) setUpazilaId(upzList[0].id);
-                  }}
-                  className="w-full min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-surface text-ink text-xs disabled:opacity-60 focus:outline-none focus:border-ink"
-                >
-                  {BD_DISTRICTS.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name_bn} ({d.name_en})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label
-                  htmlFor="details-upazila"
-                  className="block text-[11px] font-semibold text-ink"
-                >
-                  {bn ? 'উপজেলা / থানা' : 'Upazila / Thana'}
-                </label>
-                <select
-                  id="details-upazila"
-                  disabled={!canEditOperations}
-                  value={upazilaId}
-                  onChange={(e) => setUpazilaId(Number(e.target.value))}
-                  className="w-full min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-surface text-ink text-xs disabled:opacity-60 focus:outline-none focus:border-ink"
-                >
-                  {getThanasByDistrict(districtId).map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name_bn} ({u.name_en})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+            <BangladeshAddressPicker
+              variant="admin"
+              locale={locale}
+              idPrefix="details-order"
+              disabled={!canEditOperations}
+              divisionId={divisionId}
+              districtId={districtId}
+              upazilaId={upazilaId}
+              area={localityArea}
+              postOffice={postOffice}
+              postCode={postCode}
+              onChange={(patch) => {
+                setDivisionId(patch.divisionId);
+                setDistrictId(patch.districtId);
+                setUpazilaId(patch.upazilaId);
+                setLocalityArea(patch.area);
+                setPostOffice(patch.postOffice);
+                setPostCode(patch.postCode);
+                const derived = deriveCourierFieldsFromAddress({
+                  districtId: patch.districtId,
+                  upazilaId: patch.upazilaId,
+                  area: patch.area,
+                  streetAddress,
+                  postCode: patch.postCode,
+                });
+                setRecipientCity(derived.recipientCity);
+                setRecipientZone(derived.recipientZone);
+                setRecipientArea(derived.recipientArea);
+              }}
+            />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
+              <div className="space-y-1 min-w-0">
                 <label
                   htmlFor="details-street"
                   className="block text-[11px] font-semibold text-ink"
                 >
-                  {bn ? 'বিস্তারিত ঠিকানা (বাড়ি, রোড, এলাকা)' : 'Street Address'}
+                  {bn
+                    ? 'স্ট্রিট অ্যাড্রেস (বাসা নং, রোড)'
+                    : 'Street Address (House No., Road)'}
                 </label>
                 <input
                   id="details-street"
                   type="text"
                   disabled={!canEditOperations}
                   value={streetAddress}
-                  onChange={(e) => setStreetAddress(e.target.value)}
-                  className="w-full min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-surface text-ink text-xs disabled:opacity-60 focus:outline-none focus:border-ink"
+                  onChange={(e) => {
+                    const nextStreet = e.target.value;
+                    setStreetAddress(nextStreet);
+                    const composedArea = composeCourierRecipientArea(
+                      localityArea,
+                      nextStreet
+                    );
+                    if (composedArea) {
+                      setRecipientArea(composedArea);
+                    } else {
+                      const derived = deriveCourierFieldsFromAddress({
+                        districtId,
+                        upazilaId,
+                        area: localityArea,
+                        streetAddress: nextStreet,
+                        postCode,
+                      });
+                      setRecipientArea(derived.recipientArea);
+                    }
+                  }}
+                  placeholder={
+                    bn ? 'বাড়ি ২৪, রোড ৭/এ' : 'House 24, Road 7/A'
+                  }
+                  className="w-full min-h-[44px] sm:min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-surface text-ink text-base sm:text-xs disabled:opacity-60 focus:outline-none focus:border-ink"
                 />
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-1 min-w-0">
                 <label
                   htmlFor="details-landmark"
                   className="block text-[11px] font-semibold text-ink"
                 >
-                  {bn ? 'পরিচিত ল্যান্ডমার্ক' : 'Landmark'}
+                  {bn ? 'ল্যান্ডমার্ক / পরিচিত স্থান (ঐচ্ছিক)' : 'Landmark (Optional)'}
                 </label>
                 <input
                   id="details-landmark"
@@ -2455,7 +2483,7 @@ export function OrderDetailsSheet({
                   value={landmark}
                   onChange={(e) => setLandmark(e.target.value)}
                   placeholder={bn ? 'স্কুল, মসজিদ, বাজার বা মোড়' : 'School, mosque, market'}
-                  className="w-full min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-surface text-ink text-xs disabled:opacity-60 focus:outline-none focus:border-ink"
+                  className="w-full min-h-[44px] sm:min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-surface text-ink text-base sm:text-xs disabled:opacity-60 focus:outline-none focus:border-ink"
                 />
               </div>
             </div>

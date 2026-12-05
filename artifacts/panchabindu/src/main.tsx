@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client';
+import { injectSpeedInsights } from '@vercel/speed-insights';
 
 import App from './App';
 import { ErrorBoundary } from '@/components/error-boundary';
@@ -13,6 +14,9 @@ void initClientObservability();
 // First-party analytics lifecycle (idle/visibility/beacon/error hooks). Consent-gated
 // internally; registering listeners is passive and sends nothing by itself.
 installLifecycle();
+
+// Vercel Speed Insights: tracks Core Web Vitals and performance metrics.
+injectSpeedInsights();
 
 createRoot(document.getElementById('root')!, {
   // Keeps caught errors off reportError(), which would raise the dev overlay.

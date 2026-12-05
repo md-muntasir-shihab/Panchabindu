@@ -268,9 +268,11 @@ export interface CustomerDefaultProfileRecord {
   fullName: string;
   phone: string;
   email?: string | null;
+  divisionId?: number;
   districtId: number;
   upazilaId: number;
   postCode: string;
+  postOffice?: string;
   recipientCity: string;
   recipientZone: string;
   recipientArea: string;
@@ -287,6 +289,9 @@ export interface OrderGridRowDTO {
   customerName: string;
   customerPhone: string;
   customerEmail?: string | null;
+  divisionId?: number;
+  divisionNameBn?: string;
+  divisionNameEn?: string;
   districtId: number;
   districtNameBn: string;
   districtNameEn?: string;
@@ -296,6 +301,7 @@ export interface OrderGridRowDTO {
   streetAddress: string;
   landmark: string;
   postCode?: string;
+  postOffice?: string;
   recipientCity?: string;
   recipientZone?: string;
   recipientArea?: string;

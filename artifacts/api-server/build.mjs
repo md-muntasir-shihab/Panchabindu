@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
 import esbuildPluginPino from "esbuild-plugin-pino";
-import { rm } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 
 // Plugins (e.g. 'esbuild-plugin-pino') may use `require` to resolve dependencies
 globalThis.require = createRequire(import.meta.url);
@@ -127,6 +127,30 @@ globalThis.__dirname = __bannerPath.dirname(globalThis.__filename);
     `,
     },
   });
+
+  // esbuild-plugin-pino injects the build-machine's absolute distDir (`const outputDir = "/app/applet/..."`).
+  // Replace that hardcoded path with `globalThis.__dirname` so relocated containers (e.g. Cloud Run)
+  // never attempt to resolve worker files from the build container's directory path.
+  const hardcodedOutputDirLiteral = `const outputDir = ${JSON.stringify(distDir)};`;
+  const entries = await readdir(distDir);
+  await Promise.all(
+    entries
+      .filter((entry) => entry.endsWith(".mjs"))
+      .map(async (entry) => {
+        const filePath = path.join(distDir, entry);
+        const content = await readFile(filePath, "utf8");
+        if (content.includes(hardcodedOutputDirLiteral)) {
+          await writeFile(
+            filePath,
+            content.replaceAll(
+              hardcodedOutputDirLiteral,
+              "const outputDir = globalThis.__dirname;",
+            ),
+            "utf8",
+          );
+        }
+      }),
+  );
 }
 
 buildAll().catch((err) => {

@@ -217,16 +217,26 @@ export const createOrderInputSchema = z
     customerEmail: z.union([z.literal(''), z.string().trim().max(254).email('সঠিক ইমেইল ঠিকানা দিন')]).optional(),
     districtId: z.number().int().positive('জেলা নির্বাচন করুন'),
     upazilaId: z.number().int().positive('উপজেলা নির্বাচন করুন'),
+    divisionId: z.number().int().min(1).max(8).optional(),
     streetAddress: z
       .string()
       .trim()
       .min(6, 'বাড়ি/রোড/এলাকার বিস্তারিত ঠিকানা লিখুন')
       .max(500),
     landmark: z.string().trim().max(200).optional().default(''),
-    postCode: z.string().trim().max(10).optional(),
+    postCode: z
+      .string()
+      .trim()
+      .max(10)
+      .transform((val) => {
+        const clean = normalizeDigits(val).replace(/\D/g, '').slice(0, 4);
+        return clean || undefined;
+      })
+      .optional(),
+    postOffice: z.string().trim().max(120).optional(),
     recipientCity: z.string().trim().max(120).optional(),
     recipientZone: z.string().trim().max(120).optional(),
-    recipientArea: z.string().trim().max(120).optional(),
+    recipientArea: z.string().trim().max(300).optional(),
     pathaoItemType: z.enum(['parcel', 'document', 'fragile']).optional(),
     pathaoStoreName: z.string().trim().max(120).optional(),
     totalWeightGrams: z.number().int().min(100).max(50000).optional(),
