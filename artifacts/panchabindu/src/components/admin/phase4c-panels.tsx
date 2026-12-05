@@ -32,6 +32,10 @@ import {
   Download,
   Lock,
   Mail,
+  Palette,
+  Sliders,
+  Database,
+  Clock3,
 } from 'lucide-react';
 import type { OrderSource } from '@/types/database.types';
 import type { PromoRuleInput } from '@/types/domain';
@@ -1996,6 +2000,11 @@ export function SuperAdminControlCenterPanel({
   onRefreshWorkspace,
   locale = 'en',
 }: SuperAdminControlCenterPanelProps) {
+  const bn = locale === 'bn';
+  const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
+  const [controlSubTab, setControlSubTab] = React.useState<
+    'storefront' | 'operations' | 'vault' | 'jobs_backups'
+  >('storefront');
   const [creatingSnapshot, setCreatingSnapshot] = React.useState(false);
   const [feedback, setFeedback] = React.useState<{
     type: 'success' | 'error';
@@ -2385,22 +2394,39 @@ export function SuperAdminControlCenterPanel({
     }
   };
 
+  const configuredCredCount = maskedCredentials.filter((c) => c.isConfigured).length;
+
   return (
-    <section className="space-y-6 pb-6 scroll-mt-24">
-      <StorefrontContentPanel siteSettings={siteSettings} onRefresh={onRefreshWorkspace} />
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-        <div>
-          <h1 className="text-xl font-bold text-ink">
-            {locale === 'bn'
-              ? 'সুপার অ্যাডমিন কন্ট্রোল সেন্টার, ক্রেডেনশিয়াল ভল্ট ও শিডিউলড জবস'
-              : 'Super Admin Control Center, Credential Vault & Scheduled Jobs'}
-          </h1>
-          <p className="text-xs text-muted mt-0.5">
-            {locale === 'bn'
-              ? 'ডায়নামিক ব্র্যান্ডিং, মেইনটেন্যান্স মোড, মাস্কড এপিআই ক্রেডেনশিয়াল ভল্ট এবং ব্যাকগ্রাউন্ড ক্রন জবস'
-              : 'Dynamic branding, maintenance mode, masked API credentials vault and background cron jobs'}
-          </p>
+    <section className="space-y-5 pb-6 scroll-mt-24">
+      {/* 1. Executive Header */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border pb-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-[var(--radius-md)] border border-border bg-surface flex items-center justify-center shrink-0">
+            <Sliders className="w-5 h-5 text-ink" aria-hidden="true" />
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg sm:text-xl font-bold text-ink tracking-tight">
+                {t(
+                  'স্টোর ডিজাইন, কনটেন্ট ও কন্ট্রোল সেন্টার',
+                  'Store Design, Content & Control Center'
+                )}
+              </h1>
+              <Badge status={maintenanceMode ? 'danger' : 'success'}>
+                {maintenanceMode
+                  ? t('মেইনটেন্যান্স চালু', 'Maintenance ON')
+                  : t('স্টোরফ্রন্ট লাইভ', 'Storefront Live')}
+              </Badge>
+            </div>
+            <p className="text-xs text-muted mt-1 max-w-2xl">
+              {t(
+                'স্টোর ডিজাইন ও পেজ কনটেন্ট, ব্র্যান্ডিং ও কুরিয়ার ডিফল্ট, মাস্কড ইন্টিগ্রেশন ভল্ট, ইমেইল অ্যালার্ট, ক্রন জব ও SHA-256 ব্যাকআপ পরিচালনা।',
+                'Manage storefront design & content, branding & courier defaults, masked credential vault, email alerts, cron jobs, and SHA-256 backups.'
+              )}
+            </p>
+          </div>
         </div>
+
         <Button
           type="button"
           variant="outline"
@@ -2408,202 +2434,679 @@ export function SuperAdminControlCenterPanel({
           onClick={handleDownloadBackupJson}
           leftIcon={<Download className="w-3.5 h-3.5" aria-hidden="true" />}
         >
-          {locale === 'bn' ? 'সম্পূর্ণ JSON ব্যাকআপ এক্সপোর্ট' : 'Export Full JSON Backup'}
+          {t('সম্পূর্ণ JSON ব্যাকআপ এক্সপোর্ট', 'Export Full JSON Backup')}
         </Button>
+      </div>
+
+      {/* 2. Control Center Status KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="p-4 border border-border rounded-[var(--radius-md)] bg-surface space-y-1">
+          <span className="text-xs text-muted">{t('স্টোরফ্রন্ট অবস্থা', 'Storefront Status')}</span>
+          <p
+            className={`text-base font-bold ${
+              maintenanceMode
+                ? 'text-rose-700 dark:text-rose-400'
+                : 'text-emerald-700 dark:text-emerald-400'
+            }`}
+          >
+            {maintenanceMode ? t('মেইনটেন্যান্স মোড', 'Maintenance Mode') : t('লাইভ ও সক্রিয়', 'Live & Active')}
+          </p>
+          <p className="text-[11px] font-mono text-muted tabular-nums">
+            {t('ফ্রি ডেলিভারি:', 'Free del:')} ৳{freeDeliveryTaka || 0} · {escrowHoldDays}d Escrow
+          </p>
+        </div>
+
+        <div className="p-4 border border-border rounded-[var(--radius-md)] bg-surface space-y-1">
+          <span className="text-xs text-muted">{t('ক্রেডেনশিয়াল ভল্ট', 'Credential Vault')}</span>
+          <p className="text-base font-bold font-mono text-ink tabular-nums">
+            {configuredCredCount} / {maskedCredentials.length} {t('কনফিগার্ড', 'Configured')}
+          </p>
+          <p className="text-[11px] text-muted">
+            {t('AES-256-GCM সার্ভার-সাইড মাস্কড', 'Server-side masked secrets')}
+          </p>
+        </div>
+
+        <div className="p-4 border border-border rounded-[var(--radius-md)] bg-surface space-y-1">
+          <span className="text-xs text-muted">{t('ইমেইল অ্যালার্ট (Resend)', 'Email Alerts (Resend)')}</span>
+          <p
+            className={`text-base font-bold ${
+              notificationEmail?.enabled
+                ? 'text-emerald-700 dark:text-emerald-400'
+                : 'text-amber-700 dark:text-amber-400'
+            }`}
+          >
+            {notificationEmail?.enabled ? t('সক্রিয়', 'Active') : t('নিষ্ক্রিয়', 'Inactive')}
+          </p>
+          <p className="text-[11px] text-muted">
+            {notificationEmail?.resendKeyConfigured
+              ? t('Resend API কী সংরক্ষিত', 'Resend API key saved')
+              : t('Resend API কী যুক্ত নেই', 'Resend API key missing')}
+          </p>
+        </div>
+
+        <div className="p-4 border border-border rounded-[var(--radius-md)] bg-surface space-y-1">
+          <span className="text-xs text-muted">{t('ক্রন ও ব্যাকআপ', 'Cron & Backups')}</span>
+          <p className="text-base font-bold font-mono text-ink tabular-nums">
+            {scheduledJobs.length} {t('জব', 'Jobs')} · {backupSnapshots.length} {t('স্ন্যাপশট', 'Snapshots')}
+          </p>
+          <p className="text-[11px] text-muted">
+            {t('SHA-256 অখণ্ডতা যাচাইকৃত', 'SHA-256 integrity verified')}
+          </p>
+        </div>
       </div>
 
       {feedback && (
         <div
           role="status"
-          className={`p-3 border rounded-[var(--radius-md)] bg-surface flex items-center justify-between gap-2 text-xs font-medium ${
+          className={`px-4 py-3 border rounded-[var(--radius-md)] bg-surface flex items-center justify-between gap-2 text-xs font-medium ${
             feedback.type === 'success'
               ? 'border-success text-success'
               : 'border-danger text-danger'
           }`}
         >
-          <span>{feedback.text}</span>
+          <div className="flex items-center gap-2">
+            {feedback.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            )}
+            <span>{feedback.text}</span>
+          </div>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="underline cursor-pointer text-ink"
+            className="underline cursor-pointer text-ink shrink-0"
           >
-            <LocalizedText source={"বন্ধ করুন"} area="admin" />{" "}</button>
+            {t('বন্ধ করুন', 'Dismiss')}
+          </button>
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Dynamic Branding, Financial Thresholds, Courier StoreName & Maintenance Mode */}
-        <Card
-          surface="surface"
-          padding="md"
-          className="lg:col-span-5 space-y-4"
-        >
-          <div className="flex items-center justify-between border-b border-border pb-2">
-            <h2 className="text-sm font-bold text-ink flex items-center gap-2">
-              <Settings className="w-4 h-4" aria-hidden="true" />
-              <span><LocalizedText source={"ডায়নামিক ব্র্যান্ডিং, কুরিয়ার ডিফল্ট ও থ্রেশহোল্ড"} area="admin" /></span>
-            </h2>
-            <Badge status={maintenanceMode ? 'danger' : 'success'}>
-              {maintenanceMode ? 'Maintenance ON' : 'Storefront Live'}
-            </Badge>
-          </div>
-          <form onSubmit={handleSaveBranding} className="space-y-3 text-xs">
-            <div className="grid grid-cols-2 gap-2">
-              <Input
-                label="বিকাশ মার্চেন্ট নম্বর *"
-                value={bkashManualNumber}
-                onChange={(e) => setBkashManualNumber(e.target.value)}
-                required
-              />
-              <Input
-                label="Pathao ডিফল্ট StoreName *"
-                value={pathaoDefaultStoreName}
-                onChange={(e) => setPathaoDefaultStoreName(e.target.value)}
-                placeholder="Panchabindu Store"
-                required
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <Input
-                label="ফ্রি ডেলিভারি থ্রেশহোল্ড (BDT)"
-                type="number"
-                value={freeDeliveryTaka}
-                onChange={(e) => setFreeDeliveryTaka(e.target.value)}
-              />
-              <Input
-                label="এসক্রো হোল্ড পিরিয়ড (দিন)"
-                type="number"
-                value={escrowHoldDays}
-                onChange={(e) => setEscrowHoldDays(e.target.value)}
-              />
-            </div>
-            <div className="border-t border-border pt-2 space-y-2">
-              <p className="font-bold text-ink text-[11px]">
-                কুরিয়ার প্রেরক ও ডাক বিভাগ ডিফল্ট (Pathao / Steadfast / BD Post):
+      {/* 3. Clean Underline Sub-Navigation */}
+      <div
+        role="tablist"
+        aria-label={t('কন্ট্রোল সেন্টার সেকশন', 'Control center sections')}
+        className="border-b border-border flex items-center gap-1 overflow-x-auto"
+      >
+        {(
+          [
+            {
+              key: 'storefront' as const,
+              icon: Palette,
+              labelBn: '১. স্টোর ডিজাইন ও কনটেন্ট',
+              labelEn: '1. Store Design & Content',
+            },
+            {
+              key: 'operations' as const,
+              icon: Settings,
+              labelBn: '২. ব্র্যান্ডিং, কুরিয়ার ও ইমেইল',
+              labelEn: '2. Branding, Courier & Email',
+            },
+            {
+              key: 'vault' as const,
+              icon: KeyRound,
+              labelBn: `৩. ক্রেডেনশিয়াল ভল্ট (${configuredCredCount}/${maskedCredentials.length})`,
+              labelEn: `3. Credential Vault (${configuredCredCount}/${maskedCredentials.length})`,
+            },
+            {
+              key: 'jobs_backups' as const,
+              icon: Clock3,
+              labelBn: `৪. ক্রন জবস ও ব্যাকআপ (${scheduledJobs.length})`,
+              labelEn: `4. Cron Jobs & Backups (${scheduledJobs.length})`,
+            },
+          ] as const
+        ).map((tab) => {
+          const Icon = tab.icon;
+          const active = controlSubTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setControlSubTab(tab.key)}
+              className={`min-h-[44px] px-3.5 py-2 text-xs whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer inline-flex items-center gap-2 ${
+                active
+                  ? 'border-ink text-ink font-semibold'
+                  : 'border-transparent text-muted hover:text-ink font-medium'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{bn ? tab.labelBn : tab.labelEn}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* SUB-TAB 1: STORE DESIGN, CONTENT & ABOUT PAGE EDITOR */}
+      {controlSubTab === 'storefront' && (
+        <div className="space-y-6">
+          <StorefrontContentPanel siteSettings={siteSettings} onRefresh={onRefreshWorkspace} />
+
+          <Card surface="surface" padding="md" className="space-y-4">
+            <div className="border-b border-border pb-3">
+              <h2 className="text-sm font-bold text-ink flex items-center gap-2">
+                <Settings className="w-4 h-4 text-muted" aria-hidden="true" />
+                <span>
+                  {t(
+                    'কন্টাক্ট ও আমাদের পরিচিতি পেজ কনটেন্ট এডিটর',
+                    'Contact & About Us Page Content Editor'
+                  )}
+                </span>
+              </h2>
+              <p className="text-xs text-muted mt-0.5">
+                {t(
+                  'স্টোরফ্রন্টের "যোগাযোগ ও পরিচিতি" পেজের সকল টেক্সট, হেডলাইন, ঠিকানা ও হেল্পলাইন আওয়ার্স সরাসরি সম্পাদনা করুন।',
+                  'Edit headlines, brand story, warehouse address, and helpline hours for the storefront Contact & About page.'
+                )}
               </p>
-              <div className="grid grid-cols-2 gap-2">
+            </div>
+
+            <form onSubmit={handleSaveAboutPage} className="space-y-4 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <Input
-                  label="প্রেরকের নাম (Sender Name)"
-                  value={courierSenderNameBn}
-                  onChange={(e) => setCourierSenderNameBn(e.target.value)}
+                  label={t('পেজ টাইটেল (বাংলা) *', 'Page Title (Bangla) *')}
+                  value={aboutTitleBn}
+                  onChange={(e) => setAboutTitleBn(e.target.value)}
+                  required
                 />
                 <Input
-                  label="প্রেরকের ফোন (Sender Phone)"
-                  value={courierSenderPhone}
-                  onChange={(e) => setCourierSenderPhone(e.target.value)}
+                  label="Page Title (English) *"
+                  value={aboutTitleEn}
+                  onChange={(e) => setAboutTitleEn(e.target.value)}
+                  required
                 />
               </div>
-              <div className="grid grid-cols-3 gap-2">
-                <div className="col-span-2">
-                  <Input
-                    label="প্রেরকের রিটার্ন ঠিকানা (Sender Return Address)"
-                    value={courierSenderAddressBn}
-                    onChange={(e) => setCourierSenderAddressBn(e.target.value)}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <Input
+                  label={t('পেজ সাবটাইটেল (বাংলা) *', 'Page Subtitle (Bangla) *')}
+                  value={aboutSubtitleBn}
+                  onChange={(e) => setAboutSubtitleBn(e.target.value)}
+                  required
+                />
+                <Input
+                  label="Page Subtitle (English) *"
+                  value={aboutSubtitleEn}
+                  onChange={(e) => setAboutSubtitleEn(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <Input
+                  label={t('গল্প ও দর্শন শিরোনাম (বাংলা) *', 'Story Title (Bangla) *')}
+                  value={storyTitleBn}
+                  onChange={(e) => setStoryTitleBn(e.target.value)}
+                  required
+                />
+                <Input
+                  label="Story Title (English) *"
+                  value={storyTitleEn}
+                  onChange={(e) => setStoryTitleEn(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="brand-story-p1-bn" className="block font-medium text-ink mb-1.5">
+                    {t('আমাদের গল্প প্যারাগ্রাফ ১ (বাংলা) *', 'Our Story Paragraph 1 (Bangla) *')}
+                  </label>
+                  <textarea
+                    id="brand-story-p1-bn"
+                    rows={3}
+                    value={storyP1Bn}
+                    onChange={(e) => setStoryP1Bn(e.target.value)}
+                    required
+                    className="w-full p-2.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink text-base md:text-xs focus:outline-none focus:border-ink"
                   />
                 </div>
+                <div>
+                  <label htmlFor="brand-story-p1-en" className="block font-medium text-ink mb-1.5">
+                    Our Story Paragraph 1 (English) *
+                  </label>
+                  <textarea
+                    id="brand-story-p1-en"
+                    rows={3}
+                    value={storyP1En}
+                    onChange={(e) => setStoryP1En(e.target.value)}
+                    required
+                    className="w-full p-2.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink text-base md:text-xs focus:outline-none focus:border-ink"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="brand-story-p2-bn" className="block font-medium text-ink mb-1.5">
+                    {t('আমাদের গল্প প্যারাগ্রাফ ২ (বাংলা) *', 'Our Story Paragraph 2 (Bangla) *')}
+                  </label>
+                  <textarea
+                    id="brand-story-p2-bn"
+                    rows={3}
+                    value={storyP2Bn}
+                    onChange={(e) => setStoryP2Bn(e.target.value)}
+                    required
+                    className="w-full p-2.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink text-base md:text-xs focus:outline-none focus:border-ink"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="brand-story-p2-en" className="block font-medium text-ink mb-1.5">
+                    Our Story Paragraph 2 (English) *
+                  </label>
+                  <textarea
+                    id="brand-story-p2-en"
+                    rows={3}
+                    value={storyP2En}
+                    onChange={(e) => setStoryP2En(e.target.value)}
+                    required
+                    className="w-full p-2.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink text-base md:text-xs focus:outline-none focus:border-ink"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <Input
-                  label="প্রেরকের পোস্টকোড"
-                  value={courierSenderPostCode}
-                  onChange={(e) => setCourierSenderPostCode(e.target.value)}
-                  maxLength={4}
+                  label={t('সেন্ট্রাল ওয়্যারহাউস ঠিকানা (বাংলা) *', 'Central Warehouse Address (Bangla) *')}
+                  value={warehouseAddressBn}
+                  onChange={(e) => setWarehouseAddressBn(e.target.value)}
+                  required
+                />
+                <Input
+                  label="Central Warehouse Address (English) *"
+                  value={warehouseAddressEn}
+                  onChange={(e) => setWarehouseAddressEn(e.target.value)}
+                  required
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label htmlFor="control-pathao-item-type" className="block font-medium text-ink mb-1">
-                    Pathao ডিফল্ট ItemType
-                  </label>
-                  <select
-                    id="control-pathao-item-type"
-                    value={pathaoDefaultItemType}
-                    onChange={(e) =>
-                      setPathaoDefaultItemType(
-                        e.target.value as 'parcel' | 'document' | 'fragile'
-                      )
-                    }
-                    className="w-full min-h-[44px] px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
-                  >
-                    <option value="parcel">parcel</option>
-                    <option value="document">document</option>
-                    <option value="fragile">fragile</option>
-                  </select>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <Input
+                  label={t('হেল্পলাইন কর্মঘণ্টা (বাংলা) *', 'Helpline Hours (Bangla) *')}
+                  value={helplineHoursBn}
+                  onChange={(e) => setHelplineHoursBn(e.target.value)}
+                  required
+                />
+                <Input
+                  label="Helpline Hours (English) *"
+                  value={helplineHoursEn}
+                  onChange={(e) => setHelplineHoursEn(e.target.value)}
+                  required
+                />
+              </div>
+
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                disabled={savingAboutPage}
+                className="w-full md:w-auto"
+              >
+                {savingAboutPage
+                  ? t('সংরক্ষণ হচ্ছে...', 'Saving...')
+                  : t('কন্টাক্ট পেজ কনটেন্ট সেভ করুন', 'Save Contact Page Content')}
+              </Button>
+            </form>
+          </Card>
+        </div>
+      )}
+
+      {/* SUB-TAB 2: BRANDING, COURIER DEFAULTS, THRESHOLDS & EMAIL ALERTS */}
+      {controlSubTab === 'operations' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Dynamic Branding, Financial Thresholds, Courier StoreName & Maintenance Mode */}
+          <Card
+            surface="surface"
+            padding="md"
+            className="lg:col-span-6 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-border pb-2.5">
+              <h2 className="text-sm font-bold text-ink flex items-center gap-2">
+                <Settings className="w-4 h-4 text-muted" aria-hidden="true" />
+                <span>
+                  {t(
+                    'ডায়নামিক ব্র্যান্ডিং, কুরিয়ার ডিফল্ট ও থ্রেশহোল্ড',
+                    'Dynamic Branding, Courier Defaults & Thresholds'
+                  )}
+                </span>
+              </h2>
+              <Badge status={maintenanceMode ? 'danger' : 'success'}>
+                {maintenanceMode ? 'Maintenance ON' : 'Storefront Live'}
+              </Badge>
+            </div>
+            <form onSubmit={handleSaveBranding} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input
+                  label={t('বিকাশ মার্চেন্ট নম্বর *', 'bKash Merchant Number *')}
+                  value={bkashManualNumber}
+                  onChange={(e) => setBkashManualNumber(e.target.value)}
+                  required
+                />
+                <Input
+                  label={t('Pathao ডিফল্ট StoreName *', 'Pathao Default StoreName *')}
+                  value={pathaoDefaultStoreName}
+                  onChange={(e) => setPathaoDefaultStoreName(e.target.value)}
+                  placeholder="Panchabindu Store"
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input
+                  label={t('ফ্রি ডেলিভারি থ্রেশহোল্ড (BDT)', 'Free Delivery Threshold (BDT)')}
+                  type="number"
+                  value={freeDeliveryTaka}
+                  onChange={(e) => setFreeDeliveryTaka(e.target.value)}
+                />
+                <Input
+                  label={t('এসক্রো হোল্ড পিরিয়ড (দিন)', 'Escrow Hold Period (Days)')}
+                  type="number"
+                  value={escrowHoldDays}
+                  onChange={(e) => setEscrowHoldDays(e.target.value)}
+                />
+              </div>
+              <div className="border-t border-border pt-3 space-y-3">
+                <p className="font-bold text-ink text-xs">
+                  {t(
+                    'কুরিয়ার প্রেরক ও ডাক বিভাগ ডিফল্ট (Pathao / Steadfast / BD Post)',
+                    'Courier Sender & BD Post Defaults (Pathao / Steadfast / BD Post)'
+                  )}
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <Input
+                    label={t('প্রেরকের নাম (Sender Name)', 'Sender Name')}
+                    value={courierSenderNameBn}
+                    onChange={(e) => setCourierSenderNameBn(e.target.value)}
+                  />
+                  <Input
+                    label={t('প্রেরকের ফোন (Sender Phone)', 'Sender Phone')}
+                    value={courierSenderPhone}
+                    onChange={(e) => setCourierSenderPhone(e.target.value)}
+                  />
                 </div>
-                <div>
-                  <label htmlFor="control-bd-post-service" className="block font-medium text-ink mb-1">
-                    BD Post ডিফল্ট সার্ভিস
-                  </label>
-                  <select
-                    id="control-bd-post-service"
-                    value={defaultBdPostServiceType}
-                    onChange={(e) =>
-                      setDefaultBdPostServiceType(
-                        e.target.value as
-                          | 'gep'
-                          | 'ems'
-                          | 'vpp_cod'
-                          | 'registered_parcel'
-                      )
-                    }
-                    className="w-full min-h-[44px] px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
-                  >
-                    <option value="vpp_cod">VPP / COD</option>
-                    <option value="gep">GEP</option>
-                    <option value="ems">EMS</option>
-                    <option value="registered_parcel">Registered Parcel</option>
-                  </select>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    <Input
+                      label={t('প্রেরকের রিটার্ন ঠিকানা', 'Sender Return Address')}
+                      value={courierSenderAddressBn}
+                      onChange={(e) => setCourierSenderAddressBn(e.target.value)}
+                    />
+                  </div>
+                  <Input
+                    label={t('পোস্টকোড', 'Post Code')}
+                    value={courierSenderPostCode}
+                    onChange={(e) => setCourierSenderPostCode(e.target.value)}
+                    maxLength={4}
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="control-pathao-item-type"
+                      className="block font-medium text-ink mb-1.5"
+                    >
+                      {t('Pathao ডিফল্ট ItemType', 'Pathao Default ItemType')}
+                    </label>
+                    <select
+                      id="control-pathao-item-type"
+                      value={pathaoDefaultItemType}
+                      onChange={(e) =>
+                        setPathaoDefaultItemType(
+                          e.target.value as 'parcel' | 'document' | 'fragile'
+                        )
+                      }
+                      className="w-full min-h-[44px] px-3 rounded-[var(--radius-sm)] border border-border bg-bg text-ink text-base md:text-xs"
+                    >
+                      <option value="parcel">parcel</option>
+                      <option value="document">document</option>
+                      <option value="fragile">fragile</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="control-bd-post-service"
+                      className="block font-medium text-ink mb-1.5"
+                    >
+                      {t('BD Post ডিফল্ট সার্ভিস', 'BD Post Default Service')}
+                    </label>
+                    <select
+                      id="control-bd-post-service"
+                      value={defaultBdPostServiceType}
+                      onChange={(e) =>
+                        setDefaultBdPostServiceType(
+                          e.target.value as
+                            | 'gep'
+                            | 'ems'
+                            | 'vpp_cod'
+                            | 'registered_parcel'
+                        )
+                      }
+                      className="w-full min-h-[44px] px-3 rounded-[var(--radius-sm)] border border-border bg-bg text-ink text-base md:text-xs"
+                    >
+                      <option value="vpp_cod">VPP / COD</option>
+                      <option value="gep">GEP</option>
+                      <option value="ems">EMS</option>
+                      <option value="registered_parcel">Registered Parcel</option>
+                    </select>
+                  </div>
                 </div>
               </div>
-            </div>
-            <label className="flex items-center gap-2 pt-1 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={maintenanceMode}
-                onChange={(e) => setMaintenanceMode(e.target.checked)}
-              />
-              <span className="font-bold text-ink">
-                <LocalizedText source={"মেইনটেন্যান্স মোড সক্রিয় করুন (Storefront Maintenance Banner)"} area="admin" />{" "}</span>
-            </label>
-            <Button
-              type="submit"
-              variant="primary"
-              size="sm"
-              disabled={savingSettings}
-              className="w-full"
-            >
-              {savingSettings
-                ? 'সংরক্ষণ হচ্ছে...'
-                : 'ব্র্যান্ডিং, কুরিয়ার ও থ্রেশহোল্ড সেভ করুন'}
-            </Button>
-          </form>
-        </Card>
+              <label className="flex items-center gap-2.5 min-h-[44px] px-3 py-2 rounded-[var(--radius-sm)] border border-border bg-bg cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="w-4 h-4"
+                  checked={maintenanceMode}
+                  onChange={(e) => setMaintenanceMode(e.target.checked)}
+                />
+                <span className="font-semibold text-ink">
+                  {t(
+                    'মেইনটেন্যান্স মোড সক্রিয় করুন (Storefront Maintenance Banner)',
+                    'Enable Maintenance Mode (Storefront Maintenance Banner)'
+                  )}
+                </span>
+              </label>
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                disabled={savingSettings}
+                className="w-full"
+              >
+                {savingSettings
+                  ? t('সংরক্ষণ হচ্ছে...', 'Saving...')
+                  : t(
+                      'ব্র্যান্ডিং, কুরিয়ার ও থ্রেশহোল্ড সেভ করুন',
+                      'Save Branding, Courier & Thresholds'
+                    )}
+              </Button>
+            </form>
+          </Card>
 
-        {/* Masked Credentials Vault (Never Returns Raw Secret to Browser) */}
-        <Card
-          surface="surface"
-          padding="md"
-          className="lg:col-span-7 space-y-4"
-        >
-          <div className="flex items-center justify-between border-b border-border pb-2">
-            <h2 className="text-sm font-bold text-ink flex items-center gap-2">
-              <KeyRound className="w-4 h-4" aria-hidden="true" />
-              <span><LocalizedText source={"মাস্কড ইন্টিগ্রেশন ক্রেডেনশিয়াল ভল্ট (Server-Side Masked)"} area="admin" /></span>
-            </h2>
-            <Badge status="info"><LocalizedText source={"Zero Raw Key Exposure"} area="admin" /></Badge>
+          {/* Admin email alerts (Resend) */}
+          <Card surface="surface" padding="md" className="lg:col-span-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+              <h2 className="text-sm font-bold text-ink flex items-center gap-2">
+                <Mail className="w-4 h-4 text-muted" aria-hidden="true" />
+                <span>{t('অ্যাডমিন ইমেইল অ্যালার্ট (Resend)', 'Admin Email Alerts (Resend)')}</span>
+              </h2>
+              <Badge status={notificationEmail?.enabled ? 'success' : 'warning'}>
+                {notificationEmail?.enabled ? t('চালু', 'Active') : t('বন্ধ', 'Off')}
+                {' · '}
+                {notificationEmail?.resendKeyConfigured
+                  ? t('কী সংরক্ষিত', 'Key saved')
+                  : t('কী নেই', 'No key')}
+              </Badge>
+            </div>
+
+            <form onSubmit={handleSaveNotificationEmail} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <Input
+                  label={t('অ্যাডমিন ইমেইল (অ্যালার্ট কোথায় যাবে)', 'Admin Email (Recipient)')}
+                  type="email"
+                  value={emailAdminInput}
+                  onChange={(e) => setEmailAdminInput(e.target.value)}
+                  placeholder="owner@yourdomain.com"
+                />
+                <Input
+                  label={t('প্রেরক ইমেইল (Resend-এ ভেরিফাইড)', 'From Email (Verified in Resend)')}
+                  type="email"
+                  value={emailFromInput}
+                  onChange={(e) => setEmailFromInput(e.target.value)}
+                  placeholder="orders@yourdomain.com"
+                />
+              </div>
+
+              <label className="flex items-center gap-2.5 min-h-[44px] px-3 py-2 rounded-[var(--radius-sm)] border border-border bg-bg text-ink font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="w-4 h-4"
+                  checked={emailEnabledInput}
+                  onChange={(e) => setEmailEnabledInput(e.target.checked)}
+                />
+                <span>{t('অর্ডার আপডেট ইমেইল চালু রাখুন', 'Enable order update emails')}</span>
+              </label>
+
+              <fieldset className="space-y-2">
+                <legend className="font-medium text-ink">
+                  {t('কোন কোন ইভেন্টে ইমেইল যাবে', 'Trigger events')}
+                </legend>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {NOTIFICATION_EMAIL_EVENT_OPTIONS.map((option) => (
+                    <label
+                      key={option.key}
+                      className="flex items-center gap-2 min-h-[44px] px-2.5 rounded-[var(--radius-sm)] border border-border bg-bg cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        className="w-4 h-4"
+                        checked={emailEventInputs[option.key] !== false}
+                        onChange={(e) =>
+                          setEmailEventInputs((prev) => ({
+                            ...prev,
+                            [option.key]: e.target.checked,
+                          }))
+                        }
+                      />
+                      <span className="text-ink">{bn ? option.bn : option.en}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" variant="primary" size="sm" disabled={savingEmailSettings}>
+                  {t('ইমেইল সেটিংস সংরক্ষণ', 'Save Email Settings')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={sendingTestEmail}
+                  onClick={() => void handleSendTestEmail()}
+                >
+                  {t('টেস্ট ইমেইল পাঠান', 'Send Test Email')}
+                </Button>
+              </div>
+            </form>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end border-t border-border pt-3">
+              <div className="sm:col-span-8">
+                <Input
+                  label="Resend API Key (re_...)"
+                  type="password"
+                  value={resendKeyInput}
+                  onChange={(e) => setResendKeyInput(e.target.value)}
+                  placeholder="re_xxxxxxxx"
+                />
+              </div>
+              <div className="sm:col-span-4">
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  className="w-full"
+                  disabled={savingResendKey || resendKeyInput.trim().length < 6}
+                  onClick={() => void handleSaveResendKey()}
+                >
+                  {t('কী সংরক্ষণ করুন', 'Save Key')}
+                </Button>
+              </div>
+            </div>
+            <p className="text-[11px] text-muted leading-relaxed">
+              {t(
+                'resend.com → Domains-এ ডোমেইন ভেরিফাই করে re_ কী নিন। কী AES-256-GCM এনক্রিপ্টেড অবস্থায় সার্ভারে থাকে; ব্রাউজারে কখনোই ফেরত আসে না।',
+                'Verify your domain in Resend → Domains and paste your re_ key. Keys are encrypted at rest with AES-256-GCM and never returned to the browser.'
+              )}
+            </p>
+
+            <div className="border-t border-border pt-3 text-xs space-y-2">
+              <p className="font-semibold text-ink">
+                {t('সাম্প্রতিক ইমেইল ডেলিভারি', 'Recent Email Deliveries')}
+              </p>
+              {notificationEmailLogs.length === 0 ? (
+                <p className="text-muted text-[11px]">
+                  {t('এখনো কোনো ইমেইল পাঠানো হয়নি।', 'No emails sent yet.')}
+                </p>
+              ) : (
+                <ul className="divide-y divide-border border border-border rounded-[var(--radius-sm)] bg-bg">
+                  {notificationEmailLogs.map((entry) => (
+                    <li key={entry.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                      <span className="min-w-0 truncate text-ink">{entry.subject}</span>
+                      <span className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono text-[10px] text-muted tabular-nums">
+                          {new Date(entry.createdAt).toLocaleString(bn ? 'bn-BD' : 'en-GB')}
+                        </span>
+                        <Badge status={entry.status === 'sent' ? 'success' : 'danger'}>
+                          {entry.status === 'sent' ? t('পাঠানো হয়েছে', 'Sent') : t('ব্যর্থ', 'Failed')}
+                        </Badge>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* SUB-TAB 3: MASKED CREDENTIALS VAULT */}
+      {controlSubTab === 'vault' && (
+        <Card surface="surface" padding="md" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+            <div>
+              <h2 className="text-sm font-bold text-ink flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-muted" aria-hidden="true" />
+                <span>
+                  {t(
+                    'মাস্কড ইন্টিগ্রেশন ক্রেডেনশিয়াল ভল্ট (Server-Side Masked)',
+                    'Masked Integration Credential Vault (Server-Side Masked)'
+                  )}
+                </span>
+              </h2>
+              <p className="text-xs text-muted mt-0.5">
+                {t(
+                  'সমস্ত API কী ও সিক্রেট সার্ভারে এনক্রিপ্টেড থাকে; ব্রাউজারে কেবল মাস্কড প্রিভিউ প্রদর্শিত হয়।',
+                  'All API keys and secrets are stored server-side; only masked previews are exposed to the browser.'
+                )}
+              </p>
+            </div>
+            <Badge status="info">
+              <LocalizedText source="Zero Raw Key Exposure" area="admin" />
+            </Badge>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs items-end">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 text-xs items-end p-3.5 rounded-[var(--radius-md)] border border-border bg-bg">
             <div className="sm:col-span-5">
-              <label htmlFor="control-center-cred-key" className="block font-medium text-ink mb-1">
-                <LocalizedText source={"ইন্টিগ্রেশন কী নির্বাচন করুন"} area="admin" />{" "}</label>
+              <label htmlFor="control-center-cred-key" className="block font-medium text-ink mb-1.5">
+                {t('ইন্টিগ্রেশন কী নির্বাচন করুন', 'Select Integration Key')}
+              </label>
               <select
                 id="control-center-cred-key"
                 value={selectedCredKey}
                 onChange={(e) =>
-                  setSelectedCredKey(
-                    e.target.value as IntegrationCredentialKey
-                  )
+                  setSelectedCredKey(e.target.value as IntegrationCredentialKey)
                 }
-                className="w-full min-h-[44px] px-2 rounded-[var(--radius-md)] border border-border bg-bg text-ink font-mono text-base md:text-xs"
+                className="w-full min-h-[44px] px-3 rounded-[var(--radius-sm)] border border-border bg-surface text-ink font-mono text-base md:text-xs"
               >
                 {maskedCredentials.map((c) => (
                   <option key={c.keyName} value={c.keyName}>
@@ -2614,482 +3117,209 @@ export function SuperAdminControlCenterPanel({
             </div>
             <div className="sm:col-span-4">
               <Input
-                label="নতুন সিক্রেট টোকেন / API Key"
+                label={t('নতুন সিক্রেট টোকেন / API Key', 'New Secret Token / API Key')}
                 type="password"
                 value={rawSecretInput}
                 onChange={(e) => setRawSecretInput(e.target.value)}
                 placeholder="sk_live_..."
               />
             </div>
-            <div className="sm:col-span-3 flex gap-1.5">
+            <div className="sm:col-span-3 flex gap-2">
               <Button
                 type="button"
                 variant="primary"
                 size="sm"
+                className="flex-1"
                 disabled={savingCred}
                 onClick={() => void handleSaveOrRevokeCredential('save')}
               >
-                <LocalizedText source={"Save"} area="admin" />{" "}</Button>
+                {t('সংরক্ষণ', 'Save')}
+              </Button>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
+                className="flex-1"
                 disabled={savingCred}
                 onClick={() => void handleSaveOrRevokeCredential('revoke')}
               >
-                <LocalizedText source={"Revoke"} area="admin" />{" "}</Button>
+                {t('প্রত্যাহার', 'Revoke')}
+              </Button>
             </div>
           </div>
 
-          <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] text-xs">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
             {maskedCredentials.map((cred) => (
               <div
                 key={cred.keyName}
-                className="p-2.5 bg-bg flex flex-wrap items-center justify-between gap-2"
+                className="p-3.5 rounded-[var(--radius-md)] border border-border bg-bg flex flex-col justify-between gap-2.5"
               >
-                <div className="space-y-0.5">
-                  <p className="font-bold text-ink flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{localizedField(cred, "labelBn", locale)}</span>
-                    <span className="font-mono text-muted">
-                      ({cred.keyName})
-                    </span>
+                <div className="space-y-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-bold text-ink flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+                      <span>{localizedField(cred, 'labelBn', locale)}</span>
+                    </p>
+                    <Badge status={cred.isConfigured ? 'success' : 'warning'}>
+                      {localizedField(cred, 'statusBadgeBn', locale)}
+                    </Badge>
+                  </div>
+                  <p className="font-mono text-[11px] text-muted">{cred.keyName}</p>
+                  <p className="text-muted text-[11px] leading-relaxed">
+                    {localizedField(cred, 'setupGuideBn', locale)}
                   </p>
-                  <p className="text-muted">{localizedField(cred, "setupGuideBn", locale)}</p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="pt-2 border-t border-border flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-muted">{t('মাস্কড মান:', 'Masked:')}</span>
                   <span className="font-mono text-ink bg-surface px-2 py-0.5 border border-border rounded-[var(--radius-sm)]">
                     {cred.maskedPreview}
                   </span>
-                  <Badge status={cred.isConfigured ? 'success' : 'warning'}>
-                    {localizedField(cred, "statusBadgeBn", locale)}
-                  </Badge>
                 </div>
               </div>
             ))}
           </div>
         </Card>
-      </div>
+      )}
 
-      {/* Admin email alerts (Resend) */}
-      <Card surface="surface" padding="md" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
-          <h2 className="text-sm font-bold text-ink flex items-center gap-1.5">
-            <Mail className="w-4 h-4 text-muted" aria-hidden="true" />
-            <LocalizedText source={"অ্যাডমিন ইমেইল অ্যালার্ট (Resend)"} area="admin" />{" "}
-          </h2>
-          <Badge status={notificationEmail?.enabled ? 'success' : 'warning'}>
-            {notificationEmail?.enabled ? (locale === 'bn' ? 'চালু' : 'Active') : (locale === 'bn' ? 'বন্ধ' : 'Off')}
-            {' · '}
-            {notificationEmail?.resendKeyConfigured
-              ? (locale === 'bn' ? 'কী সংরক্ষিত' : 'Key saved')
-              : (locale === 'bn' ? 'কী নেই' : 'No key')}
-          </Badge>
-        </div>
-
-        <form onSubmit={handleSaveNotificationEmail} className="space-y-3 text-xs">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <Input
-              label="অ্যাডমিন ইমেইল (অ্যালার্ট কোথায় যাবে)"
-              type="email"
-              value={emailAdminInput}
-              onChange={(e) => setEmailAdminInput(e.target.value)}
-              placeholder="owner@yourdomain.com"
-            />
-            <Input
-              label="প্রেরক ইমেইল (Resend-এ ভেরিফাই করা)"
-              type="email"
-              value={emailFromInput}
-              onChange={(e) => setEmailFromInput(e.target.value)}
-              placeholder="orders@yourdomain.com"
-            />
-          </div>
-
-          <label className="flex items-center gap-2 min-h-11 text-ink font-medium">
-            <input
-              type="checkbox"
-              className="w-4 h-4"
-              checked={emailEnabledInput}
-              onChange={(e) => setEmailEnabledInput(e.target.checked)}
-            />
-            <span>
-              <LocalizedText source={"অর্ডার আপডেট ইমেইল চালু রাখুন"} area="admin" />{" "}
-            </span>
-          </label>
-
-          <fieldset className="space-y-1.5">
-            <legend className="font-medium text-ink mb-1">
-              <LocalizedText source={"কোন কোন ইভেন্টে ইমেইল যাবে"} area="admin" />{" "}
-            </legend>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
-              {NOTIFICATION_EMAIL_EVENT_OPTIONS.map((option) => (
-                <label
-                  key={option.key}
-                  className="flex items-center gap-2 min-h-11 px-2 rounded-[var(--radius-sm)] border border-border bg-bg cursor-pointer"
+      {/* SUB-TAB 4: SCHEDULED CRON JOBS & SHA-256 BACKUPS */}
+      {controlSubTab === 'jobs_backups' && (
+        <div className="space-y-5">
+          {/* Scheduled Cron Jobs Dashboard */}
+          <Card surface="surface" padding="md" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+              <h2 className="text-sm font-bold text-ink flex items-center gap-2">
+                <Clock3 className="w-4 h-4 text-muted" aria-hidden="true" />
+                <span>
+                  {t(
+                    'শিডিউলড ব্যাকগ্রাউন্ড জবস ড্যাশবোর্ড (Scheduled Jobs & Manual Run)',
+                    'Scheduled Background Jobs Dashboard'
+                  )}
+                </span>
+              </h2>
+              <Badge status="success">
+                {scheduledJobs.length} {t('ক্রন জবস', 'Cron Jobs')}
+              </Badge>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+              {scheduledJobs.map((job) => (
+                <div
+                  key={job.jobKey}
+                  className="p-3.5 border border-border rounded-[var(--radius-md)] bg-bg flex flex-col justify-between gap-3"
                 >
-                  <input
-                    type="checkbox"
-                    className="w-4 h-4"
-                    checked={emailEventInputs[option.key] !== false}
-                    onChange={(e) =>
-                      setEmailEventInputs((prev) => ({ ...prev, [option.key]: e.target.checked }))
-                    }
-                  />
-                  <span className="text-ink">{locale === 'bn' ? option.bn : option.en}</span>
-                </label>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-bold text-ink">{localizedField(job, 'nameBn', locale)}</p>
+                      <Badge status={job.lastStatus === 'success' ? 'success' : 'info'}>
+                        {job.scheduleCron}
+                      </Badge>
+                    </div>
+                    <p className="text-muted text-[11px] leading-relaxed">
+                      {localizedField(job, 'lastOutputBn', locale)}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between pt-2.5 border-t border-border">
+                    <span className="font-mono text-[11px] text-muted tabular-nums">
+                      {job.lastRunAt
+                        ? `Last: ${new Date(job.lastRunAt).toLocaleTimeString(bn ? 'bn-BD' : 'en-GB')}`
+                        : t('এখনো রান হয়নি', 'Not run yet')}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handleRunCronJobNow(job.jobKey)}
+                      leftIcon={<Play className="w-3.5 h-3.5" aria-hidden="true" />}
+                    >
+                      {t('এখনই চালান', 'Run Now')}
+                    </Button>
+                  </div>
+                </div>
               ))}
             </div>
-          </fieldset>
+          </Card>
 
-          <div className="flex flex-wrap gap-2">
-            <Button type="submit" variant="primary" size="sm" disabled={savingEmailSettings}>
-              <LocalizedText source={"ইমেইল সেটিংস সংরক্ষণ"} area="admin" />{" "}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={sendingTestEmail}
-              onClick={() => void handleSendTestEmail()}
-            >
-              <LocalizedText source={"টেস্ট ইমেইল পাঠান"} area="admin" />{" "}
-            </Button>
-          </div>
-        </form>
-
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end border-t border-border pt-3">
-          <div className="sm:col-span-8">
-            <Input
-              label="Resend API Key (re_...)"
-              type="password"
-              value={resendKeyInput}
-              onChange={(e) => setResendKeyInput(e.target.value)}
-              placeholder="re_xxxxxxxx"
-            />
-          </div>
-          <div className="sm:col-span-4">
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              disabled={savingResendKey || resendKeyInput.trim().length < 6}
-              onClick={() => void handleSaveResendKey()}
-            >
-              <LocalizedText source={"কী সংরক্ষণ করুন"} area="admin" />{" "}
-            </Button>
-          </div>
-        </div>
-        <p className="text-[11px] text-muted leading-relaxed">
-          resend.com → Domains-এ ডোমেইন ভেরিফাই করে re_ কী নিন। কী AES-256-GCM এনক্রিপ্টেড অবস্থায় সার্ভারে থাকে; ব্রাউজারে কখনোই ফেরত আসে না।
-        </p>
-
-        <div className="border-t border-border pt-2 text-xs space-y-1">
-          <p className="font-semibold text-ink">
-            <LocalizedText source={"সাম্প্রতিক ইমেইল ডেলিভারি"} area="admin" />{" "}
-          </p>
-          {notificationEmailLogs.length === 0 ? (
-            <p className="text-muted text-[11px]">
-              <LocalizedText source={"এখনো কোনো ইমেইল পাঠানো হয়নি।"} area="admin" />{" "}
-            </p>
-          ) : (
-            <ul className="divide-y divide-border">
-              {notificationEmailLogs.map((entry) => (
-                <li key={entry.id} className="py-1.5 flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate text-muted">{entry.subject}</span>
-                  <span className="flex items-center gap-2 shrink-0">
-                    <span className="font-mono text-[10px] text-muted">
-                      {new Date(entry.createdAt).toLocaleString('bn-BD')}
-                    </span>
-                    <Badge status={entry.status === 'sent' ? 'success' : 'danger'}>
-                      {entry.status === 'sent'
-                        ? (locale === 'bn' ? 'পাঠানো হয়েছে' : 'Sent')
-                        : (locale === 'bn' ? 'ব্যর্থ' : 'Failed')}
-                    </Badge>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </Card>
-
-      {/* Scheduled Cron Jobs Dashboard */}
-      <Card surface="surface" padding="md" className="space-y-4">
-        <div className="flex items-center justify-between border-b border-border pb-2">
-          <h2 className="text-sm font-bold text-ink">
-            <LocalizedText source={"শিডিউলড ব্যাকগ্রাউন্ড জবস ড্যাশবোর্ড (Scheduled Jobs & Manual Run Now)"} area="admin" />{" "}</h2>
-          <Badge status="success">{scheduledJobs.length} {" "}<LocalizedText source={"ক্রন জবস"} area="admin" /></Badge>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-          {scheduledJobs.map((job) => (
-            <div
-              key={job.jobKey}
-              className="p-3 border border-border rounded-[var(--radius-md)] bg-bg flex flex-col justify-between gap-3"
-            >
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="font-bold text-ink">{localizedField(job, "nameBn", locale)}</p>
-                  <Badge
-                    status={job.lastStatus === 'success' ? 'success' : 'info'}
-                  >
-                    {job.scheduleCron}
-                  </Badge>
+          {/* Disaster Recovery & SHA-256 System Backup Snapshots */}
+          <Card surface="surface" padding="md" className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+              <div className="flex items-start gap-2">
+                <Database className="w-4 h-4 text-muted mt-0.5" aria-hidden="true" />
+                <div>
+                  <h2 className="text-sm font-bold text-ink">
+                    {t(
+                      'সিস্টেম ব্যাকআপ স্ন্যাপশট (SHA-256 চেকসাম)',
+                      'System Backup Snapshots (SHA-256 Checksum)'
+                    )}
+                  </h2>
+                  <p className="text-xs text-muted mt-0.5">
+                    {t(
+                      'অর্ডার, পণ্য, ভেন্ডর লেজার ও অডিট লগের অখণ্ডতা যাচাইকৃত স্ন্যাপশট তৈরি করুন।',
+                      'Generate checksummed snapshots covering orders, products, vendor ledger, and audit logs.'
+                    )}
+                  </p>
                 </div>
-                <p className="text-muted">{localizedField(job, "lastOutputBn", locale)}</p>
               </div>
-              <div className="flex items-center justify-between pt-2 border-t border-border">
-                <span className="font-mono text-[11px] text-muted">
-                  {job.lastRunAt
-                    ? `Last: ${new Date(job.lastRunAt).toLocaleTimeString('bn-BD')}`
-                    : 'Not run yet'}
-                </span>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  disabled={creatingSnapshot}
+                  onClick={() => void handleCreateSystemBackupSnapshot()}
+                >
+                  {creatingSnapshot
+                    ? t('তৈরি হচ্ছে...', 'Creating...')
+                    : t('নতুন SHA-256 স্ন্যাপশট', 'Create SHA-256 Snapshot')}
+                </Button>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => void handleRunCronJobNow(job.jobKey)}
-                  leftIcon={
-                    <Play className="w-3.5 h-3.5" aria-hidden="true" />
-                  }
+                  onClick={handleDownloadBackupJson}
+                  leftIcon={<Download className="w-3.5 h-3.5" aria-hidden="true" />}
                 >
-                  <LocalizedText source={"Run Now"} area="admin" />{" "}</Button>
+                  {t('কনফিগ JSON এক্সপোর্ট', 'Export Config JSON')}
+                </Button>
               </div>
             </div>
-          ))}
-        </div>
-      </Card>
 
-      {/* Disaster Recovery & SHA-256 System Backup Snapshots */}
-      <Card surface="surface" padding="md" className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
-          <div>
-            <h2 className="text-sm font-bold text-ink">
-              {locale === 'bn'
-                ? 'সিস্টেম ব্যাকআপ স্ন্যাপশট (SHA-256 চেকসাম)'
-                : 'System Backup Snapshots (SHA-256 Checksum)'}
-            </h2>
-            <p className="text-xs text-muted mt-0.5">
-              {locale === 'bn'
-                ? 'অর্ডার, পণ্য, ভেন্ডর লেজার ও অডিট লগের অখণ্ডতা যাচাইকৃত স্ন্যাপশট তৈরি করুন।'
-                : 'Generate checksummed snapshots covering orders, products, vendor ledger, and audit logs.'}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              disabled={creatingSnapshot}
-              onClick={() => void handleCreateSystemBackupSnapshot()}
-            >
-              {creatingSnapshot
-                ? locale === 'bn'
-                  ? 'তৈরি হচ্ছে...'
-                  : 'Creating...'
-                : locale === 'bn'
-                  ? 'নতুন SHA-256 স্ন্যাপশট'
-                  : 'Create SHA-256 Snapshot'}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleDownloadBackupJson}
-              leftIcon={<Download className="w-3.5 h-3.5" aria-hidden="true" />}
-            >
-              {locale === 'bn' ? 'কনফিগ JSON এক্সপোর্ট' : 'Export Config JSON'}
-            </Button>
-          </div>
-        </div>
-
-        {backupSnapshots.length === 0 ? (
-          <p className="text-xs text-muted">
-            {locale === 'bn'
-              ? 'এখনো কোনো SHA-256 ব্যাকআপ স্ন্যাপশট তৈরি হয়নি।'
-              : 'No SHA-256 backup snapshots created yet.'}
-          </p>
-        ) : (
-          <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-bg text-xs">
-            {backupSnapshots.slice(0, 10).map((snap) => (
-              <div
-                key={snap.snapshotId}
-                className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-              >
-                <div className="space-y-0.5 min-w-0">
-                  <p className="font-mono font-semibold text-ink">
-                    {snap.snapshotId}{' '}
-                    <span className="text-muted font-normal">
-                      · SHA256: {snap.sha256Checksum.slice(0, 16)}…
+            {backupSnapshots.length === 0 ? (
+              <p className="text-xs text-muted">
+                {t(
+                  'এখনো কোনো SHA-256 ব্যাকআপ স্ন্যাপশট তৈরি হয়নি।',
+                  'No SHA-256 backup snapshots created yet.'
+                )}
+              </p>
+            ) : (
+              <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-bg text-xs">
+                {backupSnapshots.slice(0, 10).map((snap) => (
+                  <div
+                    key={snap.snapshotId}
+                    className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <p className="font-mono font-semibold text-ink">
+                        {snap.snapshotId}{' '}
+                        <span className="text-muted font-normal">
+                          · SHA256: {snap.sha256Checksum.slice(0, 16)}…
+                        </span>
+                      </p>
+                      <p className="text-muted tabular-nums">
+                        {snap.totalOrdersCount} orders · {snap.totalProductsCount} products ·{' '}
+                        {snap.totalVendorsCount} vendors · {snap.totalLedgerEntriesCount} ledger ·{' '}
+                        {(snap.payloadSizeBytes / 1024).toFixed(1)} KB
+                      </p>
+                    </div>
+                    <span className="font-mono text-[11px] text-muted tabular-nums shrink-0">
+                      @{snap.createdByUsername} ·{' '}
+                      {new Date(snap.createdAt).toLocaleString(bn ? 'bn-BD' : 'en-GB')}
                     </span>
-                  </p>
-                  <p className="text-muted tabular-nums">
-                    {snap.totalOrdersCount} orders · {snap.totalProductsCount} products ·{' '}
-                    {snap.totalVendorsCount} vendors · {snap.totalLedgerEntriesCount} ledger ·{' '}
-                    {(snap.payloadSizeBytes / 1024).toFixed(1)} KB
-                  </p>
-                </div>
-                <span className="font-mono text-[11px] text-muted tabular-nums shrink-0">
-                  @{snap.createdByUsername} ·{' '}
-                  {new Date(snap.createdAt).toLocaleString(locale === 'bn' ? 'bn-BD' : 'en-GB')}
-                </span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        )}
-      </Card>
-
-      {/* Contact Page & About Us Content Editor */}
-      <Card surface="surface" padding="md" className="space-y-4">
-        <div className="border-b border-border pb-2">
-          <h2 className="text-sm font-bold text-ink flex items-center gap-2">
-            <Settings className="w-4 h-4 text-amber-600" aria-hidden="true" />
-            <span><LocalizedText source={"কন্টাক্ট ও আমাদের পরিচিতি পেজ কনটেন্ট এডিটর (Page Content Editor)"} area="admin" /></span>
-          </h2>
-          <p className="text-xs text-muted mt-0.5">
-            <LocalizedText source={"স্টোরফ্রন্টের \"যোগাযোগ ও পরিচিতি\" পেজের সকল টেক্সট, হেডলাইন, ঠিকানা ও হেল্পলাইন আওয়ার্স সরাসরি সম্পাদনা করুন"} area="admin" />{" "}</p>
+            )}
+          </Card>
         </div>
-
-        <form onSubmit={handleSaveAboutPage} className="space-y-4 text-xs">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <Input
-              label="পেজ টাইটেল (বাংলা) *"
-              value={aboutTitleBn}
-              onChange={(e) => setAboutTitleBn(e.target.value)}
-              required
-            />
-            <Input
-              label="Page Title (English) *"
-              value={aboutTitleEn}
-              onChange={(e) => setAboutTitleEn(e.target.value)}
-              required
-            />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <Input
-              label="পেজ সাবটাইটেল (বাংলা) *"
-              value={aboutSubtitleBn}
-              onChange={(e) => setAboutSubtitleBn(e.target.value)}
-              required
-            />
-            <Input
-              label="Page Subtitle (English) *"
-              value={aboutSubtitleEn}
-              onChange={(e) => setAboutSubtitleEn(e.target.value)}
-              required
-            />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <Input
-              label="গল্প ও দর্শন শিরোনাম (বাংলা) *"
-              value={storyTitleBn}
-              onChange={(e) => setStoryTitleBn(e.target.value)}
-              required
-            />
-            <Input
-              label="Story Title (English) *"
-              value={storyTitleEn}
-              onChange={(e) => setStoryTitleEn(e.target.value)}
-              required
-            />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="brand-story-p1-bn" className="block font-medium text-ink mb-1">
-                <LocalizedText source={"আমাদের গল্প প্যারাগ্রাফ ১ (বাংলা) *"} area="admin" />{" "}</label>
-              <textarea
-                id="brand-story-p1-bn"
-                rows={3}
-                value={storyP1Bn}
-                onChange={(e) => setStoryP1Bn(e.target.value)}
-                required
-                className="w-full p-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs focus:outline-none focus:border-ink"
-              />
-            </div>
-            <div>
-              <label htmlFor="brand-story-p1-en" className="block font-medium text-ink mb-1">
-                <LocalizedText source={"Our Story Paragraph 1 (English) *"} area="admin" />{" "}</label>
-              <textarea
-                id="brand-story-p1-en"
-                rows={3}
-                value={storyP1En}
-                onChange={(e) => setStoryP1En(e.target.value)}
-                required
-                className="w-full p-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs focus:outline-none focus:border-ink"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-              <label htmlFor="brand-story-p2-bn" className="block font-medium text-ink mb-1">
-                <LocalizedText source={"আমাদের গল্প প্যারাগ্রাফ ২ (বাংলা) *"} area="admin" />{" "}</label>
-              <textarea
-                id="brand-story-p2-bn"
-                rows={3}
-                value={storyP2Bn}
-                onChange={(e) => setStoryP2Bn(e.target.value)}
-                required
-                className="w-full p-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs focus:outline-none focus:border-ink"
-              />
-            </div>
-            <div>
-              <label htmlFor="brand-story-p2-en" className="block font-medium text-ink mb-1">
-                <LocalizedText source={"Our Story Paragraph 2 (English) *"} area="admin" />{" "}</label>
-              <textarea
-                id="brand-story-p2-en"
-                rows={3}
-                value={storyP2En}
-                onChange={(e) => setStoryP2En(e.target.value)}
-                required
-                className="w-full p-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs focus:outline-none focus:border-ink"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <Input
-              label="সেন্ট্রাল ওয়্যারহাউস ঠিকানা (বাংলা) *"
-              value={warehouseAddressBn}
-              onChange={(e) => setWarehouseAddressBn(e.target.value)}
-              required
-            />
-            <Input
-              label="Central Warehouse Address (English) *"
-              value={warehouseAddressEn}
-              onChange={(e) => setWarehouseAddressEn(e.target.value)}
-              required
-            />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <Input
-              label="হেল্পলাইন কর্মঘণ্টা (বাংলা) *"
-              value={helplineHoursBn}
-              onChange={(e) => setHelplineHoursBn(e.target.value)}
-              required
-            />
-            <Input
-              label="Helpline Hours (English) *"
-              value={helplineHoursEn}
-              onChange={(e) => setHelplineHoursEn(e.target.value)}
-              required
-            />
-          </div>
-
-          <Button
-            type="submit"
-            variant="primary"
-            size="sm"
-            disabled={savingAboutPage}
-            className="w-full md:w-auto"
-          >
-            {savingAboutPage ? 'সংরক্ষণ হচ্ছে...' : 'কন্টাক্ট পেজ কনটেন্ট সেভ করুন'}
-          </Button>
-        </form>
-      </Card>
+      )}
     </section>
   );
 }

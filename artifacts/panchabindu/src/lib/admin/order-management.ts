@@ -14,6 +14,7 @@ export type OrderStageTab =
 export type OrderQueueFilter =
   | 'ALL'
   | 'MISSING_COURIER'
+  | 'HIGH_RISK'
   | 'CALL_TO_CONFIRM'
   | 'FIX_ADDRESS'
   | 'VERIFY_BKASH_TRX'
@@ -52,6 +53,66 @@ export const ORDER_STATUS_META: Record<
   returned: { bn: 'রিটার্ন হয়েছে', en: 'Returned', tone: 'rose' },
   cancelled: { bn: 'বাতিল', en: 'Cancelled', tone: 'muted' },
 };
+
+export type OrderRiskTier = 'low' | 'medium' | 'high';
+
+export interface OrderRiskSummary {
+  score: number;
+  tier: OrderRiskTier;
+  tone: 'emerald' | 'amber' | 'rose';
+  labelBn: string;
+  labelEn: string;
+  isDuplicateFlagged: boolean;
+  isAdvanceMandatory: boolean;
+}
+
+/** Resolves display tier, tone, and flags from an order's 0..100 risk score. */
+export function resolveOrderRiskSummary(
+  ord: Partial<OrderGridRowDTO>
+): OrderRiskSummary {
+  const rawScore =
+    typeof ord.riskScore === 'number' && Number.isFinite(ord.riskScore)
+      ? ord.riskScore
+      : 0;
+  const score = Math.max(0, Math.min(100, Math.round(rawScore)));
+  const isDuplicateFlagged = Boolean(ord.isDuplicateFlagged);
+  const isAdvanceMandatory = Boolean(ord.isAdvanceMandatory);
+
+  const tier: OrderRiskTier =
+    score >= 70 ? 'high' : score >= 40 ? 'medium' : 'low';
+
+  if (tier === 'high') {
+    return {
+      score,
+      tier,
+      tone: 'rose',
+      labelBn: 'উচ্চ ঝুঁকি',
+      labelEn: 'High Risk',
+      isDuplicateFlagged,
+      isAdvanceMandatory,
+    };
+  }
+  if (tier === 'medium') {
+    return {
+      score,
+      tier,
+      tone: 'amber',
+      labelBn: 'মাঝারি ঝুঁকি',
+      labelEn: 'Medium Risk',
+      isDuplicateFlagged,
+      isAdvanceMandatory,
+    };
+  }
+  return {
+    score,
+    tier,
+    tone: 'emerald',
+    labelBn: 'কম ঝুঁকি',
+    labelEn: 'Low Risk',
+    isDuplicateFlagged,
+    isAdvanceMandatory,
+  };
+}
 
 export interface OrderPaymentSummary {
   totalPoisha: number;
@@ -471,6 +532,10 @@ export function filterOrdersMinimal<T extends Partial<OrderGridRowDTO>>(
     }
     if (filters.queueFilter === 'MISSING_COURIER') {
       if (!ord.courierReadiness || ord.courierReadiness.isReady) {
+        return false;
+      }
+    } else if (filters.queueFilter === 'HIGH_RISK') {
+      if (resolveOrderRiskSummary(ord).tier !== 'high') {
         return false;
       }
     } else if (filters.queueFilter !== 'ALL') {

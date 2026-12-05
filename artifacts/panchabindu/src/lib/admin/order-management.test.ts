@@ -6,6 +6,7 @@ import {
   getAllowedNextStatuses,
   isSafeHttpUrl,
   normalizeBdPostServiceType,
+  resolveOrderRiskSummary,
   resolveOrderTrackingDisplay,
   summarizeOrderStages,
   validateDispatchInput,
@@ -286,5 +287,53 @@ describe('order-management pure helpers', () => {
     assert.equal(legacyDisplay.hasInvalidTrackingCode, true);
     assert.equal(legacyDisplay.trackingUrl, null);
     assert.equal(legacyDisplay.hasTracking, false);
+  });
+
+  it('resolves risk status tiers, flags, and filters high-risk orders cleanly', () => {
+    const low = resolveOrderRiskSummary({ riskScore: 15 });
+    assert.equal(low.tier, 'low');
+    assert.equal(low.tone, 'emerald');
+    assert.equal(low.score, 15);
+    assert.equal(low.labelBn, 'কম ঝুঁকি');
+    assert.equal(low.labelEn, 'Low Risk');
+
+    const medium = resolveOrderRiskSummary({
+      riskScore: 48,
+      isDuplicateFlagged: true,
+    });
+    assert.equal(medium.tier, 'medium');
+    assert.equal(medium.tone, 'amber');
+    assert.equal(medium.isDuplicateFlagged, true);
+    assert.equal(medium.isAdvanceMandatory, false);
+
+    const high = resolveOrderRiskSummary({
+      riskScore: 120,
+      isAdvanceMandatory: true,
+    });
+    assert.equal(high.tier, 'high');
+    assert.equal(high.tone, 'rose');
+    assert.equal(high.score, 100);
+    assert.equal(high.isAdvanceMandatory, true);
+
+    const missing = resolveOrderRiskSummary({});
+    assert.equal(missing.tier, 'low');
+    assert.equal(missing.score, 0);
+
+    const filteredHighRisk = filterOrdersMinimal(
+      [
+        { orderNo: 'ORD-L', riskScore: 15 },
+        { orderNo: 'ORD-M', riskScore: 55 },
+        { orderNo: 'ORD-H', riskScore: 82 },
+      ],
+      {
+        stage: 'all',
+        queueFilter: 'HIGH_RISK',
+        search: '',
+      }
+    );
+    assert.deepEqual(
+      filteredHighRisk.map((o) => o.orderNo),
+      ['ORD-H']
+    );
   });
 });

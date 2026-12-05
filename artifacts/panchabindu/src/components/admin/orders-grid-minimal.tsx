@@ -13,6 +13,9 @@ import {
   Printer,
   RefreshCw,
   Search,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
   Truck,
   Wallet,
 } from 'lucide-react';
@@ -24,9 +27,11 @@ import {
   ORDER_STATUS_META,
   computeOrderPaymentSummary,
   getAllowedSecondaryStatuses,
+  resolveOrderRiskSummary,
   resolveOrderTrackingDisplay,
   summarizeOrderStages,
   type OrderQueueFilter,
+  type OrderRiskSummary,
   type OrderStageTab,
   type PendingMfsSubmissionLike,
 } from '@/lib/admin/order-management';
@@ -115,6 +120,17 @@ function getStatusToneClass(status: OrderStatus | undefined): string {
   }
 }
 
+function getRiskToneClasses(tone: OrderRiskSummary['tone']): string {
+  switch (tone) {
+    case 'rose':
+      return 'border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-400 bg-bg';
+    case 'amber':
+      return 'border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-400 bg-bg';
+    default:
+      return 'border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 bg-bg';
+  }
+}
+
 function formatShortOrderDate(iso: string | undefined, locale: 'bn' | 'en'): string {
   if (!iso) return '';
   const d = new Date(iso);
@@ -180,6 +196,11 @@ export function OrdersGridMinimal({
 
   const missingCourierCount = React.useMemo(
     () => orders.filter((o) => o.courierReadiness && !o.courierReadiness.isReady).length,
+    [orders]
+  );
+
+  const highRiskCount = React.useMemo(
+    () => orders.filter((o) => resolveOrderRiskSummary(o).tier === 'high').length,
     [orders]
   );
 
@@ -354,6 +375,64 @@ export function OrdersGridMinimal({
     return null;
   };
 
+  const renderRiskStatus = (ord: MinimalOrderRow, layout: 'card' | 'table') => {
+    const risk = resolveOrderRiskSummary(ord);
+    const RiskIcon =
+      risk.tier === 'high'
+        ? ShieldAlert
+        : risk.tier === 'medium'
+          ? Shield
+          : ShieldCheck;
+
+    const badge = (
+      <span
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-sm)] border text-[11px] font-semibold whitespace-nowrap tabular-nums ${getRiskToneClasses(
+          risk.tone
+        )}`}
+      >
+        <RiskIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
+        <span>{bn ? risk.labelBn : risk.labelEn}</span>
+        <span className="font-mono text-[10px] opacity-85">
+          ({formatLocaleNumber(risk.score, locale)})
+        </span>
+      </span>
+    );
+
+    if (layout === 'card') {
+      return (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {badge}
+          {risk.isAdvanceMandatory && (
+            <span className="text-[10px] font-medium text-amber-700 dark:text-amber-400 whitespace-nowrap">
+              · {bn ? 'অগ্রিম আবশ্যক' : 'Advance req.'}
+            </span>
+          )}
+          {risk.isDuplicateFlagged && (
+            <span className="text-[10px] font-medium text-amber-700 dark:text-amber-400 whitespace-nowrap">
+              · {bn ? 'সম্ভাব্য ডুপ্লিকেট' : 'Duplicate'}
+            </span>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-1">
+        {badge}
+        {risk.isAdvanceMandatory && (
+          <p className="text-[10px] font-medium text-amber-700 dark:text-amber-400">
+            {bn ? 'অগ্রিম আবশ্যক' : 'Advance required'}
+          </p>
+        )}
+        {risk.isDuplicateFlagged && (
+          <p className="text-[10px] font-medium text-amber-700 dark:text-amber-400">
+            {bn ? 'সম্ভাব্য ডুপ্লিকেট' : 'Possible duplicate'}
+          </p>
+        )}
+      </div>
+    );
+  };
+
   return (
     <section className="space-y-4">
       {/* 1. Minimalist Page Header */}
@@ -494,6 +573,11 @@ export function OrdersGridMinimal({
                     : `Incomplete Courier Info (${missingCourierCount})`}
                 </option>
               )}
+              <option value="HIGH_RISK">
+                {bn
+                  ? `উচ্চ ঝুঁকি (${formatLocaleNumber(highRiskCount, locale)})`
+                  : `High Risk (${highRiskCount})`}
+              </option>
               <option value="CALL_TO_CONFIRM">
                 {bn ? 'কল বাকি' : 'Pending Call'}
               </option>
@@ -647,6 +731,9 @@ export function OrdersGridMinimal({
                         : ord.status}
                     </span>
                   </div>
+
+                  {/* Risk Status Badge */}
+                  {renderRiskStatus(ord, 'card')}
 
                   {/* Minimalist 3-Column Payment Breakdown */}
                   <div className="grid grid-cols-3 gap-2 py-2 border-y border-border/70 tabular-nums">
@@ -810,10 +897,13 @@ export function OrdersGridMinimal({
                     <th className="py-2.5 px-3 font-semibold">
                       {bn ? 'কুরিয়ার ও ট্র্যাকিং' : 'Courier & Tracking'}
                     </th>
-                    <th className="py-2.5 px-3 font-semibold w-[220px]">
+                    <th className="py-2.5 px-3 font-semibold w-[200px]">
                       {bn ? 'হিসাব' : 'Payment'}
                     </th>
-                    <th className="py-2.5 px-3 font-semibold w-[210px]">
+                    <th className="py-2.5 px-3 font-semibold w-[148px]">
+                      {bn ? 'রিস্ক স্ট্যাটাস' : 'Risk Status'}
+                    </th>
+                    <th className="py-2.5 px-3 font-semibold w-[195px]">
                       {bn ? 'অবস্থা ও পরবর্তী ধাপ' : 'Status & Next Step'}
                     </th>
                     <th className="py-2.5 px-3 font-semibold text-right w-[176px]">
@@ -1052,7 +1142,12 @@ export function OrdersGridMinimal({
                           </div>
                         </td>
 
-                        {/* Column 4: Status & Next Step */}
+                        {/* Column 4: Risk Status */}
+                        <td className="py-3.5 px-3">
+                          {renderRiskStatus(ord, 'table')}
+                        </td>
+
+                        {/* Column 5: Status & Next Step */}
                         <td className="py-3.5 px-3">
                           <div className="space-y-1.5">
                             <p
@@ -1070,7 +1165,7 @@ export function OrdersGridMinimal({
                           </div>
                         </td>
 
-                        {/* Column 5: Minimal Utility Tools */}
+                        {/* Column 6: Minimal Utility Tools */}
                         <td className="py-3.5 px-3 text-right">
                           <div className="inline-flex items-center justify-end gap-1">
                             {!isVendor && ord.customerPhone && (
