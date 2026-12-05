@@ -1805,6 +1805,16 @@ export function createStorefrontOrder(input: CreateOrderInput, customerSessionTo
       };
     }
 
+    if (
+      foundProduct.status === 'archived' ||
+      foundProduct.status === 'draft'
+    ) {
+      return {
+        success: false,
+        errorBn: `"${foundProduct.nameBn}" পণ্যটি বর্তমানে সক্রিয় নয় বা আর্কাইভ করা হয়েছে।`,
+      };
+    }
+
     const trueAvailable = Math.max(
       0,
       Math.min(
@@ -1974,9 +1984,19 @@ function isCustomerPhoneBlacklisted(rawPhone: string): boolean {
 }
 
   const isCustomerBlacklisted = isCustomerPhoneBlacklisted(input.customerPhone);
+  const normalizedCustomerPhone = normalizeBdPhone(input.customerPhone);
+  const customerHistoryOrders = normalizedCustomerPhone
+    ? state.orders.filter(
+        (o) => normalizeBdPhone(o.customerPhone) === normalizedCustomerPhone
+      )
+    : [];
+  const customerTotalOrders = customerHistoryOrders.length;
+  const customerReturnedOrders = customerHistoryOrders.filter(
+    (o) => o.status === 'returned' || o.status === 'return_initiated'
+  ).length;
   const riskEval = calculateOrderRiskScore({
-    customerTotalOrders: 0,
-    customerReturnedOrders: 0,
+    customerTotalOrders,
+    customerReturnedOrders,
     isCustomerBlacklisted,
     addressQualityScore: addrQuality.score,
     districtSuccessRateBp: 9000,

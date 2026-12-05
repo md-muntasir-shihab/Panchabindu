@@ -617,4 +617,73 @@ test('all-stage order editing works on packed, shipped, and advance-paid orders 
   }
 });
 
+test('Smart Order Entry: rejects archived products and incorporates repeat-return history in risk score', () => {
+  const actor = getActorSecurityContext('usr-super-admin')!;
+  const snapshotBefore = readErpState();
+  const sampleProduct = snapshotBefore.products.find((p) => p.variants.some((v) => v.stockAvailable > 0))!;
+  const sampleVariant = sampleProduct.variants.find((v) => v.stockAvailable > 0)!;
+
+  // Archived product must be rejected
+  const origStatus = sampleProduct.status;
+  sampleProduct.status = 'archived';
+  writeErpState(snapshotBefore);
+  try {
+    const archivedTry = createSmartAdminOrder(actor, {
+      idempotencyKey: `smart-arch-${Date.now()}`,
+      customerName: 'Archived Guard',
+      customerPhone: '01755001122',
+      districtId: 47,
+      upazilaId: 365,
+      streetAddress: 'House 2, Road 3, Savar',
+      landmark: '',
+      source: 'facebook',
+      deliveryMethod: 'courier',
+      paymentMethod: 'cod',
+      advancePaidPoisha: 0,
+      customerNote: '',
+      internalStaffNote: '',
+      items: [{ productId: sampleProduct.productId, variantId: sampleVariant.variantId, quantity: 1 }],
+    });
+    assert.equal(archivedTry.success, false);
+  } finally {
+    const restore = readErpState();
+    const p = restore.products.find((x) => x.productId === sampleProduct.productId)!;
+    p.status = origStatus;
+    writeErpState(restore);
+  }
+
+  // Repeat-return customer must reflect returned history in risk score instead of hardcoded (0, 0)
+  const repeatPhone = '01755009988';
+  const freshState = readErpState();
+  freshState.orders.push({
+    ...freshState.orders[0],
+    id: `ord-ret-test-${Date.now()}`,
+    orderNo: `ORD-RET-${Date.now().toString().slice(-4)}`,
+    customerPhone: repeatPhone,
+    status: 'returned',
+  });
+  writeErpState(freshState);
+
+  const repeatOrder = createSmartAdminOrder(actor, {
+    idempotencyKey: `smart-repeat-${Date.now()}`,
+    customerName: 'Repeat Returner',
+    customerPhone: repeatPhone,
+    districtId: 47,
+    upazilaId: 365,
+    streetAddress: 'House 2, Road 3, Savar',
+    landmark: '',
+    source: 'facebook',
+    deliveryMethod: 'courier',
+    paymentMethod: 'cod',
+    advancePaidPoisha: 0,
+    customerNote: '',
+    internalStaffNote: '',
+    duplicateOverrideReason: 'কাস্টমার ফোনে পুনরায় কনফার্ম করেছেন',
+    items: [{ productId: sampleProduct.productId, variantId: sampleVariant.variantId, quantity: 1 }],
+  });
+  assert.equal(repeatOrder.success, true, repeatOrder.errorBn);
+  const createdRec = readErpState().orders.find((o) => o.orderNo === repeatOrder.orderNo)!;
+  assert.ok(createdRec.riskScore > 0, `Expected non-zero risk score for repeat returner, got ${createdRec.riskScore}`);
+});
+
 

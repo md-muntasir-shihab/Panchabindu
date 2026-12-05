@@ -131,6 +131,8 @@ import {
   getThanasByDistrict,
 } from '@/lib/geo/bd-geocode';
 import {
+  applyBasisPointsHalfUp,
+  calculateAutoNetProfit,
   calculateDeliveryCharge,
   formatPoishaToBdt,
 } from '@/lib/money';
@@ -1173,15 +1175,25 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const [securityResetSubmitting, setSecurityResetSubmitting] = React.useState(false);
 
   // Smart Order Entry State
+  const initialSmartDistrictId = 47;
+  const initialSmartUpazilaId = 365;
+  const initialSmartGeo = React.useMemo(
+    () =>
+      resolveCourierGeoForAddress({
+        districtId: initialSmartDistrictId,
+        upazilaId: initialSmartUpazilaId,
+      }),
+    []
+  );
   const [smartPhone, setSmartPhone] = React.useState('');
   const [smartName, setSmartName] = React.useState('');
   const [smartSource, setSmartSource] = React.useState<OrderSource>('facebook');
-  const [smartDistrictId, setSmartDistrictId] = React.useState<number>(47);
-  const [smartUpazilaId, setSmartUpazilaId] = React.useState<number>(365);
-  const [smartPostCode, setSmartPostCode] = React.useState<string>('1209');
-  const [smartRecipientCity, setSmartRecipientCity] = React.useState<string>('Dhaka');
-  const [smartRecipientZone, setSmartRecipientZone] = React.useState<string>('Dhanmondi');
-  const [smartRecipientArea, setSmartRecipientArea] = React.useState<string>('');
+  const [smartDistrictId, setSmartDistrictId] = React.useState<number>(initialSmartDistrictId);
+  const [smartUpazilaId, setSmartUpazilaId] = React.useState<number>(initialSmartUpazilaId);
+  const [smartPostCode, setSmartPostCode] = React.useState<string>(initialSmartGeo.postCode);
+  const [smartRecipientCity, setSmartRecipientCity] = React.useState<string>(initialSmartGeo.recipientCity);
+  const [smartRecipientZone, setSmartRecipientZone] = React.useState<string>(initialSmartGeo.recipientZone);
+  const [smartRecipientArea, setSmartRecipientArea] = React.useState<string>(initialSmartGeo.recipientArea);
   const [smartStreet, setSmartStreet] = React.useState('');
   const [smartLandmark, setSmartLandmark] = React.useState('');
   const [smartVariantId, setSmartVariantId] = React.useState<string>(
@@ -1195,6 +1207,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     'cod' | 'bkash_manual'
   >('cod');
   const [smartTrxId, setSmartTrxId] = React.useState('');
+  const [smartAdvanceTaka, setSmartAdvanceTaka] = React.useState('');
   const [smartStaffNote, setSmartStaffNote] = React.useState('');
   const [smartDupOverride, setSmartDupOverride] = React.useState('');
   const [smartCustomerHistory, setSmartCustomerHistory] = React.useState<{
@@ -1245,7 +1258,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const [customRoleMaxDiscBp, setCustomRoleMaxDiscBp] =
     React.useState<number>(1000);
 
-  const smartOrderSeqRef = React.useRef<number>(100);
+  const createSmartDraftKey = () =>
+    typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const smartDraftKeyRef = React.useRef<string>(createSmartDraftKey());
+  const smartLookupSeqRef = React.useRef<number>(0);
 
   // The only code path that reads /api/admin/workspace. The initial session probe, the post-login
   // refresh, the first-login completion and every workspace mutation resolve through it, so the auth
@@ -1778,6 +1796,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
   const handlePhoneLookupInSmartEntry = async (phoneVal: string) => {
     setSmartPhone(phoneVal);
+    smartDraftKeyRef.current = createSmartDraftKey();
+    const seq = ++smartLookupSeqRef.current;
     const norm = normalizeBdPhone(phoneVal);
     if (!norm) {
       setSmartCustomerHistory(null);
@@ -1792,10 +1812,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           phone: norm,
         }),
       });
+      if (!res.ok) return;
       const data = (await res.json()) as {
         success: boolean;
         history?: typeof smartCustomerHistory;
       };
+      if (seq !== smartLookupSeqRef.current) return;
       if (data.success && data.history) {
         setSmartCustomerHistory(data.history);
         const prof = data.history.savedProfile;
@@ -1805,10 +1827,23 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           }
           if (prof.districtId) setSmartDistrictId(prof.districtId);
           if (prof.upazilaId) setSmartUpazilaId(prof.upazilaId);
-          if (prof.postCode) setSmartPostCode(prof.postCode);
-          if (prof.recipientCity) setSmartRecipientCity(prof.recipientCity);
-          if (prof.recipientZone) setSmartRecipientZone(prof.recipientZone);
-          if (prof.recipientArea) setSmartRecipientArea(prof.recipientArea);
+          const geoFallback = prof.districtId
+            ? resolveCourierGeoForAddress({
+                districtId: prof.districtId,
+                upazilaId: prof.upazilaId,
+                streetAddress: prof.streetAddress || smartStreet,
+              })
+            : null;
+          if (prof.postCode || geoFallback?.postCode) {
+            setSmartPostCode(prof.postCode || geoFallback!.postCode);
+          }
+          if (prof.recipientCity || geoFallback?.recipientCity) {
+            setSmartRecipientCity(prof.recipientCity || geoFallback!.recipientCity);
+          }
+          if (prof.recipientZone || geoFallback?.recipientZone) {
+            setSmartRecipientZone(prof.recipientZone || geoFallback!.recipientZone);
+          }
+          setSmartRecipientArea(prof.recipientArea || geoFallback?.recipientArea || '');
           if (prof.streetAddress && !smartStreet.trim()) {
             setSmartStreet(prof.streetAddress);
           }
@@ -2148,14 +2183,17 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   });
 
   // Smart Order Entry Live Profit & Delivery Calculation
-  const allVariantsFlat = products.flatMap((p) =>
-    (p.variants ?? []).map((v) => ({
-      product: p,
-      variant: v,
-    }))
-  );
+  const allVariantsFlat = products
+    .filter((p) => p.status !== 'archived' && p.status !== 'draft')
+    .flatMap((p) =>
+      (p.variants ?? []).map((v) => ({
+        product: p,
+        variant: v,
+      }))
+    );
   const selectedSmartPair =
     allVariantsFlat.find((x) => x.variant.variantId === smartVariantId) ??
+    allVariantsFlat.find((x) => x.variant.stockAvailable > 0) ??
     allVariantsFlat[0];
 
   const smartDistrict =
@@ -2203,7 +2241,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     customerPhone: smartPhone || '01700000000',
   });
 
-  // Profit-at-Entry (Super Admin Only)
+  // Profit-at-Entry (Super Admin Only — matches createStorefrontOrder server calculation to 1 Poisha)
   const smartSupplierPayablePoisha =
     (selectedSmartPair?.variant.supplierPayablePoisha ?? 0) * smartQuantity;
   const smartDeliverySubsidyPoisha = Math.max(
@@ -2211,11 +2249,20 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     smartDeliveryCalc.actualCourierCostPoisha -
       smartDeliveryCalc.finalChargePoisha
   );
-  const smartEstimatedProfitPoisha =
-    smartLineSubtotalPoisha -
-    smartSupplierPayablePoisha -
-    smartDeliverySubsidyPoisha -
-    (snapshot?.siteSettings?.defaultPackagingCostPoisha ?? 0);
+  const smartTotalPayablePoisha =
+    smartLineSubtotalPoisha + smartDeliveryCalc.finalChargePoisha;
+  const smartCodFeePoisha = applyBasisPointsHalfUp(smartTotalPayablePoisha, 100);
+  const smartEstimatedProfitPoisha = calculateAutoNetProfit({
+    grossDeliveredSalesPoisha: smartLineSubtotalPoisha,
+    supplierPayablePoisha: smartSupplierPayablePoisha,
+    promoDiscountPoisha: 0,
+    adSpendPoisha: 0,
+    packagingCostPoisha: snapshot?.siteSettings?.defaultPackagingCostPoisha ?? 0,
+    unrecoveredCourierChargePoisha: smartDeliverySubsidyPoisha,
+    returnLossPoisha: 0,
+    damageLossPoisha: 0,
+    otherExpensePoisha: smartCodFeePoisha,
+  }).netProfitPoisha;
 
   // Catalog intake for the sidebar badge: "how many products were added this month".
   // Computed inline (no hook) so it stays above any early return in this component.
@@ -3580,10 +3627,39 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (!selectedSmartPair) return;
+                if (selectedSmartPair.variant.stockAvailable < smartQuantity) {
+                  setActionFeedback({
+                    type: 'error',
+                    text:
+                      locale === 'bn'
+                        ? `নির্বাচিত ভ্যারিয়েন্টে পর্যাপ্ত স্টক নেই (মজুত: ${selectedSmartPair.variant.stockAvailable} টি)।`
+                        : `Insufficient stock for the selected variant (${selectedSmartPair.variant.stockAvailable} available).`,
+                  });
+                  return;
+                }
+                const parsedAdvancePoisha =
+                  smartPaymentMethod === 'bkash_manual' && smartAdvanceTaka.trim()
+                    ? Math.round(Number(smartAdvanceTaka) * 100)
+                    : 0;
+                if (
+                  smartPaymentMethod === 'bkash_manual' &&
+                  smartAdvanceTaka.trim() &&
+                  (!Number.isSafeInteger(parsedAdvancePoisha) ||
+                    parsedAdvancePoisha < 0 ||
+                    parsedAdvancePoisha > smartTotalPayablePoisha)
+                ) {
+                  setActionFeedback({
+                    type: 'error',
+                    text:
+                      locale === 'bn'
+                        ? 'দাবিকৃত বিকাশ অগ্রিম ০ থেকে মোট বিলের মধ্যে সঠিক অঙ্ক হতে হবে।'
+                        : 'Claimed bKash advance must be between ৳0 and the total payable amount.',
+                  });
+                  return;
+                }
                 setSmartSubmitting(true);
                 setActionFeedback(null);
-                smartOrderSeqRef.current += 1;
-                const idemKey = `adm-ord-${smartPhone.replace(/\D/g, '')}-${smartOrderSeqRef.current}`;
+                const idemKey = `adm-ord-${smartDraftKeyRef.current}`;
                 try {
                   const res = await fetch('/api/admin/workspace', {
                     method: 'POST',
@@ -3616,7 +3692,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                             : undefined,
                         advancePaidPoisha:
                           smartPaymentMethod === 'bkash_manual'
-                            ? smartDeliveryCalc.finalChargePoisha
+                            ? parsedAdvancePoisha > 0
+                              ? parsedAdvancePoisha
+                              : smartDeliveryCalc.finalChargePoisha
                             : 0,
                         customerNote: '',
                         internalStaffNote: smartStaffNote.trim(),
@@ -3633,30 +3711,49 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   const data = (await res.json()) as {
                     success: boolean;
                     errorBn?: string;
+                    errorEn?: string;
                     orderNo?: string;
                   };
                   if (!res.ok || !data.success) {
                     setActionFeedback({
                       type: 'error',
-                      text: data.errorBn ?? 'অর্ডার তৈরি ব্যর্থ হয়েছে।',
+                      text:
+                        (locale === 'bn' ? data.errorBn : data.errorEn || data.errorBn) ??
+                        (locale === 'bn' ? 'অর্ডার তৈরি ব্যর্থ হয়েছে।' : 'Failed to create smart order.'),
                     });
                   } else {
                     setActionFeedback({
                       type: 'success',
-                      text: `স্মার্ট অর্ডার ${data.orderNo} সফলভাবে তৈরি হয়েছে!`,
+                      text:
+                        locale === 'bn'
+                          ? `স্মার্ট অর্ডার ${data.orderNo} সফলভাবে তৈরি হয়েছে!`
+                          : `Smart order ${data.orderNo} created successfully!`,
                     });
+                    smartDraftKeyRef.current = createSmartDraftKey();
+                    setSmartPhone('');
                     setSmartName('');
                     setSmartStreet('');
                     setSmartLandmark('');
                     setSmartStaffNote('');
                     setSmartDupOverride('');
+                    setSmartTrxId('');
+                    setSmartAdvanceTaka('');
+                    setSmartQuantity(1);
+                    setSmartPaymentMethod('cod');
+                    setSmartCustomerHistory(null);
+                    setSmartDistrictId(initialSmartDistrictId);
+                    setSmartUpazilaId(initialSmartUpazilaId);
+                    setSmartPostCode(initialSmartGeo.postCode);
+                    setSmartRecipientCity(initialSmartGeo.recipientCity);
+                    setSmartRecipientZone(initialSmartGeo.recipientZone);
+                    setSmartRecipientArea(initialSmartGeo.recipientArea);
                     await fetchWorkspace();
                     setActiveTab('orders_grid');
                   }
                 } catch {
                   setActionFeedback({
                     type: 'error',
-                    text: 'নেটওয়ার্ক ত্রুটি।',
+                    text: locale === 'bn' ? 'নেটওয়ার্ক ত্রুটি।' : 'Network error. Please retry.',
                   });
                 } finally {
                   setSmartSubmitting(false);
@@ -3885,15 +3982,27 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                     </label>
                     <select
                       aria-label={uiText("Select product variant", locale)}
-                      value={smartVariantId}
-                      onChange={(e) => setSmartVariantId(e.target.value)}
-                      className="w-full min-h-[44px] px-3 py-2 text-xs sm:text-sm bg-bg text-ink border border-border rounded-[var(--radius-md)]"
+                      value={selectedSmartPair?.variant.variantId ?? smartVariantId}
+                      onChange={(e) => {
+                        setSmartVariantId(e.target.value);
+                        setSmartQuantity(1);
+                      }}
+                      className="w-full min-h-[44px] px-3 py-2 text-base md:text-sm bg-bg text-ink border border-border rounded-[var(--radius-md)]"
                     >
                       {allVariantsFlat.map(({ product: p, variant: v }) => (
-                        <option key={v.variantId} value={v.variantId}>
+                        <option
+                          key={v.variantId}
+                          value={v.variantId}
+                          disabled={v.stockAvailable <= 0}
+                        >
                           {locale === 'bn' ? p.nameBn : p.nameEn} — {locale === 'bn' ? v.titleBn : v.titleEn} {" "}<LocalizedText source={"(SKU:"} area="admin" />{" "}{v.publicSku} · {locale === 'bn' ? 'স্টক:' : 'Stock:'}{' '}
                           {v.stockAvailable} · {locale === 'bn' ? 'দাম:' : 'Price:'}{' '}
-                          {formatPoishaToBdt(v.salePricePoisha, locale)})
+                          {formatPoishaToBdt(v.salePricePoisha, locale)}
+                          {v.stockAvailable <= 0
+                            ? locale === 'bn'
+                              ? ' (স্টক শেষ)'
+                              : ' (Out of stock)'
+                            : ''}
                         </option>
                       ))}
                     </select>
@@ -3903,18 +4012,22 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                     label={locale === 'bn' ? 'পরিমাণ (Quantity) *' : 'Quantity *'}
                     type="number"
                     min={1}
-                    max={selectedSmartPair?.variant.stockAvailable ?? 10}
+                    max={Math.max(1, selectedSmartPair?.variant.stockAvailable ?? 1)}
                     value={String(smartQuantity)}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const maxAvail = Math.max(
+                        1,
+                        selectedSmartPair?.variant.stockAvailable ?? 1
+                      );
                       setSmartQuantity(
-                        Math.max(1, Number(e.target.value) || 1)
-                      )
-                    }
+                        Math.min(maxAvail, Math.max(1, Math.floor(Number(e.target.value) || 1)))
+                      );
+                    }}
                     required
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <label className="block text-xs font-medium text-ink">
                       {locale === 'bn' ? 'ডেলিভারি মাধ্যম' : 'Delivery Method'}
@@ -3927,7 +4040,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                           e.target.value as 'courier' | 'post_office'
                         )
                       }
-                      className="w-full min-h-[44px] px-3 py-2 text-xs bg-bg text-ink border border-border rounded-[var(--radius-md)]"
+                      className="w-full min-h-[44px] px-3 py-2 text-base md:text-xs bg-bg text-ink border border-border rounded-[var(--radius-md)]"
                     >
                       <option value="courier">{locale === 'bn' ? 'কুরিয়ার হোম ডেলিভারি' : 'Courier Home Delivery'}</option>
                       <option value="post_office">
@@ -3943,12 +4056,17 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                     <select
                       aria-label={uiText("Payment method", locale)}
                       value={smartPaymentMethod}
-                      onChange={(e) =>
-                        setSmartPaymentMethod(
-                          e.target.value as 'cod' | 'bkash_manual'
-                        )
-                      }
-                      className="w-full min-h-[44px] px-3 py-2 text-xs bg-bg text-ink border border-border rounded-[var(--radius-md)]"
+                      onChange={(e) => {
+                        const nextMethod = e.target.value as 'cod' | 'bkash_manual';
+                        setSmartPaymentMethod(nextMethod);
+                        if (nextMethod !== 'bkash_manual') {
+                          setSmartTrxId('');
+                          setSmartAdvanceTaka('');
+                        } else if (!smartAdvanceTaka && smartDeliveryCalc.finalChargePoisha > 0) {
+                          setSmartAdvanceTaka(String(smartDeliveryCalc.finalChargePoisha / 100));
+                        }
+                      }}
+                      className="w-full min-h-[44px] px-3 py-2 text-base md:text-xs bg-bg text-ink border border-border rounded-[var(--radius-md)]"
                     >
                       <option value="cod">{locale === 'bn' ? 'ক্যাশ অন ডেলিভারি (COD)' : 'Cash on Delivery (COD)'}</option>
                       <option value="bkash_manual">
@@ -3956,23 +4074,45 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                       </option>
                     </select>
                   </div>
+                </div>
 
-                  {smartPaymentMethod === 'bkash_manual' ? (
+                {smartPaymentMethod === 'bkash_manual' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <Input
                       label={locale === 'bn' ? 'বিকাশ TrxID *' : 'bKash TrxID *'}
                       value={smartTrxId}
-                      onChange={(e) => setSmartTrxId(e.target.value)}
+                      onChange={(e) => setSmartTrxId(e.target.value.toUpperCase())}
                       placeholder="BK98234XZA"
                       required
                     />
-                  ) : (
                     <Input
-                      label={locale === 'bn' ? 'ইন্টারনাল স্টাফ নোট' : 'Staff Note'}
-                      value={smartStaffNote}
-                      onChange={(e) => setSmartStaffNote(e.target.value)}
-                      placeholder={locale === 'bn' ? 'দ্রুত প্যাকিং প্রয়োজন' : 'Urgent dispatch requested'}
+                      label={
+                        locale === 'bn'
+                          ? 'দাবিকৃত অগ্রিম (৳ — খালি রাখলে পুরো/চার্জ প্রযোজ্য)'
+                          : 'Claimed Advance (৳, optional)'
+                      }
+                      type="number"
+                      min={0}
+                      max={Math.floor(smartTotalPayablePoisha / 100)}
+                      step="1"
+                      value={smartAdvanceTaka}
+                      onChange={(e) => setSmartAdvanceTaka(e.target.value)}
+                      placeholder={
+                        smartDeliveryCalc.finalChargePoisha > 0
+                          ? String(smartDeliveryCalc.finalChargePoisha / 100)
+                          : String(Math.floor(smartTotalPayablePoisha / 100))
+                      }
                     />
-                  )}
+                  </div>
+                )}
+
+                <div>
+                  <Input
+                    label={locale === 'bn' ? 'ইন্টারনাল স্টাফ নোট' : 'Staff Note'}
+                    value={smartStaffNote}
+                    onChange={(e) => setSmartStaffNote(e.target.value)}
+                    placeholder={locale === 'bn' ? 'দ্রুত প্যাকিং প্রয়োজন' : 'Urgent dispatch requested'}
+                  />
                 </div>
               </Card>
 
@@ -4057,6 +4197,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                         )}
                       </span>
                     </div>
+                    <div className="flex justify-between text-muted">
+                      <span>{locale === 'bn' ? '১% COD চার্জ (আনুমানিক):' : 'Est. COD Fee (1%):'}</span>
+                      <span className="font-mono">
+                        -{formatPoishaToBdt(smartCodFeePoisha, locale)}
+                      </span>
+                    </div>
                     <div className="flex justify-between border-t border-border pt-1.5 font-bold">
                       <span>{locale === 'bn' ? 'আনুমানিক নেট লাভ:' : 'Estimated Net Profit:'}</span>
                       <span
@@ -4076,7 +4222,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   type="submit"
                   variant="primary"
                   size="lg"
-                  disabled={smartSubmitting}
+                  disabled={
+                    smartSubmitting ||
+                    !selectedSmartPair ||
+                    selectedSmartPair.variant.stockAvailable < smartQuantity
+                  }
                   className="w-full"
                 >
                   {smartSubmitting
