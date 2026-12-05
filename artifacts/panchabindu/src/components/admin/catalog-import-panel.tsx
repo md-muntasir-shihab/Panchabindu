@@ -116,7 +116,7 @@ export function CatalogImportPanel({
           </label>
           <input
             id={`${idPrefix}-csv-file`}
-            className="block w-full min-w-0 max-w-full text-xs"
+            className="block w-full min-h-11 min-w-0 max-w-full py-2 text-xs"
             type="file"
             accept=".csv,text/csv"
             disabled={busy}
@@ -220,7 +220,7 @@ export function CatalogImportPanel({
             role={message === 'success' ? 'status' : 'alert'}
             className={
               message === 'success'
-                ? 'text-xs font-medium text-emerald-800'
+                ? 'text-xs font-medium text-ink'
                 : 'text-xs font-medium text-danger'
             }
           >

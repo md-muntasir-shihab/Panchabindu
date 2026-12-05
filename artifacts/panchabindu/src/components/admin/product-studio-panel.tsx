@@ -385,7 +385,8 @@ export function ProductManagementStudioPanel({
   const handleAddNewProduct = () => {
     setEditorError(null);
     setImageUrlsDraft('');
-    const defaultVendor = vendors[0]?.vendorId ?? '';
+    const defaultVendor =
+      vendors.find((v) => v.status === 'active')?.vendorId ?? vendors[0]?.vendorId ?? '';
     const defaultCat = categories[0]?.id ?? '';
     setEditingProduct({
       vendorId: defaultVendor,
@@ -465,6 +466,7 @@ export function ProductManagementStudioPanel({
         const salePricePoisha = payablePoisha + marginPoisha;
         const mrpPoisha = parseTakaStringToPoisha(String(v.mrpPriceBdt));
 
+        const trimmedVariantImg = v.imageUrl.trim();
         return {
           variantId: v.variantId,
           internalVendorSku: v.internalVendorSku || `VND-${v.publicSku}`,
@@ -472,7 +474,7 @@ export function ProductManagementStudioPanel({
           titleBn: v.titleBn,
           titleEn: v.titleEn || v.titleBn,
           attributes: { সাইজ: v.size, রং: v.color },
-          imageUrl: v.imageUrl || null,
+          imageUrl: trimmedVariantImg || null,
           supplierCostPoisha: costPoisha,
           supplierProfitPoisha: profitPoisha,
           supplierPayablePoisha: payablePoisha,
@@ -505,7 +507,7 @@ export function ProductManagementStudioPanel({
             lowStockThreshold: Number(editingProduct.lowStockThreshold) || 5,
             leadTimeDays: Number(editingProduct.leadTimeDays) || 2,
             status: editingProduct.status,
-            images: editingProduct.images.filter(Boolean),
+            images: Array.from(new Set(editingProduct.images.map((s) => s.trim()).filter(Boolean))),
             specs: editingProduct.specs.filter((s) => s.labelBn.trim() && s.valueBn.trim()),
             variants: payloadVariants,
           },
@@ -522,12 +524,13 @@ export function ProductManagementStudioPanel({
       }
 
       const feedback = buildSaveFeedback(editingProduct.status, locale);
+      const savedProductId =
+        (data.product as { productId?: string } | undefined)?.productId ?? editingProduct.productId;
       setFeedbackMsg({
         type: 'success',
         tone: feedback.isWarning ? 'warning' : undefined,
         text: feedback.text,
-        publishProductId:
-          feedback.kind === 'draft' ? editingProduct.productId : undefined,
+        publishProductId: feedback.kind === 'draft' ? savedProductId : undefined,
       });
       setIsEditorOpen(false);
       await onRefresh();
@@ -796,12 +799,12 @@ export function ProductManagementStudioPanel({
       {feedbackMsg && (
         <div
           role={feedbackMsg.type === 'error' ? 'alert' : 'status'}
-          className={`flex flex-wrap items-center justify-between gap-3 p-3 text-xs font-medium border ${
+          className={`flex flex-wrap items-center justify-between gap-3 p-3 text-xs font-medium border text-ink ${
             feedbackMsg.type === 'error'
-              ? 'bg-danger/10 border-danger/30 text-danger'
+              ? 'bg-danger/10 border-danger/40'
               : feedbackMsg.tone === 'warning'
-              ? 'bg-amber-50 border-amber-300 text-amber-900'
-              : 'bg-emerald-50 border-emerald-300 text-emerald-900'
+              ? 'bg-warning/10 border-warning/40'
+              : 'bg-success/10 border-success/40'
           }`}
         >
           <span className="flex-1 min-w-[200px]">{feedbackMsg.text}</span>
@@ -822,7 +825,7 @@ export function ProductManagementStudioPanel({
             type="button"
             onClick={() => setFeedbackMsg(null)}
             aria-label={isBn ? 'বার্তা বন্ধ করুন' : 'Dismiss message'}
-            className="min-h-8 min-w-8 flex items-center justify-center shrink-0 hover:opacity-80"
+            className="min-h-11 min-w-11 lg:min-h-8 lg:min-w-8 flex items-center justify-center shrink-0 hover:opacity-80"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -1095,36 +1098,36 @@ export function ProductManagementStudioPanel({
                                 {isBn ? p.nameEn : p.nameBn}
                               </p>
                               <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                                <span
-                                  data-testid={`product-status-${visibility.key}`}
-                                  className={`px-1.5 py-0.5 text-[10px] font-bold border ${
-                                    visibility.key === 'visible'
-                                      ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
-                                      : visibility.key === 'draft'
-                                      ? 'bg-amber-50 text-amber-900 border-amber-300'
-                                      : 'bg-bg text-muted border-border'
-                                  }`}
-                                >
-                                  {isBn ? visibility.labelBn : visibility.labelEn}
-                                </span>
-                                <span className="px-1.5 py-0.5 text-[10px] font-mono text-muted border border-border bg-bg">
-                                  {p.status}
-                                </span>
-                                {p.isFeatured && (
-                                  <span className="px-1.5 py-0.5 text-[10px] font-bold bg-bg text-ink border border-border">
-                                    {isBn ? 'নির্বাচিত' : 'Featured'}
+                                  <span
+                                    data-testid={`product-status-${visibility.key}`}
+                                    className={`px-1.5 py-0.5 text-[10px] font-bold border ${
+                                      visibility.key === 'visible'
+                                        ? 'bg-success/10 text-ink border-success/40'
+                                        : visibility.key === 'draft'
+                                        ? 'bg-warning/10 text-ink border-warning/40'
+                                        : 'bg-bg text-muted border-border'
+                                    }`}
+                                  >
+                                    {isBn ? visibility.labelBn : visibility.labelEn}
                                   </span>
-                                )}
-                                {p.isFreeDelivery && (
-                                  <span className="px-1.5 py-0.5 text-[10px] font-bold bg-sky-50 text-sky-900 border border-sky-300">
-                                    {isBn ? 'ফ্রি ডেলিভারি' : 'Free Delivery'}
+                                  <span className="px-1.5 py-0.5 text-[10px] font-mono text-muted border border-border bg-bg">
+                                    {p.status}
                                   </span>
-                                )}
-                                {p.requiresAdvanceCourierCharge && (
-                                  <span className="px-1.5 py-0.5 text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-300">
-                                    {isBn ? 'অগ্রিম কুরিয়ার চার্জ' : 'Advance Courier'}
-                                  </span>
-                                )}
+                                  {p.isFeatured && (
+                                    <span className="px-1.5 py-0.5 text-[10px] font-bold bg-bg text-ink border border-border">
+                                      {isBn ? 'নির্বাচিত' : 'Featured'}
+                                    </span>
+                                  )}
+                                  {p.isFreeDelivery && (
+                                    <span className="px-1.5 py-0.5 text-[10px] font-bold bg-info/10 text-ink border border-info/40">
+                                      {isBn ? 'ফ্রি ডেলিভারি' : 'Free Delivery'}
+                                    </span>
+                                  )}
+                                  {p.requiresAdvanceCourierCharge && (
+                                    <span className="px-1.5 py-0.5 text-[10px] font-bold bg-warning/10 text-ink border-warning/40">
+                                      {isBn ? 'অগ্রিম কুরিয়ার চার্জ' : 'Advance Courier'}
+                                    </span>
+                                  )}
                               </div>
                             </div>
                           </div>
@@ -1184,7 +1187,7 @@ export function ProductManagementStudioPanel({
                                 <span>{isBn ? 'সাপ্লায়ার প্রদেয়:' : 'Supplier Payable:'}</span>
                                 <span>{formatPoishaToBdt(primaryVariant.supplierPayablePoisha, locale)}</span>
                               </div>
-                              <div className="flex justify-between text-emerald-800 font-medium">
+                              <div className="flex justify-between text-ink font-medium">
                                 <span>{isBn ? 'প্ল্যাটফর্ম মার্জিন:' : 'Platform Margin:'}</span>
                                 <span>+{formatPoishaToBdt(primaryVariant.platformMarginPoisha, locale)}</span>
                               </div>
@@ -1207,8 +1210,8 @@ export function ProductManagementStudioPanel({
                                   totalStock === 0
                                     ? 'bg-danger'
                                     : isLowStock
-                                    ? 'bg-amber-600'
-                                    : 'bg-emerald-700'
+                                    ? 'bg-warning'
+                                    : 'bg-success'
                                 }`}
                               />
                               <span className="font-bold text-ink">
@@ -1220,7 +1223,7 @@ export function ProductManagementStudioPanel({
                               {formatLocaleNumber(totalReserved, locale)} {isBn ? 'পিস' : 'pcs'}
                             </p>
                             {isLowStock && (
-                              <span className="inline-block text-[10px] font-bold text-amber-900 border border-amber-300 bg-amber-50 px-1 py-0.5">
+                              <span className="inline-block text-[10px] font-bold text-ink border border-warning/40 bg-warning/10 px-1 py-0.5">
                                 {isBn ? 'লো স্টক অ্যালার্ট' : 'Low Stock Alert'}
                               </span>
                             )}
@@ -1237,7 +1240,7 @@ export function ProductManagementStudioPanel({
                             {isBn ? 'ঢাকা: ৳৭০ | ঢাকার বাইরে: ৳১৩০' : 'Dhaka: ৳70 | Outside: ৳130'}
                           </p>
                           {(primaryVariant?.weightGrams ?? 500) > 1000 && (
-                            <span className="text-[10px] text-amber-900 font-semibold">
+                            <span className="text-[10px] text-ink font-semibold">
                               {isBn ? '+৳২০/কেজি অতিরিক্ত চার্জ' : '+৳20/kg extra charge'}
                             </span>
                           )}
@@ -1381,7 +1384,7 @@ export function ProductManagementStudioPanel({
                       <span
                         className={`px-1.5 py-0.5 text-[10px] font-bold uppercase border ${
                           cat.isActive
-                            ? 'bg-emerald-50 text-emerald-900 border-emerald-300'
+                            ? 'bg-success/10 text-ink border-success/40'
                             : 'bg-bg text-muted border-border'
                         }`}
                       >
@@ -1488,13 +1491,26 @@ export function ProductManagementStudioPanel({
                 >
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-ink">{rev.productNameBn}</span>
+                      <span className="font-semibold text-ink">
+                        {rev.productNameBn}
+                      </span>
                       <span className="font-mono text-muted">{rev.publicSku}</span>
                       <span className="font-semibold text-ink tabular-nums">
                         {formatLocaleNumber(rev.rating, locale)}/5
                       </span>
                       <span className="text-muted">
-                        · {rev.moderationStatus}
+                        ·{' '}
+                        {rev.moderationStatus === 'approved'
+                          ? isBn
+                            ? 'অনুমোদিত'
+                            : 'Approved'
+                          : rev.moderationStatus === 'rejected'
+                          ? isBn
+                            ? 'প্রত্যাখ্যাত'
+                            : 'Rejected'
+                          : isBn
+                          ? 'অপেক্ষমাণ'
+                          : 'Pending'}
                         {rev.isVerifiedPurchase
                           ? isBn
                             ? ' · ভেরিফায়েড'
@@ -1734,7 +1750,8 @@ export function ProductManagementStudioPanel({
                     >
                       {vendors.map((v) => (
                         <option key={v.vendorId} value={v.vendorId}>
-                          {isBn ? v.businessNameBn : v.businessNameEn} ({v.vendorCode})
+                          {isBn ? v.businessNameBn : v.businessNameEn} ({v.vendorCode}
+                          {v.status !== 'active' ? (isBn ? ' · নিষ্ক্রিয়' : ' · Inactive') : ''})
                         </option>
                       ))}
                     </select>
@@ -1761,7 +1778,7 @@ export function ProductManagementStudioPanel({
                     </select>
                     <p
                       className={`text-[11px] leading-snug ${
-                        editingProduct.status === 'active' ? 'text-muted' : 'text-amber-900'
+                        editingProduct.status === 'active' ? 'text-muted' : 'text-ink font-medium'
                       }`}
                     >
                       {editingProduct.status === 'active'
@@ -1873,7 +1890,7 @@ export function ProductManagementStudioPanel({
                         }
                         className="w-4 h-4 rounded-none border border-border"
                       />
-                      <span className="font-semibold text-amber-900">
+                      <span className="font-semibold text-ink">
                         {isBn
                           ? 'অগ্রিম কুরিয়ার চার্জ বাধ্যতামূলক'
                           : 'Require advance courier charge'}
@@ -1886,10 +1903,10 @@ export function ProductManagementStudioPanel({
                     </p>
 
                     {editingProduct.requiresAdvanceCourierCharge && (
-                      <div className="p-3 border border-amber-300 bg-amber-50 space-y-1.5">
+                      <div className="p-3 border border-warning/40 bg-warning/10 space-y-1.5">
                         <label
                           htmlFor={`${idPrefix}-prod-advance-deposit`}
-                          className="block text-[11px] font-bold text-amber-900"
+                          className="block text-[11px] font-bold text-ink"
                         >
                           {isBn
                             ? 'অতিরিক্ত অগ্রিম ডিপোজিট (ঐচ্ছিক ৳ BDT):'
@@ -1912,13 +1929,15 @@ export function ProductManagementStudioPanel({
                             onChange={(e) =>
                               setEditingProduct({
                                 ...editingProduct,
-                                customAdvanceDepositPoisha: Math.max(0, Number(e.target.value) || 0) * 100,
+                                customAdvanceDepositPoisha: Math.round(
+                                  Math.max(0, Number(e.target.value) || 0) * 100
+                                ),
                               })
                             }
-                            className="w-36 px-2.5 py-1.5 text-base lg:text-xs border border-amber-300 bg-white text-ink font-mono font-bold"
+                            className="w-36 min-h-11 lg:min-h-0 px-2.5 py-1.5 text-base lg:text-xs border border-border bg-bg text-ink font-mono font-bold"
                             placeholder="0"
                           />
-                          <span className="text-[11px] text-amber-900">
+                          <span className="text-[11px] text-ink">
                             {isBn
                               ? '(ডেলিভারি চার্জের অতিরিক্ত অ্যাডভান্স হিসেবে জমা হবে)'
                               : '(Added on top of the advance delivery charge)'}
@@ -2099,7 +2118,7 @@ export function ProductManagementStudioPanel({
                               id={`${vPrefix}-weight`}
                               type="number"
                               required
-                              min={10}
+                              min={100}
                               max={100000}
                               value={variant.weightGrams}
                               onChange={(e) => {
@@ -2171,7 +2190,7 @@ export function ProductManagementStudioPanel({
                           </div>
 
                           <div className="space-y-1">
-                            <label htmlFor={`${vPrefix}-margin`} className="block text-[10px] text-emerald-800 font-semibold">
+                            <label htmlFor={`${vPrefix}-margin`} className="block text-[10px] text-ink font-semibold">
                               {isBn ? '৩. প্ল্যাটফর্ম মার্জিন (৳)' : '3. Platform Margin (৳)'}
                             </label>
                             <input
@@ -2188,7 +2207,7 @@ export function ProductManagementStudioPanel({
                                 );
                                 setEditingProduct({ ...editingProduct, variants: copy });
                               }}
-                              className="w-full px-2 py-1.5 bg-bg border border-border text-emerald-800 font-mono font-bold text-base lg:text-xs"
+                              className="w-full px-2 py-1.5 bg-bg border border-border text-ink font-mono font-bold text-base lg:text-xs"
                             />
                           </div>
 
@@ -2318,7 +2337,7 @@ export function ProductManagementStudioPanel({
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
                     disabled={isUploading || !editingProduct.productId}
-                    className="block w-full text-xs"
+                    className="block w-full min-h-11 py-2 text-xs"
                     onChange={(event) => {
                       const file = event.currentTarget.files?.[0];
                       if (file) void uploadImage(file);
