@@ -36,7 +36,7 @@
 | `/account` | `AccountClient` | Customer | NOT YET PROVIDED |
 | `/contact` | `ContactClient` | Public Customer | NOT YET PROVIDED |
 | `/legal/:slug` | `LegalPage` | Public Customer | NOT YET PROVIDED (smoke-checked as consumer) |
-| `/vendor` | `VendorClient` | Vendor (RBAC protected; hidden from public storefront nav) | NOT YET PROVIDED |
+| `/vendor` | `VendorClient`, `DashboardTab`, `ProductsTab`, `OrdersTab`, `EarningsTab`, `CommissionHistoryTab`, `SupportPanel`, `ProfileTab`, `KycPanel` | Vendor (RBAC protected; hidden from public storefront nav) | **AUDITED & FIXED (2026-12-05)** (`vendor-portal-2026-12-05.md`) |
 | `/admin` (Shell, Auth/2FA, Dashboard, Today Screen) | `AdminErpClient` -> `AdminCommandDashboard`, `AdminNotificationCenter`, `AccountSecurity`, `TodayScreen` | Admin / Staff / Super Admin (RBAC) | IN AUDIT (2026-11-30) |
 | `/admin` (Orders Grid & Verification — `orders_grid`) | `AdminErpClient` -> `OrdersGridMinimal`, `OrderDetailsSheet`, `OrderDispatchSheet`, `CourierBulkCsvPanel` modal, `OrderPrintPreviewSheet` | Admin / Marketing / Packaging / Super Admin (RBAC) | **AUDITED & FIXED (2026-12-05)** (`orders-grid-2026-12-05.md`) |
 | `/admin` (Smart Order Entry — `smart_order_entry`) | `AdminErpClient` -> Smart Order Form (`createSmartAdminOrder`, phone lookup, 64-district/Pathao geo, margin math) | Admin / Marketing / Super Admin (RBAC) | **AUDITED & FIXED (2026-12-05)** (`smart-order-entry-2026-12-05.md`) |

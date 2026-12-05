@@ -52,6 +52,7 @@
 7. `/admin` — **Full Admin ERP (all 17 tabs, sheets, modals, auth & APIs)** (`audit/admin-panel-full-2026-11-30`) — doc: `pages/admin-full-audit-2026-11-30.md` (**DONE** `[EXECUTED]`)
 8. `/admin` — **Orders Grid & Verification (`orders_grid`) + 4 Sheets & Message Studio** (`audit/4-screens-2026-12-01`) — docs: `pages/orders-grid-threats.md`, `pages/orders-grid-2026-12-05.md` (**DONE** `[EXECUTED]`)
 9. `/admin` — **Smart Order Entry (`smart_order_entry`)** (`audit/4-screens-2026-12-01`) — docs: `pages/smart-order-entry-threats.md`, `pages/smart-order-entry-2026-12-05.md` (**DONE** `[EXECUTED]`)
+10. `/vendor` — **Vendor Portal (7 tabs, Login/2FA, Payout drawer, Support, KYC)** (`audit/vendor-portal-2026-12-05`) — docs: `pages/vendor-portal-threats.md`, `pages/vendor-portal-2026-12-05.md` (**DONE** `[EXECUTED]`)
 
 ## Open findings
 - **CONTROL-CENTER-01**: **RESOLVED (`audit/admin-panel-full-2026-11-30`)** (`admin-full-panel-audit-browser.mjs` + `admin-auth-csrf-abuse.test.mjs` + `gitleaks` + `pnpm audit` executed).
