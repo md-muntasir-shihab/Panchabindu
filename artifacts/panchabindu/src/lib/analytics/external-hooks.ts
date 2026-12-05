@@ -11,6 +11,7 @@
 
 const META_PIXEL_RE = /^\d{8,20}$/;
 const GA4_ID_RE = /^G-[A-Z0-9]{6,16}$/;
+const buildEnv = import.meta.env ?? {};
 
 interface ExternalTrackingConfig {
   metaPixelId: string;
@@ -47,8 +48,8 @@ function normalizeGa4Id(raw: unknown): string {
 }
 
 let config: ExternalTrackingConfig = {
-  metaPixelId: normalizeMetaPixelId(import.meta.env.VITE_META_PIXEL_ID),
-  ga4MeasurementId: normalizeGa4Id(import.meta.env.VITE_GA4_MEASUREMENT_ID),
+  metaPixelId: normalizeMetaPixelId(buildEnv.VITE_META_PIXEL_ID),
+  ga4MeasurementId: normalizeGa4Id(buildEnv.VITE_GA4_MEASUREMENT_ID),
 };
 
 let initializedMetaId = '';
@@ -60,10 +61,10 @@ export function setExternalTrackingConfig(
 ): void {
   const nextMeta =
     normalizeMetaPixelId(next.metaPixelId) ||
-    normalizeMetaPixelId(import.meta.env.VITE_META_PIXEL_ID);
+    normalizeMetaPixelId(buildEnv.VITE_META_PIXEL_ID);
   const nextGa4 =
     normalizeGa4Id(next.ga4MeasurementId) ||
-    normalizeGa4Id(import.meta.env.VITE_GA4_MEASUREMENT_ID);
+    normalizeGa4Id(buildEnv.VITE_GA4_MEASUREMENT_ID);
 
   config = { metaPixelId: nextMeta, ga4MeasurementId: nextGa4 };
   if (isAllowedNow) {
