@@ -49,6 +49,9 @@ jobs:
       - name: Serverless gateway and page-data routes
         run: pnpm run test:vercel:routes
 
+      - name: Vercel bundle budget
+        run: pnpm run test:vercel:bundle
+
       # Storefront media URL safety and courier receivables math (no bundle needed).
       - name: Storefront media and courier receivables contracts
         run: pnpm run test:contracts

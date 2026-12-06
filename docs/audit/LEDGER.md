@@ -215,13 +215,13 @@ whole `dist/`: `app.mjs` 6.49 MB + `vercel.mjs` 6.49 MB + `index.mjs` 6.49 MB + 
 | Change | Effect |
 | --- | --- |
 | `api/index.mjs` re-exports `dist/app.mjs`; `src/vercel.ts` deleted and no longer built | 3 bundles → 1 bundle (vercel.mjs was a 5-line re-export of app) |
-| `vercel.json` → `functions.*.includeFiles` lists only `app.mjs` + `pino-*.mjs` + `thread-stream-worker.mjs` | no function ships `index.mjs` any more |
+| `vercel.json` → `functions.*.includeFiles` = `"artifacts/api-server/dist/*.mjs"` (a **string** — Vercel's schema rejects arrays) and the Vercel build no longer emits `index.mjs` | no function ships a second bundle |
 | esbuild `minify` + `keepNames` when `VERCEL` is set | `app.mjs` 6.49 MB → 3.94 MB, `dist` 19 MB → 7.8 MB |
 
 **Per-deployment function payload: ~209 MB → ~4.1 MB × 11 ≈ 45 MB (4.6× smaller).**
 
 **Verified:** `typecheck`, `build`, `vercel-handler` (3), `vercel-gateway`/`page-data` (2),
-`test:payments`/`analytics`/`vendors`/`intake`/`catalog:visibility`/`contracts` all pass — including a
+`test:payments`/`analytics`/`vendors`/`intake`/`catalog:visibility`/`contracts`/`vercel:bundle` all pass — including a
 run with `dist/index.mjs` removed, proving the trimmed `includeFiles` list is sufficient.
 
 **Note on `ed461ae`:** that commit (pushed to `main` after the §5 cleanup) re-added all 137 deleted files

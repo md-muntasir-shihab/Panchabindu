@@ -10,18 +10,10 @@
   "outputDirectory": "artifacts/panchabindu/dist/public",
   "functions": {
     "api/*.mjs": {
-      "includeFiles": [
-        "artifacts/api-server/dist/app.mjs",
-        "artifacts/api-server/dist/pino-*.mjs",
-        "artifacts/api-server/dist/thread-stream-worker.mjs"
-      ]
+      "includeFiles": "artifacts/api-server/dist/*.mjs"
     },
     "api/**/*.mjs": {
-      "includeFiles": [
-        "artifacts/api-server/dist/app.mjs",
-        "artifacts/api-server/dist/pino-*.mjs",
-        "artifacts/api-server/dist/thread-stream-worker.mjs"
-      ]
+      "includeFiles": "artifacts/api-server/dist/*.mjs"
     }
   },
   "crons": [

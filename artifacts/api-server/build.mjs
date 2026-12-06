@@ -14,11 +14,16 @@ async function buildAll() {
   const distDir = path.resolve(artifactDir, "dist");
   await rm(distDir, { recursive: true, force: true });
 
+  // Vercel only needs the Express app: every api/*.mjs entry imports dist/app.mjs.
+  // Skipping the CLI entry there keeps `includeFiles` (which must be a single glob)
+  // from shipping a second 4 MB copy into each of the 11 functions.
+  const entryPoints = { app: path.resolve(artifactDir, "src/app.ts") };
+  if (!process.env.VERCEL) {
+    entryPoints.index = path.resolve(artifactDir, "src/index.ts");
+  }
+
   await esbuild({
-    entryPoints: {
-      index: path.resolve(artifactDir, "src/index.ts"),
-      app: path.resolve(artifactDir, "src/app.ts"),
-    },
+    entryPoints,
     platform: "node",
     bundle: true,
     format: "esm",
