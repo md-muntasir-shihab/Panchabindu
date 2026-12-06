@@ -412,6 +412,117 @@ export interface DispatchValidationResult {
   };
 }
 
+const BANGLA_DIGIT_MAP: Record<string, string> = {
+  '০': '0',
+  '১': '1',
+  '২': '2',
+  '৩': '3',
+  '৪': '4',
+  '৫': '5',
+  '৬': '6',
+  '৭': '7',
+  '৮': '8',
+  '৯': '9',
+};
+
+export function cleanIdentifierCode(raw: string | null | undefined): string {
+  if (!raw) return '';
+  return raw
+    .replace(/[০-৯]/g, (ch) => BANGLA_DIGIT_MAP[ch] ?? ch)
+    .trim()
+    .replace(/\s+/g, '');
+}
+
+export function normalizeIdentifierKey(raw: string | null | undefined): string {
+  return cleanIdentifierCode(raw).toUpperCase();
+}
+
+export interface ClientDuplicateTrackingHit {
+  field: 'trackingCode' | 'consignmentId';
+  value: string;
+  conflictOrderNo: string;
+}
+
+export function findClientDuplicateTracking(
+  orders: ReadonlyArray<Partial<OrderGridRowDTO>>,
+  params: {
+    trackingCode?: string | null;
+    consignmentId?: string | null;
+    excludeOrderNo?: string | null;
+  }
+): ClientDuplicateTrackingHit | null {
+  const cleanTrk = cleanIdentifierCode(params.trackingCode);
+  const trkKey = normalizeIdentifierKey(params.trackingCode);
+  const cleanCns = cleanIdentifierCode(params.consignmentId);
+  const cnsKey = normalizeIdentifierKey(params.consignmentId);
+  if (!trkKey && !cnsKey) return null;
+
+  const excludeNorm = params.excludeOrderNo
+    ? params.excludeOrderNo.trim().toUpperCase()
+    : null;
+
+  for (const other of orders) {
+    if (!other.orderNo) continue;
+    if (other.status === 'cancelled' || other.status === 'returned') continue;
+    if (excludeNorm && other.orderNo.toUpperCase() === excludeNorm) continue;
+
+    const otherTrkKey = normalizeIdentifierKey(other.trackingCode);
+    const otherCnsKey = normalizeIdentifierKey(other.consignmentId);
+
+    if (trkKey && (otherTrkKey === trkKey || otherCnsKey === trkKey)) {
+      return {
+        field: 'trackingCode',
+        value: cleanTrk,
+        conflictOrderNo: other.orderNo,
+      };
+    }
+    if (cnsKey && (otherCnsKey === cnsKey || otherTrkKey === cnsKey)) {
+      return {
+        field: 'consignmentId',
+        value: cleanCns,
+        conflictOrderNo: other.orderNo,
+      };
+    }
+  }
+  return null;
+}
+
+export interface ClientDuplicateBkashHit {
+  trxId: string;
+  conflictOrderNo: string;
+}
+
+export function findClientDuplicateBkashTrx(
+  orders: ReadonlyArray<Partial<OrderGridRowDTO>>,
+  submissions: ReadonlyArray<PendingMfsSubmissionLike>,
+  rawTrxId: string | null | undefined,
+  excludeOrderNo?: string | null
+): ClientDuplicateBkashHit | null {
+  const trxKey = normalizeIdentifierKey(rawTrxId);
+  if (trxKey.length < 4) return null;
+  const excludeNorm = excludeOrderNo
+    ? excludeOrderNo.trim().toUpperCase()
+    : null;
+
+  for (const other of orders) {
+    if (!other.orderNo) continue;
+    if (other.status === 'cancelled') continue;
+    if (excludeNorm && other.orderNo.toUpperCase() === excludeNorm) continue;
+    if (normalizeIdentifierKey(other.manualPaymentTrxId) === trxKey) {
+      return { trxId: trxKey, conflictOrderNo: other.orderNo };
+    }
+  }
+
+  for (const sub of submissions) {
+    if (sub.status === 'rejected') continue;
+    if (excludeNorm && sub.orderNo.toUpperCase() === excludeNorm) continue;
+    if (normalizeIdentifierKey(sub.trxId) === trxKey) {
+      return { trxId: trxKey, conflictOrderNo: sub.orderNo };
+    }
+  }
+  return null;
+}
+
 export function validateDispatchInput(
   input: DispatchValidationInput
 ): DispatchValidationResult {
@@ -433,8 +544,8 @@ export function validateDispatchInput(
     };
   }
 
-  const trackingCode = input.trackingCode.trim();
-  const consignmentId = (input.consignmentId ?? '').trim();
+  const trackingCode = cleanIdentifierCode(input.trackingCode);
+  const consignmentId = cleanIdentifierCode(input.consignmentId);
   const requireTracking = input.requireTracking !== false;
   if (requireTracking && trackingCode.length < 3) {
     return {

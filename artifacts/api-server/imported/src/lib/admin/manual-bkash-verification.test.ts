@@ -316,3 +316,142 @@ test('A bKash order with no advance due still leaves a claim the shop can verify
     writeErpState(restore);
   }
 });
+
+test('Duplicate bKash TrxID and duplicate Courier Tracking/Consignment IDs are blocked globally', async () => {
+  const { executeOrderGridAction } = await import('./phase4a-service');
+  const { upsertManualCourierParcel } = await import('./phase4b-service');
+  const ctx = getActorSecurityContext('usr-super-admin')!;
+
+  let activeOrders = readErpState().orders.filter(
+    (o) =>
+      o.status !== 'cancelled' &&
+      o.status !== 'returned' &&
+      o.codCollectablePoisha >= 10000
+  );
+  while (activeOrders.length < 2) {
+    const seeded = createStorefrontOrder({
+      customerName: `টেস্ট গ্রাহক ${activeOrders.length + 1}`,
+      customerPhone: `0171122334${activeOrders.length + 1}`,
+      districtId: 47,
+      upazilaId: 365,
+      streetAddress: 'বাড়ি ১০, রোড ৪, মিরপুর',
+      landmark: 'স্কুলের সামনে',
+      source: 'storefront',
+      deliveryMethod: 'courier',
+      paymentMethod: 'cod',
+      advancePaidPoisha: 0,
+      customerNote: '',
+      internalStaffNote: '',
+      idempotencyKey: `dup-guard-order-${Date.now()}-${activeOrders.length}`,
+      items: [
+        {
+          productId: '00000000-0000-4000-8000-000000000102',
+          variantId: '00000000-0000-4000-8000-000000000203',
+          quantity: 1,
+        },
+      ],
+    });
+    assert.equal(seeded.success, true, seeded.errorBn);
+    activeOrders = readErpState().orders.filter(
+      (o) =>
+        o.status !== 'cancelled' &&
+        o.status !== 'returned' &&
+        o.codCollectablePoisha >= 10000
+    );
+  }
+  const [orderA, orderB] = activeOrders;
+
+  // 1. bKash TrxID used on orderA cannot be reused on orderB (even with Bangla digits, spaces, or lowercase)
+  const uniqueTrx = `DUPTRX${Date.now().toString().slice(-6)}`;
+  const firstVerify = verifyAdvancePayment(ctx, {
+    orderNo: orderA.orderNo,
+    trxId: uniqueTrx,
+    amountPoisha: 10000,
+    reasonBn: OVERRIDE_REASON,
+  });
+  assert.equal(firstVerify.success, true, firstVerify.errorBn);
+
+  const bnDupTrx = uniqueTrx
+    .toLowerCase()
+    .replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)])
+    .replace(/^(.{3})/, '$1 ');
+  const blockedVerify = verifyAdvancePayment(ctx, {
+    orderNo: orderB.orderNo,
+    trxId: bnDupTrx,
+    amountPoisha: 10000,
+    reasonBn: OVERRIDE_REASON,
+  });
+  assert.equal(blockedVerify.success, false);
+  assert.equal(blockedVerify.code, 'DUPLICATE_TRX_ID');
+  assert.match(blockedVerify.errorBn ?? '', new RegExp(orderA.orderNo));
+
+  const blockedSub = submitManualBkashPayment({
+    orderNo: orderB.orderNo,
+    senderPhone: '01711002233',
+    trxId: bnDupTrx,
+    submittedAmountPoisha: 10000,
+    idempotencyKey: `dup-sub-${uniqueTrx}`,
+  });
+  assert.equal(blockedSub.success, false);
+  assert.equal(blockedSub.code, 'DUPLICATE_TRX_ID');
+
+  // 2. Courier Tracking Code & Consignment ID used on orderA cannot be reused on orderB — even under a different courier provider!
+  const trkCode = `SF-${Date.now().toString().slice(-6)}`;
+  const cnsId = `CNS-${Date.now().toString().slice(-6)}`;
+  const attachA = executeOrderGridAction(ctx, {
+    orderNos: [orderA.orderNo],
+    actionType: 'attach_tracking',
+    courierProvider: 'steadfast',
+    trackingCode: trkCode,
+    consignmentId: cnsId,
+  });
+  assert.equal(attachA.success, true, attachA.results?.[0]?.messageBn);
+
+  // Same tracking code under a DIFFERENT courier provider (pathao) with Bangla digits -> blocked!
+  const bnTrk = trkCode
+    .toLowerCase()
+    .replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+  const dupTrackingOtherProvider = executeOrderGridAction(ctx, {
+    orderNos: [orderB.orderNo],
+    actionType: 'attach_tracking',
+    courierProvider: 'pathao',
+    trackingCode: bnTrk,
+  });
+  assert.equal(dupTrackingOtherProvider.success, false);
+  assert.match(dupTrackingOtherProvider.results?.[0]?.messageBn ?? '', new RegExp(orderA.orderNo));
+
+  // Duplicate consignment ID on orderB -> blocked!
+  const dupCns = executeOrderGridAction(ctx, {
+    orderNos: [orderB.orderNo],
+    actionType: 'attach_tracking',
+    courierProvider: 'pathao',
+    trackingCode: `PT-${Date.now().toString().slice(-6)}`,
+    consignmentId: cnsId.toLowerCase(),
+  });
+  assert.equal(dupCns.success, false);
+  assert.match(dupCns.results?.[0]?.messageBn ?? '', new RegExp(orderA.orderNo));
+
+  // Manual courier parcel reusing orderA's tracking code on orderB -> blocked!
+  const dupParcel = upsertManualCourierParcel(ctx, {
+    isStandalone: false,
+    orderNo: orderB.orderNo,
+    courierProvider: 'pathao',
+    deliveryMethodBn: 'হোম ডেলিভারি (COD)',
+    trackingCode: bnTrk,
+    collectableCodPoisha: 0,
+    courierChargePoisha: 12000,
+    status: 'dispatched',
+  });
+  assert.equal(dupParcel.success, false);
+  assert.match(dupParcel.errorBn ?? '', new RegExp(orderA.orderNo));
+
+  // Updating orderA's own tracking metadata with the same code still succeeds (no self-conflict).
+  const selfUpdate = executeOrderGridAction(ctx, {
+    orderNos: [orderA.orderNo],
+    actionType: 'attach_tracking',
+    courierProvider: 'steadfast',
+    trackingCode: trkCode,
+    consignmentId: cnsId,
+  });
+  assert.equal(selfUpdate.success, true, selfUpdate.results?.[0]?.messageBn);
+});

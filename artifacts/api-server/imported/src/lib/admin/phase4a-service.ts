@@ -40,6 +40,8 @@ import {
 } from '../../types/permissions';
 import {
   createStorefrontOrder,
+  findDuplicateBkashTrxId,
+  findDuplicateCourierIdentifier,
   getCustomerDefaultProfileByPhone,
   readErpState,
   correctPendingManualBkashAmount,
@@ -83,9 +85,11 @@ import {
 import { normalizeEmail, normalizePhone } from '../identity/contact';
 import {
   calculateOrderRiskScore,
+  cleanCourierIdentifier,
   evaluateAddressQuality,
   normalizeBdPhone,
   normalizeDigits,
+  normalizeTrxId,
   type CreateOrderInput,
 } from '../validators';
 
@@ -1583,6 +1587,7 @@ export function verifyAdvancePayment(
     | 'ORDER_NOT_FOUND'
     | 'ORDER_CLOSED'
     | 'INVALID_TRX'
+    | 'DUPLICATE_TRX_ID'
     | 'INVALID_AMOUNT'
     | 'AMOUNT_EXCEEDS_DUE'
     | 'TRX_REJECTED'
@@ -1602,7 +1607,7 @@ export function verifyAdvancePayment(
   }
 
   const orderNo = input.orderNo.trim().toUpperCase();
-  const trxId = normalizeDigits(input.trxId).trim().replace(/\s+/g, '').toUpperCase();
+  const trxId = normalizeTrxId(input.trxId);
   if (trxId.length < 4) {
     return {
       success: false,
@@ -1625,8 +1630,18 @@ export function verifyAdvancePayment(
     };
   }
 
+  // Global cross-order duplicate check BEFORE maker-checker so operators get an immediate clear error
+  const crossOrderDup = findDuplicateBkashTrxId(state, trxId, orderNo);
+  if (crossOrderDup) {
+    return {
+      success: false,
+      code: 'DUPLICATE_TRX_ID',
+      errorBn: `এই বিকাশ TrxID (${trxId}) ইতোমধ্যে অর্ডার ${crossOrderDup.conflictOrderNo}-এ ব্যবহৃত হয়েছে। একই TrxID একাধিক অর্ডারে ব্যবহার করা যাবে না।`,
+    };
+  }
+
   const existing = (state.manualBkashSubmissions ?? []).find(
-    (sub) => sub.orderNo.toUpperCase() === orderNo && sub.trxId.toUpperCase() === trxId
+    (sub) => sub.orderNo.toUpperCase() === orderNo && normalizeTrxId(sub.trxId) === trxId
   );
 
   if (existing?.status === 'approved') {
@@ -1913,7 +1928,13 @@ export function executeOrderGridAction(
         messageBn: `স্ট্যাটাস ${payload.newStatus}-এ আপডেট হয়েছে।`,
       });
     } else if (payload.actionType === 'attach_tracking') {
-      const nextTracking = payload.trackingCode?.trim() || ord.trackingCode?.trim() || '';
+      const nextTracking = cleanCourierIdentifier(
+        payload.trackingCode?.trim() || ord.trackingCode?.trim() || ''
+      );
+      const nextConsignment =
+        payload.consignmentId !== undefined
+          ? cleanCourierIdentifier(payload.consignmentId)
+          : cleanCourierIdentifier(ord.consignmentId);
       const placeholderTrackings = new Set([
         'none',
         'n/a',
@@ -1979,19 +2000,19 @@ export function executeOrderGridAction(
         });
         continue;
       }
-      const dupTrackingOrder = erpState.orders.find(
-        (other) =>
-          other.orderNo !== currentOrderNo &&
-          other.status !== 'cancelled' &&
-          other.status !== 'returned' &&
-          other.courierProvider === nextProvider &&
-          (other.trackingCode ?? '').trim().toUpperCase() === nextTracking.toUpperCase()
-      );
-      if (dupTrackingOrder) {
+      const dupCourierConflict = findDuplicateCourierIdentifier(erpState, {
+        trackingCode: nextTracking,
+        consignmentId: nextConsignment || null,
+        excludeOrderNo: currentOrderNo,
+      });
+      if (dupCourierConflict) {
         results.push({
           orderNo: ord.orderNo,
           ok: false,
-          messageBn: `ট্র্যাকিং কোড "${nextTracking}" ইতোমধ্যে অর্ডার ${dupTrackingOrder.orderNo}-এ ব্যবহৃত হয়েছে।`,
+          messageBn:
+            dupCourierConflict.field === 'consignmentId'
+              ? `কনসাইনমেন্ট আইডি "${dupCourierConflict.value}" ইতোমধ্যে অর্ডার/পার্সেল ${dupCourierConflict.conflictRef}-এ ব্যবহৃত হয়েছে। ডুপ্লিকেট কনসাইনমেন্ট আইডি গ্রহণযোগ্য নয়।`
+              : `ট্র্যাকিং কোড "${dupCourierConflict.value}" ইতোমধ্যে অর্ডার/পার্সেল ${dupCourierConflict.conflictRef}-এ ব্যবহৃত হয়েছে। ডুপ্লিকেট ট্র্যাকিং আইডি গ্রহণযোগ্য নয়।`,
         });
         continue;
       }
@@ -2054,7 +2075,7 @@ export function executeOrderGridAction(
       ord.customCourierName = nextProvider === 'manual' ? rawCustomName : null;
       ord.trackingCode = nextTracking;
       if (payload.consignmentId !== undefined) {
-        ord.consignmentId = payload.consignmentId.trim() || null;
+        ord.consignmentId = nextConsignment || null;
       }
       if (payload.customTrackingUrl !== undefined) {
         ord.customTrackingUrl = rawCustomUrl || null;

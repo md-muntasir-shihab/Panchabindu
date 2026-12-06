@@ -184,6 +184,7 @@ import { OrderDetailsSheet } from './order-details-sheet';
 import { OrderPrintPreviewSheet } from './order-print-preview-sheet';
 import {
   filterOrdersMinimal,
+  findClientDuplicateBkashTrx,
   mapStatusToStage,
   type OrderQueueFilter,
   type OrderStageTab,
@@ -1546,10 +1547,13 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   } | null>(null);
   const [isSavingTracking, setIsSavingTracking] = React.useState(false);
 
+  const [dispatchServerError, setDispatchServerError] = React.useState<string | null>(null);
+
   const openDispatchSheet = (
     ord: (typeof orders)[number],
     mode: DispatchSheetMode = 'edit'
   ) => {
+    setDispatchServerError(null);
     setDispatchDialogState({ order: ord, mode });
   };
 
@@ -1557,8 +1561,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     payload: DispatchSubmitPayload
   ): Promise<boolean> => {
     setIsSavingTracking(true);
+    setDispatchServerError(null);
     try {
-      return await executeGridAction({
+      const outcome = await executeGridActionWithResult({
         orderNos: [payload.orderNo],
         actionType: 'attach_tracking',
         courierProvider: payload.courierProvider,
@@ -1568,12 +1573,16 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         customTrackingUrl: payload.customTrackingUrl,
         advanceToStatus: payload.advanceToStatus,
       });
+      if (!outcome.ok) {
+        setDispatchServerError(outcome.message);
+      }
+      return outcome.ok;
     } finally {
       setIsSavingTracking(false);
     }
   };
 
-  const executeGridAction = async (payload: {
+  const executeGridActionWithResult = async (payload: {
     orderNos: string[];
     actionType:
       | 'update_status'
@@ -1603,7 +1612,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     trackingCode?: string;
     consignmentId?: string;
     selfApprovalOverrideReasonBn?: string;
-  }): Promise<boolean> => {
+  }): Promise<{ ok: boolean; message: string }> => {
     setActionFeedback(null);
     setPendingActionOrderNos((prev) =>
       Array.from(new Set([...prev, ...payload.orderNos]))
@@ -1644,18 +1653,26 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         text: summaryText,
       });
       await fetchWorkspace();
-      return isSuccess;
+      return { ok: isSuccess, message: summaryText };
     } catch {
+      const msg = locale === 'bn' ? 'সার্ভারে যোগাযোগ করা যায়নি।' : 'Unable to reach server.';
       setActionFeedback({
         type: 'error',
-        text: locale === 'bn' ? 'সার্ভারে যোগাযোগ করা যায়নি।' : 'Unable to reach server.',
+        text: msg,
       });
-      return false;
+      return { ok: false, message: msg };
     } finally {
       setPendingActionOrderNos((prev) =>
         prev.filter((no) => !payload.orderNos.includes(no))
       );
     }
+  };
+
+  const executeGridAction = async (
+    payload: Parameters<typeof executeGridActionWithResult>[0]
+  ): Promise<boolean> => {
+    const outcome = await executeGridActionWithResult(payload);
+    return outcome.ok;
   };
 
   const handleExportOrders = () => {
@@ -3961,13 +3978,33 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
                 {smartPaymentMethod === 'bkash_manual' && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <Input
-                      label={locale === 'bn' ? 'বিকাশ TrxID *' : 'bKash TrxID *'}
-                      value={smartTrxId}
-                      onChange={(e) => setSmartTrxId(e.target.value.toUpperCase())}
-                      placeholder="BK98234XZA"
-                      required
-                    />
+                    <div className="space-y-1">
+                      <Input
+                        label={locale === 'bn' ? 'বিকাশ TrxID *' : 'bKash TrxID *'}
+                        value={smartTrxId}
+                        onChange={(e) => setSmartTrxId(e.target.value.toUpperCase())}
+                        placeholder="BK98234XZA"
+                        required
+                      />
+                      {(() => {
+                        const smartDup = findClientDuplicateBkashTrx(
+                          orders,
+                          snapshot?.manualPaymentSubmissions ?? [],
+                          smartTrxId
+                        );
+                        if (!smartDup) return null;
+                        return (
+                          <p
+                            role="alert"
+                            className="text-[11px] font-medium text-rose-700 dark:text-rose-400"
+                          >
+                            {locale === 'bn'
+                              ? `ডুপ্লিকেট বিকাশ TrxID: "${smartDup.trxId}" ইতোমধ্যে অর্ডার ${smartDup.conflictOrderNo}-এ ব্যবহৃত হয়েছে।`
+                              : `Duplicate bKash TrxID: "${smartDup.trxId}" is already used on order ${smartDup.conflictOrderNo}.`}
+                          </p>
+                        );
+                      })()}
+                    </div>
                     <Input
                       label={
                         locale === 'bn'
@@ -4534,6 +4571,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         isSuperAdmin={isSuperAdmin}
         currentUsername={currentUser.username}
         products={products}
+        allOrders={orders}
         manualPaymentSubmissions={snapshot?.manualPaymentSubmissions ?? []}
         siteSettings={siteSettings}
         getOrderStatusUrl={getOrderStatusUrl}
@@ -4813,10 +4851,15 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
          ===================================================================== */}
       <OrderDispatchSheet
         order={dispatchDialogState?.order ?? null}
+        allOrders={orders}
         mode={dispatchDialogState?.mode ?? 'edit'}
         locale={locale}
         isSubmitting={isSavingTracking}
-        onClose={() => setDispatchDialogState(null)}
+        serverError={dispatchServerError}
+        onClose={() => {
+          setDispatchServerError(null);
+          setDispatchDialogState(null);
+        }}
         onSubmit={handleSubmitDispatch}
       />
 

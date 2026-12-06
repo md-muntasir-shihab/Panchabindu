@@ -31,10 +31,12 @@ import {
   type ActorSecurityContext,
 } from '../../types/permissions';
 import {
+  findDuplicateCourierIdentifier,
   getEffectiveDistrictDeliveryRates,
   readErpState,
   writeErpState,
 } from '../db/repository';
+import { cleanCourierIdentifier } from '../validators';
 import {
   BD_DISTRICTS,
   getDistrictDeliveryRates,
@@ -2677,7 +2679,8 @@ export function upsertManualCourierParcel(
     new Set([...(input.vendorIds ?? []), ...orderVendorIds])
   ).filter(Boolean);
 
-  const rawInputTracking = input.trackingCode?.trim() ?? '';
+  const rawInputTracking = cleanCourierIdentifier(input.trackingCode);
+  const rawInputConsignment = cleanCourierIdentifier(input.consignmentId);
   const placeholderTrackings = new Set([
     'none',
     'n/a',
@@ -2701,20 +2704,36 @@ export function upsertManualCourierParcel(
     existing?.parcelId ??
     `PCL-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 8999)}`;
 
+  const resolvedConsignmentId =
+    rawInputConsignment || existing?.consignmentId || `CNS-${parcelId}`;
+  const resolvedTrackingCode =
+    rawInputTracking || existing?.trackingCode || `TRK-${parcelId}`;
+
+  const dupParcelConflict = findDuplicateCourierIdentifier(erpState, {
+    trackingCode: resolvedTrackingCode,
+    consignmentId: resolvedConsignmentId,
+    excludeOrderNo: linkedOrder?.orderNo ?? (trimmedOrderNo || null),
+    manualParcels: p4bStore.manualCourierParcels,
+    excludeParcelId: existing?.parcelId ?? null,
+  });
+  if (dupParcelConflict) {
+    return {
+      success: false,
+      errorBn:
+        dupParcelConflict.field === 'consignmentId'
+          ? `কনসাইনমেন্ট আইডি "${dupParcelConflict.value}" ইতোমধ্যে অর্ডার/পার্সেল ${dupParcelConflict.conflictRef}-এ ব্যবহৃত হয়েছে। ডুপ্লিকেট কনসাইনমেন্ট আইডি গ্রহণযোগ্য নয়।`
+          : `ট্র্যাকিং কোড "${dupParcelConflict.value}" ইতোমধ্যে অর্ডার/পার্সেল ${dupParcelConflict.conflictRef}-এ ব্যবহৃত হয়েছে। ডুপ্লিকেট ট্র্যাকিং আইডি গ্রহণযোগ্য নয়।`,
+    };
+  }
+
   const record: ManualCourierParcelRecord = {
     parcelId,
     isStandalone: input.isStandalone || !linkedOrder,
     orderNo: linkedOrder ? linkedOrder.orderNo : trimmedOrderNo,
     courierProvider: input.courierProvider,
     deliveryMethodBn: input.deliveryMethodBn.trim() || 'হোম ডেলিভারি (COD)',
-    consignmentId:
-      input.consignmentId?.trim() ||
-      existing?.consignmentId ||
-      `CNS-${parcelId}`,
-    trackingCode:
-      input.trackingCode?.trim() ||
-      existing?.trackingCode ||
-      `TRK-${parcelId}`,
+    consignmentId: resolvedConsignmentId,
+    trackingCode: resolvedTrackingCode,
     districtId: input.districtId ?? linkedOrder?.districtId ?? distObj?.id ?? null,
     districtNameBn: resolvedDistrictNameBn,
     upazilaId: input.upazilaId ?? linkedOrder?.upazilaId ?? null,

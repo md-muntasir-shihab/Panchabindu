@@ -16,6 +16,7 @@ import type { OrderGridRowDTO } from '@/types/domain';
 import {
   CUSTOM_COURIER_PRESETS,
   computeOrderPaymentSummary,
+  findClientDuplicateTracking,
   getSuggestedTrackingUrl,
   isSafeHttpUrl,
   validateDispatchInput,
@@ -36,9 +37,11 @@ export interface DispatchSubmitPayload {
 
 export interface OrderDispatchSheetProps {
   order: Partial<OrderGridRowDTO> | null;
+  allOrders?: ReadonlyArray<Partial<OrderGridRowDTO>>;
   mode: DispatchSheetMode;
   locale: 'bn' | 'en';
   isSubmitting: boolean;
+  serverError?: string | null;
   onClose: () => void;
   onSubmit: (payload: DispatchSubmitPayload) => Promise<boolean>;
 }
@@ -56,9 +59,11 @@ const COURIER_OPTIONS: ReadonlyArray<{
 
 export function OrderDispatchSheet({
   order,
+  allOrders,
   mode,
   locale,
   isSubmitting,
+  serverError,
   onClose,
   onSubmit,
 }: OrderDispatchSheetProps) {
@@ -179,9 +184,34 @@ export function OrderDispatchSheet({
     }
   };
 
+  const duplicateConflict = React.useMemo(
+    () =>
+      findClientDuplicateTracking(allOrders ?? [], {
+        trackingCode,
+        consignmentId,
+        excludeOrderNo: order?.orderNo,
+      }),
+    [allOrders, trackingCode, consignmentId, order?.orderNo]
+  );
+
+  const duplicateConflictMessage = duplicateConflict
+    ? duplicateConflict.field === 'consignmentId'
+      ? bn
+        ? `ডুপ্লিকেট কনসাইনমেন্ট আইডি: "${duplicateConflict.value}" ইতোমধ্যে অর্ডার ${duplicateConflict.conflictOrderNo}-এ ব্যবহৃত হয়েছে।`
+        : `Duplicate Consignment ID: "${duplicateConflict.value}" is already used on order ${duplicateConflict.conflictOrderNo}.`
+      : bn
+      ? `ডুপ্লিকেট ট্র্যাকিং কোড: "${duplicateConflict.value}" ইতোমধ্যে অর্ডার ${duplicateConflict.conflictOrderNo}-এ ব্যবহৃত হয়েছে।`
+      : `Duplicate Tracking Code: "${duplicateConflict.value}" is already used on order ${duplicateConflict.conflictOrderNo}.`
+    : null;
+
   const handleConfirm = async (advanceStatus: boolean) => {
     if (!order?.orderNo) return;
     setValidationError(null);
+
+    if (duplicateConflictMessage) {
+      setValidationError(duplicateConflictMessage);
+      return;
+    }
 
     const customUrlToPersist = isCustomUrlOverride ? trimmedUrl : '';
     const check = validateDispatchInput({
@@ -307,8 +337,8 @@ export function OrderDispatchSheet({
                 locale={locale}
                 titleBn="কুরিয়ার ও শিপমেন্ট নির্দেশনা"
                 termEn="Dispatch Guide"
-                explanationBn="১) Steadfast, Pathao, ডাক বিভাগ বা কাস্টম কুরিয়ার বেছে নিন। ২) কুরিয়ারের দেওয়া ট্র্যাকিং কোড দিন (অফিসিয়াল লিংক অটো তৈরি হবে)। ৩) 'সংরক্ষণ ও শিপ করুন' চাপলে অর্ডার শিপড হয়ে যাবে এবং গ্রাহকের ট্র্যাকিং পেজে লিংক দেখাবে।"
-                explanationEn="1) Pick Steadfast, Pathao, BD Post, or Custom Courier. 2) Enter the tracking code (official tracking link auto-fills). 3) Click Save & Mark Shipped to update status and publish tracking to the customer."
+                explanationBn="১) Steadfast, Pathao, ডাক বিভাগ বা কাস্টম কুরিয়ার বেছে নিন। ২) কুরিয়ারের দেওয়া ট্র্যাকিং কোড ও কনসাইনমেন্ট আইডি দিন — প্রতিটি আইডি সব অর্ডার জুড়ে ডুপ্লিকেট কিনা স্বয়ংক্রিয়ভাবে যাচাই হয়। ৩) 'সংরক্ষণ ও শিপ করুন' চাপলে অর্ডার শিপড হয়ে যাবে এবং গ্রাহকের ট্র্যাকিং পেজে লিংক দেখাবে।"
+                explanationEn="1) Pick Steadfast, Pathao, BD Post, or Custom Courier. 2) Enter the tracking code & consignment ID — duplicates across all orders and couriers are automatically blocked. 3) Click Save & Mark Shipped to update status and publish tracking to the customer."
               />
             </p>
             <div
@@ -432,12 +462,24 @@ export function OrderDispatchSheet({
                 id="dispatch-consignment-id"
                 type="text"
                 value={consignmentId}
-                onChange={(e) => setConsignmentId(e.target.value)}
+                onChange={(e) => {
+                  setConsignmentId(e.target.value);
+                  setValidationError(null);
+                }}
                 placeholder={bn ? 'কুরিয়ার কনসাইনমেন্ট আইডি' : 'Courier consignment ID'}
                 className="w-full min-h-[38px] px-3 py-2 border border-border rounded-[var(--radius-sm)] bg-bg text-ink font-mono text-xs focus:outline-none focus:border-ink"
               />
             </div>
           </div>
+
+          {duplicateConflictMessage && (
+            <p
+              role="alert"
+              className="p-2.5 border border-rose-500/40 rounded-[var(--radius-sm)] bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-medium"
+            >
+              {duplicateConflictMessage}
+            </p>
+          )}
 
           {/* Editable Tracking Link */}
           <div className="space-y-1.5">
@@ -523,9 +565,9 @@ export function OrderDispatchSheet({
             )}
           </div>
 
-          {validationError && (
+          {(validationError || serverError) && (
             <p role="alert" className="text-xs font-medium text-danger">
-              {validationError}
+              {validationError || serverError}
             </p>
           )}
 
@@ -544,7 +586,7 @@ export function OrderDispatchSheet({
               {mode !== 'edit' && (
                 <button
                   type="button"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || Boolean(duplicateConflict)}
                   onClick={() => void handleConfirm(false)}
                   className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-border bg-surface text-ink hover:border-ink font-semibold text-xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
@@ -554,7 +596,7 @@ export function OrderDispatchSheet({
 
               <button
                 type="button"
-                disabled={isSubmitting}
+                disabled={isSubmitting || Boolean(duplicateConflict)}
                 onClick={() => void handleConfirm(mode !== 'edit')}
                 className="min-h-[44px] sm:min-h-[36px] px-4 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 font-semibold text-xs cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5 whitespace-nowrap"
               >

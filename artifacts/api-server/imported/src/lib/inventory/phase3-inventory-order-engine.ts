@@ -40,9 +40,11 @@ import {
 } from '../admin/phase7-service';
 import {
   createStorefrontOrder,
+  findDuplicateCourierIdentifier,
   readErpState,
   writeErpState,
 } from '../db/repository';
+import { cleanCourierIdentifier } from '../validators';
 import {
   calculateMaturityTimestamp,
   evaluateFourWayReturn,
@@ -1292,13 +1294,30 @@ export function executeVendorFulfillmentGroupAction(
         errorBn: `গ্রুপটি শিপিংয়ের জন্য প্রস্তুত নয় (বর্তমান স্ট্যাটাস: ${group.fulfillmentStatus})।`,
       };
     }
-    const tracking = input.trackingCode?.trim() || group.trackingCode;
-    const consignment = input.consignmentId?.trim() || group.consignmentId;
+    const tracking = cleanCourierIdentifier(input.trackingCode) || group.trackingCode;
+    const consignment = cleanCourierIdentifier(input.consignmentId) || group.consignmentId;
     if (!tracking && !consignment) {
       return {
         success: false,
         errorBn:
           'শিপমেন্ট কনফার্ম করার জন্য কুরিয়ার ট্র্যাকিং কোড বা কনসাইনমেন্ট আইডি আবশ্যক।',
+      };
+    }
+
+    const dupGroupConflict = findDuplicateCourierIdentifier(erp, {
+      trackingCode: tracking,
+      consignmentId: consignment,
+      excludeOrderNo: group.orderNo,
+      fulfillmentGroups: Object.values(p3.fulfillmentGroupsByOrder).flat(),
+      excludeGroupId: group.groupId,
+    });
+    if (dupGroupConflict) {
+      return {
+        success: false,
+        errorBn:
+          dupGroupConflict.field === 'consignmentId'
+            ? `কনসাইনমেন্ট আইডি "${dupGroupConflict.value}" ইতোমধ্যে অর্ডার/পার্সেল ${dupGroupConflict.conflictRef}-এ ব্যবহৃত হয়েছে। ডুপ্লিকেট কনসাইনমেন্ট আইডি গ্রহণযোগ্য নয়।`
+            : `ট্র্যাকিং কোড "${dupGroupConflict.value}" ইতোমধ্যে অর্ডার/পার্সেল ${dupGroupConflict.conflictRef}-এ ব্যবহৃত হয়েছে। ডুপ্লিকেট ট্র্যাকিং আইডি গ্রহণযোগ্য নয়।`,
       };
     }
 
@@ -1587,7 +1606,8 @@ export function executeOrderStateTransition(params: {
     | 'INVALID_STATE_TRANSITION'
     | 'UNAUTHORIZED_ROLE_FOR_TRANSITION'
     | 'PRECONDITION_FAILED_MANDATORY_ADVANCE'
-    | 'PRECONDITION_FAILED_MISSING_TRACKING';
+    | 'PRECONDITION_FAILED_MISSING_TRACKING'
+    | 'DUPLICATE_COURIER_IDENTIFIER';
   errorBn?: string;
   transitionRecord?: OrderStateTransitionAuditRecord;
 } {
@@ -1682,10 +1702,12 @@ export function executeOrderStateTransition(params: {
     };
   }
 
+  const cleanedParamTracking = cleanCourierIdentifier(params.trackingCode);
+  const cleanedParamConsignment = cleanCourierIdentifier(params.consignmentId);
   const effectiveTracking =
-    params.trackingCode?.trim() ||
+    cleanedParamTracking ||
     ord.trackingCode ||
-    params.consignmentId?.trim() ||
+    cleanedParamConsignment ||
     ord.consignmentId;
   if (rule.requiresCourierTracking && !effectiveTracking) {
     return {
@@ -1696,13 +1718,32 @@ export function executeOrderStateTransition(params: {
     };
   }
 
+  if (cleanedParamTracking || cleanedParamConsignment) {
+    const dupStateConflict = findDuplicateCourierIdentifier(erp, {
+      trackingCode: cleanedParamTracking || null,
+      consignmentId: cleanedParamConsignment || null,
+      excludeOrderNo: ord.orderNo,
+      fulfillmentGroups: Object.values(p3.fulfillmentGroupsByOrder).flat(),
+    });
+    if (dupStateConflict) {
+      return {
+        success: false,
+        errorCode: 'DUPLICATE_COURIER_IDENTIFIER',
+        errorBn:
+          dupStateConflict.field === 'consignmentId'
+            ? `কনসাইনমেন্ট আইডি "${dupStateConflict.value}" ইতোমধ্যে অর্ডার/পার্সেল ${dupStateConflict.conflictRef}-এ ব্যবহৃত হয়েছে। ডুপ্লিকেট কনসাইনমেন্ট আইডি গ্রহণযোগ্য নয়।`
+            : `ট্র্যাকিং কোড "${dupStateConflict.value}" ইতোমধ্যে অর্ডার/পার্সেল ${dupStateConflict.conflictRef}-এ ব্যবহৃত হয়েছে। ডুপ্লিকেট ট্র্যাকিং আইডি গ্রহণযোগ্য নয়।`,
+      };
+    }
+  }
+
   // 5. Apply Side Effects
   const sideEffects: string[] = [];
   const nowIso = new Date().toISOString();
 
   if (params.courierProvider) ord.courierProvider = params.courierProvider;
-  if (params.consignmentId) ord.consignmentId = params.consignmentId.trim();
-  if (params.trackingCode) ord.trackingCode = params.trackingCode.trim();
+  if (cleanedParamConsignment) ord.consignmentId = cleanedParamConsignment;
+  if (cleanedParamTracking) ord.trackingCode = cleanedParamTracking;
 
   const orderLines = erp.orderLines.filter((l) => l.orderId === ord.id);
 

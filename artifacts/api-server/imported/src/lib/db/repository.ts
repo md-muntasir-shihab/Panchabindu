@@ -47,8 +47,11 @@ import {
 } from '../money';
 import {
   calculateOrderRiskScore,
+  cleanCourierIdentifier,
   evaluateAddressQuality,
   normalizeBdPhone,
+  normalizeCourierIdentifierKey,
+  normalizeTrxId,
   type CreateOrderInput,
 } from '../validators';
 import { readLocalJsonStore, writeLocalJsonStore } from './local-json-store';
@@ -1794,17 +1797,12 @@ export function createStorefrontOrder(input: CreateOrderInput, customerSessionTo
 
   // 1b. Duplicate Manual bKash TrxID Prevention (Rule Section 8.3 & 11.2)
   if (input.paymentMethod === 'bkash_manual' && input.manualPaymentTrxId) {
-    const normalizedTrx = input.manualPaymentTrxId.trim().toUpperCase();
-    const duplicateTrxOrder = state.orders.find(
-      (o) =>
-        o.manualPaymentTrxId &&
-        o.manualPaymentTrxId.trim().toUpperCase() === normalizedTrx &&
-        o.status !== 'cancelled'
-    );
-    if (duplicateTrxOrder) {
+    const normalizedTrx = normalizeTrxId(input.manualPaymentTrxId);
+    const dupTrx = findDuplicateBkashTrxId(state, normalizedTrx);
+    if (dupTrx) {
       return {
         success: false,
-        errorBn: `এই বিকাশ TrxID (${normalizedTrx}) পূর্বে অন্য একটি অর্ডারে ব্যবহৃত হয়েছে। ডুপ্লিকেট TrxID গ্রহণযোগ্য নয়।`,
+        errorBn: `এই বিকাশ TrxID (${normalizedTrx}) ইতোমধ্যে অর্ডার ${dupTrx.conflictOrderNo}-এ ব্যবহৃত হয়েছে। ডুপ্লিকেট TrxID গ্রহণযোগ্য নয়।`,
       };
     }
   }
@@ -1976,20 +1974,12 @@ export function createStorefrontOrder(input: CreateOrderInput, customerSessionTo
       : 0;
 
   if (input.paymentMethod !== 'cod' && input.manualPaymentTrxId) {
-    const cleanTrx = input.manualPaymentTrxId.trim().toUpperCase();
-    const duplicateInOrders = state.orders.find(
-      (o) =>
-        o.manualPaymentTrxId &&
-        o.manualPaymentTrxId.trim().toUpperCase() === cleanTrx &&
-        o.status !== 'cancelled'
-    );
-    const duplicateInSubs = (state.manualBkashSubmissions ?? []).find(
-      (s) => s.trxId.toUpperCase() === cleanTrx && s.status !== 'rejected'
-    );
-    if (duplicateInOrders || duplicateInSubs) {
+    const cleanTrx = normalizeTrxId(input.manualPaymentTrxId);
+    const dupTrx = findDuplicateBkashTrxId(state, cleanTrx);
+    if (dupTrx) {
       return {
         success: false,
-        errorBn: `এই বিকাশ TrxID (${cleanTrx}) ইতোমধ্যে অন্য একটি অর্ডারে ব্যবহৃত হয়েছে।`,
+        errorBn: `এই বিকাশ TrxID (${cleanTrx}) ইতোমধ্যে অর্ডার ${dupTrx.conflictOrderNo}-এ ব্যবহৃত হয়েছে। ডুপ্লিকেট TrxID গ্রহণযোগ্য নয়।`,
       };
     }
   }
@@ -2151,7 +2141,7 @@ function isCustomerPhoneBlacklisted(rawPhone: string): boolean {
     paymentMethod: input.paymentMethod,
     paymentStatus: 'unpaid',
     manualPaymentTrxId: input.manualPaymentTrxId
-      ? input.manualPaymentTrxId.trim().toUpperCase()
+      ? normalizeTrxId(input.manualPaymentTrxId) || null
       : null,
     riskScore: riskEval.riskScore,
     isAdvanceMandatory:
@@ -2190,7 +2180,7 @@ function isCustomerPhoneBlacklisted(rawPhone: string): boolean {
   }
 
   if (input.paymentMethod !== 'cod' && input.manualPaymentTrxId && submittedBkashPoisha > 0) {
-    const cleanTrx = input.manualPaymentTrxId.trim().toUpperCase();
+    const cleanTrx = normalizeTrxId(input.manualPaymentTrxId);
     const provider: 'bkash' | 'nagad' | 'rocket' =
       input.paymentMethod === 'nagad_manual'
         ? 'nagad'
@@ -3172,6 +3162,206 @@ export interface ManualBkashSubmissionDTO {
  * - Records senderPhoneMatchesOrderPhone flag
  * - NEVER adds submittedAmountPoisha to advancePaidPoisha or reduces codCollectablePoisha before admin verification!
  */
+export interface DuplicateBkashTrxConflict {
+  trxId: string;
+  conflictOrderNo: string;
+  source: 'order' | 'submission';
+}
+
+/**
+ * Checks whether a bKash/MFS Transaction ID is already claimed or verified on any active order
+ * or non-rejected manual payment submission (optionally excluding one target orderNo).
+ */
+export function findDuplicateBkashTrxId(
+  state: Pick<ErpPersistentState, 'orders' | 'manualBkashSubmissions'>,
+  rawTrxId: string | null | undefined,
+  excludeOrderNo?: string | null
+): DuplicateBkashTrxConflict | null {
+  const normalized = normalizeTrxId(rawTrxId);
+  if (!normalized) return null;
+  const excludeNorm = excludeOrderNo ? excludeOrderNo.trim().toUpperCase() : null;
+
+  const conflictOrder = (state.orders ?? []).find(
+    (o) =>
+      (!excludeNorm || o.orderNo.toUpperCase() !== excludeNorm) &&
+      o.status !== 'cancelled' &&
+      normalizeTrxId(o.manualPaymentTrxId) === normalized
+  );
+  if (conflictOrder) {
+    return {
+      trxId: normalized,
+      conflictOrderNo: conflictOrder.orderNo,
+      source: 'order',
+    };
+  }
+
+  const conflictSub = (state.manualBkashSubmissions ?? []).find(
+    (s) =>
+      s.status !== 'rejected' &&
+      normalizeTrxId(s.trxId) === normalized &&
+      (!excludeNorm || s.orderNo.toUpperCase() !== excludeNorm)
+  );
+  if (conflictSub) {
+    return {
+      trxId: normalized,
+      conflictOrderNo: conflictSub.orderNo,
+      source: 'submission',
+    };
+  }
+
+  return null;
+}
+
+export interface DuplicateCourierIdConflict {
+  field: 'trackingCode' | 'consignmentId';
+  value: string;
+  conflictRef: string;
+  source: 'order' | 'manual_parcel' | 'fulfillment_group';
+}
+
+interface CourierParcelLite {
+  parcelId: string;
+  orderNo?: string | null;
+  trackingCode?: string | null;
+  consignmentId?: string | null;
+  status?: string;
+}
+
+interface FulfillmentGroupLite {
+  groupId: string;
+  orderNo: string;
+  trackingCode?: string | null;
+  consignmentId?: string | null;
+  fulfillmentStatus?: string;
+}
+
+/**
+ * Checks whether a courier Tracking Code or Consignment ID is already assigned to any other
+ * active order, manual courier parcel, or vendor fulfillment group (across ALL courier providers).
+ */
+export function findDuplicateCourierIdentifier(
+  state: Pick<ErpPersistentState, 'orders'>,
+  params: {
+    trackingCode?: string | null;
+    consignmentId?: string | null;
+    excludeOrderNo?: string | null;
+    manualParcels?: ReadonlyArray<CourierParcelLite>;
+    excludeParcelId?: string | null;
+    fulfillmentGroups?: ReadonlyArray<FulfillmentGroupLite>;
+    excludeGroupId?: string | null;
+  }
+): DuplicateCourierIdConflict | null {
+  const cleanTracking = cleanCourierIdentifier(params.trackingCode);
+  const trackingKey = normalizeCourierIdentifierKey(params.trackingCode);
+  const cleanConsignment = cleanCourierIdentifier(params.consignmentId);
+  const consignmentKey = normalizeCourierIdentifierKey(params.consignmentId);
+  if (!trackingKey && !consignmentKey) return null;
+
+  const excludeOrderNorm = params.excludeOrderNo
+    ? params.excludeOrderNo.trim().toUpperCase()
+    : null;
+  const excludeParcelNorm = params.excludeParcelId
+    ? params.excludeParcelId.trim().toUpperCase()
+    : null;
+  const excludeGroupNorm = params.excludeGroupId?.trim() || null;
+
+  const checkPair = (
+    otherTracking: string | null | undefined,
+    otherConsignment: string | null | undefined,
+    conflictRef: string,
+    source: DuplicateCourierIdConflict['source']
+  ): DuplicateCourierIdConflict | null => {
+    const otherTrkKey = normalizeCourierIdentifierKey(otherTracking);
+    const otherCnsKey = normalizeCourierIdentifierKey(otherConsignment);
+    if (trackingKey && (otherTrkKey === trackingKey || otherCnsKey === trackingKey)) {
+      return {
+        field: 'trackingCode',
+        value: cleanTracking,
+        conflictRef,
+        source,
+      };
+    }
+    if (consignmentKey && (otherCnsKey === consignmentKey || otherTrkKey === consignmentKey)) {
+      return {
+        field: 'consignmentId',
+        value: cleanConsignment,
+        conflictRef,
+        source,
+      };
+    }
+    return null;
+  };
+
+  // 1. Active orders across ALL courier providers
+  for (const other of state.orders ?? []) {
+    if (other.status === 'cancelled' || other.status === 'returned') continue;
+    if (excludeOrderNorm && other.orderNo.toUpperCase() === excludeOrderNorm) continue;
+    const hit = checkPair(other.trackingCode, other.consignmentId, other.orderNo, 'order');
+    if (hit) return hit;
+  }
+
+  // 2. Manual courier parcels (phase4b store)
+  let parcels: ReadonlyArray<CourierParcelLite> = params.manualParcels ?? [];
+  if (!params.manualParcels) {
+    try {
+      const p4b = readLocalJsonStore<{ manualCourierParcels?: CourierParcelLite[] }>(
+        path.join(process.cwd(), '.data', 'erp-phase4b-store.json'),
+        { optionalArrays: ['manualCourierParcels'] }
+      );
+      if (p4b?.manualCourierParcels) {
+        parcels = p4b.manualCourierParcels;
+      }
+    } catch {
+      parcels = [];
+    }
+  }
+  for (const parcel of parcels) {
+    if (parcel.status === 'cancelled' || parcel.status === 'returned') continue;
+    if (excludeParcelNorm && parcel.parcelId.toUpperCase() === excludeParcelNorm) continue;
+    if (
+      excludeOrderNorm &&
+      parcel.orderNo &&
+      parcel.orderNo.trim().toUpperCase() === excludeOrderNorm
+    ) {
+      continue;
+    }
+    const hit = checkPair(
+      parcel.trackingCode,
+      parcel.consignmentId,
+      parcel.orderNo?.trim() || parcel.parcelId,
+      'manual_parcel'
+    );
+    if (hit) return hit;
+  }
+
+  // 3. Vendor fulfillment groups (phase3 store)
+  let groups: ReadonlyArray<FulfillmentGroupLite> = params.fulfillmentGroups ?? [];
+  if (!params.fulfillmentGroups) {
+    try {
+      const p3 = readLocalJsonStore<{
+        fulfillmentGroupsByOrder?: Record<string, FulfillmentGroupLite[]>;
+      }>(
+        path.join(process.cwd(), '.data', 'erp-phase3-store.json'),
+        { optionalObjects: ['fulfillmentGroupsByOrder'] }
+      );
+      if (p3?.fulfillmentGroupsByOrder) {
+        groups = Object.values(p3.fulfillmentGroupsByOrder).flat();
+      }
+    } catch {
+      groups = [];
+    }
+  }
+  for (const grp of groups) {
+    if (grp.fulfillmentStatus === 'cancelled' || grp.fulfillmentStatus === 'returned') continue;
+    if (excludeGroupNorm && grp.groupId === excludeGroupNorm) continue;
+    if (excludeOrderNorm && grp.orderNo.trim().toUpperCase() === excludeOrderNorm) continue;
+    const hit = checkPair(grp.trackingCode, grp.consignmentId, grp.orderNo, 'fulfillment_group');
+    if (hit) return hit;
+  }
+
+  return null;
+}
+
 export function submitManualBkashPayment(input: {
   orderNo: string;
   senderPhone: string;
@@ -3190,7 +3380,7 @@ export function submitManualBkashPayment(input: {
   if (input.provider && input.provider !== 'bkash') return { success: false, errorBn: 'শুধু ম্যানুয়াল বিকাশ অনুমোদিত।' };
   const state = readErpState();
   state.manualBkashSubmissions = state.manualBkashSubmissions ?? [];
-  const normalizedTrx = input.trxId.trim().toUpperCase();
+  const normalizedTrx = normalizeTrxId(input.trxId);
   const orderNoTrimmed = input.orderNo.trim().toUpperCase();
 
   if (
@@ -3246,12 +3436,12 @@ export function submitManualBkashPayment(input: {
   const idempKey = `bkash_sub_${input.idempotencyKey.trim()}`;
   if (
     state.idempotencyKeys[idempKey] === targetOrder.orderNo &&
-    targetOrder.manualPaymentTrxId?.toUpperCase() === normalizedTrx
+    normalizeTrxId(targetOrder.manualPaymentTrxId) === normalizedTrx
   ) {
     const existingSub = state.manualBkashSubmissions.find(
       (s) =>
         s.orderNo.toUpperCase() === orderNoTrimmed &&
-        s.trxId.toUpperCase() === normalizedTrx
+        normalizeTrxId(s.trxId) === normalizedTrx
     );
     return {
       success: true,
@@ -3271,25 +3461,23 @@ export function submitManualBkashPayment(input: {
     };
   }
 
-  // Duplicate TrxID check across all orders and non-rejected submissions
-  const duplicateOrder = state.orders.find(
-    (o) =>
-      o.orderNo.toUpperCase() !== orderNoTrimmed &&
-      o.manualPaymentTrxId &&
-      o.manualPaymentTrxId.trim().toUpperCase() === normalizedTrx &&
-      o.status !== 'cancelled'
-  );
-  const duplicateSub = state.manualBkashSubmissions.find(
+  // Duplicate TrxID check across ALL orders and ALL non-rejected submissions (including same order)
+  const crossOrderConflict = findDuplicateBkashTrxId(state, normalizedTrx, orderNoTrimmed);
+  const sameOrderSub = state.manualBkashSubmissions.find(
     (s) =>
-      s.trxId.toUpperCase() === normalizedTrx &&
+      s.orderNo.toUpperCase() === orderNoTrimmed &&
+      normalizeTrxId(s.trxId) === normalizedTrx &&
       s.status !== 'rejected'
   );
 
-  if (duplicateOrder || duplicateSub) {
+  if (crossOrderConflict || sameOrderSub) {
+    const conflictRef = crossOrderConflict?.conflictOrderNo ?? targetOrder.orderNo;
     return {
       success: false,
       code: 'DUPLICATE_TRX_ID',
-      errorBn: `এই বিকাশ TrxID (${normalizedTrx}) ইতোমধ্যে অন্য একটি অর্ডারে ব্যবহৃত হয়েছে। একই TrxID একাধিক অর্ডারে ব্যবহার করা যাবে না।`,
+      errorBn: crossOrderConflict
+        ? `এই বিকাশ TrxID (${normalizedTrx}) ইতোমধ্যে অর্ডার ${conflictRef}-এ ব্যবহৃত হয়েছে। একই TrxID একাধিক অর্ডারে ব্যবহার করা যাবে না।`
+        : `এই বিকাশ TrxID (${normalizedTrx}) ইতোমধ্যে এই অর্ডারে জমা দেওয়া আছে। ডুপ্লিকেট TrxID গ্রহণযোগ্য নয়।`,
     };
   }
 

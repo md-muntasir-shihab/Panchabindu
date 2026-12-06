@@ -45,6 +45,8 @@ import {
   CUSTOM_COURIER_PRESETS,
   ORDER_STATUS_META,
   computeOrderPaymentSummary,
+  findClientDuplicateBkashTrx,
+  findClientDuplicateTracking,
   getAllowedNextStatuses,
   getSuggestedTrackingUrl,
   isSafeHttpUrl,
@@ -84,6 +86,7 @@ export interface OrderDetailsSheetProps {
   /** Signed-in operator's username, used to detect their own maker entries. */
   currentUsername?: string;
   products: ProductCatalogOption[];
+  allOrders?: ReadonlyArray<MinimalOrderRow>;
   manualPaymentSubmissions: PendingMfsSubmissionLike[];
   siteSettings: PublicSafeSiteSettingsDTO;
   getOrderStatusUrl: (ord: MinimalOrderRow) => string | undefined;
@@ -209,6 +212,7 @@ export function OrderDetailsSheet({
   isSuperAdmin,
   currentUsername,
   products,
+  allOrders,
   manualPaymentSubmissions,
   siteSettings,
   getOrderStatusUrl,
@@ -760,6 +764,24 @@ export function OrderDetailsSheet({
       }
     }
 
+    const duplicateTrxHit = findClientDuplicateBkashTrx(
+      allOrders ?? [],
+      manualPaymentSubmissions,
+      cleanTrx,
+      order.orderNo
+    );
+    if (duplicateTrxHit) {
+      const fb = {
+        type: 'error' as const,
+        text: bn
+          ? `ডুপ্লিকেট বিকাশ TrxID: "${duplicateTrxHit.trxId}" ইতোমধ্যে অর্ডার ${duplicateTrxHit.conflictOrderNo}-এ ব্যবহৃত হয়েছে।`
+          : `Duplicate bKash TrxID: "${duplicateTrxHit.trxId}" is already used on order ${duplicateTrxHit.conflictOrderNo}.`,
+      };
+      setPanelFeedback(fb);
+      setAdvanceFeedback(fb);
+      return;
+    }
+
     setIsSubmittingAdvance(true);
     try {
       const res = await fetch('/api/admin/workspace', {
@@ -991,6 +1013,26 @@ export function OrderDetailsSheet({
         text: bn
           ? 'ট্র্যাকিং লিংক অবশ্যই সঠিক http:// বা https:// URL হতে হবে।'
           : 'Tracking URL must be a valid http:// or https:// URL.',
+      });
+      return;
+    }
+
+    const duplicateCourierHit = findClientDuplicateTracking(allOrders ?? [], {
+      trackingCode: trimmedTracking,
+      consignmentId: trimmedCns,
+      excludeOrderNo: order.orderNo,
+    });
+    if (duplicateCourierHit) {
+      setPanelFeedback({
+        type: 'error',
+        text:
+          duplicateCourierHit.field === 'consignmentId'
+            ? bn
+              ? `ডুপ্লিকেট কনসাইনমেন্ট আইডি: "${duplicateCourierHit.value}" ইতোমধ্যে অর্ডার ${duplicateCourierHit.conflictOrderNo}-এ ব্যবহৃত হয়েছে।`
+              : `Duplicate Consignment ID: "${duplicateCourierHit.value}" is already used on order ${duplicateCourierHit.conflictOrderNo}.`
+            : bn
+            ? `ডুপ্লিকেট ট্র্যাকিং কোড: "${duplicateCourierHit.value}" ইতোমধ্যে অর্ডার ${duplicateCourierHit.conflictOrderNo}-এ ব্যবহৃত হয়েছে।`
+            : `Duplicate Tracking Code: "${duplicateCourierHit.value}" is already used on order ${duplicateCourierHit.conflictOrderNo}.`,
       });
       return;
     }
@@ -1752,8 +1794,8 @@ export function OrderDetailsSheet({
                         locale={locale}
                         titleBn="এক-ধাপে বিকাশ যাচাই ফর্ম"
                         termEn="One-Step Verify"
-                        explanationBn="টাকা (ইংরেজি বা বাংলা সংখ্যা), বিকাশ TrxID ও প্রেরকের ১১ ডিজিটের মোবাইল নম্বর দিন। নতুন TrxID নিজে এন্ট্রি করলে 'যাচাইয়ের কারণ' (কমপক্ষে ৫ অক্ষর) বাধ্যতামূলক — নিচের দ্রুত বাটন থেকে ১ ক্লিকেও বসাতে পারবেন।"
-                        explanationEn="Enter amount, bKash TrxID, and 11-digit sender phone. When entering a brand-new TrxID yourself, a 5+ character reason is required (or tap a quick preset button below)."
+                        explanationBn="টাকা (ইংরেজি বা বাংলা সংখ্যা), বিকাশ TrxID ও প্রেরকের ১১ ডিজিটের মোবাইল নম্বর দিন। একই TrxID অন্য কোনো অর্ডারে থাকলে সিস্টেম স্বয়ংক্রিয়ভাবে ব্লক করবে। নতুন TrxID নিজে এন্ট্রি করলে 'যাচাইয়ের কারণ' (কমপক্ষে ৫ অক্ষর) বাধ্যতামূলক।"
+                        explanationEn="Enter amount, bKash TrxID, and 11-digit sender phone. Duplicate TrxIDs already used on another order are automatically blocked. When entering a brand-new TrxID yourself, a 5+ character reason is required."
                       />
                     </p>
                     <span className="text-[11px] text-muted font-mono tabular-nums">
@@ -1820,6 +1862,25 @@ export function OrderDetailsSheet({
                         placeholder="BL8K9M2P10"
                         className="w-full min-h-[40px] sm:min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink font-mono text-xs focus:outline-none focus:border-ink"
                       />
+                      {(() => {
+                        const dupHit = findClientDuplicateBkashTrx(
+                          allOrders ?? [],
+                          manualPaymentSubmissions,
+                          advTrxId,
+                          order.orderNo
+                        );
+                        if (!dupHit) return null;
+                        return (
+                          <p
+                            role="alert"
+                            className="text-[11px] font-medium text-rose-700 dark:text-rose-400"
+                          >
+                            {bn
+                              ? `ডুপ্লিকেট TrxID — ইতোমধ্যে অর্ডার ${dupHit.conflictOrderNo}-এ ব্যবহৃত।`
+                              : `Duplicate TrxID — already used on ${dupHit.conflictOrderNo}.`}
+                          </p>
+                        );
+                      })()}
                     </div>
                     <div className="space-y-1">
                       <label
@@ -2333,6 +2394,28 @@ export function OrderDetailsSheet({
                   />
                 </div>
               </div>
+              {(() => {
+                const dupCourier = findClientDuplicateTracking(allOrders ?? [], {
+                  trackingCode,
+                  consignmentId,
+                  excludeOrderNo: order.orderNo,
+                });
+                if (!dupCourier) return null;
+                return (
+                  <p
+                    role="alert"
+                    className="p-2 border border-rose-500/40 rounded-[var(--radius-sm)] bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[11px] font-medium"
+                  >
+                    {dupCourier.field === 'consignmentId'
+                      ? bn
+                        ? `ডুপ্লিকেট কনসাইনমেন্ট আইডি: "${dupCourier.value}" ইতোমধ্যে অর্ডার ${dupCourier.conflictOrderNo}-এ ব্যবহৃত হয়েছে।`
+                        : `Duplicate Consignment ID: "${dupCourier.value}" is already used on order ${dupCourier.conflictOrderNo}.`
+                      : bn
+                      ? `ডুপ্লিকেট ট্র্যাকিং কোড: "${dupCourier.value}" ইতোমধ্যে অর্ডার ${dupCourier.conflictOrderNo}-এ ব্যবহৃত হয়েছে।`
+                      : `Duplicate Tracking Code: "${dupCourier.value}" is already used on order ${dupCourier.conflictOrderNo}.`}
+                  </p>
+                );
+              })()}
 
               {/* Editable Tracking Link */}
               <div className="space-y-1.5">
