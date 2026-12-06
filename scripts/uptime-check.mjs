@@ -8,13 +8,20 @@ import { createHash } from 'node:crypto';
  * instead of a customer discovering it.
  *
  * Configuration (repository variable, not a secret):
- *   UPTIME_BASE_URL     e.g. https://panchabindu.com   (default below)
+ *   UPTIME_BASE_URL     e.g. https://panchabindu.vercel.app   (default below)
  *
  * Exit code 0 = healthy, 1 = unhealthy. A 401/403 is reported as "protected" and does not page,
  * because Vercel deployment protection answers that way for preview URLs.
+ *
+ * In addition to the gating checks it pings /api/health, which performs a real Supabase read.
+ * That keeps the Supabase free-tier project from auto-pausing after 7 idle days, so no external
+ * cron service is needed. This keep-alive probe is informational only: a slow or unhappy database
+ * is reported in the summary but never fails the run or opens a tracking issue.
  */
 
-const BASE_URL = (process.env.UPTIME_BASE_URL || 'https://panchabindu.com').replace(/\/+$/, '');
+// Only panchabindu.vercel.app is attached to the project today; panchabindu.com is not, so the
+// default must stay on the working alias or every probe (including the Supabase keep-alive) misses.
+const BASE_URL = (process.env.UPTIME_BASE_URL || 'https://panchabindu.vercel.app').replace(/\/+$/, '');
 const TIMEOUT_MS = 12_000;
 
 const CHECKS = [
@@ -22,6 +29,9 @@ const CHECKS = [
   { name: 'health', path: '/api/healthz', expect: 'json' },
   { name: 'diagnostics', path: '/api/diagnostics', expect: 'json' },
 ];
+
+// Anti-pause keep-alive for the Supabase free tier. Never gates the run.
+const KEEP_ALIVE = { name: 'keep-alive', path: '/api/health', expect: 'json' };
 
 // Error pages are multi-line HTML; the GitHub issue body and the step summary both expect one
 // clean line, so tags are stripped and whitespace collapsed.
@@ -53,14 +63,15 @@ async function probe(check) {
     if (!response.ok) {
       return { ...check, url, status: response.status, elapsed, state: 'down', digest, note: snippet(body) };
     }
+    let json;
     if (check.expect === 'json') {
       try {
-        JSON.parse(body);
+        json = JSON.parse(body);
       } catch {
         return { ...check, url, status: response.status, elapsed, state: 'down', digest, note: 'response was not JSON' };
       }
     }
-    return { ...check, url, status: response.status, elapsed, state: 'up', digest };
+    return { ...check, url, status: response.status, elapsed, state: 'up', digest, json };
   } catch (error) {
     return {
       ...check,
@@ -73,11 +84,30 @@ async function probe(check) {
   }
 }
 
-const results = await Promise.all(CHECKS.map(probe));
+function keepAliveDetail(result) {
+  const database = result.json?.database;
+  if (!database) return result.note;
+  const mode = typeof database.mode === 'string' ? database.mode : 'unknown';
+  const active = database.active === true ? 'active' : 'inactive';
+  const readMs = Number.isFinite(database.readMs) ? `, ${database.readMs}ms` : '';
+  return `${mode}, ${active}${readMs}`;
+}
+
+const [results, keepAlive] = await Promise.all([Promise.all(CHECKS.map(probe)), probe(KEEP_ALIVE)]);
+const keepAliveNote = keepAliveDetail(keepAlive);
+const keepAliveFailed = keepAlive.state !== 'up';
 
 for (const result of results) {
   const badge = result.state === 'up' ? '✅' : result.state === 'protected' ? '🔒' : '❌';
   console.log(`${badge} ${result.name.padEnd(12)} ${String(result.status).padStart(3)} ${String(result.elapsed).padStart(6)}ms  ${result.url}${result.note ? `  (${result.note})` : ''}`);
+}
+
+const keepAliveBadge = keepAliveFailed ? '⚠️' : '🔁';
+console.log(
+  `${keepAliveBadge} ${keepAlive.name.padEnd(12)} ${String(keepAlive.status).padStart(3)} ${String(keepAlive.elapsed).padStart(6)}ms  ${keepAlive.url}${keepAliveNote ? `  (${keepAliveNote})` : ''}`,
+);
+if (keepAliveFailed) {
+  console.warn('Keep-alive probe did not succeed; this is reported only and does not fail the run.');
 }
 
 const down = results.filter((result) => result.state === 'down');
@@ -89,6 +119,7 @@ const lines = [
   '| Check | Status | Latency | Result |',
   '| --- | --- | --- | --- |',
   ...results.map((result) => `| ${result.name} | ${result.status || '—'} | ${result.elapsed} ms | ${result.state}${result.note ? ` (${result.note})` : ''} |`),
+  `| ${keepAlive.name} (Supabase ping, informational) | ${keepAlive.status || '—'} | ${keepAlive.elapsed} ms | ${keepAliveFailed ? 'warn' : keepAlive.state}${keepAliveNote ? ` (${keepAliveNote})` : ''} |`,
 ];
 
 const summaryPath = process.env.GITHUB_STEP_SUMMARY;
@@ -97,7 +128,9 @@ if (summaryPath) {
   await appendFile(summaryPath, `${lines.join('\n')}\n`);
 }
 
-const readable = results.map((result) => `${result.name}=${result.state}${result.status ? `(${result.status})` : ''}`).join(', ');
+const readable = [...results, keepAlive]
+  .map((result) => `${result.name}=${result.state}${result.status ? `(${result.status})` : ''}`)
+  .join(', ');
 
 // Machine-readable output for the workflow steps that open/close the tracking issue.
 if (process.env.GITHUB_OUTPUT) {
