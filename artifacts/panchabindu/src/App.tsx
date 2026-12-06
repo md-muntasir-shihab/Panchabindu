@@ -7,6 +7,7 @@ import NotFound from '@/pages/not-found';
 import LoadingPage from '@/pages/loading';
 import ErrorPage from '@/pages/error-page';
 import LegalPage from '@/pages/legal-page';
+import ResetPasswordPage from '@/pages/reset-password';
 import { HomepageClient } from '@/components/storefront/homepage-client';
 import { AccountClient } from '@/components/storefront/account-client';
 import { CategoryDetailClient } from '@/components/storefront/category-detail-client';
@@ -91,6 +92,8 @@ function renderPage(data: PageDataPayload): ReactNode {
     case 'contact':
       return <ContactClient {...(p as ComponentProps<typeof ContactClient>)} />;
     case 'search':
+    case 'reset-password':
+      return <ResetPasswordPage />;
     case 'shop':
       return <ShopCatalogClient {...(p as ComponentProps<typeof ShopCatalogClient>)} />;
     case 'vendor':
@@ -190,6 +193,7 @@ function Router() {
         <Route path="/checkout" component={KeyedPage} />
         <Route path="/contact" component={KeyedPage} />
         <Route path="/search" component={KeyedPage} />
+        <Route path="/reset-password" component={KeyedPage} />
         <Route path="/shop" component={KeyedPage} />
         <Route path="/vendor" component={KeyedPage} />
         <Route path="/category/:slug" component={KeyedPage} />

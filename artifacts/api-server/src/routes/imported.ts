@@ -3,6 +3,7 @@ import { ApiRequest } from '../../imported/src/lib/http';
 import { captureServerException } from '../lib/observability';
 import * as account from '../../imported/app/api/account/orders/route';
 import * as adminAuth from '../../imported/app/api/admin/auth/route';
+import * as passwordReset from '../../imported/app/api/auth/password-reset/route';
 import * as emergency from '../../imported/app/api/admin/emergency/route';
 import * as brandMedia from '../../imported/app/api/admin/brand-media/route';
 import * as workspace from '../../imported/app/api/admin/workspace/route';
@@ -196,6 +197,7 @@ function adapt(handler: Handler): RequestHandler {
 export const importedRouter = Router();
 const routes: Array<[string, Record<string, unknown>]> = [
   ['/api/account/orders', account], ['/api/admin/auth', adminAuth],
+  ['/api/auth/password-reset', passwordReset],
   ['/api/admin/emergency', emergency], ['/api/admin/brand-media', brandMedia], ['/api/admin/workspace', workspace],
   ['/api/admin/system-health', adminSystemHealth], ['/api/admin/analytics', adminAnalytics],
   ['/api/admin/customer-privacy', adminCustomerPrivacy],

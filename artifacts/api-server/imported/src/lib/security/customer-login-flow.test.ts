@@ -28,9 +28,10 @@ test('password registration, normalization, sessions, password change and thrott
   const newCookie = cookieOf(newLogin);
   assert.equal((await POST(req({ action: 'logout' }, newCookie))).status, 200);
   assert.equal((await (await account(newCookie)).json()).authenticated, false);
-  const phone = await POST(req({ action: 'register', phone: '+880 1712-345678', password: pass }));
+  // Email is mandatory now (recovery channel); the phone is normalised as before.
+  const phone = await POST(req({ action: 'register', phone: '+880 1712-345678', email: 'phone-owner@example.com', password: pass }));
   assert.equal(phone.status, 200);
-  assert.equal((await POST(req({ action: 'register', phone: '০১৭১২৩৪৫৬৭৮', password: pass }))).status, 409);
+  assert.equal((await POST(req({ action: 'register', phone: '০১৭১২৩৪৫৬৭৮', email: 'phone-owner-2@example.com', password: pass }))).status, 409);
   assert.equal((await POST(req({ action: 'login', identifier: '01712345678', password: pass }))).status, 200);
   assert.equal((await POST(req({ action: 'request_otp', customerPhone: '01712345678' }))).status, 400);
   for (let i = 0; i < 10; i++) assert.equal((await POST(req({ action: 'login', identifier: 'unknown@example.com', password: 'wrong' }))).status, 401);

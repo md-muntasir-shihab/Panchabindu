@@ -80,6 +80,7 @@ import {
 import {
   calculateAutoNetProfit,
 } from '../money';
+import { normalizeEmail, normalizePhone } from '../identity/contact';
 import {
   calculateOrderRiskScore,
   evaluateAddressQuality,
@@ -91,6 +92,10 @@ import {
 export interface AdminUserAccount {
   userId: string;
   username: string;
+  /** Real, deliverable mailbox. Required for every active account (password recovery needs it). */
+  email?: string | null;
+  /** Contact number in local form 01XXXXXXXXX. */
+  phone?: string | null;
   internalEmailAlias: string;
   displayNameBn: string;
   displayNameEn: string;
@@ -118,6 +123,8 @@ export interface AdminUserAccount {
 export interface SanitizedAdminUserDTO {
   userId: string;
   username: string;
+  email: string | null;
+  phone: string | null;
   internalEmailAlias: string;
   displayNameBn: string;
   displayNameEn: string;
@@ -560,6 +567,8 @@ export function readAdminStore(): AdminPersistentStore {
         return {
           userId: u.userId,
           username: u.username,
+          email: normalizeEmail(u.email),
+          phone: normalizePhone(u.phone),
           internalEmailAlias: u.internalEmailAlias,
           displayNameBn: u.displayNameBn,
           displayNameEn: u.displayNameEn,
@@ -625,6 +634,8 @@ function sanitizeUserAccount(u: AdminUserAccount): SanitizedAdminUserDTO {
   return {
     userId: u.userId,
     username: u.username,
+    email: normalizeEmail(u.email),
+    phone: normalizePhone(u.phone),
     internalEmailAlias: u.internalEmailAlias,
     displayNameBn: u.displayNameBn,
     displayNameEn: u.displayNameEn,
@@ -3286,6 +3297,8 @@ export function createAdminUserBySuperAdmin(
   ctx: ActorSecurityContext,
   input: {
     username: string;
+    email: string;
+    phone?: string | null;
     displayNameBn: string;
     displayNameEn: string;
     roleSlug: SystemRoleSlug;
@@ -3336,6 +3349,26 @@ export function createAdminUserBySuperAdmin(
     };
   }
 
+  // Email is the recovery channel, so it is mandatory (and unique) for every account.
+  const cleanEmail = normalizeEmail(input.email);
+  if (!cleanEmail) {
+    return {
+      success: false,
+      errorBn: 'বৈধ ইমেইল ঠিকানা আবশ্যক — পাসওয়ার্ড রিসেট লিংক এই ঠিকানাতেই যাবে।',
+    };
+  }
+  if (store.users.some((u) => normalizeEmail(u.email) === cleanEmail)) {
+    return { success: false, errorBn: 'এই ইমেইল ঠিকানাটি অন্য ইউজারের সাথে যুক্ত।' };
+  }
+  const rawPhone = input.phone === undefined || input.phone === null ? '' : String(input.phone).trim();
+  const cleanPhone = rawPhone ? normalizePhone(rawPhone) : null;
+  if (rawPhone && !cleanPhone) {
+    return { success: false, errorBn: 'মোবাইল নম্বরটি সঠিক নয় (উদাহরণ: 01711002233)।' };
+  }
+  if (cleanPhone && store.users.some((u) => normalizePhone(u.phone) === cleanPhone)) {
+    return { success: false, errorBn: 'এই মোবাইল নম্বরটি অন্য ইউজারের সাথে যুক্ত।' };
+  }
+
   if (input.roleSlug === 'vendor' && !input.vendorId) return { success: false, errorBn: 'ভেন্ডরের পরিচয় আবশ্যক।' };
 
   const hasCustomPassword = typeof input.initialPassword === 'string' && input.initialPassword.length > 0;
@@ -3359,6 +3392,8 @@ export function createAdminUserBySuperAdmin(
   const newUser: AdminUserAccount = {
     userId: `usr-${crypto.randomUUID()}`,
     username: cleanUsername,
+    email: cleanEmail,
+    phone: cleanPhone,
     internalEmailAlias: `${cleanUsername}@internal.bongoconsign.local`,
     displayNameBn: input.displayNameBn.trim(),
     displayNameEn: input.displayNameEn.trim() || input.displayNameBn.trim(),
@@ -3414,6 +3449,8 @@ export function updateAdminUserBySuperAdmin(
   ctx: ActorSecurityContext,
   input: {
     targetUserId: string;
+    email?: string;
+    phone?: string | null;
     displayNameBn?: string;
     displayNameEn?: string;
     roleSlug?: SystemRoleSlug;
@@ -3480,6 +3517,32 @@ export function updateAdminUserBySuperAdmin(
         errorBn: 'সিস্টেমে অন্তত একজন সক্রিয় সুপার অ্যাডমিন থাকতে হবে।',
       };
     }
+  }
+
+  if (input.email !== undefined) {
+    const cleanEmail = normalizeEmail(input.email);
+    if (!cleanEmail) {
+      return { success: false, errorBn: 'বৈধ ইমেইল ঠিকানা আবশ্যক — এই ঠিকানাতেই পাসওয়ার্ড রিসেট যাবে।' };
+    }
+    if (store.users.some((u) => u.userId !== target.userId && normalizeEmail(u.email) === cleanEmail)) {
+      return { success: false, errorBn: 'এই ইমেইল ঠিকানাটি অন্য ইউজারের সাথে যুক্ত।' };
+    }
+    if (normalizeEmail(target.email) !== cleanEmail) {
+      target.email = cleanEmail;
+      // The recovery mailbox changed: existing sessions must re-authenticate.
+      revokeAllUserSessions(target.userId);
+    }
+  }
+  if (input.phone !== undefined) {
+    const rawPhone = input.phone === null ? '' : String(input.phone).trim();
+    const cleanPhone = rawPhone ? normalizePhone(rawPhone) : null;
+    if (rawPhone && !cleanPhone) {
+      return { success: false, errorBn: 'মোবাইল নম্বরটি সঠিক নয় (উদাহরণ: 01711002233)।' };
+    }
+    if (cleanPhone && store.users.some((u) => u.userId !== target.userId && normalizePhone(u.phone) === cleanPhone)) {
+      return { success: false, errorBn: 'এই মোবাইল নম্বরটি অন্য ইউজারের সাথে যুক্ত।' };
+    }
+    target.phone = cleanPhone;
   }
 
   if (input.displayNameBn !== undefined) {
@@ -3890,4 +3953,66 @@ export function upsertCustomRolePermissionMatrix(
 
   writeAdminStore(store);
   return { success: true, role };
+}
+
+// ============================================================================
+// SELF-SERVICE PASSWORD RECOVERY (email based)
+// ============================================================================
+
+/** Every active account that can receive a recovery email, matched case-insensitively. */
+export function findAdminUserByEmail(email: string): AdminUserAccount | null {
+  const cleanEmail = normalizeEmail(email);
+  if (!cleanEmail) return null;
+  const store = readAdminStore();
+  return store.users.find((u) => normalizeEmail(u.email) === cleanEmail) ?? null;
+}
+
+/** Accounts that still have no recovery mailbox (legacy seeds). Surfaced in the admin panel. */
+export function listAdminUsersMissingEmail(): SanitizedAdminUserDTO[] {
+  return readAdminStore()
+    .users.filter((u) => normalizeEmail(u.email) === null)
+    .map((u) => sanitizeUserAccount(u));
+}
+
+/**
+ * Applies a recovered password to the account that owns `email`. Used only after the
+ * Supabase recovery token was verified, so no current password is required — instead every
+ * live session is revoked and the account is unlocked.
+ */
+export function setAdminPasswordByEmail(
+  email: string,
+  newPassword: string
+): { success: boolean; errorBn?: string; userId?: string; roleSlug?: SystemRoleSlug } {
+  const cleanEmail = normalizeEmail(email);
+  if (!cleanEmail) return { success: false, errorBn: 'ইমেইল ঠিকানা সঠিক নয়।' };
+  if (typeof newPassword !== 'string' || newPassword.trim().length < 8 || newPassword.length > 128) {
+    return { success: false, errorBn: 'নতুন পাসওয়ার্ড কমপক্ষে ৮ থেকে ১২৮ অক্ষরের হতে হবে।' };
+  }
+
+  const store = readAdminStore();
+  const target = store.users.find((u) => normalizeEmail(u.email) === cleanEmail);
+  if (!target || !target.isActive) {
+    return { success: false, errorBn: 'এই ইমেইলের সাথে যুক্ত কোনো সক্রিয় অ্যাকাউন্ট পাওয়া যায়নি।' };
+  }
+
+  target.passwordHash = hashPassword(newPassword);
+  target.mustChangePassword = false;
+  target.temporaryPasswordExpiresAt = null;
+  target.failedLoginAttempts = 0;
+  target.lockedUntilIso = null;
+
+  revokeAllUserSessions(target.userId);
+  appendImmutableAuditLog(store, {
+    actorUserId: 'system:password-reset',
+    actorUsername: 'system',
+    actorRole: 'super_admin',
+    actionCode: 'PASSWORD_RESET_VIA_EMAIL',
+    targetType: 'user',
+    targetId: target.userId,
+    summaryBn: `ইমেইল যাচাইয়ের পর @${target.username} এর পাসওয়ার্ড রিসেট হয়েছে; সব সেশন বাতিল হয়েছে।`,
+    metadata: { roleSlug: target.roleSlug, via: 'supabase_recovery' },
+  });
+  writeAdminStore(store);
+
+  return { success: true, userId: target.userId, roleSlug: target.roleSlug };
 }

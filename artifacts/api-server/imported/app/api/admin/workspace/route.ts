@@ -553,6 +553,12 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
   z.object({
     operation: z.literal('create_user'),
     username: z.string().trim().min(3),
+    email: z
+      .string({ error: 'ইমেইল ঠিকানা আবশ্যক — পাসওয়ার্ড রিসেট লিংক এই ঠিকানাতেই যাবে।' })
+      .trim()
+      .email({ error: 'বৈধ ইমেইল ঠিকানা দিন (উদাহরণ: staff@example.com)।' })
+      .max(254),
+    phone: z.string().trim().max(20).nullable().optional(),
     displayNameBn: z.string().trim().min(2),
     displayNameEn: z.string().trim().optional().default(''),
     roleSlug: z.enum([
@@ -570,6 +576,8 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
   z.object({
     operation: z.literal('update_user_profile'),
     targetUserId: z.string().min(1),
+    email: z.string().trim().email({ error: 'বৈধ ইমেইল ঠিকানা দিন।' }).max(254).optional(),
+    phone: z.string().trim().max(20).nullable().optional(),
     displayNameBn: z.string().trim().min(2).max(120).optional(),
     displayNameEn: z.string().trim().max(120).optional(),
     roleSlug: z

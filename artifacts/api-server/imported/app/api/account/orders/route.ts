@@ -14,7 +14,7 @@ const password = z.string().min(10, 'পাসওয়ার্ড কমপক্
 const schema = z.discriminatedUnion('action', [
   // `vid` is the anonymous analytics visitor id from the browser. It is a linkage key only:
   // it grants nothing, and it is used only when the request carries an explicit consent cookie.
-  z.object({ action: z.literal('register'), phone: z.string().trim().max(30).optional(), email: z.string().trim().max(254).optional(), password, vid: z.string().trim().max(64).optional(), consentChoice: z.enum(['accept', 'choose']).optional() }),
+  z.object({ action: z.literal('register'), phone: z.string().trim().max(30).optional(), email: z.string().trim().email().max(254), password, vid: z.string().trim().max(64).optional(), consentChoice: z.enum(['accept', 'choose']).optional() }),
   z.object({ action: z.literal('login'), identifier: z.string().trim().min(1).max(254), password: z.string().min(1).max(128), vid: z.string().trim().max(64).optional(), consentChoice: z.enum(['accept', 'choose']).optional() }),
   z.object({ action: z.literal('change_password'), currentPassword: z.string().min(1).max(128), newPassword: password }),
   z.object({
@@ -191,8 +191,9 @@ async function handlePOST(req: NextRequest) {
   if (data.action === 'register') {
     if (!checkRateLimit(`customer-register:${ip}`, 20, 60 * 60_000).allowed) return NextResponse.json({ success: false, errorBn: 'অনেক চেষ্টা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' }, { status: 429 });
     const phone = data.phone ? normalizeBdPhone(data.phone) : undefined;
-    const email = data.email?.toLowerCase() || undefined;
-    if ((!phone && !email) || (data.phone && !phone) || (email && !z.email().safeParse(email).success)) return NextResponse.json({ success: false, errorBn: 'সঠিক বাংলাদেশি ফোন নম্বর অথবা ইমেইল দিন।' }, { status: 400 });
+    const email = data.email.trim().toLowerCase();
+    // Email is mandatory: it is the only self-service password recovery channel.
+    if ((data.phone && !phone) || !email) return NextResponse.json({ success: false, errorBn: 'সঠিক বাংলাদেশি ফোন নম্বর ও ইমেইল — দুটোই দিন।' }, { status: 400 });
     const result = registerPasswordCustomer({ phone: phone || undefined, email, password: data.password });
     if (!result.success) return NextResponse.json(result, { status: 409 });
     return sessionResponse(

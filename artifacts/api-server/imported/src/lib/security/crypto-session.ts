@@ -12,6 +12,7 @@ import path from 'node:path';
 import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store';
 import { hasDurableRuntimeContext } from '../db/runtime-persistence';
 import * as OTPAuth from 'otpauth';
+import { normalizeEmail, normalizePhone } from '../identity/contact';
 import type { SystemRoleSlug } from '../../types/permissions';
 
 // ============================================================================
@@ -908,13 +909,21 @@ function issuePasswordSession(store: PersistedSessionStore, principal: CustomerP
   return { sessionToken: signSessionId(session.sessionId, 'customer'), session, identifier: principal.email || principal.phone };
 }
 
-export function registerPasswordCustomer(input: { phone?: string; email?: string; password: string }) {
-  const store = readSessionStore();
-  if ((input.phone && store.customerPrincipals.some(p => p.phone === input.phone)) ||
-      (input.email && store.customerPrincipals.some(p => p.email?.toLowerCase() === input.email))) {
-    return { success: false as const, errorBn: 'এই নম্বর বা ইমেইল দিয়ে অ্যাকাউন্ট ইতিমধ্যে রয়েছে। লগইন করুন অথবা সহায়তা নিন।' };
+export function registerPasswordCustomer(input: { phone?: string; email: string; password: string }) {
+  const email = normalizeEmail(input.email);
+  if (!email) {
+    return { success: false as const, errorBn: 'সঠিক ইমেইল ঠিকানা আবশ্যক — পাসওয়ার্ড রিসেট লিংক এই ঠিকানাতেই যাবে।' };
   }
-  const principal: CustomerPrincipal = { customerId: crypto.randomUUID(), phone: input.phone || '', email: input.email || null,
+  const phone = input.phone ? normalizePhone(input.phone) : null;
+  if (input.phone && !phone) {
+    return { success: false as const, errorBn: 'মোবাইল নম্বরটি সঠিক নয় (উদাহরণ: 01711002233)।' };
+  }
+  const store = readSessionStore();
+  if ((phone && store.customerPrincipals.some(p => p.phone === phone)) ||
+      store.customerPrincipals.some(p => p.email && normalizeEmail(p.email) === email)) {
+    return { success: false as const, errorBn: 'এই নম্বর বা ইমেইল দিয়ে অ্যাকাউন্ট ইতিমধ্যে রয়েছে। লগইন করুন অথবা সহায়তা নিন।' };
+  }
+  const principal: CustomerPrincipal = { customerId: crypto.randomUUID(), phone: phone || '', email,
     phoneConfirmationStatus: 'UNVERIFIED', authMethod: 'password', passwordHash: hashPassword(input.password), isActive: true };
   store.customerPrincipals.push(principal);
   return { success: true as const, ...issuePasswordSession(store, principal) };
@@ -922,7 +931,12 @@ export function registerPasswordCustomer(input: { phone?: string; email?: string
 
 export function loginPasswordCustomer(identifier: string, password: string) {
   const store = readSessionStore();
-  const principal = store.customerPrincipals.find(p => p.authMethod === 'password' && (p.phone === identifier || p.email === identifier));
+  const emailKey = normalizeEmail(identifier);
+  const phoneKey = normalizePhone(identifier);
+  const principal = store.customerPrincipals.find(
+    p => p.authMethod === 'password' &&
+      ((emailKey !== null && p.email && normalizeEmail(p.email) === emailKey) || (phoneKey !== null && p.phone === phoneKey))
+  );
   const valid = verifyPassword(password, principal?.passwordHash ?? CUSTOMER_DUMMY_PASSWORD_HASH);
   if (!principal || !principal.isActive || !valid) return { success: false as const, errorBn: 'নম্বর/ইমেইল বা পাসওয়ার্ড সঠিক নয়।' };
   return { success: true as const, ...issuePasswordSession(store, principal) };
@@ -980,6 +994,35 @@ export function changeCustomerPassword(session: CustomerSessionRecord, currentPa
   writeSessionStore(store);
   return true;
 }
+
+/** Self-service recovery: the account that owns this mailbox (active password accounts only). */
+export function findPasswordCustomerByEmail(email: string): { customerId: string; email: string; phone: string } | null {
+  const cleanEmail = normalizeEmail(email);
+  if (!cleanEmail) return null;
+  const principal = readSessionStore().customerPrincipals.find(
+    p => p.authMethod === 'password' && p.isActive && p.email && normalizeEmail(p.email) === cleanEmail
+  );
+  return principal ? { customerId: principal.customerId, email: cleanEmail, phone: principal.phone } : null;
+}
+
+/** Applies a recovered password after the emailed token was verified; revokes live sessions. */
+export function resetCustomerPasswordByEmail(email: string, newPassword: string): boolean {
+  const cleanEmail = normalizeEmail(email);
+  if (!cleanEmail || typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 128) return false;
+  const store = readSessionStore();
+  const principal = store.customerPrincipals.find(
+    p => p.authMethod === 'password' && p.isActive && p.email && normalizeEmail(p.email) === cleanEmail
+  );
+  if (!principal) return false;
+  principal.passwordHash = hashPassword(newPassword);
+  const nowIso = new Date().toISOString();
+  for (const session of store.customerSessions) {
+    if (session.customerId === principal.customerId && !session.revokedAt) session.revokedAt = nowIso;
+  }
+  writeSessionStore(store);
+  return true;
+}
+
 
 export function revokeCustomerSession(token: string | undefined | null): void {
   const sessionId = verifySignedSessionId(token, 'customer');
