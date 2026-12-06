@@ -5,6 +5,7 @@
 // Server contract: /api/vendor/* returns whitelisted DTOs only — no platform
 // margin, no net profit, no customer PII, no unapproved reviews, no other vendor data.
 
+import { ForgotPasswordForm } from '@/components/auth/forgot-password';
 import { SupportPanel } from '@/components/vendor/support-panel';
 import { KycPanel } from '@/components/vendor/kyc-panel';
 import { AccountSecurity } from '@/components/security/account-security';
@@ -405,6 +406,8 @@ export function VendorClient() {
               <Button type="submit" variant="primary" size="lg" isLoading={busy} className="w-full">
                 {enrollment ? t('পাসওয়ার্ড সংরক্ষণ করুন', 'Save password') : t('লগইন', 'Log in')}
               </Button>
+
+              {!enrollment && <ForgotPasswordForm scope="staff" locale={bn ? 'bn' : 'en'} />}
             </form>
             <p className="text-[11px] text-muted">
               {t(

@@ -56,6 +56,10 @@ jobs:
       - name: Uptime probe script
         run: pnpm run test:uptime
 
+      # Password recovery: contact normalisation, enumeration-safe requests, token swap.
+      - name: Password recovery
+        run: pnpm run test:auth
+
       # Storefront media URL safety and courier receivables math (no bundle needed).
       - name: Storefront media and courier receivables contracts
         run: pnpm run test:contracts

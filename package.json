@@ -53,7 +53,8 @@
     "test:vercel:routes": "node --test scripts/src/vercel-gateway.test.mjs scripts/src/vercel-page-data.test.mjs",
     "test:catalog:visibility": "tsx --tsconfig artifacts/panchabindu/tsconfig.json --test artifacts/panchabindu/src/lib/admin/product-visibility.test.ts artifacts/panchabindu/src/lib/admin/stock-intake-options.test.ts artifacts/panchabindu/src/components/admin/product-studio-panel.test.ts && tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/admin/stock-intake.test.ts",
     "test:vercel:bundle": "node --test scripts/src/vercel-bundle.test.mjs",
-    "test:uptime": "node --test scripts/src/uptime-check.test.mjs"
+    "test:uptime": "node --test scripts/src/uptime-check.test.mjs",
+    "test:auth": "tsx --tsconfig artifacts/api-server/tsconfig.json --test scripts/src/password-reset.test.ts"
   },
   "dependencies": {},
   "devDependencies": {

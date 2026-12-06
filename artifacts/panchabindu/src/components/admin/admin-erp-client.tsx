@@ -1,4 +1,5 @@
 'use client';
+import { ForgotPasswordForm } from '@/components/auth/forgot-password';
 import { AccountSecurity } from '@/components/security/account-security';
 import { localizedField } from '@/lib/i18n/ui-text';
 
@@ -2194,6 +2195,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   }
                 />
               </div>}
+
+              <ForgotPasswordForm scope="staff" locale={locale} />
 
               {loginError && (
                 <div

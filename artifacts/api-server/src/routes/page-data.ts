@@ -48,6 +48,7 @@ export const pageData = backendRoute(async (request: ApiRequest) => {
   let jsonLd: unknown;
   const titles: Record<string, string> = {
     account: 'অ্যাকাউন্ট ও অর্ডার', categories: 'ক্যাটাগরি', checkout: 'চেকআউট',
+    'reset-password': 'পাসওয়ার্ড রিসেট',
     contact: 'যোগাযোগ', search: 'পণ্য অনুসন্ধান', shop: 'সকল পণ্য',
     tracking: 'অর্ডার ট্র্যাকিং',
   };
@@ -56,6 +57,7 @@ export const pageData = backendRoute(async (request: ApiRequest) => {
   else if (parts.length > 1 && !['product', 'category', 'legal', 'order-tracking'].includes(page)) page = 'not-found';
   switch (page) {
     case 'home': case 'account': break;
+    case 'reset-password': props = {}; break;
     case 'checkout': {
       let input: z.infer<typeof checkoutQuerySchema> | undefined;
       const query = url.searchParams.get('q');
@@ -119,7 +121,7 @@ export const pageData = backendRoute(async (request: ApiRequest) => {
     }
     default: page = 'not-found'; props = {};
   }
-  const metadata = await getStoreMetadata(titles[page], ['admin', 'vendor', 'account', 'checkout', 'tracking', 'search'].includes(page));
+  const metadata = await getStoreMetadata(titles[page], ['admin', 'vendor', 'account', 'checkout', 'tracking', 'search', 'reset-password'].includes(page));
   if (page === 'product') {
     const product = props.product as NonNullable<ReturnType<typeof getPublicProductBySlug>['product']>;
     Object.assign(metadata, {

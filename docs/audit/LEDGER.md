@@ -246,3 +246,39 @@ only probed `/`, `/api/healthz` and `/api/diagnostics`, and `/api/healthz` never
 
 Result: the 15-minute schedule doubles as the Supabase keep-alive (≈96 DB reads/day, kilobytes of
 egress), so no external cron service is needed.
+
+## 8. Password recovery + mandatory email (2026-12-06)
+
+**Owner request:** wire Supabase's "forgot password" for vendors, staff roles and customers, make an
+email address mandatory for every user, and let the admin panel set/change password, phone and email.
+
+**How it works (no change to the existing login):** the shop keeps its own scrypt hashes and HMAC
+sessions; Supabase Auth is used only as the *mailbox + token authority*.
+
+1. `POST /api/auth/password-reset { action: 'request', email, scope }` — always the same Bangla reply
+   (no account enumeration), rate limited 3 per mailbox / 10 per IP per 15 min. For known accounts the
+   server mirrors the address into `auth.users` (email pre-confirmed, random password) and calls
+   `resetPasswordForEmail` with `redirectTo = APP_URL + /reset-password?scope=…`.
+2. The email link lands on the new `/reset-password` page (access token in the fragment, or
+   `?token_hash=`), which posts `{ action: 'complete', accessToken | tokenHash, newPassword }`.
+3. The server verifies the token with Supabase, resolves the account **by the verified email only**,
+   writes the new scrypt hash, revokes every live session and unlocks the account. Staff, vendor and
+   customer accounts are handled by the same path.
+
+**Data model:** `AdminUserAccount` / `SanitizedAdminUserDTO` gained `email` and `phone`
+(`normalizeEmail` / `normalizePhone` in `lib/identity/contact.ts` — emails lower-cased, BD numbers
+stored as `01XXXXXXXXX`). `create_user` rejects a missing/invalid/duplicate email, `update_user_profile`
+can change both (an email change revokes sessions), and storefront registration now requires an email.
+
+**UI:** "পাসওয়ার্ড ভুলে গেছেন?" on the admin, vendor and storefront logins; `/reset-password` page with
+a request-again fallback; the Users & Security panel has email/phone fields on create and edit.
+
+**Supabase project config:** `site_url` → `https://panchabindu.vercel.app`, redirect allow-list includes
+`/reset-password` for production and localhost. Built-in SMTP is still used, so delivery is throttled —
+attach custom SMTP in Supabase → Auth → SMTP for production volumes.
+
+**Tests:** `test:auth` (14) — contact normalisation, enumeration-safe requests, real rate limiter, token
+swap for staff and customer, weak/invalid token refusal, and `create_user` email enforcement. Wired into CI.
+
+**Note:** the seeded accounts (admin, rupganj_vendor, marketing_lead, packing_lead, new_staff) have no
+real email, so they cannot receive recovery mail until a super admin fills it in on the Users panel.

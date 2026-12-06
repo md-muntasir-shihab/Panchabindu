@@ -55,6 +55,7 @@ import {
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
+import { ForgotPasswordForm } from '@/components/auth/forgot-password';
 import { useCartStore } from '@/store/use-cart-store';
 import { useWishlistStore } from '@/store/use-wishlist-store';
 import { EmptyState } from '../ui/primitives';
@@ -159,6 +160,7 @@ export function AccountClient({
   const [recentOrders, setRecentOrders] = React.useState<string[]>([]);
 
   const [loginPhone, setLoginPhone] = React.useState('');
+  const [registerPhone, setRegisterPhone] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [newPassword, setNewPassword] = React.useState('');
   const [registering, setRegistering] = React.useState(false);
@@ -382,8 +384,14 @@ export function AccountClient({
       const analyticsFields = analyticsVid
         ? { vid: analyticsVid, consentChoice: getConsent()?.choice === 'choose' ? ('choose' as const) : ('accept' as const) }
         : {};
+      // Email is mandatory for every account (it is the only self-service recovery channel).
+      if (registering && !identifier.includes('@')) {
+        setAuthError(locale === 'bn' ? 'অ্যাকাউন্ট খুলতে ইমেইল ঠিকানা আবশ্যক।' : 'An email address is required to create an account.');
+        setAuthLoading(false);
+        return;
+      }
       const payload = registering
-        ? { action: 'register', ...(identifier.includes('@') ? { email: identifier } : { phone: identifier }), password, ...analyticsFields }
+        ? { action: 'register', email: identifier, ...(registerPhone.trim() ? { phone: registerPhone.trim() } : {}), password, ...analyticsFields }
         : { action: 'login', identifier, password, ...analyticsFields };
       const res = await fetchWithTimeout('/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const data = await res.json() as { success: boolean; errorBn?: string; errorEn?: string; customerPhone?: string; identifier?: string; deliveryProfile?: { customerName: string; customerPhone: string; customerEmail: string | null; divisionId?: number; districtId?: number; upazilaId?: number; postOffice?: string; postCode?: string; recipientCity?: string; recipientZone?: string; recipientArea?: string; streetAddress: string; landmark: string } | null; orders?: PublicOrderTrackingDTO[] };
@@ -1140,11 +1148,13 @@ export function AccountClient({
                       <form onSubmit={handlePasswordAuth} className="space-y-4 max-w-md">
                         <div className="space-y-1.5">
                           <label htmlFor="account-login-identifier" className={editorialFieldLabel}>
-                            {locale === 'bn' ? 'ফোন নম্বর অথবা ইমেইল' : 'Phone Number or Email'}
+                            {registering
+                              ? locale === 'bn' ? 'ইমেইল ঠিকানা *' : 'Email address *'
+                              : locale === 'bn' ? 'ফোন নম্বর অথবা ইমেইল' : 'Phone Number or Email'}
                           </label>
                           <input
                             id="account-login-identifier"
-                            type="text"
+                            type={registering ? 'email' : 'text'}
                             value={loginPhone}
                             onChange={(e) => setLoginPhone(e.target.value)}
                             autoComplete="username"
@@ -1197,6 +1207,25 @@ export function AccountClient({
                                 ? 'পাসওয়ার্ড অন্তত ১০ অক্ষরের হতে হবে।'
                                 : 'Use at least 10 characters for your password.'}
                             </p>
+                          )}
+
+                          {registering ? (
+                            <div className="space-y-1.5">
+                              <label htmlFor="account-register-phone" className={editorialFieldLabel}>
+                                {locale === 'bn' ? 'মোবাইল নম্বর (ঐচ্ছিক)' : 'Phone number (optional)'}
+                              </label>
+                              <input
+                                id="account-register-phone"
+                                type="tel"
+                                value={registerPhone}
+                                onChange={(e) => setRegisterPhone(e.target.value)}
+                                autoComplete="tel"
+                                placeholder="01711002233"
+                                className={editorialInputClass}
+                              />
+                            </div>
+                          ) : (
+                            <ForgotPasswordForm scope="customer" locale={locale === 'bn' ? 'bn' : 'en'} />
                           )}
                         </div>
 

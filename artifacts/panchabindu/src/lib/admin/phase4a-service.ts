@@ -72,6 +72,8 @@ import {
 export interface AdminUserAccount {
   userId: string;
   username: string;
+  email?: string | null;
+  phone?: string | null;
   internalEmailAlias: string;
   displayNameBn: string;
   displayNameEn: string;
@@ -97,6 +99,8 @@ export interface AdminUserAccount {
 export interface SanitizedAdminUserDTO {
   userId: string;
   username: string;
+  email: string | null;
+  phone: string | null;
   internalEmailAlias: string;
   displayNameBn: string;
   displayNameEn: string;
@@ -563,6 +567,8 @@ function sanitizeUserAccount(u: AdminUserAccount): SanitizedAdminUserDTO {
   return {
     userId: u.userId,
     username: u.username,
+    email: u.email ?? null,
+    phone: u.phone ?? null,
     internalEmailAlias: u.internalEmailAlias,
     displayNameBn: u.displayNameBn,
     displayNameEn: u.displayNameEn,

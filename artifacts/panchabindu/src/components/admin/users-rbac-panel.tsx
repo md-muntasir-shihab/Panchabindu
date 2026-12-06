@@ -138,6 +138,8 @@ export function UsersRbacPanel({
 
   // Create user state
   const [newUsername, setNewUsername] = React.useState('');
+  const [newEmail, setNewEmail] = React.useState('');
+  const [newPhone, setNewPhone] = React.useState('');
   const [newDisplayNameBn, setNewDisplayNameBn] = React.useState('');
   const [newDisplayNameEn, setNewDisplayNameEn] = React.useState('');
   const [newRoleSlug, setNewRoleSlug] =
@@ -189,6 +191,8 @@ export function UsersRbacPanel({
 
   // Edit User Drawer state
   const [editingUser, setEditingUser] = React.useState<SanitizedAdminUserDTO | null>(null);
+  const [editEmail, setEditEmail] = React.useState('');
+  const [editPhone, setEditPhone] = React.useState('');
   const [editDisplayNameBn, setEditDisplayNameBn] = React.useState('');
   const [editDisplayNameEn, setEditDisplayNameEn] = React.useState('');
   const [editRoleSlug, setEditRoleSlug] = React.useState<SystemRoleSlug>('marketing_manager');
@@ -215,6 +219,8 @@ export function UsersRbacPanel({
 
   const openEditDrawer = (u: SanitizedAdminUserDTO) => {
     setEditingUser(u);
+    setEditEmail(u.email ?? '');
+    setEditPhone(u.phone ?? '');
     setEditDisplayNameBn(u.displayNameBn);
     setEditDisplayNameEn(u.displayNameEn);
     setEditRoleSlug(u.roleSlug);
@@ -293,6 +299,8 @@ export function UsersRbacPanel({
         body: JSON.stringify({
           operation: 'create_user',
           username: newUsername,
+          email: newEmail.trim(),
+          phone: newPhone.trim() || null,
           displayNameBn: newDisplayNameBn,
           displayNameEn: newDisplayNameEn.trim() || newDisplayNameBn.trim(),
           roleSlug: newRoleSlug,
@@ -423,6 +431,8 @@ export function UsersRbacPanel({
         body: JSON.stringify({
           operation: 'update_user_profile',
           targetUserId: editingUser.userId,
+          email: editEmail.trim(),
+          phone: editPhone.trim() || null,
           displayNameBn: editDisplayNameBn.trim(),
           displayNameEn: editDisplayNameEn.trim() || editDisplayNameBn.trim(),
           roleSlug: editRoleSlug,
@@ -763,6 +773,24 @@ export function UsersRbacPanel({
                 placeholder="staff_rahim"
                 required
               />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input
+                  label={t('ইমেইল (বাধ্যতামূলক) *', 'Email (required) *')}
+                  type="email"
+                  value={newEmail}
+                  onChange={(e) => setNewEmail(e.target.value)}
+                  placeholder="staff@example.com"
+                  required
+                />
+                <Input
+                  label={t('মোবাইল নম্বর (ঐচ্ছিক)', 'Mobile number (optional)')}
+                  type="tel"
+                  value={newPhone}
+                  onChange={(e) => setNewPhone(e.target.value)}
+                  placeholder="01711002233"
+                />
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Input
@@ -1463,6 +1491,24 @@ export function UsersRbacPanel({
                   label={t('ইংরেজি নাম (EN)', 'Display Name (EN)')}
                   value={editDisplayNameEn}
                   onChange={(e) => setEditDisplayNameEn(e.target.value)}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input
+                  label={t('ইমেইল (পাসওয়ার্ড রিসেট) *', 'Email (password recovery) *')}
+                  type="email"
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                  placeholder="staff@example.com"
+                  required
+                />
+                <Input
+                  label={t('মোবাইল নম্বর', 'Mobile number')}
+                  type="tel"
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value)}
+                  placeholder="01711002233"
                 />
               </div>
 
