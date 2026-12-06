@@ -38,7 +38,6 @@
       "entry": [
         "src/index.ts!",
         "src/app.ts!",
-        "src/vercel.ts!",
         "scripts/*.{mjs,ts}!",
         "imported/**/*.test.ts!"
       ],
