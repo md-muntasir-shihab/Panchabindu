@@ -198,3 +198,34 @@ Owner request: "রেপোজিটরি একদম ক্লিন কর�
 | `test:intake` / `test:catalog:visibility` / `test:print:api` | 16 / 19 / 6 pass |
 | `test:contracts` / `test:vercel:routes` | 4 / 2 pass (newly wired) |
 | Preview smoke (`/api/storefront`, `/api/admin/workspace`, `/admin`) | 200 / 200 / 200 |
+
+## 6. Vercel Functions Storage (2026-11-19, follow-up)
+
+**Reported:** Vercel free plan shows `Functions Storage 10.1 GB / 10 GB — Exceeded free resources`.
+
+**Why it grew (measured, not guessed):** every Vercel deployment stores one copy of the API bundle
+per serverless entry point, and the project has 11 entries under `/api/` (`__gateway`, `[...route]`,
+`index`, `admin/auth`, `admin/workspace`, `media`, `media/[assetId]`, `page-data`, `vendor/overview`,
+`vendor-overview`, `courier-status-cron`). Each entry was shipping **19 MB** (`includeFiles` matched the
+whole `dist/`: `app.mjs` 6.49 MB + `vercel.mjs` 6.49 MB + `index.mjs` 6.49 MB + pino files), i.e.
+**~209 MB of function storage per deployment**; the 30-day retention then multiplied that to ~10 GB.
+
+**Fix:**
+
+| Change | Effect |
+| --- | --- |
+| `api/index.mjs` re-exports `dist/app.mjs`; `src/vercel.ts` deleted and no longer built | 3 bundles → 1 bundle (vercel.mjs was a 5-line re-export of app) |
+| `vercel.json` → `functions.*.includeFiles` = `"artifacts/api-server/dist/*.mjs"` (a **string** — Vercel's schema rejects arrays) and the Vercel build no longer emits `index.mjs` | no function ships a second bundle |
+| esbuild `minify` + `keepNames` when `VERCEL` is set | `app.mjs` 6.49 MB → 3.94 MB, `dist` 19 MB → 7.8 MB |
+
+**Per-deployment function payload: ~209 MB → ~4.1 MB × 11 ≈ 45 MB (4.6× smaller).**
+
+**Verified:** `typecheck`, `build`, `vercel-handler` (3), `vercel-gateway`/`page-data` (2),
+`test:payments`/`analytics`/`vendors`/`intake`/`catalog:visibility`/`contracts`/`vercel:bundle` all pass — including a
+run with `dist/index.mjs` removed, proving the trimmed `includeFiles` list is sufficient.
+
+**Note on `ed461ae`:** that commit (pushed to `main` after the §5 cleanup) re-added all 137 deleted files
+(mockup-sandbox, WordPress theme, `lib/db`, `lib/api-client-react`, `bun.lock`, the sync-lockfile workflow,
+the stale patch docs) without regenerating `pnpm-lock.yaml`, so its production deployment failed with
+`ERR_PNPM_OUTDATED_LOCKFILE`. This branch merges it, keeps its 9 real source changes, and re-applies the
+cleanup; the frozen-lockfile install passes again.

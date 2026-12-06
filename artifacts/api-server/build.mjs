@@ -14,12 +14,16 @@ async function buildAll() {
   const distDir = path.resolve(artifactDir, "dist");
   await rm(distDir, { recursive: true, force: true });
 
+  // Vercel only needs the Express app: every api/*.mjs entry imports dist/app.mjs.
+  // Skipping the CLI entry there keeps `includeFiles` (which must be a single glob)
+  // from shipping a second 4 MB copy into each of the 11 functions.
+  const entryPoints = { app: path.resolve(artifactDir, "src/app.ts") };
+  if (!process.env.VERCEL) {
+    entryPoints.index = path.resolve(artifactDir, "src/index.ts");
+  }
+
   await esbuild({
-    entryPoints: {
-      index: path.resolve(artifactDir, "src/index.ts"),
-      app: path.resolve(artifactDir, "src/app.ts"),
-      vercel: path.resolve(artifactDir, "src/vercel.ts"),
-    },
+    entryPoints,
     platform: "node",
     bundle: true,
     format: "esm",
@@ -111,6 +115,11 @@ async function buildAll() {
     // the 11 Vercel functions ships a copy of this output. Keep them locally for
     // debugging, skip them in the Vercel build where they only waste artifact space.
     sourcemap: process.env.VERCEL ? false : "linked",
+    // Vercel's free plan meters the stored size of every function bundle, and each
+    // entry under /api ships this bundle. Minifying cuts it roughly in half; keepNames
+    // keeps class/function names readable in stack traces.
+    minify: Boolean(process.env.VERCEL),
+    keepNames: Boolean(process.env.VERCEL),
     plugins: [
       // pino relies on workers to handle logging, instead of externalizing it we use a plugin to handle it
       esbuildPluginPino({ transports: ["pino-pretty"] })
