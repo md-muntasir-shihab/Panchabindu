@@ -229,3 +229,20 @@ run with `dist/index.mjs` removed, proving the trimmed `includeFiles` list is su
 the stale patch docs) without regenerating `pnpm-lock.yaml`, so its production deployment failed with
 `ERR_PNPM_OUTDATED_LOCKFILE`. This branch merges it, keeps its 9 real source changes, and re-applies the
 cleanup; the frozen-lockfile install passes again.
+
+## 7. Uptime probe now also keeps Supabase awake (2026-12-06)
+
+Supabase free-tier projects pause after 7 idle days. The anti-pause endpoint (`GET /api/health`,
+which performs a real Postgres read) existed but nothing called it: `.github/workflows/uptime.yml`
+only probed `/`, `/api/healthz` and `/api/diagnostics`, and `/api/healthz` never touches the database.
+
+- `scripts/uptime-check.mjs` now also probes `/api/health` and prints the database mode / active /
+  read latency. It is **informational only**: a slow or unhappy database shows a ⚠️ row in the step
+  summary but never fails the run or opens a tracking issue.
+- The default base URL was wrong (`https://panchabindu.com`, which is not attached to the project);
+  it now defaults to `https://panchabindu.vercel.app`. `UPTIME_BASE_URL` still overrides it.
+- New `test:uptime` suite (3 tests) runs the probe against a local HTTP server: green run, a failing
+  keep-alive that must stay green, and a failing gating check that must exit 1. Wired into CI.
+
+Result: the 15-minute schedule doubles as the Supabase keep-alive (≈96 DB reads/day, kilobytes of
+egress), so no external cron service is needed.

@@ -52,6 +52,10 @@ jobs:
       - name: Vercel bundle budget
         run: pnpm run test:vercel:bundle
 
+      # Guards the uptime probe, including its non-gating Supabase keep-alive ping.
+      - name: Uptime probe script
+        run: pnpm run test:uptime
+
       # Storefront media URL safety and courier receivables math (no bundle needed).
       - name: Storefront media and courier receivables contracts
         run: pnpm run test:contracts

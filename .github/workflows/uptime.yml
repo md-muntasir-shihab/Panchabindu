@@ -3,6 +3,8 @@ name: Uptime
 on:
   schedule:
     # Every 15 minutes. GitHub may delay scheduled runs under load; that is fine for uptime.
+    # The same run also pings /api/health, which reads Supabase and keeps the free-tier
+    # project from auto-pausing after 7 idle days (informational, never fails the run).
     - cron: '*/15 * * * *'
   workflow_dispatch:
 
@@ -26,6 +28,7 @@ jobs:
         id: probe
         env:
           # Repository variable → Settings → Secrets and variables → Actions → Variables.
+          # Leave it unset to use the script default (https://panchabindu.vercel.app).
           UPTIME_BASE_URL: ${{ vars.UPTIME_BASE_URL }}
         run: node scripts/uptime-check.mjs
 
