@@ -17,6 +17,7 @@ import { uiText } from '@/lib/i18n/ui-text';
 //   - Module P & RBAC: User Management (One-Time Temp Password + WhatsApp Share), 2FA Reset, Custom Role Matrix, & Immutable Audit Logs
 
 import * as React from 'react';
+import { TwoFactorSetup } from '@/components/security/two-factor-setup';
 import { Link } from 'wouter';
 import { adminApiRequest, type AdminFetchOptions } from '@/lib/admin/admin-fetch';
 import { lazyWithRetry } from '@/lib/lazy-with-retry';
@@ -565,23 +566,37 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const [gateNewPass, setGateNewPass] = React.useState('');
   const [gateTotp, setGateTotp] = React.useState('');
   const [gateTotpUri, setGateTotpUri] = React.useState<string | null>(null);
+  const [gateTotpSecret, setGateTotpSecret] = React.useState<string | null>(null);
   const [gateError, setGateError] = React.useState<string | null>(null);
   const [gateSubmitting, setGateSubmitting] = React.useState(false);
+  const [authTwoFactorActive, setAuthTwoFactorActive] = React.useState(false);
+  const [isBypassSession, setIsBypassSession] = React.useState(false);
+  const [profileSheetOpen, setProfileSheetOpen] = React.useState(false);
+
+  const syncAuthState = React.useCallback(async (isCancelled?: () => boolean) => {
+    try {
+      const res = await fetch('/api/admin/auth', { cache: 'no-store' });
+      const data = (await res.json()) as {
+        twoFactorLoginEnabled?: boolean;
+        defaultAdminUsername?: string;
+        isBypassSession?: boolean;
+        user?: { twoFactorActive?: boolean } | null;
+      };
+      if (isCancelled?.()) return;
+      setLoginTotpEnabled(data.twoFactorLoginEnabled === true);
+      if (data.defaultAdminUsername) setLoginUsername(data.defaultAdminUsername);
+      setIsBypassSession(Boolean(data.isBypassSession));
+      setAuthTwoFactorActive(Boolean(data.user?.twoFactorActive));
+    } catch {
+      if (!isCancelled?.()) setLoginTotpEnabled(true);
+    }
+  }, []);
 
   React.useEffect(() => {
     let active = true;
-    fetch('/api/admin/auth', { cache: 'no-store' })
-      .then((res) => res.json())
-      .then((data: { twoFactorLoginEnabled?: boolean; defaultAdminUsername?: string }) => {
-        if (!active) return;
-        setLoginTotpEnabled(data.twoFactorLoginEnabled === true);
-        if (data.defaultAdminUsername) setLoginUsername(data.defaultAdminUsername);
-      })
-      .catch(() => {
-        if (active) setLoginTotpEnabled(true);
-      });
+    void syncAuthState(() => !active);
     return () => { active = false; };
-  }, []);
+  }, [syncAuthState]);
 
   // Workspace Navigation & Toast Banner State
   const [activeTab, setActiveTab] = React.useState<AdminTabKey>('dashboard');
@@ -1384,6 +1399,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         setSnapshotLoadedAt(new Date());
         setGateUser(null);
         setWorkspaceLoadFailed(false);
+        void syncAuthState(isCancelled);
       } else if (outcome === 'first_login_gate') {
         setGateUser(data.currentUser ?? null);
         setSnapshot(null);
@@ -1398,7 +1414,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       setWorkspaceLoadFailed(true);
     }
     setIsCheckingSession(false);
-  }, []);
+  }, [syncAuthState]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -1429,6 +1445,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         success: boolean;
         requiresFirstLoginGate?: boolean;
         totpSetupUri?: string;
+        totpManualSecret?: string;
         sessionToken?: string;
         csrfToken?: string;
         errorBn?: string;
@@ -1444,6 +1461,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         setGateUser(data.user);
         setGateCurrentPass(loginPassword);
         setGateTotpUri(data.totpSetupUri ?? null);
+        setGateTotpSecret(data.totpManualSecret ?? null);
       } else {
         if (typeof window !== 'undefined' && data.csrfToken) {
           window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
@@ -2036,12 +2054,15 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 ? <LocalizedText source={"নিরাপত্তা নীতিমালা অনুযায়ী টেম্পোরারি পাসওয়ার্ড পরিবর্তন এবং Google Authenticator 2FA সক্রিয় না করা পর্যন্ত কোনো পেজ বা API অ্যাক্সেস করা যাবে না।"} area="admin" />
                 : (locale === 'bn' ? 'প্রথম লগইনে টেম্পোরারি পাসওয়ার্ড পরিবর্তন করুন। 2FA আপাতত বন্ধ আছে।' : 'Change your temporary password at first login. 2FA is currently off.')}
             </p>
-            {gateUser.require2fa && gateTotpUri && (
-              <p className="font-mono text-ink pt-1 break-all">
-                <LocalizedText source={"RFC 6238 Authenticator Setup URI:"} area="admin" />{' '}
-                <strong>{gateTotpUri}</strong>
-              </p>
-            )}
+            <TwoFactorSetup
+              open={Boolean(gateUser.require2fa && gateTotpUri)}
+              setupUri={gateTotpUri ?? ''}
+              manualSecret={gateTotpSecret ?? undefined}
+              locale={locale}
+              qrSize={136}
+              showVerificationForm={false}
+              className="mt-2"
+            />
           </div>
 
           <form onSubmit={handleCompleteFirstLoginGate} className="space-y-4">
@@ -2773,10 +2794,17 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             </div>
           </div>
 
-          {/* Account chip — gradient avatar + name + color-coded role pill */}
+          {/* Account chip — clickable profile & 2FA drawer trigger for all roles */}
           <div className={isSidebarCollapsed ? 'px-2 pb-3 lg:px-2' : 'px-3.5 pb-3.5'}>
-            <div
-              className={`flex items-center gap-2.5 rounded-xl border border-emerald-500/25 bg-surface/90 px-3 py-2.5 shadow-xs ${
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileSidebarOpen(false);
+                setProfileSheetOpen(true);
+              }}
+              title={locale === 'bn' ? 'প্রোফাইল, পাসওয়ার্ড ও 2FA সেটিংস' : 'Profile, Password & 2FA Settings'}
+              aria-label={locale === 'bn' ? 'প্রোফাইল ও 2FA সেটিংস খুলুন' : 'Open Profile & 2FA Settings'}
+              className={`w-full text-left flex items-center gap-2.5 rounded-xl border border-emerald-500/25 bg-surface/90 px-3 py-2.5 shadow-xs transition-colors hover:border-emerald-500/60 hover:bg-surface cursor-pointer ${
                 isSidebarCollapsed ? 'justify-center px-1.5' : ''
               }`}
             >
@@ -2794,21 +2822,17 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                     </span>
                     <span
                       className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider ${
-                        currentUser.roleSlug === 'super_admin'
+                        (currentUser.require2fa && currentUser.totpEnrolled) || authTwoFactorActive
                           ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                          : currentUser.roleSlug === 'vendor'
-                            ? 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
-                            : currentUser.roleSlug === 'marketing_manager'
-                              ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
-                              : 'bg-blue-500/15 text-blue-700 dark:text-blue-300'
+                          : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
                       }`}
                     >
-                      {currentUser.roleSlug.replace('_', ' ')}
+                      {(currentUser.require2fa && currentUser.totpEnrolled) || authTwoFactorActive ? '2FA ON' : '2FA OFF'}
                     </span>
                   </div>
                 </div>
               )}
-            </div>
+            </button>
           </div>
         </div>
 
@@ -3110,6 +3134,21 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               variant="outline"
               size="sm"
               className="min-w-11 min-h-11 sm:min-w-0"
+              onClick={() => setProfileSheetOpen(true)}
+              aria-label={locale === 'bn' ? 'প্রোফাইল ও 2FA' : 'Profile & 2FA'}
+              leftIcon={
+                <ShieldCheck
+                  className={`w-3.5 h-3.5 ${(currentUser.require2fa && currentUser.totpEnrolled) || authTwoFactorActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}
+                  aria-hidden="true"
+                />
+              }
+            >
+              <span className="hidden sm:inline">{locale === 'bn' ? 'প্রোফাইল ও 2FA' : 'Profile & 2FA'}</span>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="min-w-11 min-h-11 sm:min-w-0"
               onClick={() => void fetchWorkspace()}
               aria-label={locale === 'bn' ? 'রিফ্রেশ' : 'Refresh'}
               leftIcon={<RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -3292,14 +3331,21 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             {isSuperAdmin && <button type="button" className="ml-3 underline" onClick={() => setActiveTab('control_center')}>{locale === 'bn' ? 'কন্ট্রোল সেন্টার' : 'Control Center'}</button>}
           </div>
         )}
-        {/* Keep security state mounted while navigating so one-time recovery codes are not lost. */}
+        {/* Keep inline security panel on Users & RBAC synced as well for Super Admin */}
         <div hidden={activeTab !== 'users_and_rbac'}>
           <AccountSecurity
             locale={locale}
             csrfKey="bg_admin_csrf_token"
+            accountLabel={`@${currentUser.username} · ${currentUser.roleSlug}`}
             initialDisplayNameBn={currentUser.displayNameBn}
             initialDisplayNameEn={currentUser.displayNameEn}
+            initialTotpActive={Boolean((currentUser.require2fa && currentUser.totpEnrolled) || authTwoFactorActive)}
+            isBypassSession={isBypassSession}
             onProfileUpdated={fetchWorkspace}
+            onSecurityChanged={async () => {
+              await syncAuthState();
+              await fetchWorkspace();
+            }}
           />
         </div>
         {/* Action Feedback Toast Banner */}
@@ -5199,6 +5245,36 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             </div>
           </form>
         )}
+      </ResponsiveSheet>
+
+      <ResponsiveSheet
+        open={profileSheetOpen}
+        onOpenChange={setProfileSheetOpen}
+        title={locale === 'bn' ? 'নিজস্ব প্রোফাইল ও 2FA নিরাপত্তা' : 'Personal Profile & 2FA Security'}
+        description={
+          locale === 'bn'
+            ? `@${currentUser.username} (${currentUser.roleSlug}) · ফ্রি ওপেন-সোর্স TOTP 2FA সেটআপ ও পাসওয়ার্ড পরিবর্তন।`
+            : `@${currentUser.username} (${currentUser.roleSlug}) · Free open-source TOTP 2FA setup & password controls.`
+        }
+        size="wide"
+      >
+        <AccountSecurity
+          locale={locale}
+          mode="staff"
+          embedded
+          defaultOpen
+          csrfKey="bg_admin_csrf_token"
+          accountLabel={`@${currentUser.username} · ${currentUser.roleSlug}`}
+          initialDisplayNameBn={currentUser.displayNameBn}
+          initialDisplayNameEn={currentUser.displayNameEn}
+          initialTotpActive={Boolean((currentUser.require2fa && currentUser.totpEnrolled) || authTwoFactorActive)}
+          isBypassSession={isBypassSession}
+          onProfileUpdated={fetchWorkspace}
+          onSecurityChanged={async () => {
+            await syncAuthState();
+            await fetchWorkspace();
+          }}
+        />
       </ResponsiveSheet>
 
       <OperationalHelpModal

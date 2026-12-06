@@ -32,7 +32,9 @@ import {
   Eye,
   EyeOff,
   ContactRound,
+  ShieldCheck,
 } from 'lucide-react';
+import { AccountSecurity } from '@/components/security/account-security';
 import type {
   CategoryRecord,
   PublicOrderTrackingDTO,
@@ -169,6 +171,9 @@ export function AccountClient({
   // Signed-in state must not depend on a phone number: email accounts have no phone yet.
   const [isAuthenticated, setIsAuthenticated] = React.useState(false);
   const [authBypassed, setAuthBypassed] = React.useState(false);
+  const [totpEnabled, setTotpEnabled] = React.useState(false);
+  const [mfaChallengeToken, setMfaChallengeToken] = React.useState<string | null>(null);
+  const [mfaCode, setMfaCode] = React.useState('');
   const [customerOrders, setCustomerOrders] = React.useState<PublicOrderTrackingDTO[]>([]);
   const [authLoading, setAuthLoading] = React.useState(false);
   const [sessionLoading, setSessionLoading] = React.useState(true);
@@ -249,6 +254,7 @@ export function AccountClient({
           customerPhone?: string;
           customerEmail?: string | null;
           identifier?: string;
+          totpEnabled?: boolean;
           deliveryProfile?: {
             customerName: string;
             customerPhone: string;
@@ -271,6 +277,7 @@ export function AccountClient({
           setVerifiedPhone(data.identifier || data.customerPhone);
           setIsAuthenticated(true);
           setAuthBypassed(Boolean(data.authBypassed));
+          setTotpEnabled(Boolean(data.totpEnabled));
           setLoginPhone(data.identifier || data.customerPhone);
           setCustomerOrders(Array.isArray(data.orders) ? data.orders : []);
           const prof = data.deliveryProfile ?? null;
@@ -353,6 +360,9 @@ export function AccountClient({
       setVerifiedPhone(null);
       setIsAuthenticated(false);
       setAuthBypassed(false);
+      setTotpEnabled(false);
+      setMfaChallengeToken(null);
+      setMfaCode('');
       setLoginPhone('');
       setCustomerOrders([]);
       setDeliveryProfile(null);
@@ -385,21 +395,43 @@ export function AccountClient({
         ? { vid: analyticsVid, consentChoice: getConsent()?.choice === 'choose' ? ('choose' as const) : ('accept' as const) }
         : {};
       // Email is mandatory for every account (it is the only self-service recovery channel).
-      if (registering && !identifier.includes('@')) {
+      if (!mfaChallengeToken && registering && !identifier.includes('@')) {
         setAuthError(locale === 'bn' ? 'অ্যাকাউন্ট খুলতে ইমেইল ঠিকানা আবশ্যক।' : 'An email address is required to create an account.');
         setAuthLoading(false);
         return;
       }
-      const payload = registering
+      const payload = mfaChallengeToken
+        ? { action: 'verify_mfa_login', mfaChallengeToken, totpCode: mfaCode.trim(), ...analyticsFields }
+        : registering
         ? { action: 'register', email: identifier, ...(registerPhone.trim() ? { phone: registerPhone.trim() } : {}), password, ...analyticsFields }
         : { action: 'login', identifier, password, ...analyticsFields };
       const res = await fetchWithTimeout('/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-      const data = await res.json() as { success: boolean; errorBn?: string; errorEn?: string; customerPhone?: string; identifier?: string; deliveryProfile?: { customerName: string; customerPhone: string; customerEmail: string | null; divisionId?: number; districtId?: number; upazilaId?: number; postOffice?: string; postCode?: string; recipientCity?: string; recipientZone?: string; recipientArea?: string; streetAddress: string; landmark: string } | null; orders?: PublicOrderTrackingDTO[] };
+      const data = await res.json() as {
+        success: boolean;
+        requiresTotp?: boolean;
+        mfaChallengeToken?: string;
+        totpEnabled?: boolean;
+        errorBn?: string;
+        errorEn?: string;
+        customerPhone?: string;
+        identifier?: string;
+        deliveryProfile?: { customerName: string; customerPhone: string; customerEmail: string | null; divisionId?: number; districtId?: number; upazilaId?: number; postOffice?: string; postCode?: string; recipientCity?: string; recipientZone?: string; recipientArea?: string; streetAddress: string; landmark: string } | null;
+        orders?: PublicOrderTrackingDTO[];
+      };
+      if (data.requiresTotp && data.mfaChallengeToken) {
+        setMfaChallengeToken(data.mfaChallengeToken);
+        setMfaCode('');
+        setAuthNotice(data.errorBn || (locale === 'bn' ? 'আপনার অথেনটিকেটর অ্যাপ থেকে ৬ সংখ্যার 2FA কোড দিন।' : 'Enter the 6-digit 2FA code from your authenticator app.'));
+        return;
+      }
       if (!res.ok || !data.success) setAuthError((locale === 'bn' ? data.errorBn : data.errorEn) ?? (locale === 'bn' ? 'লগইন করা যায়নি।' : 'Unable to sign in.'));
       else {
         queryClient.removeQueries({ predicate: query => query.queryKey[0] === 'page-data' && String(query.queryKey[1]).startsWith('/order-tracking') });
         setVerifiedPhone(data.identifier || identifier);
         setIsAuthenticated(true);
+        setTotpEnabled(Boolean(data.totpEnabled));
+        setMfaChallengeToken(null);
+        setMfaCode('');
         setCustomerOrders(data.orders ?? []);
         const prof = data.deliveryProfile ?? null;
         setDeliveryProfile(prof);
@@ -454,7 +486,7 @@ export function AccountClient({
       const res = await fetch('/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'change_password', currentPassword: password, newPassword }) });
       const data = await res.json() as { success: boolean; errorBn?: string; errorEn?: string };
       if (!res.ok || !data.success) setAuthError((locale === 'bn' ? data.errorBn : data.errorEn) ?? 'Password change failed.');
-      else { setVerifiedPhone(null); setIsAuthenticated(false); setCustomerOrders([]); setDeliveryProfile(null); setPassword(''); setNewPassword(''); setAuthNotice(locale === 'bn' ? 'পাসওয়ার্ড পরিবর্তিত হয়েছে। আবার লগইন করুন।' : 'Password changed. Please sign in again.'); }
+      else { setVerifiedPhone(null); setIsAuthenticated(false); setTotpEnabled(false); setMfaChallengeToken(null); setMfaCode(''); setCustomerOrders([]); setDeliveryProfile(null); setPassword(''); setNewPassword(''); setAuthNotice(locale === 'bn' ? 'পাসওয়ার্ড পরিবর্তিত হয়েছে। আবার লগইন করুন।' : 'Password changed. Please sign in again.'); }
     } catch { setAuthError(locale === 'bn' ? 'নেটওয়ার্ক ত্রুটি।' : 'Network error.'); }
     finally { setAuthLoading(false); }
   };
@@ -897,6 +929,31 @@ export function AccountClient({
                     </span>
                   </div>
                 )}
+
+                {verifiedPhone && (
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="inline-flex items-center gap-1.5 text-ink/60 shrink-0">
+                      <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{locale === 'bn' ? '2FA নিরাপত্তা' : '2FA Security'}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('addresses');
+                        window.setTimeout(() => {
+                          document.getElementById('customer-2fa-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }, 60);
+                      }}
+                      className={`text-[11px] font-semibold underline-offset-2 hover:underline cursor-pointer ${
+                        totpEnabled ? 'text-success' : 'text-[var(--store-terracotta)]'
+                      }`}
+                    >
+                      {totpEnabled
+                        ? locale === 'bn' ? 'সক্রিয় · পরিচালনা' : 'Active · Manage'
+                        : locale === 'bn' ? 'সেটআপ করুন' : 'Set up 2FA'}
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* 3-Column Stats Grid */}
@@ -1117,6 +1174,8 @@ export function AccountClient({
                           aria-selected={!registering}
                           onClick={() => {
                             setRegistering(false);
+                            setMfaChallengeToken(null);
+                            setMfaCode('');
                             setAuthError(null);
                           }}
                           className={`min-h-[44px] rounded-md font-mono text-xs uppercase tracking-[0.08em] transition-colors cursor-pointer ${
@@ -1133,6 +1192,8 @@ export function AccountClient({
                           aria-selected={registering}
                           onClick={() => {
                             setRegistering(true);
+                            setMfaChallengeToken(null);
+                            setMfaCode('');
                             setAuthError(null);
                           }}
                           className={`min-h-[44px] rounded-md font-mono text-xs uppercase tracking-[0.08em] transition-colors cursor-pointer ${
@@ -1146,106 +1207,160 @@ export function AccountClient({
                       </div>
 
                       <form onSubmit={handlePasswordAuth} className="space-y-4 max-w-md">
-                        <div className="space-y-1.5">
-                          <label htmlFor="account-login-identifier" className={editorialFieldLabel}>
-                            {registering
-                              ? locale === 'bn' ? 'ইমেইল ঠিকানা *' : 'Email address *'
-                              : locale === 'bn' ? 'ফোন নম্বর অথবা ইমেইল' : 'Phone Number or Email'}
-                          </label>
-                          <input
-                            id="account-login-identifier"
-                            type={registering ? 'email' : 'text'}
-                            value={loginPhone}
-                            onChange={(e) => setLoginPhone(e.target.value)}
-                            autoComplete="username"
-                            required
-                            className={editorialInputClass}
-                          />
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <label htmlFor="account-login-password" className={editorialFieldLabel}>
-                            {locale === 'bn' ? 'পাসওয়ার্ড' : 'Password'}
-                          </label>
-                          <div className="relative">
-                            <input
-                              id="account-login-password"
-                              type={showPassword ? 'text' : 'password'}
-                              value={password}
-                              onChange={(e) => setPassword(e.target.value)}
-                              minLength={registering ? 10 : 1}
-                              maxLength={128}
-                              autoComplete={registering ? 'new-password' : 'current-password'}
-                              required
-                              className={`${editorialInputClass} pr-12`}
-                            />
-                            <button
-                              type="button"
-                              onClick={() => setShowPassword((prev) => !prev)}
-                              aria-label={
-                                showPassword
-                                  ? locale === 'bn'
-                                    ? 'পাসওয়ার্ড লুকান'
-                                    : 'Hide password'
-                                  : locale === 'bn'
-                                  ? 'পাসওয়ার্ড দেখান'
-                                  : 'Show password'
-                              }
-                              aria-pressed={showPassword}
-                              className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md text-ink/60 hover:text-ink hover:bg-surface cursor-pointer"
-                            >
-                              {showPassword ? (
-                                <EyeOff className="w-4 h-4" aria-hidden="true" />
-                              ) : (
-                                <Eye className="w-4 h-4" aria-hidden="true" />
-                              )}
-                            </button>
-                          </div>
-                          {registering && (
-                            <p className="text-xs text-ink/65">
+                        {mfaChallengeToken ? (
+                          <div className="space-y-3 rounded-xl border border-border bg-surface p-4">
+                            <p className="text-xs font-semibold text-ink">
                               {locale === 'bn'
-                                ? 'পাসওয়ার্ড অন্তত ১০ অক্ষরের হতে হবে।'
-                                : 'Use at least 10 characters for your password.'}
+                                ? 'ধাপ ২: Two-Factor Authentication (2FA) যাচাই'
+                                : 'Step 2: Two-Factor Authentication (2FA)'}
                             </p>
-                          )}
-
-                          {registering ? (
                             <div className="space-y-1.5">
-                              <label htmlFor="account-register-phone" className={editorialFieldLabel}>
-                                {locale === 'bn' ? 'মোবাইল নম্বর (ঐচ্ছিক)' : 'Phone number (optional)'}
+                              <label htmlFor="account-mfa-code" className={editorialFieldLabel}>
+                                {locale === 'bn'
+                                  ? '৬-ডিজিট TOTP অথবা ৮-অক্ষরের ব্যাকআপ কোড'
+                                  : '6-digit TOTP or 8-char backup code'}
                               </label>
                               <input
-                                id="account-register-phone"
-                                type="tel"
-                                value={registerPhone}
-                                onChange={(e) => setRegisterPhone(e.target.value)}
-                                autoComplete="tel"
-                                placeholder="01711002233"
+                                id="account-mfa-code"
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete="one-time-code"
+                                maxLength={16}
+                                value={mfaCode}
+                                onChange={(e) => setMfaCode(e.target.value)}
+                                placeholder="123456"
+                                required
+                                className={`${editorialInputClass} font-mono tracking-widest`}
+                              />
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="submit"
+                                disabled={authLoading}
+                                className={`${primaryEditorialBtn} flex-1`}
+                              >
+                                {authLoading
+                                  ? locale === 'bn' ? 'যাচাই হচ্ছে…' : 'Verifying…'
+                                  : locale === 'bn' ? 'যাচাই করে লগইন করুন' : 'Verify & Sign In'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setMfaChallengeToken(null);
+                                  setMfaCode('');
+                                  setAuthNotice(null);
+                                  setAuthError(null);
+                                }}
+                                className={outlineEditorialBtn}
+                              >
+                                {locale === 'bn' ? 'পিছনে যান' : 'Back'}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="space-y-1.5">
+                              <label htmlFor="account-login-identifier" className={editorialFieldLabel}>
+                                {registering
+                                  ? locale === 'bn' ? 'ইমেইল ঠিকানা *' : 'Email address *'
+                                  : locale === 'bn' ? 'ফোন নম্বর অথবা ইমেইল' : 'Phone Number or Email'}
+                              </label>
+                              <input
+                                id="account-login-identifier"
+                                type={registering ? 'email' : 'text'}
+                                value={loginPhone}
+                                onChange={(e) => setLoginPhone(e.target.value)}
+                                autoComplete="username"
+                                required
                                 className={editorialInputClass}
                               />
                             </div>
-                          ) : (
-                            <ForgotPasswordForm scope="customer" locale={locale === 'bn' ? 'bn' : 'en'} />
-                          )}
-                        </div>
 
-                        <button
-                          type="submit"
-                          disabled={authLoading}
-                          className={`${primaryEditorialBtn} w-full sm:w-auto`}
-                        >
-                          {authLoading
-                            ? locale === 'bn'
-                              ? 'যাচাই হচ্ছে…'
-                              : 'Signing in…'
-                            : registering
-                            ? locale === 'bn'
-                              ? 'অ্যাকাউন্ট তৈরি করুন'
-                              : 'Create Account'
-                            : locale === 'bn'
-                            ? 'লগইন'
-                            : 'Sign In'}
-                        </button>
+                            <div className="space-y-1.5">
+                              <label htmlFor="account-login-password" className={editorialFieldLabel}>
+                                {locale === 'bn' ? 'পাসওয়ার্ড' : 'Password'}
+                              </label>
+                              <div className="relative">
+                                <input
+                                  id="account-login-password"
+                                  type={showPassword ? 'text' : 'password'}
+                                  value={password}
+                                  onChange={(e) => setPassword(e.target.value)}
+                                  minLength={registering ? 10 : 1}
+                                  maxLength={128}
+                                  autoComplete={registering ? 'new-password' : 'current-password'}
+                                  required
+                                  className={`${editorialInputClass} pr-12`}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setShowPassword((prev) => !prev)}
+                                  aria-label={
+                                    showPassword
+                                      ? locale === 'bn'
+                                        ? 'পাসওয়ার্ড লুকান'
+                                        : 'Hide password'
+                                      : locale === 'bn'
+                                      ? 'পাসওয়ার্ড দেখান'
+                                      : 'Show password'
+                                  }
+                                  aria-pressed={showPassword}
+                                  className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md text-ink/60 hover:text-ink hover:bg-surface cursor-pointer"
+                                >
+                                  {showPassword ? (
+                                    <EyeOff className="w-4 h-4" aria-hidden="true" />
+                                  ) : (
+                                    <Eye className="w-4 h-4" aria-hidden="true" />
+                                  )}
+                                </button>
+                              </div>
+                              {registering && (
+                                <p className="text-xs text-ink/65">
+                                  {locale === 'bn'
+                                    ? 'পাসওয়ার্ড অন্তত ১০ অক্ষরের হতে হবে।'
+                                    : 'Use at least 10 characters for your password.'}
+                                </p>
+                              )}
+
+                              {registering ? (
+                                <div className="space-y-1.5">
+                                  <label htmlFor="account-register-phone" className={editorialFieldLabel}>
+                                    {locale === 'bn' ? 'মোবাইল নম্বর (ঐচ্ছিক)' : 'Phone number (optional)'}
+                                  </label>
+                                  <input
+                                    id="account-register-phone"
+                                    type="tel"
+                                    value={registerPhone}
+                                    onChange={(e) => setRegisterPhone(e.target.value)}
+                                    autoComplete="tel"
+                                    placeholder="01711002233"
+                                    className={editorialInputClass}
+                                  />
+                                </div>
+                              ) : (
+                                <ForgotPasswordForm scope="customer" locale={locale === 'bn' ? 'bn' : 'en'} />
+                              )}
+                            </div>
+
+                            <button
+                              type="submit"
+                              disabled={authLoading}
+                              className={`${primaryEditorialBtn} w-full sm:w-auto`}
+                            >
+                              {authLoading
+                                ? locale === 'bn'
+                                  ? 'যাচাই হচ্ছে…'
+                                  : 'Signing in…'
+                                : registering
+                                ? locale === 'bn'
+                                  ? 'অ্যাকাউন্ট তৈরি করুন'
+                                  : 'Create Account'
+                                : locale === 'bn'
+                                ? 'লগইন'
+                                : 'Sign In'}
+                            </button>
+                          </>
+                        )}
                       </form>
                     </div>
                   ) : null}
@@ -1471,6 +1586,34 @@ export function AccountClient({
                   )}
                 </section>
 
+                {/* Customer 2FA Security Card inside History tab */}
+                {verifiedPhone && (
+                  <section className="bg-white p-4 sm:p-8 rounded-xl border border-border shadow-[0_8px_24px_rgba(27,67,50,0.03)] space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="font-display text-xl sm:text-2xl font-semibold text-ink">
+                        {locale === 'bn' ? 'অ্যাকাউন্ট নিরাপত্তা (ফ্রি 2FA)' : 'Account Security (Free 2FA)'}
+                      </h3>
+                      <span className={`font-mono text-xs font-semibold ${totpEnabled ? 'text-success' : 'text-[var(--store-terracotta)]'}`}>
+                        {totpEnabled ? (locale === 'bn' ? '2FA চালু' : '2FA Active') : (locale === 'bn' ? '2FA চালু নেই' : '2FA Inactive')}
+                      </span>
+                    </div>
+                    <AccountSecurity
+                      locale={locale}
+                      mode="customer"
+                      embedded
+                      defaultOpen
+                      showProfileNameForm={false}
+                      showPasswordChange={false}
+                      accountLabel={verifiedPhone}
+                      initialTotpActive={totpEnabled}
+                      isBypassSession={authBypassed}
+                      onSecurityChanged={({ totpActive }) => {
+                        if (typeof totpActive === 'boolean') setTotpEnabled(totpActive);
+                      }}
+                    />
+                  </section>
+                )}
+
                 {/* Change Password Section */}
                 {verifiedPhone && !authBypassed && (
                   <section className="bg-white p-4 sm:p-8 rounded-xl border border-border shadow-[0_8px_24px_rgba(27,67,50,0.03)] space-y-4 sm:space-y-5">
@@ -1632,6 +1775,41 @@ export function AccountClient({
                           </button>
                         </div>
                       </form>
+                    </section>
+
+                    {/* 5A-2. Two-Factor Authentication (Free Open-Source TOTP) Card */}
+                    <section id="customer-2fa-section" className="bg-white p-4 sm:p-8 rounded-xl border border-border shadow-[0_8px_24px_rgba(27,67,50,0.03)] space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span aria-hidden="true" className={sectionIconChip}>
+                            <ShieldCheck className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
+                          </span>
+                          <div>
+                            <h2 className="font-display text-2xl sm:text-[1.65rem] font-semibold text-ink">
+                              {locale === 'bn' ? 'টু-ফ্যাক্টর নিরাপত্তা (2FA)' : 'Two-Factor Security (2FA)'}
+                            </h2>
+                            <p className="text-xs text-ink/65 mt-0.5">
+                              {locale === 'bn'
+                                ? 'যেকোনো ফ্রি ওপেন-সোর্স অথেনটিকেটর অ্যাপ দিয়ে অ্যাকাউন্ট সুরক্ষিত করুন।'
+                                : 'Protect your account with any free open-source TOTP authenticator app.'}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                      <AccountSecurity
+                        locale={locale}
+                        mode="customer"
+                        embedded
+                        defaultOpen
+                        showProfileNameForm={false}
+                        showPasswordChange={!authBypassed}
+                        accountLabel={verifiedPhone}
+                        initialTotpActive={totpEnabled}
+                        isBypassSession={authBypassed}
+                        onSecurityChanged={({ totpActive }) => {
+                          if (typeof totpActive === 'boolean') setTotpEnabled(totpActive);
+                        }}
+                      />
                     </section>
 
                     {/* 5B. Clean Default Delivery Address Card (No Duplicate Name/Phone/Zone Walls) */}

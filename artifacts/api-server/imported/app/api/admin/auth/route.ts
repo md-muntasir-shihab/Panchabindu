@@ -20,6 +20,7 @@ import { hasDurableRuntimeContext } from '@/src/lib/db/runtime-persistence';
 import {
   authenticateAdminUser,
   completeFirstLoginGate,
+  readAdminStore,
   updateOwnSecurity,
 } from '@/src/lib/admin/phase4a-service';
 import {
@@ -30,6 +31,7 @@ import {
   ADMIN_SESSION_TTL_MS,
   extractAdminSessionTokenFromRequest,
   getClientIpFromRequest,
+  isAuthBypassEnabled,
   revokeAdminSession,
   verifyOriginAndCsrf,
   verifyAdminSessionToken,
@@ -51,14 +53,10 @@ const authActionSchema = z.discriminatedUnion('action', [
   }),
   z.object({
     action: z.enum(['start_mfa', 'enable_mfa', 'disable_mfa', 'change_password']),
-    currentPassword: z.string().min(1).max(128),
+    currentPassword: z.string().max(128).optional(),
     newPassword: z.string().max(128).optional(),
     totpCode: z.string().trim().max(16).optional(),
-  }),
-  z.object({
-    action: z.literal('update_profile'),
-    displayNameBn: z.string().trim().min(2).max(120),
-    displayNameEn: z.string().trim().max(120).optional(),
+    rotate: z.boolean().optional(),
   }),
   z.object({
     action: z.literal('update_profile'),
@@ -163,9 +161,13 @@ async function handlePOST(req: NextRequest) {
       const token = req.cookies.get(ADMIN_SESSION_COOKIE_NAME)?.value || extractAdminSessionTokenFromRequest(req);
       const session = verifyAdminSessionToken(token);
       if (!session || session.purpose === 'enrollment' || !verifyOriginAndCsrf(req, session).ok) return NextResponse.json({ success: false, errorBn: 'সঠিক সেশন ও নিরাপত্তা যাচাই প্রয়োজন।' }, { status: 403 });
-      const result = updateOwnSecurity(session.userId, data);
+      const skipPasswordCheck =
+        data.action !== 'change_password' &&
+        isAuthBypassEnabled() &&
+        session.sessionId === 'bypass-admin-session';
+      const result = updateOwnSecurity(session.userId, { ...data, skipPasswordCheck });
       const res = NextResponse.json(result, { status: result.success ? 200 : 400 });
-      if (result.sessionRevoked) res.cookies.delete(ADMIN_SESSION_COOKIE_NAME);
+      if (result.sessionRevoked && !skipPasswordCheck) res.cookies.delete(ADMIN_SESSION_COOKIE_NAME);
       return res;
     }
 
@@ -218,9 +220,18 @@ async function handlePOST(req: NextRequest) {
       }
 
       const enrollment = createAdminSession({ userId: result.user.userId, username: result.user.username, roleSlug: result.user.roleSlug, purpose: 'enrollment' });
+      let totpManualSecret: string | undefined;
+      if (result.totpSetupUri) {
+        try {
+          totpManualSecret = new URL(result.totpSetupUri).searchParams.get('secret') ?? undefined;
+        } catch {
+          totpManualSecret = undefined;
+        }
+      }
       const res = NextResponse.json({
         ...result,
         totpSetupUri: result.totpSetupUri,
+        totpManualSecret,
         sessionToken: enrollment.token,
         csrfToken: enrollment.csrfToken,
       });
@@ -288,15 +299,53 @@ async function handlePOST(req: NextRequest) {
   }
 }
 
-async function handleGET() {
+async function handleGET(req: NextRequest) {
   const localSandbox = process.env.NODE_ENV !== 'production' &&
     process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH === '1';
+  const token =
+    req.cookies.get(ADMIN_SESSION_COOKIE_NAME)?.value ||
+    extractAdminSessionTokenFromRequest(req);
+  const session = verifyAdminSessionToken(token);
+  let user: {
+    userId: string;
+    username: string;
+    displayNameBn: string;
+    displayNameEn: string;
+    roleSlug: string;
+    require2fa: boolean;
+    totpEnrolled: boolean;
+    twoFactorActive: boolean;
+  } | null = null;
+  if (session && session.purpose !== 'enrollment') {
+    const matched = readAdminStore().users.find(
+      (u) => u.userId === session.userId && u.isActive,
+    );
+    if (matched) {
+      user = {
+        userId: matched.userId,
+        username: matched.username,
+        displayNameBn: matched.displayNameBn,
+        displayNameEn: matched.displayNameEn,
+        roleSlug: matched.roleSlug,
+        require2fa: matched.require2fa,
+        totpEnrolled: matched.totpEnrolled,
+        twoFactorActive: Boolean(matched.require2fa && matched.totpEnrolled),
+      };
+    }
+  }
   return NextResponse.json({
     // Optional code field remains available even in local sandboxes if a user enables MFA.
     twoFactorLoginEnabled: true,
     defaultAdminUsername: localSandbox
       ? process.env.PANCHABINDU_SANDBOX_ADMIN_USERNAME?.trim() || 'admin'
       : 'admin',
+    authenticated: Boolean(session && session.purpose !== 'enrollment'),
+    isBypassSession: Boolean(
+      session &&
+        session.sessionId === 'bypass-admin-session' &&
+        isAuthBypassEnabled(),
+    ),
+    user,
   });
 }
 

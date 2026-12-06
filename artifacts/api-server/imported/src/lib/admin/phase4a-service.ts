@@ -559,8 +559,9 @@ export function readAdminStore(): AdminPersistentStore {
         const bypassGate =
           isAuthBypassEnabled() &&
           (u.userId === 'usr-super-admin' || u.userId === 'usr-vendor-001');
+        // Preserve explicitly enabled 2FA enrollments; only bypass unconfigured login gates during local auth bypass.
         const require2fa = bypassGate
-          ? false
+          ? Boolean(u.require2fa && u.totpEnrolled)
           : (u.require2fa ?? requireTwoFactorByDefault());
         if (require2fa !== u.require2fa) migratedSecrets = true;
 
@@ -3629,17 +3630,24 @@ export function updateOwnSecurity(userId: string, input: {
   newPassword?: string;
   displayNameBn?: string;
   displayNameEn?: string;
+  rotate?: boolean;
+  skipPasswordCheck?: boolean;
 }): {
   success: boolean;
   errorBn?: string;
   setupUri?: string;
+  manualSecret?: string;
   recoveryBackupCodes?: string[];
   sessionRevoked?: boolean;
+  twoFactorActive?: boolean;
   user?: SanitizedAdminUserDTO;
 } {
   const store = readAdminStore();
   const user = store.users.find(u => u.userId === userId && u.isActive);
-  if (!user || user.mustChangePassword || (user.require2fa && !user.totpEnrolled)) return { success: false, errorBn: 'অ্যাকাউন্ট যাচাই করা যায়নি।' };
+  const canBypassUnsetGate = Boolean(input.skipPasswordCheck) && isAuthBypassEnabled();
+  if (!user || (!canBypassUnsetGate && (user.mustChangePassword || (user.require2fa && !user.totpEnrolled)))) {
+    return { success: false, errorBn: 'অ্যাকাউন্ট যাচাই করা যায়নি।' };
+  }
   if (user.lockedUntilIso && Date.parse(user.lockedUntilIso) > Date.now()) return { success: false, errorBn: 'অ্যাকাউন্ট সাময়িকভাবে লক আছে।' };
 
   if (input.action === 'update_profile') {
@@ -3670,19 +3678,26 @@ export function updateOwnSecurity(userId: string, input: {
     writeAdminStore(store);
     return { success: false, errorBn };
   };
-  if (!verifyPassword(input.currentPassword ?? '', user.passwordHash)) return fail('বর্তমান পাসওয়ার্ড সঠিক নয়।');
+  const mustCheckPassword = input.action === 'change_password' || !canBypassUnsetGate;
+  if (mustCheckPassword && !verifyPassword(input.currentPassword ?? '', user.passwordHash)) {
+    return fail('বর্তমান পাসওয়ার্ড সঠিক নয়।');
+  }
   if (input.action === 'start_mfa') {
-    if (user.require2fa) return { success: false, errorBn: '2FA ইতিমধ্যে চালু আছে।' };
+    if (user.require2fa && user.totpEnrolled && !input.rotate) {
+      return { success: false, errorBn: '2FA ইতিমধ্যে চালু আছে।' };
+    }
     const secret = generateUniqueTotpSecret();
     user.pendingTotpSecretEncrypted = encryptSecretAtRest(secret);
     user.pendingTotpExpiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
     user.failedLoginAttempts = 0; user.lockedUntilIso = null;
-    appendImmutableAuditLog(store, { actorUserId: user.userId, actorUsername: user.username, actorRole: user.roleSlug, actionCode: 'MFA_ENROLLMENT_STARTED', targetType: 'user', targetId: user.userId, summaryBn: 'ব্যবহারকারী 2FA সেটআপ শুরু করেছেন।', metadata: {} });
+    appendImmutableAuditLog(store, { actorUserId: user.userId, actorUsername: user.username, actorRole: user.roleSlug, actionCode: 'MFA_ENROLLMENT_STARTED', targetType: 'user', targetId: user.userId, summaryBn: 'ব্যবহারকারী 2FA সেটআপ শুরু করেছেন।', metadata: { rotate: Boolean(input.rotate) } });
     writeAdminStore(store);
-    return { success: true, setupUri: buildTotpSetupUri(user.username, secret) };
+    return { success: true, setupUri: buildTotpSetupUri(user.username, secret), manualSecret: secret };
   }
   if (input.action === 'enable_mfa') {
-    if (user.require2fa || !user.pendingTotpSecretEncrypted || !user.pendingTotpExpiresAt || Date.parse(user.pendingTotpExpiresAt) <= Date.now()) return { success: false, errorBn: '2FA সেটআপের মেয়াদ শেষ; আবার শুরু করুন।' };
+    if (!user.pendingTotpSecretEncrypted || !user.pendingTotpExpiresAt || Date.parse(user.pendingTotpExpiresAt) <= Date.now()) {
+      return { success: false, errorBn: '2FA সেটআপের মেয়াদ শেষ; আবার শুরু করুন।' };
+    }
     const check = verifyTotpWithReplayGuard({ base32Secret: decryptSecretAtRest(user.pendingTotpSecretEncrypted), token: input.totpCode ?? '' });
     if (!check.valid || check.matchedStep === undefined) return fail('সঠিক অথেনটিকেটর কোড দিন।');
     const recovery = generateRecoveryBackupCodes(8);
@@ -3691,7 +3706,7 @@ export function updateOwnSecurity(userId: string, input: {
     user.failedLoginAttempts = 0; user.lockedUntilIso = null;
     appendImmutableAuditLog(store, { actorUserId: user.userId, actorUsername: user.username, actorRole: user.roleSlug, actionCode: 'MFA_ENABLED', targetType: 'user', targetId: user.userId, summaryBn: 'ব্যবহারকারী 2FA চালু করেছেন।', metadata: {} });
     writeAdminStore(store); revokeAllUserSessions(user.userId);
-    return { success: true, recoveryBackupCodes: recovery.plainCodes, sessionRevoked: true };
+    return { success: true, recoveryBackupCodes: recovery.plainCodes, sessionRevoked: true, twoFactorActive: true };
   }
   if (input.action === 'disable_mfa' && (!user.require2fa || !user.totpEnrolled)) return { success: false, errorBn: '2FA চালু নেই।' };
   if (user.require2fa && user.totpEnrolled) {
@@ -3712,7 +3727,7 @@ export function updateOwnSecurity(userId: string, input: {
   user.failedLoginAttempts = 0; user.lockedUntilIso = null;
   appendImmutableAuditLog(store, { actorUserId: user.userId, actorUsername: user.username, actorRole: user.roleSlug, actionCode: input.action === 'change_password' ? 'SELF_PASSWORD_CHANGED' : 'MFA_DISABLED', targetType: 'user', targetId: user.userId, summaryBn: input.action === 'change_password' ? 'ব্যবহারকারী পাসওয়ার্ড পরিবর্তন করেছেন।' : 'ব্যবহারকারী 2FA বন্ধ করেছেন।', metadata: {} });
   writeAdminStore(store); revokeAllUserSessions(user.userId);
-  return { success: true, sessionRevoked: true };
+  return { success: true, sessionRevoked: true, twoFactorActive: Boolean(user.require2fa && user.totpEnrolled) };
 }
 
 /**

@@ -9,6 +9,7 @@ import { ForgotPasswordForm } from '@/components/auth/forgot-password';
 import { SupportPanel } from '@/components/vendor/support-panel';
 import { KycPanel } from '@/components/vendor/kyc-panel';
 import { AccountSecurity } from '@/components/security/account-security';
+import { TwoFactorSetup } from '@/components/security/two-factor-setup';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
@@ -109,9 +110,15 @@ export function VendorClient() {
   const [totp, setTotp] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [totpLoginEnabled, setTotpLoginEnabled] = useState(false);
+  const [authMeta, setAuthMeta] = useState<{
+    twoFactorActive: boolean;
+    isBypassSession: boolean;
+    username: string;
+  }>({ twoFactorActive: false, isBypassSession: false, username: '' });
   const [enrollment, setEnrollment] = useState<{
     userId: string;
     uri: string;
+    manualSecret: string;
     csrf: string;
     require2fa: boolean;
   } | null>(null);
@@ -157,18 +164,31 @@ export function VendorClient() {
     return data.workspace;
   }, []);
 
+  const syncAuthMeta = useCallback(async () => {
+    try {
+      const response = await vendorFetch('/api/admin/auth', { cache: 'no-store' });
+      if (response.ok) {
+        const data = (await response.json()) as {
+          twoFactorLoginEnabled?: boolean;
+          isBypassSession?: boolean;
+          user?: { username?: string; twoFactorActive?: boolean } | null;
+        };
+        setTotpLoginEnabled(data.twoFactorLoginEnabled === true);
+        setAuthMeta({
+          twoFactorActive: Boolean(data.user?.twoFactorActive),
+          isBypassSession: Boolean(data.isBypassSession),
+          username: data.user?.username ?? '',
+        });
+      }
+    } catch {
+      setTotpLoginEnabled(true);
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
     (async () => {
-      try {
-        const response = await vendorFetch('/api/admin/auth', { cache: 'no-store' });
-        if (response.ok) {
-          const data = (await response.json()) as { twoFactorLoginEnabled?: boolean };
-          if (active) setTotpLoginEnabled(data.twoFactorLoginEnabled === true);
-        }
-      } catch {
-        if (active) setTotpLoginEnabled(true);
-      }
+      await syncAuthMeta();
       try {
         const stored = window.sessionStorage.getItem(CSRF_KEY);
         if (stored) csrfRef.current = stored;
@@ -183,7 +203,7 @@ export function VendorClient() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [refresh, syncAuthMeta, t]);
 
   const send = useCallback(
     async (
@@ -246,6 +266,7 @@ export function VendorClient() {
         requiresFirstLoginGate?: boolean;
         user?: { userId: string; roleSlug: string; require2fa?: boolean };
         totpSetupUri?: string;
+        totpManualSecret?: string;
         csrfToken?: string;
       };
 
@@ -264,9 +285,18 @@ export function VendorClient() {
           setError(data.errorBn || t('লগইন ব্যর্থ হয়েছে।', 'Vendor login failed.'));
         }
       } else if (data.requiresFirstLoginGate && data.user && data.csrfToken) {
+        let extractedSecret = data.totpManualSecret || '';
+        if (!extractedSecret && data.totpSetupUri) {
+          try {
+            extractedSecret = new URL(data.totpSetupUri).searchParams.get('secret') ?? '';
+          } catch {
+            extractedSecret = '';
+          }
+        }
         setEnrollment({
           userId: data.user.userId,
           uri: data.totpSetupUri || '',
+          manualSecret: extractedSecret,
           csrf: data.csrfToken,
           require2fa: data.user.require2fa !== false,
         });
@@ -365,19 +395,14 @@ export function VendorClient() {
                 onChange={(e) => setPassword(e.target.value)}
                 required
               />
-              {enrollment && enrollment.require2fa && (
-                <div className="space-y-1">
-                  <p className="text-xs text-muted">
-                    {t(
-                      'অথেনটিকেটর অ্যাপে এই URI যোগ করুন। এটি কাউকে দেখাবেন না।',
-                      'Add this URI to your authenticator app and keep it private.'
-                    )}
-                  </p>
-                  <code className="block break-all rounded-[var(--radius-sm)] border border-border bg-bg p-2 text-[11px]">
-                    {enrollment.uri}
-                  </code>
-                </div>
-              )}
+              <TwoFactorSetup
+                open={Boolean(enrollment && enrollment.require2fa && enrollment.uri)}
+                setupUri={enrollment?.uri ?? ''}
+                manualSecret={enrollment?.manualSecret}
+                locale={locale}
+                qrSize={136}
+                showVerificationForm={false}
+              />
               {enrollment && (
                 <Input
                   type="password"
@@ -474,6 +499,20 @@ export function VendorClient() {
               onClick={openPayoutDrawer}
             >
               {t('পেআউট অনুরোধ', 'Request Payout')}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setTab('profile')}
+              className="whitespace-nowrap shrink-0"
+              leftIcon={
+                <ShieldCheck
+                  className={cn('h-4 w-4', authMeta.twoFactorActive ? 'text-success' : 'text-warning')}
+                  aria-hidden="true"
+                />
+              }
+            >
+              {authMeta.twoFactorActive ? t('2FA সক্রিয় · প্রোফাইল', '2FA Active · Profile') : t('2FA সেটআপ', 'Set up 2FA')}
             </Button>
             <Button
               variant="outline"
@@ -588,10 +627,19 @@ export function VendorClient() {
             <KycPanel locale={locale} mode="vendor" />
             <AccountSecurity
               locale={locale}
+              mode="staff"
               csrfKey={CSRF_KEY}
+              defaultOpen
+              accountLabel={authMeta.username ? `@${authMeta.username}` : profile.vendorCode}
               initialDisplayNameBn={profile.ownerNameBn}
               initialDisplayNameEn={profile.ownerNameBn}
+              initialTotpActive={authMeta.twoFactorActive}
+              isBypassSession={authMeta.isBypassSession}
               onProfileUpdated={async () => {
+                await refresh();
+              }}
+              onSecurityChanged={async () => {
+                await syncAuthMeta();
                 await refresh();
               }}
             />

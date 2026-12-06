@@ -3,9 +3,10 @@ import { ApiRequest as NextRequest, ApiResponse as NextResponse } from '@/src/li
 import { z } from 'zod';
 import { getAuthenticatedCustomerOrders, getCustomerLastDeliveryProfile, saveCustomerDeliveryProfile } from '@/src/lib/db/repository';
 import {
-  assertJsonBodySize, checkRateLimit, CUSTOMER_SESSION_COOKIE_NAME, CUSTOMER_SESSION_TTL_MS, getClientIpFromRequest,
-  registerPasswordCustomer, loginPasswordCustomer, getCustomerSessionProfile, changeCustomerPassword,
-  revokeCustomerSession, verifyCustomerSessionToken, verifyOriginAndCsrf,
+  assertJsonBodySize, checkRateLimit, completeCustomerMfaLogin, CUSTOMER_SESSION_COOKIE_NAME, CUSTOMER_SESSION_TTL_MS,
+  disableCustomerMfa, enableCustomerMfa, getClientIpFromRequest, isAuthBypassEnabled, registerPasswordCustomer,
+  loginPasswordCustomer, getCustomerSessionProfile, changeCustomerPassword, revokeCustomerSession,
+  startCustomerMfaSetup, verifyCustomerSessionToken, verifyOriginAndCsrf,
 } from '@/src/lib/security/crypto-session';
 import { normalizeBdPhone } from '@/src/lib/validators';
 import { linkVisitorOnSignIn } from '@/src/lib/analytics/analytics-link';
@@ -15,7 +16,11 @@ const schema = z.discriminatedUnion('action', [
   // `vid` is the anonymous analytics visitor id from the browser. It is a linkage key only:
   // it grants nothing, and it is used only when the request carries an explicit consent cookie.
   z.object({ action: z.literal('register'), phone: z.string().trim().max(30).optional(), email: z.string().trim().email().max(254), password, vid: z.string().trim().max(64).optional(), consentChoice: z.enum(['accept', 'choose']).optional() }),
-  z.object({ action: z.literal('login'), identifier: z.string().trim().min(1).max(254), password: z.string().min(1).max(128), vid: z.string().trim().max(64).optional(), consentChoice: z.enum(['accept', 'choose']).optional() }),
+  z.object({ action: z.literal('login'), identifier: z.string().trim().min(1).max(254), password: z.string().min(1).max(128), totpCode: z.string().trim().max(16).optional(), vid: z.string().trim().max(64).optional(), consentChoice: z.enum(['accept', 'choose']).optional() }),
+  z.object({ action: z.literal('verify_mfa_login'), mfaChallengeToken: z.string().min(10).max(512), totpCode: z.string().trim().min(4).max(16), vid: z.string().trim().max(64).optional(), consentChoice: z.enum(['accept', 'choose']).optional() }),
+  z.object({ action: z.literal('start_mfa'), currentPassword: z.string().max(128).optional(), rotate: z.boolean().optional() }),
+  z.object({ action: z.literal('enable_mfa'), currentPassword: z.string().max(128).optional(), totpCode: z.string().trim().min(4).max(16) }),
+  z.object({ action: z.literal('disable_mfa'), currentPassword: z.string().max(128).optional(), totpCode: z.string().trim().min(4).max(16) }),
   z.object({ action: z.literal('change_password'), currentPassword: z.string().min(1).max(128), newPassword: password }),
   z.object({
     action: z.literal('update_personal_profile'),
@@ -48,8 +53,17 @@ function sessionResponse(
   session: { phone: string },
   identifier: string,
   analyticsLinked = false,
+  totpEnabled = false,
 ) {
-  const res = NextResponse.json({ success: true, customerPhone: session.phone, identifier, analyticsLinked, deliveryProfile: getCustomerLastDeliveryProfile(token), orders: getAuthenticatedCustomerOrders(token) });
+  const res = NextResponse.json({
+    success: true,
+    customerPhone: session.phone,
+    identifier,
+    totpEnabled,
+    analyticsLinked,
+    deliveryProfile: getCustomerLastDeliveryProfile(token),
+    orders: getAuthenticatedCustomerOrders(token),
+  });
   res.cookies.set(CUSTOMER_SESSION_COOKIE_NAME, token, {
     httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: CUSTOMER_SESSION_TTL_MS / 1000,
   });
@@ -85,6 +99,7 @@ async function handleGET(req: NextRequest) {
     customerPhone: session.phone,
     identifier: profile?.identifier ?? session.phone,
     customerEmail: profile?.email ?? null,
+    totpEnabled: profile?.totpEnabled ?? false,
     deliveryProfile: getCustomerLastDeliveryProfile(token),
     orders: getAuthenticatedCustomerOrders(token),
   });
@@ -180,6 +195,56 @@ async function handlePOST(req: NextRequest) {
   const ip = getClientIpFromRequest(req);
   const limit = checkRateLimit(`customer-password-ip:${ip}`, 100, 15 * 60_000);
   if (!limit.allowed) return NextResponse.json({ success: false, errorBn: 'অনেক চেষ্টা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' }, { status: 429 });
+  if (data.action === 'start_mfa' || data.action === 'enable_mfa' || data.action === 'disable_mfa') {
+    const token = req.cookies.get(CUSTOMER_SESSION_COOKIE_NAME)?.value;
+    const session = verifyCustomerSessionToken(token);
+    if (!session) return NextResponse.json({ success: false, errorBn: 'অ্যাকাউন্টে লগইন করুন।' }, { status: 401 });
+    if (!checkRateLimit(`customer-mfa:${session.customerId}`, 20, 15 * 60_000).allowed) {
+      return NextResponse.json({ success: false, errorBn: 'অনেক চেষ্টা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' }, { status: 429 });
+    }
+    const skipPasswordCheckForBypass =
+      session.sessionId === 'bypass-customer-session' && isAuthBypassEnabled();
+    if (data.action === 'start_mfa') {
+      const started = startCustomerMfaSetup(session, {
+        currentPassword: data.currentPassword,
+        rotate: data.rotate,
+        skipPasswordCheckForBypass,
+      });
+      return NextResponse.json(started, { status: started.success ? 200 : 400 });
+    }
+    if (data.action === 'enable_mfa') {
+      const enabled = enableCustomerMfa(session, {
+        currentPassword: data.currentPassword,
+        totpCode: data.totpCode,
+        skipPasswordCheckForBypass,
+      });
+      if (!enabled.success) return NextResponse.json(enabled, { status: 400 });
+      const res = NextResponse.json({
+        success: true,
+        recoveryBackupCodes: enabled.recoveryBackupCodes,
+        totpEnabled: true,
+      });
+      if (enabled.refreshedSessionToken) {
+        res.cookies.set(CUSTOMER_SESSION_COOKIE_NAME, enabled.refreshedSessionToken, {
+          httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: CUSTOMER_SESSION_TTL_MS / 1000,
+        });
+      }
+      return res;
+    }
+    const disabled = disableCustomerMfa(session, {
+      currentPassword: data.currentPassword,
+      totpCode: data.totpCode,
+      skipPasswordCheckForBypass,
+    });
+    if (!disabled.success) return NextResponse.json(disabled, { status: 400 });
+    const res = NextResponse.json({ success: true, totpEnabled: false });
+    if (disabled.refreshedSessionToken) {
+      res.cookies.set(CUSTOMER_SESSION_COOKIE_NAME, disabled.refreshedSessionToken, {
+        httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: CUSTOMER_SESSION_TTL_MS / 1000,
+      });
+    }
+    return res;
+  }
   if (data.action === 'change_password') {
     const token = req.cookies.get(CUSTOMER_SESSION_COOKIE_NAME)?.value;
     const session = verifyCustomerSessionToken(token);
@@ -187,6 +252,20 @@ async function handlePOST(req: NextRequest) {
     if (!checkRateLimit(`customer-password-change:${session.customerId}`, 5, 15 * 60_000).allowed) return NextResponse.json({ success: false, errorBn: 'অনেক চেষ্টা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' }, { status: 429 });
     if (!changeCustomerPassword(session, data.currentPassword, data.newPassword)) return NextResponse.json({ success: false, errorBn: 'বর্তমান পাসওয়ার্ড সঠিক নয়।' }, { status: 401 });
     const res = NextResponse.json({ success: true }); res.cookies.delete(CUSTOMER_SESSION_COOKIE_NAME); return res;
+  }
+  if (data.action === 'verify_mfa_login') {
+    if (!checkRateLimit(`customer-mfa-login:${ip}`, 20, 15 * 60_000).allowed) {
+      return NextResponse.json({ success: false, errorBn: 'অনেক চেষ্টা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' }, { status: 429 });
+    }
+    const verified = completeCustomerMfaLogin(data.mfaChallengeToken, data.totpCode);
+    if (!verified.success) return NextResponse.json(verified, { status: 401 });
+    return sessionResponse(
+      verified.sessionToken,
+      verified.session,
+      verified.identifier,
+      linkAnalyticsOnSignIn(req, verified.session.customerId, { vid: data.vid, consentChoice: data.consentChoice }),
+      true,
+    );
   }
   if (data.action === 'register') {
     if (!checkRateLimit(`customer-register:${ip}`, 20, 60 * 60_000).allowed) return NextResponse.json({ success: false, errorBn: 'অনেক চেষ্টা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' }, { status: 429 });
@@ -200,19 +279,27 @@ async function handlePOST(req: NextRequest) {
       result.sessionToken,
       result.session,
       result.identifier,
-      linkAnalyticsOnSignIn(req, result.session.customerId, { vid: data.vid, consentChoice: data.consentChoice })
+      linkAnalyticsOnSignIn(req, result.session.customerId, { vid: data.vid, consentChoice: data.consentChoice }),
+      false,
     );
   }
   const identifier = data.identifier.includes('@') ? data.identifier.toLowerCase() : normalizeBdPhone(data.identifier);
   if (!identifier) return NextResponse.json({ success: false, errorBn: 'নম্বর/ইমেইল বা পাসওয়ার্ড সঠিক নয়।' }, { status: 401 });
   if (!checkRateLimit(`customer-password-identifier:${identifier}`, 10, 15 * 60_000).allowed) return NextResponse.json({ success: false, errorBn: 'অনেক চেষ্টা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' }, { status: 429 });
-  const result = loginPasswordCustomer(identifier, data.password);
-  if (!result.success) return NextResponse.json(result, { status: 401 });
+  const result = loginPasswordCustomer(identifier, data.password, data.totpCode);
+  if (!result.success) {
+    if ('requiresTotp' in result && result.requiresTotp) {
+      return NextResponse.json(result, { status: 200 });
+    }
+    return NextResponse.json(result, { status: 401 });
+  }
+  const profile = getCustomerSessionProfile(result.session);
   return sessionResponse(
     result.sessionToken,
     result.session,
     result.identifier,
-    linkAnalyticsOnSignIn(req, result.session.customerId, { vid: data.vid, consentChoice: data.consentChoice })
+    linkAnalyticsOnSignIn(req, result.session.customerId, { vid: data.vid, consentChoice: data.consentChoice }),
+    profile?.totpEnabled ?? false,
   );
 }
 export const GET = backendRoute(handleGET, { commitAuthFailure: true });

@@ -619,6 +619,12 @@ export interface CustomerPrincipal {
   email?: string | null;
   passwordHash?: string;
   isActive: boolean;
+  totpEnabled?: boolean;
+  totpSecretEncrypted?: string;
+  pendingTotpSecretEncrypted?: string | null;
+  pendingTotpExpiresAt?: string | null;
+  lastUsedTotpStep?: number | null;
+  backupCodeHashes?: string[];
 }
 
 export interface CustomerSessionRecord {
@@ -929,26 +935,185 @@ export function registerPasswordCustomer(input: { phone?: string; email: string;
   return { success: true as const, ...issuePasswordSession(store, principal) };
 }
 
-export function loginPasswordCustomer(identifier: string, password: string) {
+const CUSTOMER_MFA_CHALLENGE_TTL_MS = 5 * 60 * 1000;
+
+function ensureBypassCustomerPrincipal(
+  store: PersistedSessionStore,
+  session: CustomerSessionRecord,
+): CustomerPrincipal | null {
+  let principal = store.customerPrincipals.find(
+    (p) => p.customerId === session.customerId && p.isActive,
+  );
+  if (
+    !principal &&
+    isAuthBypassEnabled() &&
+    session.sessionId === 'bypass-customer-session'
+  ) {
+    principal = {
+      customerId: session.customerId,
+      phone: session.phone,
+      phoneConfirmationStatus: 'SANDBOX_TEST_ONLY',
+      isActive: true,
+    };
+    store.customerPrincipals.push(principal);
+  }
+  return principal ?? null;
+}
+
+function createCustomerMfaChallenge(customerId: string): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      cid: customerId,
+      exp: Date.now() + CUSTOMER_MFA_CHALLENGE_TTL_MS,
+      purpose: 'customer-mfa-login',
+    }),
+    'utf8',
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getMasterSecretBytes('customer-mfa-challenge'))
+    .update(payload)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyCustomerMfaChallenge(token: string): string | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.trim().split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  if (!payload || !sig) return null;
+  const expectedSig = crypto
+    .createHmac('sha256', getMasterSecretBytes('customer-mfa-challenge'))
+    .update(payload)
+    .digest('base64url');
+  try {
+    const a = Buffer.from(sig, 'utf8');
+    const b = Buffer.from(expectedSig, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      cid?: string;
+      exp?: number;
+      purpose?: string;
+    };
+    if (
+      parsed.purpose !== 'customer-mfa-login' ||
+      typeof parsed.cid !== 'string' ||
+      typeof parsed.exp !== 'number' ||
+      parsed.exp <= Date.now()
+    ) {
+      return null;
+    }
+    return parsed.cid;
+  } catch {
+    return null;
+  }
+}
+
+export function loginPasswordCustomer(
+  identifier: string,
+  password: string,
+  totpCode?: string,
+) {
   const store = readSessionStore();
   const emailKey = normalizeEmail(identifier);
   const phoneKey = normalizePhone(identifier);
   const principal = store.customerPrincipals.find(
-    p => p.authMethod === 'password' &&
-      ((emailKey !== null && p.email && normalizeEmail(p.email) === emailKey) || (phoneKey !== null && p.phone === phoneKey))
+    (p) =>
+      p.authMethod === 'password' &&
+      ((emailKey !== null && p.email && normalizeEmail(p.email) === emailKey) ||
+        (phoneKey !== null && p.phone === phoneKey)),
   );
   const valid = verifyPassword(password, principal?.passwordHash ?? CUSTOMER_DUMMY_PASSWORD_HASH);
-  if (!principal || !principal.isActive || !valid) return { success: false as const, errorBn: 'নম্বর/ইমেইল বা পাসওয়ার্ড সঠিক নয়।' };
+  if (!principal || !principal.isActive || !valid) {
+    return { success: false as const, errorBn: 'নম্বর/ইমেইল বা পাসওয়ার্ড সঠিক নয়।' };
+  }
+  if (principal.totpEnabled && principal.totpSecretEncrypted) {
+    const cleanCode = totpCode?.trim();
+    if (!cleanCode) {
+      return {
+        success: false as const,
+        requiresTotp: true as const,
+        mfaChallengeToken: createCustomerMfaChallenge(principal.customerId),
+        errorBn: 'আপনার অথেনটিকেটর অ্যাপ থেকে ৬ সংখ্যার 2FA কোড অথবা ব্যাকআপ কোড দিন।',
+      };
+    }
+    const check = verifyTotpWithReplayGuard({
+      base32Secret: decryptSecretAtRest(principal.totpSecretEncrypted),
+      token: cleanCode,
+      lastUsedStep: principal.lastUsedTotpStep,
+      backupCodeHashes: principal.backupCodeHashes,
+    });
+    if (!check.valid) {
+      return {
+        success: false as const,
+        requiresTotp: true as const,
+        errorBn: check.reasonBn ?? 'সঠিক ৬-ডিজিট TOTP বা ব্যাকআপ কোড দিন।',
+      };
+    }
+    if (check.usedBackupCodeHash) {
+      principal.backupCodeHashes = (principal.backupCodeHashes ?? []).filter(
+        (h) => h !== check.usedBackupCodeHash,
+      );
+    } else if (check.matchedStep !== undefined) {
+      principal.lastUsedTotpStep = check.matchedStep;
+    }
+  }
   return { success: true as const, ...issuePasswordSession(store, principal) };
 }
 
-export function getCustomerSessionProfile(session: CustomerSessionRecord): { identifier: string; email: string | null; phone: string } | null {
-  const principal = readSessionStore().customerPrincipals.find(p => p.customerId === session.customerId && p.isActive);
+export function completeCustomerMfaLogin(challengeToken: string, totpCode: string) {
+  const customerId = verifyCustomerMfaChallenge(challengeToken);
+  if (!customerId) {
+    return {
+      success: false as const,
+      errorBn: '2FA চ্যালেঞ্জের মেয়াদ শেষ বা অবৈধ। আবার পাসওয়ার্ড দিয়ে লগইন করুন।',
+    };
+  }
+  const store = readSessionStore();
+  const principal = store.customerPrincipals.find(
+    (p) => p.customerId === customerId && p.isActive && p.totpEnabled && p.totpSecretEncrypted,
+  );
+  if (!principal || !principal.totpSecretEncrypted) {
+    return { success: false as const, errorBn: 'অ্যাকাউন্ট পাওয়া যায়নি।' };
+  }
+  const check = verifyTotpWithReplayGuard({
+    base32Secret: decryptSecretAtRest(principal.totpSecretEncrypted),
+    token: totpCode,
+    lastUsedStep: principal.lastUsedTotpStep,
+    backupCodeHashes: principal.backupCodeHashes,
+  });
+  if (!check.valid) {
+    return {
+      success: false as const,
+      errorBn: check.reasonBn ?? 'সঠিক ৬-ডিজিট TOTP বা ব্যাকআপ কোড দিন।',
+    };
+  }
+  if (check.usedBackupCodeHash) {
+    principal.backupCodeHashes = (principal.backupCodeHashes ?? []).filter(
+      (h) => h !== check.usedBackupCodeHash,
+    );
+  } else if (check.matchedStep !== undefined) {
+    principal.lastUsedTotpStep = check.matchedStep;
+  }
+  return { success: true as const, ...issuePasswordSession(store, principal) };
+}
+
+export function getCustomerSessionProfile(
+  session: CustomerSessionRecord,
+): { identifier: string; email: string | null; phone: string; totpEnabled: boolean } | null {
+  const principal = readSessionStore().customerPrincipals.find(
+    (p) => p.customerId === session.customerId && p.isActive,
+  );
   if (principal) {
-    return { identifier: principal.email || principal.phone, email: principal.email ?? null, phone: principal.phone };
+    return {
+      identifier: principal.email || principal.phone,
+      email: principal.email ?? null,
+      phone: principal.phone,
+      totpEnabled: Boolean(principal.totpEnabled && principal.totpSecretEncrypted),
+    };
   }
   if (isAuthBypassEnabled() && session.sessionId === 'bypass-customer-session') {
-    return { identifier: session.phone, email: null, phone: session.phone };
+    return { identifier: session.phone, email: null, phone: session.phone, totpEnabled: false };
   }
   return null;
 }
@@ -976,6 +1141,12 @@ export function anonymizeCustomerPrincipals(phone: string, placeholderPhone: str
     principal.isActive = false;
     principal.authMethod = undefined;
     principal.passwordHash = hashPassword(crypto.randomBytes(24).toString('hex'));
+    principal.totpEnabled = false;
+    principal.totpSecretEncrypted = undefined;
+    principal.pendingTotpSecretEncrypted = null;
+    principal.pendingTotpExpiresAt = null;
+    principal.lastUsedTotpStep = null;
+    principal.backupCodeHashes = [];
   }
   const nowIso = new Date().toISOString();
   for (const session of store.customerSessions) {
@@ -1021,6 +1192,156 @@ export function resetCustomerPasswordByEmail(email: string, newPassword: string)
   }
   writeSessionStore(store);
   return true;
+}
+
+export function startCustomerMfaSetup(
+  session: CustomerSessionRecord,
+  options?: { currentPassword?: string; rotate?: boolean; skipPasswordCheckForBypass?: boolean },
+): { success: boolean; errorBn?: string; setupUri?: string; manualSecret?: string } {
+  const store = readSessionStore();
+  const principal = ensureBypassCustomerPrincipal(store, session);
+  if (!principal) {
+    return { success: false, errorBn: 'গ্রাহক অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।' };
+  }
+  const bypassAllowed =
+    Boolean(options?.skipPasswordCheckForBypass) &&
+    isAuthBypassEnabled() &&
+    session.sessionId === 'bypass-customer-session';
+  if (!bypassAllowed && principal.authMethod === 'password') {
+    if (!verifyPassword(options?.currentPassword ?? '', principal.passwordHash)) {
+      return { success: false, errorBn: 'বর্তমান পাসওয়ার্ড সঠিক নয়।' };
+    }
+  }
+  if (principal.totpEnabled && principal.totpSecretEncrypted && !options?.rotate) {
+    return { success: false, errorBn: '2FA ইতিমধ্যে চালু আছে।' };
+  }
+  const secret = generateUniqueTotpSecret();
+  principal.pendingTotpSecretEncrypted = encryptSecretAtRest(secret);
+  principal.pendingTotpExpiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  writeSessionStore(store);
+  const label = principal.email || principal.phone || principal.customerId;
+  return {
+    success: true,
+    setupUri: buildTotpSetupUri(label, secret, 'Panchabindu'),
+    manualSecret: secret,
+  };
+}
+
+export function enableCustomerMfa(
+  session: CustomerSessionRecord,
+  options: { currentPassword?: string; totpCode: string; skipPasswordCheckForBypass?: boolean },
+): {
+  success: boolean;
+  errorBn?: string;
+  recoveryBackupCodes?: string[];
+  refreshedSessionToken?: string;
+} {
+  const store = readSessionStore();
+  const principal = ensureBypassCustomerPrincipal(store, session);
+  if (!principal) {
+    return { success: false, errorBn: 'গ্রাহক অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।' };
+  }
+  const bypassAllowed =
+    Boolean(options.skipPasswordCheckForBypass) &&
+    isAuthBypassEnabled() &&
+    session.sessionId === 'bypass-customer-session';
+  if (!bypassAllowed && principal.authMethod === 'password') {
+    if (!verifyPassword(options.currentPassword ?? '', principal.passwordHash)) {
+      return { success: false, errorBn: 'বর্তমান পাসওয়ার্ড সঠিক নয়।' };
+    }
+  }
+  if (
+    !principal.pendingTotpSecretEncrypted ||
+    !principal.pendingTotpExpiresAt ||
+    Date.parse(principal.pendingTotpExpiresAt) <= Date.now()
+  ) {
+    return { success: false, errorBn: '2FA সেটআপের মেয়াদ শেষ হয়েছে; আবার শুরু করুন।' };
+  }
+  const check = verifyTotpWithReplayGuard({
+    base32Secret: decryptSecretAtRest(principal.pendingTotpSecretEncrypted),
+    token: options.totpCode,
+  });
+  if (!check.valid || check.matchedStep === undefined) {
+    return { success: false, errorBn: check.reasonBn ?? 'সঠিক ৬-ডিজিট অথেনটিকেটর কোড দিন।' };
+  }
+  const recovery = generateRecoveryBackupCodes(8);
+  principal.totpSecretEncrypted = principal.pendingTotpSecretEncrypted;
+  principal.pendingTotpSecretEncrypted = null;
+  principal.pendingTotpExpiresAt = null;
+  principal.totpEnabled = true;
+  principal.lastUsedTotpStep = check.matchedStep;
+  principal.backupCodeHashes = recovery.codeHashes;
+
+  const nowIso = new Date().toISOString();
+  for (const s of store.customerSessions) {
+    if (s.customerId === principal.customerId && !s.revokedAt) {
+      s.revokedAt = nowIso;
+    }
+  }
+
+  let refreshedSessionToken: string | undefined;
+  if (session.sessionId !== 'bypass-customer-session') {
+    const fresh = issuePasswordSession(store, principal);
+    refreshedSessionToken = fresh.sessionToken;
+  } else {
+    writeSessionStore(store);
+  }
+  return {
+    success: true,
+    recoveryBackupCodes: recovery.plainCodes,
+    refreshedSessionToken,
+  };
+}
+
+export function disableCustomerMfa(
+  session: CustomerSessionRecord,
+  options: { currentPassword?: string; totpCode: string; skipPasswordCheckForBypass?: boolean },
+): { success: boolean; errorBn?: string; refreshedSessionToken?: string } {
+  const store = readSessionStore();
+  const principal = ensureBypassCustomerPrincipal(store, session);
+  if (!principal || !principal.totpEnabled || !principal.totpSecretEncrypted) {
+    return { success: false, errorBn: '2FA বর্তমানে চালু নেই।' };
+  }
+  const bypassAllowed =
+    Boolean(options.skipPasswordCheckForBypass) &&
+    isAuthBypassEnabled() &&
+    session.sessionId === 'bypass-customer-session';
+  if (!bypassAllowed && principal.authMethod === 'password') {
+    if (!verifyPassword(options.currentPassword ?? '', principal.passwordHash)) {
+      return { success: false, errorBn: 'বর্তমান পাসওয়ার্ড সঠিক নয়।' };
+    }
+  }
+  const check = verifyTotpWithReplayGuard({
+    base32Secret: decryptSecretAtRest(principal.totpSecretEncrypted),
+    token: options.totpCode,
+    lastUsedStep: principal.lastUsedTotpStep,
+    backupCodeHashes: [],
+  });
+  if (!check.valid) {
+    return { success: false, errorBn: check.reasonBn ?? 'সঠিক ৬-ডিজিট অথেনটিকেটর কোড দিন।' };
+  }
+  principal.totpEnabled = false;
+  principal.totpSecretEncrypted = undefined;
+  principal.pendingTotpSecretEncrypted = null;
+  principal.pendingTotpExpiresAt = null;
+  principal.lastUsedTotpStep = null;
+  principal.backupCodeHashes = [];
+
+  const nowIso = new Date().toISOString();
+  for (const s of store.customerSessions) {
+    if (s.customerId === principal.customerId && !s.revokedAt) {
+      s.revokedAt = nowIso;
+    }
+  }
+
+  let refreshedSessionToken: string | undefined;
+  if (session.sessionId !== 'bypass-customer-session') {
+    const fresh = issuePasswordSession(store, principal);
+    refreshedSessionToken = fresh.sessionToken;
+  } else {
+    writeSessionStore(store);
+  }
+  return { success: true, refreshedSessionToken };
 }
 
 
