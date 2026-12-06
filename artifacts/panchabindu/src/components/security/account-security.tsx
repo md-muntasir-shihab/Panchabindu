@@ -31,6 +31,8 @@ export interface AccountSecurityProps {
   accountLabel?: string;
   initialDisplayNameBn?: string;
   initialDisplayNameEn?: string;
+  initialEmail?: string;
+  initialPhone?: string;
   initialTotpActive?: boolean;
   isBypassSession?: boolean;
   embedded?: boolean;
@@ -54,6 +56,8 @@ export function AccountSecurity({
   accountLabel,
   initialDisplayNameBn = '',
   initialDisplayNameEn = '',
+  initialEmail = '',
+  initialPhone = '',
   initialTotpActive = false,
   isBypassSession = false,
   embedded = false,
@@ -65,6 +69,8 @@ export function AccountSecurity({
 }: AccountSecurityProps) {
   const [displayNameBn, setDisplayNameBn] = React.useState(initialDisplayNameBn);
   const [displayNameEn, setDisplayNameEn] = React.useState(initialDisplayNameEn);
+  const [email, setEmail] = React.useState(initialEmail);
+  const [phone, setPhone] = React.useState(initialPhone);
   const [password, setPassword] = React.useState('');
   const [newPassword, setNewPassword] = React.useState('');
   const [confirmNewPassword, setConfirmNewPassword] = React.useState('');
@@ -95,6 +101,14 @@ export function AccountSecurity({
   React.useEffect(() => {
     setDisplayNameEn(initialDisplayNameEn);
   }, [initialDisplayNameEn]);
+
+  React.useEffect(() => {
+    setEmail(initialEmail);
+  }, [initialEmail]);
+
+  React.useEffect(() => {
+    setPhone(initialPhone);
+  }, [initialPhone]);
 
   React.useEffect(() => {
     setTotpActive(initialTotpActive);
@@ -213,13 +227,15 @@ export function AccountSecurity({
               action,
               displayNameBn: displayNameBn.trim(),
               displayNameEn: displayNameEn.trim() || displayNameBn.trim(),
+              ...(email.trim() ? { email: email.trim() } : {}),
+              phone: phone.trim() || null,
             }
           : {
               action,
               ...(password ? { currentPassword: password } : {}),
               ...(action === 'change_password' ? { newPassword } : {}),
               ...(action === 'enable_mfa' || action === 'disable_mfa' || (action === 'change_password' && code.trim())
-                ? { totpCode: code.trim() }
+                ? { totpCode: code.trim().replace(/\s+/g, '') }
                 : {}),
               ...(action === 'start_mfa' && options?.rotate ? { rotate: true } : {}),
             };
@@ -240,6 +256,8 @@ export function AccountSecurity({
         manualSecret?: string;
         recoveryBackupCodes?: string[];
         sessionRevoked?: boolean;
+        sessionRotated?: boolean;
+        csrfToken?: string;
         twoFactorActive?: boolean;
         totpEnabled?: boolean;
       };
@@ -254,10 +272,14 @@ export function AccountSecurity({
         return;
       }
 
+      if (mode === 'staff' && data.csrfToken && typeof window !== 'undefined') {
+        window.sessionStorage.setItem(csrfKey, data.csrfToken);
+      }
+
       if (action === 'update_profile') {
         setFeedback({
           type: 'success',
-          text: t('আপনার প্রোফাইল নাম আপডেট হয়েছে।', 'Your profile name has been updated.'),
+          text: t('আপনার প্রোফাইল তথ্য ও রিকভারি ইমেইল সংরক্ষিত হয়েছে।', 'Your profile and recovery details have been updated.'),
         });
         await onProfileUpdated?.();
         return;
@@ -288,13 +310,16 @@ export function AccountSecurity({
         setPassword('');
         setCode('');
         setDisablePanelOpen(false);
-        setSessionEnded(Boolean(data.sessionRevoked && !isBypassSession && mode === 'staff'));
+        const ended = Boolean(data.sessionRevoked && !data.sessionRotated && !isBypassSession && mode === 'staff');
+        setSessionEnded(ended);
         setFeedback({
           type: 'success',
-          text: t('Two-Factor Authentication (2FA) সফলভাবে চালু হয়েছে।', 'Two-Factor Authentication (2FA) is now active.'),
+          text: t('Two-Factor Authentication (2FA) সফলভাবে চালু হয়েছে। নিচের ব্যাকআপ কোডগুলো সংরক্ষণ করুন।', 'Two-Factor Authentication (2FA) is now active. Save your backup codes below.'),
         });
-        await onSecurityChanged?.({ totpActive: true });
-        await onProfileUpdated?.();
+        if (!ended) {
+          await onSecurityChanged?.({ totpActive: true });
+          await onProfileUpdated?.();
+        }
         return;
       }
 
@@ -306,13 +331,16 @@ export function AccountSecurity({
         setPassword('');
         setCode('');
         setDisablePanelOpen(false);
-        setSessionEnded(Boolean(data.sessionRevoked && !isBypassSession && mode === 'staff'));
+        const ended = Boolean(data.sessionRevoked && !data.sessionRotated && !isBypassSession && mode === 'staff');
+        setSessionEnded(ended);
         setFeedback({
           type: 'success',
           text: t('2FA বন্ধ করা হয়েছে। প্রয়োজনে যেকোনো সময় আবার চালু করতে পারবেন।', '2FA has been disabled. You can re-enable it anytime.'),
         });
-        await onSecurityChanged?.({ totpActive: false });
-        await onProfileUpdated?.();
+        if (!ended) {
+          await onSecurityChanged?.({ totpActive: false });
+          await onProfileUpdated?.();
+        }
         return;
       }
 
@@ -427,12 +455,12 @@ export function AccountSecurity({
 
       {!sessionEnded && (
         <div className="space-y-5">
-          {/* Self-service Display Name Section (Staff & Vendor) */}
+          {/* Self-service Profile, Recovery Email & Phone Section (Staff & Vendor) */}
           {showProfileNameForm && (
             <div className="rounded-[var(--radius-md)] border border-border bg-bg p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-bold text-ink">
-                  {t('নিজস্ব প্রোফাইল নাম', 'Display Name')}
+                  {t('নিজস্ব প্রোফাইল ও পাসওয়ার্ড রিকভারি তথ্য', 'Profile & Password Recovery Info')}
                 </p>
                 {accountLabel && (
                   <span className="font-mono text-[11px] text-muted">{accountLabel}</span>
@@ -464,7 +492,44 @@ export function AccountSecurity({
                     placeholder="Your English Name"
                   />
                 </label>
+
+                <label className="block space-y-1.5">
+                  <span className="block text-xs font-medium text-ink">
+                    {t('রিকভারি ইমেইল (পাসওয়ার্ড রিসেটের জন্য)', 'Recovery Email (for password reset)')}
+                  </span>
+                  <input
+                    className={inputClass}
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                  />
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="block text-xs font-medium text-ink">
+                    {t('মোবাইল নম্বর (ঐচ্ছিক)', 'Mobile Number (optional)')}
+                  </span>
+                  <input
+                    className={inputClass}
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="01711002233"
+                  />
+                </label>
               </div>
+              {!email.trim() && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                  {t(
+                    'পাসওয়ার্ড ভুলে গেলে নিজে রিসেট করার জন্য আপনার সচল ইমেইল যুক্ত করে সংরক্ষণ করুন।',
+                    'Add a valid recovery email so you can self-reset your password if forgotten.',
+                  )}
+                </p>
+              )}
               <button
                 type="button"
                 disabled={busy || displayNameBn.trim().length < 2}
@@ -472,7 +537,7 @@ export function AccountSecurity({
                 className="min-h-[44px] px-3.5 py-2 rounded-[var(--radius-sm)] border border-border bg-surface text-ink hover:border-ink font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{t('নাম সংরক্ষণ করুন', 'Save Name')}</span>
+                <span>{t('প্রোফাইল সংরক্ষণ করুন', 'Save Profile')}</span>
               </button>
             </div>
           )}

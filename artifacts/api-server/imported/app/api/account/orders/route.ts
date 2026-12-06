@@ -21,7 +21,7 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start_mfa'), currentPassword: z.string().max(128).optional(), rotate: z.boolean().optional() }),
   z.object({ action: z.literal('enable_mfa'), currentPassword: z.string().max(128).optional(), totpCode: z.string().trim().min(4).max(16) }),
   z.object({ action: z.literal('disable_mfa'), currentPassword: z.string().max(128).optional(), totpCode: z.string().trim().min(4).max(16) }),
-  z.object({ action: z.literal('change_password'), currentPassword: z.string().min(1).max(128), newPassword: password }),
+  z.object({ action: z.literal('change_password'), currentPassword: z.string().min(1).max(128), newPassword: password, totpCode: z.string().trim().max(16).optional() }),
   z.object({
     action: z.literal('update_personal_profile'),
     customerName: z.string().trim().min(2).max(120),

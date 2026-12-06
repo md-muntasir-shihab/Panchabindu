@@ -114,13 +114,26 @@ export function VendorClient() {
     twoFactorActive: boolean;
     isBypassSession: boolean;
     username: string;
-  }>({ twoFactorActive: false, isBypassSession: false, username: '' });
+    displayNameBn: string;
+    displayNameEn: string;
+    email: string;
+    phone: string;
+  }>({
+    twoFactorActive: false,
+    isBypassSession: false,
+    username: '',
+    displayNameBn: '',
+    displayNameEn: '',
+    email: '',
+    phone: '',
+  });
   const [enrollment, setEnrollment] = useState<{
     userId: string;
     uri: string;
     manualSecret: string;
     csrf: string;
     require2fa: boolean;
+    mustChangePassword: boolean;
   } | null>(null);
 
   const csrfRef = useRef<string>('');
@@ -170,14 +183,30 @@ export function VendorClient() {
       if (response.ok) {
         const data = (await response.json()) as {
           twoFactorLoginEnabled?: boolean;
+          csrfToken?: string;
           isBypassSession?: boolean;
-          user?: { username?: string; twoFactorActive?: boolean } | null;
+          user?: {
+            username?: string;
+            displayNameBn?: string;
+            displayNameEn?: string;
+            email?: string | null;
+            phone?: string | null;
+            twoFactorActive?: boolean;
+          } | null;
         };
+        if (data.csrfToken) {
+          csrfRef.current = data.csrfToken;
+          window.sessionStorage.setItem(CSRF_KEY, data.csrfToken);
+        }
         setTotpLoginEnabled(data.twoFactorLoginEnabled === true);
         setAuthMeta({
           twoFactorActive: Boolean(data.user?.twoFactorActive),
           isBypassSession: Boolean(data.isBypassSession),
           username: data.user?.username ?? '',
+          displayNameBn: data.user?.displayNameBn ?? '',
+          displayNameEn: data.user?.displayNameEn ?? '',
+          email: data.user?.email ?? '',
+          phone: data.user?.phone ?? '',
         });
       }
     } catch {
@@ -254,8 +283,8 @@ export function VendorClient() {
                 action: 'complete_first_login',
                 userId: enrollment.userId,
                 currentPassword: password,
-                newPassword,
-                totpCode: totp,
+                ...(enrollment.mustChangePassword || newPassword.length > 0 ? { newPassword } : {}),
+                totpCode: totp.trim(),
               }
             : { action: 'login', username, password, totpCode: totp }
         ),
@@ -264,7 +293,7 @@ export function VendorClient() {
         success?: boolean;
         errorBn?: string;
         requiresFirstLoginGate?: boolean;
-        user?: { userId: string; roleSlug: string; require2fa?: boolean };
+        user?: { userId: string; roleSlug: string; require2fa?: boolean; mustChangePassword?: boolean };
         totpSetupUri?: string;
         totpManualSecret?: string;
         csrfToken?: string;
@@ -299,6 +328,7 @@ export function VendorClient() {
           manualSecret: extractedSecret,
           csrf: data.csrfToken,
           require2fa: data.user.require2fa !== false,
+          mustChangePassword: data.user.mustChangePassword !== false,
         });
         setTotp('');
         setError('');
@@ -311,6 +341,7 @@ export function VendorClient() {
         setPassword('');
         setTotp('');
         setNewPassword('');
+        await syncAuthMeta();
         await refresh();
       }
     } catch {
@@ -403,7 +434,7 @@ export function VendorClient() {
                 qrSize={136}
                 showVerificationForm={false}
               />
-              {enrollment && (
+              {enrollment && enrollment.mustChangePassword && (
                 <Input
                   type="password"
                   label={t('নতুন পাসওয়ার্ড', 'New password')}
@@ -429,7 +460,11 @@ export function VendorClient() {
                 </p>
               )}
               <Button type="submit" variant="primary" size="lg" isLoading={busy} className="w-full">
-                {enrollment ? t('পাসওয়ার্ড সংরক্ষণ করুন', 'Save password') : t('লগইন', 'Log in')}
+                {enrollment
+                  ? enrollment.mustChangePassword
+                    ? t('পাসওয়ার্ড সংরক্ষণ করুন', 'Save password')
+                    : t('2FA সক্রিয় করে প্রবেশ করুন', 'Enable 2FA & Sign In')
+                  : t('লগইন', 'Log in')}
               </Button>
 
               {!enrollment && <ForgotPasswordForm scope="staff" locale={bn ? 'bn' : 'en'} />}
@@ -631,11 +666,14 @@ export function VendorClient() {
               csrfKey={CSRF_KEY}
               defaultOpen
               accountLabel={authMeta.username ? `@${authMeta.username}` : profile.vendorCode}
-              initialDisplayNameBn={profile.ownerNameBn}
-              initialDisplayNameEn={profile.ownerNameBn}
+              initialDisplayNameBn={authMeta.displayNameBn || profile.ownerNameBn}
+              initialDisplayNameEn={authMeta.displayNameEn || profile.ownerNameBn}
+              initialEmail={authMeta.email}
+              initialPhone={authMeta.phone}
               initialTotpActive={authMeta.twoFactorActive}
               isBypassSession={authMeta.isBypassSession}
               onProfileUpdated={async () => {
+                await syncAuthMeta();
                 await refresh();
               }}
               onSecurityChanged={async () => {

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
+import { FunctionInfoBadge } from '@/components/ui/primitives';
 import type { OrderStatus } from '@/types/database.types';
 import type { OrderGridRowDTO } from '@/types/domain';
 import {
@@ -437,10 +438,19 @@ export function OrdersGridMinimal({
     <section className="space-y-4">
       {/* 1. Minimalist Page Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-        <div className="flex items-baseline gap-2.5">
+        <div className="flex items-center gap-2">
           <h1 className="text-lg sm:text-xl font-bold text-ink tracking-tight">
             {bn ? 'অর্ডার ম্যানেজমেন্ট' : 'Orders'}
           </h1>
+          <FunctionInfoBadge
+            locale={locale}
+            titleBn="অর্ডার ম্যানেজমেন্ট কাজের ধাপ"
+            termEn="Order Workflow"
+            explanationBn="প্রতিটি অর্ডার ৫ ধাপে পরিচালিত হয়: ১) কল করে ঠিকানা ও অর্ডার কনফার্ম করুন, ২) বিকাশ/অগ্রিম থাকলে যাচাই করুন, ৩) প্যাকড করে প্রিন্ট স্লিপ নিন, ৪) কুরিয়ার ও ট্র্যাকিং যুক্ত করে শিপড করুন, ৫) ডেলিভারড বা রিটার্ন নিশ্চিত করুন।"
+            explanationEn="Every order follows 5 steps: 1) Confirm address by call, 2) Verify any bKash/advance payment, 3) Mark packed & print slip, 4) Assign courier/tracking & ship, 5) Complete Delivered or Return."
+            impactBn="প্রতি ধাপের পরিবর্তন স্টক, কুরিয়ার COD ও ভেন্ডর এসক্রো ব্যালেন্সে স্বয়ংক্রিয়ভাবে হিসাব হয়।"
+            impactEn="Each transition automatically updates inventory reservation, courier COD, and vendor escrow balances."
+          />
           <span className="text-xs text-muted tabular-nums">
             {formatLocaleNumber(filteredOrders.length, locale)}
             {filteredOrders.length !== orders.length
@@ -451,6 +461,13 @@ export function OrdersGridMinimal({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <FunctionInfoBadge
+            locale={locale}
+            titleBn="অর্ডার টুলবার বাটনসমূহ"
+            termEn="Toolbar Actions"
+            explanationBn="• সিঙ্ক: কুরিয়ারের লাইভ ট্র্যাকিং আপডেট আনে। • অর্ডার CSV: ব্যাকআপের জন্য সব অর্ডার ডাউনলোড করে। • কুরিয়ার CSV: Pathao/Steadfast/BD Post-এর ফরম্যাটে বাল্ক শিপমেন্ট ফাইল তৈরি করে। • নতুন অর্ডার: Facebook/WhatsApp/ফোন অর্ডার ম্যানুয়ালি এন্ট্রি করে।"
+            explanationEn="• Sync: refreshes courier tracking. • Export CSV: downloads full order backup. • Courier CSV: builds Pathao/Steadfast/BD Post bulk files. • New Order: creates manual Facebook/WhatsApp/phone orders."
+          />
           {trackingSyncAvailable && (
             <button
               type="button"
@@ -614,6 +631,13 @@ export function OrdersGridMinimal({
                 {bn ? 'রিসেট' : 'Reset'}
               </button>
             )}
+            <FunctionInfoBadge
+              locale={locale}
+              titleBn="করণীয় ও সার্চ ফিল্টার"
+              termEn="Queue Filters"
+              explanationBn="অর্ডার নম্বর, মোবাইল, নাম বা ট্র্যাকিং কোড দিয়ে খুঁজুন। পাশের ড্রপডাউন থেকে 'বিকাশ যাচাই বাকি', 'কল বাকি', 'উচ্চ ঝুঁকি' বা 'কুরিয়ার তথ্য অসম্পূর্ণ' বেছে জরুরি কাজগুলো আলাদা করে নিন।"
+              explanationEn="Search by order no, phone, customer name, or tracking code. Use the queue dropdown to isolate pending bKash verifications, confirmation calls, high-risk orders, or incomplete courier details."
+            />
           </div>
         </div>
       </div>
@@ -621,10 +645,19 @@ export function OrdersGridMinimal({
       {/* 3. Contextual Bulk Action Bar */}
       {selectedOrderNos.length > 0 && !isVendor && (
         <div className="px-3.5 py-2.5 border border-ink/40 rounded-[var(--radius-sm)] bg-surface flex flex-wrap items-center justify-between gap-3 text-xs">
-          <span className="font-semibold text-ink tabular-nums">
-            {bn
-              ? `${formatLocaleNumber(selectedOrderNos.length, locale)} টি অর্ডার নির্বাচিত`
-              : `${selectedOrderNos.length} orders selected`}
+          <span className="font-semibold text-ink tabular-nums inline-flex items-center gap-1.5">
+            <span>
+              {bn
+                ? `${formatLocaleNumber(selectedOrderNos.length, locale)} টি অর্ডার নির্বাচিত`
+                : `${selectedOrderNos.length} orders selected`}
+            </span>
+            <FunctionInfoBadge
+              locale={locale}
+              titleBn="বাল্ক স্ট্যাটাস পরিবর্তন"
+              termEn="Bulk Actions"
+              explanationBn="চেকবক্সে নির্বাচিত একাধিক অর্ডার একসাথে কনফার্ম, প্যাকড বা শিপড করা যায়। শুধুমাত্র ট্র্যাকিং কোড যুক্ত অর্ডারগুলোই একসাথে 'শিপড' করা যাবে।"
+              explanationEn="Update multiple checked orders at once to Confirmed, Packed, or Shipped. Only orders that already have a courier tracking code are eligible for bulk Ship."
+            />
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -777,6 +810,28 @@ export function OrdersGridMinimal({
                       </span>
                     </div>
                   </div>
+                  {!isVendor &&
+                    !payment.isFullyPaid &&
+                    ord.status !== 'cancelled' &&
+                    ord.status !== 'returned' && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenMfs(ord)}
+                        className={`text-[11px] font-semibold underline cursor-pointer text-left ${
+                          payment.hasPendingVerification
+                            ? 'text-amber-700 dark:text-amber-400'
+                            : 'text-ink'
+                        }`}
+                      >
+                        {payment.hasPendingVerification
+                          ? bn
+                            ? `বিকাশ যাচাই বাকি (${payment.trxId ?? 'TrxID'})`
+                            : `Verify bKash (${payment.trxId ?? 'TrxID'})`
+                          : bn
+                          ? '+ বিকাশ / অগ্রিম যাচাই করুন'
+                          : '+ Verify bKash / Advance'}
+                      </button>
+                    )}
 
                   {/* Courier & Tracking Line */}
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
@@ -892,22 +947,77 @@ export function OrdersGridMinimal({
                       </th>
                     )}
                     <th className="py-2.5 px-3 font-semibold">
-                      {bn ? 'অর্ডার ও গ্রাহক' : 'Order & Customer'}
+                      <span className="inline-flex items-center gap-1">
+                        <span>{bn ? 'অর্ডার ও গ্রাহক' : 'Order & Customer'}</span>
+                        <FunctionInfoBadge
+                          locale={locale}
+                          titleBn="অর্ডার ও গ্রাহক তথ্য"
+                          termEn="Order & Customer"
+                          explanationBn="অর্ডার নম্বরে ক্লিক করে সম্পূর্ণ ডিটেইলস, ঠিকানা, আইটেম ও পেমেন্ট হিস্ট্রি খুলুন।"
+                          explanationEn="Click the order number to open full order details, address editor, line items, and payment history."
+                        />
+                      </span>
                     </th>
                     <th className="py-2.5 px-3 font-semibold">
-                      {bn ? 'কুরিয়ার ও ট্র্যাকিং' : 'Courier & Tracking'}
+                      <span className="inline-flex items-center gap-1">
+                        <span>{bn ? 'কুরিয়ার ও ট্র্যাকিং' : 'Courier & Tracking'}</span>
+                        <FunctionInfoBadge
+                          locale={locale}
+                          titleBn="কুরিয়ার ও ট্র্যাকিং কোড"
+                          termEn="Courier & Tracking"
+                          explanationBn="অর্ডারের নির্বাচিত কুরিয়ার, ট্র্যাকিং কোড ও লাইভ লিংক দেখায়। তথ্য অসম্পূর্ণ থাকলে সতর্কতা দেখাবে; শিপড হওয়ার আগে বা পরে কুরিয়ার এডিট করতে পারবেন।"
+                          explanationEn="Shows assigned courier, tracking code, and live link. Flags incomplete courier geo fields and allows editing dispatch info."
+                        />
+                      </span>
                     </th>
                     <th className="py-2.5 px-3 font-semibold w-[200px]">
-                      {bn ? 'হিসাব' : 'Payment'}
+                      <span className="inline-flex items-center gap-1">
+                        <span>{bn ? 'হিসাব' : 'Payment'}</span>
+                        <FunctionInfoBadge
+                          locale={locale}
+                          titleBn="পেমেন্ট, বিকাশ যাচাই ও COD হিসাব"
+                          termEn="Payment & bKash"
+                          explanationBn="মোট বিল থেকে শুধুমাত্র যাচাইকৃত অগ্রিম বাদ দিয়ে বাকি COD দেখায়। 'বিকাশ যাচাই বাকি' বা '+ বিকাশ / অগ্রিম যাচাই' ক্লিক করে সরাসরি পেমেন্ট যাচাই হাব খুলুন।"
+                          explanationEn="Shows Total, Verified Advance, and remaining COD. Click the bKash verify link to open the Payment Hub and verify TrxIDs."
+                          formula="Due COD = Total Payable − Verified Advance"
+                        />
+                      </span>
                     </th>
                     <th className="py-2.5 px-3 font-semibold w-[148px]">
-                      {bn ? 'রিস্ক স্ট্যাটাস' : 'Risk Status'}
+                      <span className="inline-flex items-center gap-1">
+                        <span>{bn ? 'রিস্ক স্ট্যাটাস' : 'Risk Status'}</span>
+                        <FunctionInfoBadge
+                          locale={locale}
+                          titleBn="অর্ডার ঝুঁকি ও ফ্রড যাচাই"
+                          termEn="Risk & Fraud Score"
+                          explanationBn="গ্রাহকের আগের রিটার্ন হার, ব্ল্যাকলিস্ট, উচ্চমূল্য এবং ২৪ ঘণ্টার ডুপ্লিকেট অর্ডার মিলিয়ে ঝুঁকির মাত্রা নির্ধারণ করে। উচ্চ ঝুঁকি হলে অগ্রিম ডেলিভারি চার্জ নিন।"
+                          explanationEn="Evaluates prior return history, blacklist status, order value, and 24-hour duplicate orders. Collect advance delivery charge on high-risk orders."
+                        />
+                      </span>
                     </th>
                     <th className="py-2.5 px-3 font-semibold w-[195px]">
-                      {bn ? 'অবস্থা ও পরবর্তী ধাপ' : 'Status & Next Step'}
+                      <span className="inline-flex items-center gap-1">
+                        <span>{bn ? 'অবস্থা ও পরবর্তী ধাপ' : 'Status & Next Step'}</span>
+                        <FunctionInfoBadge
+                          locale={locale}
+                          titleBn="অর্ডারের পরবর্তী ধাপ"
+                          termEn="Next Step CTA"
+                          explanationBn="এক ক্লিকে পরবর্তী বৈধ ধাপে (কনফার্ম → প্যাকড → শিপড → আউট ফর ডেলিভারি → ডেলিভারড) এগিয়ে নিন। শিপড করতে কুরিয়ার ও ট্র্যাকিং কোড দিতে হবে।"
+                          explanationEn="Advance orders in one click through valid lifecycle transitions (Confirmed → Packed → Shipped → Out for Delivery → Delivered)."
+                        />
+                      </span>
                     </th>
                     <th className="py-2.5 px-3 font-semibold text-right w-[176px]">
-                      {bn ? 'টুলস' : 'Actions'}
+                      <span className="inline-flex items-center justify-end gap-1">
+                        <span>{bn ? 'টুলস' : 'Actions'}</span>
+                        <FunctionInfoBadge
+                          locale={locale}
+                          titleBn="দ্রুত অপারেশন টুলস"
+                          termEn="Quick Tools"
+                          explanationBn="ফোন কল লগ, হোয়াটসঅ্যাপ/SMS মেসেজ টেমপ্লেট, প্যাকিং/ইনভয়েস প্রিন্ট, সম্পূর্ণ এডিট এবং অতিরিক্ত স্ট্যাটাস (হোল্ড/বাতিল/রিটার্ন) মেনু এখানে আছে।"
+                          explanationEn="Call logging, customer message templates, invoice/slip print preview, full order editor, and secondary statuses (cancel/return)."
+                        />
+                      </span>
                     </th>
                   </tr>
                 </thead>
@@ -1117,8 +1227,7 @@ export function OrdersGridMinimal({
                             )}
 
                             {!payment.hasPendingVerification &&
-                              payment.isAdvanceMandatory &&
-                              payment.verifiedPaidPoisha === 0 &&
+                              !payment.isFullyPaid &&
                               ord.status !== 'cancelled' &&
                               ord.status !== 'returned' &&
                               !isVendor && (
@@ -1127,7 +1236,7 @@ export function OrdersGridMinimal({
                                   onClick={() => onOpenMfs(ord)}
                                   className="block text-[11px] text-muted hover:text-ink underline pt-0.5 cursor-pointer text-left"
                                 >
-                                  {bn ? '+ অগ্রিম জমা দিন' : '+ Record advance'}
+                                  {bn ? '+ বিকাশ / অগ্রিম যাচাই' : '+ Verify bKash / advance'}
                                 </button>
                               )}
 

@@ -10,6 +10,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
+import { FunctionInfoBadge } from '@/components/ui/primitives';
 import { formatPoishaToBdt } from '@/lib/money';
 import type { OrderGridRowDTO } from '@/types/domain';
 import {
@@ -299,9 +300,16 @@ export function OrderDispatchSheet({
           <div className="space-y-2">
             <p
               id="dispatch-courier-selector-label"
-              className="block text-xs font-semibold text-ink"
+              className="flex items-center gap-1.5 text-xs font-semibold text-ink"
             >
-              {bn ? 'কুরিয়ার নির্বাচন করুন' : 'Select Courier'}
+              <span>{bn ? 'কুরিয়ার নির্বাচন করুন' : 'Select Courier'}</span>
+              <FunctionInfoBadge
+                locale={locale}
+                titleBn="কুরিয়ার ও শিপমেন্ট নির্দেশনা"
+                termEn="Dispatch Guide"
+                explanationBn="১) Steadfast, Pathao, ডাক বিভাগ বা কাস্টম কুরিয়ার বেছে নিন। ২) কুরিয়ারের দেওয়া ট্র্যাকিং কোড দিন (অফিসিয়াল লিংক অটো তৈরি হবে)। ৩) 'সংরক্ষণ ও শিপ করুন' চাপলে অর্ডার শিপড হয়ে যাবে এবং গ্রাহকের ট্র্যাকিং পেজে লিংক দেখাবে।"
+                explanationEn="1) Pick Steadfast, Pathao, BD Post, or Custom Courier. 2) Enter the tracking code (official tracking link auto-fills). 3) Click Save & Mark Shipped to update status and publish tracking to the customer."
+              />
             </p>
             <div
               role="group"

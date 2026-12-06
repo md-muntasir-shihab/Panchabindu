@@ -262,7 +262,9 @@ export function UsersRbacPanel({
         u.username.toLowerCase().includes(q) ||
         u.displayNameBn.toLowerCase().includes(q) ||
         u.displayNameEn.toLowerCase().includes(q) ||
-        u.roleSlug.toLowerCase().includes(q)
+        u.roleSlug.toLowerCase().includes(q) ||
+        (u.email ?? '').toLowerCase().includes(q) ||
+        (u.phone ?? '').toLowerCase().includes(q)
       );
     });
   }, [users, userSearch, roleFilter]);
@@ -349,6 +351,8 @@ export function UsersRbacPanel({
           });
         }
         setNewUsername('');
+        setNewEmail('');
+        setNewPhone('');
         setNewDisplayNameBn('');
         setNewDisplayNameEn('');
         setNewInitialPassword('');
@@ -1286,6 +1290,16 @@ export function UsersRbacPanel({
                         </div>
                         <div className="font-mono text-[11px] text-muted mt-0.5">
                           @{u.username}
+                        </div>
+                        <div className="text-[11px] text-muted mt-0.5 break-all">
+                          {u.email ? (
+                            <span>{u.email}</span>
+                          ) : (
+                            <span className="text-warning font-medium">
+                              {t('রিকভারি ইমেইল যুক্ত নেই', 'No recovery email')}
+                            </span>
+                          )}
+                          {u.phone ? <span> · {u.phone}</span> : null}
                         </div>
                       </td>
                       <td className="p-3">

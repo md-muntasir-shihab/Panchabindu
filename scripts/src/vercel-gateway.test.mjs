@@ -11,6 +11,7 @@ const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'panchabindu-gateway-'));
 const originalCwd = process.cwd();
 process.chdir(fixture);
 process.env.NODE_ENV = 'test';
+delete process.env.APP_URL;
 process.env.PANCHABINDU_PERSISTENCE = 'json';
 process.env.CREDENTIALS_ENCRYPTION_KEY = 'isolated-gateway-test-key-not-for-production';
 const { default: handler, config } = await import('../../api/__gateway.mjs');

@@ -37,17 +37,26 @@ function looksConfigured(value: string): boolean {
   return Boolean(value) && !/your-|placeholder|replace/i.test(value);
 }
 
+function supabasePublicKey(): string {
+  return (
+    readEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY') ||
+    readEnv('SUPABASE_ANON_KEY') ||
+    readEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY') ||
+    readEnv('SUPABASE_PUBLISHABLE_KEY')
+  );
+}
+
 export function isRecoveryConfigured(): boolean {
   const url = supabaseUrl();
   const serviceKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
-  const anonKey = readEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY');
+  const anonKey = supabasePublicKey();
   return looksConfigured(url) && looksConfigured(serviceKey) && looksConfigured(anonKey);
 }
 
 export function createSupabaseRecoveryGateway(): RecoveryGateway {
   const url = supabaseUrl();
   const serviceKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
-  const anonKey = readEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY') || readEnv('SUPABASE_ANON_KEY');
+  const anonKey = supabasePublicKey();
   const configured = isRecoveryConfigured();
 
   const admin = configured

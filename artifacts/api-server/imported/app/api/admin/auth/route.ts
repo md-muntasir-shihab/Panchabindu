@@ -48,7 +48,7 @@ const authActionSchema = z.discriminatedUnion('action', [
     action: z.literal('complete_first_login'),
     userId: z.string().min(1).max(64),
     currentPassword: z.string().min(4).max(128),
-    newPassword: z.string().min(8).max(128),
+    newPassword: z.string().max(128).optional(),
     totpCode: z.string().trim().max(16),
   }),
   z.object({
@@ -62,6 +62,8 @@ const authActionSchema = z.discriminatedUnion('action', [
     action: z.literal('update_profile'),
     displayNameBn: z.string().trim().min(2).max(120),
     displayNameEn: z.string().trim().max(120).optional(),
+    email: z.string().trim().max(254).optional(),
+    phone: z.string().trim().max(30).nullable().optional(),
   }),
   z.object({
     action: z.literal('logout'),
@@ -166,6 +168,39 @@ async function handlePOST(req: NextRequest) {
         isAuthBypassEnabled() &&
         session.sessionId === 'bypass-admin-session';
       const result = updateOwnSecurity(session.userId, { ...data, skipPasswordCheck });
+      if (
+        result.success &&
+        (data.action === 'enable_mfa' || data.action === 'disable_mfa') &&
+        !skipPasswordCheck
+      ) {
+        // Prior sessions were revoked by updateOwnSecurity; issue a fresh rotated
+        // session for this browser so the user stays signed in and can save backup codes.
+        const rotated = createAdminSession({
+          userId: session.userId,
+          username: session.username,
+          roleSlug: session.roleSlug,
+          userAgent: req.headers.get('user-agent') ?? 'unknown',
+          ip: clientIp,
+        });
+        const res = NextResponse.json(
+          {
+            ...result,
+            sessionRevoked: false,
+            sessionRotated: true,
+            csrfToken: rotated.csrfToken,
+          },
+          { status: 200 }
+        );
+        res.cookies.set(ADMIN_SESSION_COOKIE_NAME, rotated.token, {
+          httpOnly: true,
+          sameSite: 'lax',
+          secure: secureCookie,
+          path: '/',
+          maxAge: ADMIN_SESSION_TTL_MS / 1000,
+        });
+        res.cookies.delete('bg_admin_session_uid');
+        return res;
+      }
       const res = NextResponse.json(result, { status: result.success ? 200 : 400 });
       if (result.sessionRevoked && !skipPasswordCheck) res.cookies.delete(ADMIN_SESSION_COOKIE_NAME);
       return res;
@@ -311,6 +346,8 @@ async function handleGET(req: NextRequest) {
     username: string;
     displayNameBn: string;
     displayNameEn: string;
+    email: string | null;
+    phone: string | null;
     roleSlug: string;
     require2fa: boolean;
     totpEnrolled: boolean;
@@ -326,6 +363,8 @@ async function handleGET(req: NextRequest) {
         username: matched.username,
         displayNameBn: matched.displayNameBn,
         displayNameEn: matched.displayNameEn,
+        email: matched.email ?? null,
+        phone: matched.phone ?? null,
         roleSlug: matched.roleSlug,
         require2fa: matched.require2fa,
         totpEnrolled: matched.totpEnrolled,
@@ -340,6 +379,7 @@ async function handleGET(req: NextRequest) {
       ? process.env.PANCHABINDU_SANDBOX_ADMIN_USERNAME?.trim() || 'admin'
       : 'admin',
     authenticated: Boolean(session && session.purpose !== 'enrollment'),
+    csrfToken: session && session.purpose !== 'enrollment' ? session.csrfToken : undefined,
     isBypassSession: Boolean(
       session &&
         session.sessionId === 'bypass-admin-session' &&

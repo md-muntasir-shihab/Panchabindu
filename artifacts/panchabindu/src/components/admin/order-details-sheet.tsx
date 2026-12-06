@@ -39,7 +39,8 @@ import {
   resolveDirectoryDefaultsForGeo,
 } from '@/lib/geo/bd-address-directory';
 import { BangladeshAddressPicker } from '@/components/geo/bangladesh-address-picker';
-import { evaluateAddressQuality, normalizeBdPhone } from '@/lib/validators';
+import { FunctionInfoBadge } from '@/components/ui/primitives';
+import { evaluateAddressQuality, normalizeBdPhone, normalizeDigits } from '@/lib/validators';
 import {
   CUSTOM_COURIER_PRESETS,
   ORDER_STATUS_META,
@@ -640,6 +641,32 @@ export function OrderDetailsSheet({
     }
   };
 
+  const advNoteInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [advanceFeedback, setAdvanceFeedback] = React.useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  React.useEffect(() => {
+    setAdvanceFeedback(null);
+  }, [order?.orderNo]);
+
+  const normalizedFormTrx = normalizeDigits(advTrxId).trim().replace(/\s+/g, '').toUpperCase();
+  const matchedFormSubmission = React.useMemo(
+    () =>
+      normalizedFormTrx.length >= 4
+        ? orderSubmissions.find((s) => s.trxId.toUpperCase() === normalizedFormTrx) ?? null
+        : null,
+    [orderSubmissions, normalizedFormTrx]
+  );
+  const formRequiresReason =
+    !matchedFormSubmission ||
+    Boolean(
+      currentUsername &&
+        matchedFormSubmission.submittedByUsername &&
+        matchedFormSubmission.submittedByUsername === currentUsername
+    );
+
   /**
    * এক ধাপে অগ্রিম / বিকাশ যাচাই।
    * একই ডাকে সার্ভার দাবি তৈরি/খুঁজে বের করে যাচাই করে দেয় — তাই "ধাপ ১",
@@ -648,19 +675,22 @@ export function OrderDetailsSheet({
   const handleVerifyAdvanceForm = async () => {
     if (!order?.orderNo) return;
     setPanelFeedback(null);
+    setAdvanceFeedback(null);
 
-    const cleanTrx = advTrxId.trim().toUpperCase();
+    const cleanTrx = normalizeDigits(advTrxId).trim().replace(/\s+/g, '').toUpperCase();
     if (cleanTrx.length < 4) {
-      setPanelFeedback({
-        type: 'error',
+      const fb = {
+        type: 'error' as const,
         text: bn
-          ? 'সঠিক Transaction ID (কমপক্ষে ৪ অক্ষর) লিখুন।'
-          : 'Please enter a valid Transaction ID (at least 4 characters).',
-      });
+          ? 'সঠিক বিকাশ Transaction ID (কমপক্ষে ৪ অক্ষর) লিখুন।'
+          : 'Please enter a valid bKash Transaction ID (at least 4 characters).',
+      };
+      setPanelFeedback(fb);
+      setAdvanceFeedback(fb);
       return;
     }
 
-    const trimmedAmt = advAmountTaka.trim();
+    const trimmedAmt = normalizeDigits(advAmountTaka).trim().replace(/,/g, '');
     const parts = trimmedAmt.split('.');
     const isValidDecimalFormat =
       parts.length <= 2 &&
@@ -677,24 +707,57 @@ export function OrderDetailsSheet({
       !Number.isSafeInteger(Math.round(amt * 100)) ||
       amt <= 0
     ) {
-      setPanelFeedback({
-        type: 'error',
+      const fb = {
+        type: 'error' as const,
         text: bn
-          ? 'সঠিক অগ্রিম টাকার পরিমাণ লিখুন।'
-          : 'Please enter a valid positive advance amount.',
-      });
+          ? 'সঠিক অগ্রিম টাকার পরিমাণ লিখুন (যেমন: 150)।'
+          : 'Please enter a valid positive advance amount (e.g. 150).',
+      };
+      setPanelFeedback(fb);
+      setAdvanceFeedback(fb);
       return;
     }
 
-    const normPhone = normalizeBdPhone(advSenderPhone || order.customerPhone || '');
+    const normPhone = normalizeBdPhone(
+      normalizeDigits(advSenderPhone || order.customerPhone || '')
+    );
     if (!normPhone) {
-      setPanelFeedback({
-        type: 'error',
+      const fb = {
+        type: 'error' as const,
         text: bn
-          ? 'প্রেরকের সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন।'
-          : 'Please enter a valid 11-digit sender mobile number.',
-      });
+          ? 'প্রেরকের সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।'
+          : 'Please enter a valid 11-digit sender mobile number (e.g. 017XXXXXXXX).',
+      };
+      setPanelFeedback(fb);
+      setAdvanceFeedback(fb);
       return;
+    }
+
+    const trimmedReason = advNote.trim();
+    if (formRequiresReason) {
+      if (!isSuperAdmin) {
+        const fb = {
+          type: 'error' as const,
+          text: bn
+            ? 'মেকার-চেকার নীতির কারণে নতুন TrxID নিজে এন্ট্রি করে একসাথে যাচাই করতে সুপার অ্যাডমিন অনুমতি প্রয়োজন।'
+            : 'Due to maker-checker policy, only a Super Admin can enter and verify a new TrxID in one step.',
+        };
+        setPanelFeedback(fb);
+        setAdvanceFeedback(fb);
+        return;
+      }
+      if (trimmedReason.length < 5) {
+        const fb = {
+          type: 'error' as const,
+          text: bn
+            ? 'নিজের নতুন এন্ট্রি একসাথে যাচাই করতে "যাচাইয়ের কারণ" ঘরে কমপক্ষে ৫ অক্ষর লিখুন অথবা নিচের যেকোনো দ্রুত কারণ বাটনে ক্লিক করুন।'
+            : 'Enter at least 5 characters in the Verification Reason field (or tap a quick preset below) to self-verify a new entry.',
+        };
+        setPanelFeedback(fb);
+        setAdvanceFeedback(fb);
+        advNoteInputRef.current?.focus();
+        return;
+      }
     }
 
     setIsSubmittingAdvance(true);
@@ -708,21 +771,26 @@ export function OrderDetailsSheet({
           trxId: cleanTrx,
           amountTaka: amt,
           senderPhone: normPhone,
-          reasonBn: advNote.trim() || undefined,
+          reasonBn: trimmedReason || undefined,
         }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
         const needsReason = data?.code === 'MAKER_CHECKER';
-        setPanelFeedback({
-          type: 'error',
+        const fb = {
+          type: 'error' as const,
           text:
             data.errorBn ||
             (bn
               ? 'অগ্রিম যাচাই করা যায়নি।'
               : 'Could not verify the advance payment.'),
-        });
-        if (needsReason) setShowAddAdvance(true);
+        };
+        setPanelFeedback(fb);
+        setAdvanceFeedback(fb);
+        if (needsReason) {
+          setShowAddAdvance(true);
+          window.setTimeout(() => advNoteInputRef.current?.focus(), 50);
+        }
         return;
       }
 
@@ -745,8 +813,10 @@ export function OrderDetailsSheet({
             Number(data.codCollectablePoisha ?? 0),
             locale
           )}.`;
-      setPanelFeedback({ type: 'success', text: msg });
-      onFeedback?.({ type: 'success', text: msg });
+      const okFb = { type: 'success' as const, text: msg };
+      setPanelFeedback(okFb);
+      setAdvanceFeedback(okFb);
+      onFeedback?.(okFb);
       setAdvAmountTaka('');
       setAdvTrxId('');
       setAdvNote('');
@@ -754,14 +824,81 @@ export function OrderDetailsSheet({
       setShowAddAdvance(false);
       await onRefreshWorkspace();
     } catch {
-      setPanelFeedback({
-        type: 'error',
+      const fb = {
+        type: 'error' as const,
         text: bn
           ? 'সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।'
           : 'Network error while verifying the advance payment.',
-      });
+      };
+      setPanelFeedback(fb);
+      setAdvanceFeedback(fb);
     } finally {
       setIsSubmittingAdvance(false);
+    }
+  };
+
+  /** গ্রাহকের অপেক্ষমাণ বিকাশ দাবি ১ ক্লিকে সরাসরি যাচাই। */
+  const handleQuickVerifyPendingClaim = async (sub: PendingMfsSubmissionLike) => {
+    if (!order?.orderNo) return;
+    setPanelFeedback(null);
+    setAdvanceFeedback(null);
+    setVerifyingTrx(sub.trxId);
+    try {
+      const res = await fetch('/api/admin/workspace', {
+        method: 'POST',
+        headers: adminMutationHeaders(),
+        body: JSON.stringify({
+          operation: 'verify_advance',
+          orderNo: order.orderNo,
+          trxId: sub.trxId,
+          amountTaka: (sub.submittedAmountPoisha ?? 0) / 100,
+          senderPhone: sub.senderPhone || order.customerPhone || undefined,
+          reasonBn: bn
+            ? `অর্ডার প্যানেল থেকে TrxID ${sub.trxId} যাচাই সম্পন্ন`
+            : `Verified TrxID ${sub.trxId} from order details`,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        const fb = {
+          type: 'error' as const,
+          text:
+            data.errorBn ||
+            (bn
+              ? 'এই বিকাশ দাবি যাচাই করা যায়নি।'
+              : 'Could not verify this bKash claim.'),
+        };
+        setPanelFeedback(fb);
+        setAdvanceFeedback(fb);
+        if (data?.code === 'MAKER_CHECKER') {
+          setAdvTrxId(sub.trxId);
+          setAdvAmountTaka(String((sub.submittedAmountPoisha ?? 0) / 100));
+          setAdvSenderPhone(sub.senderPhone ?? '');
+          setShowAddAdvance(true);
+        }
+        return;
+      }
+      const msg =
+        data.messageBn ||
+        (bn
+          ? `বিকাশ TrxID (${sub.trxId}) সফলভাবে যাচাই হয়েছে।`
+          : `bKash TrxID (${sub.trxId}) verified successfully.`);
+      const okFb = { type: 'success' as const, text: msg };
+      setPanelFeedback(okFb);
+      setAdvanceFeedback(okFb);
+      onFeedback?.(okFb);
+      await onRefreshWorkspace();
+    } catch {
+      const fb = {
+        type: 'error' as const,
+        text: bn
+          ? 'সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।'
+          : 'Network error while verifying bKash claim.',
+      };
+      setPanelFeedback(fb);
+      setAdvanceFeedback(fb);
+    } finally {
+      setVerifyingTrx(null);
     }
   };
 
@@ -1327,52 +1464,69 @@ export function OrderDetailsSheet({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-border/70 font-mono tabular-nums">
-              <div>
-                <span className="block font-sans text-[11px] text-muted">
-                  {bn ? 'মোট বিল' : 'Total Payable'}
-                </span>
-                <span className="text-sm font-bold text-ink">
-                  {formatPoishaToBdt(liveTotalPoisha, locale)}
-                </span>
-              </div>
-              <div>
-                <span className="block font-sans text-[11px] text-muted">
-                  {bn ? 'যাচাইকৃত অগ্রিম' : 'Verified Advance'}
-                </span>
-                <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
-                  {formatPoishaToBdt(verifiedAdvancePoisha, locale)}
-                </span>
-              </div>
-              <div>
-                <span className="block font-sans text-[11px] text-muted">
-                  {bn ? 'বাকি (COD)' : 'Due (COD)'}
-                </span>
-                <span className="text-sm font-bold text-ink">
-                  {liveDuePoisha === 0
-                    ? bn
-                      ? 'পরিশোধিত (৳০)'
-                      : 'Paid (৳0)'
-                    : formatPoishaToBdt(liveDuePoisha, locale)}
+            <div className="pt-3 border-t border-border/70 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-muted inline-flex items-center gap-1">
+                  <span>{bn ? 'আর্থিক সারসংক্ষেপ (Poisha Exact)' : 'Financial Summary (Poisha Exact)'}</span>
+                  <FunctionInfoBadge
+                    locale={locale}
+                    titleBn="অর্ডারের আর্থিক হিসাব"
+                    termEn="Order Math"
+                    explanationBn="পণ্য সাবটোটাল + ডেলিভারি চার্জ − ডিসকাউন্ট = মোট বিল। শুধুমাত্র যাচাইকৃত (Verified) বিকাশ/অগ্রিম মোট বিল থেকে বাদ গিয়ে কুরিয়ারের আদায়যোগ্য COD হিসাব হয়।"
+                    explanationEn="Item Subtotal + Delivery Charge - Discount = Total Payable. Only verified advance payments deduct from Total Payable to calculate courier collectable COD."
+                    formula="Due COD = max(0, (Subtotal + Delivery − Discount) − Verified Advance)"
+                    impactBn="পেন্ডিং দাবি যাচাই না হওয়া পর্যন্ত COD থেকে বাদ পড়ে না — ফলে ভুয়া TrxID দিয়ে কম COD আদায়ের ঝুঁকি থাকে না।"
+                    impactEn="Pending claims are never deducted from COD until verified, preventing uncollected revenue from fake TrxIDs."
+                  />
                 </span>
               </div>
-              <div>
-                <span className="block font-sans text-[11px] text-muted">
-                  {bn ? 'পেন্ডিং দাবি' : 'Pending Claim'}
-                </span>
-                <span
-                  className={`text-sm font-bold ${
-                    livePaymentSummary.pendingClaimPoisha > 0
-                      ? 'text-amber-700 dark:text-amber-400'
-                      : 'text-muted'
-                  }`}
-                >
-                  {livePaymentSummary.pendingClaimPoisha > 0
-                    ? formatPoishaToBdt(livePaymentSummary.pendingClaimPoisha, locale)
-                    : bn
-                    ? 'নেই'
-                    : 'None'}
-                </span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono tabular-nums">
+                <div>
+                  <span className="block font-sans text-[11px] text-muted">
+                    {bn ? 'মোট বিল' : 'Total Payable'}
+                  </span>
+                  <span className="text-sm font-bold text-ink">
+                    {formatPoishaToBdt(liveTotalPoisha, locale)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block font-sans text-[11px] text-muted">
+                    {bn ? 'যাচাইকৃত অগ্রিম' : 'Verified Advance'}
+                  </span>
+                  <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
+                    {formatPoishaToBdt(verifiedAdvancePoisha, locale)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block font-sans text-[11px] text-muted">
+                    {bn ? 'বাকি (COD)' : 'Due (COD)'}
+                  </span>
+                  <span className="text-sm font-bold text-ink">
+                    {liveDuePoisha === 0
+                      ? bn
+                        ? 'পরিশোধিত (৳০)'
+                        : 'Paid (৳0)'
+                      : formatPoishaToBdt(liveDuePoisha, locale)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block font-sans text-[11px] text-muted">
+                    {bn ? 'পেন্ডিং দাবি' : 'Pending Claim'}
+                  </span>
+                  <span
+                    className={`text-sm font-bold ${
+                      livePaymentSummary.pendingClaimPoisha > 0
+                        ? 'text-amber-700 dark:text-amber-400'
+                        : 'text-muted'
+                    }`}
+                  >
+                    {livePaymentSummary.pendingClaimPoisha > 0
+                      ? formatPoishaToBdt(livePaymentSummary.pendingClaimPoisha, locale)
+                      : bn
+                      ? 'নেই'
+                      : 'None'}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -1422,6 +1576,15 @@ export function OrderDetailsSheet({
                     ? '১. পেমেন্ট, অগ্রিম ও কুরিয়ার হাব'
                     : '1. Payment, Advance & Courier Hub'}
                 </span>
+                <FunctionInfoBadge
+                  locale={locale}
+                  titleBn="পেমেন্ট, বিকাশ যাচাই ও কুরিয়ার হাব"
+                  termEn="Payment & Courier Hub"
+                  explanationBn="এই অংশে অর্ডারের ডিসকাউন্ট, ডেলিভারি চার্জ, পেমেন্ট মেথড, ম্যানুয়াল বিকাশ/অগ্রিম যাচাই এবং কুরিয়ার ট্র্যাকিং একসাথে পরিচালনা করা যায়।"
+                  explanationEn="Manage discount, delivery charge, payment method, manual bKash advance verification, and courier tracking in one place."
+                  impactBn="বিকাশ যাচাইয়ের সাথে সাথেই বাকি COD আপডেট হয় এবং সেই সঠিক COD কুরিয়ার স্লিপ ও CSV-তে চলে যায়।"
+                  impactEn="Verifying bKash immediately updates COD due so courier slips and CSV exports carry the exact collectable amount."
+                />
               </h3>
               <span className="text-[11px] text-muted">
                 {bn
@@ -1433,14 +1596,27 @@ export function OrderDetailsSheet({
             {/* Part A: Payment & Advance Ledger */}
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-xs font-semibold text-ink">
-                  {bn ? 'পেমেন্ট ও অগ্রিম হিসাব' : 'Payment & Advance Accounting'}
+                <h4 className="text-xs font-semibold text-ink inline-flex items-center gap-1.5">
+                  <span>{bn ? 'পেমেন্ট ও অগ্রিম হিসাব' : 'Payment & Advance Accounting'}</span>
+                  <FunctionInfoBadge
+                    locale={locale}
+                    titleBn="বিকাশ / অগ্রিম যাচাই করার নিয়ম"
+                    termEn="How to Verify bKash"
+                    explanationBn="১) গ্রাহক আগে থেকেই TrxID দিলে নিচের হিস্ট্রিতে 'সরাসরি যাচাই করুন' বাটনে ১ ক্লিকেই ভেরিফাই করুন (টাকা কম-বেশি হলে 'পরিমাণ এডিট' ব্যবহার করুন)। ২) নিজে নতুন TrxID যোগ করতে '+ বিকাশ / অগ্রিম যাচাই' খুলে টাকা, TrxID, প্রেরকের ১১-ডিজিট নম্বর এবং যাচাইয়ের কারণ (কমপক্ষে ৫ অক্ষর) লিখে সাবমিট করুন।"
+                    explanationEn="1) For a customer-submitted claim, click 'Verify Now' in the history list below (or 'Edit Amount' if the bKash statement differs). 2) For a new operator-entered TrxID, open '+ Verify bKash / Advance', fill amount, TrxID, 11-digit sender phone, and a 5+ character reason (maker-checker rule)."
+                    formula="New Advance ≤ Due COD · Same TrxID cannot be credited twice"
+                    impactBn="ভেরিফাই হলে অডিট লগ সংরক্ষিত হয়, COD কমে যায় এবং অর্ডারের পেমেন্ট স্ট্যাটাস স্বয়ংক্রিয়ভাবে আপডেট হয়।"
+                    impactEn="Verification writes an immutable audit entry, deducts COD due, and updates order payment status automatically."
+                  />
                 </h4>
                 {canEditOperations && liveDuePoisha > 0 && (
                   <button
                     type="button"
-                    onClick={() => setShowAddAdvance((prev) => !prev)}
-                    className="min-h-[32px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-ink bg-bg text-ink hover:bg-ink hover:text-bg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                    onClick={() => {
+                      setShowAddAdvance((prev) => !prev);
+                      setAdvanceFeedback(null);
+                    }}
+                    className="min-h-[36px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-ink bg-bg text-ink hover:bg-ink hover:text-bg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
                   >
                     {showAddAdvance
                       ? bn
@@ -1452,6 +1628,27 @@ export function OrderDetailsSheet({
                   </button>
                 )}
               </div>
+
+              {advanceFeedback && (
+                <div
+                  role={advanceFeedback.type === 'error' ? 'alert' : 'status'}
+                  className={`p-2.5 rounded-[var(--radius-sm)] border flex items-start justify-between gap-2 text-xs font-medium ${
+                    advanceFeedback.type === 'error'
+                      ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-400'
+                      : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                  }`}
+                >
+                  <span>{advanceFeedback.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => setAdvanceFeedback(null)}
+                    aria-label={bn ? 'বার্তা বন্ধ করুন' : 'Dismiss'}
+                    className="shrink-0 opacity-75 hover:opacity-100 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
 
               {/* Editable Billing Controls: Discount, Delivery Charge, Payment Method */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1544,11 +1741,20 @@ export function OrderDetailsSheet({
               {/* Step 1: Inline Advance Entry Form */}
               {showAddAdvance && canEditOperations && (
                 <div className="p-3.5 border border-ink/40 rounded-[var(--radius-sm)] bg-surface space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-semibold text-ink text-xs">
-                      {bn
-                        ? 'বিকাশ / অগ্রিম যাচাই — এক ধাপে'
-                        : 'bKash / Advance Verification — one step'}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold text-ink text-xs inline-flex items-center gap-1.5">
+                      <span>
+                        {bn
+                          ? 'বিকাশ / অগ্রিম যাচাই — এক ধাপে'
+                          : 'bKash / Advance Verification — one step'}
+                      </span>
+                      <FunctionInfoBadge
+                        locale={locale}
+                        titleBn="এক-ধাপে বিকাশ যাচাই ফর্ম"
+                        termEn="One-Step Verify"
+                        explanationBn="টাকা (ইংরেজি বা বাংলা সংখ্যা), বিকাশ TrxID ও প্রেরকের ১১ ডিজিটের মোবাইল নম্বর দিন। নতুন TrxID নিজে এন্ট্রি করলে 'যাচাইয়ের কারণ' (কমপক্ষে ৫ অক্ষর) বাধ্যতামূলক — নিচের দ্রুত বাটন থেকে ১ ক্লিকেও বসাতে পারবেন।"
+                        explanationEn="Enter amount, bKash TrxID, and 11-digit sender phone. When entering a brand-new TrxID yourself, a 5+ character reason is required (or tap a quick preset button below)."
+                      />
                     </p>
                     <span className="text-[11px] text-muted font-mono tabular-nums">
                       {bn ? 'সর্বোচ্চ বকেয়া:' : 'Max due:'}{' '}
@@ -1566,14 +1772,38 @@ export function OrderDetailsSheet({
                       </label>
                       <input
                         id="adv-amount"
-                        type="number"
-                        min="1"
-                        step="0.01"
+                        type="text"
+                        inputMode="decimal"
                         value={advAmountTaka}
                         onChange={(e) => setAdvAmountTaka(e.target.value)}
                         placeholder={bn ? 'যেমন: 150' : 'e.g. 150'}
-                        className="w-full min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink font-mono text-xs focus:outline-none focus:border-ink"
+                        className="w-full min-h-[40px] sm:min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink font-mono text-xs focus:outline-none focus:border-ink"
                       />
+                      <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                        {[150, 200, 500]
+                          .filter((amt) => amt * 100 <= liveDuePoisha)
+                          .map((amt) => (
+                            <button
+                              key={amt}
+                              type="button"
+                              onClick={() => setAdvAmountTaka(String(amt))}
+                              className="px-1.5 py-0.5 rounded-[var(--radius-sm)] border border-border bg-bg text-[10px] font-mono text-muted hover:text-ink hover:border-ink cursor-pointer"
+                            >
+                              ৳{amt}
+                            </button>
+                          ))}
+                        {liveDuePoisha > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAdvAmountTaka(String(Number((liveDuePoisha / 100).toFixed(2))))
+                            }
+                            className="px-1.5 py-0.5 rounded-[var(--radius-sm)] border border-border bg-bg text-[10px] text-muted hover:text-ink hover:border-ink cursor-pointer"
+                          >
+                            {bn ? 'সম্পূর্ণ বাকি' : 'Full due'}
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="space-y-1">
                       <label
@@ -1588,7 +1818,7 @@ export function OrderDetailsSheet({
                         value={advTrxId}
                         onChange={(e) => setAdvTrxId(e.target.value.toUpperCase())}
                         placeholder="BL8K9M2P10"
-                        className="w-full min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink font-mono text-xs focus:outline-none focus:border-ink"
+                        className="w-full min-h-[40px] sm:min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink font-mono text-xs focus:outline-none focus:border-ink"
                       />
                     </div>
                     <div className="space-y-1">
@@ -1600,52 +1830,98 @@ export function OrderDetailsSheet({
                       </label>
                       <input
                         id="adv-phone"
-                        type="text"
+                        type="tel"
+                        inputMode="tel"
                         value={advSenderPhone}
                         onChange={(e) => setAdvSenderPhone(e.target.value)}
-                        placeholder="017XXXXXXXX"
-                        className="w-full min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink font-mono text-xs focus:outline-none focus:border-ink"
+                        placeholder={order.customerPhone || '017XXXXXXXX'}
+                        className="w-full min-h-[40px] sm:min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink font-mono text-xs focus:outline-none focus:border-ink"
                       />
                     </div>
                   </div>
 
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                    <input
-                      id="adv-note"
-                      type="text"
-                      aria-label={
-                        bn
-                          ? 'যাচাইয়ের কারণ (নিজের এন্ট্রি হলে বাধ্যতামূলক)'
-                          : 'Verification reason (required for your own entry)'
-                      }
-                      value={advNote}
-                      onChange={(e) => setAdvNote(e.target.value)}
-                      placeholder={
-                        bn
-                          ? 'যাচাইয়ের কারণ — যেমন: বিকাশ SMS/স্টেটমেন্টে লেনদেন মিলেছে'
-                          : 'Reason — e.g. matched in the bKash statement'
-                      }
-                      className="flex-1 min-h-[44px] sm:min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink text-xs focus:outline-none focus:border-ink"
-                    />
-                    <button
-                      type="button"
-                      disabled={isSubmittingAdvance}
-                      onClick={() => void handleVerifyAdvanceForm()}
-                      className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="adv-note"
+                      className="block text-[11px] font-medium text-ink"
                     >
-                      {isSubmittingAdvance && (
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                      )}
-                      <span>
-                        {bn ? 'যাচাই করে যোগ করুন' : 'Verify & Add'}
-                      </span>
-                    </button>
+                      {formRequiresReason
+                        ? bn
+                          ? 'যাচাইয়ের কারণ (নতুন/নিজের এন্ট্রির জন্য বাধ্যতামূলক, কমপক্ষে ৫ অক্ষর) *'
+                          : 'Verification Reason (Required for new/own entry, min 5 chars) *'
+                        : bn
+                          ? 'যাচাইয়ের নোট (ঐচ্ছিক)'
+                          : 'Verification Note (Optional)'}
+                    </label>
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <input
+                        ref={advNoteInputRef}
+                        id="adv-note"
+                        type="text"
+                        value={advNote}
+                        onChange={(e) => setAdvNote(e.target.value)}
+                        placeholder={
+                          bn
+                            ? 'যেমন: বিকাশ SMS ও স্টেটমেন্টে লেনদেন মিলেছে'
+                            : 'e.g. Matched in bKash SMS and statement'
+                        }
+                        className="flex-1 min-h-[44px] sm:min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink text-xs focus:outline-none focus:border-ink"
+                      />
+                      <button
+                        type="button"
+                        disabled={isSubmittingAdvance}
+                        onClick={() => void handleVerifyAdvanceForm()}
+                        className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {isSubmittingAdvance && (
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        )}
+                        <span>
+                          {bn ? 'যাচাই করে যোগ করুন' : 'Verify & Add'}
+                        </span>
+                      </button>
+                    </div>
+                    {formRequiresReason && isSuperAdmin && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <span className="text-[10px] text-muted">
+                          {bn ? 'দ্রুত কারণ:' : 'Quick reason:'}
+                        </span>
+                        {(bn
+                          ? [
+                              'বিকাশ SMS ও স্টেটমেন্টে লেনদেন মিলেছে',
+                              'বিকাশ অ্যাপ ইনবক্সে টাকা রিসিভ নিশ্চিত',
+                              'গ্রাহকের ফোনে নিশ্চিত + স্টেটমেন্ট মিল',
+                            ]
+                          : [
+                              'Matched in bKash SMS and statement',
+                              'Confirmed received in bKash app inbox',
+                              'Verified via customer call & statement',
+                            ]
+                        ).map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => {
+                              setAdvNote(preset);
+                              setAdvanceFeedback(null);
+                            }}
+                            className={`px-2 py-0.5 rounded-[var(--radius-sm)] border text-[10px] transition-colors cursor-pointer ${
+                              advNote.trim() === preset
+                                ? 'bg-ink text-bg border-ink font-semibold'
+                                : 'bg-bg text-muted border-border hover:text-ink hover:border-ink'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <p className="text-[11px] text-muted">
                     {bn
-                      ? 'বিকাশ স্টেটমেন্টে লেনদেন মিলিয়ে একবার "যাচাই করে যোগ করুন" চাপুন — অগ্রিম তখনই COD থেকে বাদ যাবে। নতুন এন্ট্রি না থাকলেও একই বোতাম অপেক্ষমাণ দাবি যাচাই করে দেয়।'
-                      : 'Match the transaction in bKash and press "Verify & Add" once — the advance is deducted from COD only then. The same button also settles an existing pending claim.'}
+                      ? 'বিকাশ স্টেটমেন্টে লেনদেন মিলিয়ে "যাচাই করে যোগ করুন" চাপুন — অগ্রিম সাথে সাথেই COD থেকে বাদ যাবে। মেকার-চেকার নীতি অনুযায়ী নতুন এন্ট্রি নিজে যাচাই করলে কারণ লেখা আবশ্যক।'
+                      : 'Match the transaction in your bKash statement and click "Verify & Add" — the advance is deducted from COD immediately. A reason is required for self-entered transactions under maker-checker policy.'}
                   </p>
                 </div>
               )}
@@ -1815,42 +2091,80 @@ export function OrderDetailsSheet({
                             </div>
                           )}
 
-                          {/* এক ধাপে যাচাই: অপেক্ষমাণ দাবিটি সরাসরি উপরের ফর্মে নিয়ে যায় */}
+                          {/* গ্রাহকের দাবি হলে ১ ক্লিকে সরাসরি যাচাই, অথবা পরিমাণ সংশোধন করে যাচাই */}
                           {isPending && canEditOperations && (
                             <div className="pt-2 border-t border-border/60 flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                disabled={isBusyRow}
-                                onClick={() => {
-                                  setAdvTrxId(sub.trxId);
-                                  setAdvAmountTaka(
-                                    String((sub.submittedAmountPoisha ?? 0) / 100)
-                                  );
-                                  setAdvSenderPhone(sub.senderPhone ?? '');
-                                  setShowAddAdvance(true);
-                                  paymentCourierSectionRef.current?.scrollIntoView({
-                                    behavior: 'smooth',
-                                    block: 'start',
-                                  });
-                                }}
-                                className="min-h-[34px] px-3 py-1 rounded-[var(--radius-sm)] bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                              >
-                                <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                                <span>{bn ? 'এই TrxID যাচাই করুন' : 'Verify this TrxID'}</span>
-                              </button>
+                              {!isOwnMakerEntry ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={isBusyRow}
+                                    onClick={() => void handleQuickVerifyPendingClaim(sub)}
+                                    className="min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                  >
+                                    {isBusyRow ? (
+                                      <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                                    ) : (
+                                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                    )}
+                                    <span>{bn ? 'সরাসরি যাচাই করুন' : 'Verify Now'}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusyRow}
+                                    onClick={() => {
+                                      setAdvTrxId(sub.trxId);
+                                      setAdvAmountTaka(
+                                        String((sub.submittedAmountPoisha ?? 0) / 100)
+                                      );
+                                      setAdvSenderPhone(sub.senderPhone ?? '');
+                                      setShowAddAdvance(true);
+                                      paymentCourierSectionRef.current?.scrollIntoView({
+                                        behavior: 'smooth',
+                                        block: 'start',
+                                      });
+                                    }}
+                                    className="min-h-[36px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-ink hover:border-ink font-medium text-xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                  >
+                                    {bn ? 'পরিমাণ সংশোধন' : 'Edit Amount'}
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isBusyRow}
+                                  onClick={() => {
+                                    setAdvTrxId(sub.trxId);
+                                    setAdvAmountTaka(
+                                      String((sub.submittedAmountPoisha ?? 0) / 100)
+                                    );
+                                    setAdvSenderPhone(sub.senderPhone ?? '');
+                                    setShowAddAdvance(true);
+                                    paymentCourierSectionRef.current?.scrollIntoView({
+                                      behavior: 'smooth',
+                                      block: 'start',
+                                    });
+                                    window.setTimeout(() => advNoteInputRef.current?.focus(), 120);
+                                  }}
+                                  className="min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                >
+                                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>{bn ? 'কারণসহ যাচাই করুন' : 'Verify with Reason'}</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 disabled={isBusyRow}
                                 onClick={() => void handleRejectAdvance(sub)}
-                                className="min-h-[34px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-rose-500/40 bg-bg text-rose-700 dark:text-rose-400 hover:bg-rose-500/10 font-semibold text-xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                className="min-h-[36px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-rose-500/40 bg-bg text-rose-700 dark:text-rose-400 hover:bg-rose-500/10 font-semibold text-xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
                               >
                                 {bn ? 'প্রত্যাখ্যান' : 'Reject'}
                               </button>
                               {selfApprovalBlockedForRole && (
                                 <span className="text-[11px] text-amber-800 dark:text-amber-300">
                                   {bn
-                                    ? 'নিজের এন্ট্রি — যাচাইয়ের কারণ লিখতে হবে।'
-                                    : 'Your own entry — a reason is required.'}
+                                    ? 'নিজের এন্ট্রি — সুপার অ্যাডমিন বা অন্য অপারেটর দিয়ে যাচাই করান।'
+                                    : 'Your own entry — have a Super Admin or another operator verify it.'}
                                 </span>
                               )}
                             </div>
@@ -1873,6 +2187,13 @@ export function OrderDetailsSheet({
                       ? 'কুরিয়ার, ট্র্যাকিং ও ডেলিভারি জিও'
                       : 'Courier, Tracking & Delivery Geo'}
                   </span>
+                  <FunctionInfoBadge
+                    locale={locale}
+                    titleBn="কুরিয়ার ও ট্র্যাকিং সেটআপ"
+                    termEn="Courier & Geo"
+                    explanationBn="Steadfast, Pathao, ডাক বিভাগ বা কাস্টম কুরিয়ার বেছে ট্র্যাকিং কোড লিখলে ট্র্যাকিং লিংক অটো তৈরি হয়। পোস্টকোড, ওজন ও Pathao জোন ঠিক থাকলে বাল্ক CSV-তে কোনো এরর দেখাবে না।"
+                    explanationEn="Select Steadfast, Pathao, BD Post, or Custom Courier and enter a tracking code to auto-generate the live tracking link. Complete postcode, weight, and Pathao zone ensure clean bulk CSV export."
+                  />
                 </h4>
                 <button
                   type="button"
@@ -2339,6 +2660,13 @@ export function OrderDetailsSheet({
                 <span>
                   {bn ? '২. গ্রাহক ও ডেলিভারি ঠিকানা' : '2. Customer & Delivery Address'}
                 </span>
+                <FunctionInfoBadge
+                  locale={locale}
+                  titleBn="গ্রাহক ও ঠিকানা কোয়ালিটি"
+                  termEn="Address Quality"
+                  explanationBn="বিভাগ, জেলা, উপজেলা, এলাকা, পোস্টকোড ও বাসা/রোড সম্পূর্ণ থাকলে ঠিকানা স্কোর ৭০%+ হয় এবং কুরিয়ারের রিটার্ন বা মিস-রাউটিং কমে।"
+                  explanationEn="Complete Division, District, Upazila, area, postcode, and street details push the Address Quality Score above 70% and reduce courier misrouting."
+                />
               </h3>
               <span className="font-mono text-[11px] text-muted tabular-nums">
                 {bn ? 'ঠিকানা স্কোর:' : 'Address score:'}{' '}
@@ -2499,6 +2827,14 @@ export function OrderDetailsSheet({
                 <span>
                   {bn ? '৩. অর্ডারের পণ্য ও পরিমাণ' : '3. Order Items & Pricing'}
                 </span>
+                <FunctionInfoBadge
+                  locale={locale}
+                  titleBn="অর্ডারের পণ্য ও মূল্য পরিবর্তন"
+                  termEn="Line Items & Totals"
+                  explanationBn="প্যাকিং বা শিপমেন্টের আগে এখানে পণ্যের পরিমাণ (+/−), একক মূল্য পরিবর্তন বা নতুন ভ্যারিয়েন্ট যোগ করা যায়। পরিবর্তনের সাথে সাথেই সাবটোটাল ও COD আপডেট হবে — শেষে 'সংরক্ষণ করুন' চাপুন।"
+                  explanationEn="Before packing/shipping, adjust item quantities, unit prices, or add variants here. Subtotal and COD recalculate immediately — click Save at the bottom to persist."
+                  formula="Subtotal = Σ (Quantity × Unit Price)"
+                />
               </h3>
               <span className="font-mono text-[11px] text-muted tabular-nums">
                 {formatLocaleNumber(
@@ -2675,6 +3011,13 @@ export function OrderDetailsSheet({
                     ? '৪. কল কনফার্মেশন, স্ট্যাটাস ও নোট'
                     : '4. Call Outcome, Order Status & Notes'}
                 </span>
+                <FunctionInfoBadge
+                  locale={locale}
+                  titleBn="কল কনফার্মেশন ও অর্ডার স্ট্যাটাস"
+                  termEn="Call & Status Flow"
+                  explanationBn="গ্রাহককে কল করার ফলাফল (কনফার্ম/রিসিভ করেনি/কলব্যাক/বাতিল) রেকর্ড করুন এবং ধাপে ধাপে অর্ডারের অবস্থা পরিবর্তন করুন। প্রতি স্ট্যাটাস পরিবর্তনে স্টক ও এসক্রো হিসাব স্বয়ংক্রিয়ভাবে সামঞ্জস্য হয়।"
+                  explanationEn="Log confirmation call outcomes and advance order statuses along valid lifecycle transitions. Stock reservation and vendor escrow automatically reconcile on status changes."
+                />
               </h3>
               <span className="font-mono text-[11px] text-muted tabular-nums">
                 {bn ? 'মোট কল চেষ্টা:' : 'Call attempts:'}{' '}

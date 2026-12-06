@@ -41,6 +41,7 @@ import {
 import {
   Button,
   Card,
+  FunctionInfoBadge,
   InfoTooltip,
   Input,
 } from '@/components/ui/primitives';
@@ -376,6 +377,13 @@ export function CourierBulkCsvPanel({
               <h3 className="text-base font-bold text-ink">
                 কুরিয়ার বাল্ক CSV এক্সপোর্ট ও অটো-সিঙ্ক স্টুডিও (Date-Range Bulk Courier CSV)
               </h3>
+              <FunctionInfoBadge
+                locale="bn"
+                titleBn="কুরিয়ার বাল্ক CSV ব্যবহারবিধি"
+                termEn="Bulk Courier CSV"
+                explanationBn="১) Pathao, Steadfast বা BD Post ফরম্যাট নির্বাচন করুন। ২) লাল রঙে চিহ্নিত কোনো ফিল্ড মিসিং থাকলে 'অটো-সিঙ্ক' বাটনে চাপুন অথবা সারিটি এডিট করুন। ৩) 'ডাউনলোড .CSV' দিয়ে সরাসরি কুরিয়ার পোর্টালে আপলোড করুন।"
+                explanationEn="1) Select Pathao, Steadfast, or BD Post format. 2) Click Auto-Sync or edit flagged red rows to fill missing geo fields. 3) Download .CSV and upload directly to the courier portal."
+              />
             </div>
             <p className="mt-1 text-xs text-muted">
               নির্দিষ্ট তারিখের অর্ডারগুলো Pathao 14-Column Official CSV, Steadfast 6-Column বা Bangladesh Post 18-Column Manifest ফরম্যাটে সরাসরি ইমপোর্টের জন্য এক্সপোর্ট করুন। মিসিং তথ্য লাল রঙে চিহ্নিত হবে।

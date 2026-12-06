@@ -929,7 +929,7 @@ export function authenticateAdminUser(input: {
 export function completeFirstLoginGate(input: {
   userId: string;
   currentPassword: string;
-  newPassword: string;
+  newPassword?: string;
   totpCode: string;
   timestampMs?: number;
 }): {
@@ -952,12 +952,15 @@ export function completeFirstLoginGate(input: {
     user.failedLoginAttempts += 1;
     if (user.failedLoginAttempts >= 5) user.lockedUntilIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
     writeAdminStore(store);
-    return { success: false, errorBn: 'বর্তমান টেম্পোরারি পাসওয়ার্ড সঠিক নয়।' };
+    return { success: false, errorBn: 'বর্তমান পাসওয়ার্ড সঠিক নয়।' };
   }
 
+  const suppliedNewPassword = input.newPassword ?? '';
+  const mustRotatePassword = user.mustChangePassword || suppliedNewPassword.length > 0;
   if (
-    input.newPassword.trim().length < 8 ||
-    input.newPassword === input.currentPassword
+    mustRotatePassword &&
+    (suppliedNewPassword.trim().length < 8 ||
+      suppliedNewPassword === input.currentPassword)
   ) {
     return {
       success: false,
@@ -990,7 +993,9 @@ export function completeFirstLoginGate(input: {
   }
 
   const backupGen = require2fa ? generateRecoveryBackupCodes(6) : null;
-  user.passwordHash = hashPassword(input.newPassword);
+  if (mustRotatePassword && suppliedNewPassword) {
+    user.passwordHash = hashPassword(suppliedNewPassword);
+  }
   user.temporaryPasswordExpiresAt = null;
   user.mustChangePassword = false;
   if (require2fa && totpCheck && backupGen) {
@@ -1011,9 +1016,11 @@ export function completeFirstLoginGate(input: {
     targetType: 'user',
     targetId: user.userId,
     summaryBn: require2fa
-      ? `${user.username} প্রথম লগইনে পাসওয়ার্ড পরিবর্তন ও TOTP 2FA এনরোলমেন্ট সম্পন্ন করেছেন।`
+      ? mustRotatePassword
+        ? `${user.username} প্রথম লগইনে পাসওয়ার্ড পরিবর্তন ও TOTP 2FA এনরোলমেন্ট সম্পন্ন করেছেন।`
+        : `${user.username} প্রথম লগইনে TOTP 2FA এনরোলমেন্ট সম্পন্ন করেছেন।`
       : `${user.username} প্রথম লগইনে পাসওয়ার্ড পরিবর্তন করেছেন; 2FA বন্ধ রয়েছে।`,
-    metadata: { totpEnrolled: Boolean(require2fa) },
+    metadata: { totpEnrolled: Boolean(require2fa), passwordRotated: mustRotatePassword },
   });
 
   writeAdminStore(store);
@@ -1595,7 +1602,7 @@ export function verifyAdvancePayment(
   }
 
   const orderNo = input.orderNo.trim().toUpperCase();
-  const trxId = input.trxId.trim().toUpperCase();
+  const trxId = normalizeDigits(input.trxId).trim().replace(/\s+/g, '').toUpperCase();
   if (trxId.length < 4) {
     return {
       success: false,
@@ -1659,9 +1666,22 @@ export function verifyAdvancePayment(
         errorBn: `বাকি ${takaBn(duePoisha)} এর বেশি অগ্রিম যাচাই করা যাবে না।`,
       };
     }
-    const senderPhone = normalizeBdPhone(input.senderPhone ?? order.customerPhone);
+    const senderPhone = normalizeBdPhone(normalizeDigits(input.senderPhone ?? order.customerPhone));
     if (!senderPhone) {
       return { success: false, errorBn: 'প্রেরকের সঠিক ১১ ডিজিটের মোবাইল নম্বর দিন।' };
+    }
+    // Check maker-checker BEFORE creating the submission so a rejected self-entry
+    // never pollutes the ledger with an orphan pending submission.
+    const canSelfApprove = ctx.roleSlug === 'super_admin' && reason.length >= 5;
+    if (!canSelfApprove) {
+      return {
+        success: false,
+        code: 'MAKER_CHECKER',
+        errorBn:
+          ctx.roleSlug === 'super_admin'
+            ? 'নতুন TrxID নিজে এন্ট্রি করে একসাথে যাচাই করতে হলে "যাচাইয়ের কারণ" ঘরে কমপক্ষে ৫ অক্ষরের নোট লিখুন (যেমন: বিকাশ SMS ও স্টেটমেন্ট মিলেছে)।'
+            : 'মেকার-চেকার নীতির কারণে আপনি নিজে নতুন TrxID এন্ট্রি করে নিজেই যাচাই করতে পারবেন না — সুপার অ্যাডমিনকে দিয়ে যাচাই করান।',
+      };
     }
     const created = submitManualBkashPayment({
       orderNo,
@@ -3630,6 +3650,8 @@ export function updateOwnSecurity(userId: string, input: {
   newPassword?: string;
   displayNameBn?: string;
   displayNameEn?: string;
+  email?: string;
+  phone?: string | null;
   rotate?: boolean;
   skipPasswordCheck?: boolean;
 }): {
@@ -3645,7 +3667,7 @@ export function updateOwnSecurity(userId: string, input: {
   const store = readAdminStore();
   const user = store.users.find(u => u.userId === userId && u.isActive);
   const canBypassUnsetGate = Boolean(input.skipPasswordCheck) && isAuthBypassEnabled();
-  if (!user || (!canBypassUnsetGate && (user.mustChangePassword || (user.require2fa && !user.totpEnrolled)))) {
+  if (!user || (!canBypassUnsetGate && user.mustChangePassword && input.action !== 'change_password')) {
     return { success: false, errorBn: 'অ্যাকাউন্ট যাচাই করা যায়নি।' };
   }
   if (user.lockedUntilIso && Date.parse(user.lockedUntilIso) > Date.now()) return { success: false, errorBn: 'অ্যাকাউন্ট সাময়িকভাবে লক আছে।' };
@@ -3656,6 +3678,30 @@ export function updateOwnSecurity(userId: string, input: {
     if (cleanBn.length < 2 || cleanBn.length > 120) {
       return { success: false, errorBn: 'প্রদর্শিত নাম কমপক্ষে ২ অক্ষরের হতে হবে।' };
     }
+    if (input.email !== undefined) {
+      const rawEmail = input.email.trim();
+      if (rawEmail) {
+        const cleanEmail = normalizeEmail(rawEmail);
+        if (!cleanEmail) {
+          return { success: false, errorBn: 'বৈধ ইমেইল ঠিকানা দিন (যেমন: name@example.com)।' };
+        }
+        if (store.users.some((u) => u.userId !== user.userId && normalizeEmail(u.email) === cleanEmail)) {
+          return { success: false, errorBn: 'এই ইমেইল ঠিকানাটি অন্য ইউজারের সাথে যুক্ত।' };
+        }
+        user.email = cleanEmail;
+      }
+    }
+    if (input.phone !== undefined) {
+      const rawPhone = input.phone === null ? '' : String(input.phone).trim();
+      const cleanPhone = rawPhone ? normalizePhone(rawPhone) : null;
+      if (rawPhone && !cleanPhone) {
+        return { success: false, errorBn: 'মোবাইল নম্বরটি সঠিক নয় (উদাহরণ: 01711002233)।' };
+      }
+      if (cleanPhone && store.users.some((u) => u.userId !== user.userId && normalizePhone(u.phone) === cleanPhone)) {
+        return { success: false, errorBn: 'এই মোবাইল নম্বরটি অন্য ইউজারের সাথে যুক্ত।' };
+      }
+      user.phone = cleanPhone;
+    }
     user.displayNameBn = cleanBn;
     user.displayNameEn = cleanEn.length >= 2 ? cleanEn : cleanBn;
     appendImmutableAuditLog(store, {
@@ -3665,8 +3711,8 @@ export function updateOwnSecurity(userId: string, input: {
       actionCode: 'SELF_PROFILE_UPDATED',
       targetType: 'user',
       targetId: user.userId,
-      summaryBn: `@${user.username} নিজের প্রোফাইল নাম আপডেট করেছেন।`,
-      metadata: {},
+      summaryBn: `@${user.username} নিজের প্রোফাইল তথ্য আপডেট করেছেন।`,
+      metadata: { emailUpdated: input.email !== undefined, phoneUpdated: input.phone !== undefined },
     });
     writeAdminStore(store);
     return { success: true, user: sanitizeUserAccount(user) };

@@ -2190,6 +2190,34 @@ export function AccountClient({
                     </form>
                   )}
                 </section>
+
+                {/* 5C. Customer 2FA Security & Password Change directly inside Personal Profile */}
+                {verifiedPhone && (
+                  <section className="bg-white p-4 sm:p-8 rounded-xl border border-border shadow-[0_8px_24px_rgba(27,67,50,0.03)] space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+                      <h3 className="font-display text-xl sm:text-2xl font-semibold text-ink">
+                        {locale === 'bn' ? 'অ্যাকাউন্ট নিরাপত্তা ও 2FA' : 'Account Security & 2FA'}
+                      </h3>
+                      <span className={`font-mono text-xs font-semibold ${totpEnabled ? 'text-success' : 'text-[var(--store-terracotta)]'}`}>
+                        {totpEnabled ? (locale === 'bn' ? '2FA চালু' : '2FA Active') : (locale === 'bn' ? '2FA চালু নেই' : '2FA Inactive')}
+                      </span>
+                    </div>
+                    <AccountSecurity
+                      locale={locale}
+                      mode="customer"
+                      embedded
+                      defaultOpen
+                      showProfileNameForm={false}
+                      showPasswordChange={!authBypassed}
+                      accountLabel={verifiedPhone}
+                      initialTotpActive={totpEnabled}
+                      isBypassSession={authBypassed}
+                      onSecurityChanged={({ totpActive }) => {
+                        if (typeof totpActive === 'boolean') setTotpEnabled(totpActive);
+                      }}
+                    />
+                  </section>
+                )}
               </div>
             )}
 

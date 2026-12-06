@@ -139,7 +139,7 @@ import {
   normalizeBdPhone,
 } from '@/lib/validators';
 import { useLocaleStore } from '@/store/use-locale-store';
-import { Badge, Button, Card, Input } from '../ui/primitives';
+import { Badge, Button, Card, FunctionInfoBadge, Input } from '../ui/primitives';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
 import { PrintEnginePanel } from './print-engine-panel';
 import { CrmContactsPanel } from './crm-contacts-panel';
@@ -579,10 +579,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       const data = (await res.json()) as {
         twoFactorLoginEnabled?: boolean;
         defaultAdminUsername?: string;
+        csrfToken?: string;
         isBypassSession?: boolean;
         user?: { twoFactorActive?: boolean } | null;
       };
       if (isCancelled?.()) return;
+      if (data.csrfToken && typeof window !== 'undefined') {
+        window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
+      }
       setLoginTotpEnabled(data.twoFactorLoginEnabled === true);
       if (data.defaultAdminUsername) setLoginUsername(data.defaultAdminUsername);
       setIsBypassSession(Boolean(data.isBypassSession));
@@ -1488,8 +1492,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           action: 'complete_first_login',
           userId: gateUser.userId,
           currentPassword: gateCurrentPass,
-          newPassword: gateNewPass,
-          totpCode: gateTotp,
+          ...(gateUser.mustChangePassword || gateNewPass.length > 0 ? { newPassword: gateNewPass } : {}),
+          totpCode: gateTotp.trim(),
         }),
       });
       const data = (await res.json()) as {
@@ -1497,6 +1501,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         sessionToken?: string;
         csrfToken?: string;
         errorBn?: string;
+        recoveryBackupCodes?: string[];
       };
       if (!res.ok || !data.success) {
         setGateError(
@@ -1507,7 +1512,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
         }
         setLoginUsername(gateUser.username);
-        setLoginPassword(gateNewPass);
+        setLoginPassword(gateNewPass || gateCurrentPass);
         setGateCurrentPass('');
         setGateNewPass('');
         setGateTotp('');
@@ -2050,9 +2055,13 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               {gateUser.roleSlug})
             </p>
             <p className="text-muted">
-              {gateUser.require2fa
+              {gateUser.mustChangePassword && gateUser.require2fa
                 ? <LocalizedText source={"নিরাপত্তা নীতিমালা অনুযায়ী টেম্পোরারি পাসওয়ার্ড পরিবর্তন এবং Google Authenticator 2FA সক্রিয় না করা পর্যন্ত কোনো পেজ বা API অ্যাক্সেস করা যাবে না।"} area="admin" />
-                : (locale === 'bn' ? 'প্রথম লগইনে টেম্পোরারি পাসওয়ার্ড পরিবর্তন করুন। 2FA আপাতত বন্ধ আছে।' : 'Change your temporary password at first login. 2FA is currently off.')}
+                : gateUser.require2fa && !gateUser.mustChangePassword
+                  ? (locale === 'bn'
+                      ? 'আপনার অ্যাকাউন্টের জন্য 2FA (Authenticator) সেটআপ বাধ্যতামূলক। নিচের QR স্ক্যান করে ৬ সংখ্যার কোড দিন।'
+                      : '2FA enrollment is required for your account. Scan the QR code below and enter the 6-digit code.')
+                  : (locale === 'bn' ? 'প্রথম লগইনে টেম্পোরারি পাসওয়ার্ড পরিবর্তন করুন। 2FA আপাতত বন্ধ আছে।' : 'Change your temporary password at first login. 2FA is currently off.')}
             </p>
             <TwoFactorSetup
               open={Boolean(gateUser.require2fa && gateTotpUri)}
@@ -2068,27 +2077,33 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           <form onSubmit={handleCompleteFirstLoginGate} className="space-y-4">
             <Input
               label={
-                locale === 'bn'
-                  ? 'বর্তমান টেম্পোরারি পাসওয়ার্ড *'
-                  : 'Current Temporary Password *'
+                gateUser.mustChangePassword
+                  ? locale === 'bn'
+                    ? 'বর্তমান টেম্পোরারি পাসওয়ার্ড *'
+                    : 'Current Temporary Password *'
+                  : locale === 'bn'
+                    ? 'বর্তমান পাসওয়ার্ড *'
+                    : 'Current Password *'
               }
               type="password"
               value={gateCurrentPass}
               onChange={(e) => setGateCurrentPass(e.target.value)}
               required
             />
-            <Input
-              label={
-                locale === 'bn'
-                  ? 'নতুন পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর) *'
-                  : 'New Password (Min 8 Characters) *'
-              }
-              type="password"
-              value={gateNewPass}
-              onChange={(e) => setGateNewPass(e.target.value)}
-              placeholder="NewSecure#2026"
-              required
-            />
+            {gateUser.mustChangePassword && (
+              <Input
+                label={
+                  locale === 'bn'
+                    ? 'নতুন পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর) *'
+                    : 'New Password (Min 8 Characters) *'
+                }
+                type="password"
+                value={gateNewPass}
+                onChange={(e) => setGateNewPass(e.target.value)}
+                placeholder="NewSecure#2026"
+                required
+              />
+            )}
             {gateUser.require2fa && (
               <Input
                 label={
@@ -2123,10 +2138,16 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 disabled={gateSubmitting}
               >
                 {gateSubmitting
-                  ? 'যাচাই হচ্ছে...'
-                  : locale === 'bn'
-                  ? 'পাসওয়ার্ড ও 2FA নিশ্চিত করুন'
-                  : 'Complete Security Gate'}
+                  ? locale === 'bn'
+                    ? 'যাচাই হচ্ছে...'
+                    : 'Verifying...'
+                  : gateUser.mustChangePassword
+                    ? locale === 'bn'
+                      ? 'পাসওয়ার্ড ও 2FA নিশ্চিত করুন'
+                      : 'Complete Security Gate'
+                    : locale === 'bn'
+                      ? '2FA সক্রিয় করে প্রবেশ করুন'
+                      : 'Enable 2FA & Sign In'}
               </Button>
             </div>
           </form>
@@ -3339,6 +3360,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             accountLabel={`@${currentUser.username} · ${currentUser.roleSlug}`}
             initialDisplayNameBn={currentUser.displayNameBn}
             initialDisplayNameEn={currentUser.displayNameEn}
+            initialEmail={currentUser.email ?? ''}
+            initialPhone={currentUser.phone ?? ''}
             initialTotpActive={Boolean((currentUser.require2fa && currentUser.totpEnrolled) || authTwoFactorActive)}
             isBypassSession={isBypassSession}
             onProfileUpdated={fetchWorkspace}
@@ -3479,11 +3502,20 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         {activeTab === 'smart_order_entry' && !isVendor && (
           <section className="space-y-6">
             <div className="border-b border-border pb-3">
-              <h1 className="text-xl font-bold text-ink">
-                {locale === 'bn'
-                  ? 'স্মার্ট অর্ডার এন্ট্রি (Facebook / WhatsApp / Instagram)'
-                  : 'Smart Order Entry (Manual & Social Channels)'}
-              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl font-bold text-ink">
+                  {locale === 'bn'
+                    ? 'স্মার্ট অর্ডার এন্ট্রি (Facebook / WhatsApp / Instagram)'
+                    : 'Smart Order Entry (Manual & Social Channels)'}
+                </h1>
+                <FunctionInfoBadge
+                  locale={locale}
+                  titleBn="স্মার্ট অর্ডার এন্ট্রি নির্দেশনা"
+                  termEn="Smart Order Entry"
+                  explanationBn="১) ১১ ডিজিটের মোবাইল নম্বর লিখলে গ্রাহকের পুরোনো অর্ডার, রিটার্ন ও ফ্রড ঝুঁকি স্বয়ংক্রিয়ভাবে দেখাবে। ২) পণ্য, পরিমাণ ও জেলা-উপজেলা ঠিকানা দিন। ৩) বিকাশ অগ্রিম নিলে TrxID ও পরিমাণ দিন; পরে অর্ডার ডিটেইলস থেকে যাচাই করলে COD থেকে বাদ যাবে।"
+                  explanationEn="1) Enter the 11-digit phone number to run automatic return/fraud lookup. 2) Pick product variant, quantity, and district/upazila address. 3) Enter bKash advance details if paid; verify it in Order Details to deduct from COD."
+                />
+              </div>
               <p className="text-xs text-muted">
                 <LocalizedText source={"মোবাইল নম্বর লিখলে স্বয়ংক্রিয়ভাবে গ্রাহকের আগের রিটার্ন হিস্ট্রি, ২৪ ঘণ্টার ডুপ্লিকেট গার্ড, জেলাভিত্তিক ডেলিভারি চার্জ ও আনুমানিক লাভ দেখাবে।"} area="admin" />{" "}</p>
             </div>
@@ -3973,11 +4005,21 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 padding="md"
                 className="lg:col-span-5 space-y-4"
               >
-                <h2 className="text-base font-bold text-ink border-b border-border pb-3">
-                  {locale === 'bn'
-                    ? 'স্মার্ট অর্ডার প্রিভিউ ও হিসাব (Poisha Exact)'
-                    : 'Smart Order Preview & Breakdown (Exact Poisha)'}
-                </h2>
+                <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
+                  <h2 className="text-base font-bold text-ink">
+                    {locale === 'bn'
+                      ? 'স্মার্ট অর্ডার প্রিভিউ ও হিসাব (Poisha Exact)'
+                      : 'Smart Order Preview & Breakdown (Exact Poisha)'}
+                  </h2>
+                  <FunctionInfoBadge
+                    locale={locale}
+                    titleBn="পয়সা-নিখুঁত অর্ডার ও লাভ হিসাব"
+                    termEn="Poisha Exact Math"
+                    explanationBn="সব হিসাব পূর্ণ সংখ্যা পয়সায় (১ টাকা = ১০০ পয়সা) হয় যাতে কোনো দশমিক গড়মিল না থাকে। মোট প্রদেয় = পণ্য সাবটোটাল + ডেলিভারি চার্জ − ডিসকাউন্ট।"
+                    explanationEn="All calculations run in exact integer Poisha (1 BDT = 100 Poisha) with zero floating-point drift. Total Payable = Subtotal + Delivery − Discount."
+                    formula="Net Profit = Subtotal − Discount − COGS − Commission − Delivery Subsidy"
+                  />
+                </div>
 
                 <div className="space-y-2 text-xs">
                   <div className="flex items-center justify-between">
@@ -5267,6 +5309,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           accountLabel={`@${currentUser.username} · ${currentUser.roleSlug}`}
           initialDisplayNameBn={currentUser.displayNameBn}
           initialDisplayNameEn={currentUser.displayNameEn}
+          initialEmail={currentUser.email ?? ''}
+          initialPhone={currentUser.phone ?? ''}
           initialTotpActive={Boolean((currentUser.require2fa && currentUser.totpEnrolled) || authTwoFactorActive)}
           isBypassSession={isBypassSession}
           onProfileUpdated={fetchWorkspace}

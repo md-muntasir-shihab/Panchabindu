@@ -66,11 +66,23 @@ async function handlePOST(req: NextRequest) {
     }
 
     if (parsed.data.action === 'request') {
-      const result = await requestPasswordReset({
-        email: parsed.data.email,
-        scope: parsed.data.scope as ResetScope,
-        ip: getClientIpFromRequest(req),
-      });
+      const configuredAppUrl = process.env.APP_URL?.trim();
+      let derivedAppUrl = configuredAppUrl || undefined;
+      if (!derivedAppUrl && process.env.NODE_ENV !== 'production') {
+        try {
+          derivedAppUrl = new URL(req.url).origin;
+        } catch {
+          derivedAppUrl = undefined;
+        }
+      }
+      const result = await requestPasswordReset(
+        {
+          email: parsed.data.email,
+          scope: parsed.data.scope as ResetScope,
+          ip: getClientIpFromRequest(req),
+        },
+        { appUrl: derivedAppUrl }
+      );
       const status = result.success
         ? 200
         : result.reason === 'rate_limited'

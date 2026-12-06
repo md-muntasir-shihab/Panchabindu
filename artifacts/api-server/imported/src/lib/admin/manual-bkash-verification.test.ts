@@ -163,20 +163,47 @@ test('One-step advance verification: create + verify, idempotent, bounded by the
   );
 
   // 3. A new TrxID without a reason is refused under maker-checker...
+  const refusedTrxId = `${trxId}X`;
   const blocked = verifyAdvancePayment(ctx, {
     orderNo,
-    trxId: `${trxId}X`,
+    trxId: refusedTrxId,
     amountPoisha: 5000,
   });
   assert.equal(blocked.success, false);
   assert.equal(blocked.code, 'MAKER_CHECKER');
-  // ...but nothing was credited by the refused call.
+  // ...nothing was credited AND no orphan pending_verification row was left behind.
   assert.equal(
     readErpState().orders.find((o) => o.orderNo === orderNo)!.advancePaidPoisha,
     afterFirst.advancePaidPoisha
   );
+  assert.equal(
+    readErpState().manualBkashSubmissions.find(
+      (sub) => sub.orderNo === orderNo && sub.trxId === refusedTrxId
+    ),
+    undefined,
+    'a maker-checker refusal on a new TrxID must not leave an orphan pending row'
+  );
 
-  // 4. More than the outstanding balance is rejected up front.
+  // 4. Bangla digits and spaces in TrxID / sender phone normalize cleanly.
+  const asciiSuffix = Date.now().toString().slice(-6);
+  const bnSuffix = asciiSuffix.replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+  const bnTrx = `BK ${bnSuffix} 99`;
+  const bnNormalized = `BK${asciiSuffix}99`;
+  const bnVerified = verifyAdvancePayment(ctx, {
+    orderNo,
+    trxId: bnTrx,
+    amountPoisha: 5000,
+    senderPhone: '০১৭১১-০০২২৩৩',
+    reasonBn: OVERRIDE_REASON,
+  });
+  assert.equal(bnVerified.success, true, bnVerified.errorBn);
+  const bnClaim = readErpState().manualBkashSubmissions.find(
+    (sub) => sub.orderNo === orderNo && sub.trxId === bnNormalized
+  );
+  assert.ok(bnClaim, 'Bangla digits and spaces in TrxID must normalize to ASCII');
+  assert.equal(bnClaim?.status, 'approved');
+
+  // 5. More than the outstanding balance is rejected up front.
   const tooMuch = verifyAdvancePayment(ctx, {
     orderNo,
     trxId: `Y${Date.now().toString().slice(-9)}`,

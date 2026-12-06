@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiRequest } from '../http';
-import { POST } from '../../../app/api/admin/auth/route';
+import { GET, POST } from '../../../app/api/admin/auth/route';
 import { readAdminStore, writeAdminStore } from '../admin/phase4a-service';
 import { hashPassword, generateTotpCode, verifyAdminSessionToken } from './crypto-session';
 
@@ -10,6 +10,7 @@ import { hashPassword, generateTotpCode, verifyAdminSessionToken } from './crypt
 // the response's set-cookie header instead of the JSON body.
 
 const req = (body: object, cookie?: string, csrf?: string) => new ApiRequest('http://localhost/api/admin/auth', { method: 'POST', headers: { host: 'localhost', origin: 'http://localhost', 'content-type': 'application/json', ...(cookie ? { cookie } : {}), ...(csrf ? { 'x-csrf-token': csrf } : {}) }, body: JSON.stringify(body) });
+const getReq = (cookie?: string) => new ApiRequest('http://localhost/api/admin/auth', { method: 'GET', headers: { host: 'localhost', origin: 'http://localhost', ...(cookie ? { cookie } : {}) } });
 
 /** Extract the bg_admin_session value from a Response's set-cookie headers. */
 function sessionTokenFromResponse(response: Response): string | undefined {
@@ -45,9 +46,19 @@ test('self-service MFA setup, backup codes, password and session revocation', as
   assert.equal(invalid.status, 400);
   const enable = await POST(req({ action: 'enable_mfa', currentPassword: 'initial test password', totpCode: generateTotpCode(secret) }, cookie, first.csrfToken));
   assert.equal(enable.status, 200, await enable.clone().text());
-  const { recoveryBackupCodes } = await enable.json() as { recoveryBackupCodes: string[] };
+  const enableBody = await enable.json() as { recoveryBackupCodes: string[]; sessionRotated?: boolean; csrfToken?: string };
+  const { recoveryBackupCodes } = enableBody;
   assert.equal(recoveryBackupCodes.length, 8);
+  assert.equal(enableBody.sessionRotated, true);
+  assert.ok(enableBody.csrfToken, 'rotated session must supply a fresh csrfToken');
+  const rotatedToken = sessionTokenFromResponse(enable);
+  assert.ok(rotatedToken && rotatedToken !== firstToken, 'enable_mfa must rotate the session cookie');
   assert.equal(verifyAdminSessionToken(firstToken), null);
+  const meAfterEnable = await GET(getReq(`bg_admin_session=${rotatedToken}`));
+  assert.equal(meAfterEnable.status, 200);
+  const meBody = await meAfterEnable.json() as { authenticated: boolean; csrfToken?: string };
+  assert.equal(meBody.authenticated, true);
+  assert.ok(meBody.csrfToken, 'GET /api/admin/auth must return csrfToken for hydrated sessions');
   assert.equal((await login('initial test password')).status, 401);
   const backupLogin = await login('initial test password', recoveryBackupCodes[0]);
   assert.equal(backupLogin.status, 200, await backupLogin.clone().text());
@@ -70,4 +81,65 @@ test('self-service MFA setup, backup codes, password and session revocation', as
   assert.equal(verifyAdminSessionToken(changedToken), null);
   assert.equal((await login('initial test password')).status, 401);
   assert.equal((await login('another secure password')).status, 200);
+});
+
+test('own profile recovery email/phone update and 2FA-only first-login gate', async () => {
+  const store = readAdminStore();
+  const user = store.users.find(u => u.roleSlug === 'vendor')!;
+  user.passwordHash = hashPassword('custom user password');
+  user.mustChangePassword = false;
+  user.temporaryPasswordExpiresAt = null;
+  user.require2fa = true;
+  user.totpEnrolled = false;
+  user.failedLoginAttempts = 0;
+  user.lockedUntilIso = null;
+  writeAdminStore(store);
+
+  const gateLogin = await POST(req({ action: 'login', username: user.username, password: 'custom user password' }));
+  assert.equal(gateLogin.status, 200, await gateLogin.clone().text());
+  const gateData = await gateLogin.json() as { requiresFirstLoginGate?: boolean; totpSetupUri?: string; csrfToken?: string; user?: { userId: string } };
+  assert.equal(gateData.requiresFirstLoginGate, true);
+  assert.ok(gateData.totpSetupUri);
+  const gateToken = sessionTokenFromResponse(gateLogin);
+  assert.ok(gateToken);
+  const secret = new URL(gateData.totpSetupUri!).searchParams.get('secret')!;
+
+  // Completing 2FA-only gate without supplying newPassword must succeed.
+  const completed = await POST(
+    req(
+      {
+        action: 'complete_first_login',
+        userId: gateData.user?.userId ?? user.userId,
+        currentPassword: 'custom user password',
+        totpCode: generateTotpCode(secret),
+      },
+      `bg_admin_session=${gateToken}`,
+      gateData.csrfToken
+    )
+  );
+  assert.equal(completed.status, 200, await completed.clone().text());
+  const fullToken = sessionTokenFromResponse(completed);
+  const completedBody = await completed.json() as { csrfToken: string };
+  assert.ok(fullToken);
+
+  // Own profile update saves recovery email + phone and GET reflects them.
+  const updated = await POST(
+    req(
+      {
+        action: 'update_profile',
+        displayNameBn: 'ভেন্ডর প্রোফাইল টেস্ট',
+        displayNameEn: 'Vendor Profile Test',
+        email: 'vendor.recovery@panchabindu.test',
+        phone: '01799887766',
+      },
+      `bg_admin_session=${fullToken}`,
+      completedBody.csrfToken
+    )
+  );
+  assert.equal(updated.status, 200, await updated.clone().text());
+  const sessionCheck = await GET(getReq(`bg_admin_session=${fullToken}`));
+  assert.equal(sessionCheck.status, 200);
+  const sessionData = await sessionCheck.json() as { user?: { email?: string; phone?: string } };
+  assert.equal(sessionData.user?.email, 'vendor.recovery@panchabindu.test');
+  assert.equal(sessionData.user?.phone, '01799887766');
 });
