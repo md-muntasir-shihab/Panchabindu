@@ -1,7 +1,8 @@
-import { Suspense, lazy, useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
+import { Suspense, useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Route, Switch, Redirect, useLocation, useSearch, Router as WouterRouter } from 'wouter';
 import { ErrorBoundary } from '@/components/error-boundary';
+import { lazyWithRetry } from '@/lib/lazy-with-retry';
 import NotFound from '@/pages/not-found';
 import LoadingPage from '@/pages/loading';
 import ErrorPage from '@/pages/error-page';
@@ -14,10 +15,10 @@ import { ContactClient } from '@/components/storefront/contact-client';
 import { ShopCatalogClient } from '@/components/storefront/shop-catalog-client';
 import { OrderTrackingClient } from '@/components/storefront/order-tracking-client';
 import { ProductDetailClient } from '@/components/storefront/product-detail-client';
-const AdminErpClient = lazy(() =>
+const AdminErpClient = lazyWithRetry(() =>
   import('@/components/admin/admin-erp-client').then((m) => ({ default: m.AdminErpClient }))
 );
-const VendorClient = lazy(() =>
+const VendorClient = lazyWithRetry(() =>
   import('@/components/vendor/vendor-client').then((m) => ({ default: m.VendorClient }))
 );
 import { PageDataRefreshContext } from '@/lib/page-data/context';

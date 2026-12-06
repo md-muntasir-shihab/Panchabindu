@@ -1,0 +1,526 @@
+{
+  "generated_from": "http://localhost:3000/api/storefront",
+  "brand": {
+    "name_bn": "পঞ্চবিন্দু",
+    "name_en": "Panchabindu",
+    "tagline_bn": "বাংলাদেশের প্রিমিয়াম মাল্টি-ভেন্ডর কনসাইনমেন্ট স্টোর",
+    "tagline_en": "Bangladesh Premium Multi-Vendor Consignment Store",
+    "phone": "01711002233",
+    "email": "support@panchabindu.bd",
+    "whatsapp": "8801711002233",
+    "address_bn": "প্লট ১২, রোড ৪/এ, ধানমন্ডি আ/এ, ঢাকা-১২০৯",
+    "address_en": "Plot 12, Road 4/A, Dhanmondi R/A, Dhaka-1209",
+    "hours_bn": "সকাল ৯টা – রাত ১০টা (প্রতিদিন)",
+    "hours_en": "9 AM – 10 PM Everyday",
+    "accent": "#1B4332"
+  },
+  "hero": [
+    {
+      "image": "assets/img/hero-1.jpg",
+      "title_bn": "ঐতিহ্যবাহী তাঁত ও প্রিমিয়াম লাইফস্টাইল কালেকশন",
+      "title_en": "Authentic Handloom & Premium Lifestyle Collection",
+      "subtitle_bn": "দেশের সেরা কারিগর ও ভেরিফাইড সাপ্লায়ারদের থেকে সরাসরি কনসাইনমেন্ট কিউসি করা পণ্য। ৳১,৫০০+ অর্ডারে ফ্রি ডেলিভারি।",
+      "subtitle_en": "Direct QC-verified consignment products from top artisans across Bangladesh. Free delivery on orders over BDT 1,500.",
+      "badge_bn": "নতুন কালেকশন ২০২৬",
+      "badge_en": "New Collection 2026",
+      "cta_label_bn": "",
+      "cta_label_en": "",
+      "cta_href": "#unified-catalog",
+      "image_href": "/shop"
+    },
+    {
+      "image": "assets/img/hero-2.jpg",
+      "title_bn": "প্রতিটি সুতোয় বাংলার ঐতিহ্য",
+      "title_en": "Heritage in Every Thread",
+      "subtitle_bn": "রূপগঞ্জ ও নারায়ণগঞ্জের দক্ষ তাঁতিদের হাতে বোনা জামদানি — সরাসরি কারিগরের কাছ থেকে, মাঝখানে কোনো দালাল নেই।",
+      "subtitle_en": "Jamdani woven by master weavers of Rupganj and Narayanganj — straight from the loom, with no middlemen in between.",
+      "badge_bn": "কারিগরের হাতের কাজ",
+      "badge_en": "Artisan made",
+      "cta_label_bn": "তাঁতের কালেকশন",
+      "cta_label_en": "Shop handloom",
+      "cta_href": "/shop",
+      "image_href": "/shop"
+    },
+    {
+      "image": "assets/img/hero-3.jpg",
+      "title_bn": "ঘরে আনুন খাঁটি বাংলার স্বাদ",
+      "title_en": "Bring Home the Real Taste of Bengal",
+      "subtitle_bn": "সুন্দরবনের খাঁটি মধু, হাতে গড়া পিতলের প্রদীপ আর চামড়ার মানিব্যাগ — যাচাই করা কারিগরি, সারা দেশে ডেলিভারি।",
+      "subtitle_en": "Pure Sundarban honey, hand-cast brass lamps and full-grain leather — QC-checked, delivered across all 64 districts.",
+      "badge_bn": "প্রিমিয়াম লাইফস্টাইল",
+      "badge_en": "Premium lifestyle",
+      "cta_label_bn": "কালেকশন দেখুন",
+      "cta_label_en": "Explore collection",
+      "cta_href": "/shop",
+      "image_href": "/shop"
+    }
+  ],
+  "trust": [
+    {
+      "title_bn": "ক্যাশ অন ডেলিভারি সুবিধা",
+      "title_en": "Cash on Delivery Nationwide",
+      "desc_bn": "পণ্য হাতে পেয়ে যাচাই করে মূল্য পরিশোধ করুন",
+      "desc_en": "Inspect your parcel upon delivery before paying"
+    },
+    {
+      "title_bn": "৭ দিনের সহজ রিটার্ন নীতি",
+      "title_en": "7-Day Easy Return Policy",
+      "desc_bn": "ত্রুটিপূর্ণ পণ্যে বিনা খরচে দ্রুত রিটার্ন ও এক্সচেঞ্জ",
+      "desc_en": "Hassle-free return for any defective item within 7 days"
+    },
+    {
+      "title_bn": "১০০% কিউসি যাচাইকৃত পণ্য",
+      "title_en": "100% QC Verified Stock",
+      "desc_bn": "প্রতিটি পণ্য আমাদের ওয়্যারহাউসে ছবি ও ভিডিওসহ যাচাইকৃত",
+      "desc_en": "Every consignment item is inspected at our warehouse"
+    },
+    {
+      "title_bn": "৬৪ জেলায় দ্রুত ডেলিভারি",
+      "title_en": "64 Districts Coverage",
+      "desc_bn": "পাঠাও, স্টেডফাস্ট ও ডাক বিভাগের মাধ্যমে সারা দেশে ডেলিভারি",
+      "desc_en": "Pathao, Steadfast & Bangladesh Post Office coverage"
+    }
+  ],
+  "promo": {
+    "enabled": true,
+    "title_bn": "বিশেষ উৎসব ছাড় — কোড EID10 ব্যবহারে ১০% ডিসকাউন্ট (সর্বোচ্চ ৳৩০০)",
+    "title_en": "Festive Offer — Use code EID10 for 10% OFF (Up to BDT 300)",
+    "code": "EID10",
+    "label_bn": "১০% ছাড়",
+    "label_en": "10% OFF"
+  },
+  "announcement": {
+    "enabled": true,
+    "text_bn": "ঢাকার ভেতরে ২৪-৪৮ ঘণ্টায় এবং ঢাকার বাইরে ২-৪ কার্যদিবসে নিশ্চিত ডেলিভারি।",
+    "text_en": "Guaranteed delivery within 24-48h inside Dhaka and 2-4 days nationwide."
+  },
+  "story": {
+    "title_bn": "পঞ্চবিন্দু (PANCHABINDU) কীভাবে কাজ করে?",
+    "title_en": "How PANCHABINDU Works",
+    "p1_bn": "পঞ্চবিন্দু একটি আধুনিক মাল্টি-ভেন্ডর কনসাইনমেন্ট কমার্স প্ল্যাটফর্ম। আমরা বাংলাদেশের স্থানীয় তাঁতি, চাষী ও কারিগরদের সাথে সরাসরি কাজ করি। প্রতিটি পণ্য আমাদের নিজস্ব সেন্ট্রাল ওয়্যারহাউসে রিসিভ করে অভিজ্ঞ টিম দ্বারা গুণগত মান (QC) নিশ্চিত করার পর প্যাকেজিং ও ডেলিভারি করা হয়।",
+    "p1_en": "PANCHABINDU is a transparent consignment commerce platform connecting verified regional artisans with consumers nationwide. Every consignment lot undergoes strict physical quality checks at our central warehouse prior to customer dispatch.",
+    "p2_bn": "আমাদের প্রধান লক্ষ্য হলো—ক্রেতা যেন ঘরে বসেই শতভাগ খাঁটি পণ্য পান, এবং প্রান্তিক উৎপাদক যেন তাদের পণ্যের সঠিক ন্যায্যমূল্য ও সঠিক সময়ে পেমেন্ট পান।",
+    "p2_en": "Our mission is simple: ensure authentic provenance and fair trade for suppliers, while guaranteeing pristine product quality and peace of mind for every customer."
+  },
+  "navigation": [
+    {
+      "label_bn": "হোম",
+      "label_en": "Home",
+      "href": "/"
+    },
+    {
+      "label_bn": "কেনাকাটা",
+      "label_en": "Shop",
+      "href": "/shop"
+    },
+    {
+      "label_bn": "আমাদের পরিচিতি",
+      "label_en": "Our story",
+      "href": "/contact"
+    },
+    {
+      "label_bn": "অর্ডার ট্র্যাকিং",
+      "label_en": "Order Tracking",
+      "href": "/order-tracking"
+    }
+  ],
+  "footer_links": [
+    {
+      "label_bn": "সব পণ্য",
+      "label_en": "Shop all",
+      "href": "/shop"
+    },
+    {
+      "label_bn": "অ্যাকাউন্ট ও অর্ডার",
+      "label_en": "Account & orders",
+      "href": "/account"
+    },
+    {
+      "label_bn": "অর্ডার ট্র্যাকিং",
+      "label_en": "Order Tracking",
+      "href": "/order-tracking"
+    },
+    {
+      "label_bn": "যোগাযোগ",
+      "label_en": "Contact",
+      "href": "/contact"
+    }
+  ],
+  "sections": [
+    {
+      "type": "hero",
+      "enabled": true,
+      "order": 1,
+      "title_bn": "হিরো ব্যানার",
+      "title_en": "Hero Banner"
+    },
+    {
+      "type": "trust_strip",
+      "enabled": true,
+      "order": 2,
+      "title_bn": "আস্থার প্রতীক",
+      "title_en": "Trust Guarantees"
+    },
+    {
+      "type": "categories",
+      "enabled": true,
+      "order": 3,
+      "title_bn": "জনপ্রিয় ক্যাটাগরি",
+      "title_en": "Shop by Category"
+    },
+    {
+      "type": "featured_products",
+      "enabled": true,
+      "order": 4,
+      "title_bn": "ফিচার্ড পণ্যসমূহ",
+      "title_en": "Featured Products"
+    },
+    {
+      "type": "promo_banner",
+      "enabled": true,
+      "order": 5,
+      "title_bn": "ক্যাম্পেইন অফার",
+      "title_en": "Campaign Offer"
+    },
+    {
+      "type": "new_arrivals",
+      "enabled": true,
+      "order": 6,
+      "title_bn": "নতুন আগমন",
+      "title_en": "New Arrivals"
+    },
+    {
+      "type": "best_sellers",
+      "enabled": true,
+      "order": 7,
+      "title_bn": "সবচেয়ে বেশি বিক্রিত",
+      "title_en": "Best Sellers"
+    }
+  ],
+  "storefront": {
+    "collection_title_bn": "নির্বাচিত পণ্যসম্ভার",
+    "collection_title_en": "Considered essentials. Everyday favourites.",
+    "collection_subtitle_bn": "আপনার পছন্দের পণ্য খুঁজে নিন।",
+    "collection_subtitle_en": "Discover something worth bringing home.",
+    "copyright_bn": "© {year} {brand}। সর্বস্বত্ব সংরক্ষিত।",
+    "copyright_en": "© {year} {brand}. All rights reserved.",
+    "footer_note_bn": "",
+    "footer_note_en": ""
+  },
+  "categories": [
+    {
+      "slug": "traditional-wear",
+      "name_bn": "ঐতিহ্যবাহী পোশাক",
+      "name_en": "Traditional Wear",
+      "description_bn": "জামদানি, টাঙ্গাইল তাঁত ও প্রিমিয়াম পাঞ্জাবি কালেকশন",
+      "description_en": "Authentic Jamdani, Tangail handloom sarees & panjabis"
+    },
+    {
+      "slug": "leather-goods",
+      "name_bn": "লেদার ও ব্যাগ",
+      "name_en": "Leather & Bags",
+      "description_bn": "খাঁটি চামড়ার ওয়ালেট, অফিস ব্যাগ ও বেল্ট",
+      "description_en": "Genuine leather wallets, office bags & accessories"
+    },
+    {
+      "slug": "organic-food",
+      "name_bn": "অর্গানিক ফুড ও মধু",
+      "name_en": "Organic Food & Honey",
+      "description_bn": "সুন্দরবনের প্রাকৃতিক মধু, ঘি ও খাঁটি মসলা",
+      "description_en": "Sundarbans raw honey, pure cow ghee & organic spices"
+    },
+    {
+      "slug": "home-craft",
+      "name_bn": "হোম ডেকোর ও ক্রাফট",
+      "name_en": "Home Decor & Craft",
+      "description_bn": "নকশিকাঁথা, মাটির শোপিস ও জুট হ্যান্ডিক্রাফট",
+      "description_en": "Nakshi Kantha, terracotta & artisanal jute decor"
+    }
+  ],
+  "products": [
+    {
+      "slug": "dhakai-half-silk-jamdani-saree",
+      "name_bn": "ঢাকাই হাফ-সিল্ক জামদানি শাড়ি (হাতে বোনা)",
+      "name_en": "Dhakai Half-Silk Handwoven Jamdani Saree",
+      "description_bn": "নারায়ণগঞ্জের রূপগঞ্জের দক্ষ তাঁতিদের হাতে বোনা ৮৪ কাউন্টের ঢাকাই হাফ-সিল্ক জামদানি শাড়ি। উৎসব ও যেকোনো বিশেষ আয়োজনে পরার উপযোগী।",
+      "description_en": "84-count handwoven Dhakai Half-Silk Jamdani Saree crafted by master weavers in Rupganj.",
+      "category_slug": "traditional-wear",
+      "price": 2450,
+      "compare_price": 2800,
+      "sku": "BG-JAM-201",
+      "stock": 13,
+      "featured": true,
+      "free_delivery": true,
+      "sold": 48,
+      "rating": 4.9,
+      "review_count": 19,
+      "images": [
+        "https://picsum.photos/seed/jamdani-1/800/800",
+        "https://picsum.photos/seed/jamdani-2/800/800"
+      ],
+      "specs": [
+        {
+          "label_bn": "বুনন প্রকৃতি",
+          "label_en": "Weave Type",
+          "value_bn": "হাতে বোনা জামদানি",
+          "value_en": "Handloom Jamdani"
+        },
+        {
+          "label_bn": "দৈর্ঘ্য",
+          "label_en": "Length",
+          "value_bn": "১২ হাত (ব্লাউজ পিস সহ)",
+          "value_en": "5.5 Meters with Blouse Piece"
+        }
+      ],
+      "variants": [
+        {
+          "sku": "BG-JAM-201",
+          "title_bn": "মেরুন ও গোল্ডেন জরি",
+          "title_en": "Crimson & Golden Zari",
+          "price": 2450,
+          "compare_price": 2800,
+          "stock": 10,
+          "weight_grams": 550,
+          "image": "https://picsum.photos/seed/jamdani-1/800/800"
+        },
+        {
+          "sku": "BG-JAM-202",
+          "title_bn": "মিডনাইট ব্লু ও কপার জরি",
+          "title_en": "Midnight Blue & Copper Zari",
+          "price": 2450,
+          "compare_price": 2800,
+          "stock": 3,
+          "weight_grams": 550,
+          "image": "https://picsum.photos/seed/jamdani-2/800/800"
+        }
+      ]
+    },
+    {
+      "slug": "full-grain-cowhide-executive-wallet",
+      "name_bn": "ফুল-গ্রেইন কাউহাইড লেদার এক্সিকিউটিভ ওয়ালেট",
+      "name_en": "Full-Grain Cowhide Leather Executive Bi-Fold Wallet",
+      "description_bn": "১০০% এক্সপোর্ট কোয়ালিটি ফুল-গ্রেইন চামড়ায় তৈরি স্লিম ওয়ালেট। ৮টি কার্ড স্লট, ২টি ক্যাশ কম্পার্টমেন্ট এবং মজবুত সেলাই।",
+      "description_en": "100% export-grade full-grain cowhide leather bi-fold wallet with 8 card slots.",
+      "category_slug": "leather-goods",
+      "price": 750,
+      "compare_price": 900,
+      "sku": "BG-WAL-203",
+      "stock": 40,
+      "featured": true,
+      "free_delivery": false,
+      "sold": 92,
+      "rating": 4.9,
+      "review_count": 34,
+      "images": [
+        "https://picsum.photos/seed/wallet-1/800/800",
+        "https://picsum.photos/seed/wallet-2/800/800"
+      ],
+      "specs": [
+        {
+          "label_bn": "উপাদান",
+          "label_en": "Material",
+          "value_bn": "১০০% ফুল-গ্রেইন কাউহাইড লেদার",
+          "value_en": "100% Full-Grain Cowhide"
+        },
+        {
+          "label_bn": "ওয়ারেন্টি",
+          "label_en": "Warranty",
+          "value_bn": "২ বছরের স্টিচ ও লেদার গ্যারান্টি",
+          "value_en": "2-Year Leather Guarantee"
+        }
+      ],
+      "variants": [
+        {
+          "sku": "BG-WAL-203",
+          "title_bn": "ভিন্টেজ ব্রাউন",
+          "title_en": "Vintage Brown",
+          "price": 750,
+          "compare_price": 900,
+          "stock": 22,
+          "weight_grams": 200,
+          "image": "https://picsum.photos/seed/wallet-1/800/800"
+        },
+        {
+          "sku": "BG-WAL-204",
+          "title_bn": "ম্যাট ব্ল্যাক",
+          "title_en": "Matte Black",
+          "price": 750,
+          "compare_price": 900,
+          "stock": 18,
+          "weight_grams": 200,
+          "image": "https://picsum.photos/seed/wallet-2/800/800"
+        }
+      ]
+    },
+    {
+      "slug": "sundarbans-raw-khalisha-flower-honey",
+      "name_bn": "সুন্দরবনের প্রাকৃতিক খলিশা ফুলের মধু (আনপ্রসেসড)",
+      "name_en": "Sundarbans Raw Khalisha Flower Honey (Unprocessed)",
+      "description_bn": "সাতক্ষীরা রেঞ্জের মৌয়ালদের থেকে সংগৃহীত ১০০% প্রাকৃতিক ও ল্যাব-টেস্টেড খলিশা ফুলের মধু। কোনো কৃত্রিম চিনি বা প্রিজারভেটিভ নেই।",
+      "description_en": "100% raw, unprocessed Khalisha flower honey harvested directly from Satkhira range of the Sundarbans.",
+      "category_slug": "organic-food",
+      "price": 680,
+      "compare_price": 1400,
+      "sku": "BG-HNY-205",
+      "stock": 40,
+      "featured": true,
+      "free_delivery": false,
+      "sold": 135,
+      "rating": 5,
+      "review_count": 51,
+      "images": [
+        "https://picsum.photos/seed/honey-1/800/800",
+        "https://picsum.photos/seed/honey-2/800/800"
+      ],
+      "specs": [
+        {
+          "label_bn": "উৎস",
+          "label_en": "Origin",
+          "value_bn": "বুড়িগোয়ালিনী, সাতক্ষীরা রেঞ্জ",
+          "value_en": "Satkhira Range, Sundarbans"
+        },
+        {
+          "label_bn": "গুণগত মান",
+          "label_en": "Purity",
+          "value_bn": "ল্যাব টেস্টেড ও আনহিটেড",
+          "value_en": "Lab Verified Raw & Unheated"
+        }
+      ],
+      "variants": [
+        {
+          "sku": "BG-HNY-205",
+          "title_bn": "৫০০ গ্রাম কাঁচের জার",
+          "title_en": "500g Glass Jar",
+          "price": 680,
+          "compare_price": 750,
+          "stock": 26,
+          "weight_grams": 750,
+          "image": "https://picsum.photos/seed/honey-1/800/800"
+        },
+        {
+          "sku": "BG-HNY-206",
+          "title_bn": "১ কেজি ফ্যামিলি প্যাক",
+          "title_en": "1 KG Family Jar",
+          "price": 1250,
+          "compare_price": 1400,
+          "stock": 14,
+          "weight_grams": 1350,
+          "image": "https://picsum.photos/seed/honey-2/800/800"
+        }
+      ]
+    },
+    {
+      "slug": "jamalpur-hand-stitched-nakshi-kantha",
+      "name_bn": "জামালপুরের ঐতিহ্যবাহী হাতে সেলাই নকশিকাঁথা (কিং সাইজ)",
+      "name_en": "Jamalpur Hand-Stitched Cotton Nakshi Kantha (King Size)",
+      "description_bn": "জামালপুরের গ্রামীণ নারী শিল্পীদের নিখুঁত সূচিকর্মে তৈরি ১০০% সুতি কাপড়ের কিং সাইজ নকশিকাঁথা ও বেডকভার।",
+      "description_en": "100% pure cotton king-size Nakshi Kantha hand-embroidered by rural women artisans of Jamalpur.",
+      "category_slug": "home-craft",
+      "price": 1650,
+      "compare_price": 1900,
+      "sku": "BG-NK-207",
+      "stock": 7,
+      "featured": true,
+      "free_delivery": true,
+      "sold": 29,
+      "rating": 4.8,
+      "review_count": 14,
+      "images": [
+        "https://picsum.photos/seed/kantha-1/800/800",
+        "https://picsum.photos/seed/kantha-2/800/800"
+      ],
+      "specs": [
+        {
+          "label_bn": "মাপ",
+          "label_en": "Dimensions",
+          "value_bn": "৭.৫ ফিট × ৮.৫ ফিট (কিং সাইজ)",
+          "value_en": "7.5 ft x 8.5 ft (King Size)"
+        },
+        {
+          "label_bn": "কাপড়",
+          "label_en": "Fabric",
+          "value_bn": "১০০% সুতি পপলিন ৩ পরত",
+          "value_en": "3-Layer 100% Cotton Poplin"
+        }
+      ],
+      "variants": [
+        {
+          "sku": "BG-NK-207",
+          "title_bn": "টেরাকোটা রেড ও মাল্টি-থ্রেড",
+          "title_en": "Terracotta Red & Multi-Thread",
+          "price": 1650,
+          "compare_price": 1900,
+          "stock": 7,
+          "weight_grams": 1100,
+          "image": "https://picsum.photos/seed/kantha-1/800/800"
+        }
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "slug": "about",
+      "title_bn": "যোগাযোগ ও আমাদের পরিচিতি",
+      "title_en": "Contact & About Us",
+      "blocks_bn": [
+        "বাংলাদেশের তৃণমূল কারিগর ও গ্রাহকদের মাঝে নির্ভরযোগ্য, কিউসি-যাচাইকৃত কনসাইনমেন্ট প্ল্যাটফর্ম।",
+        "পঞ্চবিন্দু বাংলাদেশের একটি আধুনিক কনসাইনমেন্ট ই-কমার্স স্টোর। আমাদের প্রতিটি পণ্য ওয়্যারহাউসে যাচাই করার পর গ্রাহকের কাছে পাঠানো হয়।",
+        "পঞ্চবিন্দু একটি আধুনিক মাল্টি-ভেন্ডর কনসাইনমেন্ট কমার্স প্ল্যাটফর্ম। আমরা বাংলাদেশের স্থানীয় তাঁতি, চাষী ও কারিগরদের সাথে সরাসরি কাজ করি। প্রতিটি পণ্য আমাদের নিজস্ব সেন্ট্রাল ওয়্যারহাউসে রিসিভ করে অভিজ্ঞ টিম দ্বারা গুণগত মান (QC) নিশ্চিত করার পর প্যাকেজিং ও ডেলিভারি করা হয়।",
+        "আমাদের প্রধান লক্ষ্য হলো—ক্রেতা যেন ঘরে বসেই শতভাগ খাঁটি পণ্য পান, এবং প্রান্তিক উৎপাদক যেন তাদের পণ্যের সঠিক ন্যায্যমূল্য ও সঠিক সময়ে পেমেন্ট পান।"
+      ],
+      "blocks_en": [
+        "Reliable, QC-verified consignment platform bridging authentic artisans and valued customers.",
+        "Panchabindu is a modern consignment e-commerce store in Bangladesh where every item is QC-verified before dispatch.",
+        "PANCHABINDU is a transparent consignment commerce platform connecting verified regional artisans with consumers nationwide. Every consignment lot undergoes strict physical quality checks at our central warehouse prior to customer dispatch.",
+        "Our mission is simple: ensure authentic provenance and fair trade for suppliers, while guaranteeing pristine product quality and peace of mind for every customer."
+      ],
+      "story_title_bn": "পঞ্চবিন্দু (PANCHABINDU) কীভাবে কাজ করে?",
+      "story_title_en": "How PANCHABINDU Works"
+    },
+    {
+      "slug": "contact",
+      "title_bn": "যোগাযোগ",
+      "title_en": "Contact",
+      "blocks_bn": [
+        "অর্ডার, ডেলিভারি বা পণ্য নিয়ে যেকোনো প্রশ্নে সরাসরি আমাদের সাথে কথা বলুন — হেল্পলাইন প্রতিদিন খোলা।"
+      ],
+      "blocks_en": [
+        "Questions about an order, delivery or a product? Talk to us directly — the helpline is open every day."
+      ],
+      "contact_page": true
+    },
+    {
+      "slug": "privacy",
+      "title_bn": "গোপনীয়তা নীতি",
+      "title_en": "Privacy Policy",
+      "blocks_bn": [
+        "গ্রাহকের ফোন নম্বর ও ঠিকানা শুধুমাত্র ডেলিভারির কাজে ব্যবহৃত হয় এবং থার্ড-পার্টির কাছে কখনোই প্রকাশ করা হয় না।"
+      ],
+      "blocks_en": [
+        "Customer phone numbers and addresses are strictly used for order fulfillment and masked from third parties."
+      ]
+    },
+    {
+      "slug": "return_policy",
+      "title_bn": "রিটার্ন ও রিফান্ড নীতি",
+      "title_en": "Return & Refund Policy",
+      "blocks_bn": [
+        "ডেলিভারি ম্যানের সামনে পণ্য চেক করে নিন। কোনো ত্রুটি থাকলে তাৎক্ষণিক রিটার্ন অথবা ৭ দিনের মধ্যে এক্সচেঞ্জ সুবিধা পাবেন।"
+      ],
+      "blocks_en": [
+        "Please check your parcel in front of the delivery rider. Defective items are eligible for 7-day replacement or refund."
+      ]
+    },
+    {
+      "slug": "terms",
+      "title_bn": "শর্তাবলী",
+      "title_en": "Terms & Conditions",
+      "blocks_bn": [
+        "সঠিক ফোন নম্বর ও বিস্তারিত ঠিকানা দিয়ে অর্ডার নিশ্চিত করার জন্য অনুরোধ করা হচ্ছে।"
+      ],
+      "blocks_en": [
+        "Orders require a valid Bangladesh mobile number and complete delivery address."
+      ]
+    }
+  ]
+}

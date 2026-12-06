@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>কেনাকাটা — পঞ্চবিন্দু</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" />
+<link rel="stylesheet" href="../panchabindu/style.css" />
+<style>:root{--pb-accent:#1B4332}</style>
+</head>
+<body class="pb-storefront">
+<a class="pb-skip screen-reader-text" href="#pb-main">মূল কনটেন্টে যান</a>
+<div class="pb-announce">ঢাকার ভেতরে ২৪-৪৮ ঘণ্টায় এবং ঢাকার বাইরে ২-৪ কার্যদিবসে নিশ্চিত ডেলিভারি।</div>
+<header class="pb-header">
+  <div class="pb-container">
+    <div class="pb-header__row">
+      <a class="pb-brand" href="index.html" aria-label="পঞ্চবিন্দু">
+        <span class="pb-brand__mark" aria-hidden="true">প</span>
+        <span class="pb-brand__text">
+          <span class="pb-brand__name">পঞ্চবিন্দু</span>
+          <span class="pb-brand__tagline">বাংলাদেশের প্রিমিয়াম মাল্টি-ভেন্ডর কনসাইনমেন্ট স্টোর</span>
+        </span>
+      </a>
+      <nav class="pb-nav" aria-label="প্রধান মেনু">
+        <ul>
+          <li class=""><a href="index.html">হোম</a></li>
+          <li class="current-menu-item"><a href="shop.html">কেনাকাটা</a></li>
+          <li class=""><a href="#about">আমাদের পরিচিতি</a></li>
+          <li class=""><a href="#contact">যোগাযোগ</a></li>
+        </ul>
+      </nav>
+      <div class="pb-header__actions">
+        <button type="button" class="pb-icon-btn" data-pb-search-toggle aria-expanded="false" aria-controls="pb-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="screen-reader-text">সার্চ</span></button>
+        <span class="pb-lang" role="group" aria-label="ভাষা">
+          <a href="#" aria-current="true">বাংলা</a><a href="#" aria-current="false">EN</a>
+        </span>
+        <button type="button" class="pb-icon-btn pb-menu-btn" data-pb-menu-open aria-expanded="false" aria-controls="pb-drawer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="screen-reader-text">মেনু খুলুন</span></button>
+      </div>
+    </div>
+    <div class="pb-search" id="pb-search" data-open="false">
+      <form role="search" method="get" action="#">
+        <label class="screen-reader-text" for="pb-search-input">পণ্য খুঁজুন</label>
+        <input id="pb-search-input" type="search" placeholder="পণ্য বা ক্যাটাগরি খুঁজুন…" />
+        <button type="submit" class="pb-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg> খুঁজুন</button>
+      </form>
+    </div>
+  </div>
+</header>
+
+<div class="pb-drawer" id="pb-drawer" data-open="false" role="dialog" aria-modal="true" aria-label="মেনু">
+  <button type="button" class="pb-drawer__scrim" data-pb-menu-close aria-label="মেনু বন্ধ করুন"></button>
+  <div class="pb-drawer__panel">
+    <div class="pb-drawer__head">
+      <strong>পঞ্চবিন্দু</strong>
+      <button type="button" class="pb-icon-btn" data-pb-menu-close><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <ul><li><a href="index.html">হোম</a></li><li><a href="shop.html">কেনাকাটা</a></li><li><a href="#about">আমাদের পরিচিতি</a></li><li><a href="#contact">যোগাযোগ</a></li></ul>
+  </div>
+</div>
+
+<main id="pb-main">
+<div class="pb-container">
+  <div class="pb-page-head">
+    <h1 class="pb-page-head__title">নির্বাচিত পণ্যসম্ভার</h1>
+    <p class="pb-page-head__desc">আপনার পছন্দের পণ্য খুঁজে নিন।</p>
+  </div>
+
+  <nav class="pb-chips" aria-label="পণ্যের ক্যাটাগরি">
+    <a href="shop.html" aria-current="true">সব পণ্য</a>
+    <a href="shop.html">ঐতিহ্যবাহী পোশাক</a>
+    <a href="shop.html">লেদার ও ব্যাগ</a>
+    <a href="shop.html">অর্গানিক ফুড ও মধু</a>
+    <a href="shop.html">হোম ডেকোর ও ক্রাফট</a>
+  </nav>
+
+  <div class="pb-toolbar">
+    <span>৪ টি পণ্য</span>
+    <form method="get" action="shop.html">
+      <label class="screen-reader-text" for="pb-sort">সাজান</label>
+      <select id="pb-sort" name="sort">
+        <option>নতুন আগে</option>
+        <option>কম দাম আগে</option>
+        <option>বেশি দাম আগে</option>
+      </select>
+    </form>
+  </div>
+
+  <div class="pb-grid">
+    <article class="pb-card">
+  <a class="pb-card__media" href="product.html" tabindex="-1" aria-hidden="true">
+    <div class="pb-card__flags">
+      <span class="pb-badge pb-badge--accent">ফ্রি ডেলিভারি</span>
+      <span class="pb-badge pb-badge--terracotta">১৩% ছাড়</span>
+    </div>
+    <img src="https://picsum.photos/seed/jamdani-1/800/800" alt="" loading="lazy" width="640" height="640" onerror="this.src='../panchabindu/assets/img/product-placeholder.svg'" />
+  </a>
+  <div class="pb-card__body">
+    <h3 class="pb-card__title"><a href="product.html">ঢাকাই হাফ-সিল্ক জামদানি শাড়ি (হাতে বোনা)</a></h3>
+    <p class="pb-card__meta">★ ৪.৯ (১৯) · ৪৮টি বিক্রি</p>
+    <p class="pb-card__prices">
+      <span class="pb-card__price">৳২,৪৫০</span>
+      <span class="pb-card__compare">৳২,৮০০</span>
+    </p>
+  </div>
+</article>
+    <article class="pb-card">
+  <a class="pb-card__media" href="product.html" tabindex="-1" aria-hidden="true">
+    <div class="pb-card__flags">
+      
+      <span class="pb-badge pb-badge--terracotta">১৭% ছাড়</span>
+    </div>
+    <img src="https://picsum.photos/seed/wallet-1/800/800" alt="" loading="lazy" width="640" height="640" onerror="this.src='../panchabindu/assets/img/product-placeholder.svg'" />
+  </a>
+  <div class="pb-card__body">
+    <h3 class="pb-card__title"><a href="product.html">ফুল-গ্রেইন কাউহাইড লেদার এক্সিকিউটিভ ওয়ালেট</a></h3>
+    <p class="pb-card__meta">★ ৪.৯ (৩৪) · ৯২টি বিক্রি</p>
+    <p class="pb-card__prices">
+      <span class="pb-card__price">৳৭৫০</span>
+      <span class="pb-card__compare">৳৯০০</span>
+    </p>
+  </div>
+</article>
+    <article class="pb-card">
+  <a class="pb-card__media" href="product.html" tabindex="-1" aria-hidden="true">
+    <div class="pb-card__flags">
+      
+      <span class="pb-badge pb-badge--terracotta">৫১% ছাড়</span>
+    </div>
+    <img src="https://picsum.photos/seed/honey-1/800/800" alt="" loading="lazy" width="640" height="640" onerror="this.src='../panchabindu/assets/img/product-placeholder.svg'" />
+  </a>
+  <div class="pb-card__body">
+    <h3 class="pb-card__title"><a href="product.html">সুন্দরবনের প্রাকৃতিক খলিশা ফুলের মধু (আনপ্রসেসড)</a></h3>
+    <p class="pb-card__meta">★ ৫ (৫১) · ১৩৫টি বিক্রি</p>
+    <p class="pb-card__prices">
+      <span class="pb-card__price">৳৬৮০</span>
+      <span class="pb-card__compare">৳১,৪০০</span>
+    </p>
+  </div>
+</article>
+    <article class="pb-card">
+  <a class="pb-card__media" href="product.html" tabindex="-1" aria-hidden="true">
+    <div class="pb-card__flags">
+      <span class="pb-badge pb-badge--accent">ফ্রি ডেলিভারি</span>
+      <span class="pb-badge pb-badge--terracotta">১৩% ছাড়</span>
+    </div>
+    <img src="https://picsum.photos/seed/kantha-1/800/800" alt="" loading="lazy" width="640" height="640" onerror="this.src='../panchabindu/assets/img/product-placeholder.svg'" />
+  </a>
+  <div class="pb-card__body">
+    <h3 class="pb-card__title"><a href="product.html">জামালপুরের ঐতিহ্যবাহী হাতে সেলাই নকশিকাঁথা (কিং সাইজ)</a></h3>
+    <p class="pb-card__meta">★ ৪.৮ (১৪) · ২৯টি বিক্রি</p>
+    <p class="pb-card__prices">
+      <span class="pb-card__price">৳১,৬৫০</span>
+      <span class="pb-card__compare">৳১,৯০০</span>
+    </p>
+  </div>
+</article>
+  </div>
+</div>
+</main>
+
+<footer class="pb-footer">
+  <div class="pb-container">
+    <div class="pb-footer__grid">
+      <div>
+        <div class="pb-brand" style="margin-bottom:10px;">
+          <span class="pb-brand__mark" aria-hidden="true">প</span>
+          <span class="pb-brand__text"><span class="pb-brand__name">পঞ্চবিন্দু</span></span>
+        </div>
+        <p>বাংলাদেশের প্রিমিয়াম মাল্টি-ভেন্ডর কনসাইনমেন্ট স্টোর</p>
+        <p style="margin:0 0 4px;">01711002233</p>
+        <p style="margin:0 0 4px;">support@panchabindu.bd</p>
+        <p style="margin:0;">প্লট ১২, রোড ৪/এ, ধানমন্ডি আ/এ, ঢাকা-১২০৯</p>
+      </div>
+      <div>
+        <p class="pb-footer__title">দোকান</p>
+        <ul>
+          <li><a href="shop.html">সব পণ্য</a></li>
+          <li><a href="#about">আমাদের পরিচিতি</a></li>
+          <li><a href="#contact">যোগাযোগ</a></li>
+        </ul>
+      </div>
+      <div>
+        <p class="pb-footer__title">নীতিমালা</p>
+        <ul>
+          <li><a href="#">প্রাইভেসি পলিসি</a></li>
+          <li><a href="#">রিটার্ন ও রিফান্ড</a></li>
+          <li><a href="#">শর্তাবলী</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="pb-footer__bottom">
+      <span>© ২০২৬ পঞ্চবিন্দু। সর্বস্বত্ব সংরক্ষিত।</span>
+      <span>৳১,৫০০+ অর্ডারে ফ্রি ডেলিভারি</span>
+    </div>
+  </div>
+</footer>
+
+<a class="pb-float" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3a9 9 0 0 0-7.7 13.6L3 21l4.5-1.2A9 9 0 1 0 12 3Z"/><path d="M9 8.9c.3-.5.7-.6 1-.6.3 0 .5.1.6.5l.5 1.1c.1.2 0 .4-.1.6l-.4.4c-.1.2-.2.3 0 .6.4.6 1.1 1.3 1.8 1.6.3.1.4.1.6-.1l.4-.5c.2-.2.4-.2.6-.1l1.2.5c.3.1.4.3.4.5 0 .5-.4 1.2-.9 1.5-.5.3-1.2.3-2.1-.1-1.4-.5-2.9-2-3.4-3.4-.3-.8-.3-1.4 0-1.9Z"/></svg> হোয়াটসঅ্যাপ</a>
+
+<nav class="pb-bottom-nav" aria-label="দ্রুত লিংক">
+  <a href="index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m4 11 8-7 8 7"/><path d="M6 10v9h12v-9"/></svg> হোম</a>
+  <a href="shop.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 8h16l-1.2 11H5.2L4 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg> কেনাকাটা</a>
+  <a href="#contact"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 3h3l2 5-2 1.5a10 10 0 0 0 5 5L15.5 12l5 2v3a2 2 0 0 1-2.2 2A16 16 0 0 1 4 5.2 2 2 0 0 1 6 3Z"/></svg> যোগাযোগ</a>
+  <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3a9 9 0 0 0-7.7 13.6L3 21l4.5-1.2A9 9 0 1 0 12 3Z"/><path d="M9 8.9c.3-.5.7-.6 1-.6.3 0 .5.1.6.5l.5 1.1c.1.2 0 .4-.1.6l-.4.4c-.1.2-.2.3 0 .6.4.6 1.1 1.3 1.8 1.6.3.1.4.1.6-.1l.4-.5c.2-.2.4-.2.6-.1l1.2.5c.3.1.4.3.4.5 0 .5-.4 1.2-.9 1.5-.5.3-1.2.3-2.1-.1-1.4-.5-2.9-2-3.4-3.4-.3-.8-.3-1.4 0-1.9Z"/></svg> হোয়াটসঅ্যাপ</a>
+</nav>
+
+<script>window.pbData = { rotateMs: 3000 };</script>
+<script src="../panchabindu/assets/js/site.js"></script>
+<script src="../panchabindu/assets/js/hero.js"></script>
+</body>
+</html>

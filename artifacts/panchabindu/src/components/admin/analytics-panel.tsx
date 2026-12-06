@@ -1,12 +1,48 @@
+'use client';
+
 /**
  * Admin Analytics view — first-party consent-gated visitor, funnel & product interest metrics.
- * Uses only `.admin-theme` semantic tokens and workspace order totals for conversion counts.
+ * Uses `.admin-theme` semantic tokens, Recharts visualizations, Motion reveals, and server order counts.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Badge, Button, Card } from '../ui/primitives';
+import * as React from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import {
+  Activity,
+  AlertTriangle,
+  Clock,
+  Download,
+  Eye,
+  Filter,
+  Globe,
+  Monitor,
+  RefreshCw,
+  ShoppingCart,
+  Smartphone,
+  Tablet,
+  TrendingUp,
+  UserCheck,
+  Users,
+} from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
 import { downloadCsv } from '@/lib/analytics/csv';
+import {
+  buildAnalyticsConversionMetrics,
+  buildHourlyActivityMetrics,
+} from '@/lib/admin/sync-health-analytics';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
+import { Badge, Button, Card } from '../ui/primitives';
 
 type Locale = 'bn' | 'en';
 
@@ -94,15 +130,15 @@ const T = {
   retention: { bn: 'দিন রিটেনশন', en: 'd retention' },
   products: { bn: 'সর্বাধিক দেখা পণ্য', en: 'Top viewed products' },
   sources: { bn: 'ট্রাফিক সোর্স', en: 'Traffic sources' },
-  devices: { bn: 'ডিভাইস বিভাজন', en: 'Devices' },
+  devices: { bn: 'ডিভাইস বিভাজন', en: 'Device breakdown' },
   funnel: { bn: 'কনভার্সন ফানেল', en: 'Conversion funnel' },
-  hoursHeatmap: { bn: '২৪-ঘণ্টা ভিউ (ঢাকা সময়)', en: '24h activity heatmap (Dhaka)' },
+  hoursHeatmap: { bn: '২৪-ঘণ্টা অ্যাক্টিভিটি (ঢাকা সময়)', en: '24h activity (Dhaka UTC+6)' },
   storage: { bn: 'ইভেন্ট স্টোরেজ হেলথ', en: 'Event storage health' },
   storageOk: { bn: 'স্বাভাবিক', en: 'Within budget' },
   storageWarn: { bn: 'সতর্কতা: ৭০%+', en: 'Warning: 70%+' },
   csv: { bn: 'CSV ডাউনলোড', en: 'Download CSV' },
   empty: {
-    bn: 'এখনো কোনো ডেটা নেই (সম্মতি ছাড়া ট্র্যাকিং হয় না)।',
+    bn: 'এই সময়ে কোনো ভিজিটর ইভেন্ট নেই (সম্মতি ছাড়া ট্র্যাকিং হয় না)।',
     en: 'No visitor events recorded in this range (tracking runs only after consent).',
   },
   failed: { bn: 'অ্যানালিটিক্স লোড করা যায়নি', en: 'Failed to load analytics' },
@@ -113,22 +149,55 @@ function t(key: keyof typeof T, locale: Locale): string {
   return T[key][locale];
 }
 
-function Stat({
-  label,
+function AnimatedCount({
   value,
-  tone = 'ink',
+  locale,
+  className = '',
 }: {
-  label: string;
-  value: string | number;
-  tone?: 'ink' | 'danger' | 'success';
+  value: number;
+  locale: Locale;
+  className?: string;
 }) {
-  const toneCls =
-    tone === 'danger' ? 'text-danger' : tone === 'success' ? 'text-success' : 'text-ink';
+  const prefersReduced = useReducedMotion();
+  const [display, setDisplay] = React.useState(value);
+  const prevRef = React.useRef(value);
+
+  React.useEffect(() => {
+    if (prefersReduced) {
+      setDisplay(value);
+      prevRef.current = value;
+      return;
+    }
+    const startVal = prevRef.current;
+    const endVal = value;
+    if (startVal === endVal) {
+      setDisplay(endVal);
+      return;
+    }
+    let rafId = 0;
+    const duration = 500;
+    const startTime = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplay(Math.round(startVal + (endVal - startVal) * eased));
+      if (progress < 1) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        prevRef.current = endVal;
+      }
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      prevRef.current = endVal;
+    };
+  }, [value, prefersReduced]);
+
   return (
-    <Card surface="bg" padding="md" className="space-y-1">
-      <p className="text-[11px] text-muted truncate">{label}</p>
-      <p className={`text-xl font-bold font-mono tabular-nums ${toneCls}`}>{value}</p>
-    </Card>
+    <span className={`font-mono tabular-nums ${className}`}>
+      {formatLocaleNumber(display, locale)}
+    </span>
   );
 }
 
@@ -144,19 +213,22 @@ export function AnalyticsPanel({
   externalState,
   onExternalReload,
 }: AnalyticsPanelProps) {
+  const prefersReduced = useReducedMotion();
   const bn = locale === 'bn';
-  const [internalRange, setInternalRange] = useState(7);
+  const [internalRange, setInternalRange] = React.useState(7);
   const rangeDays = controlledRange ?? internalRange;
   const setRangeDays = onRangeDaysChange ?? setInternalRange;
 
-  const [internalData, setInternalData] = useState<AnalyticsOverviewDTO | null>(null);
-  const [internalState, setInternalState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [internalData, setInternalData] = React.useState<AnalyticsOverviewDTO | null>(null);
+  const [internalState, setInternalState] = React.useState<'loading' | 'ready' | 'error'>(
+    'loading',
+  );
 
   const usesExternal = externalData !== undefined || externalState !== undefined;
   const data = usesExternal ? (externalData ?? null) : internalData;
   const state = usesExternal ? (externalState ?? 'loading') : internalState;
 
-  const loadInternal = useCallback(async () => {
+  const loadInternal = React.useCallback(async () => {
     setInternalState('loading');
     try {
       const res = await fetch(`/api/admin/analytics?days=${rangeDays}`, {
@@ -172,18 +244,18 @@ export function AnalyticsPanel({
     }
   }, [rangeDays]);
 
-  useEffect(() => {
+  React.useEffect(() => {
     if (!usesExternal && isSuperAdmin) {
       void loadInternal();
     }
   }, [usesExternal, isSuperAdmin, loadInternal]);
 
-  const reload = useCallback(() => {
+  const reload = React.useCallback(() => {
     if (usesExternal && onExternalReload) return onExternalReload();
     return loadInternal();
   }, [usesExternal, onExternalReload, loadInternal]);
 
-  const productMap = useMemo(() => {
+  const productMap = React.useMemo(() => {
     const map = new Map<string, { name: string; sku: string }>();
     for (const p of products) {
       if (!p.productId) continue;
@@ -195,7 +267,7 @@ export function AnalyticsPanel({
     return map;
   }, [products, bn]);
 
-  const serverOrdersInRange = useMemo(() => {
+  const serverOrdersInRange = React.useMemo(() => {
     const cutoff = Date.now() - rangeDays * 24 * 3_600_000;
     return orders.filter((o) => {
       if (o.status === 'cancelled' || o.status === 'returned') return false;
@@ -205,15 +277,53 @@ export function AnalyticsPanel({
     }).length;
   }, [orders, rangeDays]);
 
-  const enrichedFunnel = useMemo(() => {
+  const enrichedFunnel = React.useMemo(() => {
     const base = data?.funnel ?? [];
     if (orders.length === 0) return base;
     return [...base, { step: 'server_orders', count: serverOrdersInRange }];
   }, [data?.funnel, orders.length, serverOrdersInRange]);
 
-  const funnelMax = useMemo(
-    () => Math.max(1, ...enrichedFunnel.map((f) => f.count)),
-    [enrichedFunnel],
+  const conversionSummary = React.useMemo(
+    () =>
+      buildAnalyticsConversionMetrics({
+        views: data?.views ?? 0,
+        uniqueVisitors: data?.uniqueVisitors ?? 0,
+        newVisitors: data?.newVisitors ?? 0,
+        returningVisitors: data?.returningVisitors ?? 0,
+        addToCarts: data?.addToCarts ?? 0,
+        serverOrdersCount: serverOrdersInRange,
+        funnel: enrichedFunnel,
+      }),
+    [data, serverOrdersInRange, enrichedFunnel],
+  );
+
+  const hourlyMetrics = React.useMemo(
+    () => buildHourlyActivityMetrics(data?.hourly ?? []),
+    [data?.hourly],
+  );
+
+  const trendSeries = React.useMemo(
+    () =>
+      (data?.series ?? []).map((s) => ({
+        ...s,
+        dayShort: s.day.slice(5),
+      })),
+    [data?.series],
+  );
+
+  const totalSourceSessions = React.useMemo(
+    () => Math.max(1, (data?.topSources ?? []).reduce((sum, s) => sum + s.sessions, 0)),
+    [data?.topSources],
+  );
+
+  const totalDeviceSessions = React.useMemo(
+    () => Math.max(1, (data?.devices ?? []).reduce((sum, d) => sum + d.sessions, 0)),
+    [data?.devices],
+  );
+
+  const maxProductViews = React.useMemo(
+    () => Math.max(1, ...(data?.topProducts ?? []).map((p) => p.views)),
+    [data?.topProducts],
   );
 
   if (!isSuperAdmin) {
@@ -227,35 +337,62 @@ export function AnalyticsPanel({
   return (
     <div className={embedded ? 'space-y-5' : 'space-y-6'}>
       {/* Controls bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {!embedded ? (
-          <div>
-            <h2 className="text-lg font-bold text-ink">{t('title', locale)}</h2>
-            <p className="text-xs text-muted">{t('subtitle', locale)}</p>
-          </div>
-        ) : (
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border bg-surface p-3.5">
+        <div>
+          {!embedded && <h2 className="text-base font-bold text-ink">{t('title', locale)}</h2>}
           <p className="text-xs text-muted">{t('subtitle', locale)}</p>
-        )}
+        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1 rounded-[var(--radius-md)] border border-border bg-surface p-0.5">
-            {RANGE_OPTIONS.map((opt) => (
-              <button
-                key={opt.days}
-                type="button"
-                onClick={() => setRangeDays(opt.days)}
-                aria-pressed={rangeDays === opt.days}
-                className={`min-h-[36px] px-3 rounded-[var(--radius-sm)] text-xs font-medium transition-colors cursor-pointer ${
-                  rangeDays === opt.days
-                    ? 'bg-ink text-bg font-semibold'
-                    : 'text-muted hover:text-ink'
-                }`}
-              >
-                {opt[locale]}
-              </button>
-            ))}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div
+            role="group"
+            aria-label={bn ? 'সময়সীমা নির্বাচন' : 'Select time window'}
+            className="inline-flex items-center gap-1 rounded-[var(--radius-md)] border border-border bg-bg p-1"
+          >
+            {RANGE_OPTIONS.map((opt) => {
+              const active = rangeDays === opt.days;
+              return (
+                <button
+                  key={opt.days}
+                  type="button"
+                  onClick={() => setRangeDays(opt.days)}
+                  aria-pressed={active}
+                  className={`relative min-h-[38px] px-3 rounded-[var(--radius-sm)] text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    active ? 'text-bg font-semibold' : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="analytics-range-pill"
+                      transition={
+                        prefersReduced
+                          ? { duration: 0 }
+                          : { type: 'spring', stiffness: 450, damping: 32 }
+                      }
+                      className="absolute inset-0 rounded-[var(--radius-sm)] bg-ink z-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10">{opt[locale]}</span>
+                </button>
+              );
+            })}
           </div>
+
+          {!embedded && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void reload()}
+              leftIcon={<RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />}
+            >
+              {bn ? 'রিফ্রেশ' : 'Refresh'}
+            </Button>
+          )}
+
           <Button
+            type="button"
             variant="outline"
             size="sm"
             onClick={() =>
@@ -266,6 +403,7 @@ export function AnalyticsPanel({
               ])
             }
             disabled={!data}
+            leftIcon={<Download className="w-3.5 h-3.5" aria-hidden="true" />}
           >
             {t('csv', locale)}
           </Button>
@@ -273,17 +411,26 @@ export function AnalyticsPanel({
       </div>
 
       {state === 'loading' && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6" aria-busy="true">
-          {Array.from({ length: 6 }, (_, i) => (
-            <Card key={i} surface="bg" padding="md" className="h-20 animate-pulse" />
-          ))}
+        <div className="space-y-4" aria-busy="true">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {Array.from({ length: 6 }, (_, i) => (
+              <div
+                key={i}
+                className="h-24 rounded-[var(--radius-md)] border border-border bg-surface animate-pulse"
+              />
+            ))}
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-7 h-64 rounded-[var(--radius-md)] border border-border bg-surface animate-pulse" />
+            <div className="lg:col-span-5 h-64 rounded-[var(--radius-md)] border border-border bg-surface animate-pulse" />
+          </div>
         </div>
       )}
 
       {state === 'error' && (
-        <Card surface="bg" padding="md" className="flex flex-wrap items-center justify-between gap-2">
+        <Card surface="surface" padding="md" className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-danger font-medium">{t('failed', locale)}</p>
-          <Button size="sm" variant="outline" onClick={() => void reload()}>
+          <Button type="button" size="sm" variant="outline" onClick={() => void reload()}>
             {t('retry', locale)}
           </Button>
         </Card>
@@ -297,39 +444,122 @@ export function AnalyticsPanel({
             </Card>
           ) : null}
 
-          {/* Overview stats — now includes explicit JS / API error telemetry */}
+          {/* 6 KPI Telemetry Cards */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <Stat
-              label={`${t('liveNow', locale)} · ${t('sessions', locale)}`}
-              value={formatLocaleNumber(data.liveNow, locale)}
-              tone="success"
-            />
-            <Stat label={t('views', locale)} value={formatLocaleNumber(data.views, locale)} />
-            <Stat label={t('visitors', locale)} value={formatLocaleNumber(data.uniqueVisitors, locale)} />
-            <Stat
-              label={`${t('newVisitors', locale)} / ${t('returning', locale)}`}
-              value={`${formatLocaleNumber(data.newVisitors, locale)} / ${formatLocaleNumber(data.returningVisitors, locale)}`}
-            />
-            <Stat label={t('atc', locale)} value={formatLocaleNumber(data.addToCarts, locale)} />
-            <Stat
-              label={t('errors', locale)}
-              value={formatLocaleNumber(data.jsErrors, locale)}
-              tone={data.jsErrors > 0 ? 'danger' : 'ink'}
-            />
+            <Card surface="surface" padding="md" className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-muted">
+                <span>{t('liveNow', locale)}</span>
+                <Activity className="w-3.5 h-3.5 text-success" aria-hidden="true" />
+              </div>
+              <p className="text-xl font-bold text-success">
+                <AnimatedCount value={data.liveNow} locale={locale} />
+              </p>
+              <p className="text-[11px] font-mono text-muted tabular-nums">
+                {formatLocaleNumber(data.sessions, locale)} {t('sessions', locale)}
+              </p>
+            </Card>
+
+            <Card surface="surface" padding="md" className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-muted">
+                <span>{t('views', locale)}</span>
+                <Eye className="w-3.5 h-3.5 text-ink" aria-hidden="true" />
+              </div>
+              <p className="text-xl font-bold text-ink">
+                <AnimatedCount value={data.views} locale={locale} />
+              </p>
+              <p className="text-[11px] font-mono text-muted tabular-nums">
+                {formatLocaleNumber(data.eventsStored, locale)} {bn ? 'ইভেন্ট' : 'events'}
+              </p>
+            </Card>
+
+            <Card surface="surface" padding="md" className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-muted">
+                <span>{t('visitors', locale)}</span>
+                <Users className="w-3.5 h-3.5 text-info" aria-hidden="true" />
+              </div>
+              <p className="text-xl font-bold text-ink">
+                <AnimatedCount value={data.uniqueVisitors} locale={locale} />
+              </p>
+              <p className="text-[11px] font-mono text-muted tabular-nums">
+                {bn ? 'অর্ডার কনভার্সন' : 'Order Conv.'}: {conversionSummary.visitorToOrderPercent}%
+              </p>
+            </Card>
+
+            <Card surface="surface" padding="md" className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-muted">
+                <span>
+                  {t('newVisitors', locale)} / {t('returning', locale)}
+                </span>
+                <UserCheck className="w-3.5 h-3.5 text-ink" aria-hidden="true" />
+              </div>
+              <p className="text-xl font-bold font-mono tabular-nums text-ink">
+                {formatLocaleNumber(data.newVisitors, locale)} /{' '}
+                {formatLocaleNumber(data.returningVisitors, locale)}
+              </p>
+              <div className="h-1.5 w-full rounded-[var(--radius-sm)] bg-bg overflow-hidden flex">
+                <div
+                  className="h-full bg-info"
+                  style={{ width: `${Math.max(0, 100 - conversionSummary.returningSharePercent)}%` }}
+                />
+                <div
+                  className="h-full bg-success"
+                  style={{ width: `${conversionSummary.returningSharePercent}%` }}
+                />
+              </div>
+            </Card>
+
+            <Card surface="surface" padding="md" className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-muted">
+                <span>{t('atc', locale)}</span>
+                <ShoppingCart className="w-3.5 h-3.5 text-warning" aria-hidden="true" />
+              </div>
+              <p className="text-xl font-bold text-ink">
+                <AnimatedCount value={data.addToCarts} locale={locale} />
+              </p>
+              <p className="text-[11px] font-mono text-muted tabular-nums">
+                {bn ? 'ভিউ→কার্ট' : 'View→Cart'}: {conversionSummary.viewToCartPercent}%
+              </p>
+            </Card>
+
+            <Card surface="surface" padding="md" className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-muted">
+                <span>{t('errors', locale)}</span>
+                <AlertTriangle
+                  className={`w-3.5 h-3.5 ${data.jsErrors > 0 ? 'text-danger' : 'text-success'}`}
+                  aria-hidden="true"
+                />
+              </div>
+              <p className={`text-xl font-bold ${data.jsErrors > 0 ? 'text-danger' : 'text-success'}`}>
+                <AnimatedCount value={data.jsErrors} locale={locale} />
+              </p>
+              <p className="text-[11px] text-muted">
+                {data.jsErrors === 0
+                  ? bn
+                    ? 'কোনো ফ্রন্টএন্ড ত্রুটি নেই'
+                    : 'Zero UI errors'
+                  : bn
+                    ? 'ক্লায়েন্ট ত্রুটি পর্যবেক্ষণ করুন'
+                    : 'Inspect storefront errors'}
+              </p>
+            </Card>
           </div>
 
           {/* Standalone storage health only when NOT embedded inside SyncHealthPanel */}
           {!embedded && data.storage && (
-            <Card surface="bg" padding="md" className="space-y-2">
+            <Card surface="surface" padding="md" className="space-y-2.5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <p className="text-sm font-bold text-ink">{t('storage', locale)}</p>
-                <Badge status={data.storage.eventsStored >= data.storage.warningAt ? 'warning' : 'success'}>
+                <Badge
+                  status={
+                    data.storage.eventsStored >= data.storage.warningAt ? 'warning' : 'success'
+                  }
+                >
                   {data.storage.eventsStored >= data.storage.warningAt
                     ? t('storageWarn', locale)
                     : t('storageOk', locale)}
                 </Badge>
               </div>
-              <div className="h-2 rounded-full border border-border bg-surface overflow-hidden">
+              <div className="h-2 rounded-[var(--radius-sm)] border border-border bg-bg overflow-hidden">
                 <div
                   className={`h-full ${
                     data.storage.eventsStored >= data.storage.warningAt ? 'bg-warning' : 'bg-ink'
@@ -346,35 +576,211 @@ export function AnalyticsPanel({
             </Card>
           )}
 
-          {/* Daily Trend + Conversion Funnel */}
-          <div className="grid gap-3 lg:grid-cols-2">
-            <Card surface="bg" padding="md" className="space-y-3">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <p className="text-sm font-bold text-ink">{bn ? 'দৈনিক ভিজিট ট্রেন্ড' : 'Daily traffic trend'}</p>
-                <p className="text-[11px] font-mono text-muted tabular-nums">
-                  {t('eventsStored', locale)}: {formatLocaleNumber(data.eventsStored, locale)} · {data.retentionDays}
+          {/* Row 1: Recharts Daily Trend + Animated Conversion Funnel */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <Card surface="surface" padding="md" className="lg:col-span-7 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+                <div className="flex items-center gap-1.5">
+                  <TrendingUp className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
+                  <h3 className="text-sm font-bold text-ink">
+                    {bn ? 'দৈনিক ভিজিট ও কার্ট ট্রেন্ড' : 'Daily Traffic & Add-to-Cart Trend'}
+                  </h3>
+                </div>
+                <span className="text-[11px] font-mono text-muted tabular-nums">
+                  {t('eventsStored', locale)}: {formatLocaleNumber(data.eventsStored, locale)} ·{' '}
+                  {data.retentionDays}
                   {t('retention', locale)}
-                </p>
+                </span>
               </div>
-              {data.series.length === 0 ? (
-                <p className="py-6 text-center text-xs text-muted">{t('empty', locale)}</p>
+
+              {trendSeries.length === 0 ? (
+                <div className="h-[230px] flex items-center justify-center rounded-[var(--radius-md)] border border-dashed border-border text-xs text-muted p-4 text-center">
+                  {t('empty', locale)}
+                </div>
               ) : (
-                <div className="flex h-28 items-end gap-1 pt-2">
-                  {data.series.map((s) => {
-                    const max = Math.max(1, ...data.series.map((x) => x.views));
+                <div className="h-[240px] w-full min-w-[220px]">
+                  <ResponsiveContainer width="100%" height="100%" minWidth={220} minHeight={210}>
+                    <AreaChart
+                      data={trendSeries}
+                      margin={{ top: 10, right: 10, left: -12, bottom: 0 }}
+                    >
+                      <CartesianGrid
+                        strokeDasharray="3 3"
+                        stroke="var(--color-border)"
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="dayShort"
+                        tick={{ fill: 'var(--color-muted)', fontSize: 11 }}
+                        tickLine={false}
+                        axisLine={{ stroke: 'var(--color-border)' }}
+                      />
+                      <YAxis
+                        tick={{ fill: 'var(--color-muted)', fontSize: 11 }}
+                        tickLine={false}
+                        axisLine={false}
+                        allowDecimals={false}
+                      />
+                      <Tooltip
+                        content={({ active, payload }) => {
+                          if (!active || !payload?.length) return null;
+                          const pt = payload[0].payload as (typeof trendSeries)[number];
+                          return (
+                            <div className="p-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-xs space-y-1">
+                              <p className="font-mono font-bold text-ink">{pt.day}</p>
+                              <p className="font-mono tabular-nums text-ink">
+                                {t('views', locale)}: <strong>{formatLocaleNumber(pt.views, locale)}</strong>
+                              </p>
+                              <p className="font-mono tabular-nums text-info">
+                                {t('sessions', locale)}:{' '}
+                                <strong>{formatLocaleNumber(pt.sessions, locale)}</strong>
+                              </p>
+                              <p className="font-mono tabular-nums text-success">
+                                {t('atc', locale)}:{' '}
+                                <strong>{formatLocaleNumber(pt.addToCarts, locale)}</strong>
+                              </p>
+                            </div>
+                          );
+                        }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="views"
+                        stroke="var(--color-ink)"
+                        strokeWidth={2}
+                        fill="var(--color-border)"
+                        fillOpacity={0.35}
+                        isAnimationActive={!prefersReduced}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="sessions"
+                        stroke="var(--color-info)"
+                        strokeWidth={1.75}
+                        fill="var(--color-info)"
+                        fillOpacity={0.12}
+                        isAnimationActive={!prefersReduced}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="addToCarts"
+                        stroke="var(--color-success)"
+                        strokeWidth={2}
+                        fill="var(--color-success)"
+                        fillOpacity={0.15}
+                        isAnimationActive={!prefersReduced}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </Card>
+
+            {/* Conversion Funnel */}
+            <Card surface="surface" padding="md" className="lg:col-span-5 space-y-3">
+              <div className="flex items-center justify-between gap-2 border-b border-border pb-2.5">
+                <div className="flex items-center gap-1.5">
+                  <Filter className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
+                  <h3 className="text-sm font-bold text-ink">{t('funnel', locale)}</h3>
+                </div>
+                <span className="text-[11px] font-mono text-muted">
+                  {bn ? `সর্বশেষ ${rangeDays} দিন` : `Last ${rangeDays}d`}
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                {conversionSummary.funnelWithRates.map((f, idx) => {
+                  const lbl = FUNNEL_LABELS[f.step]?.[locale] ?? f.step;
+                  const barWidth = Math.max(f.count > 0 ? 4 : 0, f.shareOfMaxPercent);
+                  return (
+                    <div key={f.step} className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-ink font-medium truncate">{lbl}</span>
+                        <div className="flex items-center gap-2 font-mono tabular-nums shrink-0">
+                          {f.stepConversionPercent !== null && (
+                            <span className="text-[11px] text-muted">
+                              → {f.stepConversionPercent}%
+                            </span>
+                          )}
+                          <strong className="text-ink">
+                            {formatLocaleNumber(f.count, locale)}
+                          </strong>
+                        </div>
+                      </div>
+                      <div className="h-2.5 rounded-[var(--radius-sm)] border border-border bg-bg overflow-hidden">
+                        <motion.div
+                          className={`h-full ${
+                            f.step === 'server_orders' ? 'bg-success' : 'bg-ink'
+                          }`}
+                          initial={
+                            prefersReduced ? { width: `${barWidth}%` } : { width: '0%' }
+                          }
+                          animate={{ width: `${barWidth}%` }}
+                          transition={{ duration: 0.5, delay: idx * 0.06 }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="pt-2 border-t border-border flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-muted tabular-nums">
+                <span>
+                  {bn ? 'ভিউ → কার্ট' : 'View → Cart'}:{' '}
+                  <strong className="text-ink">{conversionSummary.viewToCartPercent}%</strong>
+                </span>
+                <span>
+                  {bn ? 'কার্ট → অর্ডার' : 'Cart → Order'}:{' '}
+                  <strong className="text-success">{conversionSummary.cartToOrderPercent}%</strong>
+                </span>
+              </div>
+            </Card>
+          </div>
+
+          {/* Row 2: Top Products, Traffic Sources, Devices, 24h Dhaka Chart */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {/* Top Viewed Products */}
+            <Card surface="surface" padding="md" className="lg:col-span-6 space-y-3">
+              <div className="flex items-center justify-between border-b border-border pb-2.5">
+                <h3 className="text-sm font-bold text-ink">{t('products', locale)}</h3>
+                <span className="font-mono text-[11px] text-muted tabular-nums">
+                  {formatLocaleNumber(data.topProducts.length, locale)}
+                </span>
+              </div>
+
+              {data.topProducts.length === 0 ? (
+                <p className="text-xs text-muted py-6 text-center">{t('empty', locale)}</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {data.topProducts.slice(0, 7).map((p) => {
+                    const meta = productMap.get(p.productId);
+                    const avgDwellSec =
+                      p.dwellCount > 0 ? Math.round(p.dwellMs / p.dwellCount / 1000) : 0;
+                    const barPct = Math.max(4, Math.round((p.views / maxProductViews) * 100));
                     return (
                       <div
-                        key={s.day}
-                        className="flex-1 flex flex-col items-center gap-1 h-full justify-end"
-                        title={`${s.day}: ${s.views} views, ${s.addToCarts} ATC`}
+                        key={p.productId}
+                        className="p-2.5 rounded-[var(--radius-md)] border border-border bg-bg space-y-1.5 text-xs"
                       >
-                        <div
-                          className="w-full rounded-t-sm bg-ink/80"
-                          style={{ height: `${Math.max(4, Math.round((s.views / max) * 100))}%` }}
-                        />
-                        <span className="text-[9px] font-mono text-muted truncate max-w-full">
-                          {s.day.slice(5)}
-                        </span>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="block truncate font-semibold text-ink">
+                              {meta?.name ?? p.productId}
+                            </span>
+                            {meta?.sku && (
+                              <span className="font-mono text-[10px] text-muted">{meta.sku}</span>
+                            )}
+                          </div>
+                          <span className="shrink-0 font-mono tabular-nums text-muted">
+                            <strong className="text-ink">
+                              {formatLocaleNumber(p.views, locale)}
+                            </strong>{' '}
+                            {bn ? 'ভিউ' : 'views'} · {avgDwellSec}s {bn ? 'গড়' : 'avg'}
+                          </span>
+                        </div>
+                        <div className="h-1.5 rounded-[var(--radius-sm)] bg-surface overflow-hidden">
+                          <div className="h-full bg-ink" style={{ width: `${barPct}%` }} />
+                        </div>
                       </div>
                     );
                   })}
@@ -382,133 +788,173 @@ export function AnalyticsPanel({
               )}
             </Card>
 
-            <Card surface="bg" padding="md" className="space-y-3">
-              <div className="flex items-baseline justify-between gap-2">
-                <p className="text-sm font-bold text-ink">{t('funnel', locale)}</p>
-                <span className="text-[11px] font-mono text-muted">
-                  {bn ? `সর্বশেষ ${rangeDays} দিন` : `Last ${rangeDays}d`}
+            {/* 24h Dhaka Activity Bar Chart */}
+            <Card surface="surface" padding="md" className="lg:col-span-6 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+                <div className="flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
+                  <h3 className="text-sm font-bold text-ink">{t('hoursHeatmap', locale)}</h3>
+                </div>
+                <span className="text-[11px] font-mono text-muted tabular-nums">
+                  {bn ? 'পিক সময়:' : 'Peak:'} {String(hourlyMetrics.peakHour).padStart(2, '0')}:00 (
+                  {formatLocaleNumber(hourlyMetrics.peakViews, locale)})
                 </span>
               </div>
-              <div className="space-y-2.5">
-                {enrichedFunnel.map((f) => {
-                  const lbl = FUNNEL_LABELS[f.step]?.[locale] ?? f.step;
-                  const pct = Math.round((f.count / funnelMax) * 100);
-                  return (
-                    <div key={f.step} className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-ink font-medium">{lbl}</span>
-                        <span className="font-mono font-semibold tabular-nums text-ink">
-                          {formatLocaleNumber(f.count, locale)}
-                        </span>
-                      </div>
-                      <div className="h-2 rounded-full border border-border bg-surface overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${f.step === 'server_orders' ? 'bg-success' : 'bg-ink'}`}
-                          style={{ width: `${Math.max(f.count > 0 ? 3 : 0, pct)}%` }}
+
+              <div className="h-[190px] w-full min-w-[220px]">
+                <ResponsiveContainer width="100%" height="100%" minWidth={220} minHeight={170}>
+                  <BarChart
+                    data={hourlyMetrics.points}
+                    margin={{ top: 8, right: 6, left: -18, bottom: 0 }}
+                  >
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      stroke="var(--color-border)"
+                      vertical={false}
+                    />
+                    <XAxis
+                      dataKey="label"
+                      tick={{ fill: 'var(--color-muted)', fontSize: 10 }}
+                      tickLine={false}
+                      axisLine={{ stroke: 'var(--color-border)' }}
+                      interval={3}
+                    />
+                    <YAxis
+                      tick={{ fill: 'var(--color-muted)', fontSize: 10 }}
+                      tickLine={false}
+                      axisLine={false}
+                      allowDecimals={false}
+                    />
+                    <Tooltip
+                      cursor={{ fill: 'var(--color-bg)', opacity: 0.6 }}
+                      content={({ active, payload }) => {
+                        if (!active || !payload?.length) return null;
+                        const item = payload[0].payload as (typeof hourlyMetrics.points)[number];
+                        return (
+                          <div className="p-2 rounded-[var(--radius-sm)] border border-border bg-bg text-xs font-mono">
+                            {String(item.hour).padStart(2, '0')}:00 UTC+6 —{' '}
+                            <strong>{formatLocaleNumber(item.views, locale)}</strong>{' '}
+                            {bn ? 'ভিউ' : 'views'}
+                          </div>
+                        );
+                      }}
+                    />
+                    <Bar
+                      dataKey="views"
+                      radius={[3, 3, 0, 0]}
+                      isAnimationActive={!prefersReduced}
+                    >
+                      {hourlyMetrics.points.map((pt) => (
+                        <Cell
+                          key={pt.hour}
+                          fill={
+                            pt.hour === hourlyMetrics.peakHour && pt.views > 0
+                              ? 'var(--color-success)'
+                              : 'var(--color-ink)'
+                          }
                         />
-                      </div>
-                    </div>
-                  );
-                })}
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="grid grid-cols-12 gap-1 pt-1">
+                {hourlyMetrics.points.map((pt) => (
+                  <div
+                    key={pt.hour}
+                    title={`${String(pt.hour).padStart(2, '0')}:00 — ${pt.views} views`}
+                    className="h-2.5 rounded-[var(--radius-sm)] border border-border/50 bg-ink"
+                    style={{ opacity: pt.intensity }}
+                  />
+                ))}
               </div>
             </Card>
-          </div>
 
-          {/* Products / Sources / Devices / 24h Dhaka Heatmap */}
-          <div className="grid gap-3 lg:grid-cols-2">
-            <Card surface="bg" padding="md" className="space-y-2.5">
-              <p className="text-sm font-bold text-ink">{t('products', locale)}</p>
-              {data.topProducts.length === 0 ? (
-                <p className="text-xs text-muted">{t('empty', locale)}</p>
+            {/* Traffic Sources */}
+            <Card surface="surface" padding="md" className="lg:col-span-6 space-y-3">
+              <div className="flex items-center justify-between border-b border-border pb-2.5">
+                <div className="flex items-center gap-1.5">
+                  <Globe className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
+                  <h3 className="text-sm font-bold text-ink">{t('sources', locale)}</h3>
+                </div>
+                <span className="font-mono text-[11px] text-muted tabular-nums">
+                  {formatLocaleNumber(data.topSources.length, locale)}
+                </span>
+              </div>
+
+              {data.topSources.length === 0 ? (
+                <p className="text-xs text-muted py-5 text-center">{t('empty', locale)}</p>
               ) : (
-                <ul className="divide-y divide-border text-xs">
-                  {data.topProducts.slice(0, 8).map((p) => {
-                    const meta = productMap.get(p.productId);
-                    const avgDwellSec =
-                      p.dwellCount > 0 ? Math.round(p.dwellMs / p.dwellCount / 1000) : 0;
+                <div className="space-y-2">
+                  {data.topSources.slice(0, 8).map((s) => {
+                    const pct = Math.round((s.sessions / totalSourceSessions) * 100);
                     return (
-                      <li key={p.productId} className="py-1.5 flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="block truncate font-medium text-ink">
-                            {meta?.name ?? p.productId}
+                      <div key={s.source} className="space-y-1 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate font-medium text-ink">{s.source}</span>
+                          <span className="font-mono tabular-nums text-muted shrink-0">
+                            {formatLocaleNumber(s.sessions, locale)} ({pct}%)
                           </span>
-                          {meta?.sku && (
-                            <span className="font-mono text-[10px] text-muted">{meta.sku}</span>
-                          )}
                         </div>
-                        <span className="shrink-0 font-mono tabular-nums text-muted">
-                          {formatLocaleNumber(p.views, locale)} {bn ? 'ভিউ' : 'views'} · {avgDwellSec}s {bn ? 'গড়' : 'avg'}
-                        </span>
-                      </li>
+                        <div className="h-1.5 rounded-[var(--radius-sm)] bg-bg overflow-hidden">
+                          <div className="h-full bg-info" style={{ width: `${Math.max(3, pct)}%` }} />
+                        </div>
+                      </div>
                     );
                   })}
-                </ul>
+                </div>
               )}
             </Card>
 
-            <Card surface="bg" padding="md" className="space-y-2.5">
-              <p className="text-sm font-bold text-ink">{t('sources', locale)}</p>
-              {data.topSources.length === 0 ? (
-                <p className="text-xs text-muted">{t('empty', locale)}</p>
-              ) : (
-                <ul className="divide-y divide-border text-xs">
-                  {data.topSources.slice(0, 8).map((s) => (
-                    <li key={s.source} className="py-1.5 flex justify-between gap-2">
-                      <span className="truncate font-medium text-ink">{s.source}</span>
-                      <span className="font-mono tabular-nums text-muted">
-                        {formatLocaleNumber(s.sessions, locale)} {bn ? 'সেশন' : 'sessions'}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
+            {/* Devices Breakdown */}
+            <Card surface="surface" padding="md" className="lg:col-span-6 space-y-3">
+              <div className="flex items-center justify-between border-b border-border pb-2.5">
+                <div className="flex items-center gap-1.5">
+                  <Smartphone className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
+                  <h3 className="text-sm font-bold text-ink">{t('devices', locale)}</h3>
+                </div>
+                <span className="font-mono text-[11px] text-muted tabular-nums">
+                  {formatLocaleNumber(totalDeviceSessions === 1 && data.devices.length === 0 ? 0 : data.devices.reduce((sum, d) => sum + d.sessions, 0), locale)}{' '}
+                  {t('sessions', locale)}
+                </span>
+              </div>
 
-            <Card surface="bg" padding="md" className="space-y-2.5">
-              <p className="text-sm font-bold text-ink">{t('devices', locale)}</p>
               {data.devices.length === 0 ? (
-                <p className="text-xs text-muted">{t('empty', locale)}</p>
+                <p className="text-xs text-muted py-5 text-center">{t('empty', locale)}</p>
               ) : (
-                <ul className="divide-y divide-border text-xs">
-                  {data.devices.map((d) => (
-                    <li key={d.device} className="py-1.5 flex justify-between gap-2">
-                      <span className="capitalize font-medium text-ink">{d.device}</span>
-                      <span className="font-mono tabular-nums text-muted">
-                        {formatLocaleNumber(d.sessions, locale)} {bn ? 'সেশন' : 'sessions'}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                <div className="space-y-2.5">
+                  {data.devices.map((d) => {
+                    const pct = Math.round((d.sessions / totalDeviceSessions) * 100);
+                    const normalized = d.device.toLowerCase();
+                    const DeviceIcon = normalized.includes('mobile')
+                      ? Smartphone
+                      : normalized.includes('tablet')
+                        ? Tablet
+                        : Monitor;
+                    return (
+                      <div
+                        key={d.device}
+                        className="p-2.5 rounded-[var(--radius-md)] border border-border bg-bg space-y-1.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 capitalize font-semibold text-ink">
+                            <DeviceIcon className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
+                            {d.device}
+                          </span>
+                          <span className="font-mono tabular-nums text-muted">
+                            {formatLocaleNumber(d.sessions, locale)} {bn ? 'সেশন' : 'sessions'} ·{' '}
+                            <strong className="text-ink">{pct}%</strong>
+                          </span>
+                        </div>
+                        <div className="h-1.5 rounded-[var(--radius-sm)] bg-surface overflow-hidden">
+                          <div className="h-full bg-ink" style={{ width: `${Math.max(4, pct)}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
-            </Card>
-
-            <Card surface="bg" padding="md" className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-sm font-bold text-ink">{t('hoursHeatmap', locale)}</p>
-                <span className="text-[10px] font-mono text-muted">UTC+6</span>
-              </div>
-              <div className="grid grid-cols-12 gap-1">
-                {Array.from({ length: 24 }, (_, h) => {
-                  const count = data.hourly.find((x) => x.hour === h)?.views ?? 0;
-                  const max = Math.max(1, ...data.hourly.map((x) => x.views));
-                  const opacity = count === 0 ? 0.08 : 0.25 + (count / max) * 0.75;
-                  return (
-                    <div
-                      key={h}
-                      title={`${String(h).padStart(2, '0')}:00 — ${count} views`}
-                      className="aspect-square rounded-[var(--radius-sm)] border border-border/50 bg-ink"
-                      style={{ opacity }}
-                    />
-                  );
-                })}
-              </div>
-              <div className="flex justify-between text-[10px] font-mono text-muted">
-                <span>00h</span>
-                <span>06h</span>
-                <span>12h</span>
-                <span>18h</span>
-                <span>23h</span>
-              </div>
             </Card>
           </div>
         </>

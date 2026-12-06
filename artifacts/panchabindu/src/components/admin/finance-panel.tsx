@@ -1,13 +1,17 @@
 'use client';
 
 import * as React from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
+  BarChart3,
   CheckCircle2,
   Download,
   FileSpreadsheet,
   Flame,
   Percent,
+  Receipt,
+  Search,
   ShieldCheck,
   Tag,
   TrendingUp,
@@ -20,6 +24,16 @@ import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionarie
 import { formatPoishaToBdt, takaToPoisha } from '@/lib/money';
 import type { OrderSource } from '@/types/database.types';
 import type { PromoRuleInput } from '@/types/domain';
+import {
+  buildCashflowPipeline,
+  buildExpenseCategoryBreakdown,
+  buildPnlWaterfall,
+  rankChannelRoas,
+  rankProductMargins,
+  resolveDefaultFinanceTab,
+  resolveVisibleFinanceTabs,
+  type FinanceTabId,
+} from '@/lib/admin/finance-analytics';
 import type {
   ExpenseCategoryKey,
   ExpenseLedgerRecord,
@@ -34,9 +48,19 @@ import type {
 } from '@/lib/admin/phase7-service';
 import { resolveStockIntakeOptions } from '@/lib/admin/stock-intake-options';
 import { Badge, Button, Card, FunctionInfoBadge, Input } from '../ui/primitives';
+import {
+  AnimatedPercentCounter,
+  AnimatedPoishaCounter,
+  CourierEscrowCashflowMap,
+  EscrowMaturityPipelineCard,
+  ExpenseCategoryBreakdownChart,
+  FinanceRadialGauge,
+  PnlWaterfallChart,
+  ProductMarginRankingCard,
+  PromoVatSimulatorCard,
+} from './finance-visuals';
 
 type SupportedLocale = 'bn' | 'en';
-type FinanceSubTab = 'overview' | 'accounting' | 'promos';
 
 const EXPENSE_CATEGORY_LABELS: Record<string, { bn: string; en: string }> = {
   ad_spend: { bn: 'অ্যাড স্পেন্ড (বুস্টিং)', en: 'Ad Spend' },
@@ -54,6 +78,14 @@ const ORDER_CHANNEL_LABELS: Record<string, { bn: string; en: string }> = {
   phone_call: { bn: 'ফোন কল', en: 'Phone Call' },
   general: { bn: 'সাধারণ', en: 'General' },
   other: { bn: 'অন্যান্য', en: 'Other' },
+};
+
+const TAB_ICONS: Record<FinanceTabId, React.ComponentType<React.SVGProps<SVGSVGElement>>> = {
+  money_map: Wallet,
+  pnl: BarChart3,
+  expenses: TrendingUp,
+  vat_escrow: FileSpreadsheet,
+  promos: Tag,
 };
 
 export interface FinanceProduct360AndExpensesPanelProps {
@@ -92,6 +124,7 @@ export function FinanceProduct360AndExpensesPanel({
   availableOrderNos = [],
   onRefreshWorkspace,
 }: FinanceProduct360AndExpensesPanelProps) {
+  const prefersReduced = useReducedMotion();
   const isBn = locale === 'bn';
   const t = React.useCallback((bnText: string, enText: string) => (isBn ? bnText : enText), [isBn]);
 
@@ -100,7 +133,21 @@ export function FinanceProduct360AndExpensesPanel({
     [stockVariantOptions, product360],
   );
 
-  const [financeTab, setFinanceTab] = React.useState<FinanceSubTab>('overview');
+  const visibleTabs = React.useMemo(
+    () => resolveVisibleFinanceTabs(isSuperAdmin),
+    [isSuperAdmin],
+  );
+
+  const [financeTab, setFinanceTab] = React.useState<FinanceTabId>(() =>
+    resolveDefaultFinanceTab(isSuperAdmin),
+  );
+
+  React.useEffect(() => {
+    if (!visibleTabs.some((tab) => tab.id === financeTab)) {
+      setFinanceTab(resolveDefaultFinanceTab(isSuperAdmin));
+    }
+  }, [visibleTabs, financeTab, isSuperAdmin]);
+
   const [feedback, setFeedback] = React.useState<{
     type: 'success' | 'error';
     text: string;
@@ -139,7 +186,9 @@ export function FinanceProduct360AndExpensesPanel({
   const [submittingRefund, setSubmittingRefund] = React.useState(false);
   const [resolvingRefundId, setResolvingRefundId] = React.useState<string | null>(null);
 
-  // Promo Code Form State
+  // Promo Code Directory Filters + Form State
+  const [promoSearch, setPromoSearch] = React.useState<string>('');
+  const [promoStatusFilter, setPromoStatusFilter] = React.useState<'all' | 'active' | 'paused'>('all');
   const [promoCodeStr, setPromoCodeStr] = React.useState<string>('WINTER150');
   const [promoType, setPromoType] = React.useState<'percentage_bp' | 'fixed_poisha'>(
     'fixed_poisha',
@@ -170,6 +219,32 @@ export function FinanceProduct360AndExpensesPanel({
     return product360.find((p) => p.variantId === flashVariantId) ?? null;
   }, [product360, flashVariantId]);
 
+  // Derived Analytics View Models
+  const cashflowPipeline = React.useMemo(
+    () => buildCashflowPipeline(moneyMapPnl, executiveAccounting),
+    [moneyMapPnl, executiveAccounting],
+  );
+
+  const pnlWaterfall = React.useMemo(
+    () => buildPnlWaterfall(moneyMapPnl),
+    [moneyMapPnl],
+  );
+
+  const expenseBreakdown = React.useMemo(
+    () => buildExpenseCategoryBreakdown(expenses),
+    [expenses],
+  );
+
+  const rankedRoas = React.useMemo(
+    () => rankChannelRoas(moneyMapPnl?.channelRoas ?? []),
+    [moneyMapPnl],
+  );
+
+  const productMargins = React.useMemo(
+    () => rankProductMargins(product360),
+    [product360],
+  );
+
   const filteredExpenses = React.useMemo(() => {
     return expenses.filter((exp) => {
       if (expCategoryFilter !== 'all' && exp.category !== expCategoryFilter) return false;
@@ -183,6 +258,16 @@ export function FinanceProduct360AndExpensesPanel({
     [filteredExpenses],
   );
 
+  const filteredPromoCodes = React.useMemo(() => {
+    const q = promoSearch.trim().toUpperCase();
+    return promoCodes.filter((p) => {
+      if (promoStatusFilter === 'active' && !p.isActive) return false;
+      if (promoStatusFilter === 'paused' && p.isActive) return false;
+      if (q && !p.code.toUpperCase().includes(q)) return false;
+      return true;
+    });
+  }, [promoCodes, promoSearch, promoStatusFilter]);
+
   const pendingRefundCount = React.useMemo(
     () => customerRefunds.filter((r) => r.status === 'pending_approval').length,
     [customerRefunds],
@@ -192,6 +277,25 @@ export function FinanceProduct360AndExpensesPanel({
     () => promoCodes.filter((p) => p.isActive).length,
     [promoCodes],
   );
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, currentIdx: number) => {
+    if (visibleTabs.length === 0) return;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      const next = visibleTabs[(currentIdx + 1) % visibleTabs.length];
+      setFinanceTab(next.id);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const prev = visibleTabs[(currentIdx - 1 + visibleTabs.length) % visibleTabs.length];
+      setFinanceTab(prev.id);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setFinanceTab(visibleTabs[0].id);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setFinanceTab(visibleTabs[visibleTabs.length - 1].id);
+    }
+  };
 
   const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -509,99 +613,199 @@ export function FinanceProduct360AndExpensesPanel({
   }
 
   return (
-    <section className="space-y-6 pb-8 scroll-mt-24">
-      {/* Header + Sub-navigation */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-border pb-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-lg sm:text-xl font-bold text-ink tracking-tight">
-              {t('ফাইন্যান্স, মানি-ম্যাপ, ভ্যাট ও প্রোমো', 'Finance, Money Map, Accounting & Promo')}
-            </h1>
-            <FunctionInfoBadge
-              locale={locale}
-              titleBn="সমন্বিত ফাইন্যান্স মডিউল"
-              termEn="Poisha Accounting"
-              explanationBn="সমস্ত আর্থিক হিসাব পূর্ণসংখ্যা পয়সায় (১ টাকা = ১০০ পয়সা) সংরক্ষিত থাকে। কুরিয়ার ক্যাশ, ভেন্ডর এসক্রো দায়, ৫% ভ্যাট, খরচ/ROAS এবং মার্জিন-সেফ প্রোমো এখান থেকে নিয়ন্ত্রিত হয়।"
-              explanationEn="All financial balances are persisted as exact integer Poisha (1 BDT = 100 Poisha) across Money Map, Executive BDT Ledger, Vendor Escrow Liability, Expenses/ROAS, and Margin-Safe Promos."
-              formula="Net Retained Profit = Gross Commission - Promo Subsidy - 5% Margin VAT - Operating Expenses"
-              impactBn="রিয়েল-টাইম তরল ক্যাশ ও নিট লাভ-ক্ষতি সরাসরি নির্ধারণ করে; কোনো ভেন্ডর প্রদেয় পরিবর্তন করে না।"
-              impactEn="Maintains audit-grade cashflow visibility while strictly isolating vendor principal payables."
-            />
-          </div>
-          <p className="text-xs text-muted">
-            {isSuperAdmin
-              ? t(
-                  'মানি ম্যাপ, অটো নেট প্রফিট, এসক্রো দায়, ৫% ভ্যাট লেজার, গ্রাহক রিফান্ড, ROAS/CPO, প্রোমো কোড এবং ফ্ল্যাশ ক্যাম্পেইন',
-                  'Money Map, Auto Net P&L, Vendor Escrow Liability, 5% Margin VAT, Customer Refunds, ROAS/CPO, Promos & Margin-Safe Flash Campaigns',
-                )
-              : t(
-                  'চ্যানেল ROAS/CPO, অ্যাড স্পেন্ড লেজার এবং সক্রিয় প্রোমো ও ফ্ল্যাশ ক্যাম্পেইন',
-                  'Channel ROAS/CPO, Ad Spend Ledger, and Promo / Flash Campaigns',
-                )}
-          </p>
-        </div>
-
-        {/* Clean 3-tab selector (Product & Inventory Overview removed cleanly) */}
-        <div
-          role="tablist"
-          aria-label={t('ফাইন্যান্স বিভাগসমূহ', 'Finance workspace sections')}
-          className="flex items-center gap-1 overflow-x-auto rounded-[var(--radius-md)] border border-border bg-surface p-1 text-xs"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={financeTab === 'overview'}
-            onClick={() => setFinanceTab('overview')}
-            className={`min-h-[44px] px-3.5 rounded-[var(--radius-sm)] whitespace-nowrap shrink-0 font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-              financeTab === 'overview'
-                ? 'bg-ink text-bg font-semibold'
-                : 'text-muted hover:text-ink'
-            }`}
-          >
-            <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{t('মানি ম্যাপ, প্রফিট ও খরচ', 'Money Map, P&L & Expenses')}</span>
-          </button>
-
-          {isSuperAdmin && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={financeTab === 'accounting'}
-              onClick={() => setFinanceTab('accounting')}
-              className={`min-h-[44px] px-3.5 rounded-[var(--radius-sm)] whitespace-nowrap shrink-0 font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-                financeTab === 'accounting'
-                  ? 'bg-ink text-bg font-semibold'
-                  : 'text-muted hover:text-ink'
-              }`}
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{t('একাউন্টিং, এসক্রো ও ৫% ভ্যাট', 'Accounting, Escrow & 5% VAT')}</span>
-              {pendingRefundCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-[var(--radius-sm)] border border-current/30 text-[10px] font-mono tabular-nums">
-                  {formatLocaleNumber(pendingRefundCount, locale)}
-                </span>
-              )}
-            </button>
-          )}
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={financeTab === 'promos'}
-            onClick={() => setFinanceTab('promos')}
-            className={`min-h-[44px] px-3.5 rounded-[var(--radius-sm)] whitespace-nowrap shrink-0 font-medium transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-              financeTab === 'promos'
-                ? 'bg-ink text-bg font-semibold'
-                : 'text-muted hover:text-ink'
-            }`}
-          >
-            <Tag className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{t('প্রোমো ও ফ্ল্যাশ ক্যাম্পেইন', 'Promos & Flash Campaigns')}</span>
-            <span className="px-1.5 py-0.5 rounded-[var(--radius-sm)] border border-current/30 text-[10px] font-mono tabular-nums">
-              {formatLocaleNumber(activePromoCount, locale)}
+    <section className="space-y-5 pb-10 scroll-mt-24">
+      {/* ====================================================================
+          TOP EXECUTIVE HEADER + KPI PULSE + DEDICATED 5-TAB BAR
+         ==================================================================== */}
+      <div className="rounded-[var(--radius-lg)] border border-border bg-surface p-4 sm:p-5 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <span className="admin-eyebrow">
+              {t('পঞ্চবিন্দু ফাইন্যান্স ককপিট', 'Panchabindu Finance Cockpit')}
             </span>
-          </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl sm:text-2xl font-bold text-ink tracking-tight">
+                {t('ফাইন্যান্স, মানি ম্যাপ, ভ্যাট ও প্রোমো', 'Finance, Money Map, VAT & Promos')}
+              </h1>
+              <FunctionInfoBadge
+                locale={locale}
+                titleBn="সমন্বিত ফাইন্যান্স মডিউল"
+                termEn="Poisha Accounting"
+                explanationBn="সমস্ত আর্থিক হিসাব পূর্ণসংখ্যা পয়সায় (১ টাকা = ১০০ পয়সা) সংরক্ষিত থাকে। কুরিয়ার ক্যাশ, ভেন্ডর এসক্রো দায়, ৫% ভ্যাট, খরচ/ROAS এবং মার্জিন-সেফ প্রোমো এখান থেকে নিয়ন্ত্রিত হয়।"
+                explanationEn="All financial balances are persisted as exact integer Poisha (1 BDT = 100 Poisha) across Money Map, Auto P&L, 5% Margin VAT, Expenses/ROAS, and Margin-Safe Promos."
+                formula="Net Retained Profit = Gross Commission - Promo Subsidy - 5% Margin VAT - Operating Expenses"
+                impactBn="রিয়েল-টাইম তরল ক্যাশ ও নিট লাভ-ক্ষতি সরাসরি নির্ধারণ করে; কোনো ভেন্ডর প্রদেয় পরিবর্তন করে না।"
+                impactEn="Maintains audit-grade cashflow visibility while strictly isolating vendor principal payables."
+              />
+            </div>
+            <p className="text-xs text-muted">
+              {isSuperAdmin
+                ? t(
+                    'মানি ম্যাপ পাইপলাইন, P&L ওয়াটারফল, চ্যানেল ROAS, ৫% ভ্যাট, ৭-দিন এসক্রো ও প্রোমো মার্জিন সিমুলেটর',
+                    'Cashflow pipeline, P&L waterfall, channel ROAS, 5% margin VAT, 7-day escrow maturity & promo simulator',
+                  )
+                : t(
+                    'চ্যানেল ROAS/CPO, অ্যাড স্পেন্ড ব্রেকডাউন এবং মার্জিন-সেফ প্রোমো ও ফ্ল্যাশ ক্যাম্পেইন',
+                    'Channel ROAS/CPO, ad spend breakdown, and margin-safe promo & flash campaigns',
+                  )}
+            </p>
+          </div>
+
+          {/* Executive Quick Pulse Counters */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 lg:min-w-[480px]">
+            {isSuperAdmin ? (
+              <>
+                <div className="p-2.5 rounded-[var(--radius-md)] border border-border bg-bg">
+                  <span className="text-[11px] text-muted block truncate">
+                    {t('নিজস্ব তরল ক্যাশ', 'Own Liquid Cash')}
+                  </span>
+                  <AnimatedPoishaCounter
+                    valuePoisha={cashflowPipeline.ownLiquidCashPoisha}
+                    locale={locale}
+                    className={`mt-0.5 block text-sm sm:text-base font-bold ${
+                      cashflowPipeline.ownLiquidCashPoisha < 0 ? 'text-danger' : 'text-success'
+                    }`}
+                  />
+                </div>
+                <div className="p-2.5 rounded-[var(--radius-md)] border border-border bg-bg">
+                  <span className="text-[11px] text-muted block truncate">
+                    {t('অটো নেট P&L', 'Auto Net P&L')}
+                  </span>
+                  <AnimatedPoishaCounter
+                    valuePoisha={pnlWaterfall.netProfitPoisha}
+                    locale={locale}
+                    className={`mt-0.5 block text-sm sm:text-base font-bold ${
+                      pnlWaterfall.netProfitPoisha < 0 ? 'text-danger' : 'text-ink'
+                    }`}
+                  />
+                </div>
+                <div className="p-2.5 rounded-[var(--radius-md)] border border-border bg-bg">
+                  <span className="text-[11px] text-muted block truncate">
+                    {t('ভেন্ডর এসক্রো দায়', 'Escrow Owed')}
+                  </span>
+                  <AnimatedPoishaCounter
+                    valuePoisha={cashflowPipeline.totalEscrowOwedPoisha}
+                    locale={locale}
+                    className="mt-0.5 block text-sm sm:text-base font-bold text-warning"
+                  />
+                </div>
+                <div className="p-2.5 rounded-[var(--radius-md)] border border-border bg-bg">
+                  <span className="text-[11px] text-muted block truncate">
+                    {t('নিট মার্জিন %', 'Net Margin %')}
+                  </span>
+                  <AnimatedPercentCounter
+                    value={pnlWaterfall.netMarginPercent}
+                    locale={locale}
+                    className={`mt-0.5 block text-sm sm:text-base font-bold ${
+                      pnlWaterfall.netMarginPercent < 0 ? 'text-danger' : 'text-success'
+                    }`}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="p-2.5 rounded-[var(--radius-md)] border border-border bg-bg">
+                  <span className="text-[11px] text-muted block truncate">
+                    {t('মোট অ্যাড ও খরচ', 'Tracked Spend')}
+                  </span>
+                  <AnimatedPoishaCounter
+                    valuePoisha={expenseBreakdown.totalPoisha}
+                    locale={locale}
+                    className="mt-0.5 block text-sm sm:text-base font-bold text-ink"
+                  />
+                </div>
+                <div className="p-2.5 rounded-[var(--radius-md)] border border-border bg-bg">
+                  <span className="text-[11px] text-muted block truncate">
+                    {t('সক্রিয় প্রোমো', 'Active Promos')}
+                  </span>
+                  <span className="mt-0.5 block font-mono text-sm sm:text-base font-bold tabular-nums text-success">
+                    {formatLocaleNumber(activePromoCount, locale)}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-[var(--radius-md)] border border-border bg-bg">
+                  <span className="text-[11px] text-muted block truncate">
+                    {t('ফ্ল্যাশ ক্যাম্পেইন', 'Flash Campaigns')}
+                  </span>
+                  <span className="mt-0.5 block font-mono text-sm sm:text-base font-bold tabular-nums text-ink">
+                    {formatLocaleNumber(flashCampaigns.length, locale)}
+                  </span>
+                </div>
+                <div className="p-2.5 rounded-[var(--radius-md)] border border-border bg-bg">
+                  <span className="text-[11px] text-muted block truncate">
+                    {t('শীর্ষ চ্যানেল', 'Top Channel')}
+                  </span>
+                  <span className="mt-0.5 block font-mono text-sm sm:text-base font-bold text-ink truncate">
+                    {rankedRoas[0]?.roasMultiple ?? '—'}
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
         </div>
+
+        {/* Dedicated Animated 5-Tab Bar */}
+        <nav aria-label={t('ফাইন্যান্স ট্যাবসমূহ', 'Finance workspace tabs')} className="pt-1 border-t border-border">
+          <div
+            role="tablist"
+            aria-label={t('ফাইন্যান্স বিভাগসমূহ', 'Finance sections')}
+            className="flex items-center gap-1.5 overflow-x-auto scrollbar-none rounded-[var(--radius-md)] border border-border bg-bg p-1"
+          >
+            {visibleTabs.map((tab, idx) => {
+              const Icon = TAB_ICONS[tab.id];
+              const isActive = financeTab === tab.id;
+              const badgeCount =
+                tab.id === 'vat_escrow' && pendingRefundCount > 0
+                  ? pendingRefundCount
+                  : tab.id === 'promos'
+                    ? activePromoCount
+                    : null;
+
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  id={`finance-tab-${tab.id}`}
+                  aria-selected={isActive}
+                  aria-controls={`finance-panel-${tab.id}`}
+                  onClick={() => setFinanceTab(tab.id)}
+                  onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                  className={`relative min-h-[44px] px-3.5 sm:px-4 rounded-[var(--radius-sm)] whitespace-nowrap shrink-0 text-xs font-medium transition-colors cursor-pointer inline-flex items-center gap-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${
+                    isActive ? 'text-bg font-semibold' : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="finance-active-tab-pill"
+                      transition={
+                        prefersReduced
+                          ? { duration: 0 }
+                          : { type: 'spring', stiffness: 460, damping: 34 }
+                      }
+                      className="absolute inset-0 rounded-[var(--radius-sm)] bg-ink z-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <Icon className="w-3.5 h-3.5 relative z-10 shrink-0" aria-hidden="true" />
+                  <span className="relative z-10">{isBn ? tab.labelBn : tab.labelEn}</span>
+                  {badgeCount !== null && (
+                    <span
+                      className={`relative z-10 px-1.5 py-0.5 rounded-[var(--radius-sm)] border text-[10px] font-mono tabular-nums ${
+                        isActive
+                          ? 'border-bg/30 text-bg'
+                          : tab.id === 'vat_escrow' && pendingRefundCount > 0
+                            ? 'border-warning text-warning'
+                            : 'border-border text-muted'
+                      }`}
+                    >
+                      {formatLocaleNumber(badgeCount, locale)}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
       </div>
 
       {feedback && (
@@ -624,361 +828,532 @@ export function FinanceProduct360AndExpensesPanel({
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="underline cursor-pointer text-ink min-h-[36px] px-2"
+            className="underline cursor-pointer text-ink min-h-[36px] px-2 shrink-0"
           >
             {t('বন্ধ করুন', 'Dismiss')}
           </button>
         </div>
       )}
 
-      {/* ====================================================================
-          TAB 1: MONEY MAP, AUTO NET P&L, CHANNEL ROAS & EXPENSE LEDGER
-         ==================================================================== */}
-      {financeTab === 'overview' && (
-        <div className="space-y-6">
-          {/* Money Map & Auto Net Profit (Super Admin Only) */}
-          {isSuperAdmin && moneyMapPnl && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Money Map Card */}
-              <Card surface="surface" padding="md" className="lg:col-span-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-                  <div className="flex items-center gap-1.5">
-                    <Wallet className="w-4 h-4 text-ink" aria-hidden="true" />
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={financeTab}
+          role="tabpanel"
+          id={`finance-panel-${financeTab}`}
+          aria-labelledby={`finance-tab-${financeTab}`}
+          initial={prefersReduced ? false : { opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={prefersReduced ? undefined : { opacity: 0, y: -4 }}
+          transition={{ duration: prefersReduced ? 0 : 0.18 }}
+          className="space-y-6"
+        >
+          {/* ==================================================================
+              TAB 1: MONEY MAP (CASHFLOW PIPELINE, GAUGES & COD/ESCROW POSITIONS)
+             ================================================================== */}
+          {financeTab === 'money_map' && isSuperAdmin && (
+            <>
+              <CourierEscrowCashflowMap locale={locale} pipeline={cashflowPipeline} />
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                {/* Detailed Cash & Escrow Positions Grid */}
+                <Card surface="surface" padding="md" className="lg:col-span-7 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <Wallet className="w-4 h-4 text-ink" aria-hidden="true" />
+                      <h2 className="text-sm font-bold text-ink">
+                        {t('মানি ম্যাপ: কোথায় কত টাকা আটকে আছে', 'Money Map: Cash & Escrow Positions')}
+                      </h2>
+                      <FunctionInfoBadge
+                        locale={locale}
+                        titleBn="মানি ম্যাপ (Money Map)"
+                        termEn="Cash Liquidity Position"
+                        explanationBn="কুরিয়ারের পথে থাকা COD, ডেলিভারড কিন্তু অনাদায়ী COD, ভেন্ডর এসক্রো বকেয়া এবং প্ল্যাটফর্মের নিজস্ব প্রকৃত তরল ক্যাশের তাৎক্ষণিক মানচিত্র।"
+                        explanationEn="Real-time split showing COD still with couriers vs funds owed to vendors in escrow vs Panchagarh's net liquid working capital."
+                        formula="Own Liquid Cash = Cash Collected - Vendor Locked/Available Escrow - Disbursed"
+                        impactBn="তরল ক্যাশ নেগেটিভ বা কম হলে নতুন ভেন্ডর পেআউট ছাড়ার আগে কুরিয়ার রেমিট্যান্স সংগ্রহ নিশ্চিত করতে হয়।"
+                        impactEn="Guides whether courier remittance collection is needed before approving additional vendor payouts."
+                      />
+                    </div>
+                    <Badge status="info">{t('সুপার অ্যাডমিন', 'Super Admin')}</Badge>
+                  </div>
+
+                  {!moneyMapPnl ? (
+                    <p className="text-xs text-muted py-6 text-center">
+                      {t('মানি ম্যাপ ডেটা লোড হয়নি।', 'Money Map metrics are not available yet.')}
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg space-y-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-muted">
+                            {t('কুরিয়ার ইন-ট্রানজিট COD', 'Courier In-Transit COD')}
+                          </span>
+                          <FunctionInfoBadge
+                            locale={locale}
+                            titleBn="ইন-ট্রানজিট COD"
+                            termEn="In-Transit COD"
+                            explanationBn="রাইডারের হাতে থাকা চলমান ডেলিভারি পার্সেলের মোট COD মূল্য, যা এখনো গ্রাহকের কাছ থেকে সংগৃহীত বা নিষ্পত্তি হয়নি।"
+                            explanationEn="Total COD value of parcels currently shipped / out-for-delivery with couriers and not yet marked delivered."
+                            formula="Sum(Collectable COD of Shipped / In-Transit Parcels)"
+                            impactBn="পার্সেল ডেলিভারড হলে এই অঙ্ক কুরিয়ার রিসিভেবল ও ভেন্ডর লকড এসক্রোতে স্থানান্তরিত হয়।"
+                            impactEn="Converts into Courier Unsettled Receivable once the courier marks the parcel delivered."
+                          />
+                        </div>
+                        <p className="text-base font-bold text-ink">
+                          <AnimatedPoishaCounter
+                            valuePoisha={moneyMapPnl.courierInTransitCodPoisha}
+                            locale={locale}
+                          />
+                        </p>
+                      </div>
+
+                      <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg space-y-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-muted">
+                            {t('ডেলিভারড কিন্তু কুরিয়ারে বকেয়া', 'Delivered Unsettled COD')}
+                          </span>
+                          <FunctionInfoBadge
+                            locale={locale}
+                            titleBn="ডেলিভারড আনসেটেলড COD"
+                            termEn="Courier Receivable"
+                            explanationBn="গ্রাহক পণ্য বুঝে পেয়ে টাকা পরিশোধ করেছেন, কিন্তু কুরিয়ার কোম্পানি এখনো ব্যাংকের মাধ্যমে প্ল্যাটফর্ম অ্যাকাউন্টে টাকা জমা (Remit) দেয়নি।"
+                            explanationEn="Cash already collected from customers upon delivery by Pathao/Steadfast/BD Post but pending remittance into company bank."
+                            formula="Delivered COD Total - Remitted Courier Statements"
+                            impactBn="কুরিয়ার পেআউট মডিউলে রেমিট্যান্স রেকর্ড করা হলে এই বকেয়া কমে যায় এবং নিজস্ব ক্যাশ বাড়ে।"
+                            impactEn="Recording courier bank remittance statements settles this receivable into platform cash."
+                          />
+                        </div>
+                        <p className="text-base font-bold text-warning">
+                          <AnimatedPoishaCounter
+                            valuePoisha={moneyMapPnl.courierDeliveredUnsettledCodPoisha}
+                            locale={locale}
+                          />
+                        </p>
+                      </div>
+
+                      <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg space-y-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-muted">
+                            {t('ভেন্ডর লকড + উত্তোলনযোগ্য', 'Vendor Escrow Owed')}
+                          </span>
+                          <FunctionInfoBadge
+                            locale={locale}
+                            titleBn="ভেন্ডর এসক্রো বকেয়া"
+                            termEn="Vendor Liability"
+                            explanationBn="৭-দিনের রিটার্ন-সেফটি লক এবং উত্তোলনযোগ্য (Withdrawable) অবস্থায় ভেন্ডরদের প্রাপ্য মোট পাওনা — এটি কোম্পানির নিজস্ব লাভ নয়।"
+                            explanationEn="Combined 7-day maturity-hold balance and immediately withdrawable balance owed to consignors — not company profit."
+                            formula="Vendor Locked (7d Hold) + Vendor Available (Withdrawable)"
+                            impactBn="পেআউট অনুমোদন হলে ভেন্ডর অ্যাভেইলেবল থেকে কমে পরিশোধিত (Disbursed) হিসেবে যুক্ত হয়।"
+                            impactEn="Must stay backed by cash inflows to fulfill vendor withdrawal requests on schedule."
+                          />
+                        </div>
+                        <p className="text-base font-bold text-ink">
+                          <AnimatedPoishaCounter
+                            valuePoisha={
+                              moneyMapPnl.vendorLockedPoisha + moneyMapPnl.vendorAvailablePoisha
+                            }
+                            locale={locale}
+                          />
+                        </p>
+                      </div>
+
+                      <div className="p-3 border border-ink rounded-[var(--radius-md)] bg-surface space-y-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-muted font-semibold">
+                            {t('আনুমানিক নিজস্ব তরল ক্যাশ', 'Estimated Own Liquid Cash')}
+                          </span>
+                          <FunctionInfoBadge
+                            locale={locale}
+                            titleBn="নিজস্ব তরল ক্যাশ"
+                            termEn="Liquid Capital"
+                            explanationBn="সমস্ত আদায়কৃত অগ্রিম ও কুরিয়ার রেমিট্যান্স থেকে ভেন্ডর পাওনা বাদ দেওয়ার পর প্ল্যাটফর্মের ব্যবহারযোগ্য নিজস্ব নগদ তহবিল।"
+                            explanationEn="Estimated unrestricted liquid cash owned by the platform after reserving Vendor Escrow liabilities."
+                            formula="Collected Cash - Reserved Vendor Escrow Liabilities"
+                            impactBn="বিজ্ঞাপন বাজেট, প্যাকিং খরচ এবং জরুরি রিফান্ড কভারেজের ক্ষমতা নির্দেশ করে।"
+                            impactEn="Indicates safe headroom for ad spend, operations, and instant refund settlements."
+                          />
+                        </div>
+                        <p
+                          className={`text-base font-bold ${
+                            moneyMapPnl.estimatedOwnLiquidCashPoisha < 0
+                              ? 'text-danger'
+                              : 'text-success'
+                          }`}
+                        >
+                          <AnimatedPoishaCounter
+                            valuePoisha={moneyMapPnl.estimatedOwnLiquidCashPoisha}
+                            locale={locale}
+                          />
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </Card>
+
+                {/* Liquidity Coverage & Payout Safety Gauges */}
+                <Card surface="surface" padding="md" className="lg:col-span-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2 border-b border-border pb-2.5">
                     <h2 className="text-sm font-bold text-ink">
-                      {t('মানি ম্যাপ: কোথায় কত টাকা আটকে আছে', 'Money Map: Cash & Escrow Positions')}
+                      {t('তারল্য কভারেজ গেজ (Liquidity Gauges)', 'Liquidity Coverage Gauges')}
                     </h2>
-                    <FunctionInfoBadge
-                      locale={locale}
-                      titleBn="মানি ম্যাপ (Money Map)"
-                      termEn="Cash Liquidity Position"
-                      explanationBn="কুরিয়ারের পথে থাকা COD, ডেলিভারড কিন্তু অনাদায়ী COD, ভেন্ডর এসক্রো বকেয়া এবং প্ল্যাটফর্মের নিজস্ব প্রকৃত তরল ক্যাশের তাৎক্ষণিক মানচিত্র।"
-                      explanationEn="Real-time split showing COD still with couriers vs funds owed to vendors in escrow vs Panchagarh's net liquid working capital."
-                      formula="Own Liquid Cash = Cash Collected - Vendor Locked/Available Escrow - Disbursed"
-                      impactBn="তরল ক্যাশ নেগেটিভ বা কম হলে নতুন ভেন্ডর পেআউট ছাড়ার আগে কুরিয়ার রেমিট্যান্স সংগ্রহ নিশ্চিত করতে হয়।"
-                      impactEn="Guides whether courier remittance collection is needed before approving additional vendor payouts."
-                    />
-                  </div>
-                  <Badge status="info">{t('সুপার অ্যাডমিন', 'Super Admin')}</Badge>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg space-y-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-muted">
-                        {t('কুরিয়ার ইন-ট্রানজিট COD', 'Courier In-Transit COD')}
-                      </span>
-                      <FunctionInfoBadge
-                        locale={locale}
-                        titleBn="ইন-ট্রানজিট COD"
-                        termEn="In-Transit COD"
-                        explanationBn="রাইডারের হাতে থাকা চলমান ডেলিভারি পার্সেলের মোট COD মূল্য, যা এখনো গ্রাহকের কাছ থেকে সংগৃহীত বা নিষ্পত্তি হয়নি।"
-                        explanationEn="Total COD value of parcels currently shipped / out-for-delivery with couriers and not yet marked delivered."
-                        formula="Sum(Collectable COD of Shipped / In-Transit Parcels)"
-                        impactBn="পার্সেল ডেলিভারড হলে এই অঙ্ক কুরিয়ার রিসিভেবল ও ভেন্ডর লকড এসক্রোতে স্থানান্তরিত হয়।"
-                        impactEn="Converts into Courier Unsettled Receivable once the courier marks the parcel delivered."
-                      />
-                    </div>
-                    <p className="text-base font-bold font-mono text-ink tabular-nums">
-                      {formatPoishaToBdt(moneyMapPnl.courierInTransitCodPoisha, locale)}
-                    </p>
-                  </div>
-
-                  <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg space-y-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-muted">
-                        {t('ডেলিভারড কিন্তু কুরিয়ারে বকেয়া', 'Delivered Unsettled COD')}
-                      </span>
-                      <FunctionInfoBadge
-                        locale={locale}
-                        titleBn="ডেলিভারড আনসেটেলড COD"
-                        termEn="Courier Receivable"
-                        explanationBn="গ্রাহক পণ্য বুঝে পেয়ে টাকা পরিশোধ করেছেন, কিন্তু কুরিয়ার কোম্পানি এখনো ব্যাংকের মাধ্যমে প্ল্যাটফর্ম অ্যাকাউন্টে টাকা জমা (Remit) দেয়নি।"
-                        explanationEn="Cash already collected from customers upon delivery by Pathao/Steadfast/BD Post but pending remittance into company bank."
-                        formula="Delivered COD Total - Remitted Courier Statements"
-                        impactBn="কুরিয়ার পেআউট মডিউলে রেমিট্যান্স রেকর্ড করা হলে এই বকেয়া কমে যায় এবং নিজস্ব ক্যাশ বাড়ে।"
-                        impactEn="Recording courier bank remittance statements settles this receivable into platform cash."
-                      />
-                    </div>
-                    <p className="text-base font-bold font-mono text-warning tabular-nums">
-                      {formatPoishaToBdt(moneyMapPnl.courierDeliveredUnsettledCodPoisha, locale)}
-                    </p>
-                  </div>
-
-                  <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg space-y-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-muted">
-                        {t('ভেন্ডর লকড + উত্তোলনযোগ্য', 'Vendor Escrow Owed')}
-                      </span>
-                      <FunctionInfoBadge
-                        locale={locale}
-                        titleBn="ভেন্ডর এসক্রো বকেয়া"
-                        termEn="Vendor Liability"
-                        explanationBn="৭-দিনের রিটার্ন-সেফটি লক এবং উত্তোলনযোগ্য (Withdrawable) অবস্থায় ভেন্ডরদের প্রাপ্য মোট পাওনা — এটি কোম্পানির নিজস্ব লাভ নয়।"
-                        explanationEn="Combined 7-day maturity-hold balance and immediately withdrawable balance owed to consignors — not company profit."
-                        formula="Vendor Locked (7d Hold) + Vendor Available (Withdrawable)"
-                        impactBn="পেআউট অনুমোদন হলে ভেন্ডর অ্যাভেইলেবল থেকে কমে পরিশোধিত (Disbursed) হিসেবে যুক্ত হয়।"
-                        impactEn="Must stay backed by cash inflows to fulfill vendor withdrawal requests on schedule."
-                      />
-                    </div>
-                    <p className="text-base font-bold font-mono text-ink tabular-nums">
-                      {formatPoishaToBdt(
-                        moneyMapPnl.vendorLockedPoisha + moneyMapPnl.vendorAvailablePoisha,
-                        locale,
-                      )}
-                    </p>
-                  </div>
-
-                  <div className="p-3 border border-ink rounded-[var(--radius-md)] bg-surface space-y-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-muted font-semibold">
-                        {t('আনুমানিক নিজস্ব তরল ক্যাশ', 'Estimated Own Liquid Cash')}
-                      </span>
-                      <FunctionInfoBadge
-                        locale={locale}
-                        titleBn="নিজস্ব তরল ক্যাশ"
-                        termEn="Liquid Capital"
-                        explanationBn="সমস্ত আদায়কৃত অগ্রিম ও কুরিয়ার রেমিট্যান্স থেকে ভেন্ডর পাওনা বাদ দেওয়ার পর প্ল্যাটফর্মের ব্যবহারযোগ্য নিজস্ব নগদ তহবিল।"
-                        explanationEn="Estimated unrestricted liquid cash owned by the platform after reserving Vendor Escrow liabilities."
-                        formula="Collected Cash - Reserved Vendor Escrow Liabilities"
-                        impactBn="বিজ্ঞাপন বাজেট, প্যাকিং খরচ এবং জরুরি রিফান্ড কভারেজের ক্ষমতা নির্দেশ করে।"
-                        impactEn="Indicates safe headroom for ad spend, operations, and instant refund settlements."
-                      />
-                    </div>
-                    <p className="text-base font-bold font-mono text-success tabular-nums">
-                      {formatPoishaToBdt(moneyMapPnl.estimatedOwnLiquidCashPoisha, locale)}
-                    </p>
-                  </div>
-                </div>
-              </Card>
-
-              {/* Auto Net Profit Formula Card */}
-              <Card surface="surface" padding="md" className="lg:col-span-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-                  <div className="flex items-center gap-1.5">
-                    <h2 className="text-sm font-bold text-ink">
-                      {t('অটো নেট প্রফিট ব্রেকডাউন (P&L)', 'Auto Net Profit Breakdown (P&L)')}
-                    </h2>
-                    <FunctionInfoBadge
-                      locale={locale}
-                      titleBn="অটো নেট প্রফিট ফর্মুলা"
-                      termEn="Auto P&L"
-                      explanationBn="কেবল ডেলিভারিকৃত অর্ডারের বিক্রি থেকে সাপ্লায়ার প্রদেয়, প্রোমো ভর্তুকি, মার্কেটিং অ্যাড স্পেন্ড, প্যাকিং, রিটার্ন ক্ষতি এবং অফিস পরিচালনা খরচ বাদ দিয়ে প্রকৃত নিট মুনাফা বা ক্ষতি হিসাব করে।"
-                      explanationEn="Computes real operating profit or loss from delivered orders only, deducting supplier payables, promo subsidies, ad spend, packaging, courier return loss, damages, and office ops."
-                      formula="Gross Delivered - Supplier Payable - Promos - Ad Spend - Ops/Return Expenses"
-                      impactBn="বাতিল বা রিটার্ন হওয়া অর্ডারের বিক্রি এখানে যোগ হয় না; নতুন খরচ লেজারে যোগ করলেই তাৎক্ষণিক আপডেট হয়।"
-                      impactEn="Excludes cancelled/returned revenue; every saved expense entry updates this statement immediately."
-                    />
-                  </div>
-                  <Badge status={moneyMapPnl.isNetLoss ? 'danger' : 'success'}>
-                    {moneyMapPnl.isNetLoss
-                      ? t('নেট ক্ষতি (LOSS)', 'NET LOSS')
-                      : t('নেট মুনাফা (PROFIT)', 'NET PROFIT')}
-                  </Badge>
-                </div>
-
-                <div className="space-y-2 text-xs font-mono">
-                  <div className="flex justify-between gap-2">
-                    <span className="text-muted font-sans">
-                      {t('(+) ডেলিভারড গ্রস সেলস:', '(+) Delivered Gross Sales:')}
-                    </span>
-                    <span className="font-bold text-ink tabular-nums">
-                      {formatPoishaToBdt(moneyMapPnl.deliveredGrossSalesPoisha ?? 0, locale)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-muted font-sans">
-                      {t('(-) সাপ্লায়ার প্রদেয় (Payable):', '(-) Supplier Payable:')}
-                    </span>
-                    <span className="tabular-nums text-ink">
-                      -{formatPoishaToBdt(moneyMapPnl.totalSupplierPayablePoisha ?? 0, locale)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-muted font-sans">
-                      {t('(-) প্রোমো ডিসকাউন্ট ভর্তুকি:', '(-) Promo Subsidy:')}
-                    </span>
-                    <span className="tabular-nums text-ink">
-                      -{formatPoishaToBdt(moneyMapPnl.totalPromoDiscountPoisha ?? 0, locale)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-muted font-sans">
-                      {t('(-) মার্কেটিং ও অ্যাড স্পেন্ড:', '(-) Marketing & Ad Spend:')}
-                    </span>
-                    <span className="tabular-nums text-ink">
-                      -{formatPoishaToBdt(moneyMapPnl.totalAdSpendPoisha, locale)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-muted font-sans">
-                      {t(
-                        '(-) প্যাকেজিং, রিটার্ন লস, ড্যামেজ ও অফিস খরচ:',
-                        '(-) Packaging, Return Loss, Damage & Office Ops:',
-                      )}
-                    </span>
-                    <span className="tabular-nums text-ink">
-                      -
-                      {formatPoishaToBdt(
-                        (moneyMapPnl.totalPackagingCostPoisha ?? 0) +
-                          (moneyMapPnl.totalUnrecoveredCourierCostPoisha ?? 0) +
-                          (moneyMapPnl.totalDamageLossPoisha ?? 0) +
-                          (moneyMapPnl.totalOtherExpensesPoisha ?? 0),
-                        locale,
-                      )}
-                    </span>
-                  </div>
-                  <div className="pt-2.5 border-t border-border flex justify-between gap-2 text-sm font-bold">
-                    <span className="text-ink font-sans">
-                      {t('(=) চূড়ান্ত অটো নেট প্রফিট:', '(=) Auto Net Profit / Loss:')}
-                    </span>
-                    <span
-                      className={`tabular-nums ${
-                        moneyMapPnl.isNetLoss ? 'text-danger' : 'text-success'
-                      }`}
-                    >
-                      {formatPoishaToBdt(moneyMapPnl.autoNetProfitPoisha ?? 0, locale)}
-                    </span>
-                  </div>
-                </div>
-              </Card>
-            </div>
-          )}
-
-          {/* Channel ROAS/CPO + Expense Ledger & Add Expense Form */}
-          {moneyMapPnl && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Left: Channel ROAS + Filterable Expense Ledger */}
-              <Card surface="surface" padding="md" className="lg:col-span-7 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-                  <div className="flex items-center gap-1.5">
-                    <h2 className="text-sm font-bold text-ink">
-                      {t('চ্যানেল ভিত্তিক ROAS এবং Cost Per Order (CPO)', 'Channel ROAS & Cost Per Order (CPO)')}
-                    </h2>
-                    <FunctionInfoBadge
-                      locale={locale}
-                      titleBn="চ্যানেল ROAS ও CPO বিশ্লেষণ"
-                      termEn="ROAS / CPO"
-                      explanationBn="প্রতিটি সেলস চ্যানেল (স্টোরফ্রন্ট, ফেসবুক, ইনস্টাগ্রাম, হোয়াটসঅ্যাপ) থেকে কত টাকার অর্ডার আসছে বনাম কত টাকা বিজ্ঞাপনে ব্যয় হচ্ছে তার অনুপাত।"
-                      explanationEn="Measures return on ad spend (ROAS) and customer acquisition cost per order (CPO) broken down by acquisition channel."
-                      formula="ROAS = Channel Revenue ÷ Channel Ad Spend  |  CPO = Ad Spend ÷ Orders"
-                      impactBn="কোন চ্যানেলে বিজ্ঞাপন বাজেট বাড়ানো বা কমানো উচিত তা নির্ধারণ করে।"
-                      impactEn="Reveals profitable acquisition channels vs channels burning ad budget with high CPO."
-                    />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge status="neutral">{t('মার্কেটিং ও অ্যাডমিন', 'Marketing & Admin')}</Badge>
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
-                      onClick={() =>
-                        downloadCsv('channel-roas.csv', [
-                          ['channel', 'ordersCount', 'revenueBdt', 'adSpendBdt', 'cpoBdt', 'roas'],
-                          ...moneyMapPnl.channelRoas.map((ch) => [
-                            ch.source,
-                            ch.ordersCount,
-                            (ch.revenuePoisha / 100).toFixed(2),
-                            (ch.adSpendPoisha / 100).toFixed(2),
-                            ch.ordersCount > 0 ? (ch.cpoPoisha / 100).toFixed(2) : '0',
-                            ch.roasMultiple,
-                          ]),
-                        ])
-                      }
-                      leftIcon={<Download className="w-3.5 h-3.5" aria-hidden="true" />}
+                      onClick={() => setFinanceTab('vat_escrow')}
                     >
-                      {t('ROAS CSV', 'ROAS CSV')}
+                      {t('এসক্রো ও ভ্যাট', 'Open Escrow')}
                     </Button>
                   </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <FinanceRadialGauge
+                      label={t('এসক্রো ক্যাশ কভারেজ', 'Escrow Cash Coverage')}
+                      valuePercent={Math.min(100, cashflowPipeline.liquidityCoveragePercent)}
+                      displayText={`${cashflowPipeline.liquidityCoveragePercent}%`}
+                      subtitle={t(
+                        'সংগৃহীত ক্যাশ বনাম ভেন্ডর দায়',
+                        'Collected cash vs vendor escrow',
+                      )}
+                      tone={
+                        cashflowPipeline.liquidityCoveragePercent >= 100
+                          ? 'success'
+                          : cashflowPipeline.liquidityCoveragePercent >= 70
+                            ? 'warning'
+                            : 'danger'
+                      }
+                    />
+                    <FinanceRadialGauge
+                      label={t('উত্তোলনযোগ্য কভারেজ', 'Withdrawable Buffer')}
+                      valuePercent={Math.min(100, cashflowPipeline.withdrawableCoveragePercent)}
+                      displayText={`${cashflowPipeline.withdrawableCoveragePercent}%`}
+                      subtitle={t(
+                        `উত্তোলনযোগ্য: ${formatPoishaToBdt(cashflowPipeline.vendorAvailablePoisha, locale)}`,
+                        `Available: ${formatPoishaToBdt(cashflowPipeline.vendorAvailablePoisha, locale)}`,
+                      )}
+                      tone={
+                        cashflowPipeline.withdrawableCoveragePercent >= 100
+                          ? 'success'
+                          : cashflowPipeline.withdrawableCoveragePercent >= 60
+                            ? 'warning'
+                            : 'danger'
+                      }
+                    />
+                  </div>
+                </Card>
+              </div>
+            </>
+          )}
+
+          {/* ==================================================================
+              TAB 2: P&L WATERFALL, MARGIN GAUGES & PRODUCT360 PROFIT VS LOSS
+             ================================================================== */}
+          {financeTab === 'pnl' && isSuperAdmin && (
+            <>
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <div className="lg:col-span-8">
+                  <PnlWaterfallChart locale={locale} waterfall={pnlWaterfall} />
                 </div>
 
-                {/* Mobile ROAS Cards (no horizontal overflow on 360px) */}
-                <div className="sm:hidden space-y-2.5">
-                  {moneyMapPnl.channelRoas.map((ch) => (
-                    <div
-                      key={ch.source}
-                      className="p-3 rounded-[var(--radius-md)] border border-border bg-bg space-y-2 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-ink">
-                          {ORDER_CHANNEL_LABELS[ch.source]?.[locale] ?? ch.source}
-                        </span>
-                        <Badge status="success">{ch.roasMultiple} ROAS</Badge>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
-                        <div>
-                          <span className="text-muted block font-sans">{t('অর্ডার', 'Orders')}</span>
-                          <span className="font-semibold text-ink tabular-nums">
-                            {formatLocaleNumber(ch.ordersCount, locale)}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-muted block font-sans">{t('রেভিনিউ', 'Revenue')}</span>
-                          <span className="font-semibold text-ink tabular-nums">
-                            {formatPoishaToBdt(ch.revenuePoisha, locale)}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-muted block font-sans">{t('অ্যাড স্পেন্ড', 'Ad Spend')}</span>
-                          <span className="text-ink tabular-nums">
-                            {formatPoishaToBdt(ch.adSpendPoisha, locale)}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-muted block font-sans">CPO</span>
-                          <span className="text-ink tabular-nums">
-                            {ch.ordersCount > 0 ? formatPoishaToBdt(ch.cpoPoisha, locale) : '—'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <Card surface="surface" padding="md" className="lg:col-span-4 space-y-4">
+                  <div className="border-b border-border pb-2.5 flex items-center justify-between">
+                    <h2 className="text-sm font-bold text-ink">
+                      {t('মার্জিন ও ক্ষতি গেজ', 'Margin & Loss Gauges')}
+                    </h2>
+                    <Badge status={pnlWaterfall.netProfitPoisha < 0 ? 'danger' : 'success'}>
+                      {pnlWaterfall.netProfitPoisha < 0 ? t('ক্ষতি', 'Loss') : t('লাভ', 'Profit')}
+                    </Badge>
+                  </div>
 
-                {/* Desktop ROAS Table */}
-                <div className="hidden sm:block overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-border text-muted">
-                        <th className="py-2 px-2">{t('সোর্স চ্যানেল', 'Channel')}</th>
-                        <th className="py-2 px-2">{t('অর্ডার', 'Orders')}</th>
-                        <th className="py-2 px-2">{t('রেভিনিউ', 'Revenue')}</th>
-                        <th className="py-2 px-2">{t('অ্যাড স্পেন্ড', 'Ad Spend')}</th>
-                        <th className="py-2 px-2">CPO</th>
-                        <th className="py-2 px-2 text-right">ROAS</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border font-mono">
-                      {moneyMapPnl.channelRoas.map((ch) => (
-                        <tr key={ch.source}>
-                          <td className="py-2 px-2 font-sans font-bold text-ink">
-                            {ORDER_CHANNEL_LABELS[ch.source]?.[locale] ?? ch.source}
-                          </td>
-                          <td className="py-2 px-2 tabular-nums">
-                            {formatLocaleNumber(ch.ordersCount, locale)}
-                          </td>
-                          <td className="py-2 px-2 tabular-nums">
-                            {formatPoishaToBdt(ch.revenuePoisha, locale)}
-                          </td>
-                          <td className="py-2 px-2 tabular-nums">
-                            {formatPoishaToBdt(ch.adSpendPoisha, locale)}
-                          </td>
-                          <td className="py-2 px-2 tabular-nums">
-                            {ch.ordersCount > 0 ? formatPoishaToBdt(ch.cpoPoisha, locale) : '—'}
-                          </td>
-                          <td className="py-2 px-2 text-right font-bold text-success tabular-nums">
-                            {ch.roasMultiple}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-3">
+                    <FinanceRadialGauge
+                      label={t('নিট অপারেটিং মার্জিন %', 'Net Operating Margin %')}
+                      valuePercent={Math.max(0, Math.min(100, pnlWaterfall.netMarginPercent))}
+                      displayText={`${pnlWaterfall.netMarginPercent}%`}
+                      subtitle={t(
+                        `নিট P&L: ${formatPoishaToBdt(pnlWaterfall.netProfitPoisha, locale)}`,
+                        `Net P&L: ${formatPoishaToBdt(pnlWaterfall.netProfitPoisha, locale)}`,
+                      )}
+                      tone={
+                        pnlWaterfall.netMarginPercent <= 0
+                          ? 'danger'
+                          : pnlWaterfall.netMarginPercent >= 12
+                            ? 'success'
+                            : 'warning'
+                      }
+                    />
+                    <FinanceRadialGauge
+                      label={t('কুরিয়ার রিটার্ন ড্র্যাগ %', 'Courier Return Drag %')}
+                      valuePercent={Math.min(100, pnlWaterfall.returnDragPercent)}
+                      displayText={`${pnlWaterfall.returnDragPercent}%`}
+                      subtitle={t(
+                        'মোট ডেলিভারড বিক্রয়ের অনুপাতে',
+                        'Share of delivered gross sales',
+                      )}
+                      tone={
+                        pnlWaterfall.returnDragPercent >= 5
+                          ? 'danger'
+                          : pnlWaterfall.returnDragPercent >= 2
+                            ? 'warning'
+                            : 'success'
+                      }
+                    />
+                  </div>
+                </Card>
+              </div>
 
-                {/* Filterable Expense Ledger */}
-                <div className="pt-4 border-t border-border space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Exact Auto Net Profit Statement */}
+              {moneyMapPnl && (
+                <Card surface="surface" padding="md" className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
                     <div className="flex items-center gap-1.5">
-                      <h3 className="text-xs font-bold text-ink">
+                      <Receipt className="w-4 h-4 text-ink" aria-hidden="true" />
+                      <h2 className="text-sm font-bold text-ink">
+                        {t('অটো নেট প্রফিট ব্রেকডাউন (P&L)', 'Auto Net Profit Breakdown (P&L)')}
+                      </h2>
+                      <FunctionInfoBadge
+                        locale={locale}
+                        titleBn="অটো নেট প্রফিট ফর্মুলা"
+                        termEn="Auto P&L"
+                        explanationBn="কেবল ডেলিভারিকৃত অর্ডারের বিক্রি থেকে সাপ্লায়ার প্রদেয়, প্রোমো ভর্তুকি, মার্কেটিং অ্যাড স্পেন্ড, প্যাকিং, রিটার্ন ক্ষতি এবং অফিস পরিচালনা খরচ বাদ দিয়ে প্রকৃত নিট মুনাফা বা ক্ষতি হিসাব করে।"
+                        explanationEn="Computes real operating profit or loss from delivered orders only, deducting supplier payables, promo subsidies, ad spend, packaging, courier return loss, damages, and office ops."
+                        formula="Gross Delivered - Supplier Payable - Promos - Ad Spend - Ops/Return Expenses"
+                        impactBn="বাতিল বা রিটার্ন হওয়া অর্ডারের বিক্রি এখানে যোগ হয় না; নতুন খরচ লেজারে যোগ করলেই তাৎক্ষণিক আপডেট হয়।"
+                        impactEn="Excludes cancelled/returned revenue; every saved expense entry updates this statement immediately."
+                      />
+                    </div>
+                    <Badge status={moneyMapPnl.isNetLoss ? 'danger' : 'success'}>
+                      {moneyMapPnl.isNetLoss
+                        ? t('নেট ক্ষতি (LOSS)', 'NET LOSS')
+                        : t('নেট মুনাফা (PROFIT)', 'NET PROFIT')}
+                    </Badge>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2.5 text-xs font-mono">
+                    <div className="flex justify-between gap-2 py-1 border-b border-border/60">
+                      <span className="text-muted font-sans">
+                        {t('(+) ডেলিভারড গ্রস সেলস:', '(+) Delivered Gross Sales:')}
+                      </span>
+                      <span className="font-bold text-ink tabular-nums">
+                        {formatPoishaToBdt(moneyMapPnl.deliveredGrossSalesPoisha ?? 0, locale)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 py-1 border-b border-border/60">
+                      <span className="text-muted font-sans">
+                        {t('(-) সাপ্লায়ার প্রদেয় (Payable):', '(-) Supplier Payable:')}
+                      </span>
+                      <span className="tabular-nums text-ink">
+                        -{formatPoishaToBdt(moneyMapPnl.totalSupplierPayablePoisha ?? 0, locale)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 py-1 border-b border-border/60">
+                      <span className="text-muted font-sans">
+                        {t('(-) প্রোমো ডিসকাউন্ট ভর্তুকি:', '(-) Promo Subsidy:')}
+                      </span>
+                      <span className="tabular-nums text-warning">
+                        -{formatPoishaToBdt(moneyMapPnl.totalPromoDiscountPoisha ?? 0, locale)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 py-1 border-b border-border/60">
+                      <span className="text-muted font-sans">
+                        {t('(-) মার্কেটিং ও অ্যাড স্পেন্ড:', '(-) Marketing & Ad Spend:')}
+                      </span>
+                      <span className="tabular-nums text-danger">
+                        -{formatPoishaToBdt(moneyMapPnl.totalAdSpendPoisha, locale)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 py-1 border-b border-border/60">
+                      <span className="text-muted font-sans">
+                        {t(
+                          '(-) প্যাকেজিং, রিটার্ন লস, ড্যামেজ ও অফিস:',
+                          '(-) Packaging, Return Loss, Damage & Ops:',
+                        )}
+                      </span>
+                      <span className="tabular-nums text-danger">
+                        -{formatPoishaToBdt(pnlWaterfall.opsAndReturnTotalPoisha, locale)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2 py-1 text-sm font-bold">
+                      <span className="text-ink font-sans">
+                        {t('(=) চূড়ান্ত অটো নেট প্রফিট:', '(=) Auto Net Profit / Loss:')}
+                      </span>
+                      <span
+                        className={`tabular-nums ${
+                          moneyMapPnl.isNetLoss ? 'text-danger' : 'text-success'
+                        }`}
+                      >
+                        {formatPoishaToBdt(moneyMapPnl.autoNetProfitPoisha ?? 0, locale)}
+                      </span>
+                    </div>
+                  </div>
+                </Card>
+              )}
+
+              {/* Top Profitable vs Thin/Loss-Risk Product Margins */}
+              <ProductMarginRankingCard
+                locale={locale}
+                topProfitable={productMargins.topProfitable}
+                thinOrLossRisk={productMargins.thinOrLossRisk}
+                averageMarginPercent={productMargins.averageMarginPercent}
+              />
+            </>
+          )}
+
+          {/* ==================================================================
+              TAB 3: CHANNEL ROAS LEADERBOARD, EXPENSE BREAKDOWN & LEDGER
+             ================================================================== */}
+          {financeTab === 'expenses' && (
+            <>
+              {moneyMapPnl && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                  {/* Left: Channel ROAS Ranking */}
+                  <Card surface="surface" padding="md" className="lg:col-span-6 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+                      <div className="flex items-center gap-1.5">
+                        <h2 className="text-sm font-bold text-ink">
+                          {t(
+                            'চ্যানেল ROAS র‍্যাংকিং ও CPO',
+                            'Channel ROAS Ranking & CPO',
+                          )}
+                        </h2>
+                        <FunctionInfoBadge
+                          locale={locale}
+                          titleBn="চ্যানেল ROAS ও CPO বিশ্লেষণ"
+                          termEn="ROAS / CPO"
+                          explanationBn="প্রতিটি সেলস চ্যানেল (স্টোরফ্রন্ট, ফেসবুক, ইনস্টাগ্রাম, হোয়াটসঅ্যাপ) থেকে কত টাকার অর্ডার আসছে বনাম কত টাকা বিজ্ঞাপনে ব্যয় হচ্ছে তার অনুপাত।"
+                          explanationEn="Ranks acquisition channels by Return on Ad Spend (ROAS) and Cost Per Order (CPO)."
+                          formula="ROAS = Channel Revenue ÷ Channel Ad Spend  |  CPO = Ad Spend ÷ Orders"
+                          impactBn="কোন চ্যানেলে বিজ্ঞাপন বাজেট বাড়ানো বা কমানো উচিত তা নির্ধারণ করে।"
+                          impactEn="Reveals profitable acquisition channels vs channels burning ad budget."
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          downloadCsv('channel-roas.csv', [
+                            ['channel', 'ordersCount', 'revenueBdt', 'adSpendBdt', 'cpoBdt', 'roas'],
+                            ...rankedRoas.map((ch) => [
+                              ch.source,
+                              ch.ordersCount,
+                              (ch.revenuePoisha / 100).toFixed(2),
+                              (ch.adSpendPoisha / 100).toFixed(2),
+                              ch.ordersCount > 0 ? (ch.cpoPoisha / 100).toFixed(2) : '0',
+                              ch.roasMultiple,
+                            ]),
+                          ])
+                        }
+                        leftIcon={<Download className="w-3.5 h-3.5" aria-hidden="true" />}
+                      >
+                        {t('ROAS CSV', 'ROAS CSV')}
+                      </Button>
+                    </div>
+
+                    {rankedRoas.length === 0 ? (
+                      <p className="text-xs text-muted py-8 text-center border border-dashed border-border rounded-[var(--radius-md)]">
+                        {t('চ্যানেল ROAS ডেটা এখনো নেই।', 'No channel ROAS records yet.')}
+                      </p>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {rankedRoas.map((ch, idx) => (
+                          <div
+                            key={ch.source}
+                            className="p-3 rounded-[var(--radius-md)] border border-border bg-bg space-y-2 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="font-mono text-[11px] text-muted">
+                                  #{idx + 1}
+                                </span>
+                                <span className="font-bold text-ink">
+                                  {ORDER_CHANNEL_LABELS[ch.source]?.[locale] ?? ch.source}
+                                </span>
+                                <span className="font-mono text-[11px] text-muted tabular-nums">
+                                  ({ch.revenueSharePercent}% {t('শেয়ার', 'share')})
+                                </span>
+                              </div>
+                              <Badge
+                                status={
+                                  ch.healthTier === 'strong'
+                                    ? 'success'
+                                    : ch.healthTier === 'moderate'
+                                      ? 'warning'
+                                      : 'danger'
+                                }
+                              >
+                                {ch.roasMultiple} ROAS
+                              </Badge>
+                            </div>
+
+                            <div className="h-1.5 w-full rounded-[var(--radius-sm)] bg-surface overflow-hidden">
+                              <motion.div
+                                className={`h-full ${
+                                  ch.healthTier === 'strong'
+                                    ? 'bg-success'
+                                    : ch.healthTier === 'moderate'
+                                      ? 'bg-warning'
+                                      : 'bg-danger'
+                                }`}
+                                initial={
+                                  prefersReduced
+                                    ? { width: `${ch.revenueSharePercent}%` }
+                                    : { width: '0%' }
+                                }
+                                animate={{ width: `${ch.revenueSharePercent}%` }}
+                                transition={{ duration: 0.45, delay: idx * 0.05 }}
+                              />
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-2 font-mono text-[11px] tabular-nums">
+                              <div>
+                                <span className="text-muted block font-sans">
+                                  {t('অর্ডার', 'Orders')}
+                                </span>
+                                <strong className="text-ink">
+                                  {formatLocaleNumber(ch.ordersCount, locale)}
+                                </strong>
+                              </div>
+                              <div>
+                                <span className="text-muted block font-sans">
+                                  {t('রেভিনিউ / অ্যাড', 'Rev / Ad')}
+                                </span>
+                                <span className="text-ink">
+                                  {formatPoishaToBdt(ch.revenuePoisha, locale)} /{' '}
+                                  {formatPoishaToBdt(ch.adSpendPoisha, locale)}
+                                </span>
+                              </div>
+                              <div className="text-right">
+                                <span className="text-muted block font-sans">CPO</span>
+                                <strong className="text-ink">
+                                  {ch.ordersCount > 0 ? formatPoishaToBdt(ch.cpoPoisha, locale) : '—'}
+                                </strong>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </Card>
+
+                  {/* Right: Expense Category Breakdown Visual */}
+                  <div className="lg:col-span-6">
+                    <ExpenseCategoryBreakdownChart
+                      locale={locale}
+                      categories={expenseBreakdown.categories}
+                      totalPoisha={expenseBreakdown.totalPoisha}
+                      recurringPoisha={expenseBreakdown.recurringPoisha}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Bottom Row: Filterable Expense Ledger + Add Expense Form */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <Card surface="surface" padding="md" className="lg:col-span-7 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <h3 className="text-sm font-bold text-ink">
                         {t(
                           `খরচ ও অ্যাড স্পেন্ড লেজার (${formatLocaleNumber(filteredExpenses.length, locale)})`,
                           `Expense & Ad Spend Ledger (${filteredExpenses.length})`,
@@ -1036,7 +1411,16 @@ export function FinanceProduct360AndExpensesPanel({
                       variant="outline"
                       onClick={() =>
                         downloadCsv('expense-ledger.csv', [
-                          ['date', 'category', 'channel', 'campaign', 'recurring', 'amountBdt', 'note', 'recordedBy'],
+                          [
+                            'date',
+                            'category',
+                            'channel',
+                            'campaign',
+                            'recurring',
+                            'amountBdt',
+                            'note',
+                            'recordedBy',
+                          ],
                           ...filteredExpenses.map((e) => [
                             e.expenseDate,
                             e.category,
@@ -1062,37 +1446,40 @@ export function FinanceProduct360AndExpensesPanel({
                   ) : (
                     <>
                       <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] text-xs">
-                        {(showAllExpenses ? filteredExpenses : filteredExpenses.slice(0, 10)).map((exp) => (
-                          <div
-                            key={exp.id}
-                            className="p-3 bg-bg flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                          >
-                            <div className="space-y-1 min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <Badge status="neutral">
-                                  {EXPENSE_CATEGORY_LABELS[exp.category]?.[locale] ?? exp.category}
-                                </Badge>
-                                <span className="font-mono text-[11px] text-muted">
-                                  {exp.expenseDate}
-                                </span>
-                                {exp.isRecurring && (
-                                  <Badge status="info">{t('পুনরাবৃত্তি', 'Recurring')}</Badge>
-                                )}
+                        {(showAllExpenses ? filteredExpenses : filteredExpenses.slice(0, 10)).map(
+                          (exp) => (
+                            <div
+                              key={exp.id}
+                              className="p-3 bg-bg flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                            >
+                              <div className="space-y-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <Badge status="neutral">
+                                    {EXPENSE_CATEGORY_LABELS[exp.category]?.[locale] ?? exp.category}
+                                  </Badge>
+                                  <span className="font-mono text-[11px] text-muted">
+                                    {exp.expenseDate}
+                                  </span>
+                                  {exp.isRecurring && (
+                                    <Badge status="info">{t('পুনরাবৃত্তি', 'Recurring')}</Badge>
+                                  )}
+                                </div>
+                                <p className="text-ink font-medium break-words">
+                                  {localizedField(exp, 'noteBn', locale)}{' '}
+                                  <span className="text-muted font-normal">({exp.campaignName})</span>
+                                </p>
+                                <p className="text-[11px] font-mono text-muted">
+                                  {ORDER_CHANNEL_LABELS[exp.sourceChannel]?.[locale] ??
+                                    exp.sourceChannel}{' '}
+                                  · @{exp.recordedByUsername}
+                                </p>
                               </div>
-                              <p className="text-ink font-medium break-words">
-                                {localizedField(exp, 'noteBn', locale)}{' '}
-                                <span className="text-muted font-normal">({exp.campaignName})</span>
-                              </p>
-                              <p className="text-[11px] font-mono text-muted">
-                                {ORDER_CHANNEL_LABELS[exp.sourceChannel]?.[locale] ?? exp.sourceChannel}{' '}
-                                · @{exp.recordedByUsername}
-                              </p>
+                              <span className="font-mono font-bold text-ink tabular-nums shrink-0">
+                                {formatPoishaToBdt(exp.amountPoisha, locale)}
+                              </span>
                             </div>
-                            <span className="font-mono font-bold text-ink tabular-nums shrink-0">
-                              {formatPoishaToBdt(exp.amountPoisha, locale)}
-                            </span>
-                          </div>
-                        ))}
+                          ),
+                        )}
                       </div>
                       {filteredExpenses.length > 10 && (
                         <Button
@@ -1111,12 +1498,10 @@ export function FinanceProduct360AndExpensesPanel({
                       )}
                     </>
                   )}
-                </div>
-              </Card>
+                </Card>
 
-              {/* Right: Add Expense / Ad Spend Form */}
-              <div className="lg:col-span-5 space-y-6">
-                <Card surface="surface" padding="md" className="space-y-3">
+                {/* Add Expense / Ad Spend Form */}
+                <Card surface="surface" padding="md" className="lg:col-span-5 space-y-3 h-fit">
                   <div className="flex items-center justify-between gap-2 border-b border-border pb-2.5">
                     <div className="flex items-center gap-1.5">
                       <h2 className="text-sm font-bold text-ink">
@@ -1180,9 +1565,7 @@ export function FinanceProduct360AndExpensesPanel({
                         <select
                           id="finance-exp-channel"
                           value={expChannel}
-                          onChange={(e) =>
-                            setExpChannel(e.target.value as OrderSource | 'general')
-                          }
+                          onChange={(e) => setExpChannel(e.target.value as OrderSource | 'general')}
                           className="w-full min-h-[44px] px-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
                         >
                           <option value="facebook">{ORDER_CHANNEL_LABELS.facebook[locale]}</option>
@@ -1255,990 +1638,1032 @@ export function FinanceProduct360AndExpensesPanel({
                   </form>
                 </Card>
               </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ====================================================================
-          TAB 2: EXECUTIVE BDT ACCOUNTING, ESCROW LIABILITY, 5% VAT & REFUNDS
-         ==================================================================== */}
-      {financeTab === 'accounting' && isSuperAdmin && (
-        <div className="space-y-6">
-          {executiveAccounting && (
-            <>
-              {/* Executive Accounting & 5% VAT Summary */}
-              <Card surface="surface" padding="md" className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-                  <div className="flex items-center gap-1.5">
-                    <FileSpreadsheet className="w-4 h-4 text-ink" aria-hidden="true" />
-                    <h2 className="text-sm font-bold text-ink">
-                      {t(
-                        'এক্সিকিউটিভ বিডিটি একাউন্টিং ও ৫% ভ্যাট লেজার',
-                        'Executive BDT Accounting & 5% Margin VAT Ledger',
-                      )}
-                    </h2>
-                    <FunctionInfoBadge
-                      locale={locale}
-                      titleBn="এক্সিকিউটিভ একাউন্টিং ও ৫% ভ্যাট"
-                      termEn="5% VAT on Margin"
-                      explanationBn="ভেন্ডর প্রিন্সিপাল বা মূলধনের ওপর নয় — শুধুমাত্র প্ল্যাটফর্মের অর্জিত নিট কমিশন মার্জিনের ওপর ৫% ভ্যাট প্রভিশন হিসাব করা হয়।"
-                      explanationEn="Computes company revenue, courier receivables, platform margin, and 5% VAT strictly on net commission margin (never vendor principal)."
-                      formula="VAT = 5% of max(0, Gross Commission - Promo Subsidy)"
-                      impactBn="মাসিক ভ্যাট রিটার্ন ও চূড়ান্ত রিটেইনড প্রফিট নিরীক্ষার (Audit) জন্য প্রামাণিক হিসাব দেয়।"
-                      impactEn="Produces compliant tax provisioning and retained earnings figures in exact Poisha."
-                    />
-                  </div>
-                  <Badge status="info">{t('পূর্ণসংখ্যা পয়সা', 'Exact Poisha')}</Badge>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                  <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg">
-                    <p className="text-muted">
-                      {t('ডেলিভারিকৃত গ্রস রেভিনিউ', 'Delivered Gross Revenue')}
-                    </p>
-                    <p className="mt-1 font-mono text-base font-bold tabular-nums text-ink">
-                      {formatPoishaToBdt(
-                        executiveAccounting.totalDeliveredGrossRevenuePoisha,
-                        locale,
-                      )}
-                    </p>
-                  </div>
-
-                  <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg">
-                    <p className="text-muted">
-                      {t('নগদ প্রাপ্তি (COD + Advance)', 'Cash Received (COD + Advance)')}
-                    </p>
-                    <p className="mt-1 font-mono text-base font-bold tabular-nums text-success">
-                      {formatPoishaToBdt(
-                        executiveAccounting.totalCashRemittedAndAdvancePoisha,
-                        locale,
-                      )}
-                    </p>
-                  </div>
-
-                  <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg">
-                    <p className="text-muted">
-                      {t('কুরিয়ারে বকেয়া রিসিভেবল', 'Courier Unsettled Receivable')}
-                    </p>
-                    <p className="mt-1 font-mono text-base font-bold tabular-nums text-warning">
-                      {formatPoishaToBdt(
-                        executiveAccounting.totalCourierUnsettledReceivablePoisha,
-                        locale,
-                      )}
-                    </p>
-                  </div>
-
-                  <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg">
-                    <p className="text-muted">
-                      {t('মোট পরিচালনা ও অ্যাড খরচ', 'Operating & Ad Expenses')}
-                    </p>
-                    <p className="mt-1 font-mono text-base font-bold tabular-nums text-danger">
-                      -{formatPoishaToBdt(
-                        executiveAccounting.totalOperatingAndAdExpensesPoisha,
-                        locale,
-                      )}
-                    </p>
-                  </div>
-
-                  <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg">
-                    <p className="text-muted">
-                      {t('প্ল্যাটফর্ম গ্রস কমিশন মার্জিন', 'Gross Platform Commission')}
-                    </p>
-                    <p className="mt-1 font-mono text-base font-bold tabular-nums text-ink">
-                      {formatPoishaToBdt(
-                        executiveAccounting.grossPlatformCommissionEarnedPoisha,
-                        locale,
-                      )}
-                    </p>
-                  </div>
-
-                  <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg">
-                    <p className="text-muted">
-                      {t('প্রোমো ও ফ্ল্যাশ ভর্তুকি', 'Promo & Flash Subsidy')}
-                    </p>
-                    <p className="mt-1 font-mono text-base font-bold tabular-nums text-danger">
-                      -{formatPoishaToBdt(
-                        executiveAccounting.totalPromoAndFlashSubsidyPoisha,
-                        locale,
-                      )}
-                    </p>
-                  </div>
-
-                  <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-muted">
-                        {t('মার্জিনের ওপর ৫% ভ্যাট প্রভিশন', '5% VAT Provision (Margin)')}
-                      </span>
-                      <FunctionInfoBadge
-                        locale={locale}
-                        titleBn="৫% ভ্যাট প্রভিশন"
-                        termEn="500 bp Margin VAT"
-                        explanationBn="কনসাইনমেন্ট মার্কেটপ্লেস মডেলে কেবল প্ল্যাটফর্মের নিট কমিশন আয়ের ৫% ভ্যাট প্রযোজ্য।"
-                        explanationEn="Only net platform commission margin after subsidies is subject to the 500 bp (5%) VAT provision."
-                        formula="max(0, Gross Commission - Promo Subsidy) * 5%"
-                        impactBn="নিট রিটেইনড প্ল্যাটফর্ম প্রফিট থেকে স্বয়ংক্রিয়ভাবে প্রভিশন হিসেবে বাদ যায়।"
-                        impactEn="Automatically reserved before calculating Net Retained Platform Profit."
-                      />
-                    </div>
-                    <p className="mt-1 font-mono text-base font-bold tabular-nums text-warning">
-                      -{formatPoishaToBdt(executiveAccounting.estimatedVatOnMarginPoisha, locale)}
-                    </p>
-                  </div>
-
-                  <div className="p-3 border border-ink rounded-[var(--radius-md)] bg-surface">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-muted font-semibold">
-                        {t('নিট রিটেইনড প্ল্যাটফর্ম প্রফিট', 'Net Retained Platform Profit')}
-                      </span>
-                      <FunctionInfoBadge
-                        locale={locale}
-                        titleBn="নিট রিটেইনড প্রফিট"
-                        termEn="Retained Earnings"
-                        explanationBn="কমিশন থেকে প্রোমো ভর্তুকি, অপারেটিং/অ্যাড খরচ এবং ৫% ভ্যাট বাদ দিয়ে চূড়ান্ত প্ল্যাটফর্ম আয়।"
-                        explanationEn="Final bottom-line profit after subtracting promo/flash subsidies, operating/ad expenses, and 5% margin VAT."
-                        formula="Gross Margin - Subsidies - Operating Expenses - 5% Margin VAT"
-                        impactBn="ব্যবসায়ের প্রকৃত কর-পরবর্তী (Post-VAT) টেকসই লাভজনকতা নির্দেশ করে।"
-                        impactEn="Represents final post-VAT retained surplus for Panchagarh."
-                      />
-                    </div>
-                    <p className="mt-1 font-mono text-base font-bold tabular-nums text-success">
-                      {formatPoishaToBdt(
-                        executiveAccounting.netRetainedPlatformProfitPoisha,
-                        locale,
-                      )}
-                    </p>
-                  </div>
-                </div>
-              </Card>
-
-              {/* Vendor Escrow Liability Breakdown */}
-              <Card surface="surface" padding="md" className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-                  <div className="flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-ink" aria-hidden="true" />
-                    <h2 className="text-sm font-bold text-ink">
-                      {t('ভেন্ডর এসক্রো দায় বিশ্লেষণ (Escrow Liability)', 'Vendor Escrow Liability Breakdown')}
-                    </h2>
-                    <FunctionInfoBadge
-                      locale={locale}
-                      titleBn="ভেন্ডর এসক্রো দায় (Liability)"
-                      termEn="Escrow Buckets"
-                      explanationBn="সব কনসাইনর/ভেন্ডরের পাওনা ৩টি এসক্রো ধাপে বিভক্ত: পেন্ডিং (ডেলিভারির আগে), লকড (ডেলিভারির পর ৭-দিনের রিটার্ন-হোল্ড) এবং অ্যাভেইলেবল (উত্তোলনযোগ্য)।"
-                      explanationEn="Tracks total liabilities owed to consignors across 3 lifecycle buckets: Pending (pre-delivery), Locked (7-day return hold), and Withdrawable (available), plus Disbursed payouts."
-                      formula="Pending -> (Delivery) -> Locked (7d) -> Available -> Disbursed"
-                      impactBn="৭-দিনের রিটার্ন উইন্ডো পূর্ণ হওয়ার আগে অযথা ভেন্ডর পেআউট আটকে রাখতে ও রিটার্ন ক্ষতি রোধ করতে সাহায্য করে।"
-                      impactEn="Prevents premature payouts before courier return windows close while honoring mature balances."
-                    />
-                  </div>
-                  <Badge status="neutral">{t('৩-স্তর এসক্রো', '3-Bucket Escrow')}</Badge>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                  <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted">
-                        {t('পেন্ডিং এসক্রো (ডেলিভারির আগে)', 'Pending (Pre-Delivery)')}
-                      </span>
-                      <FunctionInfoBadge
-                        locale={locale}
-                        titleBn="পেন্ডিং এসক্রো দায়"
-                        termEn="Pending Escrow"
-                        explanationBn="কনফার্মড বা চলমান অর্ডারের বিপরীতে ভেন্ডরের সম্ভাব্য প্রদেয় — পার্সেল ডেলিভারি হলেই এটি লকড ব্যালেন্সে যাবে।"
-                        explanationEn="Vendor payable for confirmed/shipped orders not yet delivered."
-                        impactBn="অর্ডার বাতিল হলে এই দায় স্বয়ংক্রিয়ভাবে বাতিল হয়।"
-                        impactEn="Automatically released if order cancels before delivery."
-                      />
-                    </div>
-                    <p className="font-mono text-base font-bold tabular-nums text-ink">
-                      {formatPoishaToBdt(
-                        executiveAccounting.totalVendorPendingLiabilityPoisha,
-                        locale,
-                      )}
-                    </p>
-                  </div>
-
-                  <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted">
-                        {t('লকড এসক্রো (৭-দিনের হোল্ড)', 'Locked (7-Day Hold)')}
-                      </span>
-                      <FunctionInfoBadge
-                        locale={locale}
-                        titleBn="৭-দিনের লকড এসক্রো"
-                        termEn="Maturity Hold"
-                        explanationBn="ডেলিভারি সফল হওয়ার পর রিটার্ন/ক্লেইম নিরাপত্তার জন্য ৭ দিন হোল্ডে থাকা ভেন্ডর ব্যালেন্স।"
-                        explanationEn="Post-delivery vendor funds held during the 7-day return protection window."
-                        impactBn="৭ দিন পর ব্যাচ প্রমোটার বা ক্রন জবের মাধ্যমে উত্তোলনযোগ্য ব্যালেন্সে পরিণত হয়।"
-                        impactEn="Matures into Withdrawable balance after 7 days with no open return."
-                      />
-                    </div>
-                    <p className="font-mono text-base font-bold tabular-nums text-warning">
-                      {formatPoishaToBdt(
-                        executiveAccounting.totalVendorLockedLiabilityPoisha,
-                        locale,
-                      )}
-                    </p>
-                  </div>
-
-                  <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted">
-                        {t('উত্তোলনযোগ্য (Available)', 'Withdrawable Liability')}
-                      </span>
-                      <FunctionInfoBadge
-                        locale={locale}
-                        titleBn="উত্তোলনযোগ্য দায়"
-                        termEn="Available Escrow"
-                        explanationBn="পরিপক্ব হওয়া ভেন্ডর ব্যালেন্স যা ভেন্ডর পোর্টাল থেকে এখনই পেআউট অনুরোধ করতে পারে।"
-                        explanationEn="Matured vendor funds currently eligible for immediate withdrawal requests."
-                        impactBn="পেআউট অনুমোদনের সময় এই ব্যালেন্স থেকে ডেবিট করা হয়।"
-                        impactEn="Debited immediately when payouts are approved and disbursed."
-                      />
-                    </div>
-                    <p className="font-mono text-base font-bold tabular-nums text-success">
-                      {formatPoishaToBdt(
-                        executiveAccounting.totalVendorAvailableLiabilityPoisha,
-                        locale,
-                      )}
-                    </p>
-                  </div>
-
-                  <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted">
-                        {t('ভেন্ডর পেআউট পরিশোধিত', 'Vendor Payouts Disbursed')}
-                      </span>
-                      <FunctionInfoBadge
-                        locale={locale}
-                        titleBn="পরিশোধিত পেআউট"
-                        termEn="Disbursed"
-                        explanationBn="বিকাশ বা ব্যাংকের মাধ্যমে ইতিমধ্যে ভেন্ডরদের হাতে পৌঁছে যাওয়া চূড়ান্ত পেআউট পরিমাণ।"
-                        explanationEn="Cumulative vendor payouts settled and paid out with bank/MFS proof."
-                        impactBn="ভেন্ডর দায় নিষ্পত্তির প্রমাণ এবং ঐতিহাসিক মোট ব্যয় রেকর্ড।"
-                        impactEn="Permanent record of cleared vendor settlements."
-                      />
-                    </div>
-                    <p className="font-mono text-base font-bold tabular-nums text-ink">
-                      {formatPoishaToBdt(
-                        executiveAccounting.totalVendorPaidDisbursedPoisha,
-                        locale,
-                      )}
-                    </p>
-                  </div>
-                </div>
-              </Card>
-
-              {/* Payout Channel Fee Schedule */}
-              <Card surface="surface" padding="md" className="space-y-3">
-                <div className="flex items-center gap-1.5 border-b border-border pb-2">
-                  <h3 className="text-sm font-bold text-ink">
-                    {t(
-                      'পেআউট চ্যানেল চার্জ শিডিউল (৳১০,০০০ রেফারেন্স)',
-                      'Payout Channel Fee Schedule (৳10,000 Reference)',
-                    )}
-                  </h3>
-                  <FunctionInfoBadge
-                    locale={locale}
-                    titleBn="পেআউট চ্যানেল চার্জ শিডিউল"
-                    termEn="Payout Fees"
-                    explanationBn="বিকাশ ও ব্যাংক চ্যানেলে প্রতি ১০,০০০ টাকা পেআউটে প্রযোজ্য চার্জ হার এবং ভেন্ডর বা প্রাপকের নিট প্রাপ্তির তুলনামূলক তালিকা।"
-                    explanationEn="Reference fee deduction table per ৳10,000 disbursement across bKash Merchant and Bank Transfer."
-                    formula="Net Received = Gross - round(Gross * FeeRateBp / 10000)"
-                    impactBn="ভেন্ডর পেআউট অনুমোদনের সময় সঠিক নেট ট্রান্সফার অঙ্ক নির্ধারণ করে।"
-                    impactEn="Ensures transparent fee calculation during vendor payout approval."
-                  />
-                </div>
-
-                {/* Mobile Cards */}
-                <div className="sm:hidden space-y-2">
-                  {executiveAccounting.payoutFeeSchedule.map((row) => (
-                    <div
-                      key={row.methodNameBn}
-                      className="p-3 rounded-[var(--radius-md)] border border-border bg-bg space-y-1.5 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-ink">
-                          {localizedField(row, 'methodNameBn', locale)}
-                        </span>
-                        <span className="font-mono text-muted">
-                          {(row.feeRateBp / 100).toFixed(2)}%
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-2 font-mono text-[11px] tabular-nums">
-                        <div>
-                          <span className="text-muted block font-sans">{t('গ্রস', 'Gross')}</span>
-                          {formatPoishaToBdt(row.sample10kPayoutGrossPoisha, locale)}
-                        </div>
-                        <div>
-                          <span className="text-muted block font-sans">{t('চার্জ', 'Fee')}</span>
-                          <span className="text-danger">
-                            -{formatPoishaToBdt(row.sample10kFeeDeductedPoisha, locale)}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-muted block font-sans">{t('নিট', 'Net')}</span>
-                          <span className="font-bold text-success">
-                            {formatPoishaToBdt(row.sample10kNetReceivedPoisha, locale)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Desktop Table */}
-                <div className="hidden sm:block overflow-x-auto">
-                  <table className="w-full border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-border text-muted">
-                        <th className="py-2 px-2">{t('মাধ্যম', 'Channel')}</th>
-                        <th className="py-2 px-2">{t('চার্জ হার', 'Rate')}</th>
-                        <th className="py-2 px-2 text-right">{t('গ্রস', 'Gross')}</th>
-                        <th className="py-2 px-2 text-right">{t('চার্জ', 'Fee')}</th>
-                        <th className="py-2 px-2 text-right">{t('নিট প্রাপ্তি', 'Net Received')}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {executiveAccounting.payoutFeeSchedule.map((row) => (
-                        <tr key={row.methodNameBn}>
-                          <td className="py-2 px-2 font-medium text-ink">
-                            {localizedField(row, 'methodNameBn', locale)}
-                          </td>
-                          <td className="py-2 px-2 font-mono text-muted">
-                            {(row.feeRateBp / 100).toFixed(2)}% ({row.feeRateBp} bp)
-                          </td>
-                          <td className="py-2 px-2 text-right font-mono tabular-nums text-ink">
-                            {formatPoishaToBdt(row.sample10kPayoutGrossPoisha, locale)}
-                          </td>
-                          <td className="py-2 px-2 text-right font-mono tabular-nums text-danger">
-                            -{formatPoishaToBdt(row.sample10kFeeDeductedPoisha, locale)}
-                          </td>
-                          <td className="py-2 px-2 text-right font-mono font-bold tabular-nums text-success">
-                            {formatPoishaToBdt(row.sample10kNetReceivedPoisha, locale)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </Card>
             </>
           )}
 
-          {/* Customer Refund Execution & Register */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <Card surface="surface" padding="md" className="lg:col-span-5 space-y-3">
-              <div className="border-b border-border pb-2.5">
-                <div className="flex items-center gap-1.5">
-                  <h3 className="text-sm font-bold text-ink">
-                    {t('গ্রাহক রিফান্ড এক্সিকিউশন', 'Execute Customer Refund')}
-                  </h3>
-                  <FunctionInfoBadge
-                    locale={locale}
-                    titleBn="গ্রাহক রিফান্ড ও ডাবল-এন্ট্রি ভাউচার"
-                    termEn="Customer Refund"
-                    explanationBn="অর্ডার বাতিল বা রিটার্নের পর গ্রাহককে বিকাশ বা ব্যাংকে টাকা ফেরত দিয়ে সমতাভিত্তিক ডাবল-এন্ট্রি লেজার ভাউচার তৈরি করে।"
-                    explanationEn="Issues customer refund via bKash/bank with TrxID proof and creates balanced vendor clawback vs platform subsidy entries."
-                    formula="Refund = Vendor Clawback + Platform Subsidy"
-                    impactBn="সুপার অ্যাডমিন সাবমিট করলে সাথে সাথে অর্ডার 'refunded' হিসেবে চিহ্নিত হয় ও অডিট লগ তৈরি হয়।"
-                    impactEn="Marks order payment status refunded when executed by Super Admin and records immutable audit trail."
-                  />
-                </div>
-                <p className="text-xs text-muted mt-0.5">
-                  {t(
-                    'অর্ডার বাতিল বা রিটার্নের পর বিকাশ/ব্যাংক রিফান্ড ও ডাবল-এন্ট্রি ভাউচার পোস্ট করুন।',
-                    'Issue bKash or bank refund and post balanced double-entry refund voucher.',
-                  )}
-                </p>
-              </div>
-
-              <form onSubmit={handleExecuteCustomerRefund} className="space-y-3 text-xs">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label
-                      htmlFor="finance-refund-order-no"
-                      className="block font-medium text-ink mb-1"
-                    >
-                      {t('অর্ডার নম্বর *', 'Order No *')}
-                    </label>
-                    <input
-                      id="finance-refund-order-no"
-                      type="text"
-                      list="finance-refund-orders"
-                      value={refundOrderNo}
-                      onChange={(e) => setRefundOrderNo(e.target.value)}
-                      required
-                      className="w-full min-h-[44px] px-2.5 rounded-[var(--radius-md)] border border-border bg-bg font-mono text-ink text-base md:text-xs"
-                    />
-                    <datalist id="finance-refund-orders">
-                      {availableOrderNos.slice(0, 30).map((ord) => (
-                        <option key={ord} value={ord} />
-                      ))}
-                    </datalist>
-                  </div>
-                  <Input
-                    label={t('পরিমাণ (টাকা BDT) *', 'Amount (BDT) *')}
-                    type="number"
-                    min={10}
-                    value={refundAmountBdt}
-                    onChange={(e) => setRefundAmountBdt(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label
-                      htmlFor="finance-refund-channel"
-                      className="block font-medium text-ink mb-1"
-                    >
-                      {t('রিফান্ড মাধ্যম', 'Channel')}
-                    </label>
-                    <select
-                      id="finance-refund-channel"
-                      value={refundChannel}
-                      onChange={(e) =>
-                        setRefundChannel(e.target.value as 'bkash_manual' | 'bank_transfer')
-                      }
-                      className="w-full min-h-[44px] px-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
-                    >
-                      <option value="bkash_manual">{t('ম্যানুয়াল বিকাশ', 'bKash Manual')}</option>
-                      <option value="bank_transfer">{t('ব্যাংক ট্রান্সফার', 'Bank Transfer')}</option>
-                    </select>
-                  </div>
-                  <Input
-                    label={t('TrxID / ভাউচার রেফ *', 'TrxID / Ref *')}
-                    value={refundTrxRef}
-                    onChange={(e) => setRefundTrxRef(e.target.value)}
-                    placeholder="BKS-REF-..."
-                    required
-                  />
-                </div>
-
-                <Input
-                  label={t('রিফান্ড কারণ *', 'Reason *')}
-                  value={refundReasonBn}
-                  onChange={(e) => setRefundReasonBn(e.target.value)}
-                  required
-                />
-
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="md"
-                  disabled={submittingRefund}
-                  className="w-full"
-                >
-                  {submittingRefund
-                    ? t('প্রসেস হচ্ছে...', 'Processing...')
-                    : t('রিফান্ড কার্যকর ও লেজার পোস্ট করুন', 'Execute Refund & Post Ledger')}
-                </Button>
-              </form>
-            </Card>
-
-            <Card surface="surface" padding="md" className="lg:col-span-7 space-y-3">
-              <div className="flex items-center justify-between border-b border-border pb-2.5">
-                <div className="flex items-center gap-1.5">
-                  <h3 className="text-sm font-bold text-ink">
-                    {t('সম্পন্ন ও মুলতুবি গ্রাহক রিফান্ড রেজিস্টার', 'Customer Refund Register')}
-                  </h3>
-                  <FunctionInfoBadge
-                    locale={locale}
-                    titleBn="গ্রাহক রিফান্ড রেজিস্টার"
-                    termEn="Refund Audit Register"
-                    explanationBn="প্রতিটি রিফান্ডের স্ট্যাটাস, ভেন্ডর ক্ল-ব্যাক বনাম প্ল্যাটফর্ম ভর্তুকি এবং মেকার-চেকার অনুমোদন ইতিহাস প্রদর্শন করে।"
-                    explanationEn="Lists every refund voucher, its vendor clawback vs platform subsidy split, TrxID proof, and approval buttons for pending maker requests."
-                    impactBn="অপেক্ষমাণ (Pending) রিফান্ড অনুমোদন না হওয়া পর্যন্ত গ্রাহকের পেমেন্ট স্ট্যাটাস পরিবর্তন হয় না।"
-                    impactEn="Pending maker-requested refunds settle once approved here by Super Admin."
-                  />
-                </div>
-                <span className="font-mono text-xs text-muted">
-                  {formatLocaleNumber(customerRefunds.length, locale)}
-                </span>
-              </div>
-
-              {customerRefunds.length === 0 ? (
-                <p className="text-xs text-muted py-6 text-center">
-                  {t('এখনো কোনো গ্রাহক রিফান্ড রেকর্ড নেই।', 'No customer refunds recorded yet.')}
-                </p>
-              ) : (
-                <div className="divide-y divide-border border border-border rounded-[var(--radius-md)]">
-                  {customerRefunds.map((rf) => (
-                    <div key={rf.refundId} className="p-3 bg-bg text-xs space-y-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2 min-w-0">
-                          <span className="font-mono font-bold text-ink">
-                            {rf.refundCode} · {rf.orderNo}
-                          </span>
-                          <span className="text-muted">({rf.customerName})</span>
-                          <Badge
-                            status={
-                              rf.status === 'approved_paid'
-                                ? 'success'
-                                : rf.status === 'rejected'
-                                  ? 'danger'
-                                  : 'warning'
-                            }
-                          >
-                            {rf.status === 'approved_paid'
-                              ? t('পরিশোধিত', 'Approved & Paid')
-                              : rf.status === 'rejected'
-                                ? t('প্রত্যাখ্যাত', 'Rejected')
-                                : t('অনুমোদন বাকি', 'Pending Approval')}
-                          </Badge>
-                        </div>
-                        <span className="font-mono font-bold tabular-nums text-ink">
-                          {formatPoishaToBdt(rf.refundAmountPoisha, locale)}
-                        </span>
+          {/* ==================================================================
+              TAB 4: EXECUTIVE 5% MARGIN VAT, 7-DAY ESCROW & CUSTOMER REFUNDS
+             ================================================================== */}
+          {financeTab === 'vat_escrow' && isSuperAdmin && (
+            <>
+              {executiveAccounting ? (
+                <>
+                  {/* 5% Margin VAT & Executive Accounting Card */}
+                  <Card surface="surface" padding="md" className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+                      <div className="flex items-center gap-1.5">
+                        <FileSpreadsheet className="w-4 h-4 text-ink" aria-hidden="true" />
+                        <h2 className="text-sm font-bold text-ink">
+                          {t(
+                            'এক্সিকিউটিভ বিডিটি একাউন্টিং ও ৫% ভ্যাট লেজার',
+                            'Executive BDT Accounting & 5% Margin VAT Ledger',
+                          )}
+                        </h2>
+                        <FunctionInfoBadge
+                          locale={locale}
+                          titleBn="এক্সিকিউটিভ একাউন্টিং ও ৫% ভ্যাট"
+                          termEn="5% VAT on Margin"
+                          explanationBn="ভেন্ডর প্রিন্সিপাল বা মূলধনের ওপর নয় — শুধুমাত্র প্ল্যাটফর্মের অর্জিত নিট কমিশন মার্জিনের ওপর ৫% ভ্যাট প্রভিশন হিসাব করা হয়।"
+                          explanationEn="Computes company revenue, courier receivables, platform margin, and 5% VAT strictly on net commission margin (never vendor principal)."
+                          formula="VAT = 5% of max(0, Gross Commission - Promo Subsidy)"
+                          impactBn="মাসিক ভ্যাট রিটার্ন ও চূড়ান্ত রিটেইনড প্রফিট নিরীক্ষার (Audit) জন্য প্রামাণিক হিসাব দেয়।"
+                          impactEn="Produces compliant tax provisioning and retained earnings figures in exact Poisha."
+                        />
                       </div>
-
-                      <p className="font-mono text-[11px] text-muted">
-                        {rf.refundChannel} · TrxID: {rf.refundTrxId || '—'} · @
-                        {rf.approvedByUsername ?? rf.requestedByUsername} ·{' '}
-                        {t('ক্ল-ব্যাক:', 'Clawback:')}{' '}
-                        {formatPoishaToBdt(rf.vendorClawbackPoisha, locale)} ·{' '}
-                        {t('ভর্তুকি:', 'Subsidy:')}{' '}
-                        {formatPoishaToBdt(rf.platformSubsidyPoisha, locale)}
-                      </p>
-
-                      <p className="text-ink">{rf.reasonBn}</p>
-
-                      {rf.status === 'pending_approval' && isSuperAdmin && (
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="primary"
-                            disabled={resolvingRefundId === rf.refundId}
-                            onClick={() => void handleResolveCustomerRefund(rf.refundId, 'approve')}
-                          >
-                            {t('অনুমোদন ও পরিশোধ', 'Approve Refund')}
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={resolvingRefundId === rf.refundId}
-                            onClick={() => void handleResolveCustomerRefund(rf.refundId, 'reject')}
-                          >
-                            {t('প্রত্যাখ্যান', 'Reject')}
-                          </Button>
-                        </div>
-                      )}
+                      <Badge status="info">{t('পূর্ণসংখ্যা পয়সা', 'Exact Poisha')}</Badge>
                     </div>
-                  ))}
-                </div>
-              )}
-            </Card>
-          </div>
-        </div>
-      )}
 
-      {/* ====================================================================
-          TAB 3: PROMO CODE ENGINE & MARGIN-SAFE FLASH CAMPAIGNS
-         ==================================================================== */}
-      {financeTab === 'promos' && (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Left: Existing Promo Code Directory */}
-            <Card surface="surface" padding="md" className="lg:col-span-7 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-                <div className="flex items-center gap-1.5">
-                  <Tag className="w-4 h-4 text-ink" aria-hidden="true" />
-                  <h2 className="text-sm font-bold text-ink">
-                    {t('সক্রিয় ও বিরত প্রোমো কোড তালিকা', 'Promo Codes Directory')}
-                  </h2>
-                  <FunctionInfoBadge
-                    locale={locale}
-                    titleBn="প্রোমো কোড ডিরেক্টরি"
-                    termEn="Promo Directory"
-                    explanationBn="সকল তৈরি করা প্রোমো কোডের তালিকা, সর্বনিম্ন অর্ডার শর্ত, সর্বোচ্চ ডিসকাউন্ট সীমা ও মেয়াদ দেখা যায়। সুপার অ্যাডমিন এক ক্লিকে কোড চালু বা বিরত করতে পারেন।"
-                    explanationEn="Lists every configured discount code, minimum cart threshold, max cap, expiry, and lets Super Admin activate or pause codes instantly."
-                    formula="Checkout Discount deducted strictly from Platform Commission Margin"
-                    impactBn="কোনো কোড 'বিরত (Paused)' করলে চেকআউট ও স্মার্ট অর্ডারে তা আর প্রয়োগ হবে না।"
-                    impactEn="Paused codes immediately stop applying at storefront checkout and manual order entry."
-                  />
-                </div>
-                <Badge status="info">
-                  {formatLocaleNumber(activePromoCount, locale)} /{' '}
-                  {formatLocaleNumber(promoCodes.length, locale)} {t('সক্রিয়', 'Active')}
-                </Badge>
-              </div>
-
-              {promoCodes.length === 0 ? (
-                <p className="text-xs text-muted py-6 text-center border border-dashed border-border rounded-[var(--radius-md)]">
-                  {t('এখনো কোনো প্রোমো কোড তৈরি করা হয়নি।', 'No promo codes configured yet.')}
-                </p>
-              ) : (
-                <div className="divide-y divide-border border border-border rounded-[var(--radius-md)]">
-                  {promoCodes.map((p) => {
-                    const valueLabel =
-                      p.discountType === 'percentage_bp'
-                        ? `${(p.discountValue / 100).toFixed(0)}%`
-                        : formatPoishaToBdt(p.discountValue, locale);
-                    return (
-                      <div
-                        key={p.code}
-                        className="p-3 bg-bg flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                      >
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono font-bold text-sm text-ink">{p.code}</span>
-                            <Badge status={p.isActive ? 'success' : 'neutral'}>
-                              {p.isActive ? t('সক্রিয়', 'Active') : t('বিরত', 'Paused')}
-                            </Badge>
-                            <span className="font-mono font-semibold text-ink">
-                              -{valueLabel}
-                            </span>
-                          </div>
-                          <p className="text-[11px] font-mono text-muted">
-                            {t('সর্বনিম্ন অর্ডার:', 'Min Order:')}{' '}
-                            {formatPoishaToBdt(p.minOrderSubtotalPoisha, locale)}
-                            {p.maxDiscountPoisha
-                              ? ` · ${t('সর্বোচ্চ ছাড়:', 'Cap:')} ${formatPoishaToBdt(p.maxDiscountPoisha, locale)}`
-                              : ''}{' '}
-                            · {t('মেয়াদ:', 'Expires:')}{' '}
-                            {p.expiresAt
-                              ? formatLocaleDateTime(p.expiresAt, locale)
-                              : t('সীমাহীন', 'No Expiry')}
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                      <div className="lg:col-span-9 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                        <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg">
+                          <p className="text-muted">
+                            {t('ডেলিভারিকৃত গ্রস রেভিনিউ', 'Delivered Gross Revenue')}
+                          </p>
+                          <p className="mt-1 text-base font-bold text-ink">
+                            <AnimatedPoishaCounter
+                              valuePoisha={executiveAccounting.totalDeliveredGrossRevenuePoisha}
+                              locale={locale}
+                            />
                           </p>
                         </div>
 
-                        {isSuperAdmin && (
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => {
-                                setPromoCodeStr(p.code);
-                                setPromoType(p.discountType);
-                                setPromoValueInput(
-                                  p.discountType === 'percentage_bp'
-                                    ? String(Math.round(p.discountValue / 100))
-                                    : String(Math.round(p.discountValue / 100)),
-                                );
-                                setPromoMinOrderTaka(
-                                  String(Math.round(p.minOrderSubtotalPoisha / 100)),
-                                );
-                                setPromoMaxCapTaka(
-                                  p.maxDiscountPoisha
-                                    ? String(Math.round(p.maxDiscountPoisha / 100))
-                                    : '',
-                                );
-                                setPromoIsActive(p.isActive);
-                              }}
-                            >
-                              {t('সম্পাদনা', 'Edit')}
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant={p.isActive ? 'outline' : 'primary'}
-                              disabled={togglingPromoCode === p.code}
-                              onClick={() => void handleTogglePromoActive(p)}
-                            >
-                              {togglingPromoCode === p.code
-                                ? t('আপডেট হচ্ছে...', 'Updating...')
-                                : p.isActive
-                                  ? t('বিরত করুন', 'Pause')
-                                  : t('চালু করুন', 'Activate')}
-                            </Button>
+                        <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg">
+                          <p className="text-muted">
+                            {t('নগদ প্রাপ্তি (COD + Advance)', 'Cash Received (COD + Advance)')}
+                          </p>
+                          <p className="mt-1 text-base font-bold text-success">
+                            <AnimatedPoishaCounter
+                              valuePoisha={executiveAccounting.totalCashRemittedAndAdvancePoisha}
+                              locale={locale}
+                            />
+                          </p>
+                        </div>
+
+                        <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg">
+                          <p className="text-muted">
+                            {t('কুরিয়ারে বকেয়া রিসিভেবল', 'Courier Unsettled Receivable')}
+                          </p>
+                          <p className="mt-1 text-base font-bold text-warning">
+                            <AnimatedPoishaCounter
+                              valuePoisha={executiveAccounting.totalCourierUnsettledReceivablePoisha}
+                              locale={locale}
+                            />
+                          </p>
+                        </div>
+
+                        <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg">
+                          <p className="text-muted">
+                            {t('মোট পরিচালনা ও অ্যাড খরচ', 'Operating & Ad Expenses')}
+                          </p>
+                          <p className="mt-1 text-base font-bold text-danger">
+                            <AnimatedPoishaCounter
+                              valuePoisha={executiveAccounting.totalOperatingAndAdExpensesPoisha}
+                              locale={locale}
+                              prefix="-"
+                            />
+                          </p>
+                        </div>
+
+                        <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg">
+                          <p className="text-muted">
+                            {t('প্ল্যাটফর্ম গ্রস কমিশন মার্জিন', 'Gross Platform Commission')}
+                          </p>
+                          <p className="mt-1 text-base font-bold text-ink">
+                            <AnimatedPoishaCounter
+                              valuePoisha={executiveAccounting.grossPlatformCommissionEarnedPoisha}
+                              locale={locale}
+                            />
+                          </p>
+                        </div>
+
+                        <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg">
+                          <p className="text-muted">
+                            {t('প্রোমো ও ফ্ল্যাশ ভর্তুকি', 'Promo & Flash Subsidy')}
+                          </p>
+                          <p className="mt-1 text-base font-bold text-danger">
+                            <AnimatedPoishaCounter
+                              valuePoisha={executiveAccounting.totalPromoAndFlashSubsidyPoisha}
+                              locale={locale}
+                              prefix="-"
+                            />
+                          </p>
+                        </div>
+
+                        <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-muted">
+                              {t('মার্জিনের ওপর ৫% ভ্যাট প্রভিশন', '5% VAT Provision (Margin)')}
+                            </span>
+                            <FunctionInfoBadge
+                              locale={locale}
+                              titleBn="৫% ভ্যাট প্রভিশন"
+                              termEn="500 bp Margin VAT"
+                              explanationBn="কনসাইনমেন্ট মার্কেটপ্লেস মডেলে কেবল প্ল্যাটফর্মের নিট কমিশন আয়ের ৫% ভ্যাট প্রযোজ্য।"
+                              explanationEn="Only net platform commission margin after subsidies is subject to the 500 bp (5%) VAT provision."
+                              formula="max(0, Gross Commission - Promo Subsidy) * 5%"
+                              impactBn="নিট রিটেইনড প্ল্যাটফর্ম প্রফিট থেকে স্বয়ংক্রিয়ভাবে প্রভিশন হিসেবে বাদ যায়।"
+                              impactEn="Automatically reserved before calculating Net Retained Platform Profit."
+                            />
                           </div>
-                        )}
+                          <p className="mt-1 text-base font-bold text-warning">
+                            <AnimatedPoishaCounter
+                              valuePoisha={executiveAccounting.estimatedVatOnMarginPoisha}
+                              locale={locale}
+                              prefix="-"
+                            />
+                          </p>
+                        </div>
+
+                        <div className="p-3 border border-ink rounded-[var(--radius-md)] bg-surface">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-muted font-semibold">
+                              {t('নিট রিটেইনড প্ল্যাটফর্ম প্রফিট', 'Net Retained Platform Profit')}
+                            </span>
+                            <FunctionInfoBadge
+                              locale={locale}
+                              titleBn="নিট রিটেইনড প্রফিট"
+                              termEn="Retained Earnings"
+                              explanationBn="কমিশন থেকে প্রোমো ভর্তুকি, অপারেটিং/অ্যাড খরচ এবং ৫% ভ্যাট বাদ দিয়ে চূড়ান্ত প্ল্যাটফর্ম আয়।"
+                              explanationEn="Final bottom-line profit after subtracting promo/flash subsidies, operating/ad expenses, and 5% margin VAT."
+                              formula="Gross Margin - Subsidies - Operating Expenses - 5% Margin VAT"
+                              impactBn="ব্যবসায়ের প্রকৃত কর-পরবর্তী (Post-VAT) টেকসই লাভজনকতা নির্দেশ করে।"
+                              impactEn="Represents final post-VAT retained surplus for Panchagarh."
+                            />
+                          </div>
+                          <p
+                            className={`mt-1 text-base font-bold ${
+                              executiveAccounting.netRetainedPlatformProfitPoisha < 0
+                                ? 'text-danger'
+                                : 'text-success'
+                            }`}
+                          >
+                            <AnimatedPoishaCounter
+                              valuePoisha={executiveAccounting.netRetainedPlatformProfitPoisha}
+                              locale={locale}
+                            />
+                          </p>
+                        </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </Card>
 
-            {/* Right: Promo Code Rule Engine Form */}
-            {isSuperAdmin && (
-              <Card surface="surface" padding="md" className="lg:col-span-5 space-y-3">
-                <div className="flex items-center justify-between gap-2 border-b border-border pb-2.5">
-                  <div className="flex items-center gap-1.5">
-                    <Percent className="w-4 h-4 text-ink" aria-hidden="true" />
-                    <h2 className="text-sm font-bold text-ink">
-                      {t('প্রোমো কোড তৈরি / আপডেট', 'Create / Update Promo Rule')}
-                    </h2>
-                    <FunctionInfoBadge
-                      locale={locale}
-                      titleBn="প্রোমো রুল ইঞ্জিন"
-                      termEn="Margin Promo Engine"
-                      explanationBn="নতুন প্রোমো কোড তৈরি বা পুরোনো কোডের ছাড়, সর্বনিম্ন অর্ডার শর্ত এবং সর্বোচ্চ ছাড় সীমা পরিবর্তন করুন।"
-                      explanationEn="Creates or updates checkout coupon rules with fixed BDT or percentage % discounts and optional max BDT cap."
-                      formula="Customer Discount <= Platform Margin (Vendor Payable Untouched)"
-                      impactBn="চেকআউটে কোড ব্যবহার করলে ছাড় সরাসরি প্ল্যাটফর্ম মার্জিন থেকে সমন্বয় হয়।"
-                      impactEn="Live immediately on storefront checkout and admin Smart Order Entry."
-                    />
-                  </div>
-                </div>
-
-                <form onSubmit={handleUpsertPromo} className="space-y-3 text-xs">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <Input
-                      label={t('প্রোমো কোড *', 'Promo Code *')}
-                      value={promoCodeStr}
-                      onChange={(e) => setPromoCodeStr(e.target.value)}
-                      required
-                    />
-                    <div>
-                      <label
-                        htmlFor="finance-promo-discount-type"
-                        className="block font-medium text-ink mb-1"
-                      >
-                        {t('ডিসকাউন্ট ধরন', 'Discount Type')}
-                      </label>
-                      <select
-                        id="finance-promo-discount-type"
-                        value={promoType}
-                        onChange={(e) =>
-                          setPromoType(e.target.value as 'percentage_bp' | 'fixed_poisha')
-                        }
-                        className="w-full min-h-[44px] px-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
-                      >
-                        <option value="fixed_poisha">
-                          {t('নির্দিষ্ট টাকা (Fixed BDT)', 'Fixed BDT')}
-                        </option>
-                        <option value="percentage_bp">
-                          {t('শতকরা হার (Percentage %)', 'Percentage (%)')}
-                        </option>
-                      </select>
+                      <div className="lg:col-span-3 flex flex-col justify-center">
+                        {(() => {
+                          const grossComm = Math.max(
+                            1,
+                            executiveAccounting.grossPlatformCommissionEarnedPoisha,
+                          );
+                          const effectiveVatRatePct = Number(
+                            (
+                              (executiveAccounting.estimatedVatOnMarginPoisha / grossComm) *
+                              100
+                            ).toFixed(2),
+                          );
+                          const retainedPct = Number(
+                            (
+                              (executiveAccounting.netRetainedPlatformProfitPoisha / grossComm) *
+                              100
+                            ).toFixed(1),
+                          );
+                          return (
+                            <FinanceRadialGauge
+                              label={t('কমিশন থেকে নিট প্রফিট', 'Retained Share of Commission')}
+                              valuePercent={Math.max(0, Math.min(100, retainedPct))}
+                              displayText={`${retainedPct}%`}
+                              subtitle={t(
+                                `কার্যকর ভ্যাট: ${effectiveVatRatePct}%`,
+                                `Effective VAT: ${effectiveVatRatePct}% of gross commission`,
+                              )}
+                              tone={
+                                retainedPct <= 0
+                                  ? 'danger'
+                                  : retainedPct >= 40
+                                    ? 'success'
+                                    : 'warning'
+                              }
+                            />
+                          );
+                        })()}
+                      </div>
                     </div>
-                  </div>
+                  </Card>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <Input
-                      label={
-                        promoType === 'percentage_bp'
-                          ? t('ডিসকাউন্ট শতকরা (%) *', 'Discount Percentage (%) *')
-                          : t('ডিসকাউন্ট টাকা (BDT) *', 'Discount Amount (BDT) *')
-                      }
-                      type="number"
-                      min={1}
-                      max={promoType === 'percentage_bp' ? 100 : undefined}
-                      value={promoValueInput}
-                      onChange={(e) => setPromoValueInput(e.target.value)}
-                      required
-                    />
-                    <Input
-                      label={t('সর্বনিম্ন অর্ডার (BDT) *', 'Min Order (BDT) *')}
-                      type="number"
-                      min={0}
-                      value={promoMinOrderTaka}
-                      onChange={(e) => setPromoMinOrderTaka(e.target.value)}
-                      required
-                    />
-                  </div>
+                  {/* 7-Day Escrow Maturity Pipeline */}
+                  <EscrowMaturityPipelineCard locale={locale} accounting={executiveAccounting} />
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-                    <Input
-                      label={t('সর্বোচ্চ ছাড় সীমা (ঐচ্ছিক BDT)', 'Max Cap (Optional BDT)')}
-                      type="number"
-                      min={1}
-                      placeholder={t('সীমাহীন', 'No cap')}
-                      value={promoMaxCapTaka}
-                      onChange={(e) => setPromoMaxCapTaka(e.target.value)}
-                    />
-                    <label className="min-h-[44px] px-3 rounded-[var(--radius-md)] border border-border bg-bg flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={promoIsActive}
-                        onChange={(e) => setPromoIsActive(e.target.checked)}
-                        className="w-4 h-4 accent-ink"
+                  {/* Payout Channel Fee Schedule */}
+                  <Card surface="surface" padding="md" className="space-y-3">
+                    <div className="flex items-center gap-1.5 border-b border-border pb-2">
+                      <ShieldCheck className="w-4 h-4 text-ink" aria-hidden="true" />
+                      <h3 className="text-sm font-bold text-ink">
+                        {t(
+                          'পেআউট চ্যানেল চার্জ শিডিউল (৳১০,০০০ রেফারেন্স)',
+                          'Payout Channel Fee Schedule (৳10,000 Reference)',
+                        )}
+                      </h3>
+                      <FunctionInfoBadge
+                        locale={locale}
+                        titleBn="পেআউট চ্যানেল চার্জ শিডিউল"
+                        termEn="Payout Fees"
+                        explanationBn="বিকাশ ও ব্যাংক চ্যানেলে প্রতি ১০,০০০ টাকা পেআউটে প্রযোজ্য চার্জ হার এবং ভেন্ডর বা প্রাপকের নিট প্রাপ্তির তুলনামূলক তালিকা।"
+                        explanationEn="Reference fee deduction table per ৳10,000 disbursement across bKash Merchant and Bank Transfer."
+                        formula="Net Received = Gross - round(Gross * FeeRateBp / 10000)"
+                        impactBn="ভেন্ডর পেআউট অনুমোদনের সময় সঠিক নেট ট্রান্সফার অঙ্ক নির্ধারণ করে।"
+                        impactEn="Ensures transparent fee calculation during vendor payout approval."
                       />
-                      <span className="text-xs font-medium text-ink">
-                        {t('সংরক্ষণের পর সক্রিয় রাখুন', 'Active immediately')}
-                      </span>
-                    </label>
-                  </div>
+                    </div>
 
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="md"
-                    disabled={submittingPromo}
-                    className="w-full"
-                  >
-                    {submittingPromo
-                      ? t('সংরক্ষণ হচ্ছে...', 'Saving...')
-                      : t('প্রোমো কোড সংরক্ষণ করুন', 'Save Promo Code')}
-                  </Button>
-                </form>
-              </Card>
-            )}
-          </div>
-
-          {/* Margin-Safe Flash Campaigns */}
-          <Card surface="surface" padding="md" className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-              <div className="flex items-center gap-1.5">
-                <Flame className="w-4 h-4 text-ink" aria-hidden="true" />
-                <h2 className="text-sm font-bold text-ink">
-                  {t(
-                    'মার্জিন-সেফ ফ্ল্যাশ ক্যাম্পেইন ইঞ্জিন',
-                    'Margin-Safe Flash Campaign Engine',
-                  )}
-                </h2>
-                <FunctionInfoBadge
-                  locale={locale}
-                  titleBn="মার্জিন-সেফ ফ্ল্যাশ সেল (Golden Rule)"
-                  termEn="Margin-Safe Flash"
-                  explanationBn="প্ল্যাটফর্মের নিজস্ব মার্জিন সীমার ভেতরে নির্দিষ্ট কোটা (Quota) পর্যন্ত ফ্ল্যাশ ছাড় দেয়। ফ্ল্যাশ ছাড় কখনোই ভেন্ডর প্রদেয় বা প্ল্যাটফর্ম মার্জিনের সমান বা বেশি হতে পারে না।"
-                  explanationEn="Launches limited-unit flash discounts verified against the product's platform margin so supplier payable is never reduced."
-                  formula="Guard: Flash Discount (BDT) < Platform Margin (BDT)"
-                  impactBn="সিস্টেম ও সিকিউরিটি সেটিংস থেকে D-08 ফ্ল্যাশ ফিচার ফ্ল্যাগ চালু থাকলেই কেবল নতুন ক্যাম্পেইন চালু করা যায়।"
-                  impactEn="Guarded by D-08 feature flag in Site Settings; protects against negative unit economics."
-                />
-              </div>
-              <Badge status={flashCampaignsEnabled ? 'success' : 'warning'}>
-                {flashCampaignsEnabled
-                  ? t('D-08 চালু (Enabled)', 'D-08 Enabled')
-                  : t('D-08 বন্ধ (Settings-এ চালু করুন)', 'D-08 Paused in Settings')}
-              </Badge>
-            </div>
-
-            {!flashCampaignsEnabled ? (
-              <div className="p-4 rounded-[var(--radius-md)] border border-border bg-bg text-xs text-muted space-y-1">
-                <p className="font-semibold text-ink">
-                  {t(
-                    'স্টোরফ্রন্ট কনফিগারেশনে ফ্ল্যাশ-সেল ক্যাম্পেইন বর্তমানে নিষ্ক্রিয় (D-08) রয়েছে।',
-                    'Flash-sale campaigns are currently disabled in storefront configuration (D-08 gate).',
-                  )}
-                </p>
-                <p>
-                  {t(
-                    'নতুন ফ্ল্যাশ ক্যাম্পেইন তৈরি করতে System & Security / স্টোরফ্রন্ট সেটিংস থেকে Flash Campaigns চালু করুন।',
-                    'Enable Flash Campaigns in Site Settings to create and run margin-safe flash drops here.',
-                  )}
-                </p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <form
-                  onSubmit={handleCreateFlashCampaign}
-                  className="lg:col-span-5 space-y-3 text-xs p-3 rounded-[var(--radius-md)] border border-border bg-bg"
-                >
-                  <div>
-                    <label
-                      htmlFor="finance-flash-variant"
-                      className="block font-medium text-ink mb-1"
-                    >
-                      {t('পণ্য ভ্যারিয়েন্ট নির্বাচন *', 'Select SKU Variant *')}
-                    </label>
-                    <select
-                      id="finance-flash-variant"
-                      value={flashVariantId}
-                      onChange={(e) => setFlashVariantId(e.target.value)}
-                      className="w-full min-h-[44px] px-2.5 rounded-[var(--radius-md)] border border-border bg-surface text-ink text-base md:text-xs"
-                    >
-                      {variantOptions.map((v) => (
-                        <option key={v.variantId} value={v.variantId}>
-                          {localizedField(v, 'productNameBn', locale)} · {v.publicSku}
-                        </option>
+                    {/* Mobile Cards */}
+                    <div className="sm:hidden space-y-2">
+                      {executiveAccounting.payoutFeeSchedule.map((row) => (
+                        <div
+                          key={row.methodNameBn}
+                          className="p-3 rounded-[var(--radius-md)] border border-border bg-bg space-y-1.5 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-ink">
+                              {localizedField(row, 'methodNameBn', locale)}
+                            </span>
+                            <span className="font-mono text-muted">
+                              {(row.feeRateBp / 100).toFixed(2)}%
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 font-mono text-[11px] tabular-nums">
+                            <div>
+                              <span className="text-muted block font-sans">{t('গ্রস', 'Gross')}</span>
+                              {formatPoishaToBdt(row.sample10kPayoutGrossPoisha, locale)}
+                            </div>
+                            <div>
+                              <span className="text-muted block font-sans">{t('চার্জ', 'Fee')}</span>
+                              <span className="text-danger">
+                                -{formatPoishaToBdt(row.sample10kFeeDeductedPoisha, locale)}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-muted block font-sans">{t('নিট', 'Net')}</span>
+                              <span className="font-bold text-success">
+                                {formatPoishaToBdt(row.sample10kNetReceivedPoisha, locale)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
                       ))}
-                    </select>
-                  </div>
+                    </div>
 
-                  {selectedFlashProductMeta &&
-                    selectedFlashProductMeta.platformMarginPoisha !== undefined && (
-                      <div className="p-2.5 rounded-[var(--radius-sm)] border border-border bg-surface text-[11px] font-mono space-y-0.5">
-                        <div className="flex justify-between">
-                          <span className="text-muted font-sans">{t('বিক্রয় মূল্য:', 'Regular Price:')}</span>
-                          <span>{formatPoishaToBdt(selectedFlashProductMeta.salePricePoisha, locale)}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-muted font-sans">{t('প্ল্যাটফর্ম মার্জিন:', 'Max Margin Guard:')}</span>
-                          <span className="font-bold text-success">
-                            {formatPoishaToBdt(selectedFlashProductMeta.platformMarginPoisha, locale)}
-                          </span>
-                        </div>
-                      </div>
+                    {/* Desktop Table */}
+                    <div className="hidden sm:block overflow-x-auto">
+                      <table className="w-full border-collapse text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-border text-muted">
+                            <th className="py-2 px-2">{t('মাধ্যম', 'Channel')}</th>
+                            <th className="py-2 px-2">{t('চার্জ হার', 'Rate')}</th>
+                            <th className="py-2 px-2 text-right">{t('গ্রস', 'Gross')}</th>
+                            <th className="py-2 px-2 text-right">{t('চার্জ', 'Fee')}</th>
+                            <th className="py-2 px-2 text-right">{t('নিট প্রাপ্তি', 'Net Received')}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {executiveAccounting.payoutFeeSchedule.map((row) => (
+                            <tr key={row.methodNameBn}>
+                              <td className="py-2 px-2 font-medium text-ink">
+                                {localizedField(row, 'methodNameBn', locale)}
+                              </td>
+                              <td className="py-2 px-2 font-mono text-muted">
+                                {(row.feeRateBp / 100).toFixed(2)}% ({row.feeRateBp} bp)
+                              </td>
+                              <td className="py-2 px-2 text-right font-mono tabular-nums text-ink">
+                                {formatPoishaToBdt(row.sample10kPayoutGrossPoisha, locale)}
+                              </td>
+                              <td className="py-2 px-2 text-right font-mono tabular-nums text-danger">
+                                -{formatPoishaToBdt(row.sample10kFeeDeductedPoisha, locale)}
+                              </td>
+                              <td className="py-2 px-2 text-right font-mono font-bold tabular-nums text-success">
+                                {formatPoishaToBdt(row.sample10kNetReceivedPoisha, locale)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </Card>
+                </>
+              ) : (
+                <Card surface="surface" padding="md">
+                  <p className="text-xs text-muted py-6 text-center">
+                    {t(
+                      'এক্সিকিউটিভ একাউন্টিং ও ভ্যাট ডেটা লোড হয়নি।',
+                      'Executive accounting metrics are not available yet.',
                     )}
+                  </p>
+                </Card>
+              )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <Input
-                      label={t('ক্যাম্পেইন কোড *', 'Campaign Code *')}
-                      value={flashCode}
-                      onChange={(e) => setFlashCode(e.target.value)}
-                      required
-                    />
-                    <Input
-                      label={t('শিরোনাম *', 'Title *')}
-                      value={flashTitleBn}
-                      onChange={(e) => setFlashTitleBn(e.target.value)}
-                      required
-                    />
+              {/* Customer Refund Execution & Register */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <Card surface="surface" padding="md" className="lg:col-span-5 space-y-3 h-fit">
+                  <div className="border-b border-border pb-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <h3 className="text-sm font-bold text-ink">
+                        {t('গ্রাহক রিফান্ড এক্সিকিউশন', 'Execute Customer Refund')}
+                      </h3>
+                      <FunctionInfoBadge
+                        locale={locale}
+                        titleBn="গ্রাহক রিফান্ড ও ডাবল-এন্ট্রি ভাউচার"
+                        termEn="Customer Refund"
+                        explanationBn="অর্ডার বাতিল বা রিটার্নের পর গ্রাহককে বিকাশ বা ব্যাংকে টাকা ফেরত দিয়ে সমতাভিত্তিক ডাবল-এন্ট্রি লেজার ভাউচার তৈরি করে।"
+                        explanationEn="Issues customer refund via bKash/bank with TrxID proof and creates balanced vendor clawback vs platform subsidy entries."
+                        formula="Refund = Vendor Clawback + Platform Subsidy"
+                        impactBn="সুপার অ্যাডমিন সাবমিট করলে সাথে সাথে অর্ডার 'refunded' হিসেবে চিহ্নিত হয় ও অডিট লগ তৈরি হয়।"
+                        impactEn="Marks order payment status refunded when executed by Super Admin and records immutable audit trail."
+                      />
+                    </div>
+                    <p className="text-xs text-muted mt-0.5">
+                      {t(
+                        'অর্ডার বাতিল বা রিটার্নের পর বিকাশ/ব্যাংক রিফান্ড ও ডাবল-এন্ট্রি ভাউচার পোস্ট করুন।',
+                        'Issue bKash or bank refund and post balanced double-entry refund voucher.',
+                      )}
+                    </p>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <form onSubmit={handleExecuteCustomerRefund} className="space-y-3 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label
+                          htmlFor="finance-refund-order-no"
+                          className="block font-medium text-ink mb-1"
+                        >
+                          {t('অর্ডার নম্বর *', 'Order No *')}
+                        </label>
+                        <input
+                          id="finance-refund-order-no"
+                          type="text"
+                          list="finance-refund-orders"
+                          value={refundOrderNo}
+                          onChange={(e) => setRefundOrderNo(e.target.value)}
+                          required
+                          className="w-full min-h-[44px] px-2.5 rounded-[var(--radius-md)] border border-border bg-bg font-mono text-ink text-base md:text-xs"
+                        />
+                        <datalist id="finance-refund-orders">
+                          {availableOrderNos.slice(0, 30).map((ord) => (
+                            <option key={ord} value={ord} />
+                          ))}
+                        </datalist>
+                      </div>
+                      <Input
+                        label={t('পরিমাণ (টাকা BDT) *', 'Amount (BDT) *')}
+                        type="number"
+                        min={10}
+                        value={refundAmountBdt}
+                        onChange={(e) => setRefundAmountBdt(e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label
+                          htmlFor="finance-refund-channel"
+                          className="block font-medium text-ink mb-1"
+                        >
+                          {t('রিফান্ড মাধ্যম', 'Channel')}
+                        </label>
+                        <select
+                          id="finance-refund-channel"
+                          value={refundChannel}
+                          onChange={(e) =>
+                            setRefundChannel(e.target.value as 'bkash_manual' | 'bank_transfer')
+                          }
+                          className="w-full min-h-[44px] px-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
+                        >
+                          <option value="bkash_manual">
+                            {t('ম্যানুয়াল বিকাশ', 'bKash Manual')}
+                          </option>
+                          <option value="bank_transfer">
+                            {t('ব্যাংক ট্রান্সফার', 'Bank Transfer')}
+                          </option>
+                        </select>
+                      </div>
+                      <Input
+                        label={t('TrxID / ভাউচার রেফ *', 'TrxID / Ref *')}
+                        value={refundTrxRef}
+                        onChange={(e) => setRefundTrxRef(e.target.value)}
+                        placeholder="BKS-REF-..."
+                        required
+                      />
+                    </div>
+
                     <Input
-                      label={t('ফ্ল্যাশ ছাড় (BDT) *', 'Flash Discount (BDT) *')}
-                      type="number"
-                      min={1}
-                      value={flashDiscountTaka}
-                      onChange={(e) => setFlashDiscountTaka(e.target.value)}
+                      label={t('রিফান্ড কারণ *', 'Reason *')}
+                      value={refundReasonBn}
+                      onChange={(e) => setRefundReasonBn(e.target.value)}
                       required
                     />
-                    <Input
-                      label={t('সর্বোচ্চ ইউনিট কোটা *', 'Max Units Quota *')}
-                      type="number"
-                      min={1}
-                      value={flashQuota}
-                      onChange={(e) => setFlashQuota(e.target.value)}
-                      required
-                    />
+
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="md"
+                      disabled={submittingRefund}
+                      className="w-full"
+                    >
+                      {submittingRefund
+                        ? t('প্রসেস হচ্ছে...', 'Processing...')
+                        : t('রিফান্ড কার্যকর ও লেজার পোস্ট করুন', 'Execute Refund & Post Ledger')}
+                    </Button>
+                  </form>
+                </Card>
+
+                <Card surface="surface" padding="md" className="lg:col-span-7 space-y-3">
+                  <div className="flex items-center justify-between border-b border-border pb-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <h3 className="text-sm font-bold text-ink">
+                        {t('সম্পন্ন ও মুলতুবি গ্রাহক রিফান্ড রেজিস্টার', 'Customer Refund Register')}
+                      </h3>
+                      <FunctionInfoBadge
+                        locale={locale}
+                        titleBn="গ্রাহক রিফান্ড রেজিস্টার"
+                        termEn="Refund Audit Register"
+                        explanationBn="প্রতিটি রিফান্ডের স্ট্যাটাস, ভেন্ডর ক্ল-ব্যাক বনাম প্ল্যাটফর্ম ভর্তুকি এবং মেকার-চেকার অনুমোদন ইতিহাস প্রদর্শন করে।"
+                        explanationEn="Lists every refund voucher, its vendor clawback vs platform subsidy split, TrxID proof, and approval buttons for pending maker requests."
+                        impactBn="অপেক্ষমাণ (Pending) রিফান্ড অনুমোদন না হওয়া পর্যন্ত গ্রাহকের পেমেন্ট স্ট্যাটাস পরিবর্তন হয় না।"
+                        impactEn="Pending maker-requested refunds settle once approved here by Super Admin."
+                      />
+                    </div>
+                    <span className="font-mono text-xs text-muted tabular-nums">
+                      {formatLocaleNumber(customerRefunds.length, locale)}
+                    </span>
                   </div>
 
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="md"
-                    disabled={submittingFlash}
-                    className="w-full"
-                  >
-                    {submittingFlash
-                      ? t('চালু হচ্ছে...', 'Creating...')
-                      : t('ফ্ল্যাশ ক্যাম্পেইন চালু করুন', 'Launch Flash Campaign')}
-                  </Button>
-                </form>
-
-                <div className="lg:col-span-7 space-y-2.5">
-                  {flashCampaigns.length === 0 ? (
-                    <p className="text-xs text-muted py-6 text-center border border-dashed border-border rounded-[var(--radius-md)]">
-                      {t('কোনো সক্রিয় ফ্ল্যাশ ক্যাম্পেইন নেই।', 'No active flash campaigns.')}
+                  {customerRefunds.length === 0 ? (
+                    <p className="text-xs text-muted py-6 text-center">
+                      {t('এখনো কোনো গ্রাহক রিফান্ড রেকর্ড নেই।', 'No customer refunds recorded yet.')}
                     </p>
                   ) : (
                     <div className="divide-y divide-border border border-border rounded-[var(--radius-md)]">
-                      {flashCampaigns.map((fc) => (
-                        <div key={fc.campaignId} className="p-3 bg-bg text-xs space-y-1">
+                      {customerRefunds.map((rf) => (
+                        <div key={rf.refundId} className="p-3 bg-bg text-xs space-y-1.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-mono font-bold text-ink">
-                              {fc.campaignCode} · {fc.publicSku}
+                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                              <span className="font-mono font-bold text-ink">
+                                {rf.refundCode} · {rf.orderNo}
+                              </span>
+                              <span className="text-muted">({rf.customerName})</span>
+                              <Badge
+                                status={
+                                  rf.status === 'approved_paid'
+                                    ? 'success'
+                                    : rf.status === 'rejected'
+                                      ? 'danger'
+                                      : 'warning'
+                                }
+                              >
+                                {rf.status === 'approved_paid'
+                                  ? t('পরিশোধিত', 'Approved & Paid')
+                                  : rf.status === 'rejected'
+                                    ? t('প্রত্যাখ্যাত', 'Rejected')
+                                    : t('অনুমোদন বাকি', 'Pending Approval')}
+                              </Badge>
+                            </div>
+                            <span className="font-mono font-bold tabular-nums text-ink">
+                              {formatPoishaToBdt(rf.refundAmountPoisha, locale)}
                             </span>
-                            <Badge status={fc.isActive ? 'success' : 'neutral'}>
-                              {fc.soldUnitsCount}/{fc.maxUnitsQuota} {t('বিক্রি', 'sold')}
-                            </Badge>
                           </div>
-                          <p className="text-ink font-medium">{fc.titleBn}</p>
+
                           <p className="font-mono text-[11px] text-muted">
-                            {t('ফ্ল্যাশ মূল্য:', 'Flash:')}{' '}
-                            {formatPoishaToBdt(fc.flashSalePricePoisha, locale)} ·{' '}
-                            {t('বাকি মার্জিন:', 'Margin Left:')}{' '}
-                            {formatPoishaToBdt(fc.remainingPlatformMarginPoisha, locale)}
+                            {rf.refundChannel} · TrxID: {rf.refundTrxId || '—'} · @
+                            {rf.approvedByUsername ?? rf.requestedByUsername} ·{' '}
+                            {t('ক্ল-ব্যাক:', 'Clawback:')}{' '}
+                            {formatPoishaToBdt(rf.vendorClawbackPoisha, locale)} ·{' '}
+                            {t('ভর্তুকি:', 'Subsidy:')}{' '}
+                            {formatPoishaToBdt(rf.platformSubsidyPoisha, locale)}
                           </p>
+
+                          <p className="text-ink">{rf.reasonBn}</p>
+
+                          {rf.status === 'pending_approval' && isSuperAdmin && (
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="primary"
+                                disabled={resolvingRefundId === rf.refundId}
+                                onClick={() =>
+                                  void handleResolveCustomerRefund(rf.refundId, 'approve')
+                                }
+                              >
+                                {t('অনুমোদন ও পরিশোধ', 'Approve Refund')}
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={resolvingRefundId === rf.refundId}
+                                onClick={() =>
+                                  void handleResolveCustomerRefund(rf.refundId, 'reject')
+                                }
+                              >
+                                {t('প্রত্যাখ্যান', 'Reject')}
+                              </Button>
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
                   )}
-                </div>
+                </Card>
               </div>
-            )}
-          </Card>
-        </div>
-      )}
+            </>
+          )}
+
+          {/* ==================================================================
+              TAB 5: PROMO SIMULATOR, PROMO DIRECTORY & FLASH CAMPAIGNS
+             ================================================================== */}
+          {financeTab === 'promos' && (
+            <>
+              <PromoVatSimulatorCard
+                locale={locale}
+                product360={product360}
+                isSuperAdmin={isSuperAdmin}
+                onApplyToPromoForm={(rule) => {
+                  setPromoType(rule.discountType);
+                  setPromoValueInput(rule.valueInput);
+                  setPromoMinOrderTaka(rule.minOrderTaka);
+                  setPromoMaxCapTaka(rule.maxCapTaka);
+                  setFeedback({
+                    type: 'success',
+                    text: t(
+                      'সিমুলেটরের মান প্রোমো রুল ফর্মে লোড করা হয়েছে।',
+                      'Simulator values loaded into Promo Rule form.',
+                    ),
+                  });
+                }}
+              />
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                {/* Left: Existing Promo Code Directory */}
+                <Card
+                  surface="surface"
+                  padding="md"
+                  className={`${isSuperAdmin ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-4`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+                    <div className="flex items-center gap-1.5">
+                      <Tag className="w-4 h-4 text-ink" aria-hidden="true" />
+                      <h2 className="text-sm font-bold text-ink">
+                        {t('সক্রিয় ও বিরত প্রোমো কোড তালিকা', 'Promo Codes Directory')}
+                      </h2>
+                      <FunctionInfoBadge
+                        locale={locale}
+                        titleBn="প্রোমো কোড ডিরেক্টরি"
+                        termEn="Promo Directory"
+                        explanationBn="সকল তৈরি করা প্রোমো কোডের তালিকা, সর্বনিম্ন অর্ডার শর্ত, সর্বোচ্চ ডিসকাউন্ট সীমা ও মেয়াদ দেখা যায়। সুপার অ্যাডমিন এক ক্লিকে কোড চালু বা বিরত করতে পারেন।"
+                        explanationEn="Lists every configured discount code, minimum cart threshold, max cap, expiry, and lets Super Admin activate or pause codes instantly."
+                        formula="Checkout Discount deducted strictly from Platform Commission Margin"
+                        impactBn="কোনো কোড 'বিরত (Paused)' করলে চেকআউট ও স্মার্ট অর্ডারে তা আর প্রয়োগ হবে না।"
+                        impactEn="Paused codes immediately stop applying at storefront checkout and manual order entry."
+                      />
+                    </div>
+                    <Badge status="info">
+                      {formatLocaleNumber(activePromoCount, locale)} /{' '}
+                      {formatLocaleNumber(promoCodes.length, locale)} {t('সক্রিয়', 'Active')}
+                    </Badge>
+                  </div>
+
+                  {/* Directory search & status filter */}
+                  {promoCodes.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <div className="relative flex-1 min-w-[160px]">
+                        <Search
+                          className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                          aria-hidden="true"
+                        />
+                        <input
+                          type="search"
+                          aria-label={t('প্রোমো কোড খুঁজুন', 'Search promo code')}
+                          placeholder={t('কোড খুঁজুন...', 'Search code...')}
+                          value={promoSearch}
+                          onChange={(e) => setPromoSearch(e.target.value)}
+                          className="w-full min-h-[44px] pl-8 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
+                        />
+                      </div>
+                      <select
+                        aria-label={t('প্রোমো স্ট্যাটাস ফিল্টার', 'Filter promo status')}
+                        value={promoStatusFilter}
+                        onChange={(e) =>
+                          setPromoStatusFilter(e.target.value as 'all' | 'active' | 'paused')
+                        }
+                        className="min-h-[44px] px-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
+                      >
+                        <option value="all">{t('সব কোড', 'All Status')}</option>
+                        <option value="active">{t('সক্রিয়', 'Active')}</option>
+                        <option value="paused">{t('বিরত', 'Paused')}</option>
+                      </select>
+                    </div>
+                  )}
+
+                  {filteredPromoCodes.length === 0 ? (
+                    <p className="text-xs text-muted py-6 text-center border border-dashed border-border rounded-[var(--radius-md)]">
+                      {promoCodes.length === 0
+                        ? t('এখনো কোনো প্রোমো কোড তৈরি করা হয়নি।', 'No promo codes configured yet.')
+                        : t('খোঁজার সাথে কোনো প্রোমো কোড মেলেনি।', 'No promo codes match your search.')}
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-border border border-border rounded-[var(--radius-md)]">
+                      {filteredPromoCodes.map((p) => {
+                        const valueLabel =
+                          p.discountType === 'percentage_bp'
+                            ? `${(p.discountValue / 100).toFixed(0)}%`
+                            : formatPoishaToBdt(p.discountValue, locale);
+                        return (
+                          <div
+                            key={p.code}
+                            className="p-3 bg-bg flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                          >
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono font-bold text-sm text-ink">{p.code}</span>
+                                <Badge status={p.isActive ? 'success' : 'neutral'}>
+                                  {p.isActive ? t('সক্রিয়', 'Active') : t('বিরত', 'Paused')}
+                                </Badge>
+                                <span className="font-mono font-semibold text-ink">
+                                  -{valueLabel}
+                                </span>
+                              </div>
+                              <p className="text-[11px] font-mono text-muted">
+                                {t('সর্বনিম্ন অর্ডার:', 'Min Order:')}{' '}
+                                {formatPoishaToBdt(p.minOrderSubtotalPoisha, locale)}
+                                {p.maxDiscountPoisha
+                                  ? ` · ${t('সর্বোচ্চ ছাড়:', 'Cap:')} ${formatPoishaToBdt(p.maxDiscountPoisha, locale)}`
+                                  : ''}{' '}
+                                · {t('মেয়াদ:', 'Expires:')}{' '}
+                                {p.expiresAt
+                                  ? formatLocaleDateTime(p.expiresAt, locale)
+                                  : t('সীমাহীন', 'No Expiry')}
+                              </p>
+                            </div>
+
+                            {isSuperAdmin && (
+                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setPromoCodeStr(p.code);
+                                    setPromoType(p.discountType);
+                                    setPromoValueInput(String(Math.round(p.discountValue / 100)));
+                                    setPromoMinOrderTaka(
+                                      String(Math.round(p.minOrderSubtotalPoisha / 100)),
+                                    );
+                                    setPromoMaxCapTaka(
+                                      p.maxDiscountPoisha
+                                        ? String(Math.round(p.maxDiscountPoisha / 100))
+                                        : '',
+                                    );
+                                    setPromoIsActive(p.isActive);
+                                  }}
+                                >
+                                  {t('সম্পাদনা', 'Edit')}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant={p.isActive ? 'outline' : 'primary'}
+                                  disabled={togglingPromoCode === p.code}
+                                  onClick={() => void handleTogglePromoActive(p)}
+                                >
+                                  {togglingPromoCode === p.code
+                                    ? t('আপডেট হচ্ছে...', 'Updating...')
+                                    : p.isActive
+                                      ? t('বিরত করুন', 'Pause')
+                                      : t('চালু করুন', 'Activate')}
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </Card>
+
+                {/* Right: Promo Code Rule Engine Form */}
+                {isSuperAdmin && (
+                  <Card surface="surface" padding="md" className="lg:col-span-5 space-y-3 h-fit">
+                    <div className="flex items-center justify-between gap-2 border-b border-border pb-2.5">
+                      <div className="flex items-center gap-1.5">
+                        <Percent className="w-4 h-4 text-ink" aria-hidden="true" />
+                        <h2 className="text-sm font-bold text-ink">
+                          {t('প্রোমো কোড তৈরি / আপডেট', 'Create / Update Promo Rule')}
+                        </h2>
+                        <FunctionInfoBadge
+                          locale={locale}
+                          titleBn="প্রোমো রুল ইঞ্জিন"
+                          termEn="Margin Promo Engine"
+                          explanationBn="নতুন প্রোমো কোড তৈরি বা পুরোনো কোডের ছাড়, সর্বনিম্ন অর্ডার শর্ত এবং সর্বোচ্চ ছাড় সীমা পরিবর্তন করুন।"
+                          explanationEn="Creates or updates checkout coupon rules with fixed BDT or percentage % discounts and optional max BDT cap."
+                          formula="Customer Discount <= Platform Margin (Vendor Payable Untouched)"
+                          impactBn="চেকআউটে কোড ব্যবহার করলে ছাড় সরাসরি প্ল্যাটফর্ম মার্জিন থেকে সমন্বয় হয়।"
+                          impactEn="Live immediately on storefront checkout and admin Smart Order Entry."
+                        />
+                      </div>
+                    </div>
+
+                    <form onSubmit={handleUpsertPromo} className="space-y-3 text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <Input
+                          label={t('প্রোমো কোড *', 'Promo Code *')}
+                          value={promoCodeStr}
+                          onChange={(e) => setPromoCodeStr(e.target.value)}
+                          required
+                        />
+                        <div>
+                          <label
+                            htmlFor="finance-promo-discount-type"
+                            className="block font-medium text-ink mb-1"
+                          >
+                            {t('ডিসকাউন্ট ধরন', 'Discount Type')}
+                          </label>
+                          <select
+                            id="finance-promo-discount-type"
+                            value={promoType}
+                            onChange={(e) =>
+                              setPromoType(e.target.value as 'percentage_bp' | 'fixed_poisha')
+                            }
+                            className="w-full min-h-[44px] px-2.5 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
+                          >
+                            <option value="fixed_poisha">
+                              {t('নির্দিষ্ট টাকা (Fixed BDT)', 'Fixed BDT')}
+                            </option>
+                            <option value="percentage_bp">
+                              {t('শতকরা হার (Percentage %)', 'Percentage (%)')}
+                            </option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <Input
+                          label={
+                            promoType === 'percentage_bp'
+                              ? t('ডিসকাউন্ট শতকরা (%) *', 'Discount Percentage (%) *')
+                              : t('ডিসকাউন্ট টাকা (BDT) *', 'Discount Amount (BDT) *')
+                          }
+                          type="number"
+                          min={1}
+                          max={promoType === 'percentage_bp' ? 100 : undefined}
+                          value={promoValueInput}
+                          onChange={(e) => setPromoValueInput(e.target.value)}
+                          required
+                        />
+                        <Input
+                          label={t('সর্বনিম্ন অর্ডার (BDT) *', 'Min Order (BDT) *')}
+                          type="number"
+                          min={0}
+                          value={promoMinOrderTaka}
+                          onChange={(e) => setPromoMinOrderTaka(e.target.value)}
+                          required
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+                        <Input
+                          label={t('সর্বোচ্চ ছাড় সীমা (ঐচ্ছিক BDT)', 'Max Cap (Optional BDT)')}
+                          type="number"
+                          min={1}
+                          placeholder={t('সীমাহীন', 'No cap')}
+                          value={promoMaxCapTaka}
+                          onChange={(e) => setPromoMaxCapTaka(e.target.value)}
+                        />
+                        <label className="min-h-[44px] px-3 rounded-[var(--radius-md)] border border-border bg-bg flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={promoIsActive}
+                            onChange={(e) => setPromoIsActive(e.target.checked)}
+                            className="w-4 h-4 accent-ink"
+                          />
+                          <span className="text-xs font-medium text-ink">
+                            {t('সংরক্ষণের পর সক্রিয় রাখুন', 'Active immediately')}
+                          </span>
+                        </label>
+                      </div>
+
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        size="md"
+                        disabled={submittingPromo}
+                        className="w-full"
+                      >
+                        {submittingPromo
+                          ? t('সংরক্ষণ হচ্ছে...', 'Saving...')
+                          : t('প্রোমো কোড সংরক্ষণ করুন', 'Save Promo Code')}
+                      </Button>
+                    </form>
+                  </Card>
+                )}
+              </div>
+
+              {/* Margin-Safe Flash Campaigns */}
+              <Card surface="surface" padding="md" className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
+                  <div className="flex items-center gap-1.5">
+                    <Flame className="w-4 h-4 text-ink" aria-hidden="true" />
+                    <h2 className="text-sm font-bold text-ink">
+                      {t(
+                        'মার্জিন-সেফ ফ্ল্যাশ ক্যাম্পেইন ইঞ্জিন',
+                        'Margin-Safe Flash Campaign Engine',
+                      )}
+                    </h2>
+                    <FunctionInfoBadge
+                      locale={locale}
+                      titleBn="মার্জিন-সেফ ফ্ল্যাশ সেল (Golden Rule)"
+                      termEn="Margin-Safe Flash"
+                      explanationBn="প্ল্যাটফর্মের নিজস্ব মার্জিন সীমার ভেতরে নির্দিষ্ট কোটা (Quota) পর্যন্ত ফ্ল্যাশ ছাড় দেয়। ফ্ল্যাশ ছাড় কখনোই ভেন্ডর প্রদেয় বা প্ল্যাটফর্ম মার্জিনের সমান বা বেশি হতে পারে না।"
+                      explanationEn="Launches limited-unit flash discounts verified against the product's platform margin so supplier payable is never reduced."
+                      formula="Guard: Flash Discount (BDT) < Platform Margin (BDT)"
+                      impactBn="সিস্টেম ও সিকিউরিটি সেটিংস থেকে D-08 ফ্ল্যাশ ফিচার ফ্ল্যাগ চালু থাকলেই কেবল নতুন ক্যাম্পেইন চালু করা যায়।"
+                      impactEn="Guarded by D-08 feature flag in Site Settings; protects against negative unit economics."
+                    />
+                  </div>
+                  <Badge status={flashCampaignsEnabled ? 'success' : 'warning'}>
+                    {flashCampaignsEnabled
+                      ? t('D-08 চালু (Enabled)', 'D-08 Enabled')
+                      : t('D-08 বন্ধ (Settings-এ চালু করুন)', 'D-08 Paused in Settings')}
+                  </Badge>
+                </div>
+
+                {!flashCampaignsEnabled ? (
+                  <div className="p-4 rounded-[var(--radius-md)] border border-border bg-bg text-xs text-muted space-y-1">
+                    <p className="font-semibold text-ink">
+                      {t(
+                        'স্টোরফ্রন্ট কনফিগারেশনে ফ্ল্যাশ-সেল ক্যাম্পেইন বর্তমানে নিষ্ক্রিয় (D-08) রয়েছে।',
+                        'Flash-sale campaigns are currently disabled in storefront configuration (D-08 gate).',
+                      )}
+                    </p>
+                    <p>
+                      {t(
+                        'নতুন ফ্ল্যাশ ক্যাম্পেইন তৈরি করতে System & Security / স্টোরফ্রন্ট সেটিংস থেকে Flash Campaigns চালু করুন।',
+                        'Enable Flash Campaigns in Site Settings to create and run margin-safe flash drops here.',
+                      )}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <form
+                      onSubmit={handleCreateFlashCampaign}
+                      className="lg:col-span-5 space-y-3 text-xs p-3 rounded-[var(--radius-md)] border border-border bg-bg"
+                    >
+                      <div>
+                        <label
+                          htmlFor="finance-flash-variant"
+                          className="block font-medium text-ink mb-1"
+                        >
+                          {t('পণ্য ভ্যারিয়েন্ট নির্বাচন *', 'Select SKU Variant *')}
+                        </label>
+                        <select
+                          id="finance-flash-variant"
+                          value={flashVariantId}
+                          onChange={(e) => setFlashVariantId(e.target.value)}
+                          className="w-full min-h-[44px] px-2.5 rounded-[var(--radius-md)] border border-border bg-surface text-ink text-base md:text-xs"
+                        >
+                          {variantOptions.map((v) => (
+                            <option key={v.variantId} value={v.variantId}>
+                              {localizedField(v, 'productNameBn', locale)} · {v.publicSku}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {selectedFlashProductMeta &&
+                        selectedFlashProductMeta.platformMarginPoisha !== undefined && (
+                          <div className="p-2.5 rounded-[var(--radius-sm)] border border-border bg-surface text-[11px] font-mono space-y-0.5">
+                            <div className="flex justify-between">
+                              <span className="text-muted font-sans">
+                                {t('বিক্রয় মূল্য:', 'Regular Price:')}
+                              </span>
+                              <span>
+                                {formatPoishaToBdt(selectedFlashProductMeta.salePricePoisha, locale)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-muted font-sans">
+                                {t('প্ল্যাটফর্ম মার্জিন:', 'Max Margin Guard:')}
+                              </span>
+                              <span className="font-bold text-success">
+                                {formatPoishaToBdt(
+                                  selectedFlashProductMeta.platformMarginPoisha,
+                                  locale,
+                                )}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <Input
+                          label={t('ক্যাম্পেইন কোড *', 'Campaign Code *')}
+                          value={flashCode}
+                          onChange={(e) => setFlashCode(e.target.value)}
+                          required
+                        />
+                        <Input
+                          label={t('শিরোনাম *', 'Title *')}
+                          value={flashTitleBn}
+                          onChange={(e) => setFlashTitleBn(e.target.value)}
+                          required
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <Input
+                          label={t('ফ্ল্যাশ ছাড় (BDT) *', 'Flash Discount (BDT) *')}
+                          type="number"
+                          min={1}
+                          value={flashDiscountTaka}
+                          onChange={(e) => setFlashDiscountTaka(e.target.value)}
+                          required
+                        />
+                        <Input
+                          label={t('সর্বোচ্চ ইউনিট কোটা *', 'Max Units Quota *')}
+                          type="number"
+                          min={1}
+                          value={flashQuota}
+                          onChange={(e) => setFlashQuota(e.target.value)}
+                          required
+                        />
+                      </div>
+
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        size="md"
+                        disabled={submittingFlash}
+                        className="w-full"
+                      >
+                        {submittingFlash
+                          ? t('চালু হচ্ছে...', 'Creating...')
+                          : t('ফ্ল্যাশ ক্যাম্পেইন চালু করুন', 'Launch Flash Campaign')}
+                      </Button>
+                    </form>
+
+                    <div className="lg:col-span-7 space-y-2.5">
+                      {flashCampaigns.length === 0 ? (
+                        <p className="text-xs text-muted py-6 text-center border border-dashed border-border rounded-[var(--radius-md)]">
+                          {t('কোনো সক্রিয় ফ্ল্যাশ ক্যাম্পেইন নেই।', 'No active flash campaigns.')}
+                        </p>
+                      ) : (
+                        <div className="divide-y divide-border border border-border rounded-[var(--radius-md)]">
+                          {flashCampaigns.map((fc) => {
+                            const quotaPct =
+                              fc.maxUnitsQuota > 0
+                                ? Math.min(
+                                    100,
+                                    Math.round((fc.soldUnitsCount / fc.maxUnitsQuota) * 100),
+                                  )
+                                : 0;
+                            return (
+                              <div key={fc.campaignId} className="p-3 bg-bg text-xs space-y-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-mono font-bold text-ink">
+                                    {fc.campaignCode} · {fc.publicSku}
+                                  </span>
+                                  <Badge status={fc.isActive ? 'success' : 'neutral'}>
+                                    {formatLocaleNumber(fc.soldUnitsCount, locale)}/
+                                    {formatLocaleNumber(fc.maxUnitsQuota, locale)}{' '}
+                                    {t('বিক্রি', 'sold')}
+                                  </Badge>
+                                </div>
+                                <p className="text-ink font-medium">{fc.titleBn}</p>
+                                <div className="h-1.5 w-full rounded-[var(--radius-sm)] bg-surface overflow-hidden">
+                                  <motion.div
+                                    className="h-full bg-success"
+                                    initial={
+                                      prefersReduced
+                                        ? { width: `${quotaPct}%` }
+                                        : { width: '0%' }
+                                    }
+                                    animate={{ width: `${quotaPct}%` }}
+                                    transition={{ duration: 0.45 }}
+                                  />
+                                </div>
+                                <p className="font-mono text-[11px] text-muted tabular-nums">
+                                  {t('ফ্ল্যাশ মূল্য:', 'Flash:')}{' '}
+                                  {formatPoishaToBdt(fc.flashSalePricePoisha, locale)} ·{' '}
+                                  {t('বাকি মার্জিন:', 'Margin Left:')}{' '}
+                                  {formatPoishaToBdt(fc.remainingPlatformMarginPoisha, locale)}
+                                </p>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </Card>
+            </>
+          )}
+        </motion.div>
+      </AnimatePresence>
     </section>
   );
 }

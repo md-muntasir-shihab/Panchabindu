@@ -4,6 +4,7 @@ import {
   type ErrorInfo,
   type ReactNode,
 } from 'react';
+import { isDynamicImportError } from '@/lib/lazy-with-retry';
 
 export interface ErrorFallbackProps {
   error: Error;
@@ -92,6 +93,10 @@ export class ErrorBoundary extends Component<
   }
 
   resetError = (): void => {
+    if (isDynamicImportError(this.state.error) && typeof window !== 'undefined') {
+      window.location.reload();
+      return;
+    }
     this.setState({ error: null });
   };
 

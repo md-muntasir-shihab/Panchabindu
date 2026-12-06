@@ -18,6 +18,7 @@ import { uiText } from '@/lib/i18n/ui-text';
 import * as React from 'react';
 import { Link } from 'wouter';
 import { adminApiRequest, type AdminFetchOptions } from '@/lib/admin/admin-fetch';
+import { lazyWithRetry } from '@/lib/lazy-with-retry';
 import { resolveWorkspaceLoadOutcome } from '@/lib/admin/workspace-load-state';
 
 /**
@@ -167,7 +168,7 @@ import { OperationalHelpModal } from './operational-help-modal';
 import { AdminNotificationCenter } from './admin-notification-center';
 // The dashboard pulls in the chart/animation layer, which the storefront never needs, so it is
 // split into its own chunk and requested only when an admin actually lands on it.
-const AdminCommandDashboard = React.lazy(() =>
+const AdminCommandDashboard = lazyWithRetry(() =>
   import('./admin-command-dashboard').then((module) => ({ default: module.AdminCommandDashboard })),
 );
 import { CourierBulkCsvPanel } from './courier-bulk-csv-panel';

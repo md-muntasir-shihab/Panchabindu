@@ -61,6 +61,11 @@ const authActionSchema = z.discriminatedUnion('action', [
     displayNameEn: z.string().trim().max(120).optional(),
   }),
   z.object({
+    action: z.literal('update_profile'),
+    displayNameBn: z.string().trim().min(2).max(120),
+    displayNameEn: z.string().trim().max(120).optional(),
+  }),
+  z.object({
     action: z.literal('logout'),
   }),
   z.object({
