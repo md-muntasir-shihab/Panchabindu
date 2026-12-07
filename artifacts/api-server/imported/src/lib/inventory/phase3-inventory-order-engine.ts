@@ -303,6 +303,8 @@ function createInitialPhase3Store(): Phase3PersistedStore {
   };
 }
 
+import { trackPostResponseTask } from '../notifications/post-response-tasks';
+
 export function readPhase3Store(): Phase3PersistedStore {
   const parsed = readLocalJsonStore<Phase3PersistedStore>(PHASE3_STORE_PATH, {
     arrays: ['warehouses', 'stockMovements', 'stockReservations', 'transitionHistory', 'returnInspections'],
@@ -1837,17 +1839,21 @@ export function executeOrderStateTransition(params: {
   latestP3.transitionHistory.unshift(transitionRecord);
   writePhase3Store(latestP3);
 
-  // Admin inbox alert. Non-blocking: a mail failure can never undo the committed transition.
-  void import('../notifications/admin-email')
-    .then((mod) =>
-      mod.sendOrderStatusEmail({
-        orderNo: ord.orderNo,
-        previousStatus: fromState,
-        actorUsername: params.actorUsername,
-        noteBn: params.reasonBn,
-      })
-    )
-    .catch(() => undefined);
+  // Admin inbox alert. The promise starts now but is tracked: the request wrapper awaits
+  // the drain before a serverless invocation may freeze. A mail failure can never undo
+  // the committed transition.
+  trackPostResponseTask(
+    import('../notifications/admin-email')
+      .then((mod) =>
+        mod.sendOrderStatusEmail({
+          orderNo: ord.orderNo,
+          previousStatus: fromState,
+          actorUsername: params.actorUsername,
+          noteBn: params.reasonBn,
+        })
+      )
+      .catch(() => undefined)
+  );
 
   return {
     success: true,
