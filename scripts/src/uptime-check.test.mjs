@@ -95,3 +95,31 @@ test('a failing gating check still fails the run', async () => {
     );
   });
 });
+
+test('an extra hostname that does not resolve never fails the run or pages', async () => {
+  await withSite(async ({ base }) => {
+    // "nonexistent.invalid" is reserved by RFC 2606 and can never resolve, so this reproduces the
+    // lapsed-custom-domain case that produced days of false "production is down" issues.
+    const env = { ...probeEnv(base), UPTIME_EXTRA_HOSTS: 'nonexistent.invalid' };
+    const { stdout } = await run(process.execPath, [SCRIPT], { env });
+    assert.match(stdout, /extra:nonexistent\.invalid/);
+    assert.match(stdout, /host not attached to this deployment/);
+    assert.match(stdout, /All checks healthy\./);
+    // The run stays green: no exit code 1, no "Unhealthy:" line.
+    assert.doesNotMatch(stdout, /Unhealthy:/);
+  });
+});
+
+test('a genuine failure of the configured base URL still fails the run', async () => {
+  await withSite(async ({ state, base }) => {
+    state.healthz = 503;
+    await assert.rejects(
+      () => run(process.execPath, [SCRIPT], { env: { ...probeEnv(base), UPTIME_EXTRA_HOSTS: '' } }),
+      (error) => {
+        assert.equal(error.code, 1);
+        assert.match(String(error.stderr), /Unhealthy: health/);
+        return true;
+      },
+    );
+  });
+});

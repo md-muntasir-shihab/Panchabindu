@@ -16,7 +16,6 @@ import {
   FileSpreadsheet,
   HardDrive,
   Layers,
-  Radio,
   RefreshCw,
   Search,
   Server,
@@ -43,7 +42,6 @@ import {
   type AnalyticsOverviewDTO,
   type AnalyticsProductLookup,
 } from './analytics-panel';
-import { VisitorVisibilityPanel } from './visitor-visibility-panel';
 
 interface SystemHealthPayload {
   success: boolean;
@@ -73,7 +71,7 @@ export interface SyncHealthPanelProps {
   onRefreshWorkspace: () => Promise<void>;
 }
 
-type SyncSubTab = 'health' | 'sheets' | 'analytics' | 'visitors';
+type SyncSubTab = 'health' | 'sheets' | 'analytics';
 
 const MIRROR_TABS: ReadonlyArray<{ key: string; labelBn: string; labelEn: string }> = [
   { key: 'Orders', labelBn: 'অর্ডার', labelEn: 'Orders' },
@@ -342,12 +340,6 @@ export function SyncHealthPanel({
       label: t('ভিজিটর ও পণ্য অ্যানালিটিক্স', 'Visitor & Product Analytics'),
       icon: BarChart3,
       count: analyticsData ? analyticsData.views : null,
-    },
-    {
-      id: 'visitors',
-      label: t('লাইভ ভিজিটর', 'Live Visitors'),
-      icon: Radio,
-      count: analyticsData ? analyticsData.liveNow : null,
     },
   ];
 
@@ -1192,22 +1184,6 @@ export function SyncHealthPanel({
             />
           )}
 
-          {/* ================================================================
-              TAB 4: LIVE VISITOR VISIBILITY (who / where / how long / network)
-             ================================================================ */}
-          {subTab === 'visitors' && (
-            <VisitorVisibilityPanel
-              locale={locale}
-              isSuperAdmin={isSuperAdmin}
-              products={(products ?? []).map((p) => ({
-                productId: p.productId,
-                nameBn: p.nameBn,
-                nameEn: p.nameEn,
-              }))}
-              rangeDays={analyticsDays}
-              onRangeDaysChange={setAnalyticsDays}
-            />
-          )}
         </motion.div>
       </AnimatePresence>
     </section>

@@ -27,9 +27,14 @@ jobs:
       - name: Probe endpoints
         id: probe
         env:
-          # Repository variable → Settings → Secrets and variables → Actions → Variables.
-          # Leave it unset to use the script default (https://panchabindu.vercel.app).
+          # Repository variables → Settings → Secrets and variables → Actions → Variables.
+          # Leave UPTIME_BASE_URL unset to use the script default (https://panchabindu.vercel.app).
           UPTIME_BASE_URL: ${{ vars.UPTIME_BASE_URL }}
+          # Informational only: these hostnames are reported but can NEVER fail the run. A custom
+          # domain that is not attached to the Vercel project (or has lapsed and is now registered
+          # by someone else) is not a production outage, and must not page the owner every 15 min.
+          # Set UPTIME_EXTRA_HOSTS to "" to disable entirely.
+          UPTIME_EXTRA_HOSTS: ${{ vars.UPTIME_EXTRA_HOSTS }}
         run: node scripts/uptime-check.mjs
 
       - name: Open a tracking issue when production is down

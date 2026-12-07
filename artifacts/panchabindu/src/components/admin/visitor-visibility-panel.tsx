@@ -151,6 +151,11 @@ export interface VisibilityDTO {
 export interface VisitorVisibilityPanelProps {
   locale: Locale;
   isSuperAdmin: boolean;
+  /**
+   * Embedded inside the single Analytics dashboard: no separate title/range bar (the parent
+   * owns the window) and no duplicate CSV button. This keeps the whole feature on ONE screen.
+   */
+  embedded?: boolean;
   /** Catalog lookup so a product id renders as a name. */
   products?: Array<{ productId?: string; nameBn?: string; nameEn?: string }>;
   /** Controlled window; the parent owns the range so Health/Analytics stay in sync. */
@@ -258,6 +263,7 @@ export function VisitorVisibilityPanel({
   products = [],
   rangeDays: controlledRange,
   onRangeDaysChange,
+  embedded = false,
 }: VisitorVisibilityPanelProps) {
   const prefersReduced = useReducedMotion();
   const bn = locale === 'bn';
@@ -391,8 +397,9 @@ export function VisitorVisibilityPanel({
   }
 
   return (
-    <div className="space-y-5">
-      {/* Controls */}
+    <div className={embedded ? 'space-y-5' : 'space-y-5'}>
+      {/* Controls — embedded mode inherits the parent dashboard's window + refresh */}
+      {!embedded && (
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border bg-surface p-3.5">
         <div className="min-w-0">
           <h2 className="text-base font-bold text-ink flex items-center gap-2">
@@ -453,6 +460,7 @@ export function VisitorVisibilityPanel({
           </Button>
         </div>
       </div>
+      )}
 
       {state === 'loading' && !data && (
         <div className="space-y-4" aria-busy="true">

@@ -41,6 +41,7 @@ import {
   buildAnalyticsConversionMetrics,
   buildHourlyActivityMetrics,
 } from '@/lib/admin/sync-health-analytics';
+import { VisitorVisibilityPanel } from './visitor-visibility-panel';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { Badge, Button, Card } from '../ui/primitives';
 
@@ -266,6 +267,8 @@ export function AnalyticsPanel({
   }, [usesExternal, isSuperAdmin, loadInternal]);
 
   const reload = React.useCallback(() => {
+    // One refresh button for the whole screen: the visibility board inside this panel
+    // reloads itself from the range change, so route both through the same handler.
     if (usesExternal && onExternalReload) return onExternalReload();
     return loadInternal();
   }, [usesExternal, onExternalReload, loadInternal]);
@@ -1083,6 +1086,31 @@ export function AnalyticsPanel({
                 </div>
               )}
             </Card>
+          </div>
+
+          {/* ============================================================
+              ONE SCREEN: live visitors, per-product interest, geography,
+              journeys and connectivity all live inside this dashboard.
+             ============================================================ */}
+          <div className="pt-2 border-t border-border">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+              <h3 className="text-sm font-bold text-ink">
+                {bn ? 'এখন কারা দেখছে — বিস্তারিত' : 'Who is here — in detail'}
+              </h3>
+              <span className="text-[11px] text-muted">
+                {bn
+                  ? 'নাম/ফোন ছাড়া; আইপি শুধু হ্যাশড কোড'
+                  : 'No names or phones; the IP is a hashed code only'}
+              </span>
+            </div>
+            <VisitorVisibilityPanel
+              locale={locale}
+              isSuperAdmin={isSuperAdmin}
+              products={products}
+              rangeDays={rangeDays}
+              onRangeDaysChange={setRangeDays}
+              embedded
+            />
           </div>
         </>
       )}
