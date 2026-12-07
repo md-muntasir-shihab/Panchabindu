@@ -8,10 +8,16 @@ import { createHash } from 'node:crypto';
  * instead of a customer discovering it.
  *
  * Configuration (repository variable, not a secret):
- *   UPTIME_BASE_URL     e.g. https://panchabindu.vercel.app   (default below)
+ *   UPTIME_BASE_URL      e.g. https://panchabindu.vercel.app  (default below)
+ *   UPTIME_EXTRA_HOSTS   comma-separated hostnames probed informationally, e.g. panchabindu.com
  *
  * Exit code 0 = healthy, 1 = unhealthy. A 401/403 is reported as "protected" and does not page,
  * because Vercel deployment protection answers that way for preview URLs.
+ *
+ * A hostname that does not resolve at all (ENOTFOUND / EAI_AGAIN / ECONNREFUSED) is NEVER fatal:
+ * it means the domain is not attached to this deployment (or has lapsed and is now registered by
+ * someone else), not that the app is broken. Only the configured BASE_URL's real HTTP failure
+ * pages the owner; every extra host is informational, exactly like the Supabase keep-alive ping.
  *
  * In addition to the gating checks it pings /api/health, which performs a real Supabase read.
  * That keeps the Supabase free-tier project from auto-pausing after 7 idle days, so no external
@@ -23,6 +29,15 @@ import { createHash } from 'node:crypto';
 // default must stay on the working alias or every probe (including the Supabase keep-alive) misses.
 const BASE_URL = (process.env.UPTIME_BASE_URL || 'https://panchabindu.vercel.app').replace(/\/+$/, '');
 const TIMEOUT_MS = 12_000;
+
+// Hostnames that must NEVER page: a custom domain that has lapsed (and may now belong to a
+// different registrant) or was never attached to this project. Probed for information only.
+// `panchabindu.com` is a real example: it is not attached to the Vercel project, so probing it
+// produced thirteen days of false "production is down" issues.
+const EXTRA_HOSTS = (process.env.UPTIME_EXTRA_HOSTS || 'panchabindu.com')
+  .split(',')
+  .map((host) => host.trim())
+  .filter((host) => host.length > 0 && !BASE_URL.includes(host));
 
 const CHECKS = [
   { name: 'home', path: '/', expect: 'html' },
@@ -44,8 +59,26 @@ function snippet(body) {
   return text.slice(0, 140) || 'empty response body';
 }
 
+// `fetch` throws a bare "TypeError: fetch failed"; the useful part (ENOTFOUND, ECONNREFUSED,
+// certificate errors) lives on `cause`, possibly nested. Flatten the chain so the reason survives.
+function describeError(error) {
+  const parts = [];
+  let current = error;
+  for (let depth = 0; current && depth < 4; depth += 1) {
+    if (current instanceof Error) {
+      const code = typeof current.code === 'string' ? `${current.code} ` : '';
+      parts.push(`${code}${current.message}`.trim());
+      current = current.cause;
+    } else {
+      parts.push(String(current));
+      break;
+    }
+  }
+  return [...new Set(parts.filter(Boolean))].join(' <- ') || 'unknown error';
+}
+
 async function probe(check) {
-  const url = `${BASE_URL}${check.path}`;
+  const url = check.url ?? `${BASE_URL}${check.path}`;
   const started = Date.now();
   try {
     const response = await fetch(url, {
@@ -73,13 +106,16 @@ async function probe(check) {
     }
     return { ...check, url, status: response.status, elapsed, state: 'up', digest, json };
   } catch (error) {
+    const note = describeError(error);
+    // DNS-level failure: the hostname does not point at us. Never a production outage.
+    const unreachable = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ERR_TLS_CERT_ALTNAME_INVALID|EAI_NONAME|getaddrinfo/i.test(note);
     return {
       ...check,
       url,
       status: 0,
       elapsed: Date.now() - started,
-      state: 'down',
-      note: error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+      state: unreachable ? 'unreachable' : 'down',
+      note,
     };
   }
 }
@@ -93,7 +129,15 @@ function keepAliveDetail(result) {
   return `${mode}, ${active}${readMs}`;
 }
 
-const [results, keepAlive] = await Promise.all([Promise.all(CHECKS.map(probe)), probe(KEEP_ALIVE)]);
+const [results, keepAlive, extra] = await Promise.all([
+  Promise.all(CHECKS.map(probe)),
+  probe(KEEP_ALIVE),
+  Promise.all(
+    EXTRA_HOSTS.map((host) =>
+      probe({ name: `extra:${host}`, path: '/', expect: 'html', url: `https://${host}/` }),
+    ),
+  ),
+]);
 const keepAliveNote = keepAliveDetail(keepAlive);
 const keepAliveFailed = keepAlive.state !== 'up';
 
@@ -109,6 +153,19 @@ console.log(
 if (keepAliveFailed) {
   console.warn('Keep-alive probe did not succeed; this is reported only and does not fail the run.');
 }
+for (const result of extra) {
+  const badge = result.state === 'up' ? '✅' : result.state === 'protected' ? '🔒' : '⚠️';
+  console.log(
+    `${badge} ${result.name.padEnd(28)} ${String(result.status).padStart(3)} ${String(result.elapsed).padStart(6)}ms  ${result.url}` +
+      `  (${result.state === 'unreachable' ? 'host not attached to this deployment' : result.state}${result.note ? `, ${result.note}` : ''})`,
+  );
+}
+if (extra.some((result) => result.state === 'unreachable' || result.state === 'down')) {
+  console.warn(
+    'An extra hostname did not answer. This is reported only and never fails the run: a custom domain that is ' +
+      'not attached to the deployment (or has lapsed) is not a production outage. Serve the shop on BASE_URL.',
+  );
+}
 
 const down = results.filter((result) => result.state === 'down');
 const lines = [
@@ -120,6 +177,10 @@ const lines = [
   '| --- | --- | --- | --- |',
   ...results.map((result) => `| ${result.name} | ${result.status || '—'} | ${result.elapsed} ms | ${result.state}${result.note ? ` (${result.note})` : ''} |`),
   `| ${keepAlive.name} (Supabase ping, informational) | ${keepAlive.status || '—'} | ${keepAlive.elapsed} ms | ${keepAliveFailed ? 'warn' : keepAlive.state}${keepAliveNote ? ` (${keepAliveNote})` : ''} |`,
+  ...extra.map(
+    (result) =>
+      `| ${result.name} (informational) | ${result.status || '—'} | ${result.elapsed} ms | ${result.state}${result.note ? ` (${result.note})` : ''} |`,
+  ),
 ];
 
 const summaryPath = process.env.GITHUB_STEP_SUMMARY;
