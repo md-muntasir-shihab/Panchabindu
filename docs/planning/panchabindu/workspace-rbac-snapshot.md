@@ -58,7 +58,6 @@ Disabled operations remain DENY even for super_admin. This is an executable regr
 | split_order_fulfillment_groups | DENY | DENY | DENY | DENY | ALLOW | ALLOW | ALLOW |
 | submit_consignment_lot | DENY | DENY | DENY | DENY | ALLOW | DENY | ALLOW |
 | submit_price_proposal | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
-| submit_vendor_onboarding_15q | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | sync_courier_tracking | DENY | DENY | DENY | DENY | DENY | DENY | DENY |
 | toggle_automation_rule | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | trigger_sheets_sync | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |

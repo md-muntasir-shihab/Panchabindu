@@ -649,7 +649,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     return () => window.removeEventListener('keydown', onKey);
   }, [isMobileSidebarOpen]);
   const [actionFeedback, setActionFeedback] = React.useState<{
-    type: 'success' | 'error';
+    type: 'success' | 'error' | 'warning';
     text: string;
   } | null>(null);
 
@@ -3421,7 +3421,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             className={`p-3 border rounded-[var(--radius-md)] bg-surface flex items-center justify-between gap-3 text-xs font-medium ${
               actionFeedback.type === 'success'
                 ? 'border-success text-success'
-                : 'border-danger text-danger'
+                : actionFeedback.type === 'warning'
+                  ? 'border-warning text-warning'
+                  : 'border-danger text-danger'
             }`}
           >
             <div className="flex items-center gap-2">

@@ -10,7 +10,7 @@ export const WORKSPACE_ACTIONS = {
   upsert_district_rate: ['settings_control_center', 'update'], create_pickup_batch: ['couriers', 'create'], confirm_batch_handover: ['couriers', 'update'],
   settle_courier_remittance: ['finance', 'update'], process_four_way_return: ['finance', 'update'],
   request_vendor_payout: ['payouts', 'create'], resolve_vendor_payout: ['payouts', 'update'],
-  submit_vendor_onboarding_15q: ['vendors', 'create'], audit_vendor_closure: ['vendors', 'update'],
+  audit_vendor_closure: ['vendors', 'update'],
   receive_qc_stock: ['inventory', 'update'], add_expense_or_ad: ['expenses', 'create'],
   upsert_promo_code: ['promos', 'update'], upsert_blacklist: ['orders', 'update'],
   update_message_template: ['messaging', 'update'], preview_order_message: ['messaging', 'read'],

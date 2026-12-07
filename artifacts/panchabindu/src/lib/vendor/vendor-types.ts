@@ -31,6 +31,9 @@ export interface VendorProfileDTO {
   onboardingAnsweredCount: number;
   onboardingTotalQuestions: number;
   onboardingAnswers: Array<{ key: string; questionBn: string; answer: string }>;
+  /** Null until the vendor confirms the admin-recorded agreement. */
+  onboardingApprovedAt?: string | null;
+  onboardingApprovedBy?: string | null;
   restrictionNoteBn: string | null;
 }
 

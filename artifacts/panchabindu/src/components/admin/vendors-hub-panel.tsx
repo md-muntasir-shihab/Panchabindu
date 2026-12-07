@@ -35,6 +35,7 @@ import {
   Save,
   Search,
   ShieldAlert,
+  ShieldCheck,
   Unlock,
   User,
   UserPlus,
@@ -45,7 +46,7 @@ import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { localizedField } from '@/lib/i18n/ui-text';
-import { Badge, Button, EmptyState, FunctionInfoBadge, Skeleton } from '@/components/ui/primitives';
+import { Badge, Button, Card, EmptyState, FunctionInfoBadge, Skeleton } from '@/components/ui/primitives';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import { KycPanel } from '@/components/vendor/kyc-panel';
 import { VendorLedgerSupplyPanel } from './vendor-ledger-supply-panel';
@@ -59,6 +60,7 @@ import type {
   VendorPayoutRequestRecord,
   VendorProfileRecord,
 } from '@/lib/admin/phase4b-service';
+import { VENDOR_ONBOARDING_15_QUESTIONS } from '@/lib/admin/vendor-onboarding-questions';
 import type {
   Product360VariantDTO,
   StockIntakeVariantDTO,
@@ -109,7 +111,7 @@ export interface VendorsHubPanelProps {
   openSupportCount: number;
   pendingKycCount: number;
   onRefreshWorkspace: () => Promise<void>;
-  onNotify: (msg: string, tone?: 'success' | 'error') => void;
+  onNotify: (msg: string, tone?: 'success' | 'error' | 'warning') => void;
   onOpenPayoutsForVendor: (
     vendorId: string,
     mode?: 'register' | 'direct_pay' | 'ledger'
@@ -130,27 +132,10 @@ type ProfileTab =
   | 'kyc_onboarding'
   | 'commissions';
 
-const ONBOARDING_15Q: Array<{
-  key: string;
-  questionBn: string;
-  placeholderBn: string;
-}> = [
-  { key: 'q1_business_name', questionBn: '১. প্রতিষ্ঠানের নাম ও ট্রেড লাইসেন্স/এনআইডি নম্বর কী?', placeholderBn: 'হ্যাঁ, যাচাইকৃত' },
-  { key: 'q2_product_category', questionBn: '২. মূল পণ্যের ক্যাটাগরি ও নিজস্ব উৎপাদন কি না?', placeholderBn: 'হ্যাঁ, নিজস্ব উৎপাদন' },
-  { key: 'q3_consignment_agreement', questionBn: '৩. ১৮-দফা কনসাইনমেন্ট নীতিমালায় সম্মত কি?', placeholderBn: 'হ্যাঁ, সম্মত' },
-  { key: 'q4_ownership_clause', questionBn: '৪. পণ্য বিক্রি না হওয়া পর্যন্ত মালিকানা সাপ্লায়ারের থাকবে—সম্মত কি?', placeholderBn: 'হ্যাঁ, সম্মত' },
-  { key: 'q5_three_tier_pricing', questionBn: '৫. ৩-স্তরের মূল্য নির্ধারণ (কস্ট + লাভ = প্রদেয়)-এ সম্মত কি?', placeholderBn: 'হ্যাঁ, সম্মত' },
-  { key: 'q6_escrow_hold_days', questionBn: '৬. ডেলিভারির পর নির্ধারিত এসক্রো হোল্ড পিরিয়ডে সম্মত কি?', placeholderBn: 'হ্যাঁ, ৭ দিন হোল্ডে সম্মত' },
-  { key: 'q7_defect_liability', questionBn: '৭. উৎপাদনগত ত্রুটিতে সাপ্লায়ার লেজার সমন্বয়ে সম্মত কি?', placeholderBn: 'হ্যাঁ, প্রমাণ সাপেক্ষে সম্মত' },
-  { key: 'q8_qc_inspection', questionBn: '৮. গুদামে ১০০% কিউসি ও ভিডিও রেকর্ডিং প্রক্রিয়ায় সম্মত কি?', placeholderBn: 'হ্যাঁ, সম্মত' },
-  { key: 'q9_lead_time_days', questionBn: '৯. স্টক শেষের সতর্কতার পর কত দিনে নতুন স্টক পাঠাবেন?', placeholderBn: '৩ কার্যদিবস' },
-  { key: 'q10_packaging_standard', questionBn: '১০. প্রতিটি পণ্যে ইন্টারনাল SKU ট্যাগ সংযুক্ত করে পাঠাবেন কি?', placeholderBn: 'হ্যাঁ, SKU স্টিকার থাকবে' },
-  { key: 'q11_no_direct_customer_contact', questionBn: '১১. গ্রাহকের সাথে সরাসরি যোগাযোগ না করার শর্তে সম্মত কি?', placeholderBn: 'হ্যাঁ, হোয়াইট-লেবেল শর্তে সম্মত' },
-  { key: 'q12_payout_schedule', questionBn: '১২. হোল্ড শেষে মিনিমাম ব্যালেন্সে পেআউট প্রক্রিয়ায় সম্মত কি?', placeholderBn: 'হ্যাঁ, সম্মত' },
-  { key: 'q13_post_payout_clawback', questionBn: '১৩. পেআউটের পর ত্রুটি প্রমাণিত হলে পরবর্তী বিল সমন্বয়ে সম্মত কি?', placeholderBn: 'হ্যাঁ, সম্মত' },
-  { key: 'q14_unsold_stock_withdrawal', questionBn: '১৪. অবিক্রিত পণ্য ফেরত নিতে ৭ দিন আগে নোটিশ দেবেন কি?', placeholderBn: 'হ্যাঁ, ৭ দিন আগে নোটিশ দেবো' },
-  { key: 'q15_contract_closure_audit', questionBn: '১৫. চুক্তি সমাপ্তির আগে চূড়ান্ত অডিটে সম্মত কি?', placeholderBn: 'হ্যাঁ, চূড়ান্ত অডিটে সম্মত' },
-];
+// ONE definition of the 15 consignment questions, shared with the API. The old local copy
+// here had different keys (q11_no_direct_customer_contact vs q11_no_customer_contact) and
+// different wording, so answers typed in this form never satisfied server validation.
+const ONBOARDING_15Q = VENDOR_ONBOARDING_15_QUESTIONS;
 
 const STATUS_META: Record<
   string,
@@ -318,7 +303,7 @@ export function VendorsHubPanel({
       actionKey: string,
       body: Record<string, unknown>,
       successMsg: { bn: string; en: string }
-    ): Promise<boolean> => {
+    ): Promise<false | { vendorId?: string; vendorCode?: string }> => {
       setBusyAction(actionKey);
       try {
         const res = await fetch('/api/admin/vendors', {
@@ -341,7 +326,18 @@ export function VendorsHubPanel({
         }
         onNotify(bn ? successMsg.bn : successMsg.en, 'success');
         await Promise.all([loadControlSnapshot(), onRefreshWorkspace()]);
-        return true;
+        // Hand back the created vendor's identifiers so the caller can chain the portal-login
+        // creation in the same submit instead of making the admin re-find the vendor.
+        return {
+          vendorId:
+            typeof (data as { vendorId?: string }).vendorId === 'string'
+              ? (data as { vendorId?: string }).vendorId
+              : undefined,
+          vendorCode:
+            typeof (data as { vendorCode?: string }).vendorCode === 'string'
+              ? (data as { vendorCode?: string }).vendorCode
+              : undefined,
+        };
       } catch {
         onNotify(t('নেটওয়ার্ক সমস্যা হয়েছে।', 'Network error.'), 'error');
         return false;
@@ -1612,21 +1608,69 @@ export function VendorsHubPanel({
           defaultCommissionBp={controlSnapshot?.globalRules.globalDefaultCommissionBp ?? 1500}
           defaultHoldDays={controlSnapshot?.globalRules.globalEscrowHoldDays ?? 7}
           busy={busyAction === 'create-vendor'}
-          onQuickCreate={async (payload) => {
-            const ok = await postVendorControl(
+          onCreateVendor={async ({ vendor, login }) => {
+            // 1. Profile. created via the vendor control surface (capabilities + audit live there).
+            const created = await postVendorControl(
               'create-vendor',
-              { operation: 'create_vendor', ...payload },
-              { bn: 'নতুন ভেন্ডর তৈরি হয়েছে।', en: 'Vendor created.' }
+              { operation: 'create_vendor', ...vendor },
+              { bn: 'ভেন্ডর প্রোফাইল তৈরি হয়েছে।', en: 'Vendor profile created.' }
             );
-            if (ok) setShowNewVendorSheet(false);
-          }}
-          onFullOnboard15Q={async (payload) => {
-            const res = await postWorkspace(
-              'create-vendor',
-              { operation: 'submit_vendor_onboarding_15q', ...payload },
-              t('১৫-প্রশ্নের চুক্তিসহ নতুন ভেন্ডর অনবোর্ড হয়েছে।', 'Vendor onboarded with 15-question agreement.')
-            );
-            if (res) setShowNewVendorSheet(false);
+            if (!created) return false;
+
+            const vendorCode = created.vendorCode;
+            const vendorId = created.vendorId;
+
+            // 2. Portal login, same submit — the admin chose the credentials.
+            if (login) {
+              if (!vendorId) {
+                onNotify(
+                  t(
+                    'ভেন্ডর তৈরি হয়েছে, কিন্তু লগইন তৈরির জন্য আইডি পাওয়া যায়নি। প্রোফাইল থেকে লগইন যোগ করুন।',
+                    'Vendor created, but its id was missing for login creation. Add the login from the profile drawer.'
+                  ),
+                  'error'
+                );
+              } else {
+                const userRes = await postWorkspace(
+                  'create-vendor-login',
+                  {
+                    operation: 'create_user',
+                    username: login.username,
+                    email: login.email,
+                    displayNameBn: login.displayNameBn,
+                    displayNameEn: login.displayNameEn,
+                    roleSlug: 'vendor',
+                    vendorId,
+                    initialPassword: login.password,
+                    mustChangePassword: login.mustChangePassword,
+                    require2fa: login.require2fa,
+                  },
+                  t(
+                    `ভেন্ডর ও লগইন তৈরি হয়েছে (@${login.username}).`,
+                    `Vendor and login created (@${login.username}).`
+                  )
+                );
+                if (!userRes) {
+                  onNotify(
+                    t(
+                      'ভেন্ডর প্রোফাইল তৈরি হয়েছে, কিন্তু লগইন তৈরি হয়নি। প্রোফাইল থেকে আবার চেষ্টা করুন।',
+                      'The vendor profile was created but the login was not. Retry from the profile drawer.'
+                    ),
+                    'error'
+                  );
+                }
+              }
+            } else if (vendorCode) {
+              onNotify(
+                t(
+                  `${vendorCode} তৈরি হয়েছে — এখনো লগইন নেই, তাই ভেন্ডর পোর্টালে ঢুকতে পারবে না।`,
+                  `${vendorCode} created — it has no login yet, so the vendor cannot sign in.`
+                ),
+                'warning'
+              );
+            }
+            setShowNewVendorSheet(false);
+            return true;
           }}
           onCancel={() => setShowNewVendorSheet(false)}
         />
@@ -1694,7 +1738,7 @@ function Vendor360ProfileBody({
     key: string,
     body: Record<string, unknown>,
     successMsg: { bn: string; en: string }
-  ) => Promise<boolean>;
+  ) => Promise<false | { vendorId?: string; vendorCode?: string }>;
   onPostWorkspace: (
     key: string,
     body: Record<string, unknown>,
@@ -3094,39 +3138,361 @@ function Vendor360ProfileBody({
       {/* TAB E: 15-QUESTION CONTRACT & KYC */}
       {activeTab === 'kyc_onboarding' && (
         <div className="space-y-4">
-          <div className="space-y-2">
-            <h4 className="text-xs font-semibold text-ink">
-              {t(
-                '১৫-প্রশ্নের কনসাইনমেন্ট অনবোর্ডিং উত্তর',
-                '15-Question Consignment Onboarding Answers'
-              )}
-            </h4>
-            {!vendor.profile.onboardingAnswers15 ||
-            Object.keys(vendor.profile.onboardingAnswers15).length === 0 ? (
-              <p className="rounded-[var(--radius-md)] border border-border bg-surface/40 p-3 text-xs text-muted">
-                {t(
-                  'এই ভেন্ডরের ১৫-প্রশ্নের উত্তর এখনো জমা হয়নি।',
-                  'No onboarding agreement responses recorded for this vendor yet.'
-                )}
-              </p>
-            ) : (
-              <dl className="divide-y divide-border rounded-[var(--radius-md)] border border-border bg-bg text-xs">
-                {ONBOARDING_15Q.map((q) => {
-                  const ans = vendor.profile.onboardingAnswers15?.[q.key];
-                  if (!ans) return null;
-                  return (
-                    <div key={q.key} className="p-3 space-y-0.5">
-                      <dt className="text-[11px] font-medium text-muted">{q.questionBn}</dt>
-                      <dd className="text-ink">{ans}</dd>
-                    </div>
-                  );
-                })}
-              </dl>
-            )}
-          </div>
+          <VendorContractEditor
+            locale={locale}
+            isSuperAdmin={isSuperAdmin}
+            vendor={vendor}
+            busyAction={busyAction}
+            onSaveAnswers={async (answers15, noteBn) => {
+              const res = await onPostWorkspace(
+                'save-onboarding-answers',
+                {
+                  operation: 'update_onboarding_answers',
+                  vendorId: vendor.profile.vendorId,
+                  answers15,
+                  replace: true,
+                  noteBn,
+                },
+                t('অনবোর্ডিং উত্তর সংরক্ষণ হয়েছে।', 'Onboarding answers saved.')
+              );
+              return Boolean(res);
+            }}
+          />
+
+          {/*
+            KYC is reference-only by design: the admin verifies the physical papers and records
+            what was seen. Nothing is uploaded, so there is no second upload UI to keep in sync
+            and no personal document bytes in storage.
+          */}
+          <VendorKycReferencePanel
+            locale={locale}
+            isSuperAdmin={isSuperAdmin}
+            vendorId={vendor.profile.vendorId}
+            busyAction={busyAction}
+            onRecord={async (payload) => {
+              const res = await onPostWorkspace(
+                'record-kyc',
+                { ...payload, vendorId: vendor.profile.vendorId },
+                t('KYC নথির রেফারেন্স রেকর্ড হয়েছে।', 'KYC document reference recorded.')
+              );
+              return Boolean(res);
+            }}
+          />
         </div>
       )}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// VENDOR CONTRACT EDITOR — the admin's single editor for the 15-question agreement
+// ---------------------------------------------------------------------------
+
+/**
+ * The agreement is admin-owned data, not a vendor self-service form.
+ *
+ * Before: answers could be typed in three different places (quick create, the 15Q create sheet,
+ * the vendor portal) with two different question lists, so a saved profile could be "complete"
+ * in one screen and permanently blocked in another. Now: one editor, one question list, one
+ * write path (`update_onboarding_answers`), and the vendor only ever reads the result.
+ */
+function VendorContractEditor({
+  locale,
+  isSuperAdmin,
+  vendor,
+  busyAction,
+  onSaveAnswers,
+}: {
+  locale: 'bn' | 'en';
+  isSuperAdmin: boolean;
+  vendor: UnifiedVendorRow;
+  busyAction: string | null;
+  onSaveAnswers: (answers15: Record<string, string>, noteBn?: string) => Promise<boolean>;
+}) {
+  const bn = locale === 'bn';
+  const t = (b: string, e: string) => (bn ? b : e);
+
+  const savedAnswers = vendor.profile.onboardingAnswers15 ?? {};
+  const [draft, setDraft] = React.useState<Record<string, string>>({});
+  const [noteBn, setNoteBn] = React.useState('');
+  const [editing, setEditing] = React.useState(false);
+
+  // Re-seed whenever the drawer switches vendor so one vendor's answers can never be
+  // submitted against another.
+  const vendorId = vendor.profile.vendorId;
+  React.useEffect(() => {
+    setDraft({ ...savedAnswers });
+    setNoteBn('');
+    setEditing(false);
+  }, [vendorId]);
+
+  const answered = ONBOARDING_15Q.filter(
+    (q) => (savedAnswers[q.key] ?? '').trim().length >= 2
+  ).length;
+  const total = ONBOARDING_15Q.length;
+  const complete = answered === total;
+  const dirty = ONBOARDING_15Q.some(
+    (q) => (draft[q.key] ?? '').trim() !== (savedAnswers[q.key] ?? '').trim()
+  );
+
+  return (
+    <Card surface="bg" padding="md" className="space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-bold text-ink">
+            {t('কনসাইনমেন্ট চুক্তি — ১৫টি প্রশ্ন', 'Consignment contract — 15 questions')}
+          </h3>
+          <p className="mt-0.5 text-[11px] text-muted">
+            {t(
+              'এই উত্তরগুলোই ভেন্ডর তার প্রোফাইলে পড়তে পাবে। ভেন্ডর নিজে বদলাতে পারে না; শুধু আপনি (সুপার অ্যাডমিন) সম্পাদনা করতে পারেন।',
+              'These answers are what the vendor reads on their profile. The vendor cannot edit them; only a super admin can.'
+            )}
+          </p>
+        </div>
+        <span
+          className={cn(
+            'rounded-full border px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums',
+            complete
+              ? 'border-success/35 bg-success/10 text-success'
+              : 'border-warning/35 bg-warning/10 text-warning'
+          )}
+        >
+          {answered}/{total}
+        </span>
+      </div>
+
+      {!complete && (
+        <p className="rounded-[var(--radius-md)] border border-warning/40 bg-warning/10 px-3 py-2 text-[11px] text-ink">
+          {t(
+            'উত্তর অসম্পূর্ণ — ভেন্ডরকে সক্রিয় (Active) করা যাবে না যতক্ষণ ১৫টি উত্তরই না থাকে।',
+            'Answers incomplete — the vendor cannot be activated until all 15 are answered.'
+          )}
+        </p>
+      )}
+
+      {!editing ? (
+        <>
+          <dl className="divide-y divide-border rounded-[var(--radius-md)] border border-border bg-surface">
+            {ONBOARDING_15Q.map((q, index) => (
+              <div key={q.key} className="p-3">
+                <dt className="text-[11px] font-medium text-muted">
+                  <span className="font-mono">{String(index + 1).padStart(2, '0')}</span>{' '}
+                  {q.questionBn}
+                </dt>
+                <dd className={cn('mt-0.5 text-xs', (savedAnswers[q.key] ?? '').trim() ? 'text-ink' : 'text-muted italic')}>
+                  {(savedAnswers[q.key] ?? '').trim() || t('উত্তর দেওয়া হয়নি', 'Not answered')}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {isSuperAdmin && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setEditing(true)}
+              leftIcon={<Edit3 className="h-3.5 w-3.5" aria-hidden="true" />}
+            >
+              {t('উত্তর সম্পাদনা করুন', 'Edit answers')}
+            </Button>
+          )}
+        </>
+      ) : (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const ok = await onSaveAnswers(
+              Object.fromEntries(
+                ONBOARDING_15Q.map((q) => [q.key, (draft[q.key] ?? '').trim()])
+              ),
+              noteBn.trim() || undefined
+            );
+            if (ok) setEditing(false);
+          }}
+          className="space-y-2.5"
+        >
+          <ol className="space-y-2">
+            {ONBOARDING_15Q.map((q, index) => (
+              <li key={q.key}>
+                <label className="block space-y-1 text-xs">
+                  <span className="text-[11px] font-medium text-ink">
+                    <span className="font-mono text-muted">{String(index + 1).padStart(2, '0')}</span>{' '}
+                    {q.questionBn}
+                  </span>
+                  <input
+                    className={inputCls}
+                    value={draft[q.key] ?? ''}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, [q.key]: e.target.value }))}
+                    placeholder={q.placeholderBn}
+                    minLength={2}
+                    maxLength={1000}
+                    required
+                  />
+                </label>
+              </li>
+            ))}
+          </ol>
+          <label className="block space-y-1 text-xs">
+            <span className="text-[11px] font-medium text-muted">
+              {t('পরিবর্তনের কারণ (অডিট লগে যাবে)', 'Reason for the change (goes to the audit log)')}
+            </span>
+            <input
+              className={inputCls}
+              value={noteBn}
+              onChange={(e) => setNoteBn(e.target.value)}
+              maxLength={400}
+              placeholder={t('যেমন: ভেন্ডরের দেওয়া ট্রেড লাইসেন্স নম্বর সংশোধন', 'e.g. corrected trade licence number')}
+            />
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              isLoading={busyAction === 'save-onboarding-answers'}
+              disabled={!dirty}
+              leftIcon={<Save className="h-3.5 w-3.5" aria-hidden="true" />}
+            >
+              {t('উত্তর সংরক্ষণ করুন', 'Save answers')}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setDraft({ ...savedAnswers });
+                setNoteBn('');
+                setEditing(false);
+              }}
+            >
+              {t('বাতিল', 'Cancel')}
+            </Button>
+          </div>
+        </form>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// VENDOR KYC REFERENCE PANEL — record what the admin verified, no upload
+// ---------------------------------------------------------------------------
+
+/**
+ * KYC without file uploads.
+ *
+ * The vendor ships nothing: the admin looks at the physical NID / trade licence, types the
+ * reference number, and that becomes the reviewed KYC record. This replaces the old admin
+ * screen that only mirrored the vendor upload form (and therefore always looked empty for a
+ * vendor onboarded by an admin).
+ */
+function VendorKycReferencePanel({
+  locale,
+  isSuperAdmin,
+  vendorId,
+  busyAction,
+  onRecord,
+}: {
+  locale: 'bn' | 'en';
+  isSuperAdmin: boolean;
+  vendorId: string;
+  busyAction: string | null;
+  onRecord: (payload: { category: string; reference: string; note?: string }) => Promise<boolean>;
+}) {
+  const bn = locale === 'bn';
+  const t = (b: string, e: string) => (bn ? b : e);
+
+  const [category, setCategory] = React.useState('identity');
+  const [reference, setReference] = React.useState('');
+  const [note, setNote] = React.useState('');
+
+  const categories = [
+    { key: 'identity', label: t('পরিচয়পত্র (NID/পাসপোর্ট)', 'Identity (NID / passport)') },
+    { key: 'business', label: t('ট্রেড লাইসেন্স / TIN', 'Trade licence / TIN') },
+    { key: 'other', label: t('অন্যান্য', 'Other') },
+  ];
+
+  return (
+    <Card surface="bg" padding="md" className="space-y-3">
+      <div>
+        <h3 className="text-sm font-bold text-ink">{t('KYC যাচাই', 'KYC verification')}</h3>
+        <p className="mt-0.5 text-[11px] text-muted">
+          {t(
+            'কোনো নথি আপলোড করতে হবে না। ভেন্ডরের কাগজ হাতে দেখে রেফারেন্স নম্বরটি লিখে রেকর্ড করুন — ব্যক্তিগত নথি স্টোরেজে থাকবে না, শুধু কে কী যাচাই করেছে তার অডিট থাকবে।',
+            'No uploads. Inspect the papers and log the reference number — no personal documents are stored, only the audit of what was verified.'
+          )}
+        </p>
+      </div>
+
+      {isSuperAdmin && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (reference.trim().length < 4) return;
+            const ok = await onRecord({ category, reference: reference.trim(), note: note.trim() || undefined });
+            if (ok) {
+              setReference('');
+              setNote('');
+            }
+          }}
+          className="grid gap-2.5 sm:grid-cols-2"
+        >
+          <label className="space-y-1 text-xs">
+            <span className="font-medium text-ink">{t('নথির ধরন', 'Document type')}</span>
+            <select
+              className={inputCls}
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+            >
+              {categories.map((item) => (
+                <option key={item.key} value={item.key}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 text-xs">
+            <span className="font-medium text-ink">{t('রেফারেন্স নম্বর *', 'Reference number *')}</span>
+            <input
+              className={cn(inputCls, 'font-mono')}
+              value={reference}
+              onChange={(e) => setReference(e.target.value)}
+              minLength={4}
+              maxLength={120}
+              required
+              placeholder="1992269000123"
+            />
+          </label>
+          <label className="space-y-1 text-xs sm:col-span-2">
+            <span className="font-medium text-muted">{t('নোট (ঐচ্ছিক)', 'Note (optional)')}</span>
+            <input
+              className={inputCls}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={400}
+              placeholder={t('যেমন: মূল কপি দেখা হয়েছে, নাম মিলেছে', 'e.g. original seen, name matches')}
+            />
+          </label>
+          <div className="sm:col-span-2">
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              isLoading={busyAction === 'record-kyc'}
+              leftIcon={<ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />}
+            >
+              {t('যাচাই রেকর্ড করুন', 'Record verification')}
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {/* The record list (read-only) lives in the shared KycPanel, scoped to this vendor by the
+          admin route's authorisation rule — one renderer, not two. */}
+      <div className="border-t border-border pt-3">
+        <KycPanel locale={locale} mode="admin" vendorId={vendorId} compact />
+      </div>
+    </Card>
   );
 }
 
@@ -3449,22 +3815,35 @@ function NewVendorForm({
   defaultCommissionBp,
   defaultHoldDays,
   busy,
-  onQuickCreate,
-  onFullOnboard15Q,
+  onCreateVendor,
   onCancel,
 }: {
   locale: 'bn' | 'en';
   defaultCommissionBp: number;
   defaultHoldDays: number;
   busy: boolean;
-  onQuickCreate: (payload: Record<string, unknown>) => Promise<void>;
-  onFullOnboard15Q: (payload: Record<string, unknown>) => Promise<void>;
+  /**
+   * One write path. Creates the vendor profile AND (when the admin supplied credentials)
+   * its portal login in the same submit, so a vendor can never exist without a way to sign in
+   * and never exists twice because a second "quick create" was used.
+   */
+  onCreateVendor: (payload: {
+    vendor: Record<string, unknown>;
+    login?: {
+      username: string;
+      email: string;
+      password: string;
+      displayNameBn: string;
+      displayNameEn: string;
+      require2fa: boolean;
+      mustChangePassword: boolean;
+    };
+  }) => Promise<boolean>;
   onCancel: () => void;
 }) {
   const bn = locale === 'bn';
   const t = (b: string, e: string) => (bn ? b : e);
 
-  const [mode, setMode] = React.useState<'quick' | 'full_15q'>('quick');
   const [businessNameBn, setBusinessNameBn] = React.useState('');
   const [businessNameEn, setBusinessNameEn] = React.useState('');
   const [ownerNameBn, setOwnerNameBn] = React.useState('');
@@ -3473,29 +3852,41 @@ function NewVendorForm({
   const [payoutAccountNo, setPayoutAccountNo] = React.useState('');
   const [commissionPct, setCommissionPct] = React.useState(String(defaultCommissionBp / 100));
   const [holdDays, setHoldDays] = React.useState(String(defaultHoldDays));
-  const [answers15, setAnswers15] = React.useState<Record<string, string>>(() =>
-    Object.fromEntries(ONBOARDING_15Q.map((q) => [q.key, q.placeholderBn]))
-  );
+
+  // Login credentials — set here, by the admin, at creation time.
+  const [username, setUsername] = React.useState('');
+  const [email, setEmail] = React.useState('');
+  const [password, setPassword] = React.useState('');
+  const [showPassword, setShowPassword] = React.useState(false);
+  const [require2fa, setRequire2fa] = React.useState(false);
+  const [mustChangePassword, setMustChangePassword] = React.useState(false);
+
+  // The 15-question agreement is mandatory: the admin answers it on the vendor's behalf.
+  const [answers15, setAnswers15] = React.useState<Record<string, string>>({});
+
+  const answeredCount = ONBOARDING_15Q.filter(
+    (q) => (answers15[q.key] ?? '').trim().length >= 2
+  ).length;
+  const allAnswered = answeredCount === ONBOARDING_15Q.length;
+
+  // Username suggestion follows the business name until the admin types their own.
+  const [usernameTouched, setUsernameTouched] = React.useState(false);
+  const suggestUsername = (raw: string) =>
+    raw
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 24);
 
   return (
     <form
       onSubmit={async (e) => {
         e.preventDefault();
+        if (!allAnswered) return;
         const commBp = Math.round((Number(commissionPct) || 0) * 100);
         const holdNum = Math.max(1, Number(holdDays) || defaultHoldDays);
-        if (mode === 'quick') {
-          await onQuickCreate({
-            businessNameBn: businessNameBn.trim(),
-            businessNameEn: businessNameEn.trim() || undefined,
-            ownerNameBn: ownerNameBn.trim(),
-            contactPhone: contactPhone.trim(),
-            defaultCommissionBp: commBp,
-            escrowHoldDaysOverride: holdNum,
-            payoutMethodBn: payoutMethodBn.trim() || 'বিকাশ মার্চেন্ট',
-            payoutAccountNo: payoutAccountNo.trim() || contactPhone.trim(),
-          });
-        } else {
-          await onFullOnboard15Q({
+        const ok = await onCreateVendor({
+          vendor: {
             businessNameBn: businessNameBn.trim(),
             businessNameEn: businessNameEn.trim() || undefined,
             ownerNameBn: ownerNameBn.trim(),
@@ -3505,141 +3896,264 @@ function NewVendorForm({
             payoutMethodBn: payoutMethodBn.trim() || 'বিকাশ মার্চেন্ট',
             payoutAccountNo: payoutAccountNo.trim() || contactPhone.trim(),
             answers15,
-          });
+          },
+          login: username.trim()
+            ? {
+                username: username.trim(),
+                email: email.trim(),
+                password,
+                displayNameBn: ownerNameBn.trim() || businessNameBn.trim(),
+                displayNameEn: businessNameEn.trim() || businessNameBn.trim(),
+                require2fa,
+                mustChangePassword,
+              }
+            : undefined,
+        });
+        if (ok) {
+          setAnswers15({});
+          setPassword('');
         }
       }}
-      className="space-y-4 text-xs"
+      className="space-y-5 text-xs"
     >
-      <div className="flex gap-1.5 rounded-[var(--radius-md)] border border-border bg-surface p-1">
-        <button
-          type="button"
-          onClick={() => setMode('quick')}
-          className={cn(
-            'flex-1 min-h-[36px] rounded-[var(--radius-sm)] text-xs font-semibold cursor-pointer',
-            mode === 'quick' ? 'bg-bg text-ink shadow-xs' : 'text-muted hover:text-ink'
-          )}
-        >
-          {t('দ্রুত তৈরি', 'Quick Create')}
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode('full_15q')}
-          className={cn(
-            'flex-1 min-h-[36px] rounded-[var(--radius-sm)] text-xs font-semibold cursor-pointer',
-            mode === 'full_15q' ? 'bg-bg text-ink shadow-xs' : 'text-muted hover:text-ink'
-          )}
-        >
-          {t('১৫-প্রশ্নের চুক্তিসহ', 'With 15-Question Contract')}
-        </button>
-      </div>
+      {/* 1. Business profile */}
+      <section className="space-y-2.5">
+        <h3 className="text-xs font-bold text-ink">{t('১. ব্যবসার পরিচিতি', '1. Business profile')}</h3>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1 font-medium">
+            <span>{t('ব্যবসার নাম (বাংলা) *', 'Business Name (Bn) *')}</span>
+            <input
+              className={inputCls}
+              value={businessNameBn}
+              onChange={(e) => {
+                setBusinessNameBn(e.target.value);
+                if (!usernameTouched) setUsername(suggestUsername(e.target.value));
+              }}
+              required
+              minLength={2}
+            />
+          </label>
+          <label className="space-y-1 font-medium">
+            <span>{t('ব্যবসার নাম (ইংরেজি)', 'Business Name (En)')}</span>
+            <input
+              className={inputCls}
+              value={businessNameEn}
+              onChange={(e) => setBusinessNameEn(e.target.value)}
+            />
+          </label>
+          <label className="space-y-1 font-medium">
+            <span>{t('মালিকের নাম *', 'Owner Name *')}</span>
+            <input
+              className={inputCls}
+              value={ownerNameBn}
+              onChange={(e) => setOwnerNameBn(e.target.value)}
+              required
+              minLength={2}
+            />
+          </label>
+          <label className="space-y-1 font-medium">
+            <span>{t('যোগাযোগ নম্বর *', 'Contact Phone *')}</span>
+            <input
+              className={cn(inputCls, 'font-mono')}
+              inputMode="tel"
+              placeholder="017XXXXXXXX"
+              value={contactPhone}
+              onChange={(e) => setContactPhone(e.target.value)}
+              required
+              minLength={11}
+            />
+          </label>
+          <label className="space-y-1 font-medium">
+            <span>{t('পেআউট মাধ্যম', 'Payout Method')}</span>
+            <input
+              className={inputCls}
+              value={payoutMethodBn}
+              onChange={(e) => setPayoutMethodBn(e.target.value)}
+            />
+          </label>
+          <label className="space-y-1 font-medium">
+            <span>{t('পেআউট অ্যাকাউন্ট', 'Payout Account')}</span>
+            <input
+              className={cn(inputCls, 'font-mono')}
+              value={payoutAccountNo}
+              onChange={(e) => setPayoutAccountNo(e.target.value)}
+            />
+          </label>
+          <label className="space-y-1 font-medium">
+            <span>{t('কমিশন (%)', 'Commission (%)')}</span>
+            <input
+              className={cn(inputCls, 'font-mono')}
+              inputMode="decimal"
+              value={commissionPct}
+              onChange={(e) => setCommissionPct(e.target.value)}
+            />
+          </label>
+          <label className="space-y-1 font-medium">
+            <span>{t('এসক্রো হোল্ড (দিন)', 'Escrow Hold (days)')}</span>
+            <input
+              className={cn(inputCls, 'font-mono')}
+              inputMode="numeric"
+              value={holdDays}
+              onChange={(e) => setHoldDays(e.target.value.replace(/\D/g, ''))}
+            />
+          </label>
+        </div>
+      </section>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="space-y-1 font-medium">
-          <span>{t('ব্যবসার নাম (বাংলা) *', 'Business Name (Bn) *')}</span>
-          <input
-            className={inputCls}
-            value={businessNameBn}
-            onChange={(e) => setBusinessNameBn(e.target.value)}
-            required
-            minLength={2}
-          />
-        </label>
-        <label className="space-y-1 font-medium">
-          <span>{t('ব্যবসার নাম (ইংরেজি)', 'Business Name (En)')}</span>
-          <input
-            className={inputCls}
-            value={businessNameEn}
-            onChange={(e) => setBusinessNameEn(e.target.value)}
-          />
-        </label>
-        <label className="space-y-1 font-medium">
-          <span>{t('মালিকের নাম *', 'Owner Name *')}</span>
-          <input
-            className={inputCls}
-            value={ownerNameBn}
-            onChange={(e) => setOwnerNameBn(e.target.value)}
-            required
-            minLength={2}
-          />
-        </label>
-        <label className="space-y-1 font-medium">
-          <span>{t('যোগাযোগ নম্বর *', 'Contact Phone *')}</span>
-          <input
-            className={cn(inputCls, 'font-mono')}
-            inputMode="tel"
-            placeholder="017XXXXXXXX"
-            value={contactPhone}
-            onChange={(e) => setContactPhone(e.target.value)}
-            required
-            minLength={11}
-          />
-        </label>
-        <label className="space-y-1 font-medium">
-          <span>{t('পেআউট মাধ্যম', 'Payout Method')}</span>
-          <input
-            className={inputCls}
-            value={payoutMethodBn}
-            onChange={(e) => setPayoutMethodBn(e.target.value)}
-          />
-        </label>
-        <label className="space-y-1 font-medium">
-          <span>{t('পেআউট অ্যাকাউন্ট', 'Payout Account')}</span>
-          <input
-            className={cn(inputCls, 'font-mono')}
-            value={payoutAccountNo}
-            onChange={(e) => setPayoutAccountNo(e.target.value)}
-          />
-        </label>
-        <label className="space-y-1 font-medium">
-          <span>{t('কমিশন (%)', 'Commission (%)')}</span>
-          <input
-            className={cn(inputCls, 'font-mono')}
-            inputMode="decimal"
-            value={commissionPct}
-            onChange={(e) => setCommissionPct(e.target.value)}
-          />
-        </label>
-        <label className="space-y-1 font-medium">
-          <span>{t('এসক্রো হোল্ড (দিন)', 'Escrow Hold (days)')}</span>
-          <input
-            className={cn(inputCls, 'font-mono')}
-            inputMode="numeric"
-            value={holdDays}
-            onChange={(e) => setHoldDays(e.target.value.replace(/\D/g, ''))}
-          />
-        </label>
-      </div>
-
-      {mode === 'full_15q' && (
-        <div className="space-y-2.5 border-t border-border pt-3">
-          <p className="font-semibold text-ink">
-            {t('কনসাইনমেন্ট চুক্তির ১৫টি প্রশ্ন', '15-Question Consignment Agreement')}
+      {/* 2. Portal login — admin sets the username and password here */}
+      <section className="space-y-2.5 rounded-[var(--radius-md)] border border-border bg-bg p-3">
+        <div>
+          <h3 className="text-xs font-bold text-ink">
+            {t('২. ভেন্ডর পোর্টাল লগইন (এখানেই সেট করুন)', '2. Vendor portal login (set it here)')}
+          </h3>
+          <p className="mt-0.5 text-[11px] text-muted">
+            {t(
+              'ইউজারনেম ও পাসওয়ার্ড আপনি ঠিক করে দিন — ভেন্ডর এই তথ্য দিয়েই /vendor পোর্টালে ঢুকবে। খালি রাখলে শুধু প্রোফাইল তৈরি হবে, পরে প্রোফাইল ড্রয়ার থেকে লগইন দেওয়া যাবে।',
+              'You choose the username and password — the vendor signs in to /vendor with them. Leave blank to create the profile only and add the login later from the profile drawer.'
+            )}
           </p>
-          <div className="space-y-2">
-            {ONBOARDING_15Q.map((q) => (
-              <label key={q.key} className="block space-y-1">
-                <span className="text-[11px] text-muted">{q.questionBn}</span>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1 font-medium">
+            <span>{t('ইউজারনেম', 'Username')}</span>
+            <input
+              className={cn(inputCls, 'font-mono')}
+              value={username}
+              onChange={(e) => {
+                setUsernameTouched(true);
+                setUsername(suggestUsername(e.target.value));
+              }}
+              minLength={3}
+              placeholder="vendor_rupganj"
+            />
+          </label>
+          <label className="space-y-1 font-medium">
+            <span>
+              {t('ইমেইল (পাসওয়ার্ড রিসেটের জন্য)', 'Email (for password reset)')}
+              {username.trim() ? ' *' : ''}
+            </span>
+            <input
+              type="email"
+              className={inputCls}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required={Boolean(username.trim())}
+              placeholder="vendor@example.com"
+            />
+          </label>
+          <label className="space-y-1 font-medium">
+            <span>{t('পাসওয়ার্ড (৮+ অক্ষর)', 'Password (8+ chars)')}</span>
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                className={cn(inputCls, 'pr-10 font-mono')}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                minLength={8}
+                maxLength={128}
+                required={Boolean(username.trim())}
+                placeholder="কমপক্ষে ৮ অক্ষর"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? t('পাসওয়ার্ড লুকান', 'Hide password') : t('পাসওয়ার্ড দেখান', 'Show password')}
+                className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center text-muted hover:text-ink"
+              >
+                {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+          </label>
+          <div className="space-y-1.5 pt-5">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={mustChangePassword}
+                onChange={(e) => setMustChangePassword(e.target.checked)}
+                className="h-4 w-4 accent-ink"
+              />
+              <span>{t('প্রথম লগইনে পাসওয়ার্ড বদলাতে বাধ্য করুন', 'Force password change on first login')}</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={require2fa}
+                onChange={(e) => setRequire2fa(e.target.checked)}
+                className="h-4 w-4 accent-ink"
+              />
+              <span>{t('লগইনে 2FA বাধ্যতামূলক', 'Require 2FA on login')}</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      {/* 3. Mandatory 15-question agreement */}
+      <section className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-xs font-bold text-ink">
+            {t('৩. কনসাইনমেন্ট চুক্তির ১৫টি প্রশ্ন *', '3. 15-question consignment agreement *')}
+          </h3>
+          <span
+            className={cn(
+              'rounded-full border px-2 py-0.5 font-mono text-[11px] tabular-nums',
+              allAnswered
+                ? 'border-success/35 bg-success/10 text-success'
+                : 'border-warning/35 bg-warning/10 text-warning'
+            )}
+          >
+            {answeredCount}/{ONBOARDING_15Q.length}
+          </span>
+        </div>
+        <p className="text-[11px] text-muted">
+          {t(
+            'আপনি ভেন্ডরের পক্ষ থেকে উত্তরগুলো লিখে দিচ্ছেন। ভেন্ডর নিজে এগুলো বদলাতে পারবে না — শুধু নিজের প্রোফাইলে পড়তে পারবে। পরে পরিবর্তন করতে হলে "চুক্তি ও KYC" ট্যাব থেকে অনুমতি দিয়ে বদলাতে হবে।',
+            'You are answering on the vendor\'s behalf. The vendor can only read these on their own profile and cannot edit them; later changes require the "Contract & KYC" tab.'
+          )}
+        </p>
+        <ul className="space-y-2">
+          {ONBOARDING_15Q.map((q, index) => (
+            <li key={q.key}>
+              <label className="block space-y-1">
+                <span className="text-[11px] font-medium text-ink">
+                  <span className="font-mono text-muted">{String(index + 1).padStart(2, '0')}</span>{' '}
+                  {q.questionBn}
+                </span>
                 <input
                   className={inputCls}
                   value={answers15[q.key] ?? ''}
-                  onChange={(e) =>
-                    setAnswers15((prev) => ({ ...prev, [q.key]: e.target.value }))
-                  }
+                  onChange={(e) => setAnswers15((prev) => ({ ...prev, [q.key]: e.target.value }))}
+                  placeholder={q.placeholderBn}
                   required
+                  minLength={2}
+                  maxLength={1000}
                 />
               </label>
-            ))}
-          </div>
-        </div>
-      )}
+            </li>
+          ))}
+        </ul>
+      </section>
 
-      <div className="flex items-center gap-2 pt-2">
-        <Button type="submit" variant="primary" size="sm" isLoading={busy}>
-          {t('ভেন্ডর তৈরি করুন', 'Create Vendor')}
+      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+        <Button
+          type="submit"
+          variant="primary"
+          size="sm"
+          isLoading={busy}
+          disabled={!allAnswered}
+        >
+          {t('ভেন্ডর ও লগইন তৈরি করুন', 'Create vendor & login')}
         </Button>
         <Button type="button" variant="outline" size="sm" onClick={onCancel}>
           {t('বাতিল', 'Cancel')}
         </Button>
+        {!allAnswered && (
+          <span className="text-[11px] text-muted">
+            {t(
+              `আরও ${ONBOARDING_15Q.length - answeredCount}টি উত্তর বাকি`,
+              `${ONBOARDING_15Q.length - answeredCount} answers remaining`
+            )}
+          </span>
+        )}
       </div>
     </form>
   );

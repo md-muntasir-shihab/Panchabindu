@@ -301,6 +301,9 @@ export function adminUpdateVendorProfile(
   if (vendor.status === 'pending_onboarding' && input.status === 'active') {
     const unanswered = VENDOR_ONBOARDING_15_QUESTIONS.some(q => (vendor.onboardingAnswers15?.[q.key] ?? '').trim().length < 2);
     if (unanswered) return { success: false, errorBn: 'ভেন্ডরের ১৫টি অনবোর্ডিং উত্তর জমা ও অনুমোদন করা প্রয়োজন।' };
+    // The vendor must have seen and confirmed the agreement before going live: activation is the
+    // admin's countersignature, not a replacement for the vendor's.
+    if (!vendor.onboardingApprovedAt) return { success: false, errorBn: 'ভেন্ডর এখনো তার অনবোর্ডিং তথ্য অনুমোদন করেনি।' };
     if ((input.activationReason ?? '').trim().length < 5) return { success: false, errorBn: 'পর্যালোচনার কারণ অন্তত ৫ অক্ষরে লিখুন।' };
   }
 
@@ -339,6 +342,81 @@ export function adminUpdateVendorProfile(
   );
 
   return { success: true };
+}
+
+/**
+ * Admin edit of the 15-question onboarding agreement.
+ *
+ * The agreement belongs to the admin: they fill it in when creating the vendor (it answers
+ * the questions on the vendor's behalf) and they keep the right to correct it later. The
+ * vendor can only READ it on their profile — there is no vendor write path at all any more,
+ * so `canSubmitOnboardingAnswers` is now a "may the vendor propose a change" extra that is
+ * off by default. This function is the single writer for `onboardingAnswers15`.
+ */
+export function adminUpdateVendorOnboardingAnswers(
+  actor: ActorSecurityContext,
+  input: { vendorId: string; answers15: Record<string, string>; replace?: boolean; noteBn?: string }
+): { success: boolean; errorBn?: string; updatedKeys?: string[] } {
+  const guard = requireSuperAdmin(actor);
+  if (!guard.ok) return { success: false, errorBn: guard.errorBn };
+
+  const p4b = readPhase4BStore();
+  const vendor = p4b.vendors.find((item) => item.vendorId === input.vendorId);
+  if (!vendor) return { success: false, errorBn: 'ভেন্ডর পাওয়া যায়নি।' };
+  if (vendor.status === 'closed') {
+    return { success: false, errorBn: 'বন্ধ চুক্তির অনবোর্ডিং তথ্য আর সম্পাদনা করা যায় না।' };
+  }
+
+  const allowed = new Set(VENDOR_ONBOARDING_15_QUESTIONS.map((q) => q.key));
+  const unknown = Object.keys(input.answers15).filter((key) => !allowed.has(key));
+  if (unknown.length > 0) {
+    return { success: false, errorBn: `অজানা প্রশ্ন কী: ${unknown.join(', ')}` };
+  }
+
+  // A key present in the payload is validated; an untouched key must already be answered,
+  // otherwise flipping to 'active' later would fail with no visible reason.
+  const merged: Record<string, string> = input.replace
+    ? {}
+    : { ...(vendor.onboardingAnswers15 ?? {}) };
+  const updatedKeys: string[] = [];
+  for (const question of VENDOR_ONBOARDING_15_QUESTIONS) {
+    if (!(question.key in input.answers15)) continue;
+    const value = input.answers15[question.key].trim();
+    if (value.length < 2) {
+      return { success: false, errorBn: `"${question.questionBn}" এর উত্তর অন্তত ২ অক্ষরের হতে হবে।` };
+    }
+    merged[question.key] = value;
+    updatedKeys.push(question.key);
+  }
+
+  vendor.onboardingAnswers15 = merged;
+  // Editing the agreement invalidates the vendor's earlier sign-off: they agreed to what was
+  // there before, so they must confirm the new text before the admin can activate.
+  if (updatedKeys.length > 0) {
+    vendor.onboardingApprovedAt = null;
+    vendor.onboardingApprovedBy = null;
+  }
+  writePhase4BStore(p4b);
+
+  const answered = VENDOR_ONBOARDING_15_QUESTIONS.filter(
+    (q) => (merged[q.key] ?? '').trim().length >= 2
+  ).length;
+
+  auditAdminVendorAction(
+    actor,
+    'VENDOR_ONBOARDING_ANSWERS_UPDATED_BY_ADMIN',
+    vendor.vendorCode,
+    `সুপার অ্যাডমিন ${vendor.businessNameBn} (${vendor.vendorCode}) এর অনবোর্ডিং উত্তর সম্পাদনা করেছেন (${answered}/${VENDOR_ONBOARDING_15_QUESTIONS.length} সম্পূর্ণ)।`,
+    {
+      vendorId: vendor.vendorId,
+      updatedKeys,
+      replace: Boolean(input.replace),
+      answeredCount: answered,
+      ...(input.noteBn?.trim() ? { noteBn: input.noteBn.trim() } : {}),
+    }
+  );
+
+  return { success: true, updatedKeys };
 }
 
 export function adminDecideVendorRequest(
@@ -414,6 +492,8 @@ export function adminCreateVendor(
     payoutMethodBn: string;
     payoutAccountNo: string;
     status?: VendorStatus;
+    /** Admin's answers to the 15-question agreement (mandatory at creation). */
+    answers15?: Record<string, string>;
   }
 ): { success: boolean; errorBn?: string; vendorCode?: string; vendorId?: string } {
   const guard = requireSuperAdmin(actor);
@@ -421,6 +501,23 @@ export function adminCreateVendor(
 
   if (!/^01[3-9]\d{8}$/.test(input.contactPhone.trim())) {
     return { success: false, errorBn: 'সঠিক বাংলাদেশি মোবাইল নম্বর দিন।' };
+  }
+
+  // Validate the agreement BEFORE creating anything: a vendor without the 15 answers can
+  // never be activated, so an incomplete submit must not leave a half-built profile behind.
+  const answers15: Record<string, string> = {};
+  const allowed = new Set(VENDOR_ONBOARDING_15_QUESTIONS.map((q) => q.key));
+  for (const [key, raw] of Object.entries(input.answers15 ?? {})) {
+    if (!allowed.has(key)) return { success: false, errorBn: `অজানা প্রশ্ন কী: ${key}` };
+    const value = String(raw ?? '').trim();
+    if (value.length >= 2) answers15[key] = value.slice(0, 1000);
+  }
+  const missing = VENDOR_ONBOARDING_15_QUESTIONS.filter((q) => !answers15[q.key]);
+  if (missing.length > 0) {
+    return {
+      success: false,
+      errorBn: `অনবোর্ডিং অসম্পূর্ণ: "${missing[0].questionBn}" সহ ${missing.length}টি উত্তরের প্রয়োজন।`,
+    };
   }
 
   const result = submitVendorOnboarding15Q(actor, {
@@ -432,13 +529,12 @@ export function adminCreateVendor(
     escrowHoldDaysOverride: input.escrowHoldDaysOverride,
     payoutMethodBn: input.payoutMethodBn,
     payoutAccountNo: input.payoutAccountNo,
-    answers15: {},
+    answers15,
   }, { draft: true });
 
   if (!result.success || !result.vendor) {
     return { success: false, errorBn: result.errorBn ?? 'ভেন্ডর তৈরি করা যায়নি।' };
   }
-
 
   return { success: true, vendorCode: result.vendor.vendorCode, vendorId: result.vendor.vendorId };
 }

@@ -15,6 +15,7 @@ import {
   adminDecideVendorRequest,
   adminResetVendorCapabilities,
   adminSetVendorCapabilities,
+  adminUpdateVendorOnboardingAnswers,
   adminUpdateVendorProfile,
   getAdminVendorControlSnapshot,
 } from '@/src/lib/vendor/vendor-admin-service';
@@ -86,6 +87,12 @@ const bodySchema = z.discriminatedUnion('operation', [
       payoutMethodBn: z.string().trim().min(2).max(80),
       payoutAccountNo: z.string().trim().min(4).max(40),
       status: z.enum(['pending_onboarding', 'active', 'suspended', 'closing_audit', 'closed']).optional(),
+      /**
+       * The 15-question consignment agreement, answered by the admin on the vendor's behalf.
+       * Mandatory: a vendor that reaches activation without these cannot be activated, so the
+       * profile is created complete rather than half-filled and blocked later.
+       */
+      answers15: z.record(z.string().max(64), z.string().trim().max(1000)),
     })
     .strict(),
   z
@@ -124,6 +131,17 @@ const bodySchema = z.discriminatedUnion('operation', [
     .object({
       operation: z.literal('reset_capabilities'),
       vendorId: z.string().min(1).max(64),
+    })
+    .strict(),
+  // The 15-question agreement is admin-owned: filled in when the vendor is created and
+  // editable afterwards from the same panel. There is no vendor write path for it.
+  z
+    .object({
+      operation: z.literal('update_onboarding_answers'),
+      vendorId: z.string().min(1).max(64),
+      answers15: z.record(z.string().max(64), z.string().max(1000)),
+      replace: z.boolean().optional(),
+      noteBn: z.string().trim().max(400).optional(),
     })
     .strict(),
 ]);
@@ -191,6 +209,16 @@ async function handlePOST(req: NextRequest) {
       { ...result, capabilities: getVendorCapabilities(payload.vendorId) },
       { status: result.success ? 200 : 400 }
     );
+  }
+
+  if (payload.operation === 'update_onboarding_answers') {
+    const result = adminUpdateVendorOnboardingAnswers(actor, {
+      vendorId: payload.vendorId,
+      answers15: payload.answers15,
+      replace: payload.replace,
+      noteBn: payload.noteBn,
+    });
+    return NextResponse.json(result, { status: result.success ? 200 : 400 });
   }
 
   const result = adminDecideVendorRequest(actor, {

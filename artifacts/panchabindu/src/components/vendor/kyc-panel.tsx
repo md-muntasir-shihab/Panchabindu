@@ -5,6 +5,8 @@ import { localizedFetch } from '@/lib/i18n/localized-fetch';
 type Doc = {
   documentId: string;
   vendorId?: string;
+  /** Present for admin-recorded references (there is no file to download). */
+  reference?: string;
   category: 'identity' | 'business' | 'other';
   status: 'pending_review' | 'approved' | 'rejected';
   createdAt: string;
@@ -15,16 +17,20 @@ type Doc = {
 type Props = {
   locale: 'bn' | 'en';
   mode: 'vendor' | 'admin';
+  /**
+   * Admin mode: only show / act on this vendor's records. The server also authorises per record,
+   * so an unrelated id yields nothing rather than a different vendor's documents.
+   */
+  vendorId?: string;
+  /** Render as a short list without the outer card chrome (when embedded in a panel). */
+  compact?: boolean;
 };
 
-export function KycPanel({ locale, mode }: Props) {
+export function KycPanel({ locale, mode, vendorId, compact = false }: Props) {
   const [documents, setDocuments] = React.useState<Doc[]>([]);
-  const [category, setCategory] = React.useState('identity');
-  const [file, setFile] = React.useState<File | null>(null);
   const [message, setMessage] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
-  const [inputKey, setInputKey] = React.useState(0);
   const [reviewingDoc, setReviewingDoc] = React.useState<{
     documentId: string;
     decision: 'approved' | 'rejected';
@@ -53,68 +59,23 @@ export function KycPanel({ locale, mode }: Props) {
       const res = await fetcher(url, { cache: 'no-store' });
       const data = (await res.json()) as { success?: boolean; documents?: Doc[] };
       if (!res.ok || !data.success || !Array.isArray(data.documents)) throw new Error();
-      if (mountedRef.current) setDocuments(data.documents);
+      if (mountedRef.current) {
+        setDocuments(
+          mode === 'admin' && vendorId
+            ? data.documents.filter((doc) => doc.vendorId === vendorId)
+            : data.documents
+        );
+      }
     } catch {
       if (mountedRef.current) setMessage(t('নথির তালিকা লোড করা যায়নি।', 'Could not load document list.'));
     } finally {
       if (mountedRef.current) setLoading(false);
     }
-  }, [fetcher, url, t]);
+  }, [fetcher, url, t, mode, vendorId]);
 
   React.useEffect(() => {
     void load();
   }, [load]);
-
-  async function upload(event: React.FormEvent) {
-    event.preventDefault();
-    if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      setMessage(t('ছবির আকার সর্বোচ্চ ৫ MB।', 'The image must be at most 5 MB.'));
-      return;
-    }
-    setBusy(true);
-    setMessage('');
-    try {
-      const body = new FormData();
-      body.set('category', category);
-      body.set('file', file);
-      const headers: Record<string, string> = {};
-      if (mode === 'vendor') {
-        try {
-          headers['x-csrf-token'] = window.sessionStorage.getItem('bg_vendor_csrf_token') || '';
-        } catch {
-          // Ignore restricted sessionStorage contexts.
-        }
-      }
-      const res = await fetcher(url, { method: 'POST', headers, body });
-      const data = (await res.json()) as {
-        success?: boolean;
-        code?: string;
-        errorBn?: string;
-        errorEn?: string;
-      };
-      if (!res.ok || !data.success) {
-        setMessage(
-          data.code === 'PRIVATE_STORAGE_UNAVAILABLE'
-            ? t('নিরাপদ স্টোরেজ এখন উপলব্ধ নয়।', 'Private storage is unavailable.')
-            : (locale === 'bn' ? data.errorBn : data.errorEn) ||
-                t(
-                  'নথি জমা হয়নি। ছবির ধরন ও আকার পরীক্ষা করুন।',
-                  'Upload failed. Check the image format and size.'
-                )
-        );
-        return;
-      }
-      setFile(null);
-      setInputKey((n) => n + 1);
-      await load();
-      setMessage(t('নথি পর্যালোচনার জন্য জমা হয়েছে।', 'Document submitted for review.'));
-    } catch {
-      setMessage(t('নেটওয়ার্ক সমস্যা হয়েছে।', 'Network error.'));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function submitReview(event: React.FormEvent) {
     event.preventDefault();
@@ -161,10 +122,16 @@ export function KycPanel({ locale, mode }: Props) {
   };
 
   return (
-    <section className="space-y-3 rounded-[var(--radius-md)] border border-border bg-surface p-4 text-sm">
+    <section
+      className={
+        compact
+          ? 'space-y-3 text-sm'
+          : 'space-y-3 rounded-[var(--radius-md)] border border-border bg-surface p-4 text-sm'
+      }
+    >
       <div>
         <h2 className="font-semibold text-ink">
-          {t('ব্যক্তিগত যাচাই নথি', 'Private verification documents')}
+          {t('যাচাই করা নথির রেকর্ড', 'Verification record')}
         </h2>
         <p className="text-xs text-muted mt-1">
           {t(
@@ -174,41 +141,13 @@ export function KycPanel({ locale, mode }: Props) {
         </p>
       </div>
 
-      {mode === 'vendor' && (
-        <form onSubmit={upload} className="flex flex-wrap items-end gap-2">
-          <label className="text-xs text-ink">
-            {t('ধরন', 'Category')}
-            <select
-              className="mt-1 block min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-2 text-base md:text-xs text-ink"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-            >
-              {Object.entries(labels).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-xs text-ink">
-            {t('ছবি', 'Image')}
-            <input
-              key={inputKey}
-              className="mt-1 block max-w-full min-h-[44px]"
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              required
-            />
-          </label>
-          <button
-            type="submit"
-            className="min-h-[44px] rounded-[var(--radius-md)] border border-border px-3 text-xs font-medium text-ink hover:bg-bg disabled:opacity-50"
-            disabled={busy || !file}
-          >
-            {t('নথি জমা দিন', 'Submit document')}
-          </button>
-        </form>
+      {mode === 'admin' && (
+        <p className="text-[11px] text-muted">
+          {t(
+            'রেকর্ডগুলো অ্যাডমিন যাচাইয়ের রেফারেন্স — কোনো ফাইল আপলোড নেই।',
+            'These are admin verification references — no files are uploaded.'
+          )}
+        </p>
       )}
 
       {message && (
@@ -255,12 +194,18 @@ export function KycPanel({ locale, mode }: Props) {
                   </p>
                 )}
                 <div className="flex flex-wrap gap-2">
-                  <a
-                    className="inline-flex min-h-[44px] items-center rounded-[var(--radius-md)] border border-border px-3 text-ink hover:bg-bg"
-                    href={`${url}?documentId=${encodeURIComponent(doc.documentId)}`}
-                  >
-                    {t('নিরাপদে ডাউনলোড', 'Download securely')}
-                  </a>
+                  {doc.reference ? (
+                    <span className="inline-flex min-h-[44px] items-center rounded-[var(--radius-md)] border border-border bg-bg px-3 font-mono text-ink">
+                      {doc.reference}
+                    </span>
+                  ) : (
+                    <a
+                      className="inline-flex min-h-[44px] items-center rounded-[var(--radius-md)] border border-border px-3 text-ink hover:bg-bg"
+                      href={`${url}?documentId=${encodeURIComponent(doc.documentId)}`}
+                    >
+                      {t('নিরাপদে ডাউনলোড', 'Download securely')}
+                    </a>
+                  )}
                   {mode === 'admin' && doc.status === 'pending_review' && (
                     <>
                       <button
