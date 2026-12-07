@@ -35,7 +35,7 @@ import {
   type SyncHealthCheckItem,
 } from '@/lib/admin/sync-health-analytics';
 import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
-import { Badge, Button, Card, EmptyState, Skeleton } from '../ui/primitives';
+import { Badge, Button, Card, EmptyState, FunctionInfoBadge, Skeleton } from '../ui/primitives';
 import {
   AnalyticsPanel,
   type AnalyticsOrderLookup,
@@ -377,6 +377,19 @@ export function SyncHealthPanel({
                   'Sync, Connectivity Health & Visitor Analytics',
                 )}
               </h1>
+              <FunctionInfoBadge
+                locale={locale}
+                titleBn="লাইভ সিস্টেম হেলথ, Google Sheets মিরর ও ভিজিটর অ্যানালিটিক্স"
+                titleEn="Live System Health, Google Sheets Mirror & Visitor Analytics"
+                descriptionBn="ডাটাবেজ ও কুরিয়ার API সংযোগ সচল আছে কি না তা পরীক্ষা করা, এক ক্লিকে ৮-ট্যাবের Google Sheets ব্যাকআপ সিঙ্ক চালানো এবং ওয়েবসাইটে কতজন ভিজিটর কোন পণ্য দেখছে তা বিশ্লেষণ করার মডিউল।"
+                descriptionEn="Monitors live database and courier API connectivity, triggers 8-tab one-way Google Sheets mirror syncs, and analyzes storefront visitor and product traffic."
+                whereItWorksBn="১. লাইভ কানেক্টিভিটি হেলথ: ফ্রন্টএন্ড ব্রিজ, ডাটাবেজ, কুরিয়ার ও অটোমেশন সার্ভিসের স্ট্যাটাস দেখায়। ২. Google Sheets ওয়ান-ওয়ে মিরর: অর্ডার, ইনভেন্টরি, লেজার ও পেআউট ডেটা গুগল শিটে পুশ করে বা JSON ডাউনলোড দেয়। ৩. ভিজিটর ও পণ্য অ্যানালিটিক্স: ৭/৩০ দিনের পেজ ভিউ, রূপান্তর হার (Conversion) ও স্টোরেজ বাজেট দেখায়।"
+                whereItWorksEn="1. Live Connectivity Health: checks API bridge, database, courier, and automation status. 2. Google Sheets Mirror: pushes 8-tab ERP snapshots to Google Sheets or exports JSON. 3. Visitor & Product Analytics: shows 7/30-day traffic, conversion funnel, and storage budget."
+                onOffBehaviorBn="• 'সব রিফ্রেশ করুন' চাপলে তাৎক্ষণিক লাইভ হেলথ টেস্ট ও অ্যানালিটিক্স রিলোড হয়। • Google Sheets ট্যাবে 'Incremental Sync' চাপলে শুধু নতুন পরিবর্তন সিঙ্ক হয়, আর 'Full Resync' চাপলে পুরো ৮টি ট্যাব নতুন করে রিরাইট হয়।"
+                onOffBehaviorEn="• Clicking 'Refresh All' runs live health probes and reloads analytics. • In Google Sheets tab, 'Incremental Sync' pushes recent changes while 'Full Resync' rebuilds all 8 sheet tabs."
+                impactBn="সিস্টেমের ডাউনটাইম শনাক্তকরণ, অফলাইন হিসাব সংরক্ষণ এবং মার্কেটিং সিদ্ধান্তে সরাসরি সহায়তা করে।"
+                impactEn="Supports downtime detection, external spreadsheet auditing, and data-driven marketing decisions."
+              />
               {health && (
                 <Badge
                   status={

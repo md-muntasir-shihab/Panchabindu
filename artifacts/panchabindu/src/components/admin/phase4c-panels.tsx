@@ -34,7 +34,7 @@ import type {
   ScheduledJobRecord,
 } from '@/lib/admin/phase4c-service';
 import { takaToPoisha } from '@/lib/money';
-import { Badge, Button, Card, Input } from '../ui/primitives';
+import { Badge, Button, Card, FunctionInfoBadge, Input } from '../ui/primitives';
 
 type SupportedLocale = 'bn' | 'en';
 
@@ -510,6 +510,19 @@ export function SuperAdminControlCenterPanel({
                   'Store Design, Content & Control Center'
                 )}
               </h1>
+              <FunctionInfoBadge
+                locale={locale}
+                titleBn="স্টোর ডিজাইন, ব্র্যান্ডিং, ক্রেডেনশিয়াল ভল্ট ও ব্যাকআপ কন্ট্রোল সেন্টার"
+                titleEn="Store Design, Branding, Credential Vault & Backup Control Center"
+                descriptionBn="পুরো ওয়েবসাইটের ডিজাইন ও লেখা পরিবর্তন, ফ্রি ডেলিভারি ও এসক্রো হোল্ডের নিয়ম, মেইনটেন্যান্স মোড (On/Off), গোপন API Key ভল্ট, ইমেইল নোটিফিকেশন এবং SHA-256 ব্যাকআপ এখান থেকে নিয়ন্ত্রণ করা হয়।"
+                descriptionEn="Master control center for storefront design & copy, free-delivery and escrow thresholds, Maintenance Mode (On/Off), encrypted API key vault, email alerts, and SHA-256 backups."
+                whereItWorksBn="১. স্টোর ডিজাইন ও কনটেন্ট: হোমপেজ ব্যানার, ঘোষণা ও কন্টাক্ট পেজ এডিট করে। ২. ব্র্যান্ডিং, কুরিয়ার ও ইমেইল: বিকাশ নম্বর, ফ্রি ডেলিভারি সীমা, মেইনটেন্যান্স সুইচ ও Resend ইমেইল অ্যালার্ট সেট করে। ৩. ক্রেডেনশিয়াল ভল্ট: কুরিয়ার ও পেমেন্ট API Key AES-256-GCM এনক্রিপশনে সেভ করে। ৪. ক্রন জবস ও ব্যাকআপ: শিডিউলড জব রান ও পূর্ণ JSON ব্যাকআপ তৈরি করে।"
+                whereItWorksEn="1. Store Design & Content: edits storefront banners, announcements, and About/Contact copy. 2. Branding, Courier & Email: sets bKash number, free-delivery threshold, Maintenance Mode, and Resend email alerts. 3. Credential Vault: stores encrypted API keys. 4. Cron Jobs & Backups: runs background jobs and creates SHA-256 backups."
+                onOffBehaviorBn="• 'মেইনটেন্যান্স মোড সক্রিয় করুন' অন (On) করলে স্টোরফ্রন্টে মেইনটেন্যান্স ব্যানার দেখাবে ও নতুন অর্ডার সাময়িক বন্ধ থাকবে; অফ (Off) করলে স্টোরফ্রন্ট স্বাভাবিক লাইভ থাকবে। • 'অর্ডার আপডেট ইমেইল চালু রাখুন' অন (On) করলে টিক দেওয়া ইভেন্টগুলোতে স্বয়ংক্রিয়ভাবে অ্যাডমিন ইমেইলে অ্যালার্ট যাবে।"
+                onOffBehaviorEn="• Turning On 'Enable Maintenance Mode' activates the storefront maintenance state; turning it Off keeps the storefront live. • Turning On 'Enable order update emails' sends automated emails for checked order events."
+                impactBn="ওয়েবসাইটের লাইভ উপস্থিতি, কুরিয়ার ও ইমেইল ইন্টিগ্রেশন এবং ডিজাস্টার রিকভারি নিরাপত্তায় সরাসরি প্রভাব ফেলে।"
+                impactEn="Directly governs storefront availability, external integrations, and disaster recovery safety."
+              />
               <Badge status={maintenanceMode ? 'danger' : 'success'}>
                 {maintenanceMode
                   ? t('মেইনটেন্যান্স চালু', 'Maintenance ON')
@@ -1002,6 +1015,19 @@ export function SuperAdminControlCenterPanel({
                     'Enable Maintenance Mode (Storefront Maintenance Banner)'
                   )}
                 </span>
+                <FunctionInfoBadge
+                  locale={locale}
+                  titleBn="স্টোরফ্রন্ট মেইনটেন্যান্স মোড সুইচ (On / Off)"
+                  titleEn="Storefront Maintenance Mode Switch (On / Off)"
+                  descriptionBn="ওয়েবসাইটে বড় কোনো আপডেট বা রক্ষণাবেক্ষণের সময় কাস্টমারদের মেইনটেন্যান্স বার্তা দেখানোর সুইচ।"
+                  descriptionEn="Toggles storefront maintenance banner and maintenance state during major updates."
+                  whereItWorksBn="কন্ট্রোল সেন্টারের 'ব্র্যান্ডিং, কুরিয়ার ও ইমেইল' ট্যাবে এবং পাবলিক স্টোরফ্রন্টের হেডার/চেকআউটে কাজ করে।"
+                  whereItWorksEn="Operates in Control Center → Branding & Courier and directly updates the public storefront."
+                  onOffBehaviorBn="• টিক দিয়ে (On) সেভ করলে স্টোরফ্রন্টে 'মেইনটেন্যান্স চালু' ব্যাজ ও নোটিশ সক্রিয় হবে। • টিক তুলে (Off) সেভ করলে স্টোরফ্রন্ট সাথে সাথে স্বাভাবিক লাইভ মোডে ফিরে যাবে।"
+                  onOffBehaviorEn="• Checking (On) and saving activates the maintenance banner on the storefront. • Unchecking (Off) and saving restores normal live storefront mode."
+                  impactBn="কাস্টমারদের কাছে স্টোরের বর্তমান অবস্থা স্পষ্ট রাখে।"
+                  impactEn="Communicates live store availability to customers."
+                />
               </label>
               <Button
                 type="submit"
@@ -1062,6 +1088,19 @@ export function SuperAdminControlCenterPanel({
                   onChange={(e) => setEmailEnabledInput(e.target.checked)}
                 />
                 <span>{t('অর্ডার আপডেট ইমেইল চালু রাখুন', 'Enable order update emails')}</span>
+                <FunctionInfoBadge
+                  locale={locale}
+                  titleBn="অ্যাডমিন ইমেইল অ্যালার্ট ও ইভেন্ট ট্রিগার সুইচ (On / Off)"
+                  titleEn="Admin Email Alert & Event Trigger Switches (On / Off)"
+                  descriptionBn="অর্ডার কনফার্ম, প্যাকিং, শিপমেন্ট, ডেলিভারি বা রিটার্ন হলে স্বয়ংক্রিয়ভাবে অ্যাডমিনের ইমেইলে নোটিফিকেশন পাঠানোর ফাংশন।"
+                  descriptionEn="Sends automated email notifications via Resend to the admin inbox when selected order lifecycle events occur."
+                  whereItWorksBn="কন্ট্রোল সেন্টারের 'অ্যাডমিন ইমেইল অ্যালার্ট (Resend)' কার্ডে এবং অর্ডার স্ট্যাটাস ট্রানজিশন ইঞ্জিনে কাজ করে।"
+                  whereItWorksEn="Works inside the Admin Email Alerts card and hooks into the order status transition engine."
+                  onOffBehaviorBn="• 'অর্ডার আপডেট ইমেইল চালু রাখুন' অন (On) থাকলে নিচের যে ইভেন্টগুলোতে টিক দেওয়া আছে সেগুলোর জন্য ইমেইল যাবে। • মূল সুইচটি অফ (Off) করলে বা কোনো ইভেন্টের টিক তুলে দিলে সেই ইভেন্টে আর ইমেইল যাবে না।"
+                  onOffBehaviorEn="• When 'Enable order update emails' is On, emails are dispatched for each checked trigger event below. • Turning the master switch Off or unchecking an event stops emails for that event."
+                  impactBn="অ্যাডমিনকে রিয়েল-টাইমে ইমেইলের মাধ্যমে অর্ডারের গুরুত্বপূর্ণ আপডেট জানায়।"
+                  impactEn="Keeps the admin informed of critical order lifecycle events in real time."
+                />
               </label>
 
               <fieldset className="space-y-2">

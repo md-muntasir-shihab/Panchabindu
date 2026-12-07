@@ -30,7 +30,7 @@ import type {
   VendorSupportTicketDTO,
 } from '@/components/vendor/support-panel';
 import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
-import { Badge, Button, Card, EmptyState } from '../ui/primitives';
+import { Badge, Button, Card, EmptyState, FunctionInfoBadge } from '../ui/primitives';
 
 export type MessagingHubSubTab = 'customer' | 'vendor' | 'templates';
 
@@ -625,8 +625,21 @@ export function MessagingHubPanel({
       {/* Header + 3-Tab Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-border pb-4">
         <div>
-          <h1 className="text-lg font-bold text-ink tracking-tight">
-            {t('মেসেজিং ইনবক্স ও টেমপ্লেট', 'Messaging')}
+          <h1 className="text-lg font-bold text-ink tracking-tight flex items-center gap-2">
+            <span>{t('মেসেজিং ইনবক্স ও টেমপ্লেট', 'Messaging')}</span>
+            <FunctionInfoBadge
+              locale={locale}
+              titleBn="মেসেজিং ইনবক্স, ফ্রি WhatsApp/SMS টেমপ্লেট ও অটোমেশন"
+              titleEn="Messaging Inbox, Free WhatsApp/SMS Templates & Automation"
+              descriptionBn="কাস্টমারদের প্রশ্ন, ভেন্ডরদের সাপোর্ট টিকিট এবং অর্ডারের প্রতিটি ধাপের জন্য দ্বিভাষিক মেসেজ টেমপ্লেট ও অটোমেশন রুল এক জায়গা থেকে পরিচালনা করার মডিউল।"
+              descriptionEn="Central workspace for customer inquiries, vendor support threads, bilingual order message templates, and automation rules."
+              whereItWorksBn="১. কাস্টমার ইনবক্স: ওয়েবসাইটের কন্টাক্ট ফর্ম থেকে আসা মেসেজ দেখায় ও সরাসরি কল/WhatsApp করার সুযোগ দেয়। ২. ভেন্ডর ইনবক্স: ভেন্ডর প্যানেল থেকে পাঠানো সাপোর্ট টিকিটের উত্তর দেওয়া ও ক্লোজ করা যায়। ৩. টেমপ্লেট ও অটোমেশন: অর্ডার নম্বর সিলেক্ট করে এক ক্লিকে WhatsApp/SMS মেসেজ তৈরি ও অটোমেশন রুল নিয়ন্ত্রণ করে।"
+              whereItWorksEn="1. Customer Inbox: handles storefront contact inquiries with direct Call/WhatsApp links. 2. Vendor Inbox: replies to and closes vendor support threads. 3. Templates & Automation: generates WhatsApp/SMS order updates and manages automation rules."
+              onOffBehaviorBn="• কাস্টমার মেসেজে স্ট্যাটাস 'অপঠিত' থেকে 'সমাধান হয়েছে' করলে ড্যাশবোর্ডের পেন্ডিং কাউন্ট কমে যায়। • ভেন্ডর টিকিটে 'টিকিট বন্ধ করুন' চাপলে কথোপকথন লক হয়ে আর্কাইভে চলে যায়।"
+              onOffBehaviorEn="• Marking customer inquiries 'Resolved' clears them from pending alerts. • Clicking 'Close Ticket' on a vendor thread locks and archives the ticket."
+              impactBn="কাস্টমার সার্ভিস রেসপন্স টাইম, ভেন্ডর সাপোর্ট SLA এবং অর্ডার কনফার্মেশন গতিতে সরাসরি প্রভাব ফেলে।"
+              impactEn="Directly improves customer response time, vendor support SLA, and order confirmation speed."
+            />
           </h1>
           <p className="text-xs text-muted mt-0.5">
             {t(
@@ -1236,8 +1249,21 @@ export function MessagingHubPanel({
             <Card surface="bg" padding="md" className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
                 <div>
-                  <h2 className="text-sm font-bold text-ink">
-                    {t('অটোমেশন রুলস', 'Automation Rules')}
+                  <h2 className="text-sm font-bold text-ink flex items-center gap-1.5">
+                    <span>{t('অটোমেশন রুলস', 'Automation Rules')}</span>
+                    <FunctionInfoBadge
+                      locale={locale}
+                      titleBn="অটোমেশন রুলস, ড্রাই-রান ও জরুরি কিল-সুইচ (On / Off)"
+                      titleEn="Automation Rules, Dry-Run & Emergency Kill-Switch (On / Off)"
+                      descriptionBn="অর্ডার কনফার্ম, স্টক সতর্কতা বা এসক্রো ম্যাচুরিটির মতো ইভেন্টে স্বয়ংক্রিয় নোটিফিকেশন ও অ্যাকশন চালানোর নিয়মাবলি।"
+                      descriptionEn="Event-driven automation rules for order confirmation, low-stock alerts, and escrow maturity actions."
+                      whereItWorksBn="মেসেজিং মডিউলের 'টেমপ্লেট ও অটোমেশন' ট্যাবে এবং ব্যাকএন্ড ইভেন্ট ডিসপ্যাচারে কাজ করে।"
+                      whereItWorksEn="Operates inside the 'Templates & Automation' tab and the backend event dispatcher."
+                      onOffBehaviorBn="১. জরুরি কিল-সুইচ: অন (Active) করলে পুরো সিস্টেমের সব অটোমেশন রুল একসাথে পজ (বন্ধ) হয়ে যাবে; অফ (Resume) করলে আবার চালু হবে। ২. চালু/বন্ধ করুন: প্রতিটি রুল আলাদাভাবে অন (Active) বা অফ (Off) করা যায়। ৩. Dry-Run / Live: Dry-Run মোডে থাকলে শুধু টেস্ট লগ তৈরি হবে (আসল মেসেজ যাবে না); Switch Live করলে আসল অ্যাকশন কার্যকর হবে।"
+                      onOffBehaviorEn="1. Emergency Kill-Switch: when Active, pauses all automation rules globally; clicking Resume restores normal operation. 2. Enable/Disable: toggles each rule On or Off individually. 3. Dry-Run / Live: Dry-Run only logs simulated outcomes without sending live messages; Live mode executes real actions."
+                      impactBn="ভুল অটোমেশন বা মেসেজ ফ্লাড তাৎক্ষণিক থামাতে এবং নিরাপদে নতুন রুল টেস্ট করতে সাহায্য করে।"
+                      impactEn="Prevents accidental message floods and lets admins safely test rules before going live."
+                    />
                   </h2>
                   <p className="text-xs text-muted">
                     {t(

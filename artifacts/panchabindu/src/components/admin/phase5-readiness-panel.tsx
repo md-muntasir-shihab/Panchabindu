@@ -24,7 +24,7 @@ import { localizedField } from '@/lib/i18n/ui-text';
 import { LocalizedText } from '@/components/ui/localized-text';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
-import { Badge, Button, Card, Skeleton } from '../ui/primitives';
+import { Badge, Button, Card, FunctionInfoBadge, Skeleton } from '../ui/primitives';
 
 export interface Phase5ReadinessPanelProps {
   locale: 'bn' | 'en';
@@ -205,6 +205,19 @@ export function Phase5ReadinessPanel({
                   'Pre-Launch Security Audit, Role Sanitization & Go-Live Center'
                 )}
               </h1>
+              <FunctionInfoBadge
+                locale={locale}
+                titleBn="১২-দফা সিকিউরিটি অডিট, ৫-রোল ফিল্ড স্যানিটাইজেশন ও ৯-ধাপ সিমুলেটর"
+                titleEn="12-Point Security Audit, 5-Role Field Sanitization & 9-Stage Simulator"
+                descriptionBn="ওয়েবসাইট ও ERP প্রোডাকশনে চালানোর আগে ১২টি নিরাপত্তা ও পয়সা হিসাবের অডিট, কোন রোল কোন গোপন ফিল্ড দেখতে পায় তার লাইভ পরীক্ষা এবং অর্ডার থেকে পেআউট পর্যন্ত ৯-ধাপের ড্রাই-রান সিমুলেটর।"
+                descriptionEn="Pre-launch verification center: runs 12 automated security & Poisha math checks, inspects server-side DTO field stripping across 5 roles, and simulates the 9-stage consignment order lifecycle."
+                whereItWorksBn="১. ১২-দফা অডিট ট্যাব: ডাটাবেজ, পয়সা সমীকরণ ও সিকিউরিটি রুল চেক করে। ২. রোল ও ডিটিও ইন্সপেক্টর: কাস্টমার, ভেন্ডর ও স্টাফ রোলে কেনা দাম ও লাভ লুকানো হচ্ছে কি না তা লাইভ দেখায়। ৩. ৯-ধাপ সিমুলেটর: আসল ডেটা পরিবর্তন না করেই অর্ডার থেকে ভেন্ডর পেআউট পর্যন্ত পুরো হিসাব যাচাই করে।"
+                whereItWorksEn="1. 12-Point Audit: verifies database, Poisha math, and security invariants. 2. Role & DTO Inspector: proves cost price and net profit are stripped for non-owner roles. 3. 9-Stage Simulator: dry-runs an order from placement to vendor payout without mutating live data."
+                onOffBehaviorBn="• '১২-দফা লাইভ অডিট চালান' বাটনে ক্লিক করলে সাথে সাথে সব সিকিউরিটি চেক নতুন করে রান হয়। • রোল ইন্সপেক্টরে যেকোনো রোল বাটনে ক্লিক করলে সার্ভার সেই রোলের জন্য কী ডেটা পাঠায় আর কী ব্লক করে তা দেখায়।"
+                onOffBehaviorEn="• Clicking 'Re-run 12-Point Live Audit' executes all verification checks immediately. • Clicking any role button in the Role Inspector shows exact exposed vs stripped DTO fields."
+                impactBn="আর্থিক হিসাবের নির্ভুলতা এবং গোপন ব্যবসায়িক ডেটা (কেনা দাম ও লাভ) ফাঁস না হওয়া ১০০% নিশ্চিত করে।"
+                impactEn="Guarantees 100% financial math accuracy and zero leakage of confidential cost/margin data."
+              />
               <Badge
                 status={
                   auditReport?.readyForProduction

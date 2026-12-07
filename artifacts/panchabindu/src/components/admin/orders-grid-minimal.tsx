@@ -951,10 +951,13 @@ export function OrdersGridMinimal({
                         <span>{bn ? 'অর্ডার ও গ্রাহক' : 'Order & Customer'}</span>
                         <FunctionInfoBadge
                           locale={locale}
-                          titleBn="অর্ডার ও গ্রাহক তথ্য"
+                          titleBn="অর্ডার ও গ্রাহক তথ্য (Order & Customer)"
                           termEn="Order & Customer"
-                          explanationBn="অর্ডার নম্বরে ক্লিক করে সম্পূর্ণ ডিটেইলস, ঠিকানা, আইটেম ও পেমেন্ট হিস্ট্রি খুলুন।"
-                          explanationEn="Click the order number to open full order details, address editor, line items, and payment history."
+                          explanationBn="এখানে অর্ডারের ইউনিক নম্বর, অর্ডারের তারিখ, গ্রাহকের নাম, মোবাইল নম্বর এবং জেলা ও উপজেলার নাম দেখা যায়। কোনো অর্ডারের ঠিকানা বা কুরিয়ার তথ্য অসম্পূর্ণ থাকলে নিচে লাল রঙের সতর্কবার্তা দেখায়।"
+                          explanationEn="Displays the unique order number, order date, customer name, mobile number, and district/upazila location. Incomplete address or courier routing fields are flagged in red."
+                          whereItWorksBn="অর্ডার মাস্টার গ্রিডের প্রথম কলামে কাজ করে এবং অর্ডার ডিটেইলস শিট ও সিআরএম কাস্টমার প্রোফাইলের সাথে যুক্ত।"
+                          onOffBehaviorBn="অর্ডার নম্বরের ওপর ক্লিক করলে ডান পাশ থেকে পূর্ণ 'অর্ডার ডিটেইলস ও এডিট প্যানেল' পপ-আপ শিট হিসেবে খুলবে, যেখানে নাম, ফোন, ঠিকানা, পণ্য ও পেমেন্ট সব পরিবর্তন ও সেভ করা যায়।"
+                          impactBn="অপারেটররা এক নজরে গ্রাহকের পরিচয় ও ঠিকানা দেখে নিতে পারেন এবং ১ ক্লিকেই পুরো অর্ডার এডিট করতে পারেন।"
                         />
                       </span>
                     </th>
@@ -963,10 +966,13 @@ export function OrdersGridMinimal({
                         <span>{bn ? 'কুরিয়ার ও ট্র্যাকিং' : 'Courier & Tracking'}</span>
                         <FunctionInfoBadge
                           locale={locale}
-                          titleBn="কুরিয়ার ও ট্র্যাকিং কোড"
+                          titleBn="কুরিয়ার ও ট্র্যাকিং কোড (Courier & Tracking)"
                           termEn="Courier & Tracking"
-                          explanationBn="অর্ডারের নির্বাচিত কুরিয়ার, ট্র্যাকিং কোড ও লাইভ লিংক দেখায়। তথ্য অসম্পূর্ণ থাকলে সতর্কতা দেখাবে; শিপড হওয়ার আগে বা পরে কুরিয়ার এডিট করতে পারবেন।"
-                          explanationEn="Shows assigned courier, tracking code, and live link. Flags incomplete courier geo fields and allows editing dispatch info."
+                          explanationBn="অর্ডারটি কোন কুরিয়ারে (Steadfast, Pathao, ডাক বিভাগ বা কাস্টম কুরিয়ার) পাঠানো হচ্ছে, তার ট্র্যাকিং কোড এবং অফিসিয়াল লাইভ ট্র্যাকিং লিংক এখানে দেখায়।"
+                          explanationEn="Shows assigned courier provider, tracking code, and clickable live tracking link. Flags incomplete courier geo fields and allows editing dispatch info."
+                          whereItWorksBn="অর্ডার গ্রিড, কুরিয়ার ডিসপ্যাচ শিট, কুরিয়ার বাল্ক CSV এবং গ্রাহকের অর্ডার ট্র্যাকিং পেজের সাথে সরাসরি যুক্ত।"
+                          onOffBehaviorBn="'কুরিয়ার যোগ / পরিবর্তনের' লিংকে ক্লিক করলে কুরিয়ার ডিসপ্যাচ শিট খোলে। ট্র্যাকিং কোড বসিয়ে সেভ করলে সাথে সাথে অফিসিয়াল ট্র্যাকিং লিংক চালু (On) হয়ে যায়।"
+                          impactBn="ডুপ্লিকেট ট্র্যাকিং কোড স্বয়ংক্রিয়ভাবে ব্লক করে এবং গ্রাহক নিজের অর্ডার ট্র্যাকিং পেজে লাইভ অবস্থান দেখতে পান।"
                         />
                       </span>
                     </th>
@@ -977,9 +983,12 @@ export function OrdersGridMinimal({
                           locale={locale}
                           titleBn="পেমেন্ট, বিকাশ যাচাই ও COD হিসাব"
                           termEn="Payment & bKash"
-                          explanationBn="মোট বিল থেকে শুধুমাত্র যাচাইকৃত অগ্রিম বাদ দিয়ে বাকি COD দেখায়। 'বিকাশ যাচাই বাকি' বা '+ বিকাশ / অগ্রিম যাচাই' ক্লিক করে সরাসরি পেমেন্ট যাচাই হাব খুলুন।"
-                          explanationEn="Shows Total, Verified Advance, and remaining COD. Click the bKash verify link to open the Payment Hub and verify TrxIDs."
+                          explanationBn="অর্ডারের মোট বিল, গ্রাহকের জমা দেওয়া যাচাইকৃত অগ্রিম (Verified Advance) এবং ডেলিভারির সময় কুরিয়ার কত টাকা আদায় করবে (বাকি COD) তা পয়সা-নিখুঁতভাবে দেখায়।"
+                          explanationEn="Shows Total Payable, Verified Advance, and remaining COD to collect. Click the bKash verify link to open the Payment Hub and verify TrxIDs."
+                          whereItWorksBn="অর্ডার গ্রিড, অর্ডার ডিটেইলস পেমেন্ট হাব, প্রিন্ট ইনভয়েস এবং কুরিয়ার বাল্ক CSV-র AmountToCollect কলামের সাথে যুক্ত।"
+                          onOffBehaviorBn="'বিকাশ যাচাই বাকি' বা '+ বিকাশ / অগ্রিম যাচাই করুন' বাটনে ক্লিক করলে পেমেন্ট যাচাই প্যানেল খোলে। TrxID যাচাই (Verify) করলেই বাকি COD কমে যায়; যাচাই না হওয়া পর্যন্ত (Pending) টাকা COD থেকে কাটা হয় না।"
                           formula="Due COD = Total Payable − Verified Advance"
+                          impactBn="ভুয়া বা অযাচাইকৃত বিকাশ TrxID দিয়ে কম COD আদায় হওয়ার ঝুঁকি শতভাগ বন্ধ করে।"
                         />
                       </span>
                     </th>
@@ -988,10 +997,14 @@ export function OrdersGridMinimal({
                         <span>{bn ? 'রিস্ক স্ট্যাটাস' : 'Risk Status'}</span>
                         <FunctionInfoBadge
                           locale={locale}
-                          titleBn="অর্ডার ঝুঁকি ও ফ্রড যাচাই"
+                          titleBn="অর্ডার ঝুঁকি ও ফ্রড যাচাই (Risk Status)"
                           termEn="Risk & Fraud Score"
-                          explanationBn="গ্রাহকের আগের রিটার্ন হার, ব্ল্যাকলিস্ট, উচ্চমূল্য এবং ২৪ ঘণ্টার ডুপ্লিকেট অর্ডার মিলিয়ে ঝুঁকির মাত্রা নির্ধারণ করে। উচ্চ ঝুঁকি হলে অগ্রিম ডেলিভারি চার্জ নিন।"
-                          explanationEn="Evaluates prior return history, blacklist status, order value, and 24-hour duplicate orders. Collect advance delivery charge on high-risk orders."
+                          explanationBn="গ্রাহকের মোবাইল নম্বরের আগের ডেলিভারি ও রিটার্ন ইতিহাস, ব্ল্যাকলিস্ট রেকর্ড, অর্ডারের টাকার পরিমাণ এবং গত ২৪ ঘণ্টায় ডুপ্লিকেট অর্ডার আছে কিনা তা বিশ্লেষণ করে ঝুঁকির মাত্রা (স্বাভাবিক / মাঝারি / উচ্চ ঝুঁকি) দেখায়।"
+                          explanationEn="Evaluates prior return history, blacklist status, order value, and 24-hour duplicate orders to classify order risk."
+                          whereItWorksBn="অর্ডার গ্রিড, স্মার্ট অর্ডার এন্ট্রি এবং সিআরএম ফ্রড ব্ল্যাকলিস্ট মডিউলের সাথে একত্রে কাজ করে।"
+                          onOffBehaviorBn="উচ্চ ঝুঁকি বা ব্ল্যাকলিস্ট হলে লাল ব্যাজ দেখায়। সিআরএম ব্ল্যাকলিস্টে কোনো নম্বর অন (যুক্ত) করলে তার সব অর্ডারে সাথে সাথে সতর্কতা চালু হয়।"
+                          formula="High Risk = Score >= 60/100 | Duplicate Guard = Same phone within 24h"
+                          impactBn="ঝুঁকিপূর্ণ অর্ডারে পার্সেল পাঠানোর আগেই ফোন কনফার্মেশন ও অগ্রিম ডেলিভারি চার্জ নিয়ে কুরিয়ার রিটার্ন লস কমানো যায়।"
                         />
                       </span>
                     </th>
@@ -1000,10 +1013,13 @@ export function OrdersGridMinimal({
                         <span>{bn ? 'অবস্থা ও পরবর্তী ধাপ' : 'Status & Next Step'}</span>
                         <FunctionInfoBadge
                           locale={locale}
-                          titleBn="অর্ডারের পরবর্তী ধাপ"
-                          termEn="Next Step CTA"
-                          explanationBn="এক ক্লিকে পরবর্তী বৈধ ধাপে (কনফার্ম → প্যাকড → শিপড → আউট ফর ডেলিভারি → ডেলিভারড) এগিয়ে নিন। শিপড করতে কুরিয়ার ও ট্র্যাকিং কোড দিতে হবে।"
-                          explanationEn="Advance orders in one click through valid lifecycle transitions (Confirmed → Packed → Shipped → Out for Delivery → Delivered)."
+                          titleBn="অর্ডারের বর্তমান অবস্থা ও পরবর্তী ধাপ"
+                          termEn="Status & Next Step CTA"
+                          explanationBn="অর্ডারটি এখন কোন ধাপে আছে তা দেখায় এবং তার ঠিক নিচেই পরবর্তী বৈধ ধাপে নেওয়ার এক-ক্লিক অ্যাকশন বাটন (যেমন: কনফার্ম করুন → প্যাকড করুন → কুরিয়ার ও শিপ → ডেলিভারড) দেয়।"
+                          explanationEn="Displays current order status and provides a one-click button to advance the order to its next valid lifecycle stage."
+                          whereItWorksBn="অর্ডার গ্রিড, স্টক রিজার্ভেশন এবং ভেন্ডর এসক্রো লেজারের সাথে সরাসরি সংযুক্ত।"
+                          onOffBehaviorBn="বাটনে ক্লিক করলে অর্ডার পরবর্তী ধাপে চলে যায়: Confirmed হলে ভেন্ডর এসক্রো Pending হয়, Shipped করতে কুরিয়ার শিট খোলে, আর Delivered হলে ভেন্ডরের টাকা ৭ দিনের রিটার্ন-হোল্ডে (Locked) জমা হয়।"
+                          impactBn="ভুল ধাপে অর্ডার চলে যাওয়া রোধ করে এবং প্রতিটি স্ট্যাটাস পরিবর্তনের সাথে স্টক ও হিসাব স্বয়ংক্রিয়ভাবে মিলিয়ে নেয়।"
                         />
                       </span>
                     </th>
@@ -1012,10 +1028,13 @@ export function OrdersGridMinimal({
                         <span>{bn ? 'টুলস' : 'Actions'}</span>
                         <FunctionInfoBadge
                           locale={locale}
-                          titleBn="দ্রুত অপারেশন টুলস"
+                          titleBn="দ্রুত অপারেশন টুলস (Quick Actions)"
                           termEn="Quick Tools"
-                          explanationBn="ফোন কল লগ, হোয়াটসঅ্যাপ/SMS মেসেজ টেমপ্লেট, প্যাকিং/ইনভয়েস প্রিন্ট, সম্পূর্ণ এডিট এবং অতিরিক্ত স্ট্যাটাস (হোল্ড/বাতিল/রিটার্ন) মেনু এখানে আছে।"
-                          explanationEn="Call logging, customer message templates, invoice/slip print preview, full order editor, and secondary statuses (cancel/return)."
+                          explanationBn="প্রতিটি অর্ডারের ডান পাশে ৪টি দ্রুত টুল বাটন থাকে: ১) ফোন কল ও কল সংখ্যা লগ, ২) গ্রাহককে WhatsApp/SMS মেসেজ পাঠানোর টেমপ্লেট স্টুডিও, ৩) ৩-পার্ট A4 বা থার্মাল লেবেল প্রিন্ট প্রিভিউ, ৪) বিস্তারিত এডিট ও অতিরিক্ত স্ট্যাটাস (হোল্ড/বাতিল/রিটার্ন) মেনু।"
+                          explanationEn="Provides 1-click buttons for call logging, WhatsApp/SMS message studio, invoice/label print preview, full order editor, and secondary status menu (cancel/return)."
+                          whereItWorksBn="অর্ডার গ্রিডের প্রতিটি সারির ডান পাশে কাজ করে এবং মেসেজিং হাব ও প্রিন্ট ইঞ্জিনের সাথে যুক্ত।"
+                          onOffBehaviorBn="যেকোনো টুল আইকনে ক্লিক করলে সংশ্লিষ্ট পপ-আপ শিট খোলে; '...' মেনুতে ক্লিক করলে অর্ডার বাতিল বা রিটার্ন করার অপশন পাওয়া যায়।"
+                          impactBn="পেজ পরিবর্তন না করেই এক জায়গা থেকে কল, মেসেজ, প্রিন্ট ও অর্ডার ব্যবস্থাপনার সব কাজ দ্রুত সম্পন্ন করা যায়।"
                         />
                       </span>
                     </th>

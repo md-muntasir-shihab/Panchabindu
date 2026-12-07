@@ -3243,6 +3243,16 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                     <h2 className="font-bold text-sm text-ink">
                       {locale === 'bn' ? 'জরুরি কার্যক্রম নিয়ন্ত্রণ' : 'Emergency operations control'}
                     </h2>
+                    <FunctionInfoBadge
+                      locale={locale}
+                      titleBn="জরুরি কার্যক্রম বন্ধ / চালু সুইচ (Emergency Kill-Switch)"
+                      termEn="Emergency Stop"
+                      explanationBn="যেকোনো জরুরি কারিগরি সমস্যা, ডেটাবেস আপগ্রেড বা নিরাপত্তা ঝুঁকির সময় পুরো সিস্টেমে নতুন অর্ডার ও পরিবর্তন তাৎক্ষণিকভাবে সাময়িক বন্ধ রাখার মাস্টার সুইচ।"
+                      explanationEn="Master emergency kill-switch to immediately pause all new orders and database writes during maintenance or security incidents."
+                      whereItWorksBn="কন্ট্রোল সেন্টারের একদম উপরে এবং সক্রিয় থাকলে পুরো অ্যাডমিন ও স্টোরফ্রন্ট জুড়ে কাজ করে।"
+                      onOffBehaviorBn="• অন (জরুরি বন্ধ চালু): নতুন অর্ডার, পেআউট ও ডেটা পরিবর্তন বন্ধ হয়ে যায় (অন্তত ৫ অক্ষরের কারণ লিখতে হয়)। • অফ (কার্যক্রম পুনরায় চালু): সব অপারেশন আবার স্বাভাবিকভাবে চালু হয়।"
+                      impactBn="জরুরি মুহূর্তে ডেটা হারানো বা ভুল লেনদেন হওয়া থেকে পুরো ওয়েবসাইটকে সুরক্ষিত রাখে।"
+                    />
                     <Badge status={snapshot.emergencyStopActive ? 'danger' : 'success'}>
                       {snapshot.emergencyStopActive
                         ? locale === 'bn' ? 'স্টপ চালু' : 'Stop Active'
@@ -3887,8 +3897,18 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 {/* Product Variant & Quantity Selector with Stock Safety */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-border">
                   <div className="sm:col-span-2 space-y-1.5">
-                    <label className="block text-xs font-medium text-ink">
-                      {locale === 'bn' ? 'কনসাইনমেন্ট পণ্য ও ভ্যারিয়েন্ট নির্বাচন *' : 'Select Product & Variant *'}
+                    <label className="flex items-center gap-1.5 text-xs font-medium text-ink">
+                      <span>{locale === 'bn' ? 'কনসাইনমেন্ট পণ্য ও ভ্যারিয়েন্ট নির্বাচন *' : 'Select Product & Variant *'}</span>
+                      <FunctionInfoBadge
+                        locale={locale}
+                        titleBn="পণ্য, ভ্যারিয়েন্ট ও লাইভ স্টক যাচাই"
+                        termEn="Variant & Stock Guard"
+                        explanationBn="তালিকায় প্রতিটি পণ্যের ভ্যারিয়েন্ট, পাবলিক SKU, বর্তমান বিক্রয়যোগ্য স্টক (Stock) এবং বিক্রয়মূল্য একসাথে দেখায়। স্টক ০ হলে ভ্যারিয়েন্টটি স্বয়ংক্রিয়ভাবে নিষ্ক্রিয় (Disabled) থাকে।"
+                        explanationEn="Displays each product variant with its public SKU, live available stock, and sale price. Variants with 0 stock are automatically disabled."
+                        whereItWorksBn="স্মার্ট অর্ডার এন্ট্রি ফর্ম থেকে প্রোডাক্ট স্টুডিওর লাইভ ইনভেন্টরি স্টকের সাথে যুক্ত।"
+                        onOffBehaviorBn="পণ্য বা পরিমাণ বদলালে ডান পাশের বক্সে সাথে সাথে সাবটোটাল, ভেন্ডর প্রদেয়, প্ল্যাটফর্ম মার্জিন ও নিট লাভ আপডেট হয়।"
+                        impactBn="স্টক শেষ হয়ে যাওয়া পণ্যে ভুলবশত অর্ডার নেওয়া শতভাগ প্রতিরোধ করে।"
+                      />
                     </label>
                     <select
                       aria-label={uiText("Select product variant", locale)}

@@ -45,7 +45,7 @@ import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { localizedField } from '@/lib/i18n/ui-text';
-import { Badge, Button, EmptyState, Skeleton } from '@/components/ui/primitives';
+import { Badge, Button, EmptyState, FunctionInfoBadge, Skeleton } from '@/components/ui/primitives';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import { KycPanel } from '@/components/vendor/kyc-panel';
 import { VendorLedgerSupplyPanel } from './vendor-ledger-supply-panel';
@@ -503,8 +503,21 @@ export function VendorsHubPanel({
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
         <div className="min-w-0">
-          <h2 className="text-lg font-bold tracking-tight text-ink">
-            {t('ভেন্ডর ও পার্টনার', 'Vendors & Partners')}
+          <h2 className="text-lg font-bold tracking-tight text-ink flex items-center gap-2">
+            <span>{t('ভেন্ডর ও পার্টনার', 'Vendors & Partners')}</span>
+            <FunctionInfoBadge
+              locale={locale}
+              titleBn="ভেন্ডর ও পার্টনার ৩৬০° কন্ট্রোল হাব"
+              titleEn="Vendors & Partners 360° Control Hub"
+              descriptionBn="সব ভেন্ডরের তালিকা, ১৫-প্রশ্নের কনসাইনমেন্ট অনবোর্ডিং, পোর্টাল অনুমতি (On/Off), স্টক চালান QC অনুমোদন, মূল্য প্রস্তাব, কমিশন হিস্টোরি এবং SLA স্কোরকার্ড এক জায়গা থেকে পরিচালনা করার কেন্দ্র।"
+              descriptionEn="Central hub for vendor directory, 15-question consignment onboarding, portal permissions (On/Off), stock lot QC approvals, price proposals, commission history, and SLA scorecards."
+              whereItWorksBn="১. ডিরেক্টরি ও ৩৬০° প্রোফাইল: যেকোনো ভেন্ডরের ওপর ক্লিক করলে তার সম্পূর্ণ প্রোফাইল, লগইন অ্যাকাউন্ট ও পোর্টাল পারমিশন ড্রয়ার খুলে যায়। ২. অনুমোদন ও স্টক কিউ: ভেন্ডরের পাঠানো মালের চালান (QC) ও দামের প্রস্তাব অনুমোদন করা হয়। ৩. হিসাব ও সরবরাহ: কার কাছে কত পিস মাল বাকি ও কত টাকা পাওনা তা এক নজরে দেখায়।"
+              whereItWorksEn="1. Directory & 360° Profiles: click any vendor to open their full profile, login accounts, and portal permissions. 2. Approvals & Stock Queue: approve consignment lots (QC) and price proposals. 3. Money & Supply: tracks missing units and payable balances."
+              onOffBehaviorBn="• ভেন্ডর প্রোফাইলের স্ট্যাটাস 'সক্রিয় (Active)' থেকে 'স্থগিত (Suspended)' করলে ওই ভেন্ডরের সব কার্যক্রম তাৎক্ষণিক ব্লক হয়ে যাবে। • 'পোর্টাল অনুমতি' ট্যাবে গিয়ে প্রতিটি ফিচার আলাদাভাবে চালু (On) বা বন্ধ (Off) করা যায়।"
+              onOffBehaviorEn="• Switching vendor status from 'Active' to 'Suspended' immediately blocks all vendor operations. • Inside 'Permissions', each portal capability can be toggled On or Off individually."
+              impactBn="ভেন্ডর পোর্টাল (/vendor), প্রোডাক্ট স্টক, এসক্রো লেজার এবং অর্ডার ফুলফিলমেন্টে সরাসরি প্রভাব ফেলে।"
+              impactEn="Directly governs the Vendor Portal (/vendor), product inventory, escrow ledger, and order fulfillment."
+            />
           </h2>
           <p className="mt-0.5 text-xs text-muted">
             {t(
@@ -2612,12 +2625,27 @@ function Vendor360ProfileBody({
       {/* TAB B: SERVER-ENFORCED PORTAL PERMISSIONS */}
       {activeTab === 'permissions' && (
         <div className="space-y-4">
-          <p className="text-xs text-muted">
-            {t(
-              'বন্ধ রাখা সুবিধা ভেন্ডর প্যানেলে সার্ভার-সাইড থেকে ব্লক থাকবে — শুধু বাটন লুকানো নয়।',
-              'Disabled capabilities are strictly enforced server-side on /api/vendor/*.'
-            )}
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-muted">
+              {t(
+                'বন্ধ রাখা সুবিধা ভেন্ডর প্যানেলে সার্ভার-সাইড থেকে ব্লক থাকবে — শুধু বাটন লুকানো নয়।',
+                'Disabled capabilities are strictly enforced server-side on /api/vendor/*.'
+              )}
+            </p>
+            <FunctionInfoBadge
+              locale={locale}
+              titleBn="ভেন্ডর পোর্টাল অনুমতি সুইচ (চালু / বন্ধ)"
+              titleEn="Vendor Portal Permission Switches (On / Off)"
+              descriptionBn="ভেন্ডর তার নিজস্ব প্যানেলে (/vendor) লগইন করে কী কী কাজ করতে পারবে বা দেখতে পারবে তা এখানকার প্রতিটি সুইচ দিয়ে নিয়ন্ত্রণ করা হয়।"
+              descriptionEn="Controls exactly which actions and views this vendor can access inside the Vendor Portal (/vendor)."
+              whereItWorksBn="ভেন্ডর ৩৬০° প্রোফাইল ড্রয়ারের 'পোর্টাল অনুমতি' ট্যাবে এবং সার্ভারের `/api/vendor/*` সিকিউরিটি গার্ডে সরাসরি কাজ করে।"
+              whereItWorksEn="Operates in the Vendor 360° Profile Drawer under 'Permissions' and enforces server-side guards on `/api/vendor/*`."
+              onOffBehaviorBn="• যেকোনো অপশন 'চালু (On)' রাখলে ভেন্ডর সেই কাজটি করতে পারবে (যেমন: নতুন পণ্য যোগ, স্টক পাঠানো, পেআউট অনুরোধ)। • 'বন্ধ (Off)' করে 'অনুমতি সংরক্ষণ করুন' চাপলে ভেন্ডর প্যানেল ও সার্ভার দুই জায়গা থেকেই সেই ফিচারটি সাথে সাথে লক হয়ে যাবে।"
+              onOffBehaviorEn="• Setting an option to 'On' enables that capability for the vendor (e.g. product creation, stock dispatch, payout request). • Setting it to 'Off' and clicking 'Save Permissions' immediately blocks the feature on both UI and server."
+              impactBn="ভেন্ডরের অ্যাক্সেস কন্ট্রোল ও প্ল্যাটফর্মের আর্থিক নিরাপত্তা ১০০% নিশ্চিত করে।"
+              impactEn="Enforces strict per-vendor access control and financial safety."
+            />
+          </div>
 
           {!capDraft || !controlSnapshot ? (
             <EmptyState

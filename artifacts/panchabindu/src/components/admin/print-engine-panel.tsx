@@ -40,7 +40,7 @@ import { formatPoishaToBdt } from '@/lib/money';
 import type { PublicSafeSiteSettingsDTO } from '@/lib/db/repository';
 import { safeStoreUrl } from '@/lib/storefront/storefront-config';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
-import { Badge, Button, Card, Input } from '../ui/primitives';
+import { Badge, Button, Card, FunctionInfoBadge, Input } from '../ui/primitives';
 
 // Code 128 set B: start, data, modulo-103 checksum, stop and quiet zones.
 const CODE128_PATTERNS = [
@@ -1634,6 +1634,19 @@ export function PrintEnginePanel({
                   ? 'প্রিন্ট ইঞ্জিন ও ইনভয়েস স্টুডিও'
                   : 'Print Engine & Invoice Studio'}
               </span>
+              <FunctionInfoBadge
+                locale={locale}
+                titleBn="A4 ৩-পার্ট ইনভয়েস ও ৪×৬ থার্মাল স্টিকার প্রিন্ট ইঞ্জিন"
+                titleEn="A4 3-Part Invoice & 4×6 Thermal Label Print Engine"
+                descriptionBn="অর্ডারের জন্য এক পাতায় ৩-অংশের A4 স্লিপ (১. গ্রাহক ইনভয়েস, ২. কুরিয়ার লেবেল, ৩. অভ্যন্তরীণ প্যাকিং ও হিসাব কপি) অথবা ৪×৬ থার্মাল কুরিয়ার বারকোড স্টিকার প্রিন্ট করার মডিউল।"
+                descriptionEn="Prints 3-part A4 order slips (1. Customer Invoice, 2. Courier Label, 3. Internal Packing & Finance Copy) or 4×6 thermal courier barcode labels."
+                whereItWorksBn="১. প্রিন্ট কিউ: অর্ডার বাছাই করে একসাথে বাল্ক প্রিন্ট বা সিঙ্গেল প্রিন্ট করা যায়। ২. টেম্পলেট সেটিংস: প্রতি অংশের উচ্চতা (mm) ও প্যাকিং চেকলিস্ট কাস্টমাইজ করা যায়। ৩. প্রিন্ট ইতিহাস: কোন অর্ডার কতবার প্রিন্ট হয়েছে (Reprint Warning সহ) তা দেখায়।"
+                whereItWorksEn="1. Print Queue: filters, sorts, and prints single or bulk order slips. 2. Template Settings: customizes part heights (mm) and packing checklist items. 3. Print History: tracks print counts and reprint warnings."
+                onOffBehaviorBn="• কাগজের ধরন 'A4 ইনভয়েস ও লেবেল' রাখলে নিচের চেকবক্স দিয়ে কোন কোন অংশ (গ্রাহক / কুরিয়ার / অভ্যন্তরীণ) প্রিন্ট হবে তা অন/অফ করা যায়। • '৪×৬ থার্মাল কুরিয়ার স্টিকার' বেছে নিলে শুধু বারকোড ও COD সহ কুরিয়ার স্টিকার প্রিন্ট হবে। • গ্রাহক ও কুরিয়ার কপিতে কখনোই ভেন্ডরের কেনা দাম বা প্ল্যাটফর্মের লাভ ছাপা হয় না (Zero-Leak Rule)।"
+                onOffBehaviorEn="• In 'A4 invoice and labels' mode, checkboxes toggle which sections (Customer / Courier / Internal) print on the sheet. • Switching to '4×6 thermal courier label' prints only the barcode + COD sticker. • Customer and courier parts never expose vendor cost or platform margin."
+                impactBn="ওয়্যারহাউস প্যাকিং, কুরিয়ার হ্যান্ডওভার এবং ডুপ্লিকেট প্রিন্ট প্রতিরোধে সরাসরি কাজ করে।"
+                impactEn="Streamlines warehouse packing, courier handover, and duplicate-dispatch prevention."
+              />
             </h1>
             <p className="text-xs text-muted">
               {bn

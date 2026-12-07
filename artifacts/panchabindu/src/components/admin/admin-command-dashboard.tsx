@@ -27,7 +27,7 @@ import {
   Wallet,
   Zap,
 } from 'lucide-react';
-import { Badge, Button, Card, InfoTooltip } from '@/components/ui/primitives';
+import { Badge, Button, Card, FunctionInfoBadge, InfoTooltip } from '@/components/ui/primitives';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { localizedField } from '@/lib/i18n/ui-text';
@@ -1160,30 +1160,42 @@ export function AdminCommandDashboard({
 
       {/* Unified Section View Filter */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div
-          role="group"
-          aria-label={bn ? 'ড্যাশবোর্ড সেকশন ফিল্টার' : 'Dashboard view filter'}
-          className="inline-flex items-center gap-1 rounded-[var(--radius-md)] border border-border bg-surface p-1 text-xs"
-        >
-          {(
-            [
-              ['all', bn ? 'সম্পূর্ণ ড্যাশবোর্ড' : 'All Overview'],
-              ['ops', bn ? 'অপারেশন ও কিউ' : 'Today Operations'],
-              ['finance', bn ? 'অর্থ ও প্রবৃদ্ধি' : 'Money & Analytics'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setViewMode(id)}
-              aria-pressed={viewMode === id}
-              className={`min-h-[38px] px-3 rounded-[var(--radius-sm)] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                viewMode === id ? 'bg-ink text-bg font-semibold' : 'text-muted hover:text-ink'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="flex items-center gap-2">
+          <div
+            role="group"
+            aria-label={bn ? 'ড্যাশবোর্ড সেকশন ফিল্টার' : 'Dashboard view filter'}
+            className="inline-flex items-center gap-1 rounded-[var(--radius-md)] border border-border bg-surface p-1 text-xs"
+          >
+            {(
+              [
+                ['all', bn ? 'সম্পূর্ণ ড্যাশবোর্ড' : 'All Overview'],
+                ['ops', bn ? 'অপারেশন ও কিউ' : 'Today Operations'],
+                ['finance', bn ? 'অর্থ ও প্রবৃদ্ধি' : 'Money & Analytics'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setViewMode(id)}
+                aria-pressed={viewMode === id}
+                className={`min-h-[38px] px-3 rounded-[var(--radius-sm)] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  viewMode === id ? 'bg-ink text-bg font-semibold' : 'text-muted hover:text-ink'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <FunctionInfoBadge
+            locale={locale}
+            titleBn="ড্যাশবোর্ড ভিউ মোড সুইচার"
+            termEn="Dashboard View Filter"
+            explanationBn="ড্যাশবোর্ডে কোন অংশগুলো একসাথে দেখতে চান তা নির্বাচন করার সুইচ। ১) 'সম্পূর্ণ ড্যাশবোর্ড' সব অপারেশন কিউ ও আর্থিক রিপোর্ট একসাথে দেখায়। ২) 'অপারেশন ও কিউ' শুধু প্রতিদিনের কল, প্যাকিং ও কুরিয়ারের কাজ দেখায়। ৩) 'অর্থ ও প্রবৃদ্ধি' শুধু লাভ-ক্ষতি, ক্যাশফ্লো ও বিক্রির চার্ট দেখায়।"
+            explanationEn="Switch between All Overview (operations + finance together), Today Operations (action queues only), and Money & Analytics (P&L, cashflow, and growth charts only)."
+            whereItWorksBn="ড্যাশবোর্ডের মূল স্ক্রিনে কোন সেকশনগুলো প্রদর্শিত হবে তা নিয়ন্ত্রণ করে।"
+            onOffBehaviorBn="যেকোনো ট্যাবে ক্লিক করলে সাথে সাথে নিচের কার্ডগুলো ফিল্টার হয়ে যায়; কোনো ডেটা পরিবর্তন বা ডিলিট হয় না।"
+            impactBn="অপারেশন টিম ও ফাইন্যান্স টিম নিজেদের কাজের অংশ আলাদাভাবে ফোকাস করে দ্রুত কাজ শেষ করতে পারে।"
+          />
         </div>
         <span className="text-[11px] font-mono text-muted">
           {bn ? `মোট দৃশ্যমান অর্ডার: ${formatLocaleNumber(orderSummary.total, locale)}` : `Visible orders: ${formatLocaleNumber(orderSummary.total, locale)}`}
@@ -1356,8 +1368,18 @@ export function AdminCommandDashboard({
           <Card surface="surface" padding="md" className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-ink">
-                  {bn ? 'অর্ডার পাইপলাইন ও স্ট্যাটাস' : 'Order pipeline by status'}
+                <h2 className="text-sm font-bold text-ink flex items-center gap-1.5">
+                  <span>{bn ? 'অর্ডার পাইপলাইন ও স্ট্যাটাস' : 'Order pipeline by status'}</span>
+                  <FunctionInfoBadge
+                    locale={locale}
+                    titleBn="অর্ডার পাইপলাইন ও স্ট্যাটাস ফিল্টার"
+                    termEn="Order Pipeline"
+                    explanationBn="নতুন অর্ডার থেকে শুরু করে কনফার্ম, প্যাকড, শিপড, ডেলিভারড, রিটার্ন ও বাতিল — কোন ধাপে বর্তমানে কয়টি অর্ডার আছে তা এক নজরে দেখায়।"
+                    explanationEn="Live count of orders across every lifecycle stage from Pending Confirmation to Delivered, Returned, and Cancelled."
+                    whereItWorksBn="ড্যাশবোর্ড থেকে সরাসরি অর্ডার মাস্টার গ্রিডের ফিল্টার ভিউতে নিয়ে যায়।"
+                    onOffBehaviorBn="যেকোনো স্ট্যাটাস বক্সে ক্লিক করলে সাথে সাথে অর্ডার গ্রিড খুলে শুধু ওই স্ট্যাটাসের অর্ডারগুলো দেখাবে।"
+                    impactBn="কোন ধাপে অর্ডার আটকে আছে তা দ্রুত শনাক্ত করে প্রসেসিং গতি বাড়ায়।"
+                  />
                 </h2>
                 <p className="text-[11px] text-muted">
                   {bn ? 'যেকোনো স্ট্যাটাসে ক্লিক করে অর্ডার গ্রিডে ফিল্টার করুন।' : 'Click any status pill to filter the live Orders Grid.'}
@@ -1389,8 +1411,18 @@ export function AdminCommandDashboard({
             <Card surface="bg" padding="md" className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
                 <div>
-                  <h2 className="text-sm font-bold text-ink">
-                    {bn ? 'করণীয় অর্ডার (সর্বশেষ ৮টি)' : 'Orders needing attention (latest 8)'}
+                  <h2 className="text-sm font-bold text-ink flex items-center gap-1.5">
+                    <span>{bn ? 'করণীয় অর্ডার (সর্বশেষ ৮টি)' : 'Orders needing attention (latest 8)'}</span>
+                    <FunctionInfoBadge
+                      locale={locale}
+                      titleBn="তাৎক্ষণিক করণীয় অর্ডার কিউ"
+                      termEn="Actionable Orders Queue"
+                      explanationBn="যে অর্ডারগুলোতে এখনই কল করা, বিকাশ যাচাই করা, প্যাক করা বা কুরিয়ারে শিপ করা দরকার সেগুলোর তালিকা ও এক-ক্লিক অ্যাকশন বাটন।"
+                      explanationEn="Priority queue of orders awaiting immediate confirmation call, bKash check, packing, or courier dispatch."
+                      whereItWorksBn="ড্যাশবোর্ড থেকেই অর্ডার গ্রিডে না গিয়ে সরাসরি কল লগ, হোয়াটসঅ্যাপ মেসেজ, কনফার্ম, প্যাক ও শিপ করা যায়।"
+                      onOffBehaviorBn="'কল' চাপলে কল কাউন্ট বাড়ে, 'কনফার্ম' চাপলে স্ট্যাটাস Confirmed হয়, 'প্যাকড' চাপলে Packed হয় এবং 'কুরিয়ার ও শিপ' চাপলে ট্র্যাকিং কোড শিট খোলে।"
+                      impactBn="প্রতিদিনের পেন্ডিং অর্ডার দ্রুত নিষ্পত্তি করতে সাহায্য করে।"
+                    />
                   </h2>
                   <p className="text-[11px] text-muted">
                     {bn ? 'এক ক্লিকে কল, মেসেজ, কনফার্ম, প্যাক বা শিপ করুন।' : 'Confirm calls, check bKash, pack, or book courier in one tap.'}
@@ -1519,6 +1551,16 @@ export function AdminCommandDashboard({
                 <h2 className="text-sm font-bold text-ink flex items-center gap-1.5">
                   <Package className="w-4 h-4" aria-hidden="true" />
                   <span>{bn ? 'লো-স্টক সতর্কতা' : 'Low-Stock Alerts'}</span>
+                  <FunctionInfoBadge
+                    locale={locale}
+                    titleBn="লো-স্টক ভ্যারিয়েন্ট সতর্কতা"
+                    termEn="Low-Stock Alerts"
+                    explanationBn="যেসব পণ্যের ভ্যারিয়েন্টের বিক্রয়যোগ্য স্টক (Available Stock) কমে গেছে বা শেষ হওয়ার পথে, সেগুলোর তাৎক্ষণিক তালিকা।"
+                    explanationEn="Lists product variants whose available stock has fallen to or below the low-stock warning threshold."
+                    whereItWorksBn="প্রোডাক্ট স্টুডিও এবং ভেন্ডর স্টক চালান (Consignment Intake) মডিউলের সাথে সংযুক্ত।"
+                    onOffBehaviorBn="'ক্যাটালগ' বাটনে ক্লিক করলে সরাসরি প্রোডাক্ট স্টুডিও খোলে যেখানে নতুন স্টক যোগ বা আপডেট করা যায়।"
+                    impactBn="জনপ্রিয় পণ্য স্টক-আউট হয়ে বিক্রি বন্ধ হওয়ার আগেই রিস্টক করার সংকেত দেয়।"
+                  />
                 </h2>
                 <Button variant="outline" size="sm" onClick={() => onNavigate('product_studio')}>
                   {bn ? 'ক্যাটালগ' : 'Catalog'}
@@ -1614,7 +1656,18 @@ export function AdminCommandDashboard({
         <Card surface="bg" padding="md" className="space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold text-ink">{bn ? 'লাভ-ক্ষতির হিসাব' : 'Profit and loss'}</h2>
+              <h2 className="text-sm font-bold text-ink flex items-center gap-1.5">
+                <span>{bn ? 'লাভ-ক্ষতির হিসাব' : 'Profit and loss'}</span>
+                <FunctionInfoBadge
+                  locale={locale}
+                  titleBn="ডেলিভারড লাভ-ক্ষতির হিসাব (P&L)"
+                  termEn="Delivered P&L"
+                  explanationBn="শুধুমাত্র ডেলিভারি সম্পন্ন হওয়া অর্ডারের মোট বিক্রি থেকে ভেন্ডর প্রদেয়, প্রোমো ডিসকাউন্ট, বিজ্ঞাপন খরচ ও অপারেশন খরচ বাদ দিয়ে কোম্পানির প্রকৃত নিট লাভ বা লোকসান দেখায়।"
+                  explanationEn="Calculates real net profit or loss strictly from delivered orders after deducting vendor payables, promo subsidies, ad spend, and operating costs."
+                  formula="Net P&L = Delivered Sales − Vendor Payable − Promo Subsidy − Ad Spend − Ops/Return Costs"
+                  impactBn="বাতিল বা পথে থাকা অর্ডার এখানে ধরা হয় না, ফলে হিসাব সবসময় শতভাগ বাস্তব থাকে।"
+                />
+              </h2>
               <p className="text-[11px] text-muted">
                 {bn
                   ? 'শুধু ডেলিভারি হওয়া অর্ডারের টাকা থেকে, সার্ভারের হিসাব অনুযায়ী'
@@ -1678,7 +1731,17 @@ export function AdminCommandDashboard({
         {showFinance && (
           <Card surface="bg" padding="md" className="space-y-3">
             <div>
-              <h2 className="text-sm font-bold text-ink">{bn ? 'টাকা এখন কোথায়' : 'Where the money sits'}</h2>
+              <h2 className="text-sm font-bold text-ink flex items-center gap-1.5">
+                <span>{bn ? 'টাকা এখন কোথায়' : 'Where the money sits'}</span>
+                <FunctionInfoBadge
+                  locale={locale}
+                  titleBn="টাকা এখন কোথায় (Cash & Escrow Position)"
+                  termEn="Cash Position Map"
+                  explanationBn="কোম্পানির মোট অর্থের কত অংশ কুরিয়ারের কাছে সিওডি হিসেবে আছে, কত অংশ ভেন্ডর এসক্রোতে দায় হিসেবে আছে এবং কত টাকা কোম্পানির নিজস্ব নগদ (Own Cash) হিসেবে হাতে আছে তা দেখায়।"
+                  explanationEn="Visual breakdown of funds held by couriers as COD vs reserved for vendor escrow vs unrestricted company liquid cash."
+                  formula="Own Liquid Cash = Remitted & Advance Cash − Vendor Escrow Owed − Disbursed"
+                />
+              </h2>
               <p className="text-[11px] text-muted">
                 {bn ? 'কুরিয়ার, ভেন্ডর এসক্রো ও নিজের হাতে — এক নজরে' : 'Courier, vendor escrow and your own cash, at a glance'}
               </p>
@@ -1710,7 +1773,17 @@ export function AdminCommandDashboard({
         <Card surface="bg" padding="md" className="space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold text-ink">{bn ? 'কুরিয়ার মিলান' : 'Courier reconciliation'}</h2>
+              <h2 className="text-sm font-bold text-ink flex items-center gap-1.5">
+                <span>{bn ? 'কুরিয়ার মিলান' : 'Courier reconciliation'}</span>
+                <FunctionInfoBadge
+                  locale={locale}
+                  titleBn="কুরিয়ার রেমিট্যান্স মিলান"
+                  termEn="Courier Reconciliation"
+                  explanationBn="কুরিয়ার কোম্পানি থেকে ব্যাংকে কত টাকা রেমিট্যান্স এসেছে, কুরিয়ার চার্জ কত কাটা হয়েছে এবং কোনো শর্ট-পেমেন্ট বা গরমিল আছে কিনা তার সারসংক্ষেপ।"
+                  explanationEn="Summarizes bank remittances received from couriers, deducted courier fees, and any short-payment discrepancies."
+                  onOffBehaviorBn="'কুরিয়ার ৩৬০ খুলুন' বাটনে চাপলে বিস্তারিত রেমিট্যান্স এন্ট্রি ও ক্লেইম প্যানেলে নিয়ে যাবে।"
+                />
+              </h2>
               <p className="text-[11px] text-muted">
                 {bn ? 'রেমিট্যান্স লেজার থেকে' : 'From the remittance ledger'}
               </p>
@@ -1758,7 +1831,17 @@ export function AdminCommandDashboard({
         <Card surface="bg" padding="md" className="space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold text-ink">{bn ? 'ভেন্ডর পাওনা ও পেআউট' : 'Vendor payable and payouts'}</h2>
+              <h2 className="text-sm font-bold text-ink flex items-center gap-1.5">
+                <span>{bn ? 'ভেন্ডর পাওনা ও পেআউট' : 'Vendor payable and payouts'}</span>
+                <FunctionInfoBadge
+                  locale={locale}
+                  titleBn="ভেন্ডর এসক্রো পাওনা ও পেআউট সারাংশ"
+                  termEn="Vendor Escrow Summary"
+                  explanationBn="ভেন্ডরদের পাওনা টাকা ৪টি বাকেটে ভাগ থাকে: ১) পেন্ডিং (অর্ডার পথে আছে), ২) লকড (ডেলিভারির পর ৭ দিনের রিটার্ন হোল্ড), ৩) ছাড়যোগ্য/Available (উত্তোলনযোগ্য), ৪) পেআউট হোল্ড (পেআউট রিকোয়েস্ট অনুমোদনের অপেক্ষায়)।"
+                  explanationEn="Shows vendor balances across Pending (in-flight), Locked (7-day return window), Available (withdrawable), and Payout Hold (awaiting disbursement)."
+                  onOffBehaviorBn="'পেআউট লেজার খুলুন' বাটনে ক্লিক করলে ভেন্ডর পেআউট অনুমোদন ও লেজার প্যানেলে নিয়ে যাবে।"
+                />
+              </h2>
               <p className="text-[11px] text-muted">
                 {bn ? 'এসক্রো ব্যালান্স আলাদা ব্যালান্স; অনুরোধ করা পেআউট মানেই পরিশোধ নয়।' : 'Escrow buckets are separate; a requested payout is not a paid one.'}
               </p>

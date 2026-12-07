@@ -34,7 +34,7 @@ import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionarie
 import { localizedField } from '@/lib/i18n/ui-text';
 import { LocalizedText } from '@/components/ui/localized-text';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
-import { Badge, Button, Card, EmptyState, Input } from '../ui/primitives';
+import { Badge, Button, Card, EmptyState, FunctionInfoBadge, Input } from '../ui/primitives';
 
 export interface CreatedTempCredentialState {
   username: string;
@@ -651,8 +651,21 @@ export function UsersRbacPanel({
             <Users className="w-5 h-5 text-ink" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="text-lg sm:text-xl font-bold text-ink tracking-tight">
-              {t('ইউজার ও RBAC সিকিউরিটি ম্যাট্রিক্স', 'Users & RBAC Security Matrix')}
+            <h1 className="text-lg sm:text-xl font-bold text-ink tracking-tight flex items-center gap-2">
+              <span>{t('ইউজার ও RBAC সিকিউরিটি ম্যাট্রিক্স', 'Users & RBAC Security Matrix')}</span>
+              <FunctionInfoBadge
+                locale={locale}
+                titleBn="ইউজার অ্যাকাউন্ট, পাসওয়ার্ড, 2FA ও ১৮-মডিউল RBAC পারমিশন"
+                titleEn="User Provisioning, Passwords, 2FA & 18-Module RBAC Permissions"
+                descriptionBn="স্টাফ ও ভেন্ডরদের লগইন অ্যাকাউন্ট তৈরি, পাসওয়ার্ড পরিবর্তন, 2FA চালু/বন্ধ এবং কোন রোলের ইউজার কোন মডিউলে কী দেখতে বা এডিট করতে পারবে তা এখান থেকে নিয়ন্ত্রণ করা হয়।"
+                descriptionEn="Manages staff and vendor login accounts, password resets, 2FA enforcement, and granular 18-module CRUD permissions per role."
+                whereItWorksBn="১. নতুন ইউজার তৈরি কার্ড: স্টাফ বা ভেন্ডর ইউজার ও ওয়ান-টাইম পাসওয়ার্ড তৈরি করে। ২. ১৮-মডিউল পারমিশন ম্যাট্রিক্স: প্রতিটি রোলের Read/Create/Update/Delete অনুমতি ও ডিসকাউন্ট সীমা নির্ধারণ করে। ৩. ইউজার তালিকা: যেকোনো ইউজারের পাসওয়ার্ড সেট, অ্যাকাউন্ট আনলক বা নিষ্ক্রিয় (Off) করে।"
+                whereItWorksEn="1. Create User card: provisions staff/vendor logins with custom or one-time passwords. 2. 18-Module Matrix: configures Read/Create/Update/Delete permissions and discount caps per role. 3. User Directory: edits profiles, sets passwords, unlocks, or deactivates accounts."
+                onOffBehaviorBn="• ইউজার এডিট ড্রয়ারে 'সক্রিয় (Active)' সুইচ অফ (Off) করলে ওই ইউজার আর লগইন করতে পারবে না। • '2FA বাধ্যতামূলক' অন (On) করলে লগইনের সময় Google Authenticator কোড লাগবে। • 'ভেন্ডরের জন্য গ্রাহকের ফোন/ঠিকানা মাস্ক করুন' অন (On) করলে ভেন্ডর কাস্টমারের পুরো নম্বর দেখতে পাবে না (017**** দেখাবে)।"
+                onOffBehaviorEn="• Turning Off 'Active' immediately blocks that user from logging in. • Turning On 'Require 2FA' enforces TOTP verification on login. • Turning On 'Mask customer phone/address for vendor' hides full customer PII (shows 017****)."
+                impactBn="পুরো অ্যাডমিন ERP ও ভেন্ডর পোর্টালের সার্ভার-সাইড অ্যাক্সেস কন্ট্রোল এবং ডেটা গোপনীয়তা নিশ্চিত করে।"
+                impactEn="Governs server-side access control and data privacy across the entire Admin ERP and Vendor Portal."
+              />
             </h1>
             <p className="text-xs text-muted mt-1 max-w-2xl">
               {t(
@@ -1028,6 +1041,19 @@ export function UsersRbacPanel({
                     'Role Policies & 18-Module Permission Matrix'
                   )}
                 </span>
+                <FunctionInfoBadge
+                  locale={locale}
+                  titleBn="১৮-মডিউল পারমিশন ম্যাট্রিক্স (Read / Create / Update / Delete)"
+                  titleEn="18-Module Permission Matrix (Read / Create / Update / Delete)"
+                  descriptionBn="প্রতিটি সিস্টেম রোলের (মার্কেটিং ম্যানেজার, প্যাকেজিং ম্যানেজার, ভেন্ডর, সুপার অ্যাডমিন) জন্য ১৮টি মডিউলের কোনটিতে কী ক্ষমতা থাকবে তা টিক চিহ্ন দিয়ে নির্ধারণ করার টেবিল।"
+                  descriptionEn="Configures granular Read, Create, Update, and Delete capabilities across all 18 ERP modules for each system role."
+                  whereItWorksBn="ইউজার ও RBAC প্যানেলের ডান পাশের ম্যাট্রিক্স টেবিলে এবং সার্ভারের প্রতিটি API রাউটের পারমিশন গার্ডে কাজ করে।"
+                  whereItWorksEn="Operates in the RBAC Matrix card and enforces server-side permission checks on every API endpoint."
+                  onOffBehaviorBn="• দেখা (Read) অফ করলে ওই রোলের ইউজার মডিউলটি দেখতেই পাবে না। • তৈরি (Create) বা আপডেট (Update) অফ করলে নতুন এন্ট্রি বা পরিবর্তন ব্লক হবে। • মুছা (Delete) অফ করলে কোনো রেকর্ড ডিলিট করতে পারবে না (অডিট লগ ও ভেন্ডর লেজার ডিলিট স্থায়ীভাবে লক করা)।"
+                  onOffBehaviorEn="• Unchecking Read hides the module completely. • Unchecking Create or Update blocks new entries or edits. • Unchecking Delete prevents record deletion (Audit Logs & Vendor Ledger delete are permanently locked)."
+                  impactBn="'রোল ও পারমিশন সংরক্ষণ করুন' বাটনে চাপার সাথে সাথে ওই রোলের সব ইউজারের জন্য নতুন নিয়ম কার্যকর হয়।"
+                  impactEn="Clicking 'Save Role & Permissions' immediately applies the updated permissions to all users assigned to that role."
+                />
               </h2>
               <Badge status="info">4-Role Strict Lock</Badge>
             </div>

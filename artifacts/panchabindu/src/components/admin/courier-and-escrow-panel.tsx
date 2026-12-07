@@ -18,7 +18,7 @@ import type {
   ManualCourierParcelRecord,
   PickupBatchRecord,
 } from '@/lib/admin/phase4b-service';
-import { Button, Card, Input } from '../ui/primitives';
+import { Button, Card, FunctionInfoBadge, Input } from '../ui/primitives';
 import { CourierReceivablesPanel } from './courier-receivables-panel';
 import { CourierBulkCsvPanel } from './courier-bulk-csv-panel';
 
@@ -86,10 +86,25 @@ export function Courier360AndRatesPanel({
     <section className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
         <div>
-          <h1 className="text-xl font-bold">
-            {locale === 'bn'
-              ? 'কুরিয়ার হিসাব, বাল্ক CSV ইমপোর্ট শিট ও ডেলিভারি রেট'
-              : 'Courier accounts, Bulk CSV & District rates'}
+          <h1 className="text-xl font-bold flex items-center gap-2">
+            <span>
+              {locale === 'bn'
+                ? 'কুরিয়ার হিসাব, বাল্ক CSV ইমপোর্ট শিট ও ডেলিভারি রেট'
+                : 'Courier accounts, Bulk CSV & District rates'}
+            </span>
+            <FunctionInfoBadge
+              locale={locale}
+              titleBn="কুরিয়ার ৩৬০°, বাল্ক CSV ও ডেলিভারি রেট ইঞ্জিন"
+              titleEn="Courier 360°, Bulk CSV & Delivery Rate Engine"
+              descriptionBn="কুরিয়ার কোম্পানির কাছে কত টাকা COD পাওনা আছে (Aging Buckets), ব্যাংক রেমিট্যান্স মিলানো, বাল্ক CSV এক্সপোর্ট এবং ৬৪ জেলার ডেলিভারি চার্জ এখান থেকে নিয়ন্ত্রণ করা হয়।"
+              descriptionEn="Controls COD receivables by aging buckets, bank remittance reconciliation, bulk CSV exports, and 64-district delivery rate overrides."
+              whereItWorksBn="১. কুরিয়ারের হিসাব ট্যাব: পিকআপ ম্যানিফেস্ট, COD রেমিট্যান্স ও শর্ট-পেমেন্ট ক্লেম ট্র্যাক করে। ২. বাল্ক CSV ট্যাব: Pathao, Steadfast ও BD Post-এর ফরম্যাটে এক ক্লিকে অর্ডার শিট ডাউনলোড করে। ৩. জেলাভিত্তিক রেট ট্যাব: ৬৪ জেলার কুরিয়ার ও ডাক বিভাগের চার্জ আপডেট করে।"
+              whereItWorksEn="1. Courier Accounts: tracks pickup manifests, COD remittances, and short-payment claims. 2. Bulk CSV: exports ready-to-upload sheets for Pathao, Steadfast, and BD Post. 3. District Rates: updates 64-district courier and postal rates."
+              onOffBehaviorBn="• সাব-ট্যাব বাটনে ক্লিক করলে সংশ্লিষ্ট মডিউল খুলবে। • 'এই জেলায় ফ্রি ডেলিভারি' চেকবক্স অন (On) করলে ওই জেলার সব অর্ডারে ডেলিভারি চার্জ ৳০ হবে; অফ (Off) করলে নির্ধারিত কেজি রেট প্রযোজ্য হবে।"
+              onOffBehaviorEn="• Clicking sub-tab buttons switches modules. • Turning On 'Free delivery in this district' sets delivery fee to ৳0 for that district; turning it Off applies the configured per-kg rate."
+              impactBn="ড্যাশবোর্ডের কুরিয়ার রিকনসিলিয়েশন, চেকআউট ডেলিভারি ফি এবং ভেন্ডর এসক্রো ম্যাচুরিটিতে সরাসরি প্রভাব ফেলে।"
+              impactEn="Directly impacts dashboard courier reconciliation, checkout delivery fees, and vendor escrow maturity."
+            />
           </h1>
           <p className="text-xs text-muted">
             {locale === 'bn'
@@ -170,8 +185,23 @@ export function Courier360AndRatesPanel({
       {subTab === 'district_rates' && isSuperAdmin && (
         <Card surface="bg" padding="md" className="space-y-4">
           <div className="border-b border-border pb-2">
-            <h2 className="text-base font-bold text-ink">
+            <h2 className="text-base font-bold text-ink flex items-center gap-1.5">
               <LocalizedText source={'৬৪ জেলার ডেলিভারি রেট টেবিল ও ফ্রি ডেলিভারি ওভাররাইড'} area="admin" />{' '}
+              <FunctionInfoBadge
+                locale={locale}
+                titleBn="৬৪ জেলার ডেলিভারি চার্জ ও ফ্রি ডেলিভারি সুইচ"
+                titleEn="64-District Delivery Charge & Free Delivery Switch"
+                descriptionBn="প্রতিটি জেলার জন্য কুরিয়ার হোম ডেলিভারির প্রথম ১ কেজির রেট, অতিরিক্ত প্রতি কেজির রেট এবং ডাক বিভাগের (BD Post) রেট আলাদাভাবে নির্ধারণ করার ফাংশন।"
+                descriptionEn="Configures first 1kg courier rate, additional per-kg rate, and BD Post per-kg rate for each of the 64 districts."
+                whereItWorksBn="ওয়েবসাইটের চেকআউট পেজে কাস্টমার জেলা সিলেক্ট করলে এবং অ্যাডমিনের স্মার্ট অর্ডার এন্ট্রিতে পণ্যের মোট ওজন অনুযায়ী স্বয়ংক্রিয়ভাবে এই রেট বসে যায়।"
+                whereItWorksEn="Automatically calculates delivery fee on storefront checkout and Admin Smart Order Entry based on selected district and total cart weight."
+                onOffBehaviorBn="• 'এই জেলায় ফ্রি ডেলিভারি' অপশনটি টিক (On) দিলে সেই জেলায় কাস্টমারকে কোনো ডেলিভারি চার্জ দিতে হবে না (৳০)। • টিক তুলে দিলে (Off) নিচের ১ কেজি ও অতিরিক্ত কেজির সূত্র অনুযায়ী চার্জ হিসাব হবে।"
+                onOffBehaviorEn="• Checking 'Free delivery in this district' (On) waives delivery charges (৳0) for that district. • Unchecking it (Off) calculates charges using the 1kg base + extra per-kg formula."
+                formulaBn="মোট ডেলিভারি চার্জ = ১ম কেজি রেট + (অতিরিক্ত কেজি × অতিরিক্ত কেজি রেট)"
+                formulaEn="Total Delivery Fee = Base 1kg Rate + (Extra kg × Extra per-kg Rate)"
+                impactBn="চেকআউট পেজের মোট বিল ও কুরিয়ার খরচ হিসাবে তাৎক্ষণিক পরিবর্তন আনে।"
+                impactEn="Immediately updates checkout totals and courier fee calculations."
+              />
             </h2>
             <p className="text-xs text-muted">
               <LocalizedText

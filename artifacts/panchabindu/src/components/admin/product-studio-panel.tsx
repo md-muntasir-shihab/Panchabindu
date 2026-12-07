@@ -30,6 +30,7 @@ import type { ModeratedReviewItemDTO } from '@/lib/admin/phase6-service';
 import { formatPoishaToBdt, parseTakaStringToPoisha } from '@/lib/money';
 import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
+import { FunctionInfoBadge } from '../ui/primitives';
 
 const poishaToTaka = (p: number) => Math.round((p || 0) / 100);
 
@@ -763,8 +764,23 @@ export function ProductManagementStudioPanel({
             <Package className="w-5 h-5 text-accent" />
           </span>
           <div>
-            <h1 className="text-lg font-bold text-ink">
-              {isBn ? 'প্রোডাক্ট ও ক্যাটাগরি স্টুডিও' : 'Product & Category Studio'}
+            <h1 className="text-lg font-bold text-ink flex items-center gap-2">
+              <span>{isBn ? 'প্রোডাক্ট ও ক্যাটাগরি স্টুডিও' : 'Product & Category Studio'}</span>
+              <FunctionInfoBadge
+                locale={locale}
+                titleBn="প্রোডাক্ট, ক্যাটাগরি ও ৩-স্তরীয় প্রাইসিং স্টুডিও"
+                titleEn="Product, Category & 3-Tier Pricing Studio"
+                descriptionBn="এখান থেকে নতুন পণ্য যোগ, মাল্টি-ভ্যারিয়েন্ট SKU তৈরি, ৩-স্তরের পয়সা প্রাইসিং (সাপ্লায়ার খরচ + লাভ + প্ল্যাটফর্ম মার্জিন), ক্যাটাগরি ও কাস্টমার রিভিউ মডারেশন পরিচালনা করা হয়।"
+                descriptionEn="Manages product catalog, multi-variant SKUs, 3-tier Poisha pricing (Supplier Cost + Profit + Platform Margin), categories, and customer review moderation."
+                whereItWorksBn="১. সকল পণ্য ক্যাটালগ: ওয়েবসাইটে কোন পণ্য লাইভ (Active) বা ড্রাফট (Draft) আছে তা দেখায়। ২. ক্যাটাগরি ম্যানেজার: ওয়েবসাইটের মেনু ও ফিল্টার ক্যাটাগরি নিয়ন্ত্রণ করে। ৩. রিভিউ মডারেশন: কাস্টমারের রিভিউ অনুমোদন বা বাতিল করে। ৪. পণ্য সংযোগ পর্যালোচনা: ভেন্ডর ও ক্যাটাগরি লিংক যাচাই করে।"
+                whereItWorksEn="1. All Products: controls live vs draft storefront visibility. 2. Category Manager: controls storefront navigation categories. 3. Review Moderation: approves or rejects customer reviews. 4. Linkage Review: audits vendor and category links."
+                onOffBehaviorBn="• পণ্যের স্ট্যাটাস 'সক্রিয় (Active)' করলে সাথে সাথে ওয়েবসাইটে দেখা যাবে। • 'ড্রাফট (Draft)' বা 'আর্কাইভড (Archived)' রাখলে ওয়েবসাইট থেকে লুকানো থাকবে। • ড্রাফট পণ্যের পাশে 'এখনই লাইভ করুন' বাটনে চাপলে এক ক্লিকে ওয়েবসাইটে প্রকাশিত হবে।"
+                onOffBehaviorEn="• Setting status to 'Active' immediately publishes the product on the storefront. • 'Draft' or 'Archived' hides it from customers. • Clicking 'Publish now' on a draft makes it live in one click."
+                formulaBn="চূড়ান্ত বিক্রয় মূল্য = (সাপ্লায়ার খরচ + সাপ্লায়ার লাভ) + প্ল্যাটফর্ম মার্জিন"
+                formulaEn="Final Sale Price = (Supplier Cost + Supplier Profit) + Platform Margin"
+                impactBn="স্টোরফ্রন্ট ক্যাটালগ, স্মার্ট অর্ডার এন্ট্রি, ভেন্ডর এসক্রো পাওনা এবং ওয়্যারহাউস স্টক অ্যালার্টে সরাসরি প্রভাব ফেলে।"
+                impactEn="Directly affects storefront catalog, Smart Order Entry, vendor escrow payables, and warehouse low-stock alerts."
+              />
             </h1>
             <p className="text-xs text-muted">
               {isBn
@@ -1895,6 +1911,19 @@ export function ProductManagementStudioPanel({
                           ? 'অগ্রিম কুরিয়ার চার্জ বাধ্যতামূলক'
                           : 'Require advance courier charge'}
                       </span>
+                      <FunctionInfoBadge
+                        locale={locale}
+                        titleBn="পণ্য অনুমোদন ও ডেলিভারি সুইচসমূহ (On / Off)"
+                        titleEn="Product Visibility & Delivery Switches (On / Off)"
+                        descriptionBn="হোমপেজ ফিচার্ড, ফ্রি ডেলিভারি এবং অগ্রিম কুরিয়ার চার্জ—এই ৩টি অন/অফ সুইচ দিয়ে পণ্যের প্রমোশন ও চেকআউট পেমেন্ট নিয়ম সেট করা হয়।"
+                        descriptionEn="Controls homepage featured placement, product-level free delivery, and mandatory advance courier charge at checkout."
+                        whereItWorksBn="পণ্য যোগ বা এডিট ফর্মের 'ক্যাটালগ স্ট্যাটাস ও ফ্ল্যাগ' অংশে এবং সরাসরি স্টোরফ্রন্টের হোমপেজ ও চেকআউট পেজে কাজ করে।"
+                        whereItWorksEn="Operates inside the Product Editor drawer and directly governs storefront homepage placement and checkout payment rules."
+                        onOffBehaviorBn="১. হোমপেজে ফিচার্ড: অন (On) করলে হোমপেজের শীর্ষ তালিকায় দেখাবে, অফ (Off) করলে শুধু সাধারণ ক্যাটাগরিতে থাকবে। ২. ফ্রি ডেলিভারি: অন (On) করলে এই পণ্যে ডেলিভারি চার্জ ৳০ হবে। ৩. অগ্রিম কুরিয়ার চার্জ: অন (On) করলে কাস্টমারকে অর্ডার কনফার্ম করতে ডেলিভারি চার্জ ও নির্ধারিত ডিপোজিট অগ্রিম দিতে হবে।"
+                        onOffBehaviorEn="1. Feature on homepage: On pins product to homepage featured grid; Off keeps it in standard catalog. 2. Free delivery: On sets delivery fee to ৳0. 3. Advance courier charge: On requires customer to pay delivery fee + optional deposit upfront."
+                        impactBn="চেকআউট পেজের পেমেন্ট শর্ত, ফেক অর্ডার রিস্ক কমানো এবং হোমপেজ কনভার্শনে সরাসরি প্রভাব ফেলে।"
+                        impactEn="Directly affects checkout payment requirements, fake-order risk reduction, and homepage conversion."
+                      />
                     </label>
                     <p className="text-[11px] text-muted">
                       {isBn
@@ -1953,10 +1982,27 @@ export function ProductManagementStudioPanel({
               <div className="space-y-4 pt-4 border-t border-border">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 className="font-bold uppercase text-[11px] tracking-wider text-muted">
-                      {isBn
-                        ? '২. ভ্যারিয়েন্ট, SKU ও ৩-স্তরীয় প্রাইসিং ম্যাট্রিক্স'
-                        : '2. Variants, SKU & 3-Tier Pricing Matrix'}
+                    <h3 className="font-bold uppercase text-[11px] tracking-wider text-muted flex items-center gap-1.5">
+                      <span>
+                        {isBn
+                          ? '২. ভ্যারিয়েন্ট, SKU ও ৩-স্তরীয় প্রাইসিং ম্যাট্রিক্স'
+                          : '2. Variants, SKU & 3-Tier Pricing Matrix'}
+                      </span>
+                      <FunctionInfoBadge
+                        locale={locale}
+                        titleBn="৩-স্তরীয় পয়সা প্রাইসিং ও ভ্যারিয়েন্ট স্টক ম্যাট্রিক্স"
+                        titleEn="3-Tier Poisha Pricing & Variant Stock Matrix"
+                        descriptionBn="প্রতিটি ভ্যারিয়েন্টের (সাইজ/রং) জন্য সাপ্লায়ারের উৎপাদন খরচ, সাপ্লায়ারের লাভ এবং প্ল্যাটফর্মের মার্জিন আলাদাভাবে হিসাব করে স্বয়ংক্রিয়ভাবে বিক্রয় মূল্য ও ভেন্ডর পাওনা নির্ধারণ করে।"
+                        descriptionEn="Calculates final sale price and vendor payable automatically from Supplier Cost, Supplier Profit, and Platform Margin for each variant."
+                        whereItWorksBn="প্রোডাক্ট এডিটর ড্রয়ারের ভ্যারিয়েন্ট সেকশন, ওয়েবসাইটের প্রোডাক্ট পেজ এবং অর্ডার ডেলিভারির পর ভেন্ডর এসক্রো লেজারে কাজ করে।"
+                        whereItWorksEn="Works across the Product Editor variant matrix, storefront product page, and post-delivery vendor escrow ledger."
+                        onOffBehaviorBn="• নতুন ভ্যারিয়েন্ট যোগ করলে সাথে সাথে প্রথমিক স্টক বসানো যায়। • ইতিমধ্যে সংরক্ষিত ভ্যারিয়েন্টের স্টক এখান থেকে সরাসরি পাল্টানো লক (Read-only) থাকে যেন স্টকের অডিট ইতিহাস নষ্ট না হয়; স্টক বাড়াতে ভেন্ডর স্টক চালান (Consignment Intake) ব্যবহার করুন।"
+                        onOffBehaviorEn="• New variants allow initial stock entry. • Saved variants lock direct stock edits (read-only) to preserve audit integrity; use Consignment Stock Intake to add stock."
+                        formulaBn="সাপ্লায়ার প্রদেয় = (১. সাপ্লায়ার খরচ + ২. সাপ্লায়ার লাভ) | চূড়ান্ত বিক্রয় মূল্য = সাপ্লায়ার প্রদেয় + ৩. প্ল্যাটফর্ম মার্জিন"
+                        formulaEn="Supplier Payable = (1. Supplier Cost + 2. Supplier Profit) | Final Sale Price = Supplier Payable + 3. Platform Margin"
+                        impactBn="প্রতিটি অর্ডারে প্ল্যাটফর্মের নিট লাভ (P&L) এবং ভেন্ডরের এসক্রো ব্যালেন্স ১০০% নির্ভুল রাখে।"
+                        impactEn="Ensures 100% accurate platform P&L and vendor escrow balances on every order."
+                      />
                     </h3>
                     <p className="text-[11px] text-muted">
                       {isBn

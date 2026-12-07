@@ -35,7 +35,7 @@ import {
 } from 'lucide-react';
 import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
 import { formatPoishaToBdt } from '@/lib/money';
-import { Badge, Button, EmptyState, InfoTooltip, Skeleton } from '@/components/ui/primitives';
+import { Badge, Button, EmptyState, FunctionInfoBadge, InfoTooltip, Skeleton } from '@/components/ui/primitives';
 import { cn } from '@/lib/utils';
 import type { ReturnFaultType } from '@/types/database.types';
 import type { VendorEscrowBalance } from '@/types/domain';
@@ -487,8 +487,23 @@ export function VendorPayoutsLedgerPanel({
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
         <div className="min-w-0">
-          <h2 className="text-lg font-bold tracking-tight text-ink">
-            {t('পেআউট ও এসক্রো লেজার', 'Payouts & Escrow Ledger')}
+          <h2 className="text-lg font-bold tracking-tight text-ink flex items-center gap-2">
+            <span>{t('পেআউট ও এসক্রো লেজার', 'Payouts & Escrow Ledger')}</span>
+            <FunctionInfoBadge
+              locale={locale}
+              titleBn="ভেন্ডর পেআউট রেজিস্টার, ৭-দিন এসক্রো ম্যাচুরিটি ও রিটার্ন ইঞ্জিন"
+              titleEn="Vendor Payout Register, 7-Day Escrow Maturity & Return Engine"
+              descriptionBn="ভেন্ডরদের পাওনা টাকার সম্পূর্ণ হিসাব: পেআউট রিকোয়েস্ট অনুমোদন, সরাসরি বিকাশ/ব্যাংক পেমেন্ট (TrxID সহ), ডেলিভারির ৭ দিন পর পেন্ডিং থেকে উত্তোলনযোগ্য ব্যালেন্সে স্থানান্তর এবং ৪-ধরনের রিটার্ন দায়ভার সমন্বয়।"
+              descriptionEn="Complete vendor financial settlement engine: payout request approval, direct bKash/Bank payment with TrxID, 7-day post-delivery escrow maturity, and 4-way return fault attribution."
+              whereItWorksBn="১. পেআউট রেজিস্টার ও নিষ্পত্তি: ভেন্ডর পেআউট অনুরোধ অনুমোদন (Approve), পরিশোধ (Mark Paid) বা সরাসরি পেমেন্ট রেকর্ড করে। ২. এসক্রো লেজার ও ম্যাচুরিটি: অর্ডারের টাকা Pending → Locked → Withdrawable ধাপে প্রমোট করে এবং ভুল এন্ট্রি রিভার্সাল করে। ৩. রিটার্ন ও দায় সমন্বয়: রিটার্ন অর্ডারের দায় কে নেবে (কাস্টমার, সাপ্লায়ার, ওয়্যারহাউস নাকি কুরিয়ার) তা নির্ধারণ করে।"
+              whereItWorksEn="1. Payout Register: approves, marks paid, or records direct payouts. 2. Escrow Ledger & Maturity: promotes funds through Pending → Locked → Withdrawable and handles Maker-Checker reversals. 3. Returns & Liability: resolves 4-way return fault attribution."
+              onOffBehaviorBn="• 'সরাসরি পরিশোধ (Direct Pay)' মোডে পেমেন্ট সেভ করলে এক ধাপে TrxID সহ পরিশোধিত হবে। • 'অনুরোধ (Hold)' মোডে সেভ করলে টাকা হোল্ড হবে এবং মেকার-চেকার অনুমোদনের পর পরিশোধ করা যাবে। • 'উত্তোলনযোগ্য কম থাকলে অগ্রিম যোগ করে পরিশোধ' চেকবক্স অন (On) করলে ভেন্ডরের ব্যালেন্স কম থাকলেও স্বয়ংক্রিয়ভাবে ক্রেডিট যোগ করে পেমেন্ট সম্পন্ন হবে।"
+              onOffBehaviorEn="• 'Direct Pay Now' settles and records TrxID in one step. • 'Request (Hold)' holds funds for Maker-Checker approval. • Checking 'Auto-credit advance if withdrawable is low' (On) automatically credits the shortfall so settlement succeeds."
+              formulaBn="নিট প্রদেয় = পেআউট পরিমাণ − চ্যানেল ক্যাশ-আউট ফি (যেমন বিকাশ ১.৮৫%, ব্যাংক BEFTN ৳০)"
+              formulaEn="Net Payable = Payout Amount − Channel Cash-Out Fee (e.g. bKash 1.85%, Bank BEFTN ৳0)"
+              impactBn="ভেন্ডরের উত্তোলনযোগ্য ব্যালেন্স, অপরিবর্তনীয় এসক্রো লেজার (Immutable Ledger) এবং ড্যাশবোর্ডের ভেন্ডর প্রদেয় হিসাবে সরাসরি প্রভাব ফেলে।"
+              impactEn="Directly updates vendor withdrawable balances, the immutable escrow ledger, and dashboard vendor payable KPIs."
+            />
           </h2>
           <p className="mt-0.5 text-xs text-muted">
             {t(
