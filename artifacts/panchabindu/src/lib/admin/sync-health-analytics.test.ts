@@ -178,6 +178,9 @@ test('AnalyticsPanel and SyncHealthPanel render cleanly via SSR', () => {
   assert.ok(analyticsHtml.includes('Visitor &amp; Product Analytics'));
   assert.ok(analyticsHtml.includes('Daily Traffic &amp; Add-to-Cart Trend'));
   assert.ok(analyticsHtml.includes('Conversion funnel'));
+  // Single-screen contract: the live-visitor board is a section of THIS panel, not a sibling tab.
+  assert.ok(analyticsHtml.includes('Who is here — in detail'));
+  assert.ok(analyticsHtml.includes('বিস্তারিত') === false);
 
   const restrictedHtml = renderToString(
     React.createElement(AnalyticsPanel, {
@@ -200,6 +203,7 @@ test('AnalyticsPanel and SyncHealthPanel render cleanly via SSR', () => {
   assert.ok(syncHtml.includes('Sync, Connectivity Health &amp; Visitor Analytics'));
   assert.ok(syncHtml.includes('Live Connectivity Health'));
   assert.ok(syncHtml.includes('Google Sheets Mirror'));
+  assert.ok(syncHtml.includes('Visitor &amp; Product Analytics'));
 });
 
 
