@@ -12,6 +12,10 @@ import {
   X,
   Archive,
   Globe,
+  Boxes,
+  PackageCheck,
+  PackageX,
+  AlertTriangle,
 } from 'lucide-react';
 import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
 import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
@@ -22,7 +26,13 @@ import {
   describeStorefrontVisibility,
   isVisibleOnStorefront,
 } from '@/lib/admin/product-visibility';
-import { formatIntakeDate, formatIntakeRelative } from '@/lib/catalog/product-intake';
+import { formatIntakeDate } from '@/lib/catalog/product-intake';
+import {
+  describeVariantAxes,
+  summarizeProductStock,
+  summarizeVariantStock,
+  variantStockLabel,
+} from '@/lib/admin/variant-stock';
 import type { InternalProductRecord, CategoryRecord } from '@/lib/db/repository';
 import type { VendorProfileRecord, DistrictRateOverrideRecord } from '@/lib/admin/phase4b-service';
 import type { OrderGridRowDTO } from '@/types/domain';
@@ -114,10 +124,14 @@ const DEFAULT_VARIANT: VariantFormData = {
 };
 
 const INPUT_CLASS =
-  'w-full px-3 py-2 bg-bg border border-border text-ink text-base lg:text-xs focus:outline-none focus:border-ink';
+  'w-full rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 text-base text-ink transition-colors focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/15 lg:text-xs';
 
 const VARIANT_INPUT_CLASS =
-  'w-full px-2.5 py-1.5 bg-surface border border-border text-ink text-base lg:text-xs focus:outline-none focus:border-ink';
+  'w-full rounded-[var(--radius-md)] border border-border bg-bg px-2.5 py-1.5 text-base text-ink transition-colors focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/15 lg:text-xs';
+
+/** A variant card in the editor: soft card, clear header, calm section blocks. */
+const VARIANT_CARD_CLASS =
+  'rounded-[var(--radius-lg)] border border-border bg-bg p-4 shadow-[var(--shadow-xs)] space-y-3';
 
 export function ProductManagementStudioPanel({
   products,
@@ -758,10 +772,13 @@ export function ProductManagementStudioPanel({
       {isSuperAdmin && <CatalogImportPanel locale={locale} onComplete={onRefresh} />}
 
       {/* Top Banner & Primary Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 bg-surface border border-border">
-        <div className="flex items-center gap-2">
-          <span className="p-2 bg-bg border border-border text-ink" aria-hidden="true">
-            <Package className="w-5 h-5 text-accent" />
+      <div className="flex flex-col gap-4 rounded-[var(--radius-lg)] border border-border bg-surface p-4 shadow-[var(--shadow-xs)] sm:flex-row sm:items-center sm:justify-between sm:p-5">
+        <div className="flex items-center gap-3">
+          <span
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-ink text-bg"
+            aria-hidden="true"
+          >
+            <Package className="w-5 h-5" />
           </span>
           <div>
             <h1 className="text-lg font-bold text-ink flex items-center gap-2">
@@ -795,7 +812,7 @@ export function ProductManagementStudioPanel({
             <button
               type="button"
               onClick={handleAddNewProduct}
-              className="flex min-h-11 items-center gap-1.5 px-4 py-2 bg-ink text-bg font-semibold text-xs border border-ink hover:opacity-90 transition-opacity"
+              className="flex min-h-11 items-center gap-1.5 rounded-[var(--radius-md)] border border-ink bg-ink px-4 py-2 text-xs font-semibold text-bg shadow-[var(--shadow-xs)] transition-opacity hover:opacity-90"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               {isBn ? 'নতুন পণ্য যোগ করুন' : 'Add New Product'}
@@ -803,7 +820,7 @@ export function ProductManagementStudioPanel({
             <button
               type="button"
               onClick={() => openCategoryModal()}
-              className="flex min-h-11 items-center gap-1.5 px-3 py-2 bg-surface text-ink text-xs font-semibold border border-border hover:bg-bg transition-colors"
+              className="flex min-h-11 items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 text-xs font-semibold text-ink transition-colors hover:border-ink/30"
             >
               <Layers className="w-4 h-4 text-muted" aria-hidden="true" />
               {isBn ? 'ক্যাটাগরি যোগ করুন' : 'Add Category'}
@@ -852,7 +869,7 @@ export function ProductManagementStudioPanel({
       <div
         role="tablist"
         aria-label={isBn ? 'প্রোডাক্ট স্টুডিও বিভাগসমূহ' : 'Product Studio sections'}
-        className="flex flex-wrap border-b border-border text-xs font-medium"
+        className="flex flex-wrap gap-1 rounded-[var(--radius-lg)] border border-border bg-surface p-1 text-xs font-medium shadow-[var(--shadow-xs)]"
       >
         <button
           id={`${idPrefix}-tab-products`}
@@ -861,10 +878,10 @@ export function ProductManagementStudioPanel({
           aria-selected={activeTab === 'products'}
           aria-controls={`${idPrefix}-panel-products`}
           onClick={() => setActiveTab('products')}
-          className={`min-h-11 max-w-full px-4 py-2.5 border-b-2 text-left transition-colors ${
+          className={`min-h-11 max-w-full rounded-[var(--radius-md)] px-4 py-2.5 text-left transition-colors ${
             activeTab === 'products'
-              ? 'border-ink text-ink font-bold'
-              : 'border-transparent text-muted hover:text-ink'
+              ? 'bg-ink text-bg font-bold shadow-[var(--shadow-xs)]'
+              : 'text-muted hover:bg-bg hover:text-ink'
           }`}
         >
           {isBn ? 'সকল পণ্য ক্যাটালগ' : 'All Products Catalog'} ({formatLocaleNumber(products.length, locale)})
@@ -876,10 +893,10 @@ export function ProductManagementStudioPanel({
           aria-selected={activeTab === 'categories'}
           aria-controls={`${idPrefix}-panel-categories`}
           onClick={() => setActiveTab('categories')}
-          className={`min-h-11 max-w-full px-4 py-2.5 border-b-2 text-left transition-colors ${
+          className={`min-h-11 max-w-full rounded-[var(--radius-md)] px-4 py-2.5 text-left transition-colors ${
             activeTab === 'categories'
-              ? 'border-ink text-ink font-bold'
-              : 'border-transparent text-muted hover:text-ink'
+              ? 'bg-ink text-bg font-bold shadow-[var(--shadow-xs)]'
+              : 'text-muted hover:bg-bg hover:text-ink'
           }`}
         >
           {isBn ? 'ক্যাটাগরি ম্যানেজার' : 'Category Manager'} ({formatLocaleNumber(categories.length, locale)})
@@ -891,10 +908,10 @@ export function ProductManagementStudioPanel({
           aria-selected={activeTab === 'reviews'}
           aria-controls={`${idPrefix}-panel-reviews`}
           onClick={() => setActiveTab('reviews')}
-          className={`min-h-11 max-w-full px-4 py-2.5 border-b-2 text-left transition-colors ${
+          className={`min-h-11 max-w-full rounded-[var(--radius-md)] px-4 py-2.5 text-left transition-colors ${
             activeTab === 'reviews'
-              ? 'border-ink text-ink font-bold'
-              : 'border-transparent text-muted hover:text-ink'
+              ? 'bg-ink text-bg font-bold shadow-[var(--shadow-xs)]'
+              : 'text-muted hover:bg-bg hover:text-ink'
           }`}
         >
           {isBn ? 'রিভিউ মডারেশন' : 'Review Moderation'} ({formatLocaleNumber(moderatedReviews.length, locale)})
@@ -906,10 +923,10 @@ export function ProductManagementStudioPanel({
           aria-selected={activeTab === 'connectivity'}
           aria-controls={`${idPrefix}-panel-connectivity`}
           onClick={() => setActiveTab('connectivity')}
-          className={`min-h-11 max-w-full px-4 py-2.5 border-b-2 text-left transition-colors ${
+          className={`min-h-11 max-w-full rounded-[var(--radius-md)] px-4 py-2.5 text-left transition-colors ${
             activeTab === 'connectivity'
-              ? 'border-ink text-ink font-bold'
-              : 'border-transparent text-muted hover:text-ink'
+              ? 'bg-ink text-bg font-bold shadow-[var(--shadow-xs)]'
+              : 'text-muted hover:bg-bg hover:text-ink'
           }`}
         >
           {isBn ? 'পণ্য সংযোগ পর্যালোচনা' : 'Product Linkage Review'}
@@ -930,7 +947,7 @@ export function ProductManagementStudioPanel({
           {/* Storefront visibility summary — the answer to "নতুন পণ্য দেখা যাচ্ছে না" */}
           <div
             role="status"
-            className="flex flex-wrap items-center justify-between gap-3 p-3 bg-surface border border-border text-xs"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-surface p-3 text-xs shadow-[var(--shadow-xs)]"
           >
             <p className="text-ink font-medium">
               {isBn
@@ -962,8 +979,74 @@ export function ProductManagementStudioPanel({
             )}
           </div>
 
+          {/* Stock health strip — answers "স্টক আউট কিনা" before scrolling the table */}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {(() => {
+              const health = products.reduce(
+                (acc, product) => {
+                  for (const variant of product.variants ?? []) {
+                    const one = summarizeVariantStock(variant, product.lowStockThreshold);
+                    acc.onHand += one.onHand;
+                    acc.reserved += one.reserved;
+                    acc.available += one.available;
+                    if (one.state === 'out') acc.out += 1;
+                    else if (one.state === 'low') acc.low += 1;
+                    else acc.ok += 1;
+                  }
+                  return acc;
+                },
+                { onHand: 0, reserved: 0, available: 0, out: 0, low: 0, ok: 0 }
+              );
+              const tiles = [
+                {
+                  key: 'available',
+                  label: isBn ? 'বিক্রয়যোগ্য পিস' : 'Sellable pieces',
+                  value: health.available,
+                  tone: 'text-ink',
+                  icon: <PackageCheck className="h-4 w-4" aria-hidden="true" />,
+                },
+                {
+                  key: 'reserved',
+                  label: isBn ? 'রিজার্ভড পিস' : 'Reserved pieces',
+                  value: health.reserved,
+                  tone: 'text-ink',
+                  icon: <Boxes className="h-4 w-4" aria-hidden="true" />,
+                },
+                {
+                  key: 'low',
+                  label: isBn ? 'কম স্টক ভ্যারিয়েন্ট' : 'Low-stock variants',
+                  value: health.low,
+                  tone: 'text-warning',
+                  icon: <AlertTriangle className="h-4 w-4" aria-hidden="true" />,
+                },
+                {
+                  key: 'out',
+                  label: isBn ? 'স্টক আউট ভ্যারিয়েন্ট' : 'Out-of-stock variants',
+                  value: health.out,
+                  tone: 'text-danger',
+                  icon: <PackageX className="h-4 w-4" aria-hidden="true" />,
+                },
+              ];
+              return tiles.map((tile) => (
+                <div
+                  key={tile.key}
+                  data-testid={`stock-health-${tile.key}`}
+                  className="rounded-[var(--radius-lg)] border border-border bg-surface p-3 shadow-[var(--shadow-xs)]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-muted">{tile.label}</span>
+                    <span className={tile.tone}>{tile.icon}</span>
+                  </div>
+                  <p className={`mt-1 text-2xl font-bold tabular-nums ${tile.tone}`}>
+                    {formatLocaleNumber(tile.value, locale)}
+                  </p>
+                </div>
+              ));
+            })()}
+          </div>
+
           {/* Filter Bar */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 p-3 bg-surface border border-border">
+          <div className="grid grid-cols-1 gap-3 rounded-[var(--radius-lg)] border border-border bg-surface p-3 shadow-[var(--shadow-xs)] md:grid-cols-4">
             <div className="relative">
               <label htmlFor={`${idPrefix}-filter-search`} className="sr-only">
                 {isBn ? 'নাম বা SKU দিয়ে সার্চ করুন' : 'Search by name or SKU'}
@@ -975,7 +1058,7 @@ export function ProductManagementStudioPanel({
                 placeholder={isBn ? 'নাম বা SKU দিয়ে সার্চ করুন...' : 'Search by name or SKU...'}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full min-h-11 pl-9 pr-3 py-2 bg-bg border border-border text-ink text-base lg:text-xs focus:outline-none focus:border-ink"
+                className="w-full min-h-11 rounded-[var(--radius-md)] border border-border bg-bg py-2 pl-9 pr-3 text-base text-ink focus:border-ink focus:outline-none lg:text-xs"
               />
             </div>
 
@@ -987,7 +1070,7 @@ export function ProductManagementStudioPanel({
                 id={`${idPrefix}-filter-category`}
                 value={selectedCategoryFilter}
                 onChange={(e) => setSelectedCategoryFilter(e.target.value)}
-                className="w-full min-h-11 px-3 py-2 bg-bg border border-border text-ink text-base lg:text-xs focus:outline-none focus:border-ink"
+                className="w-full min-h-11 rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 text-base text-ink focus:border-ink focus:outline-none lg:text-xs"
               >
                 <option value="all">{isBn ? 'সকল ক্যাটাগরি' : 'All Categories'}</option>
                 {categories.map((c) => (
@@ -1006,7 +1089,7 @@ export function ProductManagementStudioPanel({
                 id={`${idPrefix}-filter-vendor`}
                 value={selectedVendorFilter}
                 onChange={(e) => setSelectedVendorFilter(e.target.value)}
-                className="w-full min-h-11 px-3 py-2 bg-bg border border-border text-ink text-base lg:text-xs focus:outline-none focus:border-ink"
+                className="w-full min-h-11 rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 text-base text-ink focus:border-ink focus:outline-none lg:text-xs"
               >
                 <option value="all">{isBn ? 'সকল ভেন্ডর' : 'All Vendors'}</option>
                 {vendors.map((v) => (
@@ -1025,7 +1108,7 @@ export function ProductManagementStudioPanel({
                 id={`${idPrefix}-filter-status`}
                 value={selectedStatusFilter}
                 onChange={(e) => setSelectedStatusFilter(e.target.value)}
-                className="w-full min-h-11 px-3 py-2 bg-bg border border-border text-ink text-base lg:text-xs focus:outline-none focus:border-ink"
+                className="w-full min-h-11 rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 text-base text-ink focus:border-ink focus:outline-none lg:text-xs"
               >
                 <option value="all">{isBn ? 'সকল স্ট্যাটাস' : 'All Statuses'}</option>
                 <option value="active">{isBn ? 'সক্রিয় (Active)' : 'Active'}</option>
@@ -1035,39 +1118,38 @@ export function ProductManagementStudioPanel({
             </div>
           </div>
 
-          {/* Product Table */}
-          <div className="bg-surface border border-border overflow-x-auto">
+          {/* Product Table — one row per product, one sub-row per variant so
+              "কোন ভ্যারিয়েন্টের কত পিস আছে" is answered on sight instead of
+              behind an aggregate number. */}
+          <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-border bg-surface shadow-[var(--shadow-sm)]">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-bg border-b border-border text-muted font-bold uppercase tracking-wider text-[11px]">
-                  <th className="p-3">{isBn ? 'পণ্য ও ছবি' : 'Product & Media'}</th>
-                  <th className="p-3">{isBn ? 'ক্যাটাগরি ও ভেন্ডর' : 'Category & Vendor'}</th>
-                  <th className="p-3">{isBn ? 'ভ্যারিয়েন্ট ও SKU' : 'Variants & SKU'}</th>
-                  <th className="p-3">{isBn ? '৩-স্তরীয় প্রাইসিং ব্রেকডাউন' : '3-Tier Pricing Breakdown'}</th>
-                  <th className="p-3">{isBn ? 'ওয়্যারহাউস স্টক' : 'Warehouse Stock'}</th>
-                  <th className="p-3">{isBn ? 'ওজন ও কুরিয়ার ফি' : 'Weight & Courier Fee'}</th>
-                  <th className="p-3">{isBn ? 'যোগ হয়েছে' : 'Added'}</th>
-                  <th className="p-3 text-right">{isBn ? 'অ্যাকশন' : 'Action'}</th>
+                <tr className="border-b border-border text-muted">
+                  <th className="p-3">{isBn ? 'পণ্য' : 'Product'}</th>
+                  <th className="p-3">{isBn ? 'ভ্যারিয়েন্ট ও স্টক' : 'Variants & Stock'}</th>
+                  <th className="p-3 text-right">{isBn ? 'মূল্য (বিক্রয়)' : 'Price (Retail)'}</th>
+                  <th className="p-3 text-right">{isBn ? 'স্টক সারাংশ' : 'Stock Summary'}</th>
+                  <th className="p-3 text-right">{isBn ? 'অ্যাকশন' : 'Actions'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {filteredProducts.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="p-8 text-center text-muted space-y-3">
+                    <td colSpan={5} className="p-8 text-center text-muted space-y-3">
                       <p>
                         {hasActiveFilters
                           ? isBn
-                            ? 'বর্তমান ফিল্টারে কোনো পণ্য পাওয়া যায়নি।'
+                            ? 'বর্তমান ফিল্টারে কোনো পণ্য পাওয়া যায়নি।'
                             : 'No products match the current filters.'
                           : isBn
-                          ? 'কোনো পণ্য পাওয়া যায়নি। নতুন পণ্য যোগ করুন।'
+                          ? 'কোনো পণ্য পাওয়া যায়নি। নতুন পণ্য যোগ করুন।'
                           : 'No products found in the catalog yet.'}
                       </p>
                       {hasActiveFilters && (
                         <button
                           type="button"
                           onClick={clearFilters}
-                          className="inline-flex min-h-11 items-center px-4 py-2 bg-bg border border-border text-ink font-semibold text-xs hover:border-ink"
+                          className="inline-flex min-h-11 items-center px-4 py-2 bg-bg border border-border text-ink font-semibold text-xs hover:border-ink rounded-[var(--radius-md)]"
                         >
                           {isBn ? 'ফিল্টার রিসেট করুন' : 'Clear filters'}
                         </button>
@@ -1076,203 +1158,224 @@ export function ProductManagementStudioPanel({
                   </tr>
                 ) : (
                   filteredProducts.map((p) => {
-                    const primaryVariant = p.variants[0];
                     const category = categories.find((c) => c.id === p.categoryId);
                     const vendor = vendors.find((v) => v.vendorId === p.vendorId);
-                    const totalStock = p.variants.reduce((sum, v) => sum + (v.stockOnHand || 0), 0);
-                    const totalReserved = p.variants.reduce((sum, v) => sum + (v.stockReserved || 0), 0);
-                    const isLowStock = totalStock <= p.lowStockThreshold;
+                    const rollup = summarizeProductStock(p.variants ?? [], p.lowStockThreshold);
                     const visibility = describeStorefrontVisibility(p.status);
                     const displayTitle = isBn ? p.nameBn : p.nameEn || p.nameBn;
                     const variantCountLabel = isBn
-                      ? `${formatLocaleNumber(p.variants.length, locale)} টি ভ্যারিয়েন্ট`
+                      ? `${formatLocaleNumber(p.variants.length, locale)} টি ভ্যারিয়েন্ট`
                       : `${formatLocaleNumber(p.variants.length, locale)} ${
                           p.variants.length === 1 ? 'variant' : 'variants'
                         }`;
+                    const stateTone =
+                      rollup.state === 'out'
+                        ? 'bg-danger/10 text-danger border-danger/35'
+                        : rollup.state === 'low'
+                        ? 'bg-warning/10 text-warning border-warning/35'
+                        : 'bg-success/10 text-success border-success/35';
 
                     return (
-                      <tr key={p.productId} className="hover:bg-bg/50 transition-colors">
-                        <td className="p-3 align-top min-w-[200px]">
-                          <div className="flex items-start gap-2.5">
-                            <div className="w-12 h-12 shrink-0 bg-bg border border-border overflow-hidden">
+                      <tr key={p.productId} className="align-top transition-colors">
+                        {/* Product identity */}
+                        <td className="p-3 min-w-[230px]">
+                          <div className="flex items-start gap-3">
+                            <div className="h-14 w-14 shrink-0 overflow-hidden rounded-[var(--radius-md)] border border-border bg-bg">
                               {p.images && p.images[0] ? (
                                 <img
                                   src={productImageUrl(p.images[0])}
                                   onError={productImageFallback}
                                   alt={displayTitle}
-                                  className="w-full h-full object-cover"
+                                  className="h-full w-full object-cover"
                                 />
                               ) : (
-                                <div className="w-full h-full flex items-center justify-center text-muted">
-                                  <Package className="w-4 h-4" aria-hidden="true" />
+                                <div className="flex h-full w-full items-center justify-center text-muted">
+                                  <Package className="h-5 w-5" aria-hidden="true" />
                                 </div>
                               )}
                             </div>
-                            <div className="space-y-0.5">
-                              <p className="font-bold text-ink">{displayTitle}</p>
-                              <p className="text-[11px] text-muted font-mono">
+                            <div className="min-w-0 space-y-1">
+                              <p className="font-bold leading-snug text-ink">{displayTitle}</p>
+                              <p className="font-mono text-[11px] text-muted">
                                 {isBn ? p.nameEn : p.nameBn}
                               </p>
-                              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                <span
+                                  data-testid={`product-status-${visibility.key}`}
+                                  className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                    visibility.key === 'visible'
+                                      ? 'border-success/35 bg-success/10 text-success'
+                                      : visibility.key === 'draft'
+                                      ? 'border-warning/35 bg-warning/10 text-warning'
+                                      : 'border-border bg-bg text-muted'
+                                  }`}
+                                >
+                                  {isBn ? visibility.labelBn : visibility.labelEn}
+                                </span>
+                                {p.isFeatured && (
+                                  <span className="rounded-full border border-border bg-bg px-2 py-0.5 text-[10px] font-semibold text-ink">
+                                    {isBn ? 'নির্বাচিত' : 'Featured'}
+                                  </span>
+                                )}
+                                {p.isFreeDelivery && (
+                                  <span className="rounded-full border border-info/35 bg-info/10 px-2 py-0.5 text-[10px] font-semibold text-info">
+                                    {isBn ? 'ফ্রি ডেলিভারি' : 'Free delivery'}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="pt-0.5 text-[11px] text-muted">
+                                <span className="font-semibold text-ink">
+                                  {category ? (isBn ? category.nameBn : category.nameEn) : p.categoryId}
+                                </span>
+                                {' · '}
+                                {vendor ? (isBn ? vendor.businessNameBn : vendor.businessNameEn) : p.vendorBusinessName}
+                                <span className="font-mono"> · {p.vendorCode}</span>
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* Per-variant stock: the core of the reported problem */}
+                        <td className="p-3 min-w-[320px]">
+                          <div className="mb-1.5 flex items-center gap-2">
+                            <span className="text-[11px] font-semibold text-ink">{variantCountLabel}</span>
+                            <span className="text-[10px] text-muted">
+                              {isBn ? `লো-স্টক সীমা ${formatLocaleNumber(p.lowStockThreshold, locale)}` : `low-stock limit ${formatLocaleNumber(p.lowStockThreshold, locale)}`}
+                            </span>
+                          </div>
+                          <ul className="space-y-1.5">
+                            {(p.variants ?? []).map((v) => {
+                              const stock = summarizeVariantStock(v, p.lowStockThreshold);
+                              const tone =
+                                stock.state === 'out'
+                                  ? 'border-danger/30 bg-danger/[0.06]'
+                                  : stock.state === 'low'
+                                  ? 'border-warning/30 bg-warning/[0.06]'
+                                  : 'border-border bg-bg';
+                              return (
+                                <li
+                                  key={v.variantId}
+                                  data-testid={`variant-stock-${v.variantId}`}
+                                  data-stock-state={stock.state}
+                                  className={`flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[var(--radius-md)] border px-2 py-1.5 ${tone}`}
+                                >
+                                  <span className="font-mono text-[11px] font-semibold text-ink">
+                                    {v.publicSku}
+                                  </span>
+                                  <span className="min-w-0 flex-1 truncate text-[11px] text-muted">
+                                    {describeVariantAxes(
+                                      v.attributes,
+                                      isBn ? v.titleBn : v.titleEn || v.titleBn
+                                    )}
+                                  </span>
+                                  <span className="whitespace-nowrap text-[11px] text-muted">
+                                    {isBn ? 'রিজার্ভ' : 'res.'}{' '}
+                                    <span className="font-semibold text-ink">
+                                      {formatLocaleNumber(stock.reserved, locale)}
+                                    </span>
+                                  </span>
                                   <span
-                                    data-testid={`product-status-${visibility.key}`}
-                                    className={`px-1.5 py-0.5 text-[10px] font-bold border ${
-                                      visibility.key === 'visible'
-                                        ? 'bg-success/10 text-ink border-success/40'
-                                        : visibility.key === 'draft'
-                                        ? 'bg-warning/10 text-ink border-warning/40'
-                                        : 'bg-bg text-muted border-border'
+                                    className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                                      stock.state === 'out'
+                                        ? 'border-danger/35 bg-danger/10 text-danger'
+                                        : stock.state === 'low'
+                                        ? 'border-warning/35 bg-warning/10 text-warning'
+                                        : 'border-success/35 bg-success/10 text-success'
                                     }`}
                                   >
-                                    {isBn ? visibility.labelBn : visibility.labelEn}
+                                    {formatLocaleNumber(stock.available, locale)}{' '}
+                                    {isBn ? 'পিস' : 'pc'} · {variantStockLabel(stock.state, isBn)}
                                   </span>
-                                  <span className="px-1.5 py-0.5 text-[10px] font-mono text-muted border border-border bg-bg">
-                                    {p.status}
-                                  </span>
-                                  {p.isFeatured && (
-                                    <span className="px-1.5 py-0.5 text-[10px] font-bold bg-bg text-ink border border-border">
-                                      {isBn ? 'নির্বাচিত' : 'Featured'}
-                                    </span>
-                                  )}
-                                  {p.isFreeDelivery && (
-                                    <span className="px-1.5 py-0.5 text-[10px] font-bold bg-info/10 text-ink border border-info/40">
-                                      {isBn ? 'ফ্রি ডেলিভারি' : 'Free Delivery'}
-                                    </span>
-                                  )}
-                                  {p.requiresAdvanceCourierCharge && (
-                                    <span className="px-1.5 py-0.5 text-[10px] font-bold bg-warning/10 text-ink border-warning/40">
-                                      {isBn ? 'অগ্রিম কুরিয়ার চার্জ' : 'Advance Courier'}
-                                    </span>
-                                  )}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-
-                        <td className="p-3 align-top">
-                          <p className="font-semibold text-ink">
-                            {category ? (isBn ? category.nameBn : category.nameEn) : p.categoryId}
-                          </p>
-                          <p className="text-[11px] text-muted">
-                            {vendor
-                              ? isBn
-                                ? vendor.businessNameBn
-                                : vendor.businessNameEn
-                              : p.vendorBusinessName}
-                          </p>
-                          <p className="text-[10px] font-mono text-muted">
-                            {isBn ? 'আইডি:' : 'ID:'} {p.vendorCode}
-                          </p>
-                        </td>
-
-                        <td className="p-3 align-top min-w-[150px]">
-                          <span className="font-bold text-ink">{variantCountLabel}</span>
-                          <div className="mt-1 space-y-1">
-                            {p.variants.slice(0, 2).map((v) => (
-                              <div key={v.variantId} className="text-[11px] leading-tight font-mono">
-                                <span className="text-ink font-semibold">{v.publicSku}</span>
-                                <span className="text-muted block text-[10px]">
-                                  {isBn ? 'ইন্টারনাল:' : 'Internal:'} {v.internalVendorSku}
-                                </span>
-                              </div>
-                            ))}
-                            {p.variants.length > 2 && (
-                              <span className="text-[10px] text-muted italic">
-                                {isBn
-                                  ? `+ আরও ${formatLocaleNumber(p.variants.length - 2, locale)}টি ভ্যারিয়েন্ট`
-                                  : `+ ${formatLocaleNumber(p.variants.length - 2, locale)} more ${
-                                      p.variants.length - 2 === 1 ? 'variant' : 'variants'
-                                    }`}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-
-                        <td className="p-3 align-top min-w-[190px]">
-                          {primaryVariant && (
-                            <div className="space-y-1 text-[11px]">
-                              <div className="flex justify-between text-muted">
-                                <span>{isBn ? 'সাপ্লায়ার খরচ:' : 'Supplier Cost:'}</span>
-                                <span>{formatPoishaToBdt(primaryVariant.supplierCostPoisha, locale)}</span>
-                              </div>
-                              <div className="flex justify-between text-muted">
-                                <span>{isBn ? 'সাপ্লায়ার লাভ:' : 'Supplier Profit:'}</span>
-                                <span>{formatPoishaToBdt(primaryVariant.supplierProfitPoisha, locale)}</span>
-                              </div>
-                              <div className="flex justify-between font-medium text-ink pt-0.5 border-t border-border">
-                                <span>{isBn ? 'সাপ্লায়ার প্রদেয়:' : 'Supplier Payable:'}</span>
-                                <span>{formatPoishaToBdt(primaryVariant.supplierPayablePoisha, locale)}</span>
-                              </div>
-                              <div className="flex justify-between text-ink font-medium">
-                                <span>{isBn ? 'প্ল্যাটফর্ম মার্জিন:' : 'Platform Margin:'}</span>
-                                <span>+{formatPoishaToBdt(primaryVariant.platformMarginPoisha, locale)}</span>
-                              </div>
-                              <div className="flex justify-between font-bold text-ink pt-0.5 border-t border-border text-xs">
-                                <span>{isBn ? 'খুচরা বিক্রয় মূল্য:' : 'Retail Sale Price:'}</span>
-                                <span className="text-ink">
-                                  {formatPoishaToBdt(primaryVariant.salePricePoisha, locale)}
-                                </span>
-                              </div>
-                            </div>
-                          )}
-                        </td>
-
-                        <td className="p-3 align-top">
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                aria-hidden="true"
-                                className={`w-2 h-2 rounded-full ${
-                                  totalStock === 0
-                                    ? 'bg-danger'
-                                    : isLowStock
-                                    ? 'bg-warning'
-                                    : 'bg-success'
-                                }`}
-                              />
-                              <span className="font-bold text-ink">
-                                {formatLocaleNumber(totalStock, locale)} {isBn ? 'পিস' : 'pcs'}
-                              </span>
-                            </div>
-                            <p className="text-[10px] text-muted">
-                              {isBn ? 'রিজার্ভড:' : 'Reserved:'}{' '}
-                              {formatLocaleNumber(totalReserved, locale)} {isBn ? 'পিস' : 'pcs'}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                          {(p.variants ?? []).some((v) => (v.stockInTransit ?? 0) > 0 || (v.stockDamaged ?? 0) > 0) && (
+                            <p className="mt-1.5 text-[10px] text-muted">
+                              {isBn ? 'পথে:' : 'In transit:'}{' '}
+                              {formatLocaleNumber(
+                                (p.variants ?? []).reduce((s, v) => s + (v.stockInTransit || 0), 0),
+                                locale
+                              )}
+                              {' · '}
+                              {isBn ? 'ড্যামেজ:' : 'Damaged:'}{' '}
+                              {formatLocaleNumber(
+                                (p.variants ?? []).reduce((s, v) => s + (v.stockDamaged || 0), 0),
+                                locale
+                              )}
                             </p>
-                            {isLowStock && (
-                              <span className="inline-block text-[10px] font-bold text-ink border border-warning/40 bg-warning/10 px-1 py-0.5">
-                                {isBn ? 'লো স্টক অ্যালার্ট' : 'Low Stock Alert'}
-                              </span>
+                          )}
+                        </td>
+
+                        {/* Retail price range across variants */}
+                        <td className="p-3 text-right whitespace-nowrap">
+                          {(() => {
+                            const prices = (p.variants ?? []).map((v) => v.salePricePoisha);
+                            if (prices.length === 0) return <span className="text-muted">—</span>;
+                            const min = Math.min(...prices);
+                            const max = Math.max(...prices);
+                            return (
+                              <div className="space-y-0.5">
+                                <p className="text-sm font-bold tabular-nums text-ink">
+                                  {min === max
+                                    ? formatPoishaToBdt(min, locale)
+                                    : `${formatPoishaToBdt(min, locale)} – ${formatPoishaToBdt(max, locale)}`}
+                                </p>
+                                <p className="text-[10px] text-muted">
+                                  {isBn
+                                    ? `সাপ্লায়ার প্রদেয় ${formatPoishaToBdt(
+                                        p.variants[0]?.supplierPayablePoisha ?? 0,
+                                        locale
+                                      )}`
+                                    : `supplier ${formatPoishaToBdt(
+                                        p.variants[0]?.supplierPayablePoisha ?? 0,
+                                        locale
+                                      )}`}
+                                </p>
+                              </div>
+                            );
+                          })()}
+                        </td>
+
+                        {/* Roll-up */}
+                        <td className="p-3 text-right align-middle">
+                          <div className="flex flex-col items-end gap-1">
+                            <span
+                              className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${stateTone}`}
+                            >
+                              {variantStockLabel(rollup.state, isBn)}
+                            </span>
+                            <p className="text-xs tabular-nums text-ink">
+                              <span className="text-base font-bold">
+                                {formatLocaleNumber(rollup.available, locale)}
+                              </span>{' '}
+                              {isBn ? 'পিস বিক্রয়যোগ্য' : 'sellable'}
+                            </p>
+                            <p className="text-[10px] tabular-nums text-muted">
+                              {isBn ? 'মোট' : 'on hand'} {formatLocaleNumber(rollup.onHand, locale)}
+                              {' · '}
+                              {isBn ? 'রিজার্ভ' : 'reserved'} {formatLocaleNumber(rollup.reserved, locale)}
+                            </p>
+                            {rollup.outOfStockVariants > 0 && (
+                              <p className="text-[10px] font-semibold text-danger">
+                                {isBn
+                                  ? `${formatLocaleNumber(rollup.outOfStockVariants, locale)} টি ভ্যারিয়েন্ট শেষ`
+                                  : `${formatLocaleNumber(rollup.outOfStockVariants, locale)} variant${
+                                      rollup.outOfStockVariants === 1 ? '' : 's'
+                                    } out`}
+                              </p>
                             )}
+                            <p className="text-[10px] text-muted">
+                              {p.createdAt
+                                ? formatIntakeDate(p.createdAt, isBn)
+                                : isBn
+                                ? 'তারিখ নেই'
+                                : 'No date'}
+                            </p>
                           </div>
                         </td>
 
-                        <td className="p-3 align-top">
-                          <p className="font-mono font-semibold text-ink">
-                            {`${formatLocaleNumber(primaryVariant?.weightGrams ?? 500, locale)} ${
-                              isBn ? 'গ্রাম' : 'g'
-                            }`}
-                          </p>
-                          <p className="text-[10px] text-muted">
-                            {isBn ? 'ঢাকা: ৳৭০ | ঢাকার বাইরে: ৳১৩০' : 'Dhaka: ৳70 | Outside: ৳130'}
-                          </p>
-                          {(primaryVariant?.weightGrams ?? 500) > 1000 && (
-                            <span className="text-[10px] text-ink font-semibold">
-                              {isBn ? '+৳২০/কেজি অতিরিক্ত চার্জ' : '+৳20/kg extra charge'}
-                            </span>
-                          )}
-                        </td>
-
-                        <td className="min-w-[110px] whitespace-nowrap p-3 align-top text-[11px] tabular-nums text-muted">
-                          {p.createdAt ? (
-                            <>
-                              <span className="block text-ink">{formatIntakeDate(p.createdAt, isBn)}</span>
-                              <span className="block">{formatIntakeRelative(p.createdAt, { bn: isBn })}</span>
-                            </>
-                          ) : (
-                            <span>{isBn ? 'তারিখ নেই' : 'No date'}</span>
-                          )}
-                        </td>
-                        <td className="p-3 align-top text-right whitespace-nowrap">
+                        <td className="p-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
@@ -1283,7 +1386,7 @@ export function ProductManagementStudioPanel({
                                   : `View linkage details for ${displayTitle}`
                               }
                               onClick={() => setInspectProduct(p)}
-                              className="min-h-11 min-w-11 inline-flex items-center justify-center bg-bg border border-border text-ink hover:border-ink transition-colors"
+                              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--radius-md)] border border-border bg-bg text-ink hover:border-ink"
                             >
                               <TrendingUp className="w-4 h-4 text-accent" aria-hidden="true" />
                             </button>
@@ -1292,11 +1395,9 @@ export function ProductManagementStudioPanel({
                                 <button
                                   type="button"
                                   title={isBn ? 'পণ্য এডিট করুন' : 'Edit product'}
-                                  aria-label={
-                                    isBn ? `${displayTitle} এডিট করুন` : `Edit ${displayTitle}`
-                                  }
+                                  aria-label={isBn ? `${displayTitle} এডিট করুন` : `Edit ${displayTitle}`}
                                   onClick={() => handleEditProduct(p)}
-                                  className="min-h-11 min-w-11 inline-flex items-center justify-center bg-bg border border-border text-ink hover:border-ink transition-colors"
+                                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--radius-md)] border border-border bg-bg text-ink hover:border-ink"
                                 >
                                   <Edit2 className="w-4 h-4" aria-hidden="true" />
                                 </button>
@@ -1304,18 +1405,14 @@ export function ProductManagementStudioPanel({
                                   <button
                                     type="button"
                                     disabled={publishingProductId !== null}
-                                    title={
-                                      isBn
-                                        ? 'এখনই ওয়েবসাইটে লাইভ করুন'
-                                        : 'Publish to the website now'
-                                    }
+                                    title={isBn ? 'এখনই ওয়েবসাইটে লাইভ করুন' : 'Publish to the website now'}
                                     aria-label={
                                       isBn
                                         ? `${displayTitle} ওয়েবসাইটে লাইভ করুন`
                                         : `Publish ${displayTitle} to the website`
                                     }
                                     onClick={() => void handlePublishProduct(p.productId, displayTitle)}
-                                    className="min-h-11 inline-flex items-center gap-1 px-2.5 bg-ink text-bg border border-ink text-[11px] font-semibold disabled:opacity-50"
+                                    className="inline-flex min-h-11 items-center gap-1 rounded-[var(--radius-md)] border border-ink bg-ink px-2.5 text-[11px] font-semibold text-bg disabled:opacity-50"
                                   >
                                     <Globe className="w-3.5 h-3.5" aria-hidden="true" />
                                     {isBn ? 'লাইভ করুন' : 'Publish'}
@@ -1333,13 +1430,9 @@ export function ProductManagementStudioPanel({
                                       ? 'পণ্য আর্কাইভ করুন'
                                       : 'Archive product'
                                   }
-                                  aria-label={
-                                    isBn
-                                      ? `${displayTitle} আর্কাইভ করুন`
-                                      : `Archive ${displayTitle}`
-                                  }
+                                  aria-label={isBn ? `${displayTitle} আর্কাইভ করুন` : `Archive ${displayTitle}`}
                                   onClick={() => setArchiveTarget(p)}
-                                  className="min-h-11 min-w-11 inline-flex items-center justify-center bg-bg border border-border text-danger hover:border-danger disabled:opacity-40 transition-colors"
+                                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--radius-md)] border border-border bg-bg text-danger hover:border-danger disabled:opacity-40"
                                 >
                                   <Archive className="w-4 h-4" aria-hidden="true" />
                                 </button>
@@ -2028,7 +2121,7 @@ export function ProductManagementStudioPanel({
                         ],
                       });
                     }}
-                    className="flex min-h-11 items-center gap-1.5 px-3 py-1.5 bg-surface border border-border text-ink font-semibold hover:bg-bg transition-colors"
+                    className="flex min-h-11 items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-surface px-3 py-1.5 font-semibold text-ink transition-colors hover:bg-bg"
                   >
                     <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     {isBn ? 'নতুন ভ্যারিয়েন্ট' : 'Add Variant'}
@@ -2047,7 +2140,7 @@ export function ProductManagementStudioPanel({
                     return (
                       <div
                         key={variant.variantId ?? `new-${vIdx}`}
-                        className="p-4 bg-bg border border-border space-y-3"
+                        className={VARIANT_CARD_CLASS}
                       >
                         <div className="flex items-center justify-between pb-2 border-b border-border">
                           <span className="font-bold text-ink text-xs">
@@ -2181,7 +2274,7 @@ export function ProductManagementStudioPanel({
                         </div>
 
                         {/* 3-Tier Pricing Calculator Fields */}
-                        <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5 p-3 bg-surface border border-border text-xs">
+                        <div className="grid grid-cols-2 gap-2.5 rounded-[var(--radius-md)] border border-border bg-surface p-3 text-xs md:grid-cols-6">
                           <div className="space-y-1">
                             <label htmlFor={`${vPrefix}-cost`} className="block text-[10px] text-muted font-semibold">
                               {isBn ? '১. সাপ্লায়ার খরচ (৳)' : '1. Supplier Cost (৳)'}
@@ -2261,7 +2354,7 @@ export function ProductManagementStudioPanel({
                             <span className="block text-[10px] text-ink font-bold">
                               {isBn ? 'চূড়ান্ত বিক্রয় মূল্য' : 'Final Sale Price'}
                             </span>
-                            <div className="px-2 py-1.5 bg-bg border border-ink text-ink font-mono font-bold">
+                            <div className="rounded-[var(--radius-md)] border border-ink bg-bg px-2 py-1.5 font-mono font-bold text-ink">
                               ৳{formatLocaleNumber(finalSalePriceBdt, locale)}
                             </div>
                           </div>
@@ -2288,10 +2381,10 @@ export function ProductManagementStudioPanel({
                                 );
                                 setEditingProduct({ ...editingProduct, variants: copy });
                               }}
-                              className={`w-full px-2 py-1.5 border border-border font-mono font-bold text-base lg:text-xs ${
+                              className={`w-full rounded-[var(--radius-md)] border border-border px-2 py-1.5 font-mono text-base font-bold focus:outline-none lg:text-xs ${
                                 isExistingVariant
-                                  ? 'bg-surface text-muted cursor-not-allowed'
-                                  : 'bg-bg text-ink'
+                                  ? 'cursor-not-allowed bg-surface text-muted'
+                                  : 'bg-bg text-ink focus:border-ink focus:ring-2 focus:ring-ink/15'
                               }`}
                             />
                           </div>

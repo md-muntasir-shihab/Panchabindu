@@ -29,6 +29,12 @@
   --radius-sm: var(--radius-sm);
   --radius-md: var(--radius-md);
   --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
 }
 
 .storefront-theme {
@@ -287,6 +293,114 @@
   text-transform: uppercase;
   font-weight: 700;
   color: var(--color-muted);
+}
+
+/* ==========================================================================
+   Admin ERP — modern surface layer
+   The panels were built from bare hairline boxes: every table, filter bar and
+   form control sat perfectly square on a white page, which is what made the
+   console feel busy and dated. These rules give the shared primitives a calm,
+   contemporary shape (rounded, softly elevated, clearly focusable) WITHOUT
+   touching panel JSX — so all 15 admin screens move together, and the type
+   scale above still applies.
+   Tokens only: radius/shadow/colour come from tokens.css.
+   ========================================================================== */
+
+/* --- Tables: a real card, sticky header, row hover, last-row corner clip ---
+   `:not(.print-a4-sheet *)` keeps the A4 invoice / thermal sticker sheets flat and
+   paper-coloured — they must print exactly as they render on screen. */
+.admin-theme table:not(.print-a4-sheet table) {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.admin-theme thead th:not(.print-a4-sheet th) {
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  padding-top: 0.7rem;
+  padding-bottom: 0.7rem;
+  white-space: nowrap;
+}
+.admin-theme tbody tr:not(.print-a4-sheet tr) { transition: background-color 0.15s ease; }
+.admin-theme tbody tr:not(.print-a4-sheet tr):hover { background-color: var(--surface-tint); }
+.admin-theme tbody tr:not(.print-a4-sheet tr):last-child > td:first-child {
+  border-bottom-left-radius: var(--radius-lg);
+}
+.admin-theme tbody tr:not(.print-a4-sheet tr):last-child > td:last-child {
+  border-bottom-right-radius: var(--radius-lg);
+}
+
+/* Round whatever wraps a table horizontally scrollable. */
+.admin-theme [role="tabpanel"] .overflow-x-auto {
+  border-radius: var(--radius-lg);
+  border-color: var(--color-border);
+  box-shadow: var(--shadow-sm);
+  overscroll-behavior-x: contain;
+}
+
+/* --- Form controls (native inputs/selects inside admin panels) ---
+   Shape and focus only: backgrounds stay owned by the panel's own utility
+   classes (bg-bg / bg-surface), so read-only and disabled fields keep the
+   hierarchy the panel author intended. */
+.admin-theme input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.admin-theme select,
+.admin-theme textarea {
+  border-radius: var(--radius-md);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.admin-theme input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):hover,
+.admin-theme select:hover,
+.admin-theme textarea:hover {
+  border-color: color-mix(in srgb, var(--color-ink) 22%, var(--color-border));
+}
+.admin-theme input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
+.admin-theme select:focus,
+.admin-theme textarea:focus {
+  outline: none;
+  border-color: var(--color-ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-ink) 12%, transparent);
+}
+
+/* --- Buttons written inline (panel-level markup) --- */
+.admin-theme button {
+  transition: background-color 0.15s ease, border-color 0.15s ease,
+    box-shadow 0.15s ease, transform 0.12s ease, opacity 0.15s ease;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .admin-theme button:not(:disabled):active { transform: scale(0.985); }
+}
+
+/* --- Uniform focus ring across the console --- */
+.admin-theme a:focus-visible,
+.admin-theme button:focus-visible,
+.admin-theme [tabindex]:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* --- Radio / checkbox: accent + rounded, so dense matrices stay legible --- */
+.admin-theme input[type="checkbox"],
+.admin-theme input[type="radio"] {
+  accent-color: var(--color-ink);
+}
+
+/* --- Quiet section cards: any bordered surface inside a tabpanel --- */
+.admin-theme [role="tabpanel"] > div > .bg-surface.border,
+.admin-theme [role="tabpanel"] > .bg-surface.border {
+  border-radius: var(--radius-lg);
+}
+
+/* Dialog / drawer surfaces get the deepest elevation step. */
+.admin-theme [role="dialog"]:not(.print-a4-sheet *) {
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+}
+
+/* Print previews are paper: never inherit the rounded/elevated chrome. */
+.admin-theme .print-a4-sheet,
+.admin-theme .print-thermal-sheet {
+  border-radius: 0;
+  box-shadow: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,12 +1,13 @@
 'use client';
 
 // src/components/ui/primitives.tsx
-// 4-Solid Color Locked Core Component System (Button, Card, Badge, Input, Select, Skeleton, EmptyState)
-// Strict Negative Rules Enforced:
-//   - NO gradients, NO blurs, NO heavy shadows
-//   - ONLY tokens from tokens.css (bg-bg, bg-surface, border-border, text-ink, text-muted, and semantic status tokens)
+// Token-locked Core Component System (Button, Card, Badge, Input, Select, Skeleton, EmptyState)
+// House rules:
+//   - ONLY tokens from tokens.css (bg-bg, bg-surface, border-border, text-ink, text-muted, semantic status tokens)
+//   - Soft elevation only (--shadow-*) — no heavy drop shadows, no blur filters
 //   - Minimum 44px touch target height on interactive controls
 //   - Monochrome lucide-react icons only (zero emojis)
+//   - Rounded corners come from the radius scale so the whole ERP reads as one modern surface
 
 import * as React from 'react';
 import { createPortal } from 'react-dom';
@@ -52,21 +53,21 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ) => {
     const variantStyles: Record<ButtonVariant, string> = {
       primary:
-        'bg-[var(--color-primary,var(--color-ink))] text-bg border border-[var(--color-primary,var(--color-ink))] hover:opacity-90 active:scale-[0.99]',
+        'bg-[var(--color-primary,var(--color-ink))] text-bg border border-[var(--color-primary,var(--color-ink))] shadow-[var(--shadow-xs)] hover:shadow-[var(--shadow-sm)] hover:opacity-95 active:scale-[0.985]',
       secondary:
-        'bg-surface text-ink border border-border hover:bg-border/60 active:scale-[0.99]',
+        'bg-surface text-ink border border-border shadow-[var(--shadow-xs)] hover:bg-bg hover:border-ink/20 active:scale-[0.985]',
       outline:
-        'bg-bg text-ink border border-border hover:bg-surface active:scale-[0.99]',
+        'bg-bg text-ink border border-border hover:bg-surface hover:border-ink/25 active:scale-[0.985]',
       ghost:
-        'bg-transparent text-ink border border-transparent hover:bg-surface active:scale-[0.99]',
+        'bg-transparent text-ink border border-transparent hover:bg-surface active:scale-[0.985]',
       danger:
-        'bg-danger text-bg border border-danger hover:opacity-90 active:scale-[0.99]',
+        'bg-danger text-bg border border-danger shadow-[var(--shadow-xs)] hover:opacity-95 active:scale-[0.985]',
     };
 
     const sizeStyles: Record<ButtonSize, string> = {
-      sm: 'min-h-[44px] px-3 py-1.5 text-xs font-medium rounded-[var(--radius-sm)]',
-      md: 'min-h-[44px] px-4 py-2.5 text-sm font-medium rounded-[var(--radius-md)]',
-      lg: 'min-h-[48px] px-6 py-3 text-base font-semibold rounded-[var(--radius-md)]',
+      sm: 'min-h-[44px] px-3 py-1.5 text-xs font-semibold rounded-[var(--radius-md)]',
+      md: 'min-h-[44px] px-4 py-2.5 text-sm font-semibold rounded-[var(--radius-md)]',
+      lg: 'min-h-[48px] px-6 py-3 text-base font-semibold rounded-[var(--radius-lg)]',
       icon: 'min-h-[44px] min-w-[44px] p-2.5 rounded-[var(--radius-md)]',
     };
 
@@ -77,7 +78,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         disabled={disabled || isLoading}
         aria-busy={isLoading || undefined}
         className={cn(
-          'inline-flex items-center justify-center gap-2 transition-transform duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50 disabled:pointer-events-none cursor-pointer select-none',
+          'inline-flex items-center justify-center gap-2 transition-[transform,background-color,border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50 disabled:pointer-events-none disabled:shadow-none cursor-pointer select-none',
           variantStyles[variant],
           sizeStyles[size],
           className
@@ -115,7 +116,7 @@ export const Card = React.forwardRef<HTMLDivElement, CardProps>(
       <div
         ref={ref}
         className={cn(
-          'border border-border rounded-[var(--radius-lg)]',
+          'border border-border rounded-[var(--radius-lg)] shadow-[var(--shadow-xs)]',
           surface === 'surface' ? 'bg-surface' : 'bg-bg',
           paddingMap[padding],
           className
@@ -148,16 +149,16 @@ export function Badge({
 }: BadgeProps) {
   const statusStyles: Record<BadgeStatus, string> = {
     neutral: 'bg-surface text-ink border-border',
-    success: 'bg-bg text-success border-success',
-    warning: 'bg-bg text-warning border-warning',
-    danger: 'bg-bg text-danger border-danger',
-    info: 'bg-bg text-info border-info',
+    success: 'bg-success/10 text-success border-success/35',
+    warning: 'bg-warning/10 text-warning border-warning/35',
+    danger: 'bg-danger/10 text-danger border-danger/35',
+    info: 'bg-info/10 text-info border-info/35',
   };
 
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-medium border rounded-[var(--radius-sm)] whitespace-nowrap',
+        'inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold border rounded-full whitespace-nowrap',
         statusStyles[status],
         className
       )}
