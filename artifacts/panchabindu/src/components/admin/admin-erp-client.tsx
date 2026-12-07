@@ -455,6 +455,12 @@ const ADMIN_NAV_GROUPS: Array<{ id: string; bn: string; en: string; keys: AdminT
   { id: 'settings', bn: 'সিস্টেম ও নিরাপত্তা', en: 'System & Security', keys: ['sync_health', 'phase5_readiness', 'users_and_rbac', 'control_center'] },
 ];
 
+/**
+ * Navigation groups keep a single hue accent each (only a 2px dot, and the number
+ * chip when active) on top of one calm surface system. The previous version gave
+ * every group its own gradient card, icon tint and badge colour, which made a
+ * 15-item rail read as a rainbow and was the main source of "অতিরিক্ত কমপ্লেক্স".
+ */
 const NAV_GROUP_THEMES: Record<
   string,
   {
@@ -470,81 +476,81 @@ const NAV_GROUP_THEMES: Record<
   }
 > = {
   overview: {
-    headerTint: 'text-emerald-800 dark:text-emerald-200 hover:bg-emerald-500/10',
-    chipNum: 'bg-emerald-600/15 text-emerald-700 border-emerald-500/30 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-400/30',
+    headerTint: 'text-ink',
+    chipNum: 'border-border bg-bg text-muted',
     dot: 'bg-emerald-500',
-    activeCard: 'border-emerald-500/40 bg-gradient-to-r from-emerald-500/14 via-teal-500/8 to-transparent text-emerald-950 dark:text-emerald-50 shadow-xs',
-    activeBar: 'bg-emerald-600 dark:bg-emerald-400',
-    activeIcon: 'bg-gradient-to-br from-emerald-600 to-teal-600 text-white shadow-xs',
-    restIcon: 'bg-emerald-500/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300 group-hover:bg-emerald-500/20',
-    activeBadge: 'bg-emerald-600 text-white',
-    hoverItem: 'hover:border-emerald-500/25 hover:bg-emerald-500/[0.06]',
+    activeCard: 'border-border bg-bg text-ink shadow-[var(--shadow-xs)]',
+    activeBar: 'bg-ink',
+    activeIcon: 'bg-ink text-bg',
+    restIcon: 'bg-bg text-muted group-hover:text-ink',
+    activeBadge: 'bg-ink text-bg',
+    hoverItem: 'hover:border-border hover:bg-bg',
   },
   orders: {
-    headerTint: 'text-blue-800 dark:text-blue-200 hover:bg-blue-500/10',
-    chipNum: 'bg-blue-600/15 text-blue-700 border-blue-500/30 dark:bg-blue-500/20 dark:text-blue-300 dark:border-blue-400/30',
+    headerTint: 'text-ink',
+    chipNum: 'border-border bg-bg text-muted',
     dot: 'bg-blue-500',
-    activeCard: 'border-blue-500/40 bg-gradient-to-r from-blue-500/14 via-indigo-500/8 to-transparent text-blue-950 dark:text-blue-50 shadow-xs',
-    activeBar: 'bg-blue-600 dark:bg-blue-400',
-    activeIcon: 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-xs',
-    restIcon: 'bg-blue-500/12 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 group-hover:bg-blue-500/20',
-    activeBadge: 'bg-blue-600 text-white',
-    hoverItem: 'hover:border-blue-500/25 hover:bg-blue-500/[0.06]',
+    activeCard: 'border-border bg-bg text-ink shadow-[var(--shadow-xs)]',
+    activeBar: 'bg-ink',
+    activeIcon: 'bg-ink text-bg',
+    restIcon: 'bg-bg text-muted group-hover:text-ink',
+    activeBadge: 'bg-ink text-bg',
+    hoverItem: 'hover:border-border hover:bg-bg',
   },
   catalog: {
-    headerTint: 'text-amber-800 dark:text-amber-200 hover:bg-amber-500/10',
-    chipNum: 'bg-amber-600/15 text-amber-800 border-amber-500/30 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-400/30',
+    headerTint: 'text-ink',
+    chipNum: 'border-border bg-bg text-muted',
     dot: 'bg-amber-500',
-    activeCard: 'border-amber-500/40 bg-gradient-to-r from-amber-500/14 via-orange-500/8 to-transparent text-amber-950 dark:text-amber-50 shadow-xs',
-    activeBar: 'bg-amber-600 dark:bg-amber-400',
-    activeIcon: 'bg-gradient-to-br from-amber-500 to-orange-600 text-white shadow-xs',
-    restIcon: 'bg-amber-500/12 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 group-hover:bg-amber-500/20',
-    activeBadge: 'bg-amber-600 text-white',
-    hoverItem: 'hover:border-amber-500/25 hover:bg-amber-500/[0.06]',
+    activeCard: 'border-border bg-bg text-ink shadow-[var(--shadow-xs)]',
+    activeBar: 'bg-ink',
+    activeIcon: 'bg-ink text-bg',
+    restIcon: 'bg-bg text-muted group-hover:text-ink',
+    activeBadge: 'bg-ink text-bg',
+    hoverItem: 'hover:border-border hover:bg-bg',
   },
   vendors: {
-    headerTint: 'text-cyan-800 dark:text-cyan-200 hover:bg-cyan-500/10',
-    chipNum: 'bg-cyan-600/15 text-cyan-800 border-cyan-500/30 dark:bg-cyan-500/20 dark:text-cyan-300 dark:border-cyan-400/30',
+    headerTint: 'text-ink',
+    chipNum: 'border-border bg-bg text-muted',
     dot: 'bg-cyan-500',
-    activeCard: 'border-cyan-500/40 bg-gradient-to-r from-cyan-500/14 via-teal-500/8 to-transparent text-cyan-950 dark:text-cyan-50 shadow-xs',
-    activeBar: 'bg-cyan-600 dark:bg-cyan-400',
-    activeIcon: 'bg-gradient-to-br from-cyan-600 to-teal-600 text-white shadow-xs',
-    restIcon: 'bg-cyan-500/12 text-cyan-700 dark:bg-cyan-500/15 dark:text-cyan-300 group-hover:bg-cyan-500/20',
-    activeBadge: 'bg-cyan-600 text-white',
-    hoverItem: 'hover:border-cyan-500/25 hover:bg-cyan-500/[0.06]',
+    activeCard: 'border-border bg-bg text-ink shadow-[var(--shadow-xs)]',
+    activeBar: 'bg-ink',
+    activeIcon: 'bg-ink text-bg',
+    restIcon: 'bg-bg text-muted group-hover:text-ink',
+    activeBadge: 'bg-ink text-bg',
+    hoverItem: 'hover:border-border hover:bg-bg',
   },
   finance: {
-    headerTint: 'text-violet-800 dark:text-violet-200 hover:bg-violet-500/10',
-    chipNum: 'bg-violet-600/15 text-violet-700 border-violet-500/30 dark:bg-violet-500/20 dark:text-violet-300 dark:border-violet-400/30',
+    headerTint: 'text-ink',
+    chipNum: 'border-border bg-bg text-muted',
     dot: 'bg-violet-500',
-    activeCard: 'border-violet-500/40 bg-gradient-to-r from-violet-500/14 via-purple-500/8 to-transparent text-violet-950 dark:text-violet-50 shadow-xs',
-    activeBar: 'bg-violet-600 dark:bg-violet-400',
-    activeIcon: 'bg-gradient-to-br from-violet-600 to-purple-600 text-white shadow-xs',
-    restIcon: 'bg-violet-500/12 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300 group-hover:bg-violet-500/20',
-    activeBadge: 'bg-violet-600 text-white',
-    hoverItem: 'hover:border-violet-500/25 hover:bg-violet-500/[0.06]',
+    activeCard: 'border-border bg-bg text-ink shadow-[var(--shadow-xs)]',
+    activeBar: 'bg-ink',
+    activeIcon: 'bg-ink text-bg',
+    restIcon: 'bg-bg text-muted group-hover:text-ink',
+    activeBadge: 'bg-ink text-bg',
+    hoverItem: 'hover:border-border hover:bg-bg',
   },
   operations: {
-    headerTint: 'text-rose-800 dark:text-rose-200 hover:bg-rose-500/10',
-    chipNum: 'bg-rose-600/15 text-rose-700 border-rose-500/30 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-400/30',
-    dot: 'bg-rose-500',
-    activeCard: 'border-rose-500/40 bg-gradient-to-r from-rose-500/14 via-pink-500/8 to-transparent text-rose-950 dark:text-rose-50 shadow-xs',
-    activeBar: 'bg-rose-600 dark:bg-rose-400',
-    activeIcon: 'bg-gradient-to-br from-rose-600 to-pink-600 text-white shadow-xs',
-    restIcon: 'bg-rose-500/12 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 group-hover:bg-rose-500/20',
-    activeBadge: 'bg-rose-600 text-white',
-    hoverItem: 'hover:border-rose-500/25 hover:bg-rose-500/[0.06]',
+    headerTint: 'text-ink',
+    chipNum: 'border-border bg-bg text-muted',
+    dot: 'bg-sky-500',
+    activeCard: 'border-border bg-bg text-ink shadow-[var(--shadow-xs)]',
+    activeBar: 'bg-ink',
+    activeIcon: 'bg-ink text-bg',
+    restIcon: 'bg-bg text-muted group-hover:text-ink',
+    activeBadge: 'bg-ink text-bg',
+    hoverItem: 'hover:border-border hover:bg-bg',
   },
   settings: {
-    headerTint: 'text-indigo-800 dark:text-indigo-200 hover:bg-indigo-500/10',
-    chipNum: 'bg-indigo-600/15 text-indigo-700 border-indigo-500/30 dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-400/30',
-    dot: 'bg-indigo-500',
-    activeCard: 'border-indigo-500/40 bg-gradient-to-r from-indigo-500/14 via-slate-500/8 to-transparent text-indigo-950 dark:text-indigo-50 shadow-xs',
-    activeBar: 'bg-indigo-600 dark:bg-indigo-400',
-    activeIcon: 'bg-gradient-to-br from-indigo-600 to-slate-700 text-white shadow-xs',
-    restIcon: 'bg-indigo-500/12 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300 group-hover:bg-indigo-500/20',
-    activeBadge: 'bg-indigo-600 text-white',
-    hoverItem: 'hover:border-indigo-500/25 hover:bg-indigo-500/[0.06]',
+    headerTint: 'text-ink',
+    chipNum: 'border-border bg-bg text-muted',
+    dot: 'bg-slate-500',
+    activeCard: 'border-border bg-bg text-ink shadow-[var(--shadow-xs)]',
+    activeBar: 'bg-ink',
+    activeIcon: 'bg-ink text-bg',
+    restIcon: 'bg-bg text-muted group-hover:text-ink',
+    activeBadge: 'bg-ink text-bg',
+    hoverItem: 'hover:border-border hover:bg-bg',
   },
 };
 
@@ -2793,15 +2799,15 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       {/* Admin ERP Side Navigation Panel — colorful executive rail */}
       <aside
         aria-label={locale === 'bn' ? 'অ্যাডমিন নেভিগেশন' : 'Admin navigation'}
-        className={`fixed lg:sticky top-0 lg:top-[var(--preview-banner-h,0px)] left-0 z-50 flex h-[100dvh] shrink-0 flex-col border-r border-border bg-gradient-to-b from-surface via-surface to-bg/95 transition-[width,transform] duration-200 ease-out motion-reduce:transition-none lg:h-[calc(100dvh-var(--preview-banner-h,0px))] w-[min(17.5rem,86vw)] ${
+        className={`fixed lg:sticky top-0 lg:top-[var(--preview-banner-h,0px)] left-0 z-50 flex h-[100dvh] shrink-0 flex-col border-r border-border bg-surface shadow-[var(--shadow-md)] transition-[width,transform] duration-200 ease-out motion-reduce:transition-none lg:h-[calc(100dvh-var(--preview-banner-h,0px))] w-[min(17.5rem,86vw)] ${
           isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         } ${isSidebarCollapsed ? 'lg:w-[4.75rem]' : 'lg:w-[17.5rem]'}`}
       >
         {/* Brand zone — vivid emerald brand crest + user badge */}
-        <div className="shrink-0 border-b border-border/80 bg-gradient-to-br from-emerald-500/[0.11] via-teal-500/[0.05] to-transparent dark:from-emerald-500/[0.16] dark:via-teal-500/[0.07]">
+        <div className="shrink-0 border-b border-border bg-bg">
           <div className="flex min-h-[3.75rem] items-center justify-between gap-2.5 px-3.5 py-2.5">
             <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-600 via-teal-600 to-emerald-800 text-sm font-bold text-white shadow-sm ring-1 ring-emerald-400/40">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-ink text-sm font-bold text-bg shadow-[var(--shadow-xs)]">
                 <LocalizedText source={"প"} area="admin" />{" "}
               </div>
               {!isSidebarCollapsed && (
@@ -2809,7 +2815,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   <p className="truncate font-display text-[1.18rem] font-bold leading-tight tracking-tight text-ink">
                     {brandName}
                   </p>
-                  <p className="truncate font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-emerald-700 dark:text-emerald-300">
+                  <p className="truncate font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
                     <LocalizedText source={"Panchabindu ERP"} area="admin" />{" "}
                   </p>
                 </div>
@@ -3061,7 +3067,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       {/* Main Content Workspace Layout */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Sticky Top Bar for Workspace Status, Title & Quick Actions */}
-        <header className="sticky top-[var(--preview-banner-h,0px)] z-40 flex min-h-[3.75rem] flex-wrap sm:flex-nowrap items-center justify-between gap-2 border-b border-border bg-bg/95 px-3 py-1.5 backdrop-blur-xs sm:gap-4 sm:px-6 min-w-0">
+        <header className="sticky top-[var(--preview-banner-h,0px)] z-40 flex min-h-[3.75rem] min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-bg/95 px-3 py-1.5 shadow-[var(--shadow-xs)] backdrop-blur-xs sm:flex-nowrap sm:gap-4 sm:px-6">
           <div className="flex flex-1 min-w-[200px] items-center gap-2.5 sm:gap-3">
             <button
               type="button"
@@ -3220,7 +3226,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         </header>
 
         {/* Workspace Body */}
-        <main className="flex-1 max-w-7xl w-full min-w-0 mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6">
+        <main className="mx-auto w-full min-w-0 max-w-7xl flex-1 space-y-5 px-3 py-4 sm:space-y-6 sm:px-6 sm:py-6 lg:px-8">
         {activeTab === 'control_center' && isSuperAdmin && (
           <section
             className={`border rounded-[var(--radius-md)] p-4 space-y-3 ${
