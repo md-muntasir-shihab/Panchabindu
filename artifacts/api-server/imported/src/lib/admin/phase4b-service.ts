@@ -383,6 +383,9 @@ export interface VendorProfileRecord {
   payoutAccountNo: string;
   status: VendorStatus;
   onboardingAnswers15: Record<string, string>;
+  /** Set when the vendor confirms the admin-entered agreement; required before activation. */
+  onboardingApprovedAt?: string | null;
+  onboardingApprovedBy?: string | null;
   createdAt: string;
 }
 
@@ -533,87 +536,9 @@ const PHASE4B_DATA_FILE = path.join(
   'erp-phase4b-store.json'
 );
 
-export const VENDOR_ONBOARDING_15_QUESTIONS: Array<{
-  key: string;
-  questionBn: string;
-  placeholderBn: string;
-}> = [
-  {
-    key: 'q1_business_name',
-    questionBn: '১. প্রতিষ্ঠানের নাম ও ট্রেড লাইসেন্স/এনআইডি নম্বর কী?',
-    placeholderBn: 'যেমন: রূপগঞ্জ উইভার্স, NID: 19922690001',
-  },
-  {
-    key: 'q2_product_category',
-    questionBn: '২. আপনার মূল পণ্যের ক্যাটাগরি ও নিজস্ব উৎপাদন কি না?',
-    placeholderBn: 'হাতে বোনা জামদানি ও তাঁত শাড়ি (নিজস্ব কারখানা)',
-  },
-  {
-    key: 'q3_consignment_agreement',
-    questionBn: '৩. ১৮-দফা কনসাইনমেন্ট নীতিমালা (অগ্রিম ছাড়া পণ্য জমা ও বিক্রির পর পেমেন্ট)-এ সম্মত কি?',
-    placeholderBn: 'হ্যাঁ, সম্পূর্ণ সম্মত',
-  },
-  {
-    key: 'q4_ownership_clause',
-    questionBn: '৪. পণ্য বিক্রি না হওয়া পর্যন্ত মালিকানা সাপ্লায়ারের থাকবে—এই শর্তে সম্মত কি?',
-    placeholderBn: 'হ্যাঁ, সম্মত',
-  },
-  {
-    key: 'q5_three_tier_pricing',
-    questionBn: '৫. ৩-স্তরের মূল্য নির্ধারণ (কেনা দাম + আপনার লাভ = আপনার প্রদেয়)-এ সম্মত কি?',
-    placeholderBn: 'হ্যাঁ, সম্মত',
-  },
-  {
-    key: 'q6_escrow_hold_days',
-    questionBn: '৬. ডেলিভারির পর রিটার্ন যাচাইয়ের জন্য নির্ধারিত এসক্রো হোল্ড পিরিয়ড (যেমন ৭ দিন)-এ সম্মত কি?',
-    placeholderBn: 'হ্যাঁ, ৭ দিন হোল্ড পিরিয়ডে সম্মত',
-  },
-  {
-    key: 'q7_defect_liability',
-    questionBn: '৭. উৎপাদনগত ত্রুটি বা নিম্নমানের কারণে রিটার্ন হলে সাপ্লায়ার লেজার থেকে সমন্বয়ে সম্মত কি?',
-    placeholderBn: 'হ্যাঁ, ছবি/ভিডিও প্রমাণ সাপেক্ষে সম্মত',
-  },
-  {
-    key: 'q8_qc_inspection',
-    questionBn: '৮. গুদামে পণ্য পাঠানোর সময় ১০০% কিউসি (QC) ও ভিডিও রেকর্ডিং প্রক্রিয়ায় সম্মত কি?',
-    placeholderBn: 'হ্যাঁ, সম্মত',
-  },
-  {
-    key: 'q9_lead_time_days',
-    questionBn: '৯. স্টক শেষের সতর্কতা পাওয়ার পর কত দিনের মধ্যে নতুন স্টক পাঠাতে পারবেন (Lead Time)?',
-    placeholderBn: '৩ কার্যদিবসের মধ্যে',
-  },
-  {
-    key: 'q10_packaging_standard',
-    questionBn: '১০. প্রতিটি পণ্যে আপনার ইন্টারনাল ভেন্ডর SKU ট্যাগ সংযুক্ত করে পাঠাতে পারবেন কি?',
-    placeholderBn: 'হ্যাঁ, প্রতিটি পিসে SKU স্টিকার থাকবে',
-  },
-  {
-    key: 'q11_no_customer_contact',
-    questionBn: '১১. পার্সেলে সাপ্লায়ারের নিজস্ব নাম/ফোন/কার্ড না দেওয়ার গোপনীয়তা শর্তে সম্মত কি?',
-    placeholderBn: 'হ্যাঁ, সম্পূর্ণ ব্র্যান্ড-নিরপেক্ষ থাকবে',
-  },
-  {
-    key: 'q12_payout_channel',
-    questionBn: '১২. আপনার পেআউট গ্রহণের মাধ্যম (বিকাশ মার্চেন্ট/পার্সোনাল বা ব্যাংক হিসাব) কী?',
-    placeholderBn: 'বিকাশ পার্সোনাল: 01711223344',
-  },
-  {
-    key: 'q13_return_pickup',
-    questionBn: '১৩. অবিক্রিত বা চুক্তি সমাপ্তির পর অবশিষ্ট স্টক কত দিনের মধ্যে ফেরত নেবেন?',
-    placeholderBn: '৭ কার্যদিবসের মধ্যে',
-  },
-  {
-    key: 'q14_emergency_contact',
-    questionBn: '১৪. জরুরি যোগাযোগের জন্য বিকল্প মোবাইল নম্বর ও ঠিকানা কী?',
-    placeholderBn: 'রূপগঞ্জ, নারায়ণগঞ্জ — 01811223344',
-  },
-  {
-    key: 'q15_contract_closure_audit',
-    questionBn: '১৫. সব বকেয়া ও স্টক অডিট নিষ্পত্তি ছাড়া অ্যাকাউন্ট ক্লোজ হবে না—এই শর্তে সম্মত কি?',
-    placeholderBn: 'হ্যাঁ, চূড়ান্ত অডিট শর্তে সম্মত',
-  },
-];
+import { VENDOR_ONBOARDING_15_QUESTIONS } from './vendor-onboarding-questions';
+
+export { VENDOR_ONBOARDING_15_QUESTIONS };
 
 function getInitialPhase4BStore(): Phase4BPersistentStore {
   const printConfig: PrintTemplateConfig = {
@@ -637,6 +562,63 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
       'পণ্য গ্রহণের সময় ডেলিভারি ম্যানের সামনে আনবক্সিং ভিডিও করার অনুরোধ করা হলো।',
   };
 
+  // Fully typed seed agreements: the admin filled these in for each founding vendor and the
+  // vendor pressed "Approve" before activation, so `onboardingApprovedAt` is set on the record.
+  // Demo text is realistic Bengali prose, never the question placeholders.
+  const rupganjAnswers: Record<string, string> = {
+    q1_business_name: 'রূপগঞ্জ উইভার্স; ট্রেড লাইসেন্স TL-2026-04512; মালিকের এনআইডি 1992269000112233।',
+    q2_product_category: 'হস্তবোনা শাড়ি ও লুঙ্গি; সম্পূর্ণ নিজস্ব কারখানায় উৎপাদিত, কোনো মধ্যস্বত্বভোগী নেই।',
+    q3_consignment_agreement: 'হ্যাঁ, ১৮-দফা কনসাইনমেন্ট নীতিমালা পড়ে বুঝে সম্মত হয়েছি; পণ্য অগ্রিম ছাড়া জমা দিয়ে বিক্রির পর পেমেন্ট মেনে নিচ্ছি।',
+    q4_ownership_clause: 'হ্যাঁ, পণ্য বিক্রি না হওয়া পর্যন্ত মালিকানা আমারই থাকবে—এই শর্তে সম্পূর্ণ সম্মত।',
+    q5_three_tier_pricing: 'হ্যাঁ, কেনা দামের ওপর নির্ধারিত লাভ যোগ করে প্রদেয় মূল্য নির্ধারণে সম্মত; কমিশন শিটে স্বাক্ষর করেছি।',
+    q6_escrow_hold_days: 'হ্যাঁ, ডেলিভারির পর ৭ দিনের রিটার্ন-যাচাই হোল্ড পিরিয়ডে সম্মত।',
+    q7_defect_liability: 'হ্যাঁ, উৎপাদনগত ত্রুটি প্রমাণিত হলে লেজার থেকে সমন্বয় করতে সম্মত; আমরা নিজেরাই বানিজ্যিক QC করি।',
+    q8_qc_inspection: 'হ্যাঁ, গুদামে ১০০% QC ও ভিডিও রেকর্ডিং প্রক্রিয়ায় সম্মত; প্রতি লটে প্যাকিং ভিডিও সরবরাহ করব।',
+    q9_lead_time_days: '৫ কর্মদিবস; জরুরি প্রয়োজনে ৩ দিনে সরবরাহ সম্ভব।',
+    q10_packaging_standard: 'হ্যাঁ, প্রতিটি পিসে ভেতরে RGW-SKU ট্যাগ সেলাই করে পাঠাব; বাইরে কোনো নিজস্ব ব্র্যান্ডিং থাকবে না।',
+    q11_no_customer_contact: 'হ্যাঁ, পার্সেলে নিজস্ব নাম/ফোন/ভিজিটিং কার্ড না দেওয়ার গোপনীয়তা শর্তে সম্মত।',
+    q12_payout_channel: 'বিকাশ মার্চেন্ট ০১৭১১৯০১৯০১।',
+    q13_return_pickup: 'অবিক্রিত/সমাপ্ত স্টক নোটিশের ৭ দিনের মধ্যে নিজ খরচে ফেরত নেব।',
+    q14_emergency_contact: 'বিকল্প নম্বর ০১৮১১৯০১৯০২; ঠিকানা: রূপগঞ্জ, নারায়ণগঞ্জ।',
+    q15_contract_closure_audit: 'হ্যাঁ, সব বকেয়া ও স্টক অডিট নিষ্পত্তি না হলে অ্যাকাউন্ট ক্লোজ হবে না—সম্মত।',
+  };
+
+  const leatherAnswers: Record<string, string> = {
+    q1_business_name: 'হাজারীবাগ লেদার ক্রাফট; ট্রেড লাইসেন্স TL-2024-09876; মালিকের এনআইডি 1988112200445566।',
+    q2_product_category: 'চামড়ার মানিব্যাগ, বেল্ট ও কার্ডহোল্ডার; নিজস্ব কর্মশালায় হস্তনির্মিত।',
+    q3_consignment_agreement: 'হ্যাঁ, ১৮-দফা কনসাইনমেন্ট নীতিমালায় সম্মত; বিক্রির পর পেমেন্ট কাঠামো মেনে নিচ্ছি।',
+    q4_ownership_clause: 'হ্যাঁ, বিক্রি না হওয়া পর্যন্ত মালিকানা সাপ্লায়ারের—এই শর্তে সম্মত।',
+    q5_three_tier_pricing: 'হ্যাঁ, ৩-স্তরের মূল্য নির্ধারণে সম্মত; আলোচিত লাভ ১৮%।',
+    q6_escrow_hold_days: 'হ্যাঁ, ৫ দিনের এসক্রো হোল্ড পিরিয়ডে সম্মত।',
+    q7_defect_liability: 'হ্যাঁ, ত্রুটিপূর্ণ চামড়া বা সেলাইয়ের জন্য লেজার সমন্বয়ে সম্মত।',
+    q8_qc_inspection: 'হ্যাঁ, গুদাম QC ও ভিডিও প্রক্রিয়ায় সম্মত।',
+    q9_lead_time_days: '৭ কর্মদিবস।',
+    q10_packaging_standard: 'হ্যাঁ, HLC-SKU ট্যাগ সংযুক্ত করে পাঠাব।',
+    q11_no_customer_contact: 'হ্যাঁ, গোপনীয়তা শর্তে সম্মত।',
+    q12_payout_channel: 'নগদ পার্সোনাল ০১৮১১৯০২৯০২।',
+    q13_return_pickup: '১০ দিনের মধ্যে ফেরত নেব।',
+    q14_emergency_contact: 'বিকল্প নম্বর ০১৯১১৯০২৯০৩; ঠিকানা: হাজারীবাগ, ঢাকা।',
+    q15_contract_closure_audit: 'হ্যাঁ, ক্লোজিং অডিট শর্তে সম্মত।',
+  };
+
+  const organicsAnswers: Record<string, string> = {
+    q1_business_name: 'সুন্দরবন অর্গানিকস; ট্রেড লাইসেন্স TL-2025-11223; মালিকের এনআইডি 1995334400778899।',
+    q2_product_category: 'সুন্দরবনের ফুলের মধু ও খেজুরের গুড়; সরাসরি মৌয়াল/গাছিদের কাছ থেকে সংগ্রহ, নিজস্ব বোতলজাতকরণ।',
+    q3_consignment_agreement: 'হ্যাঁ, ১৮-দফা কনসাইনমেন্ট নীতিমালায় সম্মত।',
+    q4_ownership_clause: 'হ্যাঁ, মালিকানা শর্তে সম্মত।',
+    q5_three_tier_pricing: 'হ্যাঁ, ৩-স্তরের মূল্যে সম্মত; আলোচিত লাভ ১২%।',
+    q6_escrow_hold_days: 'হ্যাঁ, ৭ দিনের হোল্ডে সম্মত; মেয়াদ-সংবেদনশীল পণ্যে লট নম্বর দেব।',
+    q7_defect_liability: 'হ্যাঁ, ফুটো/নষ্ট প্যাকেজিংয়ে লেজার সমন্বয়ে সম্মত।',
+    q8_qc_inspection: 'হ্যাঁ, ১০০% QC ও ভিডিওতে সম্মত।',
+    q9_lead_time_days: '৪ কর্মদিবস।',
+    q10_packaging_standard: 'হ্যাঁ, SBO-SKU স্টিকার বোতলের গলায় লাগিয়ে পাঠাব।',
+    q11_no_customer_contact: 'হ্যাঁ, গোপনীয়তা শর্তে সম্মত।',
+    q12_payout_channel: 'সিটি ব্যাংক পিএলসি হিসাব ১৪০২৯৩৮৪৭৫৬।',
+    q13_return_pickup: '৭ দিনের মধ্যে ফেরত নেব।',
+    q14_emergency_contact: 'বিকল্প নম্বর ০১৬১১৯০৩৯০৪; ঠিকানা: মোংলা, বাগেরহাট।',
+    q15_contract_closure_audit: 'হ্যাঁ, ক্লোজিং অডিট শর্তে সম্মত।',
+  };
+
   const vendors: VendorProfileRecord[] = [
     {
       vendorId: '00000000-0000-4000-8000-000000000901',
@@ -650,9 +632,9 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
       payoutMethodBn: 'বিকাশ মার্চেন্ট',
       payoutAccountNo: '01711901901',
       status: 'active',
-      onboardingAnswers15: Object.fromEntries(
-        VENDOR_ONBOARDING_15_QUESTIONS.map((q) => [q.key, q.placeholderBn])
-      ),
+      onboardingAnswers15: rupganjAnswers,
+      onboardingApprovedAt: '2026-10-16T09:30:00.000Z',
+      onboardingApprovedBy: 'usr-vendor-001',
       createdAt: '2026-10-15T00:00:00.000Z',
     },
     {
@@ -667,9 +649,9 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
       payoutMethodBn: 'নগদ পার্সোনাল',
       payoutAccountNo: '01811902902',
       status: 'active',
-      onboardingAnswers15: Object.fromEntries(
-        VENDOR_ONBOARDING_15_QUESTIONS.map((q) => [q.key, q.placeholderBn])
-      ),
+      onboardingAnswers15: leatherAnswers,
+      onboardingApprovedAt: '2026-10-19T11:00:00.000Z',
+      onboardingApprovedBy: 'usr-vendor-002',
       createdAt: '2026-10-18T00:00:00.000Z',
     },
     {
@@ -684,9 +666,9 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
       payoutMethodBn: 'সিটি ব্যাংক পিএলসি',
       payoutAccountNo: '14029384756',
       status: 'active',
-      onboardingAnswers15: Object.fromEntries(
-        VENDOR_ONBOARDING_15_QUESTIONS.map((q) => [q.key, q.placeholderBn])
-      ),
+      onboardingAnswers15: organicsAnswers,
+      onboardingApprovedAt: '2026-10-21T15:45:00.000Z',
+      onboardingApprovedBy: 'usr-vendor-003',
       createdAt: '2026-10-20T00:00:00.000Z',
     },
   ];

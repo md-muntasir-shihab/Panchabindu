@@ -51,7 +51,6 @@ import {
   recordManualVendorLedgerEntry,
   requestVendorPayout,
   resolveVendorPayoutRequest,
-  submitVendorOnboarding15Q,
   syncAllCourierTrackingStatuses,
   updatePrintTemplateConfig,
   upsertDistrictDeliveryRateOverride,
@@ -736,18 +735,6 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     senderAccountNo: z.string().optional(),
     noteBn: z.string().optional(),
     paidAt: z.string().optional(),
-  }),
-  z.object({
-    operation: z.literal('submit_vendor_onboarding_15q'),
-    businessNameBn: z.string().min(2),
-    businessNameEn: z.string().optional(),
-    ownerNameBn: z.string().min(2),
-    contactPhone: z.string().min(11),
-    defaultCommissionBp: z.number().int().min(0).max(5000),
-    escrowHoldDaysOverride: z.number().int().min(1).max(30),
-    payoutMethodBn: z.string().min(2),
-    payoutAccountNo: z.string().min(4),
-    answers15: z.record(z.string(), z.string()),
   }),
   z.object({
     operation: z.literal('audit_vendor_closure'),
@@ -1703,11 +1690,6 @@ async function handlePOST(req: NextRequest) {
     if (payload.operation === 'resolve_vendor_payout') {
       const res = resolveVendorPayoutRequest(ctx, payload);
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
-    }
-
-    if (payload.operation === 'submit_vendor_onboarding_15q') {
-      const res = submitVendorOnboarding15Q(ctx, payload);
-      return NextResponse.json(res, { status: res.success ? 201 : 400 });
     }
 
     if (payload.operation === 'audit_vendor_closure') {

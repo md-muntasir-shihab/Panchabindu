@@ -722,16 +722,20 @@ test('rejecting a payout releases the held funds back to the vendor balance', as
 
 test('new vendor remains pending, cannot transact before activation and cannot bypass closure audit', async () => {
   const admin = adminSession();
+  // Creation from the vendors panel always carries the 15 answers: a vendor without them could
+  // never be activated, so the API refuses to create a half-onboarded profile at all.
+  const { VENDOR_ONBOARDING_15_QUESTIONS: CREATE_QUESTIONS } = await import('@/src/lib/admin/phase4b-service');
+  const createAnswers = Object.fromEntries(CREATE_QUESTIONS.map(q => [q.key, 'চুক্তির উত্তর']));
   const response = await postAdminVendors(vendorRequest('/api/admin/vendors', {
     method: 'POST', token: admin.token, csrf: admin.csrf,
-    body: { operation: 'create_vendor', businessNameBn: 'নতুন ব্যবসা', ownerNameBn: 'মালিক', contactPhone: '01712345678', defaultCommissionBp: 1000, escrowHoldDaysOverride: 7, payoutMethodBn: 'বিকাশ', payoutAccountNo: '01712345678', status: 'active' },
+    body: { operation: 'create_vendor', businessNameBn: 'নতুন ব্যবসা', ownerNameBn: 'মালিক', contactPhone: '01712345678', defaultCommissionBp: 1000, escrowHoldDaysOverride: 7, payoutMethodBn: 'বিকাশ', payoutAccountNo: '01712345678', status: 'active', answers15: createAnswers },
   }));
   assert.equal(response.status, 201, await response.clone().text());
   const { vendorId } = await response.json() as { vendorId: string };
   const { readPhase4BStore } = await import('@/src/lib/admin/phase4b-service');
   const profile = readPhase4BStore().vendors.find(v => v.vendorId === vendorId)!;
   assert.equal(profile.status, 'pending_onboarding');
-  assert.deepEqual(profile.onboardingAnswers15, {});
+  assert.equal(profile.onboardingApprovedAt ?? null, null);
   const { assertVendorAccountUsable } = await import('@/src/lib/vendor/vendor-workspace-service');
   assert.equal(assertVendorAccountUsable(profile).ok, false);
   assert.equal(assertVendorAccountUsable(profile, true).ok, true);
@@ -754,31 +758,47 @@ test('new vendor remains pending, cannot transact before activation and cannot b
     const { VENDOR_ONBOARDING_15_QUESTIONS } = await import('@/src/lib/admin/phase4b-service');
     const vendor = vendorSession();
     const answers15 = Object.fromEntries(VENDOR_ONBOARDING_15_QUESTIONS.map(q => [q.key, 'Test response']));
+
+    // The admin fills the agreement; the vendor's job is only to confirm it.
+    const savedAnswers = await postAdminVendors(vendorRequest('/api/admin/vendors', {
+      method: 'POST', token: admin.token, csrf: admin.csrf,
+      body: { operation: 'update_onboarding_answers', vendorId, answers15, replace: true },
+    }));
+    assert.equal(savedAnswers.status, 200, await savedAnswers.clone().text());
+
+    // Activation still requires the vendor's sign-off, so the admin cannot skip that step.
+    const activationBlocked = await updateStatus('active', 'Reviewed onboarding');
+    assert.equal(activationBlocked.status, 400);
+    assert.match(await activationBlocked.clone().text(), /অনুমোদন/);
+
+    // The exact text the admin wrote is what the vendor will read on their profile.
+    const savedProfile = readPhase4BStore().vendors.find(v => v.vendorId === vendorId)!;
+    assert.deepEqual(savedProfile.onboardingAnswers15, answers15);
+    assert.equal(savedProfile.onboardingApprovedAt ?? null, null);
+
+    // Without the capability the vendor is read-only: even a "submit" with no answers is fine,
+    // but supplying answers must be refused.
     assert.equal(
       (await postOnboarding(vendorRequest('/api/vendor/onboarding', { method: 'POST', token: vendor.token, csrf: vendor.csrf, body: { answers15 } }))).status,
       400
     );
-    await postAdminVendors(
-      vendorRequest('/api/admin/vendors', {
-        method: 'POST',
-        token: admin.token,
-        csrf: admin.csrf,
-        body: { operation: 'set_capabilities', vendorId, capabilities: { canSubmitOnboardingAnswers: true } },
-      })
-    );
-    const submitted = await postOnboarding(vendorRequest('/api/vendor/onboarding', { method: 'POST', token: vendor.token, csrf: vendor.csrf, body: { answers15 } }));
-    assert.equal(submitted.status, 201, await submitted.clone().text());
-    assert.equal((await updateStatus('active', 'Reviewed onboarding')).status, 400);
-    const directory = await getAdminVendors(vendorRequest('/api/admin/vendors', { token: admin.token }));
-    const snapshot = await directory.json() as { requests: Array<{ requestId: string; vendorId: string; kind: string; status: string }> };
-    const pending = snapshot.requests.find(r => r.vendorId === vendorId && r.kind === 'onboarding_update' && r.status === 'pending_review');
-    assert.ok(pending);
-    const decision = await postAdminVendors(vendorRequest('/api/admin/vendors', { method: 'POST', token: admin.token, csrf: admin.csrf, body: { operation: 'decide_vendor_request', requestId: pending.requestId, decision: 'approve' } }));
-    assert.equal(decision.status, 200, await decision.clone().text());
+
+    const approved = await postOnboarding(vendorRequest('/api/vendor/onboarding', { method: 'POST', token: vendor.token, csrf: vendor.csrf, body: {} }));
+    assert.equal(approved.status, 200, await approved.clone().text());
+    // Sign-off alone is not activation: the admin's review reason is still required.
     assert.equal((await updateStatus('active')).status, 400);
     assert.equal((await updateStatus('active', 'Reviewed onboarding')).status, 200);
     assert.equal(readPhase4BStore().vendors.find(v => v.vendorId === vendorId)?.status, 'active');
     assert.ok(readAdminStore().auditLogs.some(log => log.actionCode === 'VENDOR_PROFILE_UPDATED_BY_ADMIN' && log.metadata?.activationReason === 'Reviewed onboarding'));
+    assert.ok(readAdminStore().auditLogs.some(log => log.actionCode === 'VENDOR_ONBOARDING_ANSWERS_APPROVED'));
+
+    // Editing the agreement after sign-off revokes it, so the admin must ask again.
+    const edited = await postAdminVendors(vendorRequest('/api/admin/vendors', {
+      method: 'POST', token: admin.token, csrf: admin.csrf,
+      body: { operation: 'update_onboarding_answers', vendorId, answers15: { [VENDOR_ONBOARDING_15_QUESTIONS[0].key]: 'সংস্করণ ২' } },
+    }));
+    assert.equal(edited.status, 200);
+    assert.equal(readPhase4BStore().vendors.find(v => v.vendorId === vendorId)?.onboardingApprovedAt ?? null, null);
   } finally {
     const restored = readAdminStore(); restored.users.find(user => user.userId === 'usr-vendor-001')!.vendorId = previousVendor; writeAdminStore(restored);
   }

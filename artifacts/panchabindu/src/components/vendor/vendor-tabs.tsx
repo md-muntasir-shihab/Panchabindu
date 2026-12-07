@@ -1927,33 +1927,71 @@ export function ProfileTab({
         </Card>
       )}
 
-      {/* Read-Only Onboarding Answers Summary (plus form if Admin enables canSubmitOnboardingAnswers) */}
+      {/*
+        Onboarding agreement — admin-owned, vendor-confirmed.
+
+        The vendor never types here. The admin records all 15 answers from the vendors panel,
+        the vendor reads exactly that text and presses "Approve"; only then can the admin
+        activate the account. Editing requires the admin to unlock it (canSubmitOnboardingAnswers),
+        which is the single override that still opens a write path.
+      */}
       <Card surface="surface" padding="sm" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-ink">{t('অনবোর্ডিং তথ্য (১৫ প্রশ্ন)', 'Onboarding Information (15 Questions)')}</h3>
-          <span className="text-xs text-muted tabular-nums">
-            {num(profile.onboardingAnsweredCount)} / {num(profile.onboardingTotalQuestions)} {t('সম্পন্ন', 'completed')}
-          </span>
+          <h3 className="text-sm font-bold text-ink">{t('অনবোর্ডিং চুক্তি (১৫ প্রশ্ন)', 'Onboarding agreement (15 questions)')}</h3>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted tabular-nums">
+              {num(profile.onboardingAnsweredCount)} / {num(profile.onboardingTotalQuestions)} {t('সম্পন্ন', 'answered')}
+            </span>
+            {profile.onboardingApprovedAt ? (
+              <span className="rounded-full border border-success/35 bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success">
+                {t('আপনি অনুমোদন করেছেন', 'You approved')}
+              </span>
+            ) : (
+              <span className="rounded-full border border-warning/35 bg-warning/10 px-2 py-0.5 text-[11px] font-semibold text-warning">
+                {t('অনুমোদন বাকি', 'Approval pending')}
+              </span>
+            )}
+          </div>
         </div>
 
         {profile.onboardingAnswers && profile.onboardingAnswers.some((item) => item.answer) ? (
           <dl className="grid gap-2 text-xs sm:grid-cols-2">
-            {profile.onboardingAnswers
-              .filter((item) => item.answer)
-              .map((item) => (
-                <div key={item.key} className="rounded-[var(--radius-sm)] border border-border bg-bg p-2.5">
-                  <dt className="text-[11px] font-medium text-muted">{item.questionBn}</dt>
-                  <dd className="mt-0.5 font-semibold text-ink">{item.answer}</dd>
-                </div>
-              ))}
+            {profile.onboardingAnswers.map((item, index) => (
+              <div key={item.key} className="rounded-[var(--radius-sm)] border border-border bg-bg p-2.5">
+                <dt className="text-[11px] font-medium text-muted">
+                  {num(index + 1)}. {item.questionBn}
+                </dt>
+                <dd className={item.answer ? 'mt-0.5 font-semibold text-ink' : 'mt-0.5 italic text-muted'}>
+                  {item.answer || t('অ্যাডমিন এখনো উত্তর দেননি', 'Not answered by the admin yet')}
+                </dd>
+              </div>
+            ))}
           </dl>
         ) : (
           <p className="text-xs text-muted">
-            {t('অনবোর্ডিং তথ্য এখনো অ্যাডমিন কর্তৃক হালনাগাদ করা হয়নি।', 'Onboarding answers have not been recorded yet.')}
+            {t('অনবোর্ডিং তথ্য এখনো অ্যাডমিন কর্তৃক রেকর্ড করা হয়নি।', 'The admin has not recorded the agreement yet.')}
           </p>
         )}
 
-        {capabilities.canSubmitOnboardingAnswers && (
+        {!profile.onboardingApprovedAt &&
+          profile.onboardingAnsweredCount === profile.onboardingTotalQuestions &&
+          profile.onboardingTotalQuestions > 0 && (
+            <Button
+              type="button"
+              variant="primary"
+              isLoading={busy}
+              onClick={async () => {
+                await send('/api/vendor/onboarding', {}, {
+                  bn: 'অনবোর্ডিং চুক্তি অনুমোদন করা হয়েছে।',
+                  en: 'Onboarding agreement approved.',
+                });
+              }}
+            >
+              {t('চুক্তি অনুমোদন করুন', 'Approve agreement')}
+            </Button>
+          )}
+
+        {capabilities.canSubmitOnboardingAnswers && !profile.onboardingApprovedAt && (
           <form
             className="space-y-2 border-t border-border pt-3"
             onSubmit={async (event) => {
@@ -1967,6 +2005,9 @@ export function ProfileTab({
               if (ok) setAnswers({});
             }}
           >
+            <p className="text-[11px] text-muted">
+              {t('অ্যাডমিন আপনাকে সম্পাদনার অনুমতি দিয়েছেন।', 'The admin has granted you editing permission.')}
+            </p>
             {rules.onboardingQuestions.map((question, index) => (
               <label key={question.key} className="block space-y-1 text-xs font-medium">
                 <span>
@@ -1974,7 +2015,7 @@ export function ProfileTab({
                 </span>
                 <input
                   className={inputClass}
-                  value={answers[question.key] ?? ''}
+                  value={answers[question.key] ?? profile.onboardingAnswers.find((item) => item.key === question.key)?.answer ?? ''}
                   onChange={(e) => setAnswers((current) => ({ ...current, [question.key]: e.target.value }))}
                 />
               </label>

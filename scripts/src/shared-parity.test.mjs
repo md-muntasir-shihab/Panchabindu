@@ -23,6 +23,7 @@ const IDENTICAL_SHARED_FILES = [
   'lib/i18n/ui-messages.ts',
   'lib/i18n/ui-text.ts',
   'lib/admin/admin-fetch.ts',
+  'lib/admin/vendor-onboarding-questions.ts',
   'lib/admin/storefront-settings-service.ts',
   'lib/media/csv.ts',
   'lib/media/product-image.ts',

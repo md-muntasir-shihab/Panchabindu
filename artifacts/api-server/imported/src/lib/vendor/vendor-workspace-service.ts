@@ -21,6 +21,7 @@ import {
   readPhase4BStore,
   requestVendorPayout,
   VENDOR_ONBOARDING_15_QUESTIONS,
+  writePhase4BStore,
   type VendorProfileRecord,
 } from '../admin/phase4b-service';
 import {
@@ -76,6 +77,9 @@ export interface VendorProfileDTO {
   onboardingAnsweredCount: number;
   onboardingTotalQuestions: number;
   onboardingAnswers: Array<{ key: string; questionBn: string; answer: string }>;
+  /** When the vendor confirmed the admin's answers; null until they do. */
+  onboardingApprovedAt: string | null;
+  onboardingApprovedBy: string | null;
   /** Admin note explaining a disabled capability, shown verbatim to the vendor. */
   restrictionNoteBn: string | null;
 }
@@ -735,6 +739,8 @@ export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspace
       onboardingAnsweredCount: answered,
       onboardingTotalQuestions: VENDOR_ONBOARDING_15_QUESTIONS.length,
       onboardingAnswers,
+      onboardingApprovedAt: profile.onboardingApprovedAt ?? null,
+      onboardingApprovedBy: profile.onboardingApprovedBy ?? null,
       restrictionNoteBn: getVendorRestrictionNote(profile.vendorId),
     },
     capabilities: getVendorCapabilities(profile.vendorId),
@@ -1177,47 +1183,73 @@ export function vendorRequestProfileChange(
   return { success: true, request: toRequestDTO(request) };
 }
 
-export function vendorSubmitOnboardingAnswers(
+/**
+ * The vendor's only write on the agreement: confirm it, or — when the admin has explicitly
+ * granted `canSubmitOnboardingAnswers` — correct it.
+ *
+ * Both paths live in one function so the rules (who may write, what invalidates a sign-off)
+ * cannot drift between an "approve" endpoint and an "edit" endpoint.
+ */
+export function vendorConfirmOnboardingAnswers(
   actor: ActorSecurityContext,
-  answers: Record<string, string>
+  answers?: Record<string, string>
 ): { success: boolean; errorBn?: string } {
   const profile = requireOwnProfile(actor);
   const usable = assertVendorAccountUsable(profile, true);
   if (!usable.ok) return { success: false, errorBn: usable.errorBn };
-  if (!getVendorCapabilities(profile.vendorId).canSubmitOnboardingAnswers) {
-    return capabilityDenied('অনবোর্ডিং ১৫ প্রশ্নের উত্তর');
-  }
 
-  for (const question of VENDOR_ONBOARDING_15_QUESTIONS) {
-    if ((answers[question.key] ?? '').trim().length < 2) {
-      return { success: false, errorBn: `অনবোর্ডিং ফর্ম অসম্পূর্ণ: "${question.questionBn}" এর উত্তর দিন।` };
+  const p4b = readPhase4BStore();
+  const vendor = p4b.vendors.find((item) => item.vendorId === profile.vendorId);
+  if (!vendor) return { success: false, errorBn: 'ভেন্ডর অ্যাকাউন্ট পাওয়া যায়নি।' };
+
+  if (answers) {
+    if (!getVendorCapabilities(profile.vendorId).canSubmitOnboardingAnswers) {
+      return capabilityDenied('অনবোর্ডিং ১৫ প্রশ্নের উত্তর');
     }
+    const allowed = new Set(VENDOR_ONBOARDING_15_QUESTIONS.map((question) => question.key));
+    const unknown = Object.keys(answers).filter((key) => !allowed.has(key));
+    if (unknown.length > 0) return { success: false, errorBn: 'অজানা প্রশ্নের উত্তর গ্রহণযোগ্য নয়।' };
+    const next: Record<string, string> = { ...(vendor.onboardingAnswers15 ?? {}) };
+    for (const question of VENDOR_ONBOARDING_15_QUESTIONS) {
+      const value = (answers[question.key] ?? '').trim();
+      if (value.length < 2) {
+        return { success: false, errorBn: `অনবোর্ডিং ফর্ম অসম্পূর্ণ: "${question.questionBn}" এর উত্তর দিন।` };
+      }
+      next[question.key] = value.slice(0, 1000);
+    }
+    vendor.onboardingAnswers15 = next;
+    // Edited text is no longer the text the vendor agreed to: the sign-off must be renewed.
+    vendor.onboardingApprovedAt = null;
+    vendor.onboardingApprovedBy = null;
+    writePhase4BStore(p4b);
+    auditVendorAction(
+      actor,
+      'VENDOR_ONBOARDING_ANSWERS_UPDATED',
+      profile.vendorCode,
+      `${profile.businessNameBn} (${profile.vendorCode}) অনুমোদিত অনুমতিক্রমে অনবোর্ডিং উত্তর হালনাগাদ করেছে।`
+    );
+    return { success: true };
   }
 
-  if (findPendingRequest(profile.vendorId, 'onboarding_update')) {
-    return { success: false, errorBn: 'আপনার অনবোর্ডিং তথ্য ইতিমধ্যে অ্যাডমিন যাচাইয়ের অপেক্ষায় আছে।' };
+  if (vendor.onboardingApprovedAt) {
+    return { success: false, errorBn: 'আপনি ইতিমধ্যে এই অনবোর্ডিং তথ্য অনুমোদন করেছেন।' };
+  }
+  const incomplete = VENDOR_ONBOARDING_15_QUESTIONS.some(
+    (question) => (vendor.onboardingAnswers15?.[question.key] ?? '').trim().length < 2
+  );
+  if (incomplete) {
+    return { success: false, errorBn: 'অ্যাডমিন এখনো সব ১৫টি উত্তর রেকর্ড করেননি; সম্পূর্ণ হলে আপনি অনুমোদন করতে পারবেন।' };
   }
 
-  appendVendorRequest({
-    requestId: `vsr-${Date.now()}-${cryptoRandomInt(100, 999)}`,
-    kind: 'onboarding_update',
-    vendorId: profile.vendorId,
-    vendorCode: profile.vendorCode,
-    vendorNameBn: profile.businessNameBn,
-    payload: { answers15: answers },
-    status: 'pending_review',
-    requestedByUsername: actor.username,
-    createdAt: new Date().toISOString(),
-    reviewedByUsername: null,
-    reviewedAt: null,
-    reviewNoteBn: null,
-  });
+  vendor.onboardingApprovedAt = new Date().toISOString();
+  vendor.onboardingApprovedBy = actor.username;
+  writePhase4BStore(p4b);
 
   auditVendorAction(
     actor,
-    'VENDOR_ONBOARDING_ANSWERS_SUBMITTED',
+    'VENDOR_ONBOARDING_ANSWERS_APPROVED',
     profile.vendorCode,
-    `${profile.businessNameBn} (${profile.vendorCode}) অনবোর্ডিং ১৫ প্রশ্নের উত্তর জমা দিয়েছে।`
+    `${profile.businessNameBn} (${profile.vendorCode}) অনবোর্ডিংয়ের ১৫টি উত্তর অনুমোদন করেছে।`
   );
 
   return { success: true };
