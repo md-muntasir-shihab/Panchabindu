@@ -13,6 +13,7 @@ import { ApiRequest as NextRequest, ApiResponse as NextResponse } from '@/src/li
 import { z } from 'zod';
 import { customerOwnsOrder, submitManualBkashPayment } from '@/src/lib/db/repository';
 import { normalizeBdPhone } from '@/src/lib/validators';
+import { cryptoRandomBase36 } from '@/src/lib/security/secure-id';
 import {
   appendImmutableAuditLog,
   readAdminStore,
@@ -28,7 +29,7 @@ import {
 } from '@/src/lib/security/crypto-session';
 
 function createRequestId(): string {
-  return `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  return `req_${Date.now()}_${cryptoRandomBase36(6)}`;
 }
 
 const manualBkashSubmissionSchema = z.object({

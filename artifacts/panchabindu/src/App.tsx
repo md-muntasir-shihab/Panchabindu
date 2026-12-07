@@ -3,25 +3,39 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { Route, Switch, Redirect, useLocation, useSearch, Router as WouterRouter } from 'wouter';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { lazyWithRetry } from '@/lib/lazy-with-retry';
-import NotFound from '@/pages/not-found';
-import LoadingPage from '@/pages/loading';
-import ErrorPage from '@/pages/error-page';
-import LegalPage from '@/pages/legal-page';
-import ResetPasswordPage from '@/pages/reset-password';
 import { HomepageClient } from '@/components/storefront/homepage-client';
-import { AccountClient } from '@/components/storefront/account-client';
-import { CategoryDetailClient } from '@/components/storefront/category-detail-client';
-import { CheckoutClient } from '@/components/storefront/checkout-client';
-import { ContactClient } from '@/components/storefront/contact-client';
-import { ShopCatalogClient } from '@/components/storefront/shop-catalog-client';
-import { OrderTrackingClient } from '@/components/storefront/order-tracking-client';
-import { ProductDetailClient } from '@/components/storefront/product-detail-client';
+const NotFound = lazyWithRetry(() => import('@/pages/not-found'));
+const LegalPage = lazyWithRetry(() => import('@/pages/legal-page'));
+const ResetPasswordPage = lazyWithRetry(() => import('@/pages/reset-password'));
+const AccountClient = lazyWithRetry(() =>
+  import('@/components/storefront/account-client').then((m) => ({ default: m.AccountClient })),
+);
+const CategoryDetailClient = lazyWithRetry(() =>
+  import('@/components/storefront/category-detail-client').then((m) => ({ default: m.CategoryDetailClient })),
+);
+const CheckoutClient = lazyWithRetry(() =>
+  import('@/components/storefront/checkout-client').then((m) => ({ default: m.CheckoutClient })),
+);
+const ContactClient = lazyWithRetry(() =>
+  import('@/components/storefront/contact-client').then((m) => ({ default: m.ContactClient })),
+);
+const ShopCatalogClient = lazyWithRetry(() =>
+  import('@/components/storefront/shop-catalog-client').then((m) => ({ default: m.ShopCatalogClient })),
+);
+const OrderTrackingClient = lazyWithRetry(() =>
+  import('@/components/storefront/order-tracking-client').then((m) => ({ default: m.OrderTrackingClient })),
+);
+const ProductDetailClient = lazyWithRetry(() =>
+  import('@/components/storefront/product-detail-client').then((m) => ({ default: m.ProductDetailClient })),
+);
 const AdminErpClient = lazyWithRetry(() =>
-  import('@/components/admin/admin-erp-client').then((m) => ({ default: m.AdminErpClient }))
+  import('@/components/admin/admin-erp-client').then((m) => ({ default: m.AdminErpClient })),
 );
 const VendorClient = lazyWithRetry(() =>
-  import('@/components/vendor/vendor-client').then((m) => ({ default: m.VendorClient }))
+  import('@/components/vendor/vendor-client').then((m) => ({ default: m.VendorClient })),
 );
+import LoadingPage from '@/pages/loading';
+import ErrorPage from '@/pages/error-page';
 import { PageDataRefreshContext } from '@/lib/page-data/context';
 import { applyMetadata, type PageMetadata } from '@/lib/page-data/head';
 import { ConsentBanner } from '@/lib/analytics/consent-banner';
@@ -80,7 +94,11 @@ function renderPage(data: PageDataPayload): ReactNode {
     case 'home':
       return <HomepageClient {...(p as ComponentProps<typeof HomepageClient>)} />;
     case 'account':
-      return <AccountClient {...(p as ComponentProps<typeof AccountClient>)} />;
+      return (
+        <Suspense fallback={<LoadingPage />}>
+          <AccountClient {...(p as ComponentProps<typeof AccountClient>)} />
+        </Suspense>
+      );
     case 'admin':
       return (
         <Suspense fallback={<LoadingPage />}>
@@ -88,14 +106,30 @@ function renderPage(data: PageDataPayload): ReactNode {
         </Suspense>
       );
     case 'checkout':
-      return <CheckoutClient {...(p as ComponentProps<typeof CheckoutClient>)} />;
+      return (
+        <Suspense fallback={<LoadingPage />}>
+          <CheckoutClient {...(p as ComponentProps<typeof CheckoutClient>)} />
+        </Suspense>
+      );
     case 'contact':
-      return <ContactClient {...(p as ComponentProps<typeof ContactClient>)} />;
+      return (
+        <Suspense fallback={<LoadingPage />}>
+          <ContactClient {...(p as ComponentProps<typeof ContactClient>)} />
+        </Suspense>
+      );
     case 'search':
     case 'reset-password':
-      return <ResetPasswordPage />;
+      return (
+        <Suspense fallback={<LoadingPage />}>
+          <ResetPasswordPage />
+        </Suspense>
+      );
     case 'shop':
-      return <ShopCatalogClient {...(p as ComponentProps<typeof ShopCatalogClient>)} />;
+      return (
+        <Suspense fallback={<LoadingPage />}>
+          <ShopCatalogClient {...(p as ComponentProps<typeof ShopCatalogClient>)} />
+        </Suspense>
+      );
     case 'vendor':
       return (
         <Suspense fallback={<LoadingPage />}>
@@ -103,14 +137,26 @@ function renderPage(data: PageDataPayload): ReactNode {
         </Suspense>
       );
     case 'category':
-      return <CategoryDetailClient {...(p as ComponentProps<typeof CategoryDetailClient>)} />;
+      return (
+        <Suspense fallback={<LoadingPage />}>
+          <CategoryDetailClient {...(p as ComponentProps<typeof CategoryDetailClient>)} />
+        </Suspense>
+      );
     case 'legal':
-      return <LegalPage {...(p as ComponentProps<typeof LegalPage>)} />;
+      return (
+        <Suspense fallback={<LoadingPage />}>
+          <LegalPage {...(p as ComponentProps<typeof LegalPage>)} />
+        </Suspense>
+      );
     case 'tracking':
-      return <OrderTrackingClient {...(p as ComponentProps<typeof OrderTrackingClient>)} />;
+      return (
+        <Suspense fallback={<LoadingPage />}>
+          <OrderTrackingClient {...(p as ComponentProps<typeof OrderTrackingClient>)} />
+        </Suspense>
+      );
     case 'product':
       return (
-        <>
+        <Suspense fallback={<LoadingPage />}>
           {data.jsonLd ? (
             <script
               type="application/ld+json"
@@ -118,10 +164,14 @@ function renderPage(data: PageDataPayload): ReactNode {
             />
           ) : null}
           <ProductDetailClient {...(p as ComponentProps<typeof ProductDetailClient>)} />
-        </>
+        </Suspense>
       );
     default:
-      return <NotFound />;
+      return (
+        <Suspense fallback={<LoadingPage />}>
+          <NotFound />
+        </Suspense>
+      );
   }
 }
 
@@ -201,7 +251,11 @@ function Router() {
         <Route path="/order-tracking" component={KeyedPage} />
         <Route path="/order-tracking/:orderNo" component={KeyedPage} />
         <Route path="/product/:slug" component={KeyedPage} />
-        <Route component={NotFound} />
+        <Route>
+          <Suspense fallback={<LoadingPage />}>
+            <NotFound />
+          </Suspense>
+        </Route>
       </Switch>
     </RoutedErrorBoundary>
   );

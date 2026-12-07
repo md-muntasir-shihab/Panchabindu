@@ -254,7 +254,7 @@ test('Customer Default Delivery Area profile lookup & geo auto-sync by phone + W
 
   // Verify WORKSPACE_ACTIONS parity with app/api/admin/workspace/route.ts
   const routeSource = fs.readFileSync(
-    'artifacts/api-server/imported/app/api/admin/workspace/route.ts',
+    new URL('../../../app/api/admin/workspace/route.ts', import.meta.url),
     'utf8',
   );
   const schemaOperations = [

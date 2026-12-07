@@ -345,6 +345,11 @@ export function getSqlMigrationsManifest(): SqlMigrationManifestItem[] {
       titleBn: 'নিরাপদ ছবি আপলোড ও স্টোরেজ অনুমতি', titleEn: 'Managed media storage access',
       tablesCovered: [], rlsEnforced: true, appendOnlyTriggers: false,
     },
+    {
+      migrationId: '0011', fileName: '0011_geo_thana_expansion.sql',
+      titleBn: 'নতুন অনুমোদিত উপজেলা ও মেট্রোপলিটন থানা সম্প্রসারণ', titleEn: 'Geo upazila and metropolitan thana expansion',
+      tablesCovered: ['upazilas'], rlsEnforced: true, appendOnlyTriggers: false,
+    },
   ];
 }
 

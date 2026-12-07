@@ -13,6 +13,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store';
+import { cryptoRandomBase36 } from '../security/secure-id';
 import type { CourierProvider, OrderStatus } from '../../types/database.types';
 import type { Poisha } from '../../types/domain';
 import type { ActorSecurityContext } from '../../types/permissions';
@@ -1260,7 +1261,7 @@ export function dispatchSecurityOtpNotification(params: {
   const sanitizedMessagePreview = redactOtpAndSecretsFromPreview(rawMessage);
 
   const logRecord: NotificationDeliveryLogRecord = {
-    deliveryId: `ndel-otp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    deliveryId: `ndel-otp-${Date.now()}-${cryptoRandomBase36(4)}`,
     category: 'SECURITY_OTP',
     channel: 'HTTP_SMS_ADAPTER_PLACEHOLDER',
     recipientMasked: maskPhoneNumberForLog(params.recipientPhone),
@@ -1312,7 +1313,7 @@ export function dispatchTransactionalOrderNotificationSafe(params: {
 
   // 1. Always create In-App Notification first
   const inAppNotification: InAppNotificationRecord = {
-    notificationId: `inapp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    notificationId: `inapp-${Date.now()}-${cryptoRandomBase36(4)}`,
     targetRoleOrUser: params.recipientPhone,
     orderNo: params.orderNo,
     titleBn: params.eventTitleBn,
@@ -1360,7 +1361,7 @@ export function dispatchTransactionalOrderNotificationSafe(params: {
           : 'QUEUED_PROVIDER_PLACEHOLDER';
 
       const entry: NotificationDeliveryLogRecord = {
-        deliveryId: `ndel-tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        deliveryId: `ndel-tx-${Date.now()}-${cryptoRandomBase36(4)}`,
         category: 'TRANSACTIONAL_ORDER',
         channel: ch,
         recipientMasked: maskPhoneNumberForLog(params.recipientPhone),
@@ -1380,7 +1381,7 @@ export function dispatchTransactionalOrderNotificationSafe(params: {
     } catch (err) {
       // Fault Isolation: Catch and log provider failure so Order/Payment transaction never fails!
       const failedEntry: NotificationDeliveryLogRecord = {
-        deliveryId: `ndel-err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        deliveryId: `ndel-err-${Date.now()}-${cryptoRandomBase36(4)}`,
         category: 'TRANSACTIONAL_ORDER',
         channel: ch,
         recipientMasked: maskPhoneNumberForLog(params.recipientPhone),

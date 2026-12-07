@@ -50,6 +50,7 @@ Disabled operations remain DENY even for super_admin. This is an executable regr
 | run_phase5_audit | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | run_scheduled_job_now | DENY | DENY | DENY | DENY | DENY | DENY | DENY |
 | save_or_revoke_credential | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
+| send_test_notification_email | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | set_product_status | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | settle_courier_remittance | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | simulate_automation_rule | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
@@ -66,9 +67,11 @@ Disabled operations remain DENY even for super_admin. This is an executable regr
 | update_full_order | DENY | DENY | DENY | DENY | ALLOW | ALLOW | ALLOW |
 | update_inquiry_status | DENY | DENY | DENY | DENY | ALLOW | DENY | ALLOW |
 | update_message_template | DENY | DENY | DENY | DENY | ALLOW | DENY | ALLOW |
+| update_notification_email_settings | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | update_order_courier_meta | DENY | DENY | DENY | DENY | ALLOW | ALLOW | ALLOW |
 | update_print_config | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | update_storefront_content | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
+| update_user_profile | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | upsert_blacklist | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | upsert_category | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | upsert_district_rate | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |

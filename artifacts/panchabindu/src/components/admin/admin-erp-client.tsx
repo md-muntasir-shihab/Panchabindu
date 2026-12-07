@@ -21,7 +21,9 @@ import { TwoFactorSetup } from '@/components/security/two-factor-setup';
 import { Link } from 'wouter';
 import { adminApiRequest, type AdminFetchOptions } from '@/lib/admin/admin-fetch';
 import { lazyWithRetry } from '@/lib/lazy-with-retry';
+import { cryptoRandomBase36 } from '@/lib/security/secure-id';
 import { resolveWorkspaceLoadOutcome } from '@/lib/admin/workspace-load-state';
+import type { AdminTabKey } from './admin-types';
 
 /**
  * Custom API request wrapper for Admin ERP dashboard.
@@ -141,23 +143,11 @@ import {
 import { useLocaleStore } from '@/store/use-locale-store';
 import { Badge, Button, Card, FunctionInfoBadge, Input } from '../ui/primitives';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
-import { PrintEnginePanel } from './print-engine-panel';
-import { CrmContactsPanel } from './crm-contacts-panel';
-import { MessagingHubPanel, type MessagingHubSubTab } from './messaging-hub-panel';
-import { SyncHealthPanel } from './sync-health-panel';
-import { Courier360AndRatesPanel } from './courier-and-escrow-panel';
-import { VendorsHubPanel, type VendorsHubSubTab } from './vendors-hub-panel';
-import {
-  VendorPayoutsLedgerPanel,
-  type PayoutsLedgerSubTab,
-} from './vendor-payouts-ledger-panel';
+import type { MessagingHubSubTab } from './messaging-hub-panel';
+import type { VendorsHubSubTab } from './vendors-hub-panel';
+import type { PayoutsLedgerSubTab } from './vendor-payouts-ledger-panel';
 import type { AdminPayoutStatus } from '@/lib/vendor/vendor-types';
-import {
-  FinanceProduct360AndExpensesPanel,
-  SuperAdminControlCenterPanel,
-} from './phase4c-panels';
-import { Phase5ReadinessPanel } from './phase5-readiness-panel';
-import { UsersRbacPanel, type SecurityResetTarget } from './users-rbac-panel';
+import type { SecurityResetTarget } from './users-rbac-panel';
 import type {
   ConsignmentLifecycleDryRunDTO,
   Phase5AuditReportDTO,
@@ -165,15 +155,52 @@ import type {
 } from '@/lib/admin/phase5-service';
 import type { Phase6WorkspaceOverviewDTO } from '@/lib/admin/phase6-service';
 import type { Phase7WorkspaceOverviewDTO } from '@/lib/admin/phase7-service';
-import { ProductManagementStudioPanel } from './product-studio-panel';
 import { OperationalHelpModal } from './operational-help-modal';
 import { AdminNotificationCenter } from './admin-notification-center';
+const PrintEnginePanel = lazyWithRetry(() =>
+  import('./print-engine-panel').then((m) => ({ default: m.PrintEnginePanel })),
+);
+const CrmContactsPanel = lazyWithRetry(() =>
+  import('./crm-contacts-panel').then((m) => ({ default: m.CrmContactsPanel })),
+);
+const MessagingHubPanel = lazyWithRetry(() =>
+  import('./messaging-hub-panel').then((m) => ({ default: m.MessagingHubPanel })),
+);
+const SyncHealthPanel = lazyWithRetry(() =>
+  import('./sync-health-panel').then((m) => ({ default: m.SyncHealthPanel })),
+);
+const Courier360AndRatesPanel = lazyWithRetry(() =>
+  import('./courier-and-escrow-panel').then((m) => ({ default: m.Courier360AndRatesPanel })),
+);
+const VendorsHubPanel = lazyWithRetry(() =>
+  import('./vendors-hub-panel').then((m) => ({ default: m.VendorsHubPanel })),
+);
+const VendorPayoutsLedgerPanel = lazyWithRetry(() =>
+  import('./vendor-payouts-ledger-panel').then((m) => ({ default: m.VendorPayoutsLedgerPanel })),
+);
+const FinanceProduct360AndExpensesPanel = lazyWithRetry(() =>
+  import('./phase4c-panels').then((m) => ({ default: m.FinanceProduct360AndExpensesPanel })),
+);
+const SuperAdminControlCenterPanel = lazyWithRetry(() =>
+  import('./phase4c-panels').then((m) => ({ default: m.SuperAdminControlCenterPanel })),
+);
+const Phase5ReadinessPanel = lazyWithRetry(() =>
+  import('./phase5-readiness-panel').then((m) => ({ default: m.Phase5ReadinessPanel })),
+);
+const UsersRbacPanel = lazyWithRetry(() =>
+  import('./users-rbac-panel').then((m) => ({ default: m.UsersRbacPanel })),
+);
+const ProductManagementStudioPanel = lazyWithRetry(() =>
+  import('./product-studio-panel').then((m) => ({ default: m.ProductManagementStudioPanel })),
+);
+const CourierBulkCsvPanel = lazyWithRetry(() =>
+  import('./courier-bulk-csv-panel').then((m) => ({ default: m.CourierBulkCsvPanel })),
+);
 // The dashboard pulls in the chart/animation layer, which the storefront never needs, so it is
 // split into its own chunk and requested only when an admin actually lands on it.
 const AdminCommandDashboard = lazyWithRetry(() =>
   import('./admin-command-dashboard').then((module) => ({ default: module.AdminCommandDashboard })),
 );
-import { CourierBulkCsvPanel } from './courier-bulk-csv-panel';
 import {
   OrderDispatchSheet,
   type DispatchSheetMode,
@@ -208,23 +235,6 @@ import type { StockIntakeVariantDTO } from '@/lib/admin/phase4c-service';
 export interface AdminErpClientProps {
   siteSettings: PublicSafeSiteSettingsDTO;
 }
-
-export type AdminTabKey =
-  | 'dashboard'
-  | 'orders_grid'
-  | 'smart_order_entry'
-  | 'print_engine'
-  | 'courier_360'
-  | 'vendors_hub'
-  | 'vendor_payouts'
-  | 'product_studio'
-  | 'finance_product360'
-  | 'crm_contacts'
-  | 'messaging_hub'
-  | 'sync_health'
-  | 'control_center'
-  | 'users_and_rbac'
-  | 'phase5_readiness';
 
 type EnrichedOrderRow = Partial<OrderGridRowDTO> & {
   callAttempts: number;
@@ -1381,7 +1391,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const createSmartDraftKey = () =>
     typeof globalThis.crypto?.randomUUID === 'function'
       ? globalThis.crypto.randomUUID()
-      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      : `${Date.now().toString(36)}-${cryptoRandomBase36(8)}`;
   const smartDraftKeyRef = React.useRef<string>(createSmartDraftKey());
   const smartLookupSeqRef = React.useRef<number>(0);
 
@@ -4175,6 +4185,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             TAB 4: USERS, OPTIONAL 2FA & GRANULAR RBAC MATRIX
            ================================================================== */}
         {activeTab === 'users_and_rbac' && (
+          <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
           <UsersRbacPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
@@ -4202,12 +4213,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             onActionFeedback={setActionFeedback}
             onRefreshWorkspace={fetchWorkspace}
           />
+          </React.Suspense>
         )}
 
         {/* ==================================================================
             TAB 5: PHASE 4B — A4 3-PART & 4x6 THERMAL PRINT ENGINE (MODULE B & O)
            ================================================================== */}
         {activeTab === 'print_engine' && snapshot.printConfig && (
+          <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
           <PrintEnginePanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
@@ -4221,6 +4234,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             siteSettings={siteSettings}
             onRefreshWorkspace={fetchWorkspace}
           />
+          </React.Suspense>
         )}
 
         {/* ==================================================================
@@ -4229,6 +4243,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         {activeTab === 'courier_360' &&
           !isVendor &&
           snapshot.courier360 && (
+            <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
             <Courier360AndRatesPanel
               locale={locale}
               isSuperAdmin={isSuperAdmin}
@@ -4242,12 +4257,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               orders={orders}
               onRefreshWorkspace={fetchWorkspace}
             />
+            </React.Suspense>
           )}
 
         {/* ==================================================================
             TAB: VENDORS HUB (Directory, 360° Profiles, Approvals & Performance)
            ================================================================== */}
         {activeTab === 'vendors_hub' && !isVendor && (
+          <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
           <VendorsHubPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
@@ -4301,12 +4318,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               setVendorsStatusFilter('all');
             }}
           />
+          </React.Suspense>
         )}
 
         {/* ==================================================================
             TAB: VENDOR PAYOUTS & ESCROW LEDGER
            ================================================================== */}
         {activeTab === 'vendor_payouts' && (isSuperAdmin || Boolean(snapshot.vendorEscrow)) && (
+          <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
           <VendorPayoutsLedgerPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
@@ -4331,12 +4350,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             }}
             onConsumeDeepLink={() => setPayoutsOpenCreateMode(null)}
           />
+          </React.Suspense>
         )}
 
         {/* ==================================================================
             TAB: PRODUCT & CATEGORY STUDIO (CRUD, 3-TIER PRICING, REVIEWS & LINKAGE)
            ================================================================== */}
         {activeTab === 'product_studio' && (
+          <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
           <ProductManagementStudioPanel
             products={(snapshot.products || []) as InternalProductRecord[]}
             categories={snapshot.categories || []}
@@ -4353,12 +4374,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             userRole={currentUser.roleSlug}
             locale={locale}
           />
+          </React.Suspense>
         )}
 
         {/* ==================================================================
             TAB: FINANCE, MONEY MAP, ACCOUNTING, VAT & PROMOS
            ================================================================== */}
         {activeTab === 'finance_product360' && (
+          <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
           <FinanceProduct360AndExpensesPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
@@ -4376,12 +4399,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             availableOrderNos={orders.map((o) => o.orderNo!).filter(Boolean)}
             onRefreshWorkspace={fetchWorkspace}
           />
+          </React.Suspense>
         )}
 
         {/* ==================================================================
             TAB: CRM & CONTACTS (Unified Directory, Cart Recovery & Blacklist)
            ================================================================== */}
         {activeTab === 'crm_contacts' && !isVendor && (
+          <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
           <CrmContactsPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
@@ -4412,12 +4437,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             }}
             onRefreshWorkspace={fetchWorkspace}
           />
+          </React.Suspense>
         )}
 
         {/* ==================================================================
             TAB: MESSAGING HUB (Customer Inbox, Vendor Inbox & Templates)
            ================================================================== */}
         {activeTab === 'messaging_hub' && !isVendor && (
+          <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
           <MessagingHubPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
@@ -4443,12 +4470,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             automationLogs={snapshot.automationLogs ?? []}
             onRefreshWorkspace={fetchWorkspace}
           />
+          </React.Suspense>
         )}
 
         {/* ==================================================================
             TAB: SYNC, LIVE HEALTH & ANALYTICS (System & Security)
            ================================================================== */}
         {activeTab === 'sync_health' && isSuperAdmin && (
+          <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
           <SyncHealthPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
@@ -4457,12 +4486,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             orders={orders}
             onRefreshWorkspace={fetchWorkspace}
           />
+          </React.Suspense>
         )}
 
         {/* ==================================================================
             TAB: SUPER ADMIN CONTROL CENTER, CREDENTIALS, CRON & BACKUPS
            ================================================================== */}
         {activeTab === 'control_center' && isSuperAdmin && (
+          <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
           <SuperAdminControlCenterPanel
             siteSettings={snapshot.siteSettings!}
             maskedCredentials={snapshot.maskedCredentials ?? []}
@@ -4473,12 +4504,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             onRefreshWorkspace={fetchWorkspace}
             locale={locale}
           />
+          </React.Suspense>
         )}
 
         {/* ==================================================================
             TAB: PRE-LAUNCH SECURITY AUDIT & GO-LIVE CENTER
            ================================================================== */}
         {activeTab === 'phase5_readiness' && isSuperAdmin && (
+            <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
             <Phase5ReadinessPanel
               locale={locale}
               initialAuditReport={snapshot.phase5Audit ?? null}
@@ -4486,6 +4519,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               initialLifecycleDryRun={snapshot.phase5LifecycleDryRun ?? null}
               onRefreshWorkspace={fetchWorkspace}
             />
+            </React.Suspense>
           )}
 
       </main>
@@ -4634,6 +4668,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             : 'Courier Bulk CSV Export & Auto-Sync Studio'
         }
       >
+        <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
         <CourierBulkCsvPanel
           orders={orders}
           siteSettings={siteSettings}
@@ -4664,6 +4699,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             }
           }}
         />
+        </React.Suspense>
       </ResponsiveSheet>
 
       {/* =====================================================================

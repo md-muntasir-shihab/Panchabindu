@@ -16,6 +16,7 @@ export const WORKSPACE_ACTIONS = {
   update_message_template: ['messaging', 'update'], preview_order_message: ['messaging', 'read'],
   toggle_automation_rule: ['automation', 'update'], simulate_automation_rule: ['automation', 'update'],
   trigger_sheets_sync: ['google_sync', 'update'], save_or_revoke_credential: ['settings_control_center', 'update'],
+  update_notification_email_settings: ['settings_control_center', 'update'], send_test_notification_email: ['settings_control_center', 'update'],
   update_storefront_content: ['settings_control_center', 'update'], update_branding_thresholds: ['settings_control_center', 'update'], run_scheduled_job_now: ['settings_control_center', 'update'],
   sync_courier_tracking: ['couriers', 'update'], run_phase5_audit: ['settings_control_center', 'read'],
   inspect_role_sanitization: ['users_security', 'read'], run_consignment_lifecycle_dry_run: ['settings_control_center', 'read'],
@@ -23,13 +24,13 @@ export const WORKSPACE_ACTIONS = {
   simulate_courier_webhook: ['settings_control_center', 'update'], reconcile_courier_csv: ['finance', 'update'],
   moderate_product_review: ['catalog', 'update'], create_system_backup_snapshot: ['settings_control_center', 'create'],
   submit_consignment_lot: ['inventory', 'create'], review_consignment_lot: ['inventory', 'update'],
+  record_admin_consignment_intake: ['inventory', 'update'], set_product_status: ['catalog', 'update'],
   submit_price_proposal: ['vendors', 'update'], resolve_price_proposal: ['vendors', 'update'],
   create_flash_campaign: ['promos', 'create'], promote_matured_escrow: ['finance', 'update'],
   upsert_supplier_offer: ['vendors', 'update'], split_order_fulfillment_groups: ['orders', 'update'],
   create_ledger_reversal: ['finance', 'create'], resolve_ledger_reversal: ['finance', 'update'],
   execute_customer_refund: ['finance', 'update'], resolve_customer_refund: ['finance', 'update'],
   upsert_product: ['catalog', 'update'], delete_product: ['catalog', 'delete'], upsert_category: ['catalog', 'update'],
-  set_product_status: ['catalog', 'update'],
   update_inquiry_status: ['messaging', 'update'], update_about_contact_settings: ['settings_control_center', 'update'],
   review_manual_bkash: ['finance', 'update'], input_manual_mfs: ['finance', 'create'],
   // এক ধাপে দাবি তৈরি + যাচাই: টাকা যোগ হয়, তাই finance:update দরকার।
@@ -49,6 +50,6 @@ export function canExecuteWorkspaceAction(ctx: ActorSecurityContext | null, oper
   const [module, action] = WORKSPACE_ACTIONS[operation as keyof typeof WORKSPACE_ACTIONS];
   // Catalog editing is cost-bearing; a separate field-safe staff editor remains gated.
   // generate_print_slips enforces server-side Part 3 redaction for non-super_admin roles with print_engine:create.
-  if (['upsert_product', 'upsert_category', 'set_product_status', 'delete_product', 'upsert_blacklist', 'record_manual_courier_remittance', 'record_manual_vendor_ledger', 'direct_vendor_payout', 'trigger_sheets_sync', 'create_system_backup_snapshot'].includes(operation) && ctx.roleSlug !== 'super_admin') return false;
+  if (['upsert_product', 'upsert_category', 'set_product_status', 'delete_product', 'upsert_blacklist', 'record_manual_courier_remittance', 'record_manual_vendor_ledger', 'direct_vendor_payout', 'trigger_sheets_sync', 'create_system_backup_snapshot', 'update_notification_email_settings', 'send_test_notification_email'].includes(operation) && ctx.roleSlug !== 'super_admin') return false;
   return hasModulePermission(ctx, module, action);
 }

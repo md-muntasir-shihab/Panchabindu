@@ -1,14 +1,9 @@
-'use client';
-
 // src/store/use-locale-store.ts
-// Hydration-Safe Bilingual Toggle Store using React 18/19 useSyncExternalStore
+// Server-side zero-dependency locale store compatible with localized-fetch and unit tests.
 
-import * as React from 'react';
-import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
 import { DICTIONARIES, type Dictionary, type Locale } from '../lib/i18n/dictionaries';
 
-interface LocaleState {
+export interface LocaleState {
   locale: Locale;
   adminLocale: Locale;
   setLocale: (locale: Locale) => void;
@@ -18,38 +13,47 @@ interface LocaleState {
   t: () => Dictionary;
 }
 
-export const useLocaleStoreBase = create<LocaleState>()(
-  persist(
-    (set, get) => ({
-      locale: 'bn',
-      adminLocale: 'en',
-      setLocale: (locale) => set({ locale }),
-      toggleLocale: () => set((state) => ({ locale: state.locale === 'bn' ? 'en' : 'bn' })),
-      setAdminLocale: (adminLocale) => set({ adminLocale }),
-      toggleAdminLocale: () =>
-        set((state) => ({ adminLocale: state.adminLocale === 'bn' ? 'en' : 'bn' })),
-      t: () => DICTIONARIES[get().locale],
-    }),
-    {
-      name: 'bongoconsign-locale-v2',
-    }
-  )
-);
+type Listener = (state: LocaleState, prevState: LocaleState) => void;
+const listeners = new Set<Listener>();
 
-const serverLocaleState: LocaleState = {
+let currentState: LocaleState = {
   locale: 'bn',
   adminLocale: 'en',
-  setLocale: (loc) => useLocaleStoreBase.getState().setLocale(loc),
-  toggleLocale: () => useLocaleStoreBase.getState().toggleLocale(),
-  setAdminLocale: (loc) => useLocaleStoreBase.getState().setAdminLocale(loc),
-  toggleAdminLocale: () => useLocaleStoreBase.getState().toggleAdminLocale(),
-  t: () => DICTIONARIES['bn'],
+  setLocale: (locale: Locale) => {
+    const prev = currentState;
+    currentState = { ...currentState, locale };
+    listeners.forEach((l) => l(currentState, prev));
+  },
+  toggleLocale: () => {
+    currentState.setLocale(currentState.locale === 'bn' ? 'en' : 'bn');
+  },
+  setAdminLocale: (adminLocale: Locale) => {
+    const prev = currentState;
+    currentState = { ...currentState, adminLocale };
+    listeners.forEach((l) => l(currentState, prev));
+  },
+  toggleAdminLocale: () => {
+    currentState.setAdminLocale(currentState.adminLocale === 'bn' ? 'en' : 'bn');
+  },
+  t: () => DICTIONARIES[currentState.locale],
+};
+
+export const useLocaleStoreBase = {
+  getState: (): LocaleState => currentState,
+  setState: (partial: Partial<LocaleState> | ((state: LocaleState) => Partial<LocaleState>)): void => {
+    const prev = currentState;
+    const nextPartial = typeof partial === 'function' ? partial(currentState) : partial;
+    currentState = { ...currentState, ...nextPartial };
+    listeners.forEach((l) => l(currentState, prev));
+  },
+  subscribe: (listener: Listener): (() => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  },
 };
 
 export function useLocaleStore<T>(selector: (state: LocaleState) => T): T {
-  return React.useSyncExternalStore(
-    useLocaleStoreBase.subscribe,
-    () => selector(useLocaleStoreBase.getState()),
-    () => selector(serverLocaleState)
-  );
+  return selector(currentState);
 }

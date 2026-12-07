@@ -172,7 +172,7 @@ test('HTTP workspace denies vendor, staff catalog/Part3/finance actions and hide
 
 test('secure reset is random, short lived, replay protected and revokes old sessions', () => {
   const admin = getActorSecurityContext('usr-super-admin')!;
-  const created = createAdminUserBySuperAdmin(admin, { username: `reset_${Date.now()}`, displayNameBn: 'Synthetic Reset', displayNameEn: 'Synthetic Reset', roleSlug: 'marketing_manager' });
+  const created = createAdminUserBySuperAdmin(admin, { username: `reset_${Date.now()}`, email: `reset_${Date.now()}@panchabindu.test`, displayNameBn: 'Synthetic Reset', displayNameEn: 'Synthetic Reset', roleSlug: 'marketing_manager' });
   assert.ok(created.user && created.oneTimeTempPassword);
   assert.ok(created.oneTimeTempPassword.length >= 32);
   const old = createAdminSession({ ...admin, userId: created.user.userId });
@@ -207,7 +207,7 @@ test('enrollment sessions cannot access workspace, target another user or bypass
 
 test('enrollment HTTP flow rotates its one-use session and never re-enrolls an active user', async () => {
   const admin = getActorSecurityContext('usr-super-admin')!;
-  const created = createAdminUserBySuperAdmin(admin, { username: `gate_${Date.now()}`, displayNameBn: 'Synthetic Gate', displayNameEn: 'Synthetic Gate', roleSlug: 'marketing_manager' });
+  const created = createAdminUserBySuperAdmin(admin, { username: `gate_${Date.now()}`, email: `gate_${Date.now()}@panchabindu.test`, displayNameBn: 'Synthetic Gate', displayNameEn: 'Synthetic Gate', roleSlug: 'marketing_manager' });
   assert.ok(created.user && created.oneTimeTempPassword);
   const login = await authPost(request('/api/admin/auth', { action: 'login', username: created.user.username, password: created.oneTimeTempPassword }));
   const gate = await login.json();

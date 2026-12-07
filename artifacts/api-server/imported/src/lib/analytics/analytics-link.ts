@@ -16,7 +16,12 @@
 import { readPhase6Store, writePhase6Store } from '../admin/phase6-service';
 import { readErpState } from '../db/repository';
 import { findCustomerIdsByPhone } from '../security/crypto-session';
-import type { AnalyticsEventRecord } from './analytics-repository';
+import type {
+  AnalyticsConsentChoice,
+  AnalyticsConsentRecord,
+  AnalyticsEventRecord,
+  AnalyticsVisitorLink,
+} from './analytics-types';
 import { normalizeBdPhone } from '../validators';
 
 /** Must match CONSENT_COOKIE in artifacts/panchabindu/src/lib/analytics/tracker.ts. */
@@ -24,19 +29,11 @@ export const CONSENT_COOKIE = 'pb_analytics_consent';
 const CONSENT_VERSION = 1;
 const VID_RE = /^[0-9a-fA-F-]{8,64}$/;
 
-/** The cookie records a positive choice only, so a decline can never reach the storage layer. */
-export type AnalyticsConsentChoice = 'accept' | 'choose';
-
-export interface AnalyticsVisitorLink {
-  customerId: string;
-  linkedAt: string;
-}
-
-export interface AnalyticsConsentRecord {
-  choice: AnalyticsConsentChoice;
-  version: number;
-  recordedAt: string;
-}
+export type {
+  AnalyticsConsentChoice,
+  AnalyticsVisitorLink,
+  AnalyticsConsentRecord,
+};
 
 /** True only for an explicit positive choice mirrored into the first-party cookie. */
 export function hasAnalyticsConsent(request: { headers: { get(name: string): string | null } }): boolean {

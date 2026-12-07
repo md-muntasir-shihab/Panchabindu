@@ -4,21 +4,10 @@
  *
  * Asia/Dhaka is UTC+6 with no DST, so a fixed offset is sufficient for day keys.
  */
-import {
-  ANALYTICS_RAW_RETENTION_DAYS,
-  type AnalyticsEventRecord,
-} from './analytics-repository';
+import { ANALYTICS_RAW_RETENTION_DAYS } from './analytics-repository';
+import type { AnalyticsDailyRow, AnalyticsEventRecord } from './analytics-types';
 
-export interface AnalyticsDailyRow {
-  /** YYYY-MM-DD in Asia/Dhaka */
-  day: string;
-  views: number;
-  sessions: number;
-  addToCarts: number;
-  productViews: number;
-  dwellMs: number;
-  errors: number;
-}
+export type { AnalyticsDailyRow };
 
 /** Longest rollup history kept: two years of daily rows is a few tens of KB. */
 export const ANALYTICS_DAILY_MAX_DAYS = 730;

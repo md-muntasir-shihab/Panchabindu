@@ -43,6 +43,7 @@ test('Phase 4A Case 1: Strict Login, First-Login Gate, and Super Admin User Crea
   const newUsername = `staff_${Date.now().toString().slice(-5)}`;
   const created = createAdminUserBySuperAdmin(adminCtx, {
     username: newUsername,
+    email: `${newUsername}@panchabindu.test`,
     displayNameBn: 'টেস্ট স্টাফ',
     displayNameEn: 'Test Staff',
     roleSlug: 'marketing_manager',
@@ -692,12 +693,13 @@ test('Smart Order Entry: rejects archived products and incorporates repeat-retur
 
 test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Module RBAC Enforcement & Self-Service Updates', () => {
   const superAdminCtx = getActorSecurityContext('usr-super-admin')!;
-  const suffix = Date.now().toString().slice(-6);
+  const suffix = `${Date.now().toString().slice(-6)}_b`;
   const customUsername = `vnd_custom_${suffix}`;
 
   // 1. Create a vendor login directly with a custom 8+ char password & no forced gate/2FA
   const createdVendorUser = createAdminUserBySuperAdmin(superAdminCtx, {
     username: customUsername,
+    email: `${customUsername}@panchabindu.test`,
     displayNameBn: 'ভেন্ডর ম্যানেজার',
     displayNameEn: 'Vendor Manager',
     roleSlug: 'vendor',
@@ -811,6 +813,7 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   // 5. Non-2FA Super Admin can set_password without TOTP deadlock & reset_2fa preserves require2fa
   const non2faAdminRes = createAdminUserBySuperAdmin(superAdminCtx, {
     username: `sa_no2fa_${suffix}`,
+    email: `sa_no2fa_${suffix}@panchabindu.test`,
     displayNameBn: 'নন-২এফএ অ্যাডমিন',
     displayNameEn: 'Non 2FA Admin',
     roleSlug: 'super_admin',
@@ -832,6 +835,7 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   // Create a 2FA-required staff user, ensure reset_2fa preserves require2fa while resetting totpEnrolled
   const staff2fa = createAdminUserBySuperAdmin(non2faAdminCtx, {
     username: `stf_2fa_${suffix}`,
+    email: `stf_2fa_${suffix}@panchabindu.test`,
     displayNameBn: '২এফএ স্টাফ',
     displayNameEn: '2FA Staff',
     roleSlug: 'packaging_manager',
@@ -902,217 +906,94 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   });
 });
 
-
-test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Module RBAC Enforcement & Self-Service Updates', () => {
+test('createSmartAdminOrder and updateFullOrderDetails enforce actor maxDiscountBp and separate duplicateOverrideReason from addressOverrideReason', async () => {
+  const { updateFullOrderDetails } = await import('./phase4a-service');
   const superAdminCtx = getActorSecurityContext('usr-super-admin')!;
-  const suffix = Date.now().toString().slice(-6);
-  const customUsername = `vnd_custom_${suffix}`;
+  const cappedStaffCtx = { ...superAdminCtx, maxDiscountBp: 500 }; // 5% ceiling
 
-  // 1. Create a vendor login directly with a custom 8+ char password & no forced gate/2FA
-  const createdVendorUser = createAdminUserBySuperAdmin(superAdminCtx, {
-    username: customUsername,
-    displayNameBn: 'ভেন্ডর ম্যানেজার',
-    displayNameEn: 'Vendor Manager',
-    roleSlug: 'vendor',
-    vendorId: '00000000-0000-4000-8000-000000000901',
-    maxDiscountBp: 500,
-    initialPassword: 'Pass#1234',
-    mustChangePassword: false,
-    require2fa: false,
+  const erpBefore = readErpState();
+  const product = erpBefore.products.find(
+    (p) => p.productId === '00000000-0000-4000-8000-000000000101'
+  )!;
+  const variant = product.variants[0]!;
+  variant.stockOnHand = Math.max(variant.stockOnHand, 20);
+  variant.stockAvailable = Math.max(variant.stockAvailable, 20);
+  writeErpState(erpBefore);
+
+  const subtotal = variant.salePricePoisha;
+  const maxFivePercent = Math.floor((subtotal * 500) / 10000);
+  const overCapDiscount = maxFivePercent + 100;
+  const validDiscount = Math.min(maxFivePercent, variant.platformMarginPoisha);
+
+  const baseInput = {
+    customerName: 'ডিসকাউন্ট টেস্ট গ্রাহক',
+    customerPhone: '01755556666',
+    districtId: 47,
+    upazilaId: 365,
+    streetAddress: 'বাড়ি ১০, রোড ৪, বনানী আবাসিক এলাকা',
+    landmark: 'কামাল আতাতুর্ক এভিনিউ মোড়',
+    source: 'facebook' as const,
+    deliveryMethod: 'courier' as const,
+    paymentMethod: 'cod' as const,
+    advancePaidPoisha: 0,
+    customerNote: '',
+    internalStaffNote: 'Discount cap test',
+    duplicateOverrideReason: 'গ্রাহক আলাদা গিফট অর্ডার নিশ্চিত করেছেন',
+    items: [{ productId: product.productId, variantId: variant.variantId, quantity: 1 }],
+  };
+
+  // Exceeding actor maxDiscountBp must be rejected before creating an order
+  const rejectedCreate = createSmartAdminOrder(cappedStaffCtx, {
+    ...baseInput,
+    idempotencyKey: `disc-cap-reject-${Date.now()}`,
+    customDiscountPoisha: overCapDiscount,
   });
-  assert.equal(createdVendorUser.success, true, createdVendorUser.errorBn);
-  assert.equal(createdVendorUser.passwordSet, true);
-  assert.equal(createdVendorUser.oneTimeTempPassword, undefined);
-  assert.equal(createdVendorUser.user?.mustChangePassword, false);
-  assert.equal(createdVendorUser.user?.require2fa, false);
+  assert.equal(rejectedCreate.success, false);
+  assert.match(rejectedCreate.errorBn ?? '', /ডিসকাউন্ট সীমা অতিক্রম করেছে/);
 
-  const vendorUserId = createdVendorUser.user!.userId;
-  const directLogin = authenticateAdminUser({
-    username: customUsername,
-    password: 'Pass#1234',
+  // Within maxDiscountBp succeeds, applies discount, and records duplicateOverrideReason separately from addressOverrideReason
+  const acceptedCreate = createSmartAdminOrder(cappedStaffCtx, {
+    ...baseInput,
+    idempotencyKey: `disc-cap-ok-${Date.now()}`,
+    customDiscountPoisha: validDiscount,
   });
-  assert.equal(directLogin.success, true, directLogin.errorBn);
-  assert.equal(directLogin.requiresFirstLoginGate, false);
+  assert.equal(acceptedCreate.success, true, acceptedCreate.errorBn);
+  const orderNo = acceptedCreate.orderNo!;
 
-  // 2. Super Admin edits name, role, maxDiscountBp, and tests self/last-super-admin protection
-  const editedUser = updateAdminUserBySuperAdmin(superAdminCtx, {
-    targetUserId: vendorUserId,
-    displayNameBn: 'আপডেটেড ভেন্ডর নাম',
-    displayNameEn: 'Updated Vendor Name',
-    roleSlug: 'marketing_manager',
-    maxDiscountBp: 1500,
-  });
-  assert.equal(editedUser.success, true, editedUser.errorBn);
-  assert.equal(editedUser.user?.displayNameBn, 'আপডেটেড ভেন্ডর নাম');
-  assert.equal(editedUser.user?.displayNameEn, 'Updated Vendor Name');
-  assert.equal(editedUser.user?.roleSlug, 'marketing_manager');
-  assert.equal(editedUser.user?.maxDiscountBp, 1500);
+  const afterCreate = readErpState();
+  const createdOrder = afterCreate.orders.find((o) => o.orderNo === orderNo)!;
+  assert.equal(createdOrder.discountPoisha, validDiscount);
+  assert.equal(
+    createdOrder.totalPayablePoisha,
+    createdOrder.subtotalPoisha - validDiscount + createdOrder.deliveryChargePoisha
+  );
 
-  const blockedSelfDemote = updateAdminUserBySuperAdmin(superAdminCtx, {
-    targetUserId: 'usr-super-admin',
-    roleSlug: 'marketing_manager',
-  });
-  assert.equal(blockedSelfDemote.success, false);
+  const snap = getAdminWorkspaceSnapshot('usr-super-admin');
+  const orderRow = snap.orders.find((o) => o.orderNo === orderNo) as
+    | (Record<string, unknown> & { orderNo: string })
+    | undefined;
+  assert.ok(orderRow);
+  assert.equal(
+    orderRow.duplicateOverrideReason,
+    'গ্রাহক আলাদা গিফট অর্ডার নিশ্চিত করেছেন'
+  );
+  assert.equal(orderRow.addressOverrideReason, null);
 
-  // 3. Self-service display name update & 8-char password change
-  const selfNameUpdate = updateOwnSecurity(vendorUserId, {
-    action: 'update_profile',
-    displayNameBn: 'সেলফ নাম পরিবর্তন',
-    displayNameEn: 'Self Renamed User',
-  });
-  assert.equal(selfNameUpdate.success, true, selfNameUpdate.errorBn);
-  assert.equal(selfNameUpdate.user?.displayNameBn, 'সেলফ নাম পরিবর্তন');
-
-  const shortPassBlocked = updateOwnSecurity(vendorUserId, {
-    action: 'change_password',
-    currentPassword: 'Pass#1234',
-    newPassword: 'Short12',
-  });
-  assert.equal(shortPassBlocked.success, false);
-
-  const selfPassChanged = updateOwnSecurity(vendorUserId, {
-    action: 'change_password',
-    currentPassword: 'Pass#1234',
-    newPassword: 'EightCh1',
-  });
-  assert.equal(selfPassChanged.success, true, selfPassChanged.errorBn);
-
-  const loginWithEightChar = authenticateAdminUser({
-    username: customUsername,
-    password: 'EightCh1',
-  });
-  assert.equal(loginWithEightChar.success, true, loginWithEightChar.errorBn);
-
-  // 4. Super Admin set_password (with TOTP when active) + unlock_account after failed attempts
-  const adminTotp1 = getCurrentTotpCodeForUser('usr-super-admin', Date.now() + 90_000);
-  const setPassRes = adminResetUserSecurity(superAdminCtx, {
-    targetUserId: vendorUserId,
-    action: 'set_password',
-    newPassword: 'AdminSet#99',
-    mustChangePassword: false,
-    adminTotpCode: adminTotp1,
-    timestampMs: Date.now() + 90_000,
-  });
-  assert.equal(setPassRes.success, true, setPassRes.errorBn);
-  assert.equal(setPassRes.passwordSet, true);
-
-  // Trigger 5 failed logins to lock the account, then unlock it
-  for (let i = 0; i < 5; i += 1) {
-    authenticateAdminUser({ username: customUsername, password: 'WrongPassword!' });
-  }
-  const lockedAttempt = authenticateAdminUser({
-    username: customUsername,
-    password: 'AdminSet#99',
-  });
-  assert.equal(lockedAttempt.success, false);
-
-  const adminTotp2 = getCurrentTotpCodeForUser('usr-super-admin', Date.now() + 120_000);
-  const unlockRes = adminResetUserSecurity(superAdminCtx, {
-    targetUserId: vendorUserId,
-    action: 'unlock_account',
-    adminTotpCode: adminTotp2,
-    timestampMs: Date.now() + 120_000,
-  });
-  assert.equal(unlockRes.success, true, unlockRes.errorBn);
-
-  const unlockedLogin = authenticateAdminUser({
-    username: customUsername,
-    password: 'AdminSet#99',
-  });
-  assert.equal(unlockedLogin.success, true, unlockedLogin.errorBn);
-
-  // 5. Non-2FA Super Admin can set_password without TOTP deadlock & reset_2fa preserves require2fa
-  const non2faAdminRes = createAdminUserBySuperAdmin(superAdminCtx, {
-    username: `sa_no2fa_${suffix}`,
-    displayNameBn: 'নন-২এফএ অ্যাডমিন',
-    displayNameEn: 'Non 2FA Admin',
-    roleSlug: 'super_admin',
-    initialPassword: 'SuperPass#1',
-    mustChangePassword: false,
-    require2fa: false,
-  });
-  assert.equal(non2faAdminRes.success, true, non2faAdminRes.errorBn);
-  const non2faAdminCtx = getActorSecurityContext(non2faAdminRes.user!.userId)!;
-
-  const setPassNoTotp = adminResetUserSecurity(non2faAdminCtx, {
-    targetUserId: vendorUserId,
-    action: 'set_password',
-    newPassword: 'NoTotpReset#1',
-    mustChangePassword: false,
-  });
-  assert.equal(setPassNoTotp.success, true, setPassNoTotp.errorBn);
-
-  // Create a 2FA-required staff user, ensure reset_2fa preserves require2fa while resetting totpEnrolled
-  const staff2fa = createAdminUserBySuperAdmin(non2faAdminCtx, {
-    username: `stf_2fa_${suffix}`,
-    displayNameBn: '২এফএ স্টাফ',
-    displayNameEn: '2FA Staff',
-    roleSlug: 'packaging_manager',
-    initialPassword: 'StaffPass#1',
-    mustChangePassword: false,
-    require2fa: true,
-  });
-  assert.equal(staff2fa.success, true);
-  const reset2faRes = adminResetUserSecurity(non2faAdminCtx, {
-    targetUserId: staff2fa.user!.userId,
-    action: 'reset_2fa',
-  });
-  assert.equal(reset2faRes.success, true, reset2faRes.errorBn);
-  const staffCtxAfterReset = getActorSecurityContext(staff2fa.user!.userId);
-  assert.equal(staffCtxAfterReset?.require2fa, true);
-  assert.equal(staffCtxAfterReset?.totpEnrolled, false);
-
-  // 6. Dynamic Role 18-module permission matrix updates + immutable delete enforcement
-  const mktCtxBefore = getActorSecurityContext(vendorUserId)!;
-  assert.equal(hasModulePermission(mktCtxBefore, 'finance', 'read'), false);
-
-  const matrixUpd = upsertCustomRolePermissionMatrix(superAdminCtx, {
-    roleSlug: 'marketing_manager',
-    nameBn: 'মার্কেটিং ম্যানেজার',
-    nameEn: 'Marketing Manager',
-    maxDiscountBp: 1500,
-    maskCustomerPiiForVendor: true,
-    require2fa: false,
-    moduleUpdates: [
+  // updateFullOrderDetails must also reject discounts above actor maxDiscountBp
+  const line = afterCreate.orderLines.find((l) => l.orderId === createdOrder.id)!;
+  const rejectedEdit = updateFullOrderDetails(cappedStaffCtx, {
+    ...createdOrder,
+    discountPoisha: overCapDiscount,
+    items: [
       {
-        moduleKey: 'finance',
-        canRead: true,
-        canCreate: false,
-        canUpdate: false,
-        canDelete: false,
-      },
-      {
-        moduleKey: 'audit_logs',
-        canRead: true,
-        canCreate: false,
-        canUpdate: false,
-        canDelete: true, // Must still be locked to false
+        variantId: line.variantId,
+        quantity: line.quantity,
+        unitSalePricePoisha: line.snapUnitSalePricePoisha,
       },
     ],
   });
-  assert.equal(matrixUpd.success, true, matrixUpd.errorBn);
-
-  const mktCtxAfter = getActorSecurityContext(vendorUserId)!;
-  assert.equal(hasModulePermission(mktCtxAfter, 'finance', 'read'), true);
-  assert.equal(hasModulePermission(mktCtxAfter, 'audit_logs', 'delete'), false);
-
-  // Restore marketing_manager finance permission to default false
-  upsertCustomRolePermissionMatrix(superAdminCtx, {
-    roleSlug: 'marketing_manager',
-    nameBn: 'মার্কেটিং ম্যানেজার',
-    nameEn: 'Marketing Manager',
-    maxDiscountBp: 1500,
-    maskCustomerPiiForVendor: true,
-    moduleUpdates: [
-      {
-        moduleKey: 'finance',
-        canRead: false,
-        canCreate: false,
-        canUpdate: false,
-        canDelete: false,
-      },
-    ],
-  });
+  assert.equal(rejectedEdit.success, false);
+  assert.match(rejectedEdit.errorBn ?? '', /ডিসকাউন্ট সীমা অতিক্রম করেছে/);
 });
 
 

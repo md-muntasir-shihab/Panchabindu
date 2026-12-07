@@ -12,6 +12,7 @@ const origCwd = process.cwd();
 process.chdir(fixtureDir);
 
 process.env.NODE_ENV = 'test';
+delete process.env.APP_URL;
 process.env.PANCHABINDU_BYPASS_AUTH = '0';
 process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH = '1';
 process.env.PANCHABINDU_PERSISTENCE = 'json';

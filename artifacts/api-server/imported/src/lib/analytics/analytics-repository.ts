@@ -12,37 +12,9 @@
  * `pnpm run test:analytics` (see docs/lean/RUNBOOK.md).
  */
 import { readPhase6Store, writePhase6Store } from '../admin/phase6-service';
+import type { AnalyticsEventRecord } from './analytics-types';
 
-export interface AnalyticsEventRecord {
-  /** epoch ms, server-normalized */
-  ts: number;
-  /** client-generated uuid for dedup; not a stable identity */
-  euid: string;
-  type: string;
-  vid?: string;
-  sid?: string;
-  path?: string;
-  product_id?: string;
-  dwell_ms?: number;
-  scroll?: number;
-  device?: string;
-  ref?: string;
-  utm_source?: string;
-  utm_medium?: string;
-  utm_campaign?: string;
-  msg?: string;
-  stack?: string;
-  /** Core Web Vitals (rounded integers; cls_x1000 stores CLS * 1000). */
-  lcp_ms?: number;
-  inp_ms?: number;
-  cls_x1000?: number;
-  /** API failure diagnostics (status code and round-trip latency in ms). */
-  http_status?: number;
-  latency_ms?: number;
-  /** Set only when a consented visitor is linked to a signed-in customer. */
-  customer_id?: string;
-  new_visitor?: boolean;
-}
+export type { AnalyticsEventRecord };
 
 /** Hard cap on the analytics array inside the phase6 document (free-tier budget, recon §5.1). */
 export const ANALYTICS_MAX_EVENTS = 20_000;

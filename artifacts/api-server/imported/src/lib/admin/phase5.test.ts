@@ -99,9 +99,9 @@ describe('Phase 5 — Pre-Launch Readiness, Security Audit & E2E Lifecycle Verif
     );
   });
 
-  it('provides all 10 PostgreSQL migration manifests with RLS enforcement', () => {
+  it('provides all 11 PostgreSQL migration manifests with RLS enforcement', () => {
     const migrations = getSqlMigrationsManifest();
-    assert.equal(migrations.length, 10);
+    assert.equal(migrations.length, 11);
     assert.ok(migrations.every((m) => m.rlsEnforced));
   });
 });

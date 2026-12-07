@@ -6,7 +6,7 @@ import { getStorefrontConfig } from '../storefront/storefront-config';
 //   - Zero hardcoded business constants in UI — everything comes from site_settings & database tables
 
 import crypto from 'node:crypto';
-import { postVerifiedManualBkashPaymentJournal } from '../finance/phase4-general-ledger-engine';
+import { cryptoRandomBase36, cryptoRandomInt } from '../security/secure-id';
 import path from 'node:path';
 import type {
   DeliveryMethod,
@@ -2446,7 +2446,7 @@ export function upsertAdminProduct(input: {
   }
 
   const isEditing = Boolean(input.productId);
-  const productId = input.productId || `prod-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`;
+  const productId = input.productId || `prod-${Date.now()}-${cryptoRandomInt(100, 999)}`;
 
   // Never invent a vendor when the registry is missing, invalid or the ID is unknown.
   const p4b = readLocalJsonStore<{
@@ -2503,8 +2503,8 @@ export function upsertAdminProduct(input: {
       return { success: false, errorBn: 'বিক্রয়মূল্য সাপ্লায়ার প্রদেয় ও প্ল্যাটফর্ম মার্জিনের সমান হতে হবে।' };
     }
 
-    const variantId = v.variantId || `var-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`;
-    const publicSku = v.publicSku.trim().toUpperCase() || `BG-${targetSlug.slice(0, 3).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`;
+    const variantId = v.variantId || `var-${Date.now()}-${cryptoRandomInt(100, 999)}`;
+    const publicSku = v.publicSku.trim().toUpperCase() || `BG-${targetSlug.slice(0, 3).toUpperCase()}-${cryptoRandomInt(100, 999)}`;
     const internalVendorSku = v.internalVendorSku?.trim().toUpperCase() || `${vendorCode}-${publicSku}`;
 
     const previousVariant = existingProduct?.variants.find((variant) => variant.variantId === variantId);
@@ -2884,176 +2884,6 @@ export function submitManualBkashPayment(input: {
 }
 
 /**
- * Reviews, approves, rejects, or reverses a Manual bKash submission (Rule 4.7):
- * - Enforces Maker-Checker separation (submitter cannot self-approve)
- * - Only credits `advancePaidPoisha` and reduces `codCollectablePoisha` when `decision === 'approved'`
- * - Reverses credit if `decision === 'reversed'`
- */
-export function reviewManualBkashSubmission(
-  checkerCtx: ActorSecurityContext,
-  input: {
-    orderNo: string;
-    trxId?: string;
-    decision: 'under_review' | 'approved' | 'rejected' | 'reversed';
-    reviewNoteBn?: string;
-  }
-): {
-  success: boolean;
-  errorBn?: string;
-  submission?: ManualBkashSubmissionRecord;
-} {
-  if (checkerCtx.roleSlug === 'vendor' || checkerCtx.roleSlug === 'packaging_manager') {
-    return {
-      success: false,
-      errorBn: 'ভেন্ডর বা প্যাকেজিং ম্যানেজার বিকাশ পেমেন্ট অনুমোদন বা প্রত্যাখ্যান করতে পারবেন না।',
-    };
-  }
-
-  const state = readErpState();
-  state.manualBkashSubmissions = state.manualBkashSubmissions ?? [];
-  const orderNoUpper = input.orderNo.trim().toUpperCase();
-
-  const targetOrder = state.orders.find(
-    (o) => o.orderNo.toUpperCase() === orderNoUpper
-  );
-  if (!targetOrder) {
-    return { success: false, errorBn: 'অর্ডারটি খুঁজে পাওয়া যায়নি।' };
-  }
-
-  const trimmedTrx = input.trxId?.trim().toUpperCase();
-  const sub =
-    state.manualBkashSubmissions.find(
-      (s) =>
-        s.orderNo.toUpperCase() === orderNoUpper &&
-        (trimmedTrx
-          ? s.trxId.toUpperCase() === trimmedTrx
-          : s.status === 'pending_verification' || s.status === 'under_review')
-    ) ??
-    state.manualBkashSubmissions.find(
-      (s) =>
-        s.orderNo.toUpperCase() === orderNoUpper &&
-        (!trimmedTrx || s.trxId.toUpperCase() === trimmedTrx)
-    );
-
-  if (!sub) {
-    return {
-      success: false,
-      errorBn: 'এই অর্ডারের কোনো বিকাশ পেমেন্ট সাবমিশন পাওয়া যায়নি।',
-    };
-  }
-
-  // Maker-Checker guard: staff member who created/submitted the bKash entry cannot approve it themselves
-  if (
-    input.decision === 'approved' &&
-    sub.submittedByRole !== 'customer'
-  ) {
-    const mc = checkMakerCheckerSeparation({
-      makerUsername: sub.submittedByUsername,
-      checkerCtx,
-    });
-    if (!mc.allowed) {
-      return {
-        success: false,
-        errorBn: mc.errorBn,
-      };
-    }
-  }
-
-  const prevStatus = sub.status;
-  const nowIso = new Date().toISOString();
-  if (prevStatus === 'approved' && input.decision !== 'approved') {
-    return { success: false, errorBn: 'অনুমোদিত পেমেন্ট সংশোধনে অনুমোদিত লেজার রিভার্সাল প্রক্রিয়া ব্যবহার করুন।' };
-  }
-
-  if (input.decision === 'approved' && prevStatus !== 'approved' &&
-      (!['pending_verification', 'under_review'].includes(prevStatus) ||
-       !Number.isSafeInteger(sub.submittedAmountPoisha) || sub.submittedAmountPoisha <= 0 ||
-       sub.submittedAmountPoisha > targetOrder.totalPayablePoisha - targetOrder.advancePaidPoisha ||
-       !input.reviewNoteBn?.trim())) {
-    return { success: false, errorBn: 'যাচাইয়ের প্রমাণ, সঠিক পরিমাণ ও বৈধ পেমেন্ট অবস্থা প্রয়োজন।' };
-  }
-  if (input.decision === 'approved' && prevStatus !== 'approved') {
-    const newAdvance = Math.min(
-      targetOrder.totalPayablePoisha,
-      targetOrder.advancePaidPoisha + sub.submittedAmountPoisha
-    );
-    targetOrder.advancePaidPoisha = newAdvance;
-    targetOrder.codCollectablePoisha = Math.max(
-      0,
-      targetOrder.totalPayablePoisha - newAdvance
-    );
-    targetOrder.paymentStatus =
-      targetOrder.codCollectablePoisha === 0
-        ? 'paid_verified'
-        : 'partial_verified';
-  } else if (input.decision === 'reversed' && prevStatus === 'approved') {
-    const newAdvance = Math.max(
-      0,
-      targetOrder.advancePaidPoisha - sub.submittedAmountPoisha
-    );
-    targetOrder.advancePaidPoisha = newAdvance;
-    targetOrder.codCollectablePoisha = Math.max(
-      0,
-      targetOrder.totalPayablePoisha - newAdvance
-    );
-    targetOrder.paymentStatus = newAdvance > 0 ? 'partial_verified' : 'unpaid';
-  } else if (input.decision === 'rejected') {
-    if (prevStatus === 'approved') {
-      const newAdvance = Math.max(
-        0,
-        targetOrder.advancePaidPoisha - sub.submittedAmountPoisha
-      );
-      targetOrder.advancePaidPoisha = newAdvance;
-      targetOrder.codCollectablePoisha = Math.max(
-        0,
-        targetOrder.totalPayablePoisha - newAdvance
-      );
-    }
-    targetOrder.paymentStatus =
-      targetOrder.advancePaidPoisha > 0 ? 'partial_verified' : 'unpaid';
-  }
-
-  sub.status = input.decision;
-  sub.reviewedByUsername = checkerCtx.username;
-  sub.reviewNoteBn = input.reviewNoteBn?.trim() || null;
-  sub.reviewedAt = nowIso;
-
-  const stillHasPendingClaim = state.manualBkashSubmissions.some(
-    (s) =>
-      s.orderNo.toUpperCase() === orderNoUpper &&
-      (s.status === 'pending_verification' || s.status === 'under_review')
-  );
-  if (stillHasPendingClaim) {
-    targetOrder.nextBestAction = 'VERIFY_BKASH_TRX';
-  } else if (targetOrder.nextBestAction === 'VERIFY_BKASH_TRX') {
-    targetOrder.nextBestAction =
-      targetOrder.status === 'pending_confirmation'
-        ? 'CALL_TO_CONFIRM'
-        : targetOrder.status === 'confirmed'
-        ? 'READY_TO_PACK'
-        : targetOrder.status === 'packed'
-        ? targetOrder.trackingCode
-          ? 'HANDOVER_TO_COURIER'
-          : 'READY_TO_BOOK_COURIER'
-        : 'COMPLETED';
-  }
-
-  if (input.decision === 'approved' && prevStatus !== 'approved') {
-    const posting = postVerifiedManualBkashPaymentJournal({ submissionId: sub.submissionId, orderNo: targetOrder.orderNo,
-      trxId: sub.trxId, verifiedAmountPoisha: sub.submittedAmountPoisha,
-      makerUsername: sub.submittedByUsername, checkerUsername: checkerCtx.username,
-    });
-    if (!posting.success) return { success: false, errorBn: posting.errorBn ?? 'পেমেন্টের জার্নাল পোস্ট করা যায়নি।' };
-  }
-
-  writeErpState(state);
-  return {
-    success: true,
-    submission: sub,
-  };
-}
-
-/**
  * Handles a customer-initiated order cancellation request (Section 9.4 & 21.1):
  * - Verifies normalized customer phone matches the order
  * - Blocks direct cancellation if order is already shipped/delivered (requires Return Workflow)
@@ -3149,7 +2979,7 @@ export function submitCustomerInquiry(input: {
   if (!state.inquiries) state.inquiries = [];
 
   const newInquiry: CustomerInquiryRecord = {
-    id: `inq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    id: `inq_${Date.now()}_${cryptoRandomBase36(4)}`,
     name: input.name.trim(),
     phone: input.phone.trim(),
     subject: input.subject?.trim() || 'সাধারণ জিজ্ঞাসা',

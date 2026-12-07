@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { X, CheckCircle2, ShieldAlert, Zap, Layers } from 'lucide-react';
-import type { AdminTabKey } from './admin-erp-client';
+import type { AdminTabKey } from './admin-types';
 
 interface OperationalHelpGuideItem {
   titleBn: string;

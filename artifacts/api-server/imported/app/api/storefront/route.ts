@@ -12,6 +12,7 @@ import {
   getPublicStorefrontData,
   sanitizeSiteSettingsForPublic,
 } from '@/src/lib/db/repository';
+import { cryptoRandomBase36 } from '@/src/lib/security/secure-id';
 import {
   BD_DISTRICTS,
   getDistrictById,
@@ -21,7 +22,7 @@ import {
 import { calculateDeliveryCharge } from '@/src/lib/money';
 
 function createRequestId(): string {
-  return `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  return `req_${Date.now()}_${cryptoRandomBase36(6)}`;
 }
 
 function parseBoundedIntParam(

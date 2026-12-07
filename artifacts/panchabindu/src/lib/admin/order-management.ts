@@ -544,6 +544,15 @@ export function validateDispatchInput(
     };
   }
 
+  const rawTrackingTrimmed = (input.trackingCode ?? '').trim();
+  if (rawTrackingTrimmed && /\s/.test(rawTrackingTrimmed)) {
+    return {
+      valid: false,
+      errorBn: 'ট্র্যাকিং কোডের ভেতরে স্পেস থাকতে পারবে না (যেমন: SF-1234)।',
+      errorEn: 'Tracking code cannot contain spaces (use a courier ID such as SF-1234).',
+    };
+  }
+
   const trackingCode = cleanIdentifierCode(input.trackingCode);
   const consignmentId = cleanIdentifierCode(input.consignmentId);
   const requireTracking = input.requireTracking !== false;

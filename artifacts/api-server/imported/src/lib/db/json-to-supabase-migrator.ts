@@ -496,7 +496,11 @@ export interface SqlRlsAndManifestAuditReport {
 }
 
 export function verifySqlMigrationsAndRlsCoverage(): SqlRlsAndManifestAuditReport {
-  const migrationsDir = path.join(process.cwd(), 'supabase', 'migrations');
+  const candidateDirs = [
+    path.join(process.cwd(), 'supabase', 'migrations'),
+    path.join(process.cwd(), 'artifacts', 'api-server', 'supabase', 'migrations'),
+  ];
+  const migrationsDir = candidateDirs.find((d) => fs.existsSync(d)) ?? candidateDirs[0];
   if (!fs.existsSync(migrationsDir)) {
     return {
       migrationsDirExists: false,
@@ -1218,7 +1222,7 @@ export function runJsonToSupabaseMigrationDryRun(
       }
       const raw = fs.readFileSync(fullPath, 'utf8');
       const checksum = crypto.createHash('sha256').update(raw).digest('hex');
-      let topKeys: string[] = [];
+      let topKeys: string[];
       try {
         const parsed = JSON.parse(raw) as Record<string, unknown>;
         topKeys = Object.keys(parsed);

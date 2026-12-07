@@ -85,3 +85,71 @@ test('production defaults to Postgres when mode is unset, without enabling JSON 
     for (const key of keys) if (prior[key] === undefined) delete process.env[key]; else process.env[key] = prior[key];
   }
 });
+
+test('rate-limit counters persist across 4xx rejections while business writes roll back', async () => {
+  const { checkRateLimit, resetRateLimitsForTest } = await import('../security/crypto-session');
+  const original = process.cwd();
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'panchabindu-ratelimit-4xx-'));
+  process.chdir(fixture);
+  resetRateLimitsForTest();
+  try {
+    const storeFile = path.join(fixture, '.data/erp-store.json');
+    const sessionFile = path.join(fixture, '.data/erp-security-sessions.json');
+    await withRuntimePersistence(() => {
+      writeLocalJsonStore(storeFile, { rows: [1] });
+    });
+
+    const response = await withRuntimePersistence(() => {
+      const rl = checkRateLimit('checkout:test-4xx-key', 2, 60_000, 1_000_000);
+      assert.equal(rl.allowed, true);
+      // Business mutation before a 400 rejection must still roll back.
+      writeLocalJsonStore(storeFile, { rows: [999] });
+      return Response.json({ success: false, errorBn: 'অবৈধ তথ্য' }, { status: 400 });
+    });
+    assert.equal(response.status, 400);
+    assert.deepEqual(readLocalJsonStore(storeFile, { arrays: ['rows'] }), { rows: [1] });
+    assert.equal(fs.existsSync(sessionFile), true, 'erp-security-sessions.json should persist rateLimits on 4xx');
+    const persisted = JSON.parse(fs.readFileSync(sessionFile, 'utf8')) as {
+      rateLimits?: Record<string, { timestamps: number[] }>;
+    };
+    const entries = Object.values(persisted.rateLimits ?? {});
+    assert.equal(entries.length, 1);
+    assert.deepEqual(entries[0]?.timestamps, [1_000_000]);
+  } finally {
+    resetRateLimitsForTest();
+    process.chdir(original);
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+test('getClientIpFromRequest auto-trusts Vercel headers and requires explicit opt-in elsewhere', async () => {
+  const { getClientIpFromRequest } = await import('../security/crypto-session');
+  const keys = ['PANCHABINDU_TRUST_PROXY_HEADERS', 'VERCEL', 'VERCEL_ENV'];
+  const prior = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  try {
+    for (const key of keys) delete process.env[key];
+    const spoofed = new Request('http://localhost/api/orders', {
+      headers: {
+        'x-forwarded-for': '203.0.113.9, 10.0.0.1',
+        'x-vercel-forwarded-for': '198.51.100.42',
+        'x-real-ip': '192.0.2.5',
+      },
+    });
+    assert.equal(getClientIpFromRequest(spoofed), 'untrusted-proxy');
+
+    process.env.PANCHABINDU_TRUST_PROXY_HEADERS = '1';
+    assert.equal(getClientIpFromRequest(spoofed), '203.0.113.9');
+
+    delete process.env.PANCHABINDU_TRUST_PROXY_HEADERS;
+    process.env.VERCEL = '1';
+    assert.equal(getClientIpFromRequest(spoofed), '198.51.100.42');
+
+    process.env.PANCHABINDU_TRUST_PROXY_HEADERS = '0';
+    assert.equal(getClientIpFromRequest(spoofed), 'untrusted-proxy');
+  } finally {
+    for (const key of keys) {
+      if (prior[key] === undefined) delete process.env[key];
+      else process.env[key] = prior[key];
+    }
+  }
+});

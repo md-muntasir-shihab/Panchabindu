@@ -8,6 +8,7 @@
 
 import path from 'node:path';
 import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store';
+import { cryptoRandomBase36 } from '../security/secure-id';
 import type { ReturnFaultType } from '../../types/database.types';
 import type { Poisha } from '../../types/domain';
 import {
@@ -18,7 +19,7 @@ import {
   appendImmutableAuditLog,
   readAdminStore,
   writeAdminStore,
-} from '../admin/phase4a-service';
+} from '../admin/admin-store';
 import { readPhase4BStore } from '../admin/phase4b-service';
 import { readErpState } from '../db/repository';
 import {
@@ -676,7 +677,7 @@ export function postDoubleEntryJournal(input: PostBalancedJournalInput): {
 
   // 5. Maker-Checker check if immediate approval is provided
   let status: GLJournalEntry['status'] = 'POSTED';
-  let checkerUsername: string | null = input.checkerUsername ?? null;
+  const checkerUsername: string | null = input.checkerUsername ?? null;
 
   if (input.requireMakerCheckerApproval) {
     if (!checkerUsername) {
@@ -702,7 +703,7 @@ export function postDoubleEntryJournal(input: PostBalancedJournalInput): {
   )}`;
 
   const entry: GLJournalEntry = {
-    journalId: `glj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    journalId: `glj-${Date.now()}-${cryptoRandomBase36(4)}`,
     journalNo,
     idempotencyKey: input.idempotencyKey,
     periodCode,
@@ -1307,7 +1308,7 @@ export function placeDisputeHoldOnVendorOrder(params: {
   }
 
   const record: VendorDisputeHoldRecord = {
-    disputeId: `dsp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    disputeId: `dsp-${Date.now()}-${cryptoRandomBase36(4)}`,
     orderNo: params.orderNo,
     vendorId: params.vendorId,
     holdAmountPoisha: params.holdAmountPoisha,

@@ -64,14 +64,20 @@ export function parseTakaStringToPoisha(input: string): Poisha {
     .replace(/[০-৯]/g, (d) => String(BENGALI_DIGITS.indexOf(d as (typeof BENGALI_DIGITS)[number])))
     .replace(/,/g, '');
 
-  if (!/^-?\d+(\.\d{1,2})?$/.test(normalized)) {
+  const isNegative = normalized.startsWith('-');
+  const clean = isNegative ? normalized.slice(1) : normalized;
+  const parts = clean.split('.');
+  const takaPart = parts[0] ?? '';
+  const fracPart = parts[1];
+  if (
+    parts.length > 2 ||
+    !/^\d+$/.test(takaPart) ||
+    (fracPart !== undefined && !/^\d{1,2}$/.test(fracPart))
+  ) {
     throw new SyntaxError(`Invalid Taka string format: "${input}"`);
   }
 
-  const isNegative = normalized.startsWith('-');
-  const clean = isNegative ? normalized.slice(1) : normalized;
-  const [takaPart, fracPart = ''] = clean.split('.');
-  const paddedFrac = (fracPart + '00').slice(0, 2);
+  const paddedFrac = ((fracPart ?? '') + '00').slice(0, 2);
 
   const poisha = Number(takaPart) * 100 + Number(paddedFrac);
   const signed = isNegative ? -poisha : poisha;
@@ -294,7 +300,7 @@ export function calculatePromoDiscount(params: {
     };
   }
 
-  let rawDiscountPoisha = 0;
+  let rawDiscountPoisha: Poisha;
   if (promo.discountType === 'fixed_poisha') {
     rawDiscountPoisha = assertIntegerPoisha(promo.discountValue, 'promo.discountValue');
   } else {

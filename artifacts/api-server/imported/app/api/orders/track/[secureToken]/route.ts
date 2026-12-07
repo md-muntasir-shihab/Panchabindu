@@ -12,9 +12,10 @@ import {
   checkRateLimit,
   getClientIpFromRequest,
 } from '@/src/lib/security/crypto-session';
+import { cryptoRandomBase36 } from '@/src/lib/security/secure-id';
 
 function createRequestId(): string {
-  return `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  return `req_${Date.now()}_${cryptoRandomBase36(6)}`;
 }
 
 async function handleGET(

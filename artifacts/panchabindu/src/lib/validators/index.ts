@@ -24,13 +24,40 @@ const BENGALI_TO_ASCII_DIGIT: Record<string, string> = {
 };
 
 /**
+ * Converts Bengali digits (০-৯) to ASCII digits (0-9) while preserving letters and punctuation.
+ */
+export function toAsciiDigits(raw: string): string {
+  return raw.replace(/[০-৯]/g, (ch) => BENGALI_TO_ASCII_DIGIT[ch] ?? ch);
+}
+
+/**
  * Converts Bengali digits (০-৯) to ASCII digits (0-9) and strips spaces/hyphens.
  */
 export function normalizeDigits(raw: string): string {
-  return raw
-    .trim()
-    .replace(/[০-৯]/g, (ch) => BENGALI_TO_ASCII_DIGIT[ch] ?? ch)
-    .replace(/[\s\-()]/g, '');
+  return toAsciiDigits(raw).trim().replace(/[\s\-()]/g, '');
+}
+
+/**
+ * Canonical bKash/MFS Transaction ID normalizer: converts Bangla digits, removes spaces, uppercases.
+ */
+export function normalizeTrxId(raw: string | null | undefined): string {
+  if (!raw) return '';
+  return toAsciiDigits(raw).trim().replace(/\s+/g, '').toUpperCase();
+}
+
+/**
+ * Cleans a courier Tracking Code or Consignment ID for storage (converts Bangla digits, strips spaces, preserves hyphens/dots/casing).
+ */
+export function cleanCourierIdentifier(raw: string | null | undefined): string {
+  if (!raw) return '';
+  return toAsciiDigits(raw).trim().replace(/\s+/g, '');
+}
+
+/**
+ * Canonical case-insensitive comparison key for courier Tracking Code & Consignment ID duplicate checks.
+ */
+export function normalizeCourierIdentifierKey(raw: string | null | undefined): string {
+  return cleanCourierIdentifier(raw).toUpperCase();
 }
 
 /**

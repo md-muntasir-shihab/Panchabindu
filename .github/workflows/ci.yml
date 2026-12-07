@@ -37,6 +37,9 @@ jobs:
       - name: Typecheck every workspace
         run: pnpm run typecheck
 
+      - name: Lint artifacts (ESLint)
+        run: pnpm run lint
+
       - name: Build the API bundle
         run: pnpm run build --workspace=@workspace/api-server
 
@@ -88,6 +91,27 @@ jobs:
       # "নতুন কতগুলো পণ্য যোগ হলো" — daily/monthly intake counters shared by both panels.
       - name: Catalog intake counters (daily & monthly)
         run: pnpm run test:intake
+
+      - name: Admin order-management pure helpers
+        run: pnpm run test:order-management
+
+      - name: Isolated security and RBAC snapshot suite
+        run: pnpm run test:security
+
+      - name: Isolated payments, inventory and ledger suite
+        run: pnpm run test:payments:domain
+
+      - name: Isolated quarantine and storefront config suite
+        run: pnpm run test:quarantine
+
+      - name: Isolated audit and domain integrity suite
+        run: pnpm run test:audit
+
+      - name: Customer login and guest checkout isolation suite
+        run: pnpm run test:login
+
+      - name: Contacts and checkout quote suites
+        run: pnpm run test:contacts && pnpm run test:checkout
 
       - name: Build the storefront bundle
         run: pnpm run build --workspace=@workspace/panchabindu

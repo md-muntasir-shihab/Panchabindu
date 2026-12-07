@@ -17,6 +17,7 @@ import {
   type InternalProductRecord,
   type InternalVariantRecord,
 } from '@/src/lib/db/repository';
+import { cryptoRandomInt } from '@/src/lib/security/secure-id';
 import {
   readPhase4BStore,
   writePhase4BStore,
@@ -438,7 +439,7 @@ function recordProductCatalogLedgerEntry(params: {
   operatorUsername: string;
 }): ImmutableVendorLedgerRecord {
   const p4bStore = readPhase4BStore();
-  const entryId = `led-cat-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`;
+  const entryId = `led-cat-${Date.now()}-${cryptoRandomInt(100, 999)}`;
 
   const ledgerEntry: ImmutableVendorLedgerRecord = {
     id: entryId,
@@ -515,7 +516,7 @@ export function recordVendorProductOrderAccrual(params: {
     : null;
 
   const p4bStore = readPhase4BStore();
-  const ledgerId = `led-ord-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`;
+  const ledgerId = `led-ord-${Date.now()}-${cryptoRandomInt(100, 999)}`;
 
   const ledgerEntry: ImmutableVendorLedgerRecord = {
     id: ledgerId,

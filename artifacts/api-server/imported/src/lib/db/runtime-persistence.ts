@@ -12,11 +12,15 @@ export const RUNTIME_DOCUMENTS = [
 
 type DocumentName = typeof RUNTIME_DOCUMENTS[number];
 type Documents = Partial<Record<DocumentName, object>>;
+type RateLimitState = Record<string, { timestamps: number[] }>;
+
 interface RuntimeTransaction {
   documents: Documents;
   dirty: Set<DocumentName>;
   durable: boolean;
   rollback: Array<() => Promise<unknown>>;
+  initialSecurityDoc: Record<string, unknown> | null;
+  rateLimitPatch: RateLimitState | null;
 }
 
 const transactions = new AsyncLocalStorage<RuntimeTransaction>();
@@ -31,6 +35,16 @@ export function usesPostgresPersistence(): boolean {
 
 export function hasDurableRuntimeContext(): boolean {
   return transactions.getStore()?.durable === true;
+}
+
+export function hasActiveRuntimeContext(): boolean {
+  return transactions.getStore() !== undefined;
+}
+
+export function recordRuntimeRateLimits(rateLimits: RateLimitState): void {
+  const transaction = transactions.getStore();
+  if (!transaction) return;
+  transaction.rateLimitPatch = structuredClone(rateLimits);
 }
 
 export function onRuntimeRollback(operation: () => Promise<unknown>): void {
@@ -123,7 +137,7 @@ export async function probeRuntimePersistence(): Promise<RuntimePersistenceProbe
   if (cachedProbe && Date.now() - cachedProbe.at < 5_000) return cachedProbe.value;
   const url = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
   const mode = usesPostgresPersistence() ? 'postgres' : 'json';
-  let supabaseHost: string | null = null;
+  let supabaseHost: string | null;
   try { supabaseHost = url ? new URL(url).host : null; } catch { supabaseHost = null; }
   const probe: RuntimePersistenceProbe = {
     mode,
@@ -215,21 +229,61 @@ async function shouldCommit(value: unknown): Promise<boolean> {
   return true;
 }
 
+function buildRateLimitOnlySecurityDoc(
+  initial: Record<string, unknown> | null,
+  rateLimits: RateLimitState
+): Record<string, unknown> {
+  const base = initial
+    ? structuredClone(initial)
+    : {
+        customerPrincipals: [],
+        adminSessions: [],
+        customerSessions: [],
+        customerOtpChallenges: {},
+      };
+  base.rateLimits = structuredClone(rateLimits);
+  return base;
+}
+
 export async function withRuntimePersistence<T>(operation: () => T | Promise<T>, options?: { commitAuthFailure?: boolean }): Promise<T> {
   if (transactions.getStore()) return operation();
   if (usesPostgresPersistence()) {
     const client = databaseClient();
     const { data, error } = await client.rpc('erp_read_runtime_state');
     if (error || !data?.documents || !data?.revision) throw new Error('DATABASE_INITIALIZATION_REQUIRED');
-    const transaction: RuntimeTransaction = { documents: data.documents, dirty: new Set(), durable: true, rollback: [] };
+    const initialSecurityDoc = data.documents['erp-security-sessions.json']
+      ? structuredClone(data.documents['erp-security-sessions.json'] as Record<string, unknown>)
+      : null;
+    const transaction: RuntimeTransaction = {
+      documents: data.documents,
+      dirty: new Set(),
+      durable: true,
+      rollback: [],
+      initialSecurityDoc,
+      rateLimitPatch: null,
+    };
     return transactions.run(transaction, async () => {
       try {
         const value = await operation();
-        if (transaction.dirty.size && (options?.commitAuthFailure || await shouldCommit(value))) {
+        const commitAll = options?.commitAuthFailure || await shouldCommit(value);
+        if (transaction.dirty.size && commitAll) {
           const changes = Object.fromEntries([...transaction.dirty].map(name => [name, transaction.documents[name]]));
           const result = await client.rpc('erp_commit_runtime_state', { expected_revision: String(data.revision), changes });
           if (result.error) throw new Error(result.error.message.includes('CONFLICT') ? 'DATABASE_WRITE_CONFLICT' : 'DATABASE_COMMIT_FAILED');
-        } else if (!await shouldCommit(value)) await rollbackExternalEffects(transaction);
+        } else if (!commitAll) {
+          await rollbackExternalEffects(transaction);
+          const isServerFailure = value instanceof Response && value.status >= 500;
+          if (!isServerFailure && transaction.rateLimitPatch) {
+            const securityDoc = buildRateLimitOnlySecurityDoc(transaction.initialSecurityDoc, transaction.rateLimitPatch);
+            // Best-effort rate-limit flush on 4xx rejection: never mask a 4xx validation/auth error with a write conflict.
+            await client
+              .rpc('erp_commit_runtime_state', {
+                expected_revision: String(data.revision),
+                changes: { 'erp-security-sessions.json': securityDoc },
+              })
+              .then(() => undefined, () => undefined);
+          }
+        }
         return value;
       } catch (error) {
         await rollbackExternalEffects(transaction);
@@ -260,12 +314,37 @@ export async function withRuntimePersistence<T>(operation: () => T | Promise<T>,
         const target = path.join(directory, name);
         if (fs.existsSync(target)) documents[name] = JSON.parse(fs.readFileSync(target, 'utf8'));
       }
-      const transaction: RuntimeTransaction = { documents, dirty: new Set(), durable: false, rollback: [] };
+      const initialSecurityDoc = documents['erp-security-sessions.json']
+        ? structuredClone(documents['erp-security-sessions.json'] as Record<string, unknown>)
+        : null;
+      const transaction: RuntimeTransaction = {
+        documents,
+        dirty: new Set(),
+        durable: false,
+        rollback: [],
+        initialSecurityDoc,
+        rateLimitPatch: null,
+      };
       return await transactions.run(transaction, async () => {
         try {
           const value = await operation();
-          if (options?.commitAuthFailure || await shouldCommit(value)) commitLocal(directory, transaction);
-          else await rollbackExternalEffects(transaction);
+          const commitAll = options?.commitAuthFailure || await shouldCommit(value);
+          if (commitAll) commitLocal(directory, transaction);
+          else {
+            await rollbackExternalEffects(transaction);
+            const isServerFailure = value instanceof Response && value.status >= 500;
+            if (!isServerFailure && transaction.rateLimitPatch) {
+              const securityDoc = buildRateLimitOnlySecurityDoc(transaction.initialSecurityDoc, transaction.rateLimitPatch);
+              commitLocal(directory, {
+                documents: { 'erp-security-sessions.json': securityDoc },
+                dirty: new Set<DocumentName>(['erp-security-sessions.json']),
+                durable: false,
+                rollback: [],
+                initialSecurityDoc: null,
+                rateLimitPatch: null,
+              });
+            }
+          }
           return value;
         } catch (error) {
           await rollbackExternalEffects(transaction);

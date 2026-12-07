@@ -34,7 +34,7 @@ export function readLocalJsonStore<T extends object>(
     raw = fs.readFileSync(file, 'utf8');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw new Error('LOCAL_STORE_READ_FAILED: Existing local data could not be read.');
+    throw new Error('LOCAL_STORE_READ_FAILED: Existing local data could not be read.', { cause: error });
   }
 
   let value: unknown;

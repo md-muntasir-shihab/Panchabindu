@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -8,6 +9,19 @@ import { chromium } from 'playwright';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const launcher = path.join(root, 'scripts/src/preview.mjs');
+
+function getLaunchOptions() {
+  const candidates = [
+    process.env.CHROMIUM_PATH,
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell',
+    '/repl/tools/bin/chromium',
+  ].filter(Boolean);
+  const executablePath = candidates.find((p) => fs.existsSync(p));
+  return executablePath
+    ? { executablePath, headless: true, args: ['--no-sandbox'] }
+    : { headless: true, args: ['--no-sandbox'] };
+}
 
 test('preview refuses production mode', () => {
   const result = spawnSync(process.execPath, [launcher], { env: { ...process.env, NODE_ENV: 'production' }, encoding: 'utf8' });
@@ -46,14 +60,14 @@ test('preview serves a marked isolated app and same-origin API', { timeout: 70_0
     assert.equal(body.success, true);
     assert.ok(body.data.props.products.length > 0);
     assert.doesNotMatch(JSON.stringify(body), /fixture-should-not-be-used/);
-    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/repl/tools/bin/chromium', headless: true, args: ['--no-sandbox'] });
+    browser = await chromium.launch(getLaunchOptions());
     const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
     await page.goto(base, { waitUntil: 'domcontentloaded' });
     await page.locator('.storefront-shell').waitFor();
     await page.getByText(/ডেমো প্রিভিউ/).waitFor();
-    await page.getByRole('button', { name: /কার্টে যোগ করুন|Add to Cart/ }).first().waitFor();
+    await page.getByRole('button', { name: /কার্টে যোগ( করুন)?|Add to Cart/ }).first().waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

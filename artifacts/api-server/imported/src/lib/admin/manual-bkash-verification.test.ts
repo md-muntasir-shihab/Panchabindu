@@ -26,10 +26,10 @@ process.env.SESSION_SECRET ??= crypto.randomBytes(32).toString('hex');
 const {
   createStorefrontOrder,
   readErpState,
-  reviewManualBkashSubmission,
   submitManualBkashPayment,
   writeErpState,
 } = await import('../db/repository');
+const { reviewManualBkashSubmission } = await import('../finance/manual-bkash-review');
 const { getActorSecurityContext, verifyAdvancePayment } = await import(
   './phase4a-service'
 );

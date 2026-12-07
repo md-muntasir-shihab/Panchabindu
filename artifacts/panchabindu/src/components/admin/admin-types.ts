@@ -1,0 +1,16 @@
+export type AdminTabKey =
+  | 'dashboard'
+  | 'orders_grid'
+  | 'smart_order_entry'
+  | 'print_engine'
+  | 'courier_360'
+  | 'vendors_hub'
+  | 'vendor_payouts'
+  | 'product_studio'
+  | 'finance_product360'
+  | 'crm_contacts'
+  | 'messaging_hub'
+  | 'sync_health'
+  | 'control_center'
+  | 'users_and_rbac'
+  | 'phase5_readiness';

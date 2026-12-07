@@ -16,6 +16,7 @@ import {
   readAdminStore,
   writeAdminStore,
 } from '../admin/phase4a-service';
+import { cryptoRandomInt } from '../security/secure-id';
 import {
   readPhase4BStore,
   requestVendorPayout,
@@ -1150,7 +1151,7 @@ export function vendorRequestProfileChange(
   }
 
   const request: VendorSelfServiceRequestRecord = {
-    requestId: `vsr-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    requestId: `vsr-${Date.now()}-${cryptoRandomInt(100, 999)}`,
     kind: 'profile_update',
     vendorId: profile.vendorId,
     vendorCode: profile.vendorCode,
@@ -1198,7 +1199,7 @@ export function vendorSubmitOnboardingAnswers(
   }
 
   appendVendorRequest({
-    requestId: `vsr-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    requestId: `vsr-${Date.now()}-${cryptoRandomInt(100, 999)}`,
     kind: 'onboarding_update',
     vendorId: profile.vendorId,
     vendorCode: profile.vendorCode,

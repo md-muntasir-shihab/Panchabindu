@@ -10,7 +10,11 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store';
-import { hasDurableRuntimeContext } from '../db/runtime-persistence';
+import {
+  hasActiveRuntimeContext,
+  hasDurableRuntimeContext,
+  recordRuntimeRateLimits,
+} from '../db/runtime-persistence';
 import * as OTPAuth from 'otpauth';
 import { normalizeEmail, normalizePhone } from '../identity/contact';
 import type { SystemRoleSlug } from '../../types/permissions';
@@ -1379,10 +1383,23 @@ export function checkRateLimit(
   retryAfterSeconds: number;
 } {
   const cutoff = nowMs - windowMs;
-  const persistent = hasDurableRuntimeContext() ? readSessionStore() : null;
+  const persistent = hasActiveRuntimeContext() ? readSessionStore() : null;
   const rateKey = crypto.createHash('sha256').update(key).digest('hex');
   const bucket = persistent?.rateLimits?.[rateKey] ?? rateLimitBuckets.get(key) ?? { timestamps: [] };
   bucket.timestamps = bucket.timestamps.filter((t) => t > cutoff);
+
+  const persistBucket = (): void => {
+    if (!persistent) return;
+    const pruned = Object.fromEntries(
+      Object.entries(persistent.rateLimits ?? {}).filter(([, value]) =>
+        value.timestamps.some((timestamp) => timestamp > nowMs - 86_400_000)
+      )
+    );
+    pruned[rateKey] = bucket;
+    persistent.rateLimits = pruned;
+    writeSessionStore(persistent);
+    recordRuntimeRateLimits(pruned);
+  };
 
   if (bucket.timestamps.length >= maxRequests) {
     const oldest = bucket.timestamps[0] ?? nowMs;
@@ -1391,6 +1408,7 @@ export function checkRateLimit(
       Math.ceil((oldest + windowMs - nowMs) / 1000)
     );
     rateLimitBuckets.set(key, bucket);
+    persistBucket();
     return {
       allowed: false,
       remaining: 0,
@@ -1400,12 +1418,7 @@ export function checkRateLimit(
 
   bucket.timestamps.push(nowMs);
   rateLimitBuckets.set(key, bucket);
-  if (persistent) {
-    persistent.rateLimits = Object.fromEntries(Object.entries(persistent.rateLimits ?? {})
-      .filter(([, value]) => value.timestamps.some(timestamp => timestamp > nowMs - 86_400_000)));
-    persistent.rateLimits[rateKey] = bucket;
-    writeSessionStore(persistent);
-  }
+  persistBucket();
   return {
     allowed: true,
     remaining: Math.max(0, maxRequests - bucket.timestamps.length),
@@ -1415,10 +1428,36 @@ export function checkRateLimit(
 
 export function resetRateLimitsForTest(): void {
   rateLimitBuckets.clear();
+  if (process.env.NODE_ENV === 'test') {
+    try {
+      const store = readSessionStore();
+      if (store.rateLimits && Object.keys(store.rateLimits).length > 0) {
+        store.rateLimits = {};
+        writeSessionStore(store);
+      }
+    } catch {
+      // Ignore if test has not initialized a local .data directory yet.
+    }
+  }
+}
+
+export function shouldTrustProxyHeaders(): boolean {
+  const explicit = process.env.PANCHABINDU_TRUST_PROXY_HEADERS?.trim();
+  if (explicit === '0') return false;
+  if (explicit === '1') return true;
+  return process.env.VERCEL === '1' || Boolean(process.env.VERCEL_ENV);
 }
 
 export function getClientIpFromRequest(req: Request): string {
-  if (process.env.PANCHABINDU_TRUST_PROXY_HEADERS !== '1') return 'untrusted-proxy';
+  if (!shouldTrustProxyHeaders()) return 'untrusted-proxy';
+  const isVercel = process.env.VERCEL === '1' || Boolean(process.env.VERCEL_ENV);
+  if (isVercel) {
+    const vercelForwarded = req.headers.get('x-vercel-forwarded-for');
+    if (vercelForwarded) {
+      const first = vercelForwarded.split(',')[0]?.trim();
+      if (first) return first;
+    }
+  }
   const forwarded = req.headers.get('x-forwarded-for');
   if (forwarded) {
     return forwarded.split(',')[0]?.trim() || '127.0.0.1';

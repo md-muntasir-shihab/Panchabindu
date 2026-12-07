@@ -12,6 +12,7 @@
 
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { cryptoRandomBase36 } from '../security/secure-id';
 import type {
   CourierProvider,
   DeliveryMethod,
@@ -28,7 +29,7 @@ import {
   appendImmutableAuditLog,
   readAdminStore,
   writeAdminStore,
-} from '../admin/phase4a-service';
+} from '../admin/admin-store';
 import {
   readPhase4BStore,
   writePhase4BStore,
@@ -426,7 +427,7 @@ export function receiveConsignmentStockLotWithQc(
     );
 
     const acceptedEntry: StockMovementLedgerEntry = {
-      movementId: `mov-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      movementId: `mov-${Date.now()}-${cryptoRandomBase36(5)}`,
       variantId: matchedVariant.variantId,
       publicSku: matchedVariant.publicSku,
       productId: matchedProduct.productId,
@@ -457,7 +458,7 @@ export function receiveConsignmentStockLotWithQc(
     matchedVariant.stockDamaged += input.qcRejectedQty;
 
     const damagedEntry: StockMovementLedgerEntry = {
-      movementId: `mov-dmg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      movementId: `mov-dmg-${Date.now()}-${cryptoRandomBase36(5)}`,
       variantId: matchedVariant.variantId,
       publicSku: matchedVariant.publicSku,
       productId: matchedProduct.productId,
@@ -603,7 +604,7 @@ export function adjustVariantStockWithReason(
   );
 
   const movement: StockMovementLedgerEntry = {
-    movementId: `mov-adj-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    movementId: `mov-adj-${Date.now()}-${cryptoRandomBase36(5)}`,
     variantId: matchedVariant.variantId,
     publicSku: matchedVariant.publicSku,
     productId: matchedProduct.productId,
@@ -839,7 +840,7 @@ export function releaseExpiredStockReservations(nowMs: number = Date.now()): {
         releasedUnitsTotal += releaseQty;
 
         p3.stockMovements.unshift({
-          movementId: `mov-exp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          movementId: `mov-exp-${Date.now()}-${cryptoRandomBase36(5)}`,
           variantId: vr.variantId,
           publicSku: vr.publicSku,
           productId: prod.productId,
@@ -1118,9 +1119,9 @@ export function computeOrthogonalOrderState(
 
   const activeGroups = groups.filter((g) => g.fulfillmentStatus !== 'cancelled');
 
-  let fulfillmentStatus: FulfillmentDimensionStatus = 'allocated';
-  let shipmentStatus: ShipmentDimensionStatus = 'not_booked';
-  let settlementStatus: SettlementDimensionStatus = 'unsettled';
+  let fulfillmentStatus: FulfillmentDimensionStatus;
+  let shipmentStatus: ShipmentDimensionStatus;
+  let settlementStatus: SettlementDimensionStatus;
 
   if (activeGroups.length === 0 || ord.status === 'cancelled') {
     fulfillmentStatus = 'cancelled';
@@ -1820,7 +1821,7 @@ export function executeOrderStateTransition(params: {
   const orthoAfter = computeOrthogonalOrderState(ord.orderNo)!;
   const latestP3 = readPhase3Store();
   const transitionRecord: OrderStateTransitionAuditRecord = {
-    transitionId: `tr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    transitionId: `tr-${Date.now()}-${cryptoRandomBase36(4)}`,
     idempotencyKey: params.idempotencyKey,
     orderNo: ord.orderNo,
     fromOrderStatus: fromState,
@@ -2262,7 +2263,7 @@ export function inspectAndResolveOrderReturn(
   }
 
   const inspectionRecord: Phase3ReturnInspectionRecord = {
-    inspectionId: `insp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    inspectionId: `insp-${Date.now()}-${cryptoRandomBase36(4)}`,
     returnCaseCode,
     orderNo: ord.orderNo,
     groupCode: null,

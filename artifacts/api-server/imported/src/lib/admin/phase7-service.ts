@@ -13,6 +13,7 @@
 
 import path from 'node:path';
 import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store';
+import { cryptoRandomInt } from '../security/secure-id';
 import type { Poisha } from '../../types/domain';
 import {
   checkMakerCheckerSeparation,
@@ -25,7 +26,7 @@ import {
   readAdminStore,
   verifyAdminActorTotp,
   writeAdminStore,
-} from './phase4a-service';
+} from './admin-store';
 import {
   readPhase4BStore,
   writePhase4BStore,
@@ -605,8 +606,8 @@ export function submitConsignmentDispatchLot(
 
   const nowIso = new Date().toISOString();
   const lot: ConsignmentDispatchLotRecord = {
-    lotId: `lot-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
-    lotCode: `LOT-${nowIso.slice(2, 10).replace(/-/g, '')}-${Math.floor(100 + Math.random() * 899)}`,
+    lotId: `lot-${Date.now()}-${cryptoRandomInt(100, 999)}`,
+    lotCode: `LOT-${nowIso.slice(2, 10).replace(/-/g, '')}-${cryptoRandomInt(100, 999)}`,
     vendorId: matchedProduct.vendorId,
     vendorCode: vendorRec?.vendorCode ?? matchedProduct.vendorCode,
     vendorNameBn: vendorRec?.businessNameBn ?? 'কনসাইনমেন্ট ভেন্ডর',
@@ -843,8 +844,8 @@ export function recordAdminConsignmentIntake(
   );
 
   const lot: ConsignmentDispatchLotRecord = {
-    lotId: `lot-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
-    lotCode: `LOT-${receivedAt.slice(2, 10).replace(/-/g, '')}-${Math.floor(100 + Math.random() * 899)}`,
+    lotId: `lot-${Date.now()}-${cryptoRandomInt(100, 999)}`,
+    lotCode: `LOT-${receivedAt.slice(2, 10).replace(/-/g, '')}-${cryptoRandomInt(100, 999)}`,
     vendorId: matchedProduct.vendorId,
     vendorCode: vendorRec?.vendorCode ?? matchedProduct.vendorCode,
     vendorNameBn: vendorRec?.businessNameBn ?? 'কনসাইনমেন্ট ভেন্ডর',
@@ -989,7 +990,7 @@ export function submitVendorPriceProposal(
   );
 
   const proposal: VendorPriceProposalRecord = {
-    proposalId: `prq-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    proposalId: `prq-${Date.now()}-${cryptoRandomInt(100, 999)}`,
     vendorId: matchedProduct.vendorId,
     vendorCode: vendorRec?.vendorCode ?? matchedProduct.vendorCode,
     vendorNameBn: vendorRec?.businessNameBn ?? 'কনসাইনমেন্ট ভেন্ডর',
@@ -1160,7 +1161,7 @@ export function createMarginSafeFlashCampaign(
   }
 
   const campaign: FlashSaleCampaignRecord = {
-    campaignId: `fls-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    campaignId: `fls-${Date.now()}-${cryptoRandomInt(100, 999)}`,
     campaignCode: input.campaignCode.trim().toUpperCase(),
     titleBn: input.titleBn.trim(),
     productId: matchedProduct.productId,
@@ -1537,7 +1538,7 @@ export function upsertSupplierProductOffer(
     offerId:
       existingIdx >= 0
         ? offers[existingIdx]!.offerId
-        : `spo-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+        : `spo-${Date.now()}-${cryptoRandomInt(100, 999)}`,
     productId: matchedProduct.productId,
     variantId: matchedVariant.variantId,
     publicSku: matchedVariant.publicSku,
@@ -1808,8 +1809,8 @@ export function createLedgerReversalRequest(
   const origAbs = Math.abs(orig.amountPoisha);
 
   const reversal: LedgerReversalRequestRecord = {
-    reversalId: `rev-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
-    reversalCode: `REV-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(100 + Math.random() * 899)}`,
+    reversalId: `rev-${Date.now()}-${cryptoRandomInt(100, 999)}`,
+    reversalCode: `REV-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${cryptoRandomInt(100, 999)}`,
     originalLedgerEntryId: orig.id,
     vendorId: orig.vendorId,
     vendorCode: orig.vendorCode,
@@ -2025,8 +2026,8 @@ export function executeCustomerRefundWorkflow(
   // A refund request initiated by a non-super-admin starts as 'pending_approval' until a different checker resolves it.
   // Super Admin can execute directly as emergency/authorized settlement or resolve a pending refund via resolveCustomerRefundRequest.
   const refund: CustomerRefundExecutionRecord = {
-    refundId: `ref-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
-    refundCode: `REF-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(100 + Math.random() * 899)}`,
+    refundId: `ref-${Date.now()}-${cryptoRandomInt(100, 999)}`,
+    refundCode: `REF-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${cryptoRandomInt(100, 999)}`,
     orderNo: ord.orderNo,
     customerName: ord.customerName,
     customerPhone: ord.customerPhone,

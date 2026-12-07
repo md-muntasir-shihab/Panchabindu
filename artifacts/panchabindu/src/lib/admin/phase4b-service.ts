@@ -8,6 +8,7 @@
 
 import path from 'node:path';
 import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store';
+import { cryptoRandomBase36, cryptoRandomInt } from '../security/secure-id';
 import type {
   CourierProvider,
   OrderStatus,
@@ -42,10 +43,10 @@ import {
 } from '../money';
 import {
   appendImmutableAuditLog,
-  deriveNextBestAction,
   readAdminStore,
   writeAdminStore,
-} from './phase4a-service';
+} from './admin-store';
+import { deriveNextBestAction } from './order-next-action';
 
 // ============================================================================
 // 1. INTERFACES & DATA STRUCTURES (PHASE 4B)
@@ -1329,8 +1330,9 @@ export function createPickupBatchAndManifest(
           : input.courierProvider === 'bd_post'
           ? 'BDP'
           : 'SF';
-      ord.trackingCode = `${prefix}-${ord.orderNo.slice(-4)}-${Math.floor(
-        100 + Math.random() * 899
+      ord.trackingCode = `${prefix}-${ord.orderNo.slice(-4)}-${cryptoRandomInt(
+        100,
+        999
       )}`;
       ord.consignmentId = `CNS-${ord.orderNo}`;
     }
@@ -1499,7 +1501,7 @@ export function recordCourierRemittanceSettlement(
     if (isShort) shortPaymentCount += 1;
 
     const remRecord: CourierRemittanceLedgerRecord = {
-      id: `rem-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: `rem-${Date.now()}-${cryptoRandomBase36(4)}`,
       settlementRef: input.settlementRef.trim() || `REM-${Date.now()}`,
       courierProvider: input.courierProvider,
       orderNo: ord.orderNo,
@@ -1541,7 +1543,7 @@ export function recordCourierRemittanceSettlement(
       );
       if (existingPending) {
         p4bStore.vendorLedger.unshift({
-          id: `vled-pend-rev-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          id: `vled-pend-rev-${Date.now()}-${cryptoRandomBase36(3)}`,
           vendorId: line.vendorId,
           vendorCode: vendor?.vendorCode ?? 'VND',
           orderItemId: existingPending.orderItemId,
@@ -1559,7 +1561,7 @@ export function recordCourierRemittanceSettlement(
 
       // 2. Append EARNING_LOCKED entry with maturity timestamp
       p4bStore.vendorLedger.unshift({
-        id: `vled-lock-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        id: `vled-lock-${Date.now()}-${cryptoRandomBase36(3)}`,
         vendorId: line.vendorId,
         vendorCode: vendor?.vendorCode ?? 'VND',
         orderItemId: `${ord.id}-${line.variantId}`,
@@ -1754,7 +1756,7 @@ export function autoRecordOrderDeliveredOrReturned(
       const estimatedFee =
         ord.deliveryChargePoisha > 0 ? ord.deliveryChargePoisha : 10000;
       const autoRemRecord: CourierRemittanceLedgerRecord = {
-        id: `rem-auto-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `rem-auto-${Date.now()}-${cryptoRandomBase36(4)}`,
         settlementRef: `AUTO-DELIVERED-${ord.orderNo}`,
         courierProvider: ord.courierProvider,
         orderNo: ord.orderNo,
@@ -1805,7 +1807,7 @@ export function autoRecordOrderDeliveredOrReturned(
 
         if (existingPending) {
           p4bStore.vendorLedger.unshift({
-            id: `vled-rev-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            id: `vled-rev-${Date.now()}-${cryptoRandomBase36(3)}`,
             vendorId: line.vendorId,
             vendorCode: vendor?.vendorCode ?? 'VND',
             orderItemId: existingPending.orderItemId,
@@ -1822,7 +1824,7 @@ export function autoRecordOrderDeliveredOrReturned(
         }
 
         p4bStore.vendorLedger.unshift({
-          id: `vled-lock-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          id: `vled-lock-${Date.now()}-${cryptoRandomBase36(3)}`,
           vendorId: line.vendorId,
           vendorCode: vendor?.vendorCode ?? 'VND',
           orderItemId: `${ord.id}-${line.variantId}`,

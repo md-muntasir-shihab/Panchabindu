@@ -25,6 +25,7 @@ import {
   type AnalyticsEventRecord,
 } from '@/src/lib/analytics/analytics-repository';
 import { hasAnalyticsConsent, linkedCustomerIdForVisitor } from '@/src/lib/analytics/analytics-link';
+import { getClientIpFromRequest } from '@/src/lib/security/crypto-session';
 
 const MAX_BODY_BYTES = 32_768;
 const MAX_BATCH_EVENTS = 20;
@@ -139,7 +140,7 @@ async function ingest(request: ApiRequest): Promise<void> {
   const referer = request.headers.get('referer') ?? '';
   if (referer.includes('/admin') || referer.includes('/vendor')) return;
 
-  const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local';
+  const ip = getClientIpFromRequest(request);
   if (rateLimitExceeded(ip)) return;
 
   let rawBody: string;

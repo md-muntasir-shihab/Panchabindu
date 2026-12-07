@@ -6,8 +6,9 @@
 import type { ActorSecurityContext } from '../../types/permissions';
 import { readErpState } from '../db/repository';
 import { readIntegrationSecret, readPhase4CStore, writePhase4CStore } from '../admin/phase4c-service';
-import { appendImmutableAuditLog, readAdminStore } from '../admin/phase4a-service';
+import { appendImmutableAuditLog, readAdminStore } from '../admin/admin-store';
 import { extractEmailAddress, isEmailAddress, sendResendEmail } from './resend-client';
+import { cryptoRandomBase36 } from '../security/secure-id';
 
 export const ORDER_EMAIL_EVENTS = [
   { eventKey: 'ORDER_CONFIRMED', labelBn: 'অর্ডার কনফার্মড', labelEn: 'Order confirmed' },
@@ -106,7 +107,7 @@ function recordEmailLog(entry: Omit<NotificationEmailLogRecord, 'id' | 'createdA
   const log = store.notificationEmailLog ?? [];
   log.unshift({
     ...entry,
-    id: `nmail-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    id: `nmail-${Date.now()}-${cryptoRandomBase36(4)}`,
     createdAt: new Date().toISOString(),
   });
   store.notificationEmailLog = log.slice(0, EMAIL_LOG_LIMIT);

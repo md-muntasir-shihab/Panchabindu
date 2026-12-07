@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { customerOwnsOrder, requestOrderCancellation } from '@/src/lib/db/repository';
 import { normalizeBdPhone } from '@/src/lib/validators';
 import { CUSTOMER_SESSION_COOKIE_NAME, verifyCustomerSessionToken, verifyOriginAndCsrf, assertJsonBodySize, checkRateLimit } from '@/src/lib/security/crypto-session';
+import { cryptoRandomBase36 } from '@/src/lib/security/secure-id';
 import {
   appendImmutableAuditLog,
   readAdminStore,
@@ -18,7 +19,7 @@ import {
 } from '@/src/lib/admin/phase4a-service';
 
 function createRequestId(): string {
-  return `req_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  return `req_${Date.now()}_${cryptoRandomBase36(6)}`;
 }
 
 const cancellationSchema = z.object({

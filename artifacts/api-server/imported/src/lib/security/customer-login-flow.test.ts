@@ -123,7 +123,7 @@ test('guest checkout requires an unguessable retry key and does not associate or
   const submission = readErpState().manualBkashSubmissions.find(s => s.trxId === 'AUDIT987654');
   assert.equal(submission?.status, 'pending_verification');
   assert.equal(submission?.submittedAmountPoisha, 1234);
-  const registered = await POST(req({ action: 'register', phone, password: 'secure guest password' }));
+  const registered = await POST(req({ action: 'register', phone, email: 'guest-phone-owner@example.com', password: 'secure guest password' }));
   assert.equal(registered.status, 200);
   assert.equal((await (await account(cookieOf(registered))).json()).orders.some((o: { orderNo: string }) => o.orderNo === order.orderNo), false);
   assert.equal((await (await account(cookieOf(registered))).json()).deliveryProfile, null);

@@ -127,7 +127,7 @@ describe('Phase 2 — Database Source of Truth, RLS Coverage & JSON-to-Supabase 
     const audit = verifySqlMigrationsAndRlsCoverage();
 
     assert.equal(audit.migrationsDirExists, true);
-    assert.equal(audit.diskMigrationFiles.length, 10);
+    assert.equal(audit.diskMigrationFiles.length, 11);
     assert.equal(
       audit.manifestMatchesDiskFiles,
       true,

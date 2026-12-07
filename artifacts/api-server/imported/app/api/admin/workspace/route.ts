@@ -14,6 +14,7 @@ import { backendRoute } from '@/src/lib/db/backend-route';
 
 import { ApiRequest as NextRequest, ApiResponse as NextResponse } from '@/src/lib/http';
 import { canExecuteWorkspaceAction } from '@/src/lib/security/workspace-policy';
+import { cryptoRandomInt } from '@/src/lib/security/secure-id';
 import { z } from 'zod';
 import {
   adminResetUserSecurity,
@@ -112,7 +113,6 @@ import {
   deleteAdminProduct,
   setAdminProductStatus,
   readErpState,
-  reviewManualBkashSubmission,
   submitManualBkashPayment,
   updateAboutContactPageSettings,
   updateCustomerInquiryStatus,
@@ -120,6 +120,7 @@ import {
   upsertAdminProduct,
   sanitizeSiteSettingsForPublic,
 } from '@/src/lib/db/repository';
+import { reviewManualBkashSubmission } from '@/src/lib/finance/manual-bkash-review';
 import {
   ADMIN_SESSION_COOKIE_NAME,
   assertJsonBodySize,
@@ -340,6 +341,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     operation: z.literal('create_smart_order'),
     orderInput: createOrderInputSchema,
     duplicateOverrideReason: z.string().optional(),
+    customDiscountPoisha: z.number().int().min(0).optional(),
   }),
   z.object({
     operation: z.literal('order_grid_action'),
@@ -1546,6 +1548,7 @@ async function handlePOST(req: NextRequest) {
       const res = createSmartAdminOrder(ctx, {
         ...payload.orderInput,
         duplicateOverrideReason: payload.duplicateOverrideReason,
+        customDiscountPoisha: payload.customDiscountPoisha,
       });
       return NextResponse.json(res, { status: res.success ? 201 : 400 });
     }
@@ -1591,7 +1594,7 @@ async function handlePOST(req: NextRequest) {
         payload.channel === 'sms_app' ? 'sms: (Free)' : 'wa.me (Free)';
 
       const logRecord: MessageDispatchLogRecord = {
-        id: `msg-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+        id: `msg-${Date.now()}-${cryptoRandomInt(100, 999)}`,
         orderNo: payload.orderNo,
         eventKey: payload.eventKey,
         channel: channelLabel,

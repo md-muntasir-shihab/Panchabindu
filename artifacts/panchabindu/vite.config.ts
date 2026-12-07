@@ -89,6 +89,33 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, 'dist/public'),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (
+            id.includes('/node_modules/react/') ||
+            id.includes('/node_modules/react-dom/') ||
+            id.includes('/node_modules/scheduler/')
+          ) {
+            return 'vendor-react';
+          }
+          if (id.includes('/node_modules/recharts/') || id.includes('/node_modules/d3-')) {
+            return 'vendor-charts';
+          }
+          if (id.includes('/node_modules/framer-motion/') || id.includes('/node_modules/motion/')) {
+            return 'vendor-motion';
+          }
+          if (id.includes('/node_modules/zod/')) {
+            return 'vendor-zod';
+          }
+          if (id.includes('/node_modules/@sentry/')) {
+            return 'vendor-sentry';
+          }
+          return undefined;
+        },
+      },
+    },
   },
   server: {
     port,

@@ -31,7 +31,7 @@ import { Badge, Button, Card, InfoTooltip } from '@/components/ui/primitives';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { localizedField } from '@/lib/i18n/ui-text';
-import type { AdminTabKey } from './admin-erp-client';
+import type { AdminTabKey } from './admin-types';
 import {
   DASHBOARD_STATUSES,
   EXPENSE_CATEGORY_LABELS,

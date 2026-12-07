@@ -44,9 +44,9 @@ import {
 import {
   createStorefrontOrder,
   getPublicOrderTrackingByToken,
-  reviewManualBkashSubmission,
   submitManualBkashPayment,
 } from '../db/repository';
+import { reviewManualBkashSubmission } from '../finance/manual-bkash-review';
 import {
   checkMakerCheckerSeparation,
   hasModulePermission,

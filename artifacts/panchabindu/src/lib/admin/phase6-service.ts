@@ -8,6 +8,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store';
+import { cryptoRandomInt } from '../security/secure-id';
 import type {
   CourierProvider,
   OrderStatus,
@@ -725,7 +726,7 @@ export function recordRejectedCourierWebhookAttempt(params: {
   const store = readPhase6Store();
   const adminStore = readAdminStore();
   const event: CourierWebhookEventRecord = {
-    webhookId: `whk-rej-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    webhookId: `whk-rej-${Date.now()}-${cryptoRandomInt(100, 999)}`,
     provider: params.provider,
     consignmentId: `REJ-${params.orderNo || 'UNKNOWN'}`,
     orderNo: params.orderNo || 'UNKNOWN',
@@ -851,7 +852,7 @@ export function processCourierWebhookPayload(
     (mappedStatus === 'delivered' ? ord.codCollectablePoisha : 0);
 
   const event: CourierWebhookEventRecord = {
-    webhookId: `whk-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    webhookId: `whk-${Date.now()}-${cryptoRandomInt(100, 999)}`,
     eventKey,
     provider: input.provider,
     consignmentId:
@@ -1297,7 +1298,7 @@ export function getPhase6WorkspaceOverview(
         subtotalPoisha: ac.subtotalPoisha,
       });
       store.abandonedCarts.unshift({
-        cartId: `acart-${Date.now()}-${Math.floor(10 + Math.random() * 89)}`,
+        cartId: `acart-${Date.now()}-${cryptoRandomInt(10, 99)}`,
         customerPhone: ac.customerPhone,
         customerName: ac.customerName || 'গ্রাহক',
         districtId: ac.districtId,

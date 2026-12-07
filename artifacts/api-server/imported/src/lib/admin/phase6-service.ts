@@ -8,6 +8,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store';
+import { cryptoRandomInt } from '../security/secure-id';
 import type {
   CourierProvider,
   OrderStatus,
@@ -37,7 +38,7 @@ import {
   appendImmutableAuditLog,
   readAdminStore,
   writeAdminStore,
-} from './phase4a-service';
+} from './admin-store';
 import {
   readPhase4BStore,
   recordCourierRemittanceSettlement,
@@ -182,11 +183,11 @@ export interface Phase6PersistentStore {
    * Lean first-party analytics (see lib/analytics/*). Additive and optional, so existing
    * stored documents keep validating; both arrays are capped by their writers.
    */
-  analyticsEvents?: import('../analytics/analytics-repository').AnalyticsEventRecord[];
-  analyticsDaily?: import('../analytics/analytics-maintenance').AnalyticsDailyRow[];
+  analyticsEvents?: import('../analytics/analytics-types').AnalyticsEventRecord[];
+  analyticsDaily?: import('../analytics/analytics-types').AnalyticsDailyRow[];
   /** Additive/optional: vid → customer link written only after an explicit analytics consent. */
-  analyticsVisitorLinks?: Record<string, import('../analytics/analytics-link').AnalyticsVisitorLink>;
-  analyticsConsentRecords?: Record<string, import('../analytics/analytics-link').AnalyticsConsentRecord>;
+  analyticsVisitorLinks?: Record<string, import('../analytics/analytics-types').AnalyticsVisitorLink>;
+  analyticsConsentRecords?: Record<string, import('../analytics/analytics-types').AnalyticsConsentRecord>;
 }
 
 export interface Phase6WorkspaceOverviewDTO {
@@ -742,7 +743,7 @@ export function recordRejectedCourierWebhookAttempt(params: {
   const store = readPhase6Store();
   const adminStore = readAdminStore();
   const event: CourierWebhookEventRecord = {
-    webhookId: `whk-rej-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    webhookId: `whk-rej-${Date.now()}-${cryptoRandomInt(100, 999)}`,
     provider: params.provider,
     consignmentId: `REJ-${params.orderNo || 'UNKNOWN'}`,
     orderNo: params.orderNo || 'UNKNOWN',
@@ -1245,7 +1246,7 @@ export function getPhase6WorkspaceOverview(
         subtotalPoisha: ac.subtotalPoisha,
       });
       store.abandonedCarts.unshift({
-        cartId: `acart-${Date.now()}-${Math.floor(10 + Math.random() * 89)}`,
+        cartId: `acart-${Date.now()}-${cryptoRandomInt(10, 99)}`,
         customerPhone: ac.customerPhone,
         customerName: ac.customerName || 'গ্রাহক',
         districtId: ac.districtId,

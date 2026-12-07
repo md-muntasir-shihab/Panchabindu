@@ -16,6 +16,7 @@ export const WORKSPACE_ACTIONS = {
   update_message_template: ['messaging', 'update'], preview_order_message: ['messaging', 'read'],
   toggle_automation_rule: ['automation', 'update'], simulate_automation_rule: ['automation', 'update'],
   trigger_sheets_sync: ['google_sync', 'update'], save_or_revoke_credential: ['settings_control_center', 'update'],
+  update_notification_email_settings: ['settings_control_center', 'update'], send_test_notification_email: ['settings_control_center', 'update'],
   update_storefront_content: ['settings_control_center', 'update'], update_branding_thresholds: ['settings_control_center', 'update'], run_scheduled_job_now: ['settings_control_center', 'update'],
   sync_courier_tracking: ['couriers', 'update'], run_phase5_audit: ['settings_control_center', 'read'],
   inspect_role_sanitization: ['users_security', 'read'], run_consignment_lifecycle_dry_run: ['settings_control_center', 'read'],
@@ -49,6 +50,6 @@ export function canExecuteWorkspaceAction(ctx: ActorSecurityContext | null, oper
   const [module, action] = WORKSPACE_ACTIONS[operation as keyof typeof WORKSPACE_ACTIONS];
   // Catalog editing is cost-bearing; a separate field-safe staff editor remains gated.
   // generate_print_slips enforces server-side Part 3 redaction for non-super_admin roles with print_engine:create.
-  if (['upsert_product', 'upsert_category', 'set_product_status', 'delete_product', 'upsert_blacklist', 'record_manual_courier_remittance', 'record_manual_vendor_ledger', 'direct_vendor_payout', 'trigger_sheets_sync', 'create_system_backup_snapshot'].includes(operation) && ctx.roleSlug !== 'super_admin') return false;
+  if (['upsert_product', 'upsert_category', 'set_product_status', 'delete_product', 'upsert_blacklist', 'record_manual_courier_remittance', 'record_manual_vendor_ledger', 'direct_vendor_payout', 'trigger_sheets_sync', 'create_system_backup_snapshot', 'update_notification_email_settings', 'send_test_notification_email'].includes(operation) && ctx.roleSlug !== 'super_admin') return false;
   return hasModulePermission(ctx, module, action);
 }

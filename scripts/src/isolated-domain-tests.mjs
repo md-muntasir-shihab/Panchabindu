@@ -10,7 +10,30 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const imported = path.join(root, 'artifacts/api-server/imported');
 const suites = {
   contacts: ['lib/admin/contact-management.test.ts'],
-  audit: ['lib/geo/bd-geocode.test.ts', 'lib/validators/validators.test.ts', 'lib/money.test.ts', 'lib/i18n/ui-text.test.ts', 'lib/admin/phase4c.test.ts', 'lib/admin/phase5.test.ts', 'lib/admin/phase6.test.ts', 'lib/admin/phase7.test.ts', 'lib/db/backend-route.test.ts', 'lib/db/local-store-integrity.test.ts', 'lib/db/runtime-persistence.test.ts', 'lib/db/product-sync.test.ts', 'lib/media/catalog-import.test.ts', 'lib/media/product-image-precheck.test.ts', 'lib/media/product-image.test.ts', 'lib/storefront/phase6-storefront.test.ts'],
+  audit: [
+    'lib/geo/bd-geocode.test.ts',
+    'lib/geo/bd-address-directory.test.ts',
+    'lib/validators/validators.test.ts',
+    'lib/money.test.ts',
+    'lib/i18n/ui-text.test.ts',
+    'lib/admin/phase4c.test.ts',
+    'lib/admin/phase5.test.ts',
+    'lib/admin/phase6.test.ts',
+    'lib/admin/phase7.test.ts',
+    'lib/courier/bulk-csv-exporter.test.ts',
+    'lib/db/backend-route.test.ts',
+    'lib/db/local-store-integrity.test.ts',
+    'lib/db/runtime-persistence.test.ts',
+    'lib/db/product-sync.test.ts',
+    'lib/db/repository.test.ts',
+    'lib/db/phase2-migration.test.ts',
+    'lib/media/catalog-import.test.ts',
+    'lib/media/product-gallery.test.ts',
+    'lib/media/product-image-precheck.test.ts',
+    'lib/media/product-image.test.ts',
+    'lib/notifications/admin-email.test.ts',
+    'lib/storefront/phase6-storefront.test.ts',
+  ],
   login: ['lib/security/customer-login-flow.test.ts'],
   checkout: [path.join(root, 'scripts/src/checkout-quote.test.ts')],
   quarantine: [
@@ -22,14 +45,19 @@ const suites = {
     'lib/security/self-service-security.test.ts',
     'lib/security/emergency-stop.test.ts',
     'lib/security/customer-route-guards.test.ts',
+    'lib/security/customer-mfa.test.ts',
     'lib/security/backend-endpoints.test.ts',
     'lib/security/phase1-reconciliation.test.ts',
+    'lib/admin/admin-fetch.test.ts',
+    'lib/admin/admin-fetch-origin.test.ts',
     'lib/admin/phase4a.test.ts',
     'lib/admin/phase4b.test.ts',
     'lib/security/workspace-rbac-snapshot.test.ts',
     'lib/security/unit-test-isolation.test.ts',
     'lib/vendor/vendor-routes.test.ts',
     'lib/vendor/vendor-kyc.test.ts',
+    'types/admin-workspace-access.test.ts',
+    '../app/api/vendor/overview/route.test.ts',
   ],
   payments: [
     'lib/advance-courier-mfs.test.ts',
@@ -50,13 +78,18 @@ for (const file of suites[suite]) {
   try {
     mkdirSync(path.join(fixture, '.data'));
     // A legacy coverage assertion reads source relative to cwd. Never link .data.
-    try {
-      symlinkSync(path.join(imported, 'app'), path.join(fixture, 'app'), 'dir');
-    } catch (error) {
-      // Windows without Developer Mode refuses directory symlinks (EPERM). A copy is
-      // equivalent for a read-only fixture; POSIX keeps using the symlink.
-      if (error?.code !== 'EPERM' && error?.code !== 'EACCES') throw error;
-      cpSync(path.join(imported, 'app'), path.join(fixture, 'app'), { recursive: true });
+    for (const [srcDir, destDir] of [
+      [path.join(imported, 'app'), path.join(fixture, 'app')],
+      [path.join(root, 'artifacts/api-server/supabase'), path.join(fixture, 'supabase')],
+    ]) {
+      try {
+        symlinkSync(srcDir, destDir, 'dir');
+      } catch (error) {
+        // Windows without Developer Mode refuses directory symlinks (EPERM). A copy is
+        // equivalent for a read-only fixture; POSIX keeps using the symlink.
+        if (error?.code !== 'EPERM' && error?.code !== 'EACCES') throw error;
+        cpSync(srcDir, destDir, { recursive: true });
+      }
     }
     console.log(`\n=== ${suite}: ${file} (isolated JSON fixture) ===`);
     const result = spawnSync(process.execPath, [

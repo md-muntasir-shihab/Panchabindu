@@ -9,6 +9,7 @@
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store';
+import { cryptoRandomInt } from '../security/secure-id';
 import type {
   CourierProvider,
   EscrowBucket,
@@ -54,10 +55,10 @@ import {
 } from '../money';
 import {
   appendImmutableAuditLog,
-  deriveNextBestAction,
   readAdminStore,
   writeAdminStore,
-} from './phase4a-service';
+} from './admin-store';
+import { deriveNextBestAction } from './order-next-action';
 
 // ============================================================================
 // 1. INTERFACES & DATA STRUCTURES (PHASE 4B)
@@ -2440,7 +2441,7 @@ function syncLinkedOrderVendorEscrow(params: {
       const hasAnyPositive = existingEntries.some((e) => e.amountPoisha > 0);
       if (!hasAnyPositive) {
         p4bStore.vendorLedger.unshift({
-          id: `vled-pend-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+          id: `vled-pend-${Date.now()}-${cryptoRandomInt(100, 999)}`,
           vendorId,
           vendorCode,
           orderItemId: info.firstLineId,
@@ -2472,7 +2473,7 @@ function syncLinkedOrderVendorEscrow(params: {
           .reduce((sum, e) => sum + e.amountPoisha, 0);
         if (netPending > 0) {
           p4bStore.vendorLedger.unshift({
-            id: `vled-prel-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+            id: `vled-prel-${Date.now()}-${cryptoRandomInt(100, 999)}`,
             vendorId,
             vendorCode,
             orderItemId: null,
@@ -2499,7 +2500,7 @@ function syncLinkedOrderVendorEscrow(params: {
           7;
         const maturesAt = calculateMaturityTimestamp(eventIso, Math.max(0, holdDays));
         p4bStore.vendorLedger.unshift({
-          id: `vled-lock-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+          id: `vled-lock-${Date.now()}-${cryptoRandomInt(100, 999)}`,
           vendorId,
           vendorCode,
           orderItemId: info.firstLineId,
@@ -2525,7 +2526,7 @@ function syncLinkedOrderVendorEscrow(params: {
         .reduce((sum, e) => sum + e.amountPoisha, 0);
       if (netPending > 0) {
         p4bStore.vendorLedger.unshift({
-          id: `vled-ret-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+          id: `vled-ret-${Date.now()}-${cryptoRandomInt(100, 999)}`,
           vendorId,
           vendorCode,
           orderItemId: null,
@@ -2702,7 +2703,7 @@ export function upsertManualCourierParcel(
 
   const parcelId =
     existing?.parcelId ??
-    `PCL-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 8999)}`;
+    `PCL-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${cryptoRandomInt(1000, 9999)}`;
 
   const resolvedConsignmentId =
     rawInputConsignment || existing?.consignmentId || `CNS-${parcelId}`;
@@ -2946,7 +2947,7 @@ export function recordManualCourierRemittance(
       : 0;
 
   const record: CourierRemittanceLedgerRecord = {
-    id: `rem-man-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    id: `rem-man-${Date.now()}-${cryptoRandomInt(100, 999)}`,
     settlementRef: input.settlementRef.trim(),
     courierProvider: input.courierProvider,
     orderNo: linkedOrder?.orderNo ?? linkedParcel?.orderNo ?? (trimmedOrderNo || 'STANDALONE'),
@@ -3273,7 +3274,7 @@ export function recordManualVendorLedgerEntry(
     7;
 
   const entry: ImmutableVendorLedgerRecord = {
-    id: `vled-man-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`,
+    id: `vled-man-${Date.now()}-${cryptoRandomInt(100, 999)}`,
     vendorId: vendor.vendorId,
     vendorCode: vendor.vendorCode,
     orderItemId: null,
@@ -3395,7 +3396,7 @@ export function adminDirectVendorSettlement(
     }
     const shortfall = input.requestedAmountPoisha - bal.withdrawablePoisha;
     p4bStore.vendorLedger.unshift({
-      id: `vled-adv-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`,
+      id: `vled-adv-${Date.now()}-${cryptoRandomInt(100, 999)}`,
       vendorId: vendor.vendorId,
       vendorCode: vendor.vendorCode,
       orderItemId: null,
@@ -3416,8 +3417,8 @@ export function adminDirectVendorSettlement(
     });
   }
 
-  const payoutId = `pay-dir-${Date.now()}-${Math.floor(100 + Math.random() * 899)}`;
-  const disbursedEntryId = `vled-paid-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`;
+  const payoutId = `pay-dir-${Date.now()}-${cryptoRandomInt(100, 999)}`;
+  const disbursedEntryId = `vled-paid-${Date.now()}-${cryptoRandomInt(100, 999)}`;
   const netPaidPoisha = Math.max(0, input.requestedAmountPoisha - feePoisha);
 
   p4bStore.vendorLedger.unshift({

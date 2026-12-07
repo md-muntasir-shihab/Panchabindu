@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const safeStoreUrl = (value: string) => {
   if (!value) return true;
-  if (/[\s\\]/.test(value) || Array.from(value).some((ch) => ch.charCodeAt(0) <= 0x1f)) return false;
+  if (/[\s\\]/.test(value) || [...value].some((ch) => ch.charCodeAt(0) < 0x20)) return false;
   if (value.startsWith('#')) return true;
   if (value.startsWith('/') && !value.startsWith('//')) return true;
   try { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.password; } catch { return false; }
@@ -14,6 +14,7 @@ const imageUrl = url.refine(v => !v || !v.startsWith('#'), 'Use an image URL');
 const link = z.object({ id: text.min(1), labelBn: text.min(1), labelEn: text.min(1), href: url.min(1), enabled: z.boolean() });
 const uniqueIds = <T extends { id: string }>(items: T[]) => new Set(items.map(v => v.id)).size === items.length;
 export const storefrontConfigSchema = z.object({
+  // D-08: quarantined by default; not a public storefront capability.
   flashCampaignsEnabled: z.boolean().optional(),
   logoUrl: imageUrl, faviconUrl: imageUrl, logoWidth: z.number().int().min(32).max(200),
   showBrandName: z.boolean(), showTagline: z.boolean(), showSupportPhone: z.boolean(), showWhatsApp: z.boolean(),
