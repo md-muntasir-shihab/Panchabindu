@@ -18,10 +18,15 @@ In-force obligations relevant to this project: lawful basis (usually specific, w
 | Account credentials (hashed), 2FA, sessions | identity runtime document | Auth security | Per existing policy | Secret/hash only |
 | Analytics behavior events (page views, dwell, ATC, funnel steps) | `analytics_events` document | Statistics, only after consent | Raw 35 days default, then aggregated & purged | No (no PII fields; `customerId` only on consented link) |
 | Visitor/session IDs (random UUID) | browser localStorage | Anonymous counting | 30-min sessions / persistent random id, no cross-site tracking | No (random, first-party) |
+| Server-side geography (country, division, city from edge headers) | `erp-phase6-store.json` → analytics events | "which district/division are visitors from" | Same 35-day raw window, then rollup only | No (coarse, derived from network not person) |
+| Visitor-provided district/upazila (checkout or saved profile) | same analytics event | Delivery-area demand analysis | Same 35-day window | No identifier attached; district only |
+| Salted rotating IP digest (`ip_hash`, 32 hex chars) | same analytics event | Support correlation ("same network as the ticket"), abuse & rate-limit forensics | Rotates every 6 h; 35-day window | **Not the IP** — irreversible digest, cannot be mapped back |
+| Consent-gated GPS, rounded to 2 decimals (~1.1 km) | same analytics event | Only when the visitor opts in to precise area | 35-day window | No (1.1 km grid, not an address) |
+| Client hints (browser family, OS family, connection class, TTFB) | same analytics event | "which browser breaks", "are slow-network visitors failing" | 35-day window | No (coarse buckets, no fingerprinting) |
 | Consent record | localStorage + server append on linked accounts | Proof of consent choice | Per account life | Timestamp only |
 | Admin audit log entries (who revealed/exported/edited customer data) | audit_logs (append-only) | Accountability | Existing append-only policy | Actor username only |
 
-No passwords, no card data, no gateway secrets, no raw IPs in any analytics store. Payment evidence stays in the existing manual-submission workflow. `[TRACED]` from code + this branch's endpoint design.
+No passwords, no card data, no gateway secrets, **no raw IPs in any analytics store**. The IP a request arrives with is used only inside the request: it is mixed with a rotating salt (`hashIpForAnalytics`, 6-hour buckets) and the first 32 hex characters are stored as `ip_hash`. The digest cannot be reversed and cannot follow a visitor for longer than one salt window. Country/division come from the hosting edge's coarse geo headers and are only trusted when the deployment really sits behind that edge; district/upazila are stored **only** when the visitor typed them at checkout or saved them in their profile — never inferred from a network prefix. Street address, name and phone never enter the analytics document. Payment evidence stays in the existing manual-submission workflow. `[TRACED]` from code + this branch's endpoint design.
 
 ## 3. Consent logic implemented on this branch
 
@@ -30,6 +35,7 @@ No passwords, no card data, no gateway secrets, no raw IPs in any analytics stor
 - `accept` → anonymous statistics.
 - `choose(detailed)` → anonymous statistics + personalization linking (anonymous browsing merged to the named account at login, never retroactively for declined visitors).
 - Withdraw/change: the consent card re-opens from the footer control (`openConsentSettings()`); declining later purges local tracking state and stops behaviour tracking immediately.
+- Admin visibility board (2026-12-06): the "Live Visitors" tab shows *how many* people are on the shop, which page/product, active time, coarse location, browser/OS/network class and a short `ip_hash` prefix. Account handles are **masked** (e.g. `m****@example.com`, `017*****678`) and the endpoint returns 403 for anyone who is not a `super_admin`. No name, phone, email or street address is returned by that endpoint `[EXECUTED: analytics-visibility-route.test.mjs]`.
 - Status 2026-11-30: tracker, banner, ingestion, admin Analytics screen and the Customer 360 Privacy tab are wired and typechecked `[EXECUTED]`. The login-time anonymous→customer merge now exists and only runs with the consent cookie; without consent nothing links `[EXECUTED: RUNBOOK §8]`. Declined visitors are never merged, not even retroactively.
 
 ## 4. Data-subject request flow — current implementation status

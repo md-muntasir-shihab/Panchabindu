@@ -4,6 +4,7 @@ import * as React from 'react';
 import { renderToString } from 'react-dom/server';
 import { AnalyticsPanel, type AnalyticsOverviewDTO } from '../../components/admin/analytics-panel';
 import { SyncHealthPanel } from '../../components/admin/sync-health-panel';
+import { VisitorVisibilityPanel } from '../../components/admin/visitor-visibility-panel';
 import {
   buildAnalyticsConversionMetrics,
   buildHourlyActivityMetrics,
@@ -201,3 +202,22 @@ test('AnalyticsPanel and SyncHealthPanel render cleanly via SSR', () => {
   assert.ok(syncHtml.includes('Google Sheets Mirror'));
 });
 
+
+test('VisitorVisibilityPanel renders for a super admin and stays closed otherwise', () => {
+  const restricted = renderToString(
+    React.createElement(VisitorVisibilityPanel, { locale: 'en', isSuperAdmin: false }),
+  );
+  // A non-super-admin sees no visitor data at all.
+  assert.ok(!restricted.includes('Live now'));
+  assert.ok(restricted.includes('Could not load'));
+
+  const loading = renderToString(
+    React.createElement(VisitorVisibilityPanel, {
+      locale: 'bn',
+      isSuperAdmin: true,
+      products: [{ productId: 'prod-1', nameBn: 'শার্ট', nameEn: 'Shirt' }],
+    }),
+  );
+  // Loading skeleton renders the header + controls without throwing.
+  assert.ok(loading.includes('লাইভ ভিজিটর ভিজিবিলিটি'));
+});

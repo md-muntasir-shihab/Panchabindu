@@ -9,6 +9,7 @@ import * as brandMedia from '../../imported/app/api/admin/brand-media/route';
 import * as workspace from '../../imported/app/api/admin/workspace/route';
 import * as abandoned from '../../imported/app/api/cart/abandoned/route';
 import * as adminAnalytics from '../../imported/app/api/admin/analytics/route';
+import * as adminAnalyticsVisibility from '../../imported/app/api/admin/analytics/visibility/route';
 import * as adminCustomerPrivacy from '../../imported/app/api/admin/customer-privacy/route';
 import * as analyticsIngest from '../../imported/app/api/analytics/ingest/route';
 import * as analyticsMaintenance from '../../imported/app/api/cron/analytics-maintenance/route';
@@ -200,6 +201,7 @@ const routes: Array<[string, Record<string, unknown>]> = [
   ['/api/auth/password-reset', passwordReset],
   ['/api/admin/emergency', emergency], ['/api/admin/brand-media', brandMedia], ['/api/admin/workspace', workspace],
   ['/api/admin/system-health', adminSystemHealth], ['/api/admin/analytics', adminAnalytics],
+  ['/api/admin/analytics/visibility', adminAnalyticsVisibility],
   ['/api/admin/customer-privacy', adminCustomerPrivacy],
   ['/api/analytics/ingest', analyticsIngest],
   ['/api/cron/analytics-maintenance', analyticsMaintenance],

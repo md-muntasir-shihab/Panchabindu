@@ -72,6 +72,21 @@ export interface AnalyticsOverviewDTO {
   devices: Array<{ device: string; sessions: number }>;
   hourly: Array<{ hour: number; views: number }>;
   funnel: Array<{ step: string; count: number }>;
+  /** Optional: newer servers add these; older payloads simply omit them. */
+  browsers?: Array<{ browser: string; sessions: number }>;
+  operatingSystems?: Array<{ os: string; sessions: number }>;
+  locales?: Array<{ locale: string; sessions: number }>;
+  geo?: {
+    country: Array<{ key: string; sessions: number }>;
+    division: Array<{ key: string; nameBn?: string; nameEn?: string; sessions: number }>;
+    coverage: Array<{ source: string; sessions: number }>;
+  };
+  pixels?: {
+    meta: { configured: boolean; maskedId: string | null };
+    ga4: { configured: boolean; maskedId: string | null };
+    noteBn: string;
+    noteEn: string;
+  };
 }
 
 export interface AnalyticsProductLookup {
@@ -574,6 +589,118 @@ export function AnalyticsPanel({
                 {Math.round(data.storage.estimatedBytes / 1024)} KB
               </p>
             </Card>
+          )}
+
+          {/* Browser / OS / locale mix + third-party pixel configuration status */}
+          {(data.browsers?.length || data.locales?.length || data.pixels) && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <Card surface="surface" padding="md" className="lg:col-span-7 space-y-3">
+                <div className="flex items-center justify-between gap-2 border-b border-border pb-2.5">
+                  <h3 className="text-sm font-bold text-ink">
+                    {bn ? 'ব্রাউজার, ডিভাইস ও ভাষা' : 'Browser, OS & Language'}
+                  </h3>
+                  <span className="text-[11px] font-mono text-muted">{t('sessions', locale)}</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] uppercase tracking-wide text-muted">
+                      {bn ? 'ব্রাউজার' : 'Browser'}
+                    </p>
+                    {(data.browsers ?? []).slice(0, 6).map((b) => (
+                      <div key={b.browser} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-ink truncate">{b.browser}</span>
+                        <span className="font-mono tabular-nums text-muted">
+                          {formatLocaleNumber(b.sessions, locale)}
+                        </span>
+                      </div>
+                    ))}
+                    {(data.browsers ?? []).length === 0 && (
+                      <p className="text-xs text-muted">{t('empty', locale)}</p>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] uppercase tracking-wide text-muted">
+                      {bn ? 'অপারেটিং সিস্টেম' : 'Operating system'}
+                    </p>
+                    {(data.operatingSystems ?? []).slice(0, 6).map((o) => (
+                      <div key={o.os} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-ink truncate">{o.os}</span>
+                        <span className="font-mono tabular-nums text-muted">
+                          {formatLocaleNumber(o.sessions, locale)}
+                        </span>
+                      </div>
+                    ))}
+                    {(data.operatingSystems ?? []).length === 0 && (
+                      <p className="text-xs text-muted">{t('empty', locale)}</p>
+                    )}
+                  </div>
+                </div>
+                {(data.locales ?? []).length > 0 && (
+                  <div className="flex items-center gap-2 pt-1 border-t border-border">
+                    <span className="text-[11px] text-muted">{bn ? 'ভাষা' : 'Language'}</span>
+                    {(data.locales ?? []).map((l) => (
+                      <Badge key={l.locale} status="neutral">
+                        {l.locale}: {formatLocaleNumber(l.sessions, locale)}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+              </Card>
+
+              <Card surface="surface" padding="md" className="lg:col-span-5 space-y-3">
+                <div className="flex items-center justify-between gap-2 border-b border-border pb-2.5">
+                  <h3 className="text-sm font-bold text-ink">
+                    {bn ? 'পিক্সেল স্ট্যাটাস' : 'Pixel status'}
+                  </h3>
+                  <Badge
+                    status={
+                      data.pixels?.meta.configured || data.pixels?.ga4.configured
+                        ? 'success'
+                        : 'warning'
+                    }
+                  >
+                    {data.pixels?.meta.configured || data.pixels?.ga4.configured
+                      ? bn
+                        ? 'কনফিগার্ড'
+                        : 'Configured'
+                      : bn
+                        ? 'কনফিগার হয়নি'
+                        : 'Not configured'}
+                  </Badge>
+                </div>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-ink">Meta Pixel</span>
+                    <span className="font-mono text-muted">
+                      {data.pixels?.meta.maskedId ?? '—'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-ink">GA4</span>
+                    <span className="font-mono text-muted">{data.pixels?.ga4.maskedId ?? '—'}</span>
+                  </div>
+                </div>
+                {data.pixels && (
+                  <p className="text-[11px] leading-relaxed text-muted">
+                    {bn ? data.pixels.noteBn : data.pixels.noteEn}
+                  </p>
+                )}
+                {(data.geo?.division ?? []).length > 0 && (
+                  <div className="pt-2 border-t border-border">
+                    <p className="text-[11px] uppercase tracking-wide text-muted mb-1.5">
+                      {bn ? 'বিভাগ' : 'Division'}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(data.geo?.division ?? []).slice(0, 6).map((d) => (
+                        <Badge key={d.key} status="neutral">
+                          {(bn ? d.nameBn : d.nameEn) || d.nameEn || d.key}: {d.sessions}
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </Card>
+            </div>
           )}
 
           {/* Row 1: Recharts Daily Trend + Animated Conversion Funnel */}

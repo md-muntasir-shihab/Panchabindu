@@ -66,6 +66,19 @@ export function backendRoute<A extends unknown[]>(handler: (...args: A) => Promi
       const request = args[0];
       if (request instanceof Request && request.body && !['GET', 'HEAD'].includes(request.method)) {
         const pathname = new URL(request.url).pathname;
+        // Analytics ingest has its own, smaller cap (32 KB) and MUST answer 204 even when the
+        // body is oversized: a 413 would surface as a console error on the storefront.
+        if (pathname === '/api/analytics/ingest') {
+          args[0] = new NextRequest(request.url, {
+            method: request.method,
+            headers: request.headers,
+            body: Buffer.from(await request.arrayBuffer()),
+            signal: request.signal,
+          });
+          const analyticsResponse = await withRuntimePersistence(async () => handler(...args), options);
+          analyticsResponse.headers.set('Cache-Control', 'private, no-store');
+          return analyticsResponse;
+        }
         const limit = ['/api/media', '/api/admin/brand-media', '/api/vendor/kyc'].includes(pathname) ? 6 * 1024 * 1024 : pathname === '/api/admin/workspace' ? 512 * 1024 : pathname === '/api/catalog/import' ? 300 * 1024 : 64 * 1024;
         const reader = request.body.getReader();
         const chunks: Uint8Array[] = [];
