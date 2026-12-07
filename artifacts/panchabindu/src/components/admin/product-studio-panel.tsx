@@ -173,11 +173,19 @@ export function ProductManagementStudioPanel({
   const [editingProduct, setEditingProduct] = useState<ProductFormData | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
+  const [isApproving, setIsApproving] = useState(false);
   const [imageUrlsDraft, setImageUrlsDraft] = useState('');
   const [stagedImages, setStagedImages] = useState<
-    Array<{ assetId: string; productId: string; previewUrl: string }>
+    Array<{ assetId: string; productId: string; variantId: string | null; previewUrl: string }>
   >([]);
+  // Bulk upload queue: one entry per picked file, kept until it succeeds
+  // (auto-approved or staged) — failures stay visible with their reason.
+  const [uploadQueue, setUploadQueue] = useState<
+    Array<{ id: number; name: string; variantId: string | null; status: 'uploading' | 'error'; message?: string }>
+  >([]);
+  const uploadSeq = useRef(0);
+  const isUploading = uploadQueue.some((entry) => entry.status === 'uploading');
+  const mediaBusy = isUploading || isApproving;
   const uploadController = useRef<AbortController | null>(null);
   useEffect(() => () => uploadController.current?.abort(), []);
 
@@ -300,72 +308,164 @@ export function ProductManagementStudioPanel({
     [moderatedReviews, reviewFilter]
   );
 
-  const uploadImage = async (file: File) => {
-    if (!editingProduct?.productId) return;
-    setIsUploading(true);
+  /** Bulk upload: sends every picked file in ONE request, optionally bound to a variant. */
+  const uploadImages = async (files: File[], variantId: string | null) => {
+    if (!editingProduct?.productId || files.length === 0) return;
     setEditorError(null);
+    const entries = files.map((file) => ({
+      id: ++uploadSeq.current,
+      name: file.name,
+      variantId,
+      status: 'uploading' as const,
+    }));
+    setUploadQueue((queue) => [...queue, ...entries]);
     const controller = new AbortController();
     uploadController.current = controller;
     try {
       const body = new FormData();
       body.set('productId', editingProduct.productId);
-      body.set('file', file);
+      if (variantId) body.set('variantId', variantId);
+      for (const file of files) body.append('file', file);
       const response = await fetch('/api/media', { method: 'POST', body, signal: controller.signal });
       const data = await response.json();
-      if (!response.ok || !data.success) {
+      if (!response.ok || !data.success || !Array.isArray(data.results)) {
         throw new Error(
           data.code === 'STORAGE_NOT_CONFIGURED'
             ? isBn
               ? 'আপলোড স্টোরেজ কনফিগার করা নেই। সরাসরি HTTPS ছবির লিংক ব্যবহার করুন।'
               : 'Upload storage is not configured. Use a direct HTTPS image URL.'
+            : data.code === 'TOO_MANY_FILES'
+            ? isBn
+              ? `একবারে সর্বোচ্চ ${data.maxFiles ?? 12}টি ছবি আপলোড করা যাবে।`
+              : `You can upload at most ${data.maxFiles ?? 12} images at once.`
             : isBn
-            ? 'ছবি আপলোড হয়নি। ফাইল ও স্টোরেজ সংযোগ যাচাই করুন।'
-            : 'Upload failed. Check the file and storage connection.'
+            ? 'ছবি আপলোড হয়নি। ফাইল ও স্টোরেজ সংযোগ যাচাই করুন।'
+            : 'Upload failed. Check the files and storage connection.'
         );
       }
-      const previewResponse = await fetch(`/api/media/${data.assetId}`);
-      const preview = await previewResponse.json();
-      if (!previewResponse.ok || !preview.previewUrl) {
-        throw new Error(isBn ? 'ছবির প্রিভিউ পাওয়া যায়নি।' : 'The image preview is unavailable.');
+      const staged: Array<{ assetId: string; productId: string; variantId: string | null; previewUrl: string }> = [];
+      for (const result of data.results as Array<{ name: string; ok: boolean; assetId?: string; status?: string; url?: string; code?: string }>) {
+        const entry = entries.find((item) => item.name === result.name) ?? entries[0];
+        if (result.ok && result.status === 'approved' && result.url) {
+          // Super admin uploads go live immediately: attach to the variant or the gallery.
+          if (variantId) {
+            setEditingProduct((product) =>
+              product
+                ? {
+                    ...product,
+                    images: product.images.includes(result.url!) ? product.images : [...product.images, result.url!],
+                    variants: product.variants.map((item) =>
+                      item.variantId === variantId ? { ...item, imageUrl: result.url! } : item
+                    ),
+                  }
+                : product
+            );
+          } else {
+            setEditingProduct((product) =>
+              product
+                ? { ...product, images: [result.url!, ...product.images.filter((image) => image !== result.url)] }
+                : product
+            );
+            setImageUrlsDraft((current) =>
+              [result.url!, ...current.split(/[,\n]/).map((v) => v.trim()).filter((v) => v && v !== result.url)].join('\n')
+            );
+          }
+        } else if (result.ok && result.assetId) {
+          // Vendor uploads wait for moderation; fetch a signed preview for the staging strip.
+          try {
+            const previewResponse = await fetch(`/api/media/${result.assetId}`);
+            const preview = await previewResponse.json();
+            if (previewResponse.ok && preview.previewUrl) {
+              staged.push({ assetId: result.assetId, productId: editingProduct.productId, variantId, previewUrl: preview.previewUrl });
+            }
+          } catch {
+            /* A missing preview never blocks the rest of the batch. */
+          }
+        } else {
+          setUploadQueue((queue) =>
+            queue.map((item) =>
+              item.id === entry.id
+                ? {
+                    ...item,
+                    status: 'error',
+                    message:
+                      result.code === 'INVALID_IMAGE' || result.code === 'INVALID_IMAGE_DIMENSIONS'
+                        ? isBn
+                          ? 'JPEG, PNG বা WebP (৫ MB-এর মধ্যে) দিন।'
+                          : 'Use JPEG, PNG or WebP within 5 MB.'
+                        : isBn
+                        ? 'আপলোড ব্যর্থ হয়েছে।'
+                        : 'Upload failed.',
+                  }
+                : item
+            )
+          );
+        }
       }
-      setStagedImages((images) => [
-        ...images.filter((image) => image.assetId !== data.assetId),
-        { assetId: data.assetId, productId: editingProduct.productId!, previewUrl: preview.previewUrl },
-      ]);
+      if (staged.length > 0) {
+        setStagedImages((images) => [
+          ...images.filter((image) => !staged.some((item) => item.assetId === image.assetId)),
+          ...staged,
+        ]);
+      }
+      // Successful entries leave the queue; only failures stay visible.
+      const failedNames = new Set(
+        (data.results as Array<{ name: string; ok: boolean }>).filter((result) => !result.ok).map((result) => result.name)
+      );
+      setUploadQueue((queue) =>
+        queue.filter((item) => !entries.some((entry) => entry.id === item.id && !failedNames.has(entry.name)))
+      );
+      if (data.results.some((result: { ok: boolean }) => result.ok)) await onRefresh();
     } catch (error) {
       if (!(error instanceof Error && error.name === 'AbortError')) {
-        setEditorError(
-          error instanceof Error
-            ? error.message
-            : isBn
-            ? 'ছবি আপলোড ব্যর্থ হয়েছে।'
-            : 'Image upload failed.'
+        const message =
+          error instanceof Error ? error.message : isBn ? 'ছবি আপলোড ব্যর্থ হয়েছে।' : 'Image upload failed.';
+        setUploadQueue((queue) =>
+          queue.map((item) =>
+            entries.some((entry) => entry.id === item.id) ? { ...item, status: 'error', message } : item
+          )
         );
+      } else {
+        setUploadQueue((queue) => queue.filter((item) => !entries.some((entry) => entry.id === item.id)));
       }
-    } finally {
-      setIsUploading(false);
     }
   };
 
   const approveImage = async (assetId: string) => {
-    setIsUploading(true);
+    setIsApproving(true);
     setEditorError(null);
     try {
+      const target = stagedImages.find((image) => image.assetId === assetId);
       const response = await fetch(`/api/media/${assetId}`, { method: 'POST' });
       const data = await response.json();
       if (!response.ok || !data.success || !data.url) {
-        throw new Error(isBn ? 'ছবির অনুমোদন ব্যর্থ হয়েছে।' : 'Unable to approve this image.');
+        throw new Error(isBn ? 'ছবির অনুমোদন ব্যর্থ হয়েছে।' : 'Unable to approve this image.');
       }
-      setEditingProduct((product) =>
-        product
-          ? { ...product, images: [data.url, ...product.images.filter((image) => image !== data.url)] }
-          : product
-      );
-      setImageUrlsDraft((current) =>
-        [data.url, ...current.split(/[,\n]/).map((v) => v.trim()).filter((v) => v && v !== data.url)].join(
-          '\n'
-        )
-      );
+      if (target?.variantId) {
+        // Variant-targeted upload: the approved URL becomes that variant's image.
+        setEditingProduct((product) =>
+          product
+            ? {
+                ...product,
+                images: product.images.includes(data.url) ? product.images : [...product.images, data.url],
+                variants: product.variants.map((item) =>
+                  item.variantId === target.variantId ? { ...item, imageUrl: data.url } : item
+                ),
+              }
+            : product
+        );
+      } else {
+        setEditingProduct((product) =>
+          product
+            ? { ...product, images: [data.url, ...product.images.filter((image) => image !== data.url)] }
+            : product
+        );
+        setImageUrlsDraft((current) =>
+          [data.url, ...current.split(/[,\n]/).map((v) => v.trim()).filter((v) => v && v !== data.url)].join(
+            '\n'
+          )
+        );
+      }
       setStagedImages((images) => images.filter((image) => image.assetId !== assetId));
       await onRefresh();
     } catch (error) {
@@ -373,11 +473,19 @@ export function ProductManagementStudioPanel({
         error instanceof Error
           ? error.message
           : isBn
-          ? 'অনুমোদন ব্যর্থ হয়েছে।'
+          ? 'অনুমোদন ব্যর্থ হয়েছে।'
           : 'Approval failed.'
       );
     } finally {
-      setIsUploading(false);
+      setIsApproving(false);
+    }
+  };
+
+  /** Approve every staged image of the product being edited (bulk moderation). */
+  const approveAllStaged = async () => {
+    const pending = stagedImages.filter((image) => image.productId === editingProduct?.productId);
+    for (const image of pending) {
+      await approveImage(image.assetId);
     }
   };
 
@@ -389,7 +497,14 @@ export function ProductManagementStudioPanel({
       if (data.success && Array.isArray(data.assets)) {
         setStagedImages((previous) => [
           ...previous.filter((image) => image.productId !== productId),
-          ...data.assets.filter((asset: { previewUrl?: string }) => asset.previewUrl),
+          ...data.assets
+            .filter((asset: { previewUrl?: string }) => asset.previewUrl)
+            .map((asset: { assetId: string; productId: string; variantId?: string | null; previewUrl: string }) => ({
+              assetId: asset.assetId,
+              productId: asset.productId,
+              variantId: asset.variantId ?? null,
+              previewUrl: asset.previewUrl,
+            })),
         ]);
       }
     } catch {
@@ -400,6 +515,7 @@ export function ProductManagementStudioPanel({
   const handleAddNewProduct = () => {
     setEditorError(null);
     setImageUrlsDraft('');
+    setUploadQueue([]);
     const defaultVendor =
       vendors.find((v) => v.status === 'active')?.vendorId ?? vendors[0]?.vendorId ?? '';
     const defaultCat = categories[0]?.id ?? '';
@@ -426,6 +542,7 @@ export function ProductManagementStudioPanel({
 
   const handleEditProduct = (prod: InternalProductRecord) => {
     setEditorError(null);
+    setUploadQueue([]);
     void loadPendingImages(prod.productId);
     setImageUrlsDraft((prod.images ?? []).join('\n'));
     setEditingProduct({
@@ -2402,21 +2519,63 @@ export function ProductManagementStudioPanel({
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                           <div className="space-y-1">
                             <label htmlFor={`${vPrefix}-image-url`} className="block text-[11px] font-semibold text-ink">
-                              {isBn ? 'ভ্যারিয়েন্ট ছবি URL' : 'Variant Image URL'}
+                              {isBn ? 'ভ্যারিয়েন্ট ছবি' : 'Variant image'}
                             </label>
-                            <input
-                              id={`${vPrefix}-image-url`}
-                              type="url"
-                              placeholder="https://..."
-                              value={variant.imageUrl}
-                              onChange={(e) => {
-                                const copy = editingProduct.variants.map((item, idx) =>
-                                  idx === vIdx ? { ...item, imageUrl: e.target.value } : item
-                                );
-                                setEditingProduct({ ...editingProduct, variants: copy });
-                              }}
-                              className={`${VARIANT_INPUT_CLASS} font-mono`}
-                            />
+                            <div className="flex items-start gap-2">
+                              {variant.imageUrl.trim() && (
+                                <img
+                                  src={productImageUrl(variant.imageUrl)}
+                                  onError={productImageFallback}
+                                  alt={isBn ? `ভ্যারিয়েন্ট ${vIdx + 1}-এর ছবি` : `Variant ${vIdx + 1} image`}
+                                  className="h-14 w-14 shrink-0 rounded-[var(--radius-md)] border border-border object-cover"
+                                />
+                              )}
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <input
+                                  id={`${vPrefix}-image-url`}
+                                  type="url"
+                                  placeholder="https://..."
+                                  value={variant.imageUrl}
+                                  onChange={(e) => {
+                                    const copy = editingProduct.variants.map((item, idx) =>
+                                      idx === vIdx ? { ...item, imageUrl: e.target.value } : item
+                                    );
+                                    setEditingProduct({ ...editingProduct, variants: copy });
+                                  }}
+                                  className={`${VARIANT_INPUT_CLASS} font-mono`}
+                                />
+                                <input
+                                  id={`${vPrefix}-image-file`}
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  className="sr-only"
+                                  disabled={mediaBusy || !editingProduct.productId || !variant.variantId}
+                                  onChange={(event) => {
+                                    const file = event.currentTarget.files?.[0];
+                                    if (file && variant.variantId) void uploadImages([file], variant.variantId);
+                                    event.currentTarget.value = '';
+                                  }}
+                                />
+                                <label
+                                  htmlFor={`${vPrefix}-image-file`}
+                                  aria-disabled={mediaBusy || !editingProduct.productId || !variant.variantId}
+                                  className={`inline-flex min-h-11 cursor-pointer items-center rounded-[var(--radius-md)] border border-border px-3 text-[11px] font-semibold text-ink hover:bg-bg ${
+                                    mediaBusy || !editingProduct.productId || !variant.variantId
+                                      ? 'pointer-events-none opacity-50'
+                                      : ''
+                                  }`}
+                                >
+                                  {isBn ? 'এই ভ্যারিয়েন্টের ছবি আপলোড' : "Upload this variant's image"}
+                                </label>
+                                {(!editingProduct.productId || !variant.variantId) && (
+                                  <p className="text-[10px] text-muted">
+                                    {isBn
+                                      ? 'পণ্যটি সংরক্ষণের পর এই ভ্যারিয়েন্টে ছবি আপলোড করা যাবে।'
+                                      : 'Save the product to enable image upload for this variant.'}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
                           </div>
                           <div className="space-y-1">
                             <label htmlFor={`${vPrefix}-size`} className="block text-[11px] font-semibold text-ink">
@@ -2468,18 +2627,19 @@ export function ProductManagementStudioPanel({
                 <div className="space-y-2">
                   <label htmlFor={`${idPrefix}-upload-file`} className="block font-semibold text-ink">
                     {isBn
-                      ? 'মোবাইল বা কম্পিউটার থেকে ছবি যোগ করুন'
-                      : 'Upload from your phone or computer'}
+                      ? 'মোবাইল বা কম্পিউটার থেকে ছবি যোগ করুন — একসাথে অনেকগুলো নির্বাচন করা যাবে'
+                      : 'Upload from your phone or computer — select many at once'}
                   </label>
                   <input
                     id={`${idPrefix}-upload-file`}
                     type="file"
+                    multiple
                     accept="image/jpeg,image/png,image/webp"
-                    disabled={isUploading || !editingProduct.productId}
+                    disabled={mediaBusy || !editingProduct.productId}
                     className="block w-full min-h-11 py-2 text-xs"
                     onChange={(event) => {
-                      const file = event.currentTarget.files?.[0];
-                      if (file) void uploadImage(file);
+                      const files = Array.from(event.currentTarget.files ?? []);
+                      if (files.length > 0) void uploadImages(files, null);
                       event.currentTarget.value = '';
                     }}
                   />
@@ -2489,9 +2649,42 @@ export function ProductManagementStudioPanel({
                         ? 'ছবি আপলোডের আগে পণ্যটি ড্রাফট হিসেবে সংরক্ষণ করুন।'
                         : 'Save the product as a draft before uploading images.'
                       : isBn
-                      ? 'JPEG, PNG বা WebP; সর্বোচ্চ ৫ MB। আপলোডের পরে আলাদা অনুমোদন প্রয়োজন।'
-                      : 'JPEG, PNG or WebP; maximum 5 MB. Uploaded images require approval.'}
+                      ? 'JPEG, PNG বা WebP; প্রতি ফাইল সর্বোচ্চ ৫ MB, একবারে সর্বোচ্চ ১২টি। আপনার আপলোড সঙ্গে সঙ্গে প্রকাশিত হয়; ভেন্ডরের আপলোডে অনুমোদন প্রয়োজন।'
+                      : 'JPEG, PNG or WebP; up to 5 MB each, 12 at a time. Your uploads go live instantly; vendor uploads need approval.'}
                   </p>
+                  {uploadQueue.length > 0 && (
+                    <ul className="space-y-1 text-xs" aria-live="polite">
+                      {uploadQueue.map((entry) => (
+                        <li key={entry.id} className="flex items-center gap-2">
+                          <span
+                            className={`inline-block h-2 w-2 rounded-full ${
+                              entry.status === 'uploading' ? 'bg-amber-500 animate-pulse' : 'bg-red-500'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate font-mono">{entry.name}</span>
+                          <span className={entry.status === 'error' ? 'text-red-600' : 'text-muted'}>
+                            {entry.status === 'uploading'
+                              ? isBn
+                                ? 'আপলোড হচ্ছে…'
+                                : 'Uploading…'
+                              : entry.message ?? (isBn ? 'ব্যর্থ হয়েছে' : 'Failed')}
+                          </span>
+                          {entry.status === 'error' && (
+                            <button
+                              type="button"
+                              className="underline"
+                              onClick={() =>
+                                setUploadQueue((queue) => queue.filter((item) => item.id !== entry.id))
+                              }
+                            >
+                              {isBn ? 'সরান' : 'Dismiss'}
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   {isUploading && (
                     <button
                       type="button"
@@ -2501,6 +2694,20 @@ export function ProductManagementStudioPanel({
                       {isBn ? 'আপলোড হচ্ছে… বাতিল করুন' : 'Uploading… Cancel'}
                     </button>
                   )}
+                  {isSuperAdmin &&
+                    stagedImages.filter((image) => image.productId === editingProduct.productId).length >
+                      1 && (
+                      <button
+                        type="button"
+                        disabled={mediaBusy}
+                        onClick={() => void approveAllStaged()}
+                        className="min-h-11 rounded-[var(--radius-md)] border border-border px-3 text-xs font-semibold text-ink hover:bg-bg disabled:opacity-50"
+                      >
+                        {isBn
+                          ? `সবগুলো অনুমোদন করুন (${stagedImages.filter((image) => image.productId === editingProduct.productId).length})`
+                          : `Approve all (${stagedImages.filter((image) => image.productId === editingProduct.productId).length})`}
+                      </button>
+                    )}
                   <div className="flex flex-wrap gap-3">
                     {stagedImages
                       .filter((image) => image.productId === editingProduct.productId)
@@ -2511,13 +2718,18 @@ export function ProductManagementStudioPanel({
                         >
                           <img
                             src={image.previewUrl}
-                            alt={isBn ? 'অনুমোদনের অপেক্ষায় ছবি' : 'Image awaiting approval'}
+                            alt={isBn ? 'অনুমোদনের অপেক্ষায় ছবি' : 'Image awaiting approval'}
                             className="h-24 w-24 object-contain"
                           />
+                          {image.variantId && (
+                            <p className="max-w-24 truncate text-[10px] text-muted">
+                              {isBn ? 'ভ্যারিয়েন্টের জন্য' : 'For a variant'}
+                            </p>
+                          )}
                           {isSuperAdmin && (
                             <button
                               type="button"
-                              disabled={isUploading}
+                              disabled={mediaBusy}
                               onClick={() => void approveImage(image.assetId)}
                               className="min-h-11 px-2 text-xs underline text-ink"
                             >

@@ -29,6 +29,7 @@ const suites = {
     'lib/db/phase2-migration.test.ts',
     'lib/media/catalog-import.test.ts',
     'lib/media/product-gallery.test.ts',
+    'lib/media/product-media-upload.test.ts',
     'lib/media/product-image-precheck.test.ts',
     'lib/media/product-image.test.ts',
     'lib/notifications/admin-email.test.ts',
