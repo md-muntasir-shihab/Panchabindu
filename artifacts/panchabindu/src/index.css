@@ -168,8 +168,62 @@
   .checkout-header-note { padding: .4rem .7rem; }
 }
 
-/* Hero carousel focus offset — motion is handled by Framer Motion with useReducedMotion. */
+/* ==========================================================================
+   Hero carousel — height stability
+   The admin uploads photos in every possible proportion, and the banner used to
+   grow/shrink the moment a taller slide mounted: the copy column re-wrapped and
+   the whole homepage below it jumped on every autoplay tick. The banner now
+   derives its height from ONE thing: its own width.
+
+     1. `.hero-carousel-body` is a padding-box whose ratio comes from a container
+        query on `.hero-carousel` (the shop column width, not the viewport).
+     2. `.hero-carousel-copy` and `.hero-carousel-media` are absolutely positioned
+        inside that box, so neither a taller photo nor a longer Bangla headline can
+        feed its height back into the row.
+     3. the <img> is absolute + object-cover, so a late or differently-sized photo
+        paints INTO the frame instead of resizing it.
+
+   Motion (cross-fade + Ken Burns) is still handled by Framer Motion with
+   `useReducedMotion`; CSS here is layout only.
+   ========================================================================== */
 .hero-carousel:focus-visible { outline-offset: 3px; }
+
+.hero-carousel {
+  /* The body height depends on layout above it only, never on its own content.
+     `contain: layout` keeps the copy column from feeding height back into the row;
+     paint containment is avoided so the card shadow is not clipped. */
+  contain: layout;
+}
+
+.hero-carousel .hero-carousel-body {
+  /* Fallback for engines without container queries: a plain, fixed ratio. */
+  aspect-ratio: 16 / 7;
+  width: 100%;
+}
+
+@supports (container-type: inline-size) {
+  .hero-carousel { container-type: inline-size; container-name: hero; }
+  /* Phone / narrow shop column: copy needs more room, so the frame is taller. */
+  @container hero (max-width: 639.98px) {
+    .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 13; }
+  }
+  @container hero (min-width: 640px) and (max-width: 1023.98px) {
+    .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 8.5; }
+  }
+  @container hero (min-width: 1024px) {
+    .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 6.6; }
+  }
+}
+
+/* Never let a Ken Burns / parallax transform bleed outside the rounded frame. */
+.hero-carousel .hero-slide-frame { overflow: hidden; }
+.hero-carousel .hero-carousel-media img { object-fit: cover; }
+
+/* Copy is clipped by its own column on extreme text, never by growing the banner. */
+.hero-carousel .hero-carousel-copy { overscroll-behavior: contain; }
+
+/* Text-only slide keeps its centred fallback inside the fixed frame. */
+.hero-carousel-text-fallback { display: flex; height: 100%; align-items: center; justify-content: center; }
 
 /* ==========================================================================
    Admin ERP typography layer

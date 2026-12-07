@@ -7,6 +7,14 @@
 // (never stacking vertically), with Framer Motion cross-fade, subtle Ken Burns
 // scale settle, editorial eyebrow kicker, slide counter, and accessible 44x44
 // slide selector controls. Respects `prefers-reduced-motion`.
+//
+// HEIGHT INVARIANT (never regress): the banner box owns its height. Every slide is mounted
+// absolutely inside a box whose height is set by `aspect-ratio` + a container query, and the
+// photo always fills it with `object-cover`. Admin-uploaded photos have wildly different
+// proportions (1376x768, 1312x816, 800x1200 ...), so if the box sized itself from the <img>
+// the text column — and the whole page below it — jumped and flickered on every autoplay tick.
+// The container query keys off the CAROUSEL WIDTH (not the viewport), so the same banner keeps
+// one identical height inside the narrow homepage column and on a wide screen.
 
 import * as React from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -180,10 +188,12 @@ export function HeroCarousel({
       }}
       className="hero-carousel group/carousel relative overflow-hidden rounded-[18px] sm:rounded-[24px] border border-border bg-surface shadow-[var(--store-shadow-card)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--store-accent)]"
     >
-      {/* Permanent side-by-side 2-column split on ALL screen sizes (360px mobile to desktop) */}
-      <div className="grid grid-cols-12 items-stretch">
+      {/* Permanent side-by-side 2-column split on ALL screen sizes (360px mobile to desktop).
+          The BODY owns the height (width-derived only); both columns are absolutely placed
+          inside it, so neither a taller photo nor a longer headline can resize the banner. */}
+      <div className="hero-carousel-body relative w-full">
         {/* Left: Editorial Copy Column */}
-        <div className="col-span-7 sm:col-span-6 min-w-0 p-3.5 sm:p-8 md:p-11 lg:p-14 flex flex-col justify-between gap-3 sm:gap-6">
+        <div className="hero-carousel-copy absolute inset-y-0 start-0 z-[1] w-7/12 sm:w-1/2 min-w-0 overflow-hidden p-3.5 sm:p-8 md:p-11 lg:p-14 flex flex-col justify-between gap-3 sm:gap-6">
           {/* Top Editorial Eyebrow & Slide Counter */}
           <div className="flex items-center justify-between gap-2 min-w-0">
             <div className="inline-flex items-center gap-2 min-w-0">
@@ -331,8 +341,9 @@ export function HeroCarousel({
           </span>
         </div>
 
-        {/* Right: Framed Editorial Photo Column (stretches side-by-side on all devices) */}
-        <div className="relative col-span-5 sm:col-span-6 overflow-hidden border-l border-border bg-bg min-h-[196px] sm:min-h-[320px] md:min-h-[400px] lg:min-h-[480px]">
+        {/* Right: framed editorial photo. Fixed-ratio box, so the banner height can never
+            depend on which image the admin uploaded (see HEIGHT INVARIANT above). */}
+        <div className="hero-carousel-media absolute inset-y-0 end-0 w-5/12 sm:w-1/2 overflow-hidden border-l border-border bg-bg">
           <AnimatePresence initial={false} mode="sync">
             <motion.div
               key={active.id}
@@ -360,7 +371,7 @@ export function HeroCarousel({
                       scale: { duration: Math.max(ROTATE_MS / 1000, 3.2), ease: [0.16, 1, 0.3, 1] },
                     }
               }
-              className="absolute inset-0 will-change-transform"
+              className="hero-slide-frame absolute inset-0 overflow-hidden will-change-transform"
             >
               {active.imageUrl ? (
                 <HeroSlideImage
@@ -370,7 +381,7 @@ export function HeroCarousel({
                   eager={activeIndex === 0}
                 />
               ) : (
-                <div className="flex h-full w-full items-center justify-center bg-[var(--store-accent-soft)] p-3 text-center">
+                <div className="hero-carousel-text-fallback w-full bg-[var(--store-accent-soft)] p-3 text-center">
                   <span className="font-display text-base sm:text-3xl text-ink/55">
                     {slideTitle}
                   </span>
@@ -428,7 +439,13 @@ function HeroSlideImage({
       loading={eager ? 'eager' : 'lazy'}
       fetchPriority={eager ? 'high' : 'auto'}
       decoding="async"
-      className="h-full w-full object-cover"
+      width={1600}
+      height={1000}
+      // `absolute inset-0` is what makes the aspect-ratio box authoritative: a photo that
+      // arrives late is painted into an already-correct frame instead of resizing the banner.
+      className="absolute inset-0 h-full w-full object-cover"
+      // Intrinsic ratio is intentionally overridden by the fixed frame above.
+      style={{ height: '100%', width: '100%' }}
     />
   );
   if (!clickable) return image;
