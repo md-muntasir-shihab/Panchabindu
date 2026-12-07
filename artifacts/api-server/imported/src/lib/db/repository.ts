@@ -389,6 +389,8 @@ export interface AbandonedCartSnapshot {
 export interface ErpPersistentState {
   mediaAssets?: Array<{
     assetId: string; productId: string; vendorId: string; uploaderId: string;
+    /** Set when the upload targets one variant's image instead of the product gallery. */
+    variantId?: string | null;
     stagingPath: string; publicPath: string | null; status: 'pending' | 'approved';
     sha256: string; width: number; height: number; createdAt: string; approvedBy: string | null;
   }>;

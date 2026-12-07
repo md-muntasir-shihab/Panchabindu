@@ -1,12 +1,11 @@
 import { ApiRequest as NextRequest } from '@/src/lib/http';
 import { backendRoute } from '@/src/lib/db/backend-route';
-import { readErpState, writeErpState } from '@/src/lib/db/repository';
-import { onRuntimeRollback } from '@/src/lib/db/runtime-persistence';
+import { readErpState } from '@/src/lib/db/repository';
 import { createSupabaseAdminClient, isSupabaseAdminConfigured } from '@/src/lib/supabase/admin';
 import { extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf } from '@/src/lib/security/crypto-session';
-import { getActorSecurityContext, appendImmutableAuditLog, readAdminStore, writeAdminStore } from '@/src/lib/admin/phase4a-service';
+import { getActorSecurityContext } from '@/src/lib/admin/phase4a-service';
 import { isFirstLoginGateCleared } from '@/src/types/permissions';
-import { prioritizeApprovedImage } from '@/src/lib/media/product-gallery';
+import { approveStagedProductMedia } from '@/src/lib/media/product-media-approval';
 
 type Context = { params: Promise<{ assetId: string }> };
 
@@ -42,28 +41,16 @@ export const POST = backendRoute(async (request: NextRequest, context: Context) 
   const product = asset && state.products.find(product => product.productId === asset.productId && product.vendorId === asset.vendorId);
   if (!asset || !product) return Response.json({ success: false }, { status: 404, headers: MEDIA_HEADERS });
   if (!isSupabaseAdminConfigured()) return Response.json({ success: false, code: 'STORAGE_NOT_CONFIGURED' }, { status: 503, headers: MEDIA_HEADERS });
-  const storage = createSupabaseAdminClient().storage;
+  // Re-approving an already-live asset is a no-op: return its URL without
+  // duplicating storage writes, cover changes or audit rows.
   if (asset.status === 'approved' && asset.publicPath) {
-    return Response.json({ success: true, url: storage.from('public-catalog-media').getPublicUrl(asset.publicPath).data.publicUrl }, { headers: MEDIA_HEADERS });
+    const url = createSupabaseAdminClient().storage.from('public-catalog-media').getPublicUrl(asset.publicPath).data.publicUrl;
+    return Response.json({ success: true, assetId, url }, { headers: MEDIA_HEADERS });
   }
-  const source = await storage.from('product-staging').download(asset.stagingPath);
-  if (source.error) return Response.json({ success: false }, { status: 503, headers: MEDIA_HEADERS });
-  const publicPath = `${asset.vendorId}/${asset.assetId}.webp`;
-  const result = await storage.from('public-catalog-media').upload(publicPath, source.data, { contentType: 'image/webp', upsert: false });
-  if (result.error) return Response.json({ success: false }, { status: 503, headers: MEDIA_HEADERS });
-  onRuntimeRollback(() => storage.from('public-catalog-media').remove([publicPath]));
-  const url = storage.from('public-catalog-media').getPublicUrl(publicPath).data.publicUrl;
-  asset.status = 'approved';
-  asset.approvedBy = actor.userId;
-  asset.publicPath = publicPath;
-  // The newly approved image must be visible as the product card cover.
-  product.images = prioritizeApprovedImage(product.images, url);
-  writeErpState(state);
-  const audit = readAdminStore();
-  appendImmutableAuditLog(audit, { actorUserId: actor.userId, actorUsername: actor.username, actorRole: actor.roleSlug,
-    actionCode: 'PRODUCT_MEDIA_APPROVED', targetType: 'product', targetId: product.productId,
-    summaryBn: 'পণ্যের ছবি পর্যালোচনা শেষে প্রকাশের অনুমোদন দেওয়া হয়েছে।', metadata: { assetId },
-  });
-  writeAdminStore(audit);
-  return Response.json({ success: true, assetId, url }, { headers: MEDIA_HEADERS });
+  try {
+    const { url } = await approveStagedProductMedia(actor, state, asset);
+    return Response.json({ success: true, assetId, url }, { headers: MEDIA_HEADERS });
+  } catch {
+    return Response.json({ success: false }, { status: 503, headers: MEDIA_HEADERS });
+  }
 });
