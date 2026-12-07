@@ -402,6 +402,9 @@ export function CheckoutClient({
       setSubmitError('বাড়ি, রোড ও এলাকার বিস্তারিত ঠিকানা লিখুন।');
       return;
     }
+    // Checkout is the only place a precise district is legitimately known: the visitor typed
+    // it. It is sent WITHOUT any address text, so the analytics store never sees a street.
+    trackEvent('geo_resolved', { district_id: districtId, upazila_id: upazilaId });
     if (hasItemRequiringAdvance && !isManualPayment) {
       setSubmitError(
         'এই অর্ডারে কুরিয়ার ডেলিভারি চার্জ অগ্রিম প্রযোজ্য। অনুগ্রহ করে বিকাশ নির্বাচন করুন।'

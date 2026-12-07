@@ -178,6 +178,15 @@ let dwellStart: number | null = null;
 let dwellProductId: string | null = null;
 let dwellScrollPct = 0;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * Page-level active dwell. The visitor's "how long on this page" comes from the time the
+ * tab stayed visible, not from wall clock, so an idle background tab never inflates it.
+ */
+let pageDwellPath: string | null = null;
+let pageDwellStartedAt = 0;
+let pageDwellVisibleMs = 0;
+let pageDwellScrollPct = 0;
 let flushTimer: ReturnType<typeof setInterval> | null = null;
 let idleResetTimer: ReturnType<typeof setTimeout> | null = null;
 let lifecycleInstalled = false;
@@ -212,9 +221,88 @@ function queue(event: AnalyticsEvent): void {
   }
 }
 
-function envelope(): { v: 1; vid: string; sid: string; events: AnalyticsEvent[] } {
+function envelope(): { v: 1; vid: string; sid: string; locale?: string; events: AnalyticsEvent[] } {
   const session = getSessionRecord();
-  return { v: 1, vid: getVisitorId(), sid: session.sid, events: [] };
+  const locale = currentLocale();
+  return { v: 1, vid: getVisitorId(), sid: session.sid, ...(locale ? { locale } : {}), events: [] };
+}
+
+/** Storefront language, read from the same `pb_locale` key the i18n store persists. */
+function currentLocale(): string | undefined {
+  try {
+    const raw = localStorage.getItem('pb_locale');
+    if (raw === 'bn' || raw === 'en') return raw;
+    const html = document.documentElement.getAttribute('lang');
+    return html === 'bn' || html === 'en' ? html : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Coarse, non-identifying client hints. Browser, OS family and connection class are derived
+ * from the UA string and the Network Information API — no fingerprinting, no plugins, no
+ * canvas, no fonts. They answer "which browsers break for us" and "are rural 3G visitors
+ * failing", which the admin connectivity board needs.
+ */
+function browserFamily(): string | undefined {
+  try {
+    const ua = navigator.userAgent || '';
+    // Order matters: Edge/Opera/Samsung embed Chrome; Chrome embeds Safari.
+    if (/FBAN|FBAV|Instagram|Line\/|Twitter/i.test(ua)) return 'InApp';
+    if (/Edg\//.test(ua)) return 'Edge';
+    if (/OPR\/|Opera/i.test(ua)) return 'Opera';
+    if (/SamsungBrowser/.test(ua)) return 'Samsung';
+    if (/Chrome\//.test(ua) || /CriOS/.test(ua)) return 'Chrome';
+    if (/Firefox\//.test(ua) || /FxiOS/.test(ua)) return 'Firefox';
+    if (/Safari\//.test(ua)) return 'Safari';
+    return 'Other';
+  } catch {
+    return undefined;
+  }
+}
+
+function osFamily(): string | undefined {
+  try {
+    const ua = navigator.userAgent || '';
+    if (/Android/.test(ua)) return 'Android';
+    if (/iPhone|iPad|iPod/.test(ua)) return 'iOS';
+    if (/Windows/.test(ua)) return 'Windows';
+    if (/Mac OS X/.test(ua)) return 'macOS';
+    if (/Linux/.test(ua)) return 'Linux';
+    return 'Other';
+  } catch {
+    return undefined;
+  }
+}
+
+function networkClass(): string | undefined {
+  try {
+    const conn = (navigator as Navigator & {
+      connection?: { effectiveType?: string; type?: string };
+    }).connection;
+    if (!conn) return undefined;
+    if (conn.type === 'wifi' || conn.type === 'ethernet') return conn.type;
+    const effective = conn.effectiveType;
+    if (effective === 'slow-2g' || effective === '2g' || effective === '3g') return 'slow';
+    if (effective === '4g') return 'mobile';
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Time to first byte for THIS navigation, from the Navigation Timing entry. */
+function navigationTtfbMs(): number | undefined {
+  try {
+    const nav = performance.getEntriesByType('navigation')[0] as
+      | PerformanceNavigationTiming
+      | undefined;
+    if (!nav || !Number.isFinite(nav.responseStart) || nav.responseStart <= 0) return undefined;
+    return Math.round(nav.responseStart);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Fire-and-forget POST. Must never await on the critical path. */
@@ -307,6 +395,11 @@ function startSessionIfIdle(): void {
       event_uuid: uuid(),
       new_visitor: newVisitor,
       device: deviceBucket(),
+      browser: browserFamily(),
+      os: osFamily(),
+      net: networkClass(),
+      ttfb_ms: navigationTtfbMs(),
+      locale: currentLocale(),
       ref: referrerHost(),
       utm_source: cap(sp.get('utm_source'), 60),
       utm_medium: cap(sp.get('utm_medium'), 40),
@@ -426,9 +519,43 @@ function installWebVitalsObservers(): void {
 }
 
 
+/**
+ * Flushes the active time the visitor spent on the previous page as a `page_dwell` event.
+ * Called on route change, on tab hide and on pagehide, so the number is always closed out.
+ */
+export function flushPageDwell(): void {
+  try {
+    if (!pageDwellPath || !analyticsEnabled()) return;
+    const path = pageDwellPath;
+    const visible = pageDwellVisibleMs;
+    const scroll = pageDwellScrollPct;
+    pageDwellPath = null;
+    pageDwellVisibleMs = 0;
+    pageDwellStartedAt = 0;
+    pageDwellScrollPct = 0;
+    if (visible < 1_000) return; // under a second is noise, not a visit
+    queue({
+      type: 'page_dwell',
+      ts: Date.now(),
+      event_uuid: uuid(),
+      path,
+      active_dwell_ms: Math.round(Math.min(visible, 3_600_000)),
+      scroll_pct: Math.round(scroll),
+      device: deviceBucket(),
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
 export function trackPageView(path: string): void {
   try {
     if (!analyticsEnabled() || isStaffPath()) return;
+    flushPageDwell();
+    pageDwellPath = path.slice(0, 120);
+    pageDwellStartedAt = Date.now();
+    pageDwellVisibleMs = 0;
+    pageDwellScrollPct = 0;
     startSessionIfIdle();
     ensureFlushTimer();
     markActivity();
@@ -565,14 +692,25 @@ export function installLifecycle(): void {
     window.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       stopDwell();
+      if (pageDwellPath && pageDwellStartedAt > 0) {
+        pageDwellVisibleMs += Date.now() - pageDwellStartedAt;
+        pageDwellStartedAt = 0;
+      }
+      flushPageDwell();
       flushWebVitals();
       void flush('visibilitychange');
     } else {
       dwellStart = Date.now();
+      if (pageDwellPath && pageDwellStartedAt === 0) pageDwellStartedAt = Date.now();
     }
   });
   window.addEventListener('pagehide', () => {
     stopDwell();
+    if (pageDwellPath && pageDwellStartedAt > 0) {
+      pageDwellVisibleMs += Date.now() - pageDwellStartedAt;
+      pageDwellStartedAt = 0;
+    }
+    flushPageDwell();
     flushWebVitals();
     void flush('pagehide');
   });
@@ -586,6 +724,7 @@ export function installLifecycle(): void {
         const doc = document.documentElement;
         const pct = Math.round((doc.scrollTop / Math.max(1, doc.scrollHeight - doc.clientHeight)) * 100);
         if (pct > dwellScrollPct) dwellScrollPct = pct;
+        if (pct > pageDwellScrollPct) pageDwellScrollPct = pct;
       } catch {
         /* ignore */
       }

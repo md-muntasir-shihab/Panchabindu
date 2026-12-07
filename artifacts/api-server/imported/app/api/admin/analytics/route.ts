@@ -16,6 +16,7 @@ import {
   extractAdminSessionTokenFromRequest,
   verifyAdminSessionToken,
 } from '@/src/lib/security/crypto-session';
+import { divisionName } from '@/src/lib/analytics/analytics-geo';
 import {
   ANALYTICS_MAX_EVENTS,
   ANALYTICS_RAW_RETENTION_DAYS,
@@ -46,6 +47,24 @@ interface AnalyticsOverviewDTO {
   };
   series: Array<{ day: string; views: number; sessions: number; addToCarts: number }>;
   topProducts: Array<{ productId: string; views: number; dwellMs: number; dwellCount: number }>;
+  /** Browser families / OS families seen in the window — answers "which browser breaks". */
+  browsers: Array<{ browser: string; sessions: number }>;
+  operatingSystems: Array<{ os: string; sessions: number }>;
+  /** Country + division rollup (coarse, network-derived) and how much geo evidence exists. */
+  geo: {
+    country: Array<{ key: string; sessions: number }>;
+    division: Array<{ key: string; nameBn?: string; nameEn?: string; sessions: number }>;
+    coverage: Array<{ source: string; sessions: number }>;
+  };
+  /** Locale split — tells us whether the Bangla storefront needs the bytes. */
+  locales: Array<{ locale: string; sessions: number }>;
+  /** Third-party pixel status as CONFIGURED on this deployment (ids masked, never secrets). */
+  pixels: {
+    meta: { configured: boolean; maskedId: string | null };
+    ga4: { configured: boolean; maskedId: string | null };
+    noteBn: string;
+    noteEn: string;
+  };
   topSources: Array<{ source: string; sessions: number }>;
   devices: Array<{ device: string; sessions: number }>;
   hourly: Array<{ hour: number; views: number }>;
@@ -112,6 +131,19 @@ export const GET = backendRoute(async (req: ApiRequest) => {
   const sessions = new Set<string>();
   const newVisitors = new Set<string>();
   const devices = new Map<string, number>();
+  const browsers = new Map<string, number>();
+  const operatingSystems = new Map<string, number>();
+  const locales = new Map<string, number>();
+  const geoCountries = new Map<string, Set<string>>();
+  const geoDivisions = new Map<string, Set<string>>();
+  const geoCoverage = new Map<string, Set<string>>();
+
+  // Geo is attributed per SESSION (best evidence wins), not per event: one visitor opening
+  // ten pages must not count as ten visitors from that district.
+  const sessionGeo = new Map<
+    string,
+    { country?: string; region?: string; regionId?: number; src: string }
+  >();
   const sources = new Map<string, number>();
   const hourly = new Map<number, number>();
   const series = new Map<string, { views: number; sessions: number; addToCarts: number }>();
@@ -124,11 +156,26 @@ export const GET = backendRoute(async (req: ApiRequest) => {
   let jsErrors = 0;
 
   for (const e of inRange) {
+    if (e.sid) {
+      const prev = sessionGeo.get(e.sid) ?? { src: 'none' };
+      const srcRank = { none: 0, edge: 1, account: 2, checkout: 3, gps: 4 } as const;
+      const nextSrc = (e.geoSrc ?? 'none') as keyof typeof srcRank;
+      const useIt = (srcRank[nextSrc] ?? 0) >= (srcRank[prev.src as keyof typeof srcRank] ?? 0);
+      sessionGeo.set(e.sid, {
+        country: useIt ? e.country ?? prev.country : prev.country,
+        region: useIt ? e.region ?? prev.region : prev.region,
+        regionId: useIt ? e.region_id ?? prev.regionId : prev.regionId,
+        src: useIt ? nextSrc : prev.src,
+      });
+    }
     if (e.vid) uniqueVisitors.add(e.vid);
     if (e.sid) {
       sessions.add(e.sid);
       if (e.type === 'session_start') {
         if (e.device) devices.set(e.device, (devices.get(e.device) ?? 0) + 1);
+        if (e.browser) browsers.set(e.browser, (browsers.get(e.browser) ?? 0) + 1);
+        if (e.os) operatingSystems.set(e.os, (operatingSystems.get(e.os) ?? 0) + 1);
+        if (e.locale) locales.set(e.locale, (locales.get(e.locale) ?? 0) + 1);
         const source = e.utm_source || e.ref || 'direct';
         sources.set(source, (sources.get(source) ?? 0) + 1);
         if (e.new_visitor) newVisitors.add(e.vid ?? '');
@@ -170,6 +217,33 @@ export const GET = backendRoute(async (req: ApiRequest) => {
   // order-derived helpers is out of scope here — purchase count is left to the
   // dashboard's existing order summaries [TRACED]; funnel shows view→cart→checkout.
 
+  for (const [sid, geo] of sessionGeo) {
+    if (geo.country) {
+      const set = geoCountries.get(geo.country) ?? new Set<string>();
+      set.add(sid);
+      geoCountries.set(geo.country, set);
+    }
+    if (geo.region) {
+      const key = geo.regionId ? `div:${geo.regionId}` : `name:${geo.region}`;
+      const set = geoDivisions.get(key) ?? new Set<string>();
+      set.add(sid);
+      geoDivisions.set(key, set);
+    }
+    const cover = geoCoverage.get(geo.src) ?? new Set<string>();
+    cover.add(sid);
+    geoCoverage.set(geo.src, cover);
+  }
+
+  const divisionMeta = (key: string) =>
+    key.startsWith('div:') ? divisionName(Number(key.slice(4))) : undefined;
+
+  // Pixel identifiers are build-time public values; show only a masked tail so an admin can
+  // confirm "the right pixel", without putting a full id in a screenshot or a support ticket.
+  const maskPixel = (value: string | undefined, keep: number) =>
+    value && value.length > keep ? `${'•'.repeat(Math.max(2, value.length - keep))}${value.slice(-keep)}` : value ?? null;
+  const metaPixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim() ?? '';
+  const ga4Id = process.env.NEXT_PUBLIC_GA4_MEASUREMENT_ID?.trim() ?? '';
+
   const payload: AnalyticsOverviewDTO = {
     success: true,
     generatedAt: new Date().toISOString(),
@@ -210,6 +284,49 @@ export const GET = backendRoute(async (req: ApiRequest) => {
     devices: [...devices.entries()]
       .sort(([, a], [, b]) => b - a)
       .map(([device, count]) => ({ device, sessions: count })),
+    browsers: [...browsers.entries()]
+      .sort(([, a], [, b]) => b - a)
+      .map(([browser, count]) => ({ browser, sessions: count })),
+    operatingSystems: [...operatingSystems.entries()]
+      .sort(([, a], [, b]) => b - a)
+      .map(([os, count]) => ({ os, sessions: count })),
+    locales: [...locales.entries()]
+      .sort(([, a], [, b]) => b - a)
+      .map(([locale, count]) => ({ locale, sessions: count })),
+    geo: {
+      country: [...geoCountries.entries()]
+        .sort(([, a], [, b]) => b.size - a.size)
+        .slice(0, 20)
+        .map(([key, set]) => ({ key, sessions: set.size })),
+      division: [...geoDivisions.entries()]
+        .sort(([, a], [, b]) => b.size - a.size)
+        .slice(0, 20)
+        .map(([key, set]) => {
+          const meta = divisionMeta(key);
+          return {
+            key,
+            ...(meta ? { nameBn: meta.nameBn, nameEn: meta.nameEn } : {}),
+            sessions: set.size,
+          };
+        }),
+      coverage: [...geoCoverage.entries()]
+        .sort(([, a], [, b]) => b.size - a.size)
+        .map(([source, set]) => ({ source, sessions: set.size })),
+    },
+    pixels: {
+      meta: {
+        configured: Boolean(metaPixelId),
+        maskedId: maskPixel(metaPixelId, 4),
+      },
+      ga4: {
+        configured: Boolean(ga4Id),
+        maskedId: maskPixel(ga4Id, 4),
+      },
+      noteBn:
+        'পিক্সেল আইডি শুধু বিল্ড-টাইম পাবলিক আইডি; শেষ ৪ অক্ষর দেখানো হয়। সম্মতি ছাড়া কোনো স্ক্রিপ্ট লোড হয় না।',
+      noteEn:
+        'Pixel ids are build-time public identifiers; only the last 4 characters are shown. Nothing loads without consent.',
+    },
     hourly: [...hourly.entries()]
       .sort(([a], [b]) => a - b)
       .map(([hour, count]) => ({ hour, views: count })),

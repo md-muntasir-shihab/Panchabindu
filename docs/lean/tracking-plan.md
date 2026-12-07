@@ -72,6 +72,26 @@ Revenue views compute ONLY from the orders document. Browser numbers are never t
 ## 6. Ingestion endpoint rules
 
 - `POST /api/analytics/ingest`: JSON only, max body 32 KB, max 20 events/batch, max 10 batches/min/IP (in-memory bucket), CORS locked to `APP_URL` origins (same-origin by default), schema-validated per event (unknown props dropped, strings trimmed/capped), staff-session requests dropped, no client-trusted prices/amounts accepted.
+
+### 6.1 Visitor-visibility extensions (2026-12-06)
+
+Everything below is resolved **server-side inside this endpoint**; the browser cannot forge it.
+
+| Field | Source | Rule |
+| --- | --- | --- |
+| `country`, `region`, `region_id`, `city` | Edge geo headers (`x-vercel-ip-country` / `-country-region` / `-city`) | Only trusted when `shouldTrustProxyHeaders()` is true. Region is mapped onto the shop's own 8 divisions; an unmatched string is kept as-is and never turned into a fake district. |
+| `district_id`, `upazila_id`, `geoSrc` | Visitor input at checkout (`geo_resolved`), or the signed-in customer's saved profile | Accepted **only** on `checkout_step` / `checkout_completed` / `geo_resolved`; a plain `page_view` cannot smuggle a district. `geoSrc` records which of `edge / checkout / account / gps` won. |
+| `lat`, `lon` | Consent-gated GPS from the browser | Rounded to 2 decimals (~1.1 km). Only with explicit opt-in. |
+| `ip_hash` | `hashIpForAnalytics(getClientIpFromRequest(req))` | **Never the raw IP.** SHA-256 of `pepper|6h-bucket|ip`, first 32 hex chars. Uses `ANALYTICS_IP_PEPPER` or `CREDENTIALS_ENCRYPTION_KEY`; rotates every 6 hours. |
+| `asn_org` | Edge ASN header, when the host publishes one | Coarse ISP/organisation label only. |
+| `browser`, `os`, `locale`, `net`, `ttfb_ms` | Client hints derived from UA + Network Information API + Navigation Timing | Coarse buckets (`Chrome`, `Android`, `slow`, …). No fingerprinting surface: no canvas, fonts, plugins or device ids. |
+
+Oversized bodies for this path are answered **204** (not 413) by the shared route wrapper, so a
+runaway tracker can never surface a console error or a failed request on the storefront.
+
+New event type `page_dwell` carries `active_dwell_ms` + `scroll_pct` for the page the visitor
+actually left. Both `page_dwell` and `product_dwell` count toward a session's active time, which
+is what the live board reports (idle tabs do not inflate it).
 - Endpoint must never touch auth state, must never throw, always returns 204 or 400 with no PII in errors.
 
 ## 7. Admin views (5 only)
@@ -81,5 +101,6 @@ Revenue views compute ONLY from the orders document. Browser numbers are never t
 3. Funnel & Abandonment — view→ATC→checkout steps→purchase with drop-off; abandoned carts (value, items, last step) from the existing abandoned-cart engine.
 4. Traffic & Audience — sources, UTM, devices, hours heatmap. Coarse only.
 5. Errors & Storage health — JS/API errors, vitals, DB document size vs 2 MB cap + projected 500 MB budget, warning at 70%.
+6. **Live Visitor Visibility** (`/api/admin/analytics/visibility`, `super_admin` only) — live sessions with masked account badge, current page/product, active time, coarse geo, browser/OS/network and an 8-char `ip_hash` prefix; per-product views vs distinct viewers vs cart rate vs average dwell/scroll; country → division → district breakdown **with a "how we know" coverage bar** (edge / checkout / account / gps / unknown); per-visitor journeys (sessions, active minutes, products walked, path trail); connectivity health (connection classes, TTFB p75, sessions with failed API calls, failing endpoints). Mixing/browser/locale and the masked Meta-pixel/GA4 ids sit on the Analytics view. The endpoint returns no name, phone, email or street address `[EXECUTED: scripts/src/analytics-visibility-route.test.mjs]`.
 
 Each view: date range + compare period, CSV export (formula-neutralized), loading/empty/error states, `Asia/Dhaka` timezone.

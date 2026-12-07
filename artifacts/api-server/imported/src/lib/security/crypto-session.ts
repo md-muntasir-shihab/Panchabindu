@@ -1448,6 +1448,35 @@ export function shouldTrustProxyHeaders(): boolean {
   return process.env.VERCEL === '1' || Boolean(process.env.VERCEL_ENV);
 }
 
+/**
+ * Salted digest of a request IP for analytics correlation.
+ *
+ * Never the address itself: one rotating salt (default: 6-hour buckets) is mixed with the
+ * IP and hashed, so the value lets an admin spot "the same network" or join a support ticket
+ * inside a working day, but cannot be reversed and cannot follow a visitor for weeks.
+ * `CREDENTIALS_ENCRYPTION_KEY` seeds the salt, so the digest changes if that key rotates.
+ */
+export function hashIpForAnalytics(
+  ip: string,
+  atMs: number = Date.now(),
+  bucketMs: number = 6 * 3_600_000,
+): string | undefined {
+  const value = (ip ?? '').trim();
+  if (!value || value === 'untrusted-proxy' || value === '127.0.0.1' || value === '::1') {
+    return undefined;
+  }
+  const secret =
+    process.env.ANALYTICS_IP_PEPPER?.trim() ||
+    process.env.CREDENTIALS_ENCRYPTION_KEY?.trim() ||
+    'panchabindu-analytics-ip';
+  const bucket = Math.floor(atMs / bucketMs);
+  return crypto
+    .createHash('sha256')
+    .update(`${secret}|${bucket}|${value}`)
+    .digest('hex')
+    .slice(0, 32);
+}
+
 export function getClientIpFromRequest(req: Request): string {
   if (!shouldTrustProxyHeaders()) return 'untrusted-proxy';
   const isVercel = process.env.VERCEL === '1' || Boolean(process.env.VERCEL_ENV);
