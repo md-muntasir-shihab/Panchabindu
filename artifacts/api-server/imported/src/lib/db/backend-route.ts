@@ -1,4 +1,5 @@
 import { withRuntimePersistence, readRuntimeDocument } from './runtime-persistence';
+import { drainPostResponseTasks } from '../notifications/post-response-tasks';
 import { uiText } from '../i18n/ui-text';
 import { ApiRequest as NextRequest } from '@/src/lib/http';
 
@@ -79,7 +80,9 @@ export function backendRoute<A extends unknown[]>(handler: (...args: A) => Promi
           analyticsResponse.headers.set('Cache-Control', 'private, no-store');
           return analyticsResponse;
         }
-        const limit = ['/api/media', '/api/admin/brand-media', '/api/vendor/kyc'].includes(pathname) ? 6 * 1024 * 1024 : pathname === '/api/admin/workspace' ? 512 * 1024 : pathname === '/api/catalog/import' ? 300 * 1024 : 64 * 1024;
+        // /api/media carries bulk image batches (12 x 5 MB + form overhead); the route
+        // re-validates every file individually after this coarse transport cap.
+        const limit = pathname === '/api/media' ? 63 * 1024 * 1024 : ['/api/admin/brand-media', '/api/vendor/kyc'].includes(pathname) ? 6 * 1024 * 1024 : pathname === '/api/admin/workspace' ? 512 * 1024 : pathname === '/api/catalog/import' ? 300 * 1024 : 64 * 1024;
         const reader = request.body.getReader();
         const chunks: Uint8Array[] = [];
         let size = 0;
@@ -116,9 +119,13 @@ export function backendRoute<A extends unknown[]>(handler: (...args: A) => Promi
         }
         return handler(...args);
       }, options);
+      // Side effects (e.g. order-status emails) must finish before the serverless
+      // invocation may freeze; draining can never fail the request itself.
+      await drainPostResponseTasks().catch(() => undefined);
       response.headers.set('Cache-Control', 'private, no-store');
       return await localizedResponse(response, args[0]);
     } catch (error) {
+      await drainPostResponseTasks().catch(() => undefined);
       const message = error instanceof Error ? error.message : '';
       const known = ['DATABASE_WRITE_CONFLICT', 'DATABASE_NOT_CONFIGURED', 'DATABASE_INITIALIZATION_REQUIRED', 'PRODUCTION_DATABASE_REQUIRED', 'DATABASE_COMMIT_FAILED', 'DATABASE_TRANSACTION_REQUIRED'];
       // Only log a fixed diagnostic code, never credentials or database error details.

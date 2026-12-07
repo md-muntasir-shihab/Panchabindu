@@ -1957,10 +1957,23 @@ export function saveOrRevokeEncryptedCredential(
       };
     }
     const last4 = clean.slice(-4);
+    let encryptedSecret: string;
+    try {
+      encryptedSecret = encryptSecretAtRest(clean);
+    } catch {
+      // Without the master key nothing can be encrypted at rest: fail with a clear,
+      // actionable message instead of an unhandled 500.
+      return {
+        success: false,
+        errorBn:
+          'সার্ভারে CREDENTIALS_ENCRYPTION_KEY সেট করা নেই — Vercel Project → Settings → Environment Variables-এ কীটি যোগ করে রিডিপ্লয় করুন, তারপর আবার সংরক্ষণ করুন।',
+        credentials: getMaskedCredentialsList(),
+      };
+    }
     // Store ONLY the masked preview & metadata so raw secret can never leak back to client JSON
     p4cStore.encryptedCredentialsVault[input.keyName] = {
       // The secret is encrypted at rest and never leaves the server.
-      encryptedSecret: encryptSecretAtRest(clean),
+      encryptedSecret,
       maskedPreview: `••••••••••••${last4}`,
       secretLength: clean.length,
       updatedAt: new Date().toISOString(),

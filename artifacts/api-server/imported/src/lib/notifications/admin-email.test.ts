@@ -170,3 +170,71 @@ test('a provider rejection is recorded in the delivery log instead of throwing',
 
   providerResponse = { status: 200, body: { id: 'msg_mock_2' } };
 });
+
+test('an order state transition delivers the alert through the post-response drain', async () => {
+  // Regression: the transition used to fire-and-forget the email; on serverless the
+  // invocation froze before the send. Now the task is tracked and drained by the
+  // request wrapper — this exercises exactly that chain.
+  const { executeOrderStateTransition } = await import('../inventory/phase3-inventory-order-engine');
+  const { drainPostResponseTasks } = await import('./post-response-tasks');
+
+  updateNotificationEmailSettings(superAdmin, {
+    enabled: true,
+    adminEmail: 'owner@example.com',
+    fromEmail: 'orders@example.com',
+  });
+  providerResponse = { status: 200, body: { id: 'msg_mock_drain' } };
+
+  const erp = readErpState();
+  const seed = erp.orders[0]!;
+  const orderNo = 'ORD-MAIL-DRAIN-1';
+  erp.orders = [
+    {
+      ...seed,
+      orderNo,
+      status: 'pending_confirmation' as typeof seed.status,
+      customerName: 'Karim Bepari',
+      customerPhone: '01812345678',
+      totalPayablePoisha: 99000,
+      codCollectablePoisha: 99000,
+    },
+    ...erp.orders.filter((order) => order.orderNo !== orderNo),
+  ];
+  writeErpState(erp);
+
+  const before = received.length;
+  const transition = executeOrderStateTransition({
+    orderNo,
+    toState: 'confirmed',
+    actorUsername: 'admin',
+    actorRole: 'super_admin',
+    idempotencyKey: `tr-drain-${orderNo}`,
+    reasonBn: 'কল কনফার্মেশন সম্পন্ন',
+  });
+  assert.equal(transition.success, true, transition.errorBn);
+
+  await drainPostResponseTasks();
+  assert.equal(received.length, before + 1, 'the drained task sends exactly one email');
+  assert.match(String(received.at(-1)!.body.subject), /ORD-MAIL-DRAIN-1/);
+  assert.equal(
+    getRecentNotificationEmailLogs(5).find((log) => log.orderNo === orderNo)?.status,
+    'sent'
+  );
+});
+
+test('saving a credential without the master key fails with guidance, not a 500', async () => {
+  const priorKey = process.env.CREDENTIALS_ENCRYPTION_KEY;
+  delete process.env.CREDENTIALS_ENCRYPTION_KEY;
+  try {
+    const result = saveOrRevokeEncryptedCredential(superAdmin, {
+      keyName: 'RESEND_API_KEY',
+      rawSecretValue: 're_should_not_be_stored',
+    });
+    assert.equal(result.success, false);
+    assert.match(result.errorBn ?? '', /CREDENTIALS_ENCRYPTION_KEY/);
+  } finally {
+    process.env.CREDENTIALS_ENCRYPTION_KEY = priorKey;
+  }
+  // Nothing was written: the previously saved key is still the one the vault reports.
+  assert.equal(readIntegrationSecret('RESEND_API_KEY'), 're_test_secret_123456');
+});

@@ -30,7 +30,10 @@ export function extractEmailAddress(value: string): string {
 }
 
 function describeResendFailure(status: number, providerMessage: string | null): string {
-  if (status === 401 || status === 403) return 'Resend rejected the API key. Paste a valid re_ key in the control center.';
+  if (status === 401) return 'Resend rejected the API key. Paste a valid re_ key in the control center.';
+  // 403 is usually an unverified FROM domain or a send-to restriction on a free account:
+  // surface Resend's own message so the owner knows what to fix in their Resend dashboard.
+  if (status === 403) return `Resend refused the request (403)${providerMessage ? `: ${providerMessage}` : ' — verify the sender domain and recipient rules in the Resend dashboard'}.`;
   if (status === 404) return 'Resend endpoint not found. Check the API base URL.';
   if (status === 422) return `Resend rejected the message (422)${providerMessage ? `: ${providerMessage}` : '.'}`;
   if (status === 429) return 'Resend rate limit reached (429). Try again shortly.';
