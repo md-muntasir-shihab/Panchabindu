@@ -316,9 +316,8 @@ export function VendorsOverviewTab({
           <p className="mt-0.5 font-mono text-[11px] tabular-nums text-muted">
             {num(summary.totalActiveProducts)} {t('পণ্য', 'SKUs')} ·{' '}
             {num(summary.totalStoreStockUnits)} {t('পিস মজুদ', 'pcs in stock')}
-            {costDataVisible
-              ? null
-              : ` · ${t('ক্রয়মূল্য আপনার রোলে দেখা যায় না', 'cost hidden for your role')}`}
+            {!costDataVisible &&
+              ` · ${t('ক্রয়মূল্য আপনার রোলে দেখা যায় না', 'cost hidden for your role')}`}
           </p>
         </div>
 
@@ -435,6 +434,8 @@ export function VendorsOverviewTab({
             </span>
           </div>
 
+          {/* Widths stay strictly proportional: a minimum width per bucket pushed the row past
+              100% and the clipped track silently hid the last segment. */}
           <div className="flex h-3 w-full overflow-hidden rounded-[var(--radius-sm)] bg-surface">
             {escrowSegments.map((seg) => {
               const pct = (seg.amountPoisha / escrowTotalPoisha) * 100;
@@ -442,7 +443,7 @@ export function VendorsOverviewTab({
               return (
                 <div
                   key={seg.key}
-                  style={{ width: `${Math.max(2, pct)}%` }}
+                  style={{ width: `${pct}%` }}
                   className={cn('h-full transition-all', seg.barClass)}
                   title={`${seg.label}: ${money(seg.amountPoisha)}`}
                 />

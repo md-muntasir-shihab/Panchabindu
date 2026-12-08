@@ -125,6 +125,26 @@ test('server totals suppress the estimate notice and print the real valuation', 
   assert.doesNotMatch(html, /ক্রয়মূল্য আপনার রোলে দেখা যায় না/);
 });
 
+test('the escrow bar stays inside its track even with a tiny bucket', async () => {
+  const html = await renderTab({
+    overviewTotals: {
+      ...totals,
+      pendingPoisha: 3_120_000,
+      lockedPoisha: 32_000_000,
+      withdrawablePoisha: 0,
+      payoutHoldPoisha: 100_000, // 0.28% — used to be floored to 2% and overflow the row
+    },
+  });
+  const widths = [...html.matchAll(/style="width:([0-9.]+)%"/g)].map((m) => Number(m[1]));
+  assert.equal(widths.length, 3, 'a zero bucket draws no segment');
+  assert.ok(
+    widths.every((w) => w > 0 && w <= 100),
+    `every segment fits the track: ${widths.join(', ')}`
+  );
+  const sum = widths.reduce((a, w) => a + w, 0);
+  assert.ok(Math.abs(sum - 100) < 0.01, `segments fill the track exactly: ${sum}`);
+});
+
 test('the earned-card caption says net sales in both locales', async () => {
   const bn = await renderTab({ overviewTotals: totals }, 'bn');
   const en = await renderTab({ overviewTotals: totals }, 'en');
