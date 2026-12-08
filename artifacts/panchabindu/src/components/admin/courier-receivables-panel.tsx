@@ -29,7 +29,13 @@ import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { cn } from '@/lib/utils';
 import { Badge, Button, Card, InfoTooltip } from '../ui/primitives';
-import { courierStage, validPoisha, type CourierOrder } from './courier-receivables';
+import {
+  canSelectParcelStatus,
+  courierStage,
+  nextParcelDeliveredAt,
+  validPoisha,
+  type CourierOrder,
+} from './courier-receivables';
 
 type ActiveCourierProvider = Exclude<CourierProvider, 'redx'>;
 
@@ -360,10 +366,7 @@ export function CourierReceivablesPanel({
           upazilaNameBn: parcel.upazilaNameBn,
           destinationAddressBn: parcel.destinationAddressBn,
           dispatchedAt: parcel.dispatchedAt,
-          deliveredAt:
-            nextStatus === 'delivered' || nextStatus === 'settled'
-              ? parcel.deliveredAt ?? new Date().toISOString()
-              : parcel.deliveredAt,
+          deliveredAt: nextParcelDeliveredAt(parcel.deliveredAt, nextStatus),
           collectableCodPoisha: parcel.collectableCodPoisha,
           courierChargePoisha: parcel.courierChargePoisha,
           riderName: parcel.riderName,
@@ -802,12 +805,22 @@ export function CourierReceivablesPanel({
                   value={parcelStatus}
                   onChange={(e) => setParcelStatus(e.target.value as ManualParcelStatus)}
                 >
-                  {(Object.keys(PARCEL_STATUS_LABELS) as ManualParcelStatus[]).map((st) => (
-                    <option key={st} value={st}>
-                      {bn ? PARCEL_STATUS_LABELS[st].bn : PARCEL_STATUS_LABELS[st].en}
-                    </option>
-                  ))}
+                  {(Object.keys(PARCEL_STATUS_LABELS) as ManualParcelStatus[])
+                    .filter((st) => canSelectParcelStatus(st, parcelStatus))
+                    .map((st) => (
+                      <option key={st} value={st}>
+                        {bn ? PARCEL_STATUS_LABELS[st].bn : PARCEL_STATUS_LABELS[st].en}
+                      </option>
+                    ))}
                 </select>
+                {parcelStatus !== 'settled' && (
+                  <span className="block text-[11px] text-muted">
+                    {t(
+                      'হিসাব নিষ্পন্ন (Settled) শুধু পেমেন্ট/রেমিট্যান্স রেকর্ড করলে হবে।',
+                      'Settled is only set by recording a remittance.'
+                    )}
+                  </span>
+                )}
               </label>
             </div>
 

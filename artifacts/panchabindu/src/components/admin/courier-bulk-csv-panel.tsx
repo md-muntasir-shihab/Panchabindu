@@ -89,6 +89,7 @@ export function CourierBulkCsvPanel({
   const [copiedNotice, setCopiedNotice] = useState<boolean>(false);
   const [busyOrderNo, setBusyOrderNo] = useState<string | null>(null);
   const [syncingAll, setSyncingAll] = useState<boolean>(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   // Inline Fix Row Drawer state
   const [editingOrder, setEditingOrder] = useState<Partial<OrderGridRowDTO> | null>(null);
@@ -289,12 +290,21 @@ export function CourierBulkCsvPanel({
   };
 
   const handleAutoSyncAllOrders = async () => {
+    const targetOrderNos = preview.previewRows.map((r: CourierPreviewRow) => r.orderNo);
+    if (targetOrderNos.length === 0) {
+      // The server treats a missing list as "every order"; never escalate an empty
+      // preview into a full-catalogue geo overwrite.
+      setSyncNotice(
+        'নির্বাচিত তারিখ/স্ট্যাটাস/কুরিয়ারে কোনো অর্ডার নেই — অটো-সিঙ্ক বন্ধ রাখা হলো (সব অর্ডার বদলে যাওয়া ঠেকাতে)।'
+      );
+      return;
+    }
+    setSyncNotice(null);
     setSyncingAll(true);
     try {
-      const targetOrderNos = preview.previewRows.map((r: CourierPreviewRow) => r.orderNo);
       await onExecuteOperation({
         operation: 'auto_sync_orders_geo',
-        orderNos: targetOrderNos.length > 0 ? targetOrderNos : undefined,
+        orderNos: targetOrderNos,
         overwriteExisting: true,
       });
     } finally {
@@ -412,6 +422,12 @@ export function CourierBulkCsvPanel({
             </Button>
           </div>
         </div>
+
+        {syncNotice && (
+          <p role="status" className="text-xs font-semibold text-danger">
+            {syncNotice}
+          </p>
+        )}
 
         {/* Format Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-3">
