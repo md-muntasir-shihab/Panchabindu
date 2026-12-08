@@ -344,8 +344,16 @@ export function ProductManagementStudioPanel({
         );
       }
       const staged: Array<{ assetId: string; productId: string; variantId: string | null; previewUrl: string }> = [];
+      // Map each server result back to one queue entry by name, and claim it so two
+      // files with the same name can never both land on the first entry.
+      const claimedEntryIds = new Set<number>();
+      const failedEntryIds = new Set<number>();
       for (const result of data.results as Array<{ name: string; ok: boolean; assetId?: string; status?: string; url?: string; code?: string }>) {
-        const entry = entries.find((item) => item.name === result.name) ?? entries[0];
+        const entry =
+          entries.find((item) => item.name === result.name && !claimedEntryIds.has(item.id)) ??
+          entries.find((item) => !claimedEntryIds.has(item.id));
+        if (!entry) break;
+        claimedEntryIds.add(entry.id);
         if (result.ok && result.status === 'approved' && result.url) {
           // Super admin uploads go live immediately: attach to the variant or the gallery.
           if (variantId) {
@@ -382,6 +390,7 @@ export function ProductManagementStudioPanel({
             /* A missing preview never blocks the rest of the batch. */
           }
         } else {
+          failedEntryIds.add(entry.id);
           setUploadQueue((queue) =>
             queue.map((item) =>
               item.id === entry.id
@@ -409,11 +418,8 @@ export function ProductManagementStudioPanel({
         ]);
       }
       // Successful entries leave the queue; only failures stay visible.
-      const failedNames = new Set(
-        (data.results as Array<{ name: string; ok: boolean }>).filter((result) => !result.ok).map((result) => result.name)
-      );
       setUploadQueue((queue) =>
-        queue.filter((item) => !entries.some((entry) => entry.id === item.id && !failedNames.has(entry.name)))
+        queue.filter((item) => !entries.some((entry) => entry.id === item.id && !failedEntryIds.has(entry.id)))
       );
       if (data.results.some((result: { ok: boolean }) => result.ok)) await onRefresh();
     } catch (error) {
@@ -1096,70 +1102,80 @@ export function ProductManagementStudioPanel({
             )}
           </div>
 
-          {/* Stock health strip — answers "স্টক আউট কিনা" before scrolling the table */}
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {(() => {
-              const health = products.reduce(
-                (acc, product) => {
-                  for (const variant of product.variants ?? []) {
-                    const one = summarizeVariantStock(variant, product.lowStockThreshold);
-                    acc.onHand += one.onHand;
-                    acc.reserved += one.reserved;
-                    acc.available += one.available;
-                    if (one.state === 'out') acc.out += 1;
-                    else if (one.state === 'low') acc.low += 1;
-                    else acc.ok += 1;
-                  }
-                  return acc;
-                },
-                { onHand: 0, reserved: 0, available: 0, out: 0, low: 0, ok: 0 }
-              );
-              const tiles = [
-                {
-                  key: 'available',
-                  label: isBn ? 'বিক্রয়যোগ্য পিস' : 'Sellable pieces',
-                  value: health.available,
-                  tone: 'text-ink',
-                  icon: <PackageCheck className="h-4 w-4" aria-hidden="true" />,
-                },
-                {
-                  key: 'reserved',
-                  label: isBn ? 'রিজার্ভড পিস' : 'Reserved pieces',
-                  value: health.reserved,
-                  tone: 'text-ink',
-                  icon: <Boxes className="h-4 w-4" aria-hidden="true" />,
-                },
-                {
-                  key: 'low',
-                  label: isBn ? 'কম স্টক ভ্যারিয়েন্ট' : 'Low-stock variants',
-                  value: health.low,
-                  tone: 'text-warning',
-                  icon: <AlertTriangle className="h-4 w-4" aria-hidden="true" />,
-                },
-                {
-                  key: 'out',
-                  label: isBn ? 'স্টক আউট ভ্যারিয়েন্ট' : 'Out-of-stock variants',
-                  value: health.out,
-                  tone: 'text-danger',
-                  icon: <PackageX className="h-4 w-4" aria-hidden="true" />,
-                },
-              ];
-              return tiles.map((tile) => (
-                <div
-                  key={tile.key}
-                  data-testid={`stock-health-${tile.key}`}
-                  className="rounded-[var(--radius-lg)] border border-border bg-surface p-3 shadow-[var(--shadow-xs)]"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-muted">{tile.label}</span>
-                    <span className={tile.tone}>{tile.icon}</span>
+          {/* Stock health strip — answers "স্টক আউট কিনা" before scrolling the table.
+              Archived products are off the storefront, so their units are not sellable
+              and must never inflate these tiles. */}
+          <div className="space-y-1">
+            <p className="text-[11px] text-muted">
+              {isBn
+                ? 'স্টক স্বাস্থ্য — সক্রিয় ও ড্রাফট পণ্য (আর্কাইভড বাদে)'
+                : 'Stock health — active and draft products (archived excluded)'}
+            </p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {(() => {
+                const health = products
+                  .filter((product) => product.status !== 'archived')
+                  .reduce((acc, product) => {
+                    for (const variant of product.variants ?? []) {
+                      const one = summarizeVariantStock(variant, product.lowStockThreshold);
+                      acc.onHand += one.onHand;
+                      acc.reserved += one.reserved;
+                      acc.available += one.available;
+                      if (one.state === 'out') acc.out += 1;
+                      else if (one.state === 'low') acc.low += 1;
+                      else acc.ok += 1;
+                    }
+                    return acc;
+                  },
+                  { onHand: 0, reserved: 0, available: 0, out: 0, low: 0, ok: 0 }
+                );
+                const tiles = [
+                  {
+                    key: 'available',
+                    label: isBn ? 'বিক্রয়যোগ্য পিস' : 'Sellable pieces',
+                    value: health.available,
+                    tone: 'text-ink',
+                    icon: <PackageCheck className="h-4 w-4" aria-hidden="true" />,
+                  },
+                  {
+                    key: 'reserved',
+                    label: isBn ? 'রিজার্ভড পিস' : 'Reserved pieces',
+                    value: health.reserved,
+                    tone: 'text-ink',
+                    icon: <Boxes className="h-4 w-4" aria-hidden="true" />,
+                  },
+                  {
+                    key: 'low',
+                    label: isBn ? 'কম স্টক ভ্যারিয়েন্ট' : 'Low-stock variants',
+                    value: health.low,
+                    tone: 'text-warning',
+                    icon: <AlertTriangle className="h-4 w-4" aria-hidden="true" />,
+                  },
+                  {
+                    key: 'out',
+                    label: isBn ? 'স্টক আউট ভ্যারিয়েন্ট' : 'Out-of-stock variants',
+                    value: health.out,
+                    tone: 'text-danger',
+                    icon: <PackageX className="h-4 w-4" aria-hidden="true" />,
+                  },
+                ];
+                return tiles.map((tile) => (
+                  <div
+                    key={tile.key}
+                    data-testid={`stock-health-${tile.key}`}
+                    className="rounded-[var(--radius-lg)] border border-border bg-surface p-3 shadow-[var(--shadow-xs)]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-muted">{tile.label}</span>
+                      <span className={tile.tone}>{tile.icon}</span>
+                    </div>
+                    <p className={`mt-1 text-2xl font-bold tabular-nums ${tile.tone}`}>
+                      {formatLocaleNumber(tile.value, locale)}
+                    </p>
                   </div>
-                  <p className={`mt-1 text-2xl font-bold tabular-nums ${tile.tone}`}>
-                    {formatLocaleNumber(tile.value, locale)}
-                  </p>
-                </div>
-              ));
-            })()}
+                ));
+              })()}
+            </div>
           </div>
 
           {/* Filter Bar */}
@@ -1427,10 +1443,19 @@ export function ProductManagementStudioPanel({
                         {/* Retail price range across variants */}
                         <td className="p-3 text-right whitespace-nowrap">
                           {(() => {
-                            const prices = (p.variants ?? []).map((v) => v.salePricePoisha);
-                            if (prices.length === 0) return <span className="text-muted">—</span>;
+                            const variants = p.variants ?? [];
+                            if (variants.length === 0) return <span className="text-muted">—</span>;
+                            const prices = variants.map((v) => v.salePricePoisha);
+                            // Show the payable for the same variants the price range covers —
+                            // a single variants[0] figure contradicted a ৳a – ৳b range. A
+                            // record without a payable falls back to 0 instead of NaN.
+                            const payables = variants.map((v) =>
+                              Number.isFinite(v.supplierPayablePoisha) ? v.supplierPayablePoisha : 0
+                            );
                             const min = Math.min(...prices);
                             const max = Math.max(...prices);
+                            const minPayable = Math.min(...payables);
+                            const maxPayable = Math.max(...payables);
                             return (
                               <div className="space-y-0.5">
                                 <p className="text-sm font-bold tabular-nums text-ink">
@@ -1439,15 +1464,14 @@ export function ProductManagementStudioPanel({
                                     : `${formatPoishaToBdt(min, locale)} – ${formatPoishaToBdt(max, locale)}`}
                                 </p>
                                 <p className="text-[10px] text-muted">
-                                  {isBn
-                                    ? `সাপ্লায়ার প্রদেয় ${formatPoishaToBdt(
-                                        p.variants[0]?.supplierPayablePoisha ?? 0,
-                                        locale
-                                      )}`
-                                    : `supplier ${formatPoishaToBdt(
-                                        p.variants[0]?.supplierPayablePoisha ?? 0,
-                                        locale
-                                      )}`}
+                                  {`${isBn ? 'সাপ্লায়ার প্রদেয়' : 'supplier'} ${formatPoishaToBdt(
+                                    minPayable,
+                                    locale
+                                  )}${
+                                    minPayable === maxPayable
+                                      ? ''
+                                      : ` – ${formatPoishaToBdt(maxPayable, locale)}`
+                                  }`}
                                 </p>
                               </div>
                             );
@@ -1484,7 +1508,9 @@ export function ProductManagementStudioPanel({
                             )}
                             <p className="text-[10px] text-muted">
                               {p.createdAt
-                                ? formatIntakeDate(p.createdAt, isBn)
+                                ? isBn
+                                  ? `যোগ ${formatIntakeDate(p.createdAt, isBn)}`
+                                  : `Added ${formatIntakeDate(p.createdAt, false)}`
                                 : isBn
                                 ? 'তারিখ নেই'
                                 : 'No date'}

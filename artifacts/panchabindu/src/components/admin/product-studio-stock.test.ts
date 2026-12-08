@@ -100,11 +100,11 @@ const baseProduct = {
   ],
 };
 
-async function renderStudio(locale: 'bn' | 'en') {
+async function renderProducts(products: unknown[], locale: 'bn' | 'en') {
   const { ProductManagementStudioPanel } = await import('@/components/admin/product-studio-panel');
   return renderToStaticMarkup(
     React.createElement(ProductManagementStudioPanel as never, {
-      products: [baseProduct],
+      products,
       categories: [],
       vendors: [],
       moderatedReviews: [],
@@ -114,6 +114,18 @@ async function renderStudio(locale: 'bn' | 'en') {
       locale,
     } as never)
   );
+}
+
+async function renderStudio(locale: 'bn' | 'en') {
+  return renderProducts([baseProduct], locale);
+}
+
+/** Pull one stock-health tile so an assertion cannot match a neighbouring tile. */
+function healthTile(html: string, key: string): string {
+  const start = html.indexOf(`data-testid="stock-health-${key}"`);
+  assert.ok(start > -1, `stock-health-${key} tile missing`);
+  const end = html.indexOf('data-testid="stock-health-', start + 10);
+  return html.slice(start, end > -1 ? end : undefined);
 }
 
 test('every variant gets its own stock sub-row, tagged with its own state', async () => {
@@ -178,4 +190,82 @@ test('English locale carries the same variant-level detail', async () => {
   assert.match(html, /variant out/);
   // The cramped legacy columns must be gone.
   assert.doesNotMatch(html, /3-Tier Pricing Breakdown/);
+});
+
+/**
+ * The price column shows a ৳min – ৳max range across variants, so the supplier
+ * payable under it must cover the same variants. It used to print variants[0] only,
+ * which contradicted the range on any product whose variants cost different amounts.
+ */
+test('the price column pairs the retail range with the matching supplier payable range', async () => {
+  const html = await renderProducts(
+    [
+      {
+        ...baseProduct,
+        productId: 'p-two',
+        nameBn: 'দুই দামের পণ্য',
+        nameEn: 'Two-price product',
+        variants: [
+          makeVariant({
+            variantId: 'price-a',
+            publicSku: 'BG-PR-A',
+            supplierPayablePoisha: 800_000,
+            salePricePoisha: 900_000,
+          }),
+          makeVariant({
+            variantId: 'price-b',
+            publicSku: 'BG-PR-B',
+            supplierPayablePoisha: 820_000,
+            salePricePoisha: 950_000,
+          }),
+        ],
+      },
+    ],
+    'bn'
+  );
+  assert.match(html, /৳ ৯,০০০ – ৳ ৯,৫০০/);
+  assert.match(html, /সাপ্লায়ার প্রদেয় ৳ ৮,০০০ – ৳ ৮,২০০/);
+  // The single-variant figure must not survive next to a range.
+  assert.doesNotMatch(html, /সাপ্লায়ার প্রদেয় ৳ ৮,০০০(?! –)/);
+});
+
+/**
+ * Archived products are off the storefront, so their units are not sellable. The
+ * health strip used to add them in, inflating "বিক্রয়যোগ্য পিস".
+ */
+test('the stock health strip leaves archived products out of the sellable totals', async () => {
+  const html = await renderProducts(
+    [
+      {
+        ...baseProduct,
+        productId: 'p-live',
+        variants: [
+          makeVariant({
+            variantId: 'live-1',
+            publicSku: 'BG-LIVE-1',
+            stockOnHand: 7,
+            stockAvailable: 7,
+          }),
+        ],
+      },
+      {
+        ...baseProduct,
+        productId: 'p-archived',
+        status: 'archived' as const,
+        variants: [
+          makeVariant({
+            variantId: 'archived-1',
+            publicSku: 'BG-ARC-1',
+            stockOnHand: 50,
+            stockAvailable: 50,
+          }),
+        ],
+      },
+    ],
+    'bn'
+  );
+  const available = healthTile(html, 'available');
+  assert.match(available, /৭/, 'the live product\u2019s 7 sellable pieces must be counted');
+  assert.doesNotMatch(available, /৫৭|৫০/, 'archived stock must not be counted as sellable');
+  assert.match(html, /সক্রিয় ও ড্রাফট পণ্য \(আর্কাইভড বাদে\)/);
 });
