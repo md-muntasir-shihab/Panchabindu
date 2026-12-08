@@ -16,10 +16,8 @@ import {
   Boxes,
   CheckCircle2,
   ClipboardList,
-  Clock,
   Coins,
   Info,
-  MessageSquare,
   Package,
   PackageCheck,
   PackagePlus,
@@ -41,10 +39,10 @@ import type {
 } from '@/lib/vendor/vendor-types';
 import type { VendorTabKey } from '@/components/vendor/vendor-client';
 import {
-  COMMISSION_STAGE_META,
   formatBp,
   formatCommissionDate,
 } from '@/lib/vendor/commission-history';
+import { CommissionHistoryTab } from '@/components/vendor/commission-history-tab';
 import { CatalogIntakePanel } from '@/components/shared/catalog-intake-panel';
 import {
   formatIntakeDate,
@@ -195,56 +193,108 @@ function formatShortDate(iso: string | null | undefined, bn: boolean): string {
   });
 }
 
+function resolveVendorVisibility(workspace: VendorWorkspaceDTO) {
+  return (
+    workspace.visibility ?? {
+      canViewOrders: true,
+      canViewReturns: true,
+      canViewEarningsLedger: true,
+      canViewCommissionDetails: true,
+      canViewPayoutHistory: true,
+      canViewStockHistory: true,
+      canViewApprovedReviews: true,
+      canViewPerformanceScorecard: true,
+    }
+  );
+}
+
 // ===========================================================================
-// 1. DASHBOARD
+// 1. DASHBOARD (STRICTLY READ-ONLY STORE-TO-VENDOR ACCOUNTING)
 // ===========================================================================
 
 export function DashboardTab({
   workspace,
-  onNavigate,
-  onOpenPayout,
   t,
   num,
   money,
   bn,
 }: TabProps & {
-  onNavigate: (tab: VendorTabKey) => void;
-  onOpenPayout: () => void;
+  onNavigate?: (tab: VendorTabKey) => void;
+  onOpenPayout?: () => void;
   bn: boolean;
 }) {
-  const { escrow, counters, lots, approvedReviews, profile, rules, capabilities, products } = workspace;
+  const { escrow, counters, lots = [], approvedReviews = [], profile, rules, products = [], returns = [] } = workspace;
+  const vis = resolveVendorVisibility(workspace);
   const holdDays = profile.escrowHoldDaysOverride ?? rules.globalEscrowHoldDays;
+
+  const inventoryMetrics = useMemo(() => {
+    let availableUnits = 0;
+    let reservedUnits = 0;
+    let transitUnits = 0;
+    let inventoryCostPoisha = 0;
+    for (const p of products) {
+      for (const v of p.variants ?? []) {
+        const avail = v.stockAvailable ?? 0;
+        const res = v.stockReserved ?? 0;
+        const tr = v.stockInTransit ?? 0;
+        availableUnits += avail;
+        reservedUnits += res;
+        transitUnits += tr;
+        inventoryCostPoisha += (avail + res + tr) * (v.supplierCostPoisha ?? 0);
+      }
+    }
+    return { availableUnits, reservedUnits, transitUnits, inventoryCostPoisha };
+  }, [products]);
+
+  const commissionTotals = workspace.commissionHistory?.totals;
+  const totalReturnDebitPoisha = useMemo(
+    () => returns.reduce((sum, r) => sum + (r.vendorDebitPoisha ?? 0), 0),
+    [returns]
+  );
 
   const avgRating =
     approvedReviews.length > 0
       ? (approvedReviews.reduce((sum, r) => sum + r.rating, 0) / approvedReviews.length).toFixed(1)
       : '0.0';
 
+  const totalOwed =
+    escrow.totalOwedPoisha ??
+    escrow.pendingPoisha + escrow.lockedPoisha + escrow.withdrawablePoisha + (escrow.payoutHoldPoisha ?? 0);
+
   return (
     <div className="space-y-5">
       <SectionHead
-        title={t('ভেন্ডর ড্যাশবোর্ড', 'Vendor Dashboard')}
+        title={t('ভেন্ডর ড্যাশবোর্ড ও সার্বিক হিসাব', 'Vendor Accounting Overview')}
         desc={t(
-          'আপনার বিক্রয়, পেআউট ব্যালেন্স, স্টক রিসিভ এবং অ্যাডমিন-অনুমোদিত ক্রেতা রিভিউয়ের সারসংক্ষেপ।',
-          'Overview of your balances, orders, stock receipts, and admin-approved customer reviews.'
+          'স্টোর ইনভেন্টরি থেকে শুরু করে অর্ডার, কমিশন, এসক্রো ও পেআউট — সব হিসাব-নিকাশ এখানে শুধু দেখার জন্য প্রদর্শিত।',
+          'Complete read-only accounting from store inventory valuation to orders, commissions, escrow, and payouts.'
         )}
+        right={<Badge status="neutral">{t('শুধু দেখার জন্য (Read-only)', 'Read-only Overview')}</Badge>}
       />
 
       {/* Primary Financial KPIs */}
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         <Kpi
-          label={t('মোট পাওনা বাকি', 'Total Owed')}
-          value={money(escrow.totalOwedPoisha ?? (escrow.pendingPoisha + escrow.lockedPoisha + escrow.withdrawablePoisha + (escrow.payoutHoldPoisha ?? 0)))}
+          label={t('স্টোর স্টক মূল্য (কস্ট)', 'Store Stock Cost Value')}
+          value={money(inventoryMetrics.inventoryCostPoisha)}
+          hint={t(
+            `${num(inventoryMetrics.availableUnits)} উপলব্ধ · ${num(inventoryMetrics.reservedUnits)} রিজার্ভড`,
+            `${num(inventoryMetrics.availableUnits)} avail · ${num(inventoryMetrics.reservedUnits)} reserved`
+          )}
+          icon={<Boxes className="h-4 w-4" aria-hidden="true" />}
+        />
+        <Kpi
+          label={t('মোট অর্জিত প্রাপ্য', 'Total Earned')}
+          value={money(escrow.totalEarnedPoisha ?? 0)}
           hint={
-            escrow.pendingPoisha > 0
+            commissionTotals && vis.canViewCommissionDetails
               ? t(
-                  `পেন্ডিং ${money(escrow.pendingPoisha)} + হোল্ড + উত্তোলনযোগ্য`,
-                  `Incl. ${money(escrow.pendingPoisha)} pending delivery`
+                  `কমিশন: ${money(commissionTotals.commissionPoisha)}`,
+                  `Commission: ${money(commissionTotals.commissionPoisha)}`
                 )
-              : t('পেন্ডিং + লকড + উত্তোলনযোগ্য + অনুরোধাধীন', 'Pending + Locked + Withdrawable + Requested')
+              : t('সমস্ত বিক্রি থেকে প্রাপ্য', 'Lifetime vendor earnings')
           }
-          tone={(escrow.totalOwedPoisha ?? 0) > 0 ? 'positive' : 'neutral'}
-          icon={<Wallet className="h-4 w-4" aria-hidden="true" />}
+          icon={<Coins className="h-4 w-4" aria-hidden="true" />}
         />
         <Kpi
           label={t('মোট পরিশোধিত', 'Total Paid')}
@@ -254,120 +304,86 @@ export function DashboardTab({
           icon={<BadgeCheck className="h-4 w-4" aria-hidden="true" />}
         />
         <Kpi
-          label={t('উত্তোলনযোগ্য', 'Withdrawable')}
-          value={money(escrow.withdrawablePoisha)}
-          hint={
-            (escrow.payoutHoldPoisha ?? 0) > 0
-              ? t(`পেআউট অনুরোধে: ${money(escrow.payoutHoldPoisha ?? 0)}`, `In request: ${money(escrow.payoutHoldPoisha ?? 0)}`)
-              : t('এখনই পেআউট অনুরোধযোগ্য', 'Ready for payout request')
-          }
-          tone={escrow.withdrawablePoisha > 0 ? 'positive' : 'neutral'}
+          label={t('মোট পাওনা বাকি', 'Total Owed')}
+          value={money(totalOwed)}
+          hint={t(
+            `উত্তোলনযোগ্য ${money(escrow.withdrawablePoisha)} · লকড ${money(escrow.lockedPoisha)}`,
+            `Withdrawable ${money(escrow.withdrawablePoisha)} · Locked ${money(escrow.lockedPoisha)}`
+          )}
+          tone={totalOwed > 0 ? 'positive' : 'neutral'}
           icon={<Wallet className="h-4 w-4" aria-hidden="true" />}
         />
-        <Kpi
-          label={t('এসক্রো হোল্ডে আছে', 'On Hold')}
-          value={money(escrow.lockedPoisha)}
-          hint={t(`ডেলিভারির পর ${num(holdDays)} দিনের হোল্ড`, `${num(holdDays)}-day post-delivery hold`)}
-          tone={escrow.lockedPoisha > 0 ? 'warning' : 'neutral'}
-          icon={<Clock className="h-4 w-4" aria-hidden="true" />}
-        />
       </div>
 
-      {/* Catalog intake: how many products were added, per day and per month */}
-      <CatalogIntakePanel
-        products={products}
-        isBn={bn}
-        action={{
-          labelBn: 'সব পণ্য ও তারিখ দেখুন',
-          labelEn: 'View all products & dates',
-          onClick: () => onNavigate('products'),
-        }}
-      />
+      {/* Store-to-Vendor Escrow Breakdown (Strictly Read-Only) */}
+      <Card surface="surface" padding="md" className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-ink">
+            {t('স্টোর ও এসক্রো হিসাব বিভাজন', 'Store & Escrow Breakdown')}
+          </h3>
+          <span className="font-mono text-xs text-muted tabular-nums">
+            {t('হোল্ড পিরিয়ড', 'Escrow hold')}: {num(holdDays)} {t('দিন', 'days')} ·{' '}
+            {t('সর্বনিম্ন পেআউট', 'Min payout')}: {money(rules.minPayoutRequestPoisha)}
+          </span>
+        </div>
 
-      {/* Payout Action & Operational Shortcuts */}
-      <div className="grid gap-3 md:grid-cols-2">
-        <Card surface="surface" padding="md" className="flex flex-col justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-ink">{t('পেআউট ও উত্তোলন', 'Payout & Withdrawal')}</h3>
-              {counters.pendingPayouts > 0 && (
-                <Badge status="warning">
-                  {num(counters.pendingPayouts)} {t('প্রক্রিয়াধীন', 'in progress')}
-                </Badge>
-              )}
-            </div>
-            <p className="text-xs text-muted">
-              {t(
-                `সর্বনিম্ন ${money(rules.minPayoutRequestPoisha)} থেকে উত্তোলন অনুরোধ পাঠানো যায়। পেমেন্ট পদ্ধতি: ${profile.payoutMethodBn} (${profile.payoutAccountMasked})।`,
-                `Minimum request is ${money(rules.minPayoutRequestPoisha)} via ${profile.payoutMethodBn} (${profile.payoutAccountMasked}).`
-              )}
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6 text-xs">
+          <div className="rounded-[var(--radius-sm)] border border-border bg-bg p-2.5">
+            <p className="text-[11px] text-muted">{t('পেন্ডিং (অপেক্ষমাণ)', 'Pending')}</p>
+            <p className="mt-1 font-mono font-bold tabular-nums text-ink">{money(escrow.pendingPoisha)}</p>
+          </div>
+          <div className="rounded-[var(--radius-sm)] border border-border bg-bg p-2.5">
+            <p className="text-[11px] text-muted">{t('লকড (হোল্ড)', 'Locked Hold')}</p>
+            <p className="mt-1 font-mono font-bold tabular-nums text-warning">{money(escrow.lockedPoisha)}</p>
+          </div>
+          <div className="rounded-[var(--radius-sm)] border border-border bg-bg p-2.5">
+            <p className="text-[11px] text-muted">{t('উত্তোলনযোগ্য', 'Withdrawable')}</p>
+            <p className="mt-1 font-mono font-bold tabular-nums text-success">{money(escrow.withdrawablePoisha)}</p>
+          </div>
+          <div className="rounded-[var(--radius-sm)] border border-border bg-bg p-2.5">
+            <p className="text-[11px] text-muted">{t('পেআউট অনুরোধাধীন', 'In Request')}</p>
+            <p className="mt-1 font-mono font-bold tabular-nums text-ink">{money(escrow.payoutHoldPoisha ?? 0)}</p>
+          </div>
+          <div className="rounded-[var(--radius-sm)] border border-border bg-bg p-2.5">
+            <p className="text-[11px] text-muted">{t('রিটার্ন সমন্বয়', 'Return Debits')}</p>
+            <p className={cn('mt-1 font-mono font-bold tabular-nums', totalReturnDebitPoisha > 0 ? 'text-danger' : 'text-ink')}>
+              {money(totalReturnDebitPoisha)}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={<Wallet className="h-4 w-4" aria-hidden="true" />}
-              disabled={!capabilities.canRequestPayout}
-              onClick={onOpenPayout}
-              className="min-h-[44px]"
-            >
-              {t('পেআউট অনুরোধ করুন', 'Request Payout')}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => onNavigate('earnings')}
-              className="min-h-[44px]"
-            >
-              {t('আয় ও এসক্রো দেখুন', 'View Earnings & Escrow')}
-            </Button>
+          <div className="rounded-[var(--radius-sm)] border border-border bg-bg p-2.5">
+            <p className="text-[11px] text-muted">{t('ক্লব্যাক বকেয়া', 'Clawback Debt')}</p>
+            <p className={cn('mt-1 font-mono font-bold tabular-nums', escrow.clawbackDebtPoisha > 0 ? 'text-danger' : 'text-ink')}>
+              {money(escrow.clawbackDebtPoisha ?? 0)}
+            </p>
           </div>
-        </Card>
+        </div>
 
-        <Card surface="surface" padding="md" className="space-y-3">
-          <h3 className="text-sm font-bold text-ink">{t('চলতি কার্যক্রম', 'Workspace Activity')}</h3>
-          <div className="grid grid-cols-1 gap-2 text-xs">
-            <button
-              type="button"
-              onClick={() => onNavigate('orders')}
-              className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-border bg-bg px-3 py-2 text-left hover:bg-surface cursor-pointer"
-            >
-              <span className="flex items-center gap-2 font-medium text-ink">
-                <ClipboardList className="h-4 w-4 text-muted" aria-hidden="true" />
-                {t('চলতি অর্ডার', 'Open Orders')}
-              </span>
-              <span className="font-bold tabular-nums text-ink">{num(counters.openOrders)} ›</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('products')}
-              className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-border bg-bg px-3 py-2 text-left hover:bg-surface cursor-pointer"
-            >
-              <span className="flex items-center gap-2 font-medium text-ink">
-                <Package className="h-4 w-4 text-muted" aria-hidden="true" />
-                {t('সক্রিয় পণ্য / কম স্টক', 'Active Products / Low Stock')}
-              </span>
-              <span className="font-bold tabular-nums text-ink">
-                {num(counters.activeProducts)} / {num(counters.lowStockVariants)} ›
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('support')}
-              className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-border bg-bg px-3 py-2 text-left hover:bg-surface cursor-pointer"
-            >
-              <span className="flex items-center gap-2 font-medium text-ink">
-                <MessageSquare className="h-4 w-4 text-muted" aria-hidden="true" />
-                {t('খোলা সাপোর্ট টিকিট', 'Open Support Tickets')}
-              </span>
-              <span className="font-bold tabular-nums text-ink">{num(counters.openSupportTickets)} ›</span>
-            </button>
+        <div className="grid grid-cols-2 gap-2.5 border-t border-border pt-3 text-xs sm:grid-cols-4">
+          <div className="flex items-center justify-between rounded-[var(--radius-sm)] bg-bg px-3 py-2">
+            <span className="text-muted">{t('সক্রিয় পণ্য / কম স্টক', 'Products / Low')}</span>
+            <span className="font-mono font-bold tabular-nums text-ink">
+              {num(counters.activeProducts)} / {num(counters.lowStockVariants)}
+            </span>
           </div>
-        </Card>
-      </div>
+          <div className="flex items-center justify-between rounded-[var(--radius-sm)] bg-bg px-3 py-2">
+            <span className="text-muted">{t('চলতি অর্ডার', 'Open Orders')}</span>
+            <span className="font-mono font-bold tabular-nums text-ink">{num(counters.openOrders)}</span>
+          </div>
+          <div className="flex items-center justify-between rounded-[var(--radius-sm)] bg-bg px-3 py-2">
+            <span className="text-muted">{t('প্রক্রিয়াধীন পেআউট', 'Pending Payouts')}</span>
+            <span className="font-mono font-bold tabular-nums text-ink">{num(counters.pendingPayouts)}</span>
+          </div>
+          <div className="flex items-center justify-between rounded-[var(--radius-sm)] bg-bg px-3 py-2">
+            <span className="text-muted">{t('খোলা সাপোর্ট টিকিট', 'Open Tickets')}</span>
+            <span className="font-mono font-bold tabular-nums text-ink">{num(counters.openSupportTickets)}</span>
+          </div>
+        </div>
+      </Card>
 
-      {/* Approved Customer Reviews Summary & Recent Stock Receipts */}
+      {/* Catalog intake: how many products were added, per day and per month */}
+      <CatalogIntakePanel products={products} isBn={bn} />
+
+      {/* Read-Only Approved Customer Reviews & Recent Stock Receipts */}
       <div className="grid gap-3 md:grid-cols-2">
         <Card surface="surface" padding="md" className="space-y-3">
           <div className="flex items-center justify-between gap-2">
@@ -375,11 +391,20 @@ export function DashboardTab({
               <Star className="h-4 w-4 text-warning" aria-hidden="true" />
               {t('অ্যাডমিন-অনুমোদিত ক্রেতা রিভিউ', 'Approved Customer Reviews')}
             </h3>
-            <span className="text-xs font-bold tabular-nums text-ink">
-              {avgRating} ★ · {num(approvedReviews.length)} {t('টি রিভিউ', 'reviews')}
-            </span>
+            {vis.canViewApprovedReviews && (
+              <span className="font-mono text-xs font-bold tabular-nums text-ink">
+                {avgRating} ★ · {num(approvedReviews.length)} {t('টি রিভিউ', 'reviews')}
+              </span>
+            )}
           </div>
-          {approvedReviews.length === 0 ? (
+          {!vis.canViewApprovedReviews ? (
+            <p className="text-xs text-muted">
+              {t(
+                'রিভিউ দেখার অনুমতি অ্যাডমিন কর্তৃক সীমাবদ্ধ করা আছে।',
+                'Review visibility is currently restricted by Admin.'
+              )}
+            </p>
+          ) : approvedReviews.length === 0 ? (
             <p className="text-xs text-muted">
               {t(
                 'এখনো কোনো অ্যাডমিন-অনুমোদিত রিভিউ নেই। ক্রেতাদের রিভিউ অ্যাডমিন অনুমোদন করলে এখানে দেখাবে।',
@@ -397,16 +422,13 @@ export function DashboardTab({
                     </span>
                   </div>
                   <p className="text-ink/90 line-clamp-2">{rev.comment}</p>
-                  <p className="text-[11px] text-muted">
+                  <p className="font-mono text-[11px] text-muted tabular-nums">
                     {rev.reviewerLabel} · {formatShortDate(rev.createdAt, bn)}
                   </p>
                 </li>
               ))}
             </ul>
           )}
-          <Button variant="outline" size="sm" onClick={() => onNavigate('products')}>
-            {t('সব পণ্য ও রিভিউ দেখুন', 'View Products & All Reviews')}
-          </Button>
         </Card>
 
         <Card surface="surface" padding="md" className="space-y-3">
@@ -415,11 +437,20 @@ export function DashboardTab({
               <PackageCheck className="h-4 w-4 text-ink" aria-hidden="true" />
               {t('সাম্প্রতিক স্টক গ্রহণ ইতিহাস', 'Recent Stock Receipts')}
             </h3>
-            <span className="text-xs text-muted tabular-nums">
-              {num(lots.length)} {t('টি চালান', 'batches')}
-            </span>
+            {vis.canViewStockHistory && (
+              <span className="font-mono text-xs text-muted tabular-nums">
+                {num(lots.length)} {t('টি চালান', 'batches')}
+              </span>
+            )}
           </div>
-          {lots.length === 0 ? (
+          {!vis.canViewStockHistory ? (
+            <p className="text-xs text-muted">
+              {t(
+                'স্টক রিসিভ ইতিহাস দেখার অনুমতি অ্যাডমিন কর্তৃক সীমাবদ্ধ করা আছে।',
+                'Stock receipt history visibility is currently restricted by Admin.'
+              )}
+            </p>
+          ) : lots.length === 0 ? (
             <p className="text-xs text-muted">
               {t(
                 'অ্যাডমিন প্যানেল থেকে কোনো পণ্য গ্রহণ রেকর্ড করা হলে তার বিস্তারিত ইতিহাস এখানে দেখা যাবে।',
@@ -434,12 +465,12 @@ export function DashboardTab({
                     <p className="truncate font-semibold text-ink">
                       {lot.productNameBn} · {lot.variantTitleBn}
                     </p>
-                    <p className="text-[11px] text-muted tabular-nums">
-                      <span className="font-mono">{lot.lotCode}</span> · {formatShortDate(lot.receivedAt ?? lot.dispatchedAt, bn)} · {money(lot.unitSupplierCostPoisha)}
+                    <p className="font-mono text-[11px] text-muted tabular-nums">
+                      {lot.lotCode} · {formatShortDate(lot.receivedAt ?? lot.dispatchedAt, bn)} · {money(lot.unitSupplierCostPoisha)}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-bold tabular-nums text-ink">
+                    <span className="font-mono font-bold tabular-nums text-ink">
                       {num(lot.qcAcceptedQty ?? lot.dispatchedQty)} {t('পিস', 'pcs')}
                     </span>
                     <StatusBadge status={lot.status} t={t} />
@@ -448,9 +479,6 @@ export function DashboardTab({
               ))}
             </ul>
           )}
-          <Button variant="outline" size="sm" onClick={() => onNavigate('products')}>
-            {t('পূর্ণ রিসিভ ইতিহাস দেখুন', 'View Full Stock History')}
-          </Button>
         </Card>
       </div>
     </div>
@@ -471,6 +499,8 @@ export function ProductsTab({
   bn,
 }: MutatingTabProps & { bn: boolean }) {
   const { products, capabilities, categories, lots, approvedReviews } = workspace;
+  const vis = resolveVendorVisibility(workspace);
+  const vis = resolveVendorVisibility(workspace);
   const intake = useMemo(
     () => summarizeProductIntake(products, { dayWindow: 30, monthWindow: 3, recentLimit: 1 }),
     [products]
@@ -767,7 +797,16 @@ export function ProductsTab({
           </Card>
         )}
 
-        {lots.length === 0 ? (
+        {!vis.canViewStockHistory ? (
+          <EmptyState
+            icon={<Boxes className="h-6 w-6" aria-hidden="true" />}
+            title={t('স্টক রিসিভ ইতিহাস সীমাবদ্ধ', 'Receiving history restricted')}
+            description={t(
+              'স্টক রিসিভ ইতিহাস দেখার অনুমতি অ্যাডমিন কর্তৃক বন্ধ রাখা হয়েছে।',
+              'Admin has restricted stock history visibility for this portal.'
+            )}
+          />
+        ) : lots.length === 0 ? (
           <EmptyState
             icon={<Boxes className="h-6 w-6" aria-hidden="true" />}
             title={t('এখনো কোনো স্টক রিসিভ রেকর্ড নেই', 'No receiving history yet')}
@@ -867,7 +906,16 @@ export function ProductsTab({
           }
         />
 
-        {filteredReviews.length === 0 ? (
+        {!vis.canViewApprovedReviews ? (
+          <EmptyState
+            icon={<Star className="h-6 w-6" aria-hidden="true" />}
+            title={t('রিভিউ দেখা সীমাবদ্ধ', 'Reviews view restricted')}
+            description={t(
+              'অ্যাডমিন অনুমোদিত রিভিউ প্রদর্শনী বর্তমানে বন্ধ রাখা হয়েছে।',
+              'Admin has restricted approved review visibility for this portal.'
+            )}
+          />
+        ) : filteredReviews.length === 0 ? (
           <EmptyState
             icon={<Star className="h-6 w-6" aria-hidden="true" />}
             title={t('কোনো অনুমোদিত রিভিউ নেই', 'No approved reviews yet')}
@@ -1184,7 +1232,21 @@ const FAULT_LABELS: Record<string, [string, string]> = {
 
 export function OrdersTab({ workspace, t, num, money, bn }: TabProps & { bn: boolean }) {
   const { orders, returns, counters } = workspace;
+  const vis = resolveVendorVisibility(workspace);
   const [filter, setFilter] = useState<'all' | 'open' | 'delivered' | 'returns'>('all');
+
+  if (!vis.canViewOrders) {
+    return (
+      <EmptyState
+        icon={<ClipboardList className="h-6 w-6" aria-hidden="true" />}
+        title={t('অর্ডার ইতিহাস সীমাবদ্ধ', 'Order history restricted')}
+        description={t(
+          'অর্ডার ও রিটার্ন ইতিহাস দেখার অনুমতি অ্যাডমিন কর্তৃক বন্ধ রাখা হয়েছে।',
+          'Order and return visibility is currently restricted by Admin.'
+        )}
+      />
+    );
+  }
 
   const returnByOrderNo = useMemo(() => {
     const map = new Map<string, typeof returns>();
@@ -1213,6 +1275,15 @@ export function OrdersTab({ workspace, t, num, money, bn }: TabProps & { bn: boo
   const deliveredCount = orders.filter((o) => o.status === 'delivered').length;
   const returnsCount = returns.length;
 
+  const filterChips = (
+    [
+      ['all', t('সব', 'All'), orders.length],
+      ['open', t('চলতি', 'Open'), openCount],
+      ['delivered', t('ডেলিভারড', 'Delivered'), deliveredCount],
+      ...(vis.canViewReturns ? [['returns', t('রিটার্ন', 'Returns'), returnsCount] as const] : []),
+    ] as const
+  );
+
   return (
     <div className="space-y-4">
       <SectionHead
@@ -1223,20 +1294,13 @@ export function OrdersTab({ workspace, t, num, money, bn }: TabProps & { bn: boo
         )}
         right={
           <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                ['all', t('সব', 'All'), orders.length],
-                ['open', t('চলতি', 'Open'), openCount],
-                ['delivered', t('ডেলিভারড', 'Delivered'), deliveredCount],
-                ['returns', t('রিটার্ন', 'Returns'), returnsCount],
-              ] as const
-            ).map(([key, label, count]) => (
+            {filterChips.map(([key, label, count]) => (
               <Button
                 key={key}
                 size="sm"
                 variant={filter === key ? 'primary' : 'outline'}
                 onClick={() => setFilter(key)}
-                className="whitespace-nowrap"
+                className="min-h-[44px] whitespace-nowrap"
               >
                 {label} ({num(count)})
               </Button>
@@ -1397,9 +1461,11 @@ export function EarningsTab({
   money,
   bn = true,
 }: TabProps & { onOpenPayout: () => void; bn?: boolean }) {
-  const { escrow, ledger, payouts, profile, rules, capabilities } = workspace;
+  const { escrow, ledger, payouts, profile, rules, capabilities, counters, returns } = workspace;
+  const vis = resolveVendorVisibility(workspace);
   const holdDays = profile.escrowHoldDaysOverride ?? rules.globalEscrowHoldDays;
 
+  const [section, setSection] = useState<'escrow' | 'orders' | 'commissions'>('escrow');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [exportError, setExportError] = useState(false);
@@ -1432,228 +1498,343 @@ export function EarningsTab({
     } catch { setExportError(true); } finally { setExporting(false); }
   }
 
+  const commissionTotals = workspace.commissionHistory?.totals;
+
   return (
     <div className="space-y-5">
       <SectionHead
-        title={t('আয়, ৭ দিনের এসক্রো ও পেআউট ইতিহাস', 'Earnings, Escrow & Payout History')}
+        title={t('আর্নিং — এসক্রো, অর্ডার ও কমিশন হাব', 'Earnings Hub — Escrow, Orders & Commission')}
         desc={t(
-          `ডেলিভারির পর ${num(holdDays)} দিন লকড বাকেটে থেকে টাকা Available বাকেটে আসে এবং তখন পেআউট করা যায়।`,
-          `Funds wait ${num(holdDays)} days in Locked escrow after delivery before entering Withdrawable Available balance.`
+          `ডেলিভারির পর ${num(holdDays)} দিনের এসক্রো হোল্ড, পেআউট ইতিহাস, অর্ডার ও রিটার্ন সমন্বয় এবং প্রতিটি বিক্রয় লাইনের কমিশন একসাথে।`,
+          `Unified view of your ${num(holdDays)}-day escrow hold, payout history, orders & returns, and per-line commission history.`
         )}
         right={
-          <Button
-            variant="primary"
-            size="sm"
-            leftIcon={<Wallet className="h-4 w-4" aria-hidden="true" />}
-            disabled={!capabilities.canRequestPayout}
-            onClick={onOpenPayout}
-            className="min-h-[44px]"
-          >
-            {t('পেআউট অনুরোধ করুন', 'Request Payout')}
-          </Button>
+          capabilities.canRequestPayout ? (
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon={<Wallet className="h-4 w-4" aria-hidden="true" />}
+              onClick={onOpenPayout}
+              className="min-h-[44px] whitespace-nowrap shrink-0"
+            >
+              {t('পেআউট অনুরোধ করুন', 'Request Payout')}
+            </Button>
+          ) : (
+            <Badge status="neutral">{t('পেআউট সীমাবদ্ধ', 'Payout restricted')}</Badge>
+          )
         }
       />
 
-      {/* Escrow & Lifetime Summary */}
+      {/* Unified Financial Summary KPIs across Escrow & Commission */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
         <Kpi label={t('মোট আয়', 'Total Earned')} value={money(escrow.totalEarnedPoisha ?? 0)} />
         <Kpi label={t('মোট পরিশোধিত', 'Total Paid')} value={money(escrow.totalPaidPoisha ?? 0)} tone="positive" />
         <Kpi label={t('মোট পাওনা বাকি', 'Total Owed')} value={money(escrow.totalOwedPoisha ?? 0)} tone="positive" />
-        <Kpi label={t('পেন্ডিং (অপেক্ষমাণ)', 'Pending')} value={money(escrow.pendingPoisha)} hint={t('ডেলিভারি বাকি', 'Before delivery')} />
-        <Kpi label={t(`লকড (${num(holdDays)} দিন)`, `Locked (${num(holdDays)}d)`)} value={money(escrow.lockedPoisha)} hint={t('হোল্ড পিরিয়ড', 'Maturity lock')} tone="warning" />
-        <Kpi label={t('উত্তোলনযোগ্য', 'Withdrawable')} value={money(escrow.withdrawablePoisha)} hint={t(`হোল্ড: ${money(escrow.payoutHoldPoisha)}`, `In request: ${money(escrow.payoutHoldPoisha)}`)} tone="positive" />
+        <Kpi
+          label={t('মোট কমিশন', 'Commission')}
+          value={vis.canViewCommissionDetails && commissionTotals ? money(commissionTotals.commissionPoisha) : '—'}
+          hint={
+            vis.canViewCommissionDetails && commissionTotals
+              ? formatBp(commissionTotals.effectiveCommissionBp, bn ? 'bn' : 'en')
+              : t('অ্যাডমিন নিয়ন্ত্রিত', 'Admin controlled')
+          }
+        />
+        <Kpi
+          label={t(`লকড (${num(holdDays)} দিন)`, `Locked (${num(holdDays)}d)`)}
+          value={money(escrow.lockedPoisha)}
+          hint={t(`পেন্ডিং: ${money(escrow.pendingPoisha)}`, `Pending: ${money(escrow.pendingPoisha)}`)}
+          tone="warning"
+        />
+        <Kpi
+          label={t('উত্তোলনযোগ্য', 'Withdrawable')}
+          value={money(escrow.withdrawablePoisha)}
+          hint={t(`হোল্ড: ${money(escrow.payoutHoldPoisha)}`, `In request: ${money(escrow.payoutHoldPoisha)}`)}
+          tone="positive"
+        />
       </div>
 
-      {escrow.clawbackDebtPoisha > 0 && (
-        <div role="status" className="flex items-start gap-2 rounded-[var(--radius-md)] border border-danger bg-surface p-3 text-xs">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
-          <p>
-            {t(
-              `পেআউটের পর রিটার্নের কারণে ${money(escrow.clawbackDebtPoisha)} সমন্বয় (clawback) বাকি আছে; পরবর্তী আয় থেকে কেটে নেওয়া হবে।`,
-              `A post-payout clawback of ${money(escrow.clawbackDebtPoisha)} is outstanding and will be deducted from future earnings.`
+      {/* Unified Segmented Switcher replacing duplicate standalone tabs */}
+      <div
+        role="tablist"
+        aria-label={t('আর্নিং বিভাগ', 'Earnings views')}
+        className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3"
+      >
+        {(
+          [
+            {
+              key: 'escrow',
+              label: t('এসক্রো ও পেআউট', 'Escrow & Payouts'),
+              count: payouts.length,
+            },
+            {
+              key: 'orders',
+              label: t('অর্ডার ও রিটার্ন', 'Orders & Returns'),
+              count: counters.openOrders + returns.length,
+            },
+            {
+              key: 'commissions',
+              label: t('কমিশন হিস্টোরি', 'Commission History'),
+              count: workspace.commissionHistory?.entries?.length ?? 0,
+            },
+          ] as const
+        ).map((item) => {
+          const active = section === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setSection(item.key)}
+              className={cn(
+                'min-h-[44px] inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border px-3.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap',
+                active
+                  ? 'border-ink bg-ink text-bg'
+                  : 'border-border bg-surface text-ink hover:bg-bg'
+              )}
+            >
+              <span>{item.label}</span>
+              <span className={cn('font-mono text-[11px] tabular-nums', active ? 'opacity-90' : 'text-muted')}>
+                ({num(item.count)})
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {section === 'orders' ? (
+        <OrdersTab workspace={workspace} t={t} num={num} money={money} bn={bn} />
+      ) : section === 'commissions' ? (
+        vis.canViewCommissionDetails ? (
+          <CommissionHistoryTab workspace={workspace} t={t} num={num} money={money} bn={bn} />
+        ) : (
+          <EmptyState
+            icon={<Coins className="h-6 w-6" aria-hidden="true" />}
+            title={t('কমিশন বিস্তারিত সীমাবদ্ধ', 'Commission history restricted')}
+            description={t(
+              'কমিশন বিস্তারিত দেখার অনুমতি অ্যাডমিন কর্তৃক বন্ধ রাখা হয়েছে।',
+              'Commission detail visibility is currently restricted by Admin.'
             )}
-          </p>
+          />
+        )
+      ) : (
+        <div className="space-y-5">
+          {escrow.clawbackDebtPoisha > 0 && (
+            <div role="status" className="flex items-start gap-2 rounded-[var(--radius-md)] border border-danger bg-surface p-3 text-xs">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
+              <p>
+                {t(
+                  `পেআউটের পর রিটার্নের কারণে ${money(escrow.clawbackDebtPoisha)} সমন্বয় (clawback) বাকি আছে; পরবর্তী আয় থেকে কেটে নেওয়া হবে।`,
+                  `A post-payout clawback of ${money(escrow.clawbackDebtPoisha)} is outstanding and will be deducted from future earnings.`
+                )}
+              </p>
+            </div>
+          )}
+
+          {/* Payout Requests & Proof History */}
+          {!vis.canViewPayoutHistory ? (
+            <EmptyState
+              icon={<Wallet className="h-6 w-6" aria-hidden="true" />}
+              title={t('পেআউট ইতিহাস সীমাবদ্ধ', 'Payout history restricted')}
+              description={t(
+                'পেআউট ইতিহাস প্রদর্শনী অ্যাডমিন কর্তৃক বন্ধ রাখা হয়েছে।',
+                'Payout history visibility is currently restricted by Admin.'
+              )}
+            />
+          ) : (
+            <section className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-ink">{t('পেআউট অনুরোধ ও পরিশোধ প্রমাণ', 'Payout Requests & Payment Proofs')}</h3>
+                <span className="font-mono text-xs text-muted tabular-nums">
+                  {num(payouts.length)} {t('টি রেকর্ড', 'records')}
+                </span>
+              </div>
+
+              {payouts.length === 0 ? (
+                <Card surface="surface" padding="sm">
+                  <p className="text-xs text-muted">
+                    {t('এখনো কোনো পেআউট অনুরোধ বা পরিশোধ রেকর্ড নেই। Available ব্যালেন্স জমা হলে পেআউট অনুরোধ করুন।', 'No payout requests or disbursements yet.')}
+                  </p>
+                </Card>
+              ) : (
+                <div className="space-y-2">
+                  {payouts.map((payout) => (
+                    <Card key={payout.payoutId} surface="surface" padding="sm" className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-mono text-[11px] font-bold text-ink">{payout.payoutId}</span>
+                        <StatusBadge status={payout.status} t={t} />
+                        {payout.entryType === 'direct_settlement' && (
+                          <Badge status="info">{t('অ্যাডমিন সরাসরি পরিশোধ', 'Direct settlement')}</Badge>
+                        )}
+                        <span className="ml-auto font-mono font-bold tabular-nums text-ink">{money(payout.requestedAmountPoisha)}</span>
+                      </div>
+                      <p className="font-mono text-[11px] text-muted tabular-nums">
+                        {payout.payoutMethodBn} · {payout.payoutAccountMasked} ·{' '}
+                        {formatShortDate(payout.resolvedAt ?? payout.requestedAt, bn)}
+                        {payout.paymentTrxId ? ` · TrxID: ${payout.paymentTrxId}` : ''}
+                        {payout.status === 'paid' && typeof payout.netPaidPoisha === 'number'
+                          ? ` · ${t('চার্জ', 'Fee')}: ${money(payout.feePoisha ?? 0)} · ${t('নিট প্রাপ্তি', 'Net')}: ${money(payout.netPaidPoisha)}`
+                          : ''}
+                      </p>
+                      {payout.noteBn && <p className="text-[11px] text-muted">{t('নোট', 'Note')}: {payout.noteBn}</p>}
+                      {isSafeProofHref(payout.proofUrl) && (
+                        <p className="text-[11px]">
+                          <a href={payout.proofUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center underline text-ink">
+                            {t('পেমেন্ট প্রমাণ দেখুন', 'View payment proof')}
+                          </a>
+                        </p>
+                      )}
+                      {payout.rejectionReasonBn && (
+                        <p className="text-[11px] text-danger">
+                          {t('প্রত্যাখ্যানের কারণ', 'Rejection reason')}: {payout.rejectionReasonBn}
+                        </p>
+                      )}
+                    </Card>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Immutable Ledger Entries + Statement Download */}
+          {!vis.canViewEarningsLedger ? (
+            <EmptyState
+              icon={<Coins className="h-6 w-6" aria-hidden="true" />}
+              title={t('এসক্রো লেজার সীমাবদ্ধ', 'Escrow ledger restricted')}
+              description={t(
+                'এসক্রো লেজার ও স্টেটমেন্ট ডাউনলোড অ্যাডমিন কর্তৃক সীমাবদ্ধ রয়েছে।',
+                'Escrow ledger and statement download are currently restricted by Admin.'
+              )}
+            />
+          ) : (
+            <>
+              <section className="space-y-2.5">
+                <h3 className="text-sm font-bold text-ink">{t('এসক্রো লেজার বিবরণী', 'Escrow Ledger Entries')}</h3>
+                <Card surface="bg" padding="none">
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[740px] text-left text-xs">
+                      <thead className="bg-surface text-muted">
+                        <tr>
+                          <th className="p-2.5 font-semibold">{t('তারিখ ও সময়', 'Date & Time')}</th>
+                          <th className="p-2.5 font-semibold">{t('ধরন ও বাকেট', 'Type & Bucket')}</th>
+                          <th className="p-2.5 font-semibold">{t('অর্ডার / রেফারেন্স', 'Order / Ref')}</th>
+                          <th className="p-2.5 font-semibold">{t('বিবরণ, আনলক তারিখ ও প্রমাণ', 'Description, Maturity & Proof')}</th>
+                          <th className="p-2.5 text-right font-semibold">{t('পরিমাণ', 'Amount')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {ledger.length === 0 && (
+                          <tr>
+                            <td colSpan={5} className="p-6 text-center text-muted">
+                              {t('এখনো কোনো লেজার এন্ট্রি নেই।', 'No ledger entries yet.')}
+                            </td>
+                          </tr>
+                        )}
+                        {ledger.map((entry) => {
+                          const typePair = LEDGER_ENTRY_LABELS[entry.entryType];
+                          const bucketPair = BUCKET_LABELS[entry.escrowBucket];
+                          return (
+                            <tr key={entry.id} className="border-t border-border">
+                              <td className="p-2.5 whitespace-nowrap font-mono text-[11px] tabular-nums">
+                                {formatShortDate(entry.createdAt, bn)}
+                              </td>
+                              <td className="p-2.5">
+                                <span className="block text-[11px] font-medium text-ink">
+                                  {typePair ? t(typePair[0], typePair[1]) : entry.entryType}
+                                </span>
+                                <span className="text-[11px] text-muted">
+                                  {bucketPair ? t(bucketPair[0], bucketPair[1]) : entry.escrowBucket}
+                                </span>
+                              </td>
+                              <td className="p-2.5 font-mono text-[11px]">
+                                <span>{entry.orderNo ?? '—'}</span>
+                                {entry.referenceNo && <span className="block text-muted">Ref: {entry.referenceNo}</span>}
+                              </td>
+                              <td className="p-2.5 space-y-0.5">
+                                <span className="text-ink">{bn ? entry.descriptionBn : uiText(entry.descriptionBn, 'en')}</span>
+                                {entry.maturesAt && (
+                                  <span className="block text-[11px] text-warning tabular-nums">
+                                    {t('উত্তোলনযোগ্য হবে', 'Unlocks at')}: {formatShortDate(entry.maturesAt, bn)}
+                                  </span>
+                                )}
+                                {entry.paymentMethodBn && (
+                                  <span className="block text-[11px] text-muted">{entry.paymentMethodBn}</span>
+                                )}
+                                {entry.noteBn && <span className="block text-[11px] text-muted">{entry.noteBn}</span>}
+                                {isSafeProofHref(entry.proofUrl) && (
+                                  <a href={entry.proofUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center text-[11px] underline text-ink">
+                                    {t('প্রমাণ দেখুন', 'View proof')}
+                                  </a>
+                                )}
+                              </td>
+                              <td className={cn('p-2.5 whitespace-nowrap text-right font-mono font-semibold tabular-nums', entry.amountPoisha < 0 ? 'text-danger' : 'text-ink')}>
+                                {money(entry.amountPoisha)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </Card>
+              </section>
+
+              {/* Statement / CSV Export */}
+              <Card surface="surface" padding="sm" className="space-y-3">
+                <h3 className="text-sm font-bold">{t('লেজার স্টেটমেন্ট ডাউনলোড (UTC)', 'Download Ledger Statement (UTC)')}</h3>
+                <p className="text-xs text-muted">{t('তারিখ UTC অনুযায়ী। CSV-তে অর্থ পয়সায় থাকে।', 'Dates use UTC; CSV values are in poisha.')}</p>
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="text-xs">
+                    {t('শুরুর তারিখ', 'From')}
+                    <input className={inputClass} type="date" disabled={statementLoading || exporting} value={from} onChange={(e) => { setFrom(e.target.value); setStatement(null); setStatementError(false); }} />
+                  </label>
+                  <label className="text-xs">
+                    {t('শেষ তারিখ', 'To')}
+                    <input className={inputClass} type="date" disabled={statementLoading || exporting} value={to} onChange={(e) => { setTo(e.target.value); setStatement(null); setStatementError(false); }} />
+                  </label>
+                  <Button type="button" variant="secondary" disabled={!from || !to || from > to || statementLoading} onClick={loadStatement} className="min-h-[44px]">
+                    {statementLoading ? t('লোড হচ্ছে…', 'Loading…') : t('স্টেটমেন্ট দেখুন', 'View statement')}
+                  </Button>
+                  <Button type="button" variant="outline" disabled={!from || !to || from > to || exporting} onClick={exportStatement} className="min-h-[44px]">
+                    {exporting ? t('ডাউনলোড হচ্ছে…', 'Downloading…') : t('CSV ডাউনলোড', 'Download CSV')}
+                  </Button>
+                </div>
+                {statementError && <p role="alert" className="text-xs text-danger">{t('স্টেটমেন্ট তৈরি করা যায়নি।', 'Statement unavailable.')}</p>}
+                {statement && (
+                  <div className="space-y-3 pt-2">
+                    <h4 className="font-bold text-xs">{t('লেজার বাকেট স্টেটমেন্ট', 'Ledger bucket statement')} · {statement.from} — {statement.to} (UTC)</h4>
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[550px] text-left text-xs">
+                        <thead>
+                          <tr>
+                            <th className="p-2">{t('বাকেট', 'Bucket')}</th>
+                            <th className="p-2">{t('শুরু', 'Opening')}</th>
+                            <th className="p-2">{t('যোগ', 'Credits')}</th>
+                            <th className="p-2">{t('বিয়োগ', 'Debits')}</th>
+                            <th className="p-2">{t('শেষ', 'Closing')}</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {statement.buckets.map((row) => (
+                            <tr key={row.bucket} className="border-t border-border">
+                              <th className="p-2">{row.bucket === 'pending' ? t('অপেক্ষমাণ', 'Pending') : row.bucket === 'locked' ? t('লকড', 'Locked') : t('উপলব্ধ', 'Available')}</th>
+                              <td className="p-2 font-mono tabular-nums">{money(row.openingPoisha)}</td>
+                              <td className="p-2 font-mono tabular-nums">{money(row.creditsPoisha)}</td>
+                              <td className="p-2 font-mono tabular-nums">{money(row.debitsPoisha)}</td>
+                              <td className="p-2 font-mono tabular-nums">{money(row.closingPoisha)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+                {exportError && <p role="alert" className="text-xs text-danger">{t('ডাউনলোড করা যায়নি।', 'Download failed.')}</p>}
+              </Card>
+            </>
+          )}
         </div>
       )}
-
-      {/* Payout Requests & Proof History */}
-      <section className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-bold text-ink">{t('পেআউট অনুরোধ ও পরিশোধ প্রমাণ', 'Payout Requests & Payment Proofs')}</h3>
-          <span className="text-xs text-muted tabular-nums">
-            {num(payouts.length)} {t('টি রেকর্ড', 'records')}
-          </span>
-        </div>
-
-        {payouts.length === 0 ? (
-          <Card surface="surface" padding="sm">
-            <p className="text-xs text-muted">
-              {t('এখনো কোনো পেআউট অনুরোধ বা পরিশোধ রেকর্ড নেই। Available ব্যালেন্স জমা হলে পেআউট অনুরোধ করুন।', 'No payout requests or disbursements yet.')}
-            </p>
-          </Card>
-        ) : (
-          <div className="space-y-2">
-            {payouts.map((payout) => (
-              <Card key={payout.payoutId} surface="surface" padding="sm" className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-mono text-[11px] font-bold text-ink">{payout.payoutId}</span>
-                  <StatusBadge status={payout.status} t={t} />
-                  {payout.entryType === 'direct_settlement' && (
-                    <Badge status="info">{t('অ্যাডমিন সরাসরি পরিশোধ', 'Direct settlement')}</Badge>
-                  )}
-                  <span className="ml-auto font-bold tabular-nums text-ink">{money(payout.requestedAmountPoisha)}</span>
-                </div>
-                <p className="text-[11px] text-muted tabular-nums">
-                  {payout.payoutMethodBn} · {payout.payoutAccountMasked} ·{' '}
-                  {formatShortDate(payout.resolvedAt ?? payout.requestedAt, bn)}
-                  {payout.paymentTrxId ? ` · TrxID: ${payout.paymentTrxId}` : ''}
-                  {payout.status === 'paid' && typeof payout.netPaidPoisha === 'number'
-                    ? ` · ${t('চার্জ', 'Fee')}: ${money(payout.feePoisha ?? 0)} · ${t('নিট প্রাপ্তি', 'Net')}: ${money(payout.netPaidPoisha)}`
-                    : ''}
-                </p>
-                {payout.noteBn && <p className="text-[11px] text-muted">{t('নোট', 'Note')}: {payout.noteBn}</p>}
-                {isSafeProofHref(payout.proofUrl) && (
-                  <p className="text-[11px]">
-                    <a href={payout.proofUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center underline text-ink">
-                      {t('পেমেন্ট প্রমাণ দেখুন', 'View payment proof')}
-                    </a>
-                  </p>
-                )}
-                {payout.rejectionReasonBn && (
-                  <p className="text-[11px] text-danger">
-                    {t('প্রত্যাখ্যানের কারণ', 'Rejection reason')}: {payout.rejectionReasonBn}
-                  </p>
-                )}
-              </Card>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Immutable Ledger Entries with 7-day maturity indicator */}
-      <section className="space-y-2.5">
-        <h3 className="text-sm font-bold text-ink">{t('এসক্রো লেজার বিবরণী', 'Escrow Ledger Entries')}</h3>
-        <Card surface="bg" padding="none">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[740px] text-left text-xs">
-              <thead className="bg-surface text-muted">
-                <tr>
-                  <th className="p-2.5 font-semibold">{t('তারিখ ও সময়', 'Date & Time')}</th>
-                  <th className="p-2.5 font-semibold">{t('ধরন ও বাকেট', 'Type & Bucket')}</th>
-                  <th className="p-2.5 font-semibold">{t('অর্ডার / রেফারেন্স', 'Order / Ref')}</th>
-                  <th className="p-2.5 font-semibold">{t('বিবরণ, আনলক তারিখ ও প্রমাণ', 'Description, Maturity & Proof')}</th>
-                  <th className="p-2.5 text-right font-semibold">{t('পরিমাণ', 'Amount')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ledger.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="p-6 text-center text-muted">
-                      {t('এখনো কোনো লেজার এন্ট্রি নেই।', 'No ledger entries yet.')}
-                    </td>
-                  </tr>
-                )}
-                {ledger.map((entry) => {
-                  const typePair = LEDGER_ENTRY_LABELS[entry.entryType];
-                  const bucketPair = BUCKET_LABELS[entry.escrowBucket];
-                  return (
-                    <tr key={entry.id} className="border-t border-border">
-                      <td className="p-2.5 whitespace-nowrap font-mono text-[11px] tabular-nums">
-                        {formatShortDate(entry.createdAt, bn)}
-                      </td>
-                      <td className="p-2.5">
-                        <span className="block text-[11px] font-medium text-ink">
-                          {typePair ? t(typePair[0], typePair[1]) : entry.entryType}
-                        </span>
-                        <span className="text-[11px] text-muted">
-                          {bucketPair ? t(bucketPair[0], bucketPair[1]) : entry.escrowBucket}
-                        </span>
-                      </td>
-                      <td className="p-2.5 font-mono text-[11px]">
-                        <span>{entry.orderNo ?? '—'}</span>
-                        {entry.referenceNo && <span className="block text-muted">Ref: {entry.referenceNo}</span>}
-                      </td>
-                      <td className="p-2.5 space-y-0.5">
-                        <span className="text-ink">{bn ? entry.descriptionBn : uiText(entry.descriptionBn, 'en')}</span>
-                        {entry.maturesAt && (
-                          <span className="block text-[11px] text-warning tabular-nums">
-                            {t('উত্তোলনযোগ্য হবে', 'Unlocks at')}: {formatShortDate(entry.maturesAt, bn)}
-                          </span>
-                        )}
-                        {entry.paymentMethodBn && (
-                          <span className="block text-[11px] text-muted">{entry.paymentMethodBn}</span>
-                        )}
-                        {entry.noteBn && <span className="block text-[11px] text-muted">{entry.noteBn}</span>}
-                        {isSafeProofHref(entry.proofUrl) && (
-                          <a href={entry.proofUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center text-[11px] underline text-ink">
-                            {t('প্রমাণ দেখুন', 'View proof')}
-                          </a>
-                        )}
-                      </td>
-                      <td className={cn('p-2.5 whitespace-nowrap text-right font-semibold tabular-nums', entry.amountPoisha < 0 ? 'text-danger' : 'text-ink')}>
-                        {money(entry.amountPoisha)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      </section>
-
-      {/* Statement / CSV Export */}
-      <Card surface="surface" padding="sm" className="space-y-3">
-        <h3 className="text-sm font-bold">{t('লেজার স্টেটমেন্ট ডাউনলোড (UTC)', 'Download Ledger Statement (UTC)')}</h3>
-        <p className="text-xs text-muted">{t('তারিখ UTC অনুযায়ী। CSV-তে অর্থ পয়সায় থাকে।', 'Dates use UTC; CSV values are in poisha.')}</p>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="text-xs">
-            {t('শুরুর তারিখ', 'From')}
-            <input className={inputClass} type="date" disabled={statementLoading || exporting} value={from} onChange={(e) => { setFrom(e.target.value); setStatement(null); setStatementError(false); }} />
-          </label>
-          <label className="text-xs">
-            {t('শেষ তারিখ', 'To')}
-            <input className={inputClass} type="date" disabled={statementLoading || exporting} value={to} onChange={(e) => { setTo(e.target.value); setStatement(null); setStatementError(false); }} />
-          </label>
-          <Button type="button" variant="secondary" disabled={!from || !to || from > to || statementLoading} onClick={loadStatement} className="min-h-[44px]">
-            {statementLoading ? t('লোড হচ্ছে…', 'Loading…') : t('স্টেটমেন্ট দেখুন', 'View statement')}
-          </Button>
-          <Button type="button" variant="outline" disabled={!from || !to || from > to || exporting} onClick={exportStatement} className="min-h-[44px]">
-            {exporting ? t('ডাউনলোড হচ্ছে…', 'Downloading…') : t('CSV ডাউনলোড', 'Download CSV')}
-          </Button>
-        </div>
-        {statementError && <p role="alert" className="text-xs text-danger">{t('স্টেটমেন্ট তৈরি করা যায়নি।', 'Statement unavailable.')}</p>}
-        {statement && (
-          <div className="space-y-3 pt-2">
-            <h4 className="font-bold text-xs">{t('লেজার বাকেট স্টেটমেন্ট', 'Ledger bucket statement')} · {statement.from} — {statement.to} (UTC)</h4>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[550px] text-left text-xs">
-                <thead>
-                  <tr>
-                    <th className="p-2">{t('বাকেট', 'Bucket')}</th>
-                    <th className="p-2">{t('শুরু', 'Opening')}</th>
-                    <th className="p-2">{t('যোগ', 'Credits')}</th>
-                    <th className="p-2">{t('বিয়োগ', 'Debits')}</th>
-                    <th className="p-2">{t('শেষ', 'Closing')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {statement.buckets.map((row) => (
-                    <tr key={row.bucket} className="border-t border-border">
-                      <th className="p-2">{row.bucket === 'pending' ? t('অপেক্ষমাণ', 'Pending') : row.bucket === 'locked' ? t('লকড', 'Locked') : t('উপলব্ধ', 'Available')}</th>
-                      <td className="p-2 tabular-nums">{money(row.openingPoisha)}</td>
-                      <td className="p-2 tabular-nums">{money(row.creditsPoisha)}</td>
-                      <td className="p-2 tabular-nums">{money(row.debitsPoisha)}</td>
-                      <td className="p-2 tabular-nums">{money(row.closingPoisha)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-        {exportError && <p role="alert" className="text-xs text-danger">{t('ডাউনলোড করা যায়নি।', 'Download failed.')}</p>}
-      </Card>
     </div>
   );
 }
@@ -1668,15 +1849,10 @@ export function ProfileTab({
   busy,
   t,
   num,
-  money,
   bn,
-  onNavigate,
 }: MutatingTabProps & { bn: boolean; onNavigate?: (tab: VendorTabKey) => void }) {
   const { profile, capabilities, rules, selfServiceRequests } = workspace;
-  // Profile history: the vendor asked to see their own commission trail on the
-  // profile too, not only buried inside the earnings tab.
-  const recentCommission = (workspace.commissionHistory?.entries ?? []).slice(0, 5);
-  const commissionTotals = workspace.commissionHistory?.totals ?? null;
+  const vis = resolveVendorVisibility(workspace);
   const holdDays = profile.escrowHoldDaysOverride ?? rules.globalEscrowHoldDays;
 
   const [businessNameBn, setBusinessNameBn] = useState('');
@@ -1686,6 +1862,7 @@ export function ProfileTab({
   const [payoutAccount, setPayoutAccount] = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const capabilityRows = Object.keys(CAP_LABEL_KEYS) as Array<keyof typeof CAP_LABEL_KEYS>;
+  const visibilityRows = Object.keys(VIS_LABEL_KEYS) as Array<keyof typeof VIS_LABEL_KEYS>;
 
   const canRequestProfileEdit = capabilities.canEditProfile || capabilities.canEditPayoutProfile;
 
@@ -1731,7 +1908,7 @@ export function ProfileTab({
           </div>
           <div>
             <p className="text-[11px] text-muted">{t('কমিশন হার', 'Commission Rate')}</p>
-            <p className="mt-0.5 font-semibold tabular-nums text-ink">
+            <p className="mt-0.5 font-mono font-semibold tabular-nums text-ink">
               {profile.defaultCommissionBp === null
                 ? t(`গ্লোবাল (${rules.globalDefaultCommissionBp / 100}%)`, `Global (${rules.globalDefaultCommissionBp / 100}%)`)
                 : `${profile.defaultCommissionBp / 100}%`}
@@ -1739,127 +1916,70 @@ export function ProfileTab({
           </div>
           <div>
             <p className="text-[11px] text-muted">{t('এসক্রো হোল্ড পিরিয়ড', 'Escrow Hold Period')}</p>
-            <p className="mt-0.5 font-semibold tabular-nums text-ink">{num(holdDays)} {t('দিন', 'days')}</p>
+            <p className="mt-0.5 font-mono font-semibold tabular-nums text-ink">{num(holdDays)} {t('দিন', 'days')}</p>
           </div>
           <div>
             <p className="text-[11px] text-muted">{t('যোগদানের তারিখ', 'Joined Date')}</p>
-            <p className="mt-0.5 font-semibold tabular-nums text-ink">{formatCommissionDate(profile.joinedAt, bn ? 'bn' : 'en')}</p>
+            <p className="mt-0.5 font-mono font-semibold tabular-nums text-ink">{formatCommissionDate(profile.joinedAt, bn ? 'bn' : 'en')}</p>
           </div>
         </div>
       </Card>
 
-      {/* Commission history (profile view) */}
-      <Card surface="surface" padding="sm" className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="flex items-center gap-1.5 text-sm font-bold text-ink">
-              <Coins className="h-4 w-4 text-ink" aria-hidden="true" />
-              {t('আপনার কমিশন ও প্রাপ্যের হিসাব', 'Your Commission & Payable Ledger')}
-            </h3>
-            <p className="mt-0.5 text-[11px] text-muted">
-              {t(
-                'প্রতিটি বিক্রয় লাইনে কোন তারিখে, কী হারে কমিশন কাটা হয়েছে তার সংক্ষিপ্ত ইতিহাস।',
-                'A short trail of every sold line: the date, the rate and the commission charged.'
-              )}
-            </p>
-          </div>
-          {onNavigate && (
-            <Button variant="outline" size="sm" onClick={() => onNavigate('commissions')}>
-              {t('পুরো হিস্টোরি দেখুন', 'View full history')}
-            </Button>
-          )}
+      {/* Admin Governance, Capabilities & Visibility */}
+      <Card surface="bg" padding="sm" className="space-y-4">
+        <div className="space-y-2">
+          <h3 className="flex items-center gap-1.5 text-sm font-bold text-ink">
+            <ShieldCheck className="h-4 w-4 text-ink" aria-hidden="true" />
+            {t('প্যানেল অনুমতি অবস্থা (অ্যাডমিন নিয়ন্ত্রিত)', 'Portal Capabilities (Admin Controlled)')}
+          </h3>
+          <ul className="grid gap-1.5 text-xs sm:grid-cols-2">
+            {capabilityRows.map((key) => {
+              const allowed = capabilities[key] === true;
+              return (
+                <li key={key} className="flex items-center gap-2">
+                  {allowed ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
+                  ) : (
+                    <XCircle className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
+                  )}
+                  <span className={allowed ? 'text-ink font-medium' : 'text-muted'}>
+                    {t(CAP_LABEL_KEYS[key][0], CAP_LABEL_KEYS[key][1])}
+                    {!allowed ? ` — ${t('অ্যাডমিন পরিচালিত', 'Admin managed')}` : ''}
+                  </span>
+                </li>
+              );
+            })}
+            {capabilities.maxActiveProducts > 0 && (
+              <li className="flex items-center gap-2 text-muted">
+                <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {t(`সর্বোচ্চ ${capabilities.maxActiveProducts}টি পণ্য`, `Max ${capabilities.maxActiveProducts} products`)}
+              </li>
+            )}
+          </ul>
         </div>
 
-        {commissionTotals && (
-          <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-            <div className="rounded-[var(--radius-md)] border border-border bg-bg p-2.5">
-              <p className="text-[11px] text-muted">{t('মোট বিক্রয় (নিট)', 'Net sale')}</p>
-              <p className="mt-0.5 font-bold tabular-nums text-ink">{money(commissionTotals.netSalePoisha)}</p>
-            </div>
-            <div className="rounded-[var(--radius-md)] border border-border bg-bg p-2.5">
-              <p className="text-[11px] text-muted">{t('মোট কমিশন', 'Total commission')}</p>
-              <p className="mt-0.5 font-bold tabular-nums text-ink">{money(commissionTotals.commissionPoisha)}</p>
-            </div>
-            <div className="rounded-[var(--radius-md)] border border-border bg-bg p-2.5">
-              <p className="text-[11px] text-muted">{t('গড় হার', 'Effective rate')}</p>
-              <p className="mt-0.5 font-bold tabular-nums text-ink">
-                {formatBp(commissionTotals.effectiveCommissionBp, bn ? 'bn' : 'en')}
-              </p>
-            </div>
-            <div className="rounded-[var(--radius-md)] border border-border bg-bg p-2.5">
-              <p className="text-[11px] text-muted">{t('পরিশোধ বাকি', 'Still to be paid')}</p>
-              <p className="mt-0.5 font-bold tabular-nums text-ink">{money(commissionTotals.unsettledPoisha)}</p>
-            </div>
-          </div>
-        )}
-
-        {recentCommission.length === 0 ? (
-          <p className="rounded-[var(--radius-md)] border border-border bg-bg p-3 text-xs text-muted">
-            {t(
-              'এখনো কোনো বিক্রয় লাইন নেই। পণ্য বিক্রি শুরু হলে এখানে তারিখ ও কমিশনসহ ইতিহাস দেখা যাবে।',
-              'No sold lines yet. Once your products sell, each line appears here with its date and commission.'
-            )}
-          </p>
-        ) : (
-          <ul className="divide-y divide-border overflow-hidden rounded-[var(--radius-md)] border border-border bg-bg text-xs">
-            {recentCommission.map((entry) => {
-              const stage = COMMISSION_STAGE_META[entry.escrowStage];
+        <div className="space-y-2 border-t border-border pt-3">
+          <h4 className="text-xs font-bold text-ink">
+            {t('তথ্য দেখার অনুমতি (Visibility Matrix)', 'Data Visibility Permissions')}
+          </h4>
+          <ul className="grid gap-1.5 text-xs sm:grid-cols-2">
+            {visibilityRows.map((key) => {
+              const visible = vis[key] !== false;
               return (
-                <li key={entry.entryId} className="flex flex-wrap items-center justify-between gap-2 p-2.5">
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold text-ink">
-                      {bn ? entry.productNameBn : entry.productNameEn}
-                      <span className="ml-1 font-normal text-muted">
-                        ({bn ? entry.variantTitleBn : entry.variantTitleEn})
-                      </span>
-                    </p>
-                    <p className="text-[11px] text-muted tabular-nums">
-                      {formatCommissionDate(entry.orderedAt, bn ? 'bn' : 'en')} · {entry.orderNo} ·{' '}
-                      {formatBp(entry.commissionBp, bn ? 'bn' : 'en')} ·{' '}
-                      {t('কমিশন', 'commission')} {money(entry.commissionPoisha)}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge status={stage.tone}>{bn ? stage.bn : stage.en}</Badge>
-                    <span className="font-bold tabular-nums text-ink">{money(entry.payablePoisha)}</span>
-                  </div>
+                <li key={key} className="flex items-center gap-2">
+                  {visible ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
+                  ) : (
+                    <XCircle className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
+                  )}
+                  <span className={visible ? 'text-ink' : 'text-muted'}>
+                    {t(VIS_LABEL_KEYS[key][0], VIS_LABEL_KEYS[key][1])}
+                  </span>
                 </li>
               );
             })}
           </ul>
-        )}
-      </Card>
-
-      {/* Admin Governance & Permissions */}
-      <Card surface="bg" padding="sm" className="space-y-2.5">
-        <h3 className="flex items-center gap-1.5 text-sm font-bold text-ink">
-          <ShieldCheck className="h-4 w-4 text-ink" aria-hidden="true" />
-          {t('প্যানেল অনুমতি অবস্থা (অ্যাডমিন নিয়ন্ত্রিত)', 'Portal Capabilities (Admin Controlled)')}
-        </h3>
-        <ul className="grid gap-1.5 text-xs sm:grid-cols-2">
-          {capabilityRows.map((key) => {
-            const allowed = capabilities[key] === true;
-            return (
-              <li key={key} className="flex items-center gap-2">
-                {allowed ? (
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
-                ) : (
-                  <XCircle className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
-                )}
-                <span className={allowed ? 'text-ink font-medium' : 'text-muted'}>
-                  {t(CAP_LABEL_KEYS[key][0], CAP_LABEL_KEYS[key][1])}
-                  {!allowed ? ` — ${t('অ্যাডমিন পরিচালিত', 'Admin managed')}` : ''}
-                </span>
-              </li>
-            );
-          })}
-          {capabilities.maxActiveProducts > 0 && (
-            <li className="flex items-center gap-2 text-muted">
-              <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              {t(`সর্বোচ্চ ${capabilities.maxActiveProducts}টি পণ্য`, `Max ${capabilities.maxActiveProducts} products`)}
-            </li>
-          )}
-        </ul>
+        </div>
       </Card>
 
       {/* Optional Self-Service Edit Forms — Rendered ONLY if Admin explicitly grants permission */}
@@ -2058,4 +2178,26 @@ const CAP_LABEL_KEYS = {
   canEditProfile: ['প্রোফাইল সম্পাদনা', 'Edit profile'],
   canEditPayoutProfile: ['পেআউট অ্যাকাউন্ট', 'Payout account'],
   canSubmitOnboardingAnswers: ['অনবোর্ডিং উত্তর', 'Onboarding answers'],
+} as const;
+
+const VIS_LABEL_KEYS = {
+  canViewOrders: ['অর্ডার তালিকা দেখা', 'View orders'],
+  canViewReturns: ['রিটার্ন সমন্বয় দেখা', 'View returns'],
+  canViewEarningsLedger: ['এসক্রো লেজার ও CSV', 'View escrow ledger & CSV'],
+  canViewCommissionDetails: ['কমিশন হিস্টোরি', 'View commission history'],
+  canViewPayoutHistory: ['পেআউট ইতিহাস', 'View payout history'],
+  canViewStockHistory: ['স্টক গ্রহণ ইতিহাস', 'View stock receiving history'],
+  canViewApprovedReviews: ['অনুমোদিত ক্রেতা রিভিউ', 'View approved reviews'],
+  canViewPerformanceScorecard: ['পারফরমেন্স স্কোরকার্ড', 'View performance scorecard'],
+} as const;
+
+const VIS_LABEL_KEYS = {
+  canViewOrders: ['অর্ডার তালিকা দেখা', 'View orders'],
+  canViewReturns: ['রিটার্ন সমন্বয় দেখা', 'View returns'],
+  canViewEarningsLedger: ['এসক্রো লেজার ও CSV', 'View escrow ledger & CSV'],
+  canViewCommissionDetails: ['কমিশন হিস্টোরি', 'View commission history'],
+  canViewPayoutHistory: ['পেআউট ইতিহাস', 'View payout history'],
+  canViewStockHistory: ['স্টক গ্রহণ ইতিহাস', 'View stock receiving history'],
+  canViewApprovedReviews: ['অনুমোদিত ক্রেতা রিভিউ', 'View approved reviews'],
+  canViewPerformanceScorecard: ['পারফরমেন্স স্কোরকার্ড', 'View performance scorecard'],
 } as const;

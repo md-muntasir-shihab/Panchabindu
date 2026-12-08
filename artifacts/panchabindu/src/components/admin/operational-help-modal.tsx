@@ -142,34 +142,32 @@ export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideIte
       '• Supplier Payable + Platform Margin = Retail Sale Price.',
     ],
   },
-  vendors_hub: {
-    titleBn: 'ভেন্ডর ডাইরেক্টরি, ৩৬০° প্রোফাইল ও অনুমোদন',
-    titleEn: 'Vendors Directory, 360° Profiles & Approvals',
-    purposeBn: 'সব ভেন্ডরের তালিকা, কমিশন ও এসক্রো শর্তাবলি, পোর্টাল অনুমতি, প্রোডাক্ট ও স্টক চালান ইতিহাস, যুক্ত অর্ডার-পেআউট এবং অনুমোদন কিউ এক জায়গায়।',
-    purposeEn: 'Unified workspace for vendor directory, commission & escrow terms, portal permissions, supplied products & stock intake history, linked orders/payouts, and the approval queue.',
+  vendors: {
+    titleBn: 'ভেন্ডরস — সার্বিক হিসাব, কার্ড, পেআউট ও CSV/JSON',
+    titleEn: 'Vendors — Overview, Cards, Payouts & Bulk',
+    purposeBn: 'স্টোর-টু-ভেন্ডর সম্পূর্ণ হিসাব (শুধুমাত্র দেখার জন্য), ভেন্ডর প্রোফাইল কার্ড, পোর্টাল অনুমতি ও দৃশ্যমানতা নিয়ন্ত্রণ, পেআউট ও এসক্রো লেজার, অনুমোদন কিউ এবং CSV/JSON বাল্ক ইমপোর্ট-এক্সপোর্ট এক জায়গায়।',
+    purposeEn: 'Unified Vendors dashboard with read-only store-to-vendor accounting overview, sortable partner cards with 360° drawer, payouts & escrow ledger, QC approvals, and CSV/JSON bulk import/export.',
     workflowBn: [
-      '১. যেকোনো ভেন্ডরের নাম ক্লিক করলে তার ৩৬০° প্রোফাইল ড্রয়ার খুলবে — প্রোফাইল ও শর্ত, পোর্টাল অনুমতি, প্রোডাক্ট ও স্টক ইতিহাস, অর্ডার ও পেআউট এবং KYC/চুক্তি।',
-      '২. অনুমোদন ও স্টক ট্যাব থেকে পেন্ডিং কনসাইনমেন্ট চালান QC, মূল্য পরিবর্তন প্রস্তাব, প্রোফাইল পরিবর্তন ও KYC ডকুমেন্ট অনুমোদন করুন।',
-      '৩. প্রোফাইল থেকে এক ক্লিকে সরাসরি পেআউট, ফুল লেজার, ভেন্ডর ইনবক্স বা অর্ডার ডিটেইলসে চলে যান।',
-      '৪. “হিসাব ও সরবরাহ” ট্যাবে ভেন্ডরভিত্তিক মাসিক আয় বনাম পরিশোধিত পেআউট, শেষ পেমেন্টের তারিখ, আর কোন পণ্যের চালান পেয়েছি/পাইনি (গৃহীত, রিজেক্ট, বাকি পিস ও বাকি টাকা) দেখুন।',
+      '১. সার্বিক হিসাব ট্যাব (শুধু দেখার জন্য): স্টোরের মজুদ মূল্য, ভেন্ডরের আয়, পরিশোধিত টাকা, এসক্রো ওয়াটারফল, কমিশন ও রিটার্ন ডেবিট দেখুন (কোনো এডিট নেই)।',
+      '২. ভেন্ডর কার্ড ও ৩৬০° ট্যাবে কার্ড সাজিয়ে যেকোনো কার্ডে ক্লিক করলে পূর্ণ প্রোফাইল, পোর্টাল অনুমতি ও দৃশ্যমানতা (Visibility) সুইচ খুলবে।',
+      '৩. পেআউট ও এসক্রো ট্যাবে সরাসরি পরিশোধ (পার্সোনাল/মার্চেন্ট/BEFTN), মেকার-চেকার অনুমোদন, ৭-দিন ম্যাচুরিটি এবং ৪-মুখী রিটার্ন সম্পন্ন করুন।',
+      '৪. অনুমোদন ও স্টক কিউতে চালান QC ও দাম প্রস্তাব রিভিউ করুন এবং CSV/JSON ট্যাবে ২-ধাপের ড্রাই-রানসহ বাল্ক ইমপোর্ট-এক্সপোর্ট করুন।',
     ],
     workflowEn: [
-      '1. Click any vendor to open their 360° profile drawer covering terms, portal permissions, products & stock intake history, orders & payouts, and KYC/contract.',
-      '2. Review pending consignment stock lots, price change proposals, profile requests, and KYC documents in the Approvals & Stock tab.',
-      '3. Jump directly from any vendor profile to Payouts, Escrow Ledger, Vendor Inbox, Product Studio, or linked Order Details.',
-      '4. The “Money & Supply” tab shows monthly vendor credits versus paid payouts, the last payment date, and which challans actually arrived (accepted, rejected, missing pieces and their value).',
+      '1. Overview tab (strictly read-only): inspect store stock valuation, earnings, payouts, escrow waterfall, commissions, and return debits.',
+      '2. Vendor Cards & 360°: sort/filter cards and click any card to manage profile, portal capabilities, and server-enforced visibility switches.',
+      '3. Payouts & Escrow: record direct payouts, approve Maker-Checker holds, promote 7-day escrow maturity, and settle 4-way returns.',
+      '4. Approvals & Bulk: review stock QC/price proposals and export/import profiles, payouts, or ledger via 2-step dry-run CSV/JSON.',
     ],
     rulesBn: [
-      '• পোর্টাল অনুমতি শুধু UI নয়, সার্ভার-সাইডেও যাচাই হয়।',
-      '• ভেন্ডর স্ট্যাটাস স্থগিত করলে ভেন্ডর পোর্টাল থেকে সব পরিবর্তন তাৎক্ষণিক বন্ধ হয়ে যায়।',
-      '• পেআউট “অনুরোধ করা” বা “অনুমোদিত” মানে টাকা যায়নি — শুধু paid স্ট্যাটাসই পরিশোধ হিসেবে গণ্য হয়।',
-      '• এসক্রো বাকেট বদলালে (ম্যাচুরিটি/হোল্ড) একই সময়ে ক্রেডিট ও ডেবিট লেখা হয়; ব্যালান্স বদলায় শুধু নিট অঙ্কে।',
+      '• সার্বিক হিসাব ট্যাব সম্পূর্ণ অপরিবর্তনযোগ্য (Read-Only)।',
+      '• পোর্টাল অনুমতি ও দৃশ্যমানতা (Visibility) সার্ভার-সাইডেও যাচাই হয়।',
+      '• পেআউট “paid” না হওয়া পর্যন্ত পরিশোধিত ধরা হয় না এবং TrxID বাধ্যতামূলক।',
     ],
     rulesEn: [
-      '• Portal permissions are enforced server-side on every vendor API route.',
-      '• Suspending a vendor immediately blocks all mutations from the vendor portal.',
-      '• A “requested” or “approved” payout is not money sent; only the paid state settles a payout.',
-      '• Moving money between escrow buckets writes a credit and a debit at once; only the net changes the balance.',
+      '• Overview tab is strictly read-only with no edit controls.',
+      '• Both portal capabilities and section visibility flags are enforced server-side.',
+      '• Only the paid payout state settles balances, requiring a mandatory TrxID.',
     ],
   },
   courier_360: {
@@ -340,34 +338,7 @@ export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideIte
       '• Audit log records are immutable and append-only at the database level.',
     ],
   },
-  vendor_payouts: {
-    titleBn: 'ভেন্ডর পেআউট রেজিস্টার, এসক্রো লেজার ও রিটার্ন',
-    titleEn: 'Vendor Payouts, Escrow Ledger & Returns',
-    purposeBn:
-      'কোন ভেন্ডরকে কবে, কত টাকা, কোন মাধ্যমে পরিশোধ করা হয়েছে তার পূর্ণ রেজিস্টার, এসক্রো ম্যাচুরিটি ও লেজার রিভার্সাল, এবং ৪-মুখী রিটার্ন সমন্বয় এক জায়গায়।',
-    purposeEn:
-      'Complete vendor payout register, real-time escrow balances (Pending -> Locked -> Withdrawable), 7-day maturity promotion, Maker-Checker ledger reversals, and 4-way return liability settlement.',
-    workflowBn: [
-      '১. পেআউট রেজিস্টারে নতুন পেআউট অনুরোধ তৈরি বা সরাসরি পরিশোধ করুন; অনুমোদনের পর TrxID দিয়ে পরিশোধিত চিহ্নিত করুন।',
-      '২. এসক্রো লেজার ও ম্যাচুরিটি ট্যাবে ভেন্ডরভিত্তিক ব্যালেন্স ওয়াটারফল দেখুন, ৭-দিন পূর্ণ হওয়া লকড টাকা উত্তোলনযোগ্য করুন এবং প্রয়োজনে রিভার্সাল প্রসেস করুন।',
-      '৩. রিটার্ন ও দায় ট্যাবে ৪-মুখী রিটার্ন ইঞ্জিন দিয়ে স্টক ও ভেন্ডর লেজার সমন্বয় করুন।',
-    ],
-    workflowEn: [
-      '1. Create payout requests or direct payouts in Payout Register; approve and mark paid with a mandatory TrxID.',
-      '2. Inspect per-vendor escrow balances, promote matured 7-day holds, and handle Maker-Checker ledger reversals in Escrow Ledger & Maturity.',
-      '3. Settle returns across inventory and vendor escrow using the 4-way Return Engine.',
-    ],
-    rulesBn: [
-      '• অনুরোধের সাথে সাথেই টাকা হোল্ড হয়, তাই একই ব্যালেন্সে দুইবার পেআউট সম্ভব নয়।',
-      '• মেকার-চেকার নীতি: নিজে তৈরি করা পেআউট বা লেজার রিভার্সাল সাধারণভাবে নিজে অনুমোদন করা যায় না।',
-      '• পরিশোধ সম্পন্ন করতে TrxID বাধ্যতামূলক; বাতিল করলে হোল্ড টাকা ভেন্ডরের ব্যালেন্সে ফিরে যায়।',
-    ],
-    rulesEn: [
-      '• Funds are held immediately upon payout request to prevent double disbursement.',
-      '• Maker-checker separation applies to payout approvals and ledger reversals.',
-      '• A TrxID is mandatory to mark a payout paid; rejection restores held funds.',
-    ],
-  },
+
   control_center: {
     titleBn: 'কন্ট্রোল সেন্টার ও সিকিউরিটি (Control Center & Security)',
     titleEn: 'Super Admin Control Center, Credentials Vault & Scheduled Jobs',

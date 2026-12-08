@@ -12,6 +12,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  ShieldCheck,
   Sliders,
   Store,
 } from 'lucide-react';
@@ -767,33 +768,34 @@ export function MessagingHubPanel({
               <div className="lg:col-span-5 border border-border rounded-[var(--radius-md)] bg-surface divide-y divide-border max-h-[600px] overflow-y-auto">
                 {filteredInquiries.map((inq) => {
                   const selected = activeInquiry?.id === inq.id;
+                  const unread = inq.status === 'unread';
                   return (
                     <button
                       key={inq.id}
                       type="button"
                       onClick={() => setSelectedInquiryId(inq.id)}
-                      className={`w-full text-left p-3.5 transition-colors space-y-1 ${
-                        selected ? 'bg-bg' : 'hover:bg-bg/50'
+                      className={`w-full min-h-[64px] text-left p-3.5 transition-colors space-y-1 cursor-pointer ${
+                        selected ? 'bg-bg ring-1 ring-inset ring-ink/30' : 'hover:bg-bg/60'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <span className="text-xs font-semibold text-ink line-clamp-1">
                           {inq.subject}
                         </span>
-                        <Badge
-                          status={
-                            inq.status === 'unread'
-                              ? 'warning'
+                        <span
+                          className={`shrink-0 text-[11px] font-semibold ${
+                            unread
+                              ? 'text-warning'
                               : inq.status === 'resolved'
-                                ? 'success'
-                                : 'neutral'
-                          }
+                                ? 'text-success'
+                                : 'text-muted'
+                          }`}
                         >
                           {INQUIRY_STATUS_LABELS[inq.status][bn ? 0 : 1]}
-                        </Badge>
+                        </span>
                       </div>
                       <p className="text-xs text-muted line-clamp-1">{inq.message}</p>
-                      <p className="text-[11px] text-muted tabular-nums">
+                      <p className="font-mono text-[11px] text-muted tabular-nums">
                         {inq.name} · {inq.phone} · {formatLocaleDateTime(inq.createdAt, locale)}
                       </p>
                     </button>
@@ -927,38 +929,39 @@ export function MessagingHubPanel({
                         setSelectedTicketId(tkt.ticketId);
                         setConfirmCloseTicketId(null);
                       }}
-                      className={`w-full text-left p-3.5 transition-colors space-y-1 ${
-                        selected ? 'bg-bg' : 'hover:bg-bg/50'
+                      className={`w-full min-h-[64px] text-left p-3.5 transition-colors space-y-1 cursor-pointer ${
+                        selected ? 'bg-bg ring-1 ring-inset ring-ink/30' : 'hover:bg-bg/60'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <span className="text-xs font-semibold text-ink line-clamp-1">
                           {tkt.subject}
                         </span>
-                        <Badge
-                          status={
+                        <span
+                          className={`shrink-0 text-[11px] font-semibold ${
                             tkt.status === 'closed'
-                              ? 'neutral'
+                              ? 'text-muted'
                               : awaitingAdmin
-                                ? 'warning'
-                                : 'success'
-                          }
+                                ? 'text-warning'
+                                : 'text-success'
+                          }`}
                         >
                           {tkt.status === 'closed'
                             ? t('বন্ধ', 'Closed')
                             : awaitingAdmin
                               ? t('উত্তর অপেক্ষমাণ', 'Needs reply')
                               : t('খোলা', 'Open')}
-                        </Badge>
+                        </span>
                       </div>
                       <p className="text-xs text-muted line-clamp-1">
                         {lastMsg?.text || '—'}
                       </p>
-                      <p className="text-[11px] text-muted tabular-nums">
+                      <p className="font-mono text-[11px] text-muted tabular-nums">
                         {vendorInfo
                           ? `${bn ? vendorInfo.businessNameBn : vendorInfo.businessNameEn || vendorInfo.businessNameBn} · ${vendorInfo.vendorCode}`
                           : tkt.vendorId?.slice(0, 8) || 'Vendor'}{' '}
-                        · {formatLocaleDateTime(tkt.updatedAt, locale)}
+                        · {formatLocaleNumber(tkt.messages.length, locale)} {t('বার্তা', 'msgs')} ·{' '}
+                        {formatLocaleDateTime(tkt.updatedAt, locale)}
                       </p>
                     </button>
                   );
@@ -993,28 +996,36 @@ export function MessagingHubPanel({
 
                   {/* Messages Thread */}
                   <ol className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-                    {activeVendorTicket.messages.map((msg) => (
-                      <li
-                        key={msg.messageId}
-                        className={`rounded-[var(--radius-md)] border p-3 text-xs space-y-1 ${
-                          msg.sender === 'admin'
-                            ? 'border-ink/25 bg-surface ml-6'
-                            : 'border-border bg-bg mr-6'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
-                          <strong className="text-ink">
-                            {msg.sender === 'admin' ? t('অ্যাডমিন', 'Admin') : t('ভেন্ডর', 'Vendor')}
-                          </strong>
-                          <span className="tabular-nums">
-                            {formatLocaleDateTime(msg.createdAt, locale)}
-                          </span>
-                        </div>
-                        <p className="whitespace-pre-wrap break-words text-ink text-sm">
-                          {msg.text}
-                        </p>
-                      </li>
-                    ))}
+                    {activeVendorTicket.messages.map((msg) => {
+                      const isAdmin = msg.sender === 'admin';
+                      return (
+                        <li
+                          key={msg.messageId}
+                          className={`rounded-[var(--radius-md)] border p-3 text-xs space-y-1 ${
+                            isAdmin
+                              ? 'border-ink/25 bg-surface ml-0 sm:ml-6'
+                              : 'border-border bg-bg mr-0 sm:mr-6'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+                            <strong className="inline-flex items-center gap-1.5 text-ink">
+                              {isAdmin ? (
+                                <ShieldCheck className="w-3.5 h-3.5 text-ink" aria-hidden="true" />
+                              ) : (
+                                <Store className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
+                              )}
+                              {isAdmin ? t('অ্যাডমিন', 'Admin') : t('ভেন্ডর', 'Vendor')}
+                            </strong>
+                            <span className="font-mono tabular-nums">
+                              {formatLocaleDateTime(msg.createdAt, locale)}
+                            </span>
+                          </div>
+                          <p className="whitespace-pre-wrap break-words text-ink text-sm">
+                            {msg.text}
+                          </p>
+                        </li>
+                      );
+                    })}
                   </ol>
 
                   {/* Reply / Close controls */}
@@ -1031,9 +1042,15 @@ export function MessagingHubPanel({
                       }}
                       className="space-y-3 border-t border-border pt-3"
                     >
-                      <label className="block text-xs text-ink space-y-1">
-                        <span className="font-medium">{t('উত্তর লিখুন', 'Write a reply')}</span>
+                      <div className="space-y-1 text-xs text-ink">
+                        <div className="flex items-center justify-between font-medium">
+                          <label htmlFor="vendor-inbox-reply">{t('উত্তর লিখুন', 'Write a reply')}</label>
+                          <span className="font-mono text-[11px] text-muted tabular-nums">
+                            {vendorReplyText.length}/2000
+                          </span>
+                        </div>
                         <textarea
+                          id="vendor-inbox-reply"
                           rows={3}
                           required
                           maxLength={2000}
@@ -1043,14 +1060,15 @@ export function MessagingHubPanel({
                             'ভেন্ডরের জন্য স্পষ্ট উত্তর লিখুন...',
                             'Type a clear reply for the vendor...'
                           )}
-                          className="w-full p-3 text-sm rounded-[var(--radius-md)] border border-border bg-surface text-ink focus:outline-none focus:border-ink"
+                          className="w-full p-3 text-base md:text-sm rounded-[var(--radius-md)] border border-border bg-surface text-ink focus:outline-none focus:border-ink"
                         />
-                      </label>
+                      </div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <Button
                           type="submit"
                           size="sm"
                           variant="primary"
+                          className="min-h-[44px]"
                           disabled={
                             vendorBusy ||
                             !vendorReplyText.trim() ||

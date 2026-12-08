@@ -11,20 +11,24 @@ import {
 import { getActorSecurityContext } from '@/src/lib/admin/phase4a-service';
 import { canAccessAdminWorkspace, type ActorSecurityContext } from '@/src/types/permissions';
 import {
+  adminBulkImportVendorData,
   adminCreateVendor,
   adminDecideVendorRequest,
+  adminExportVendorBulk,
   adminResetVendorCapabilities,
   adminSetVendorCapabilities,
+  adminSetVendorVisibility,
   adminUpdateVendorOnboardingAnswers,
   adminUpdateVendorProfile,
   getAdminVendorControlSnapshot,
 } from '@/src/lib/vendor/vendor-admin-service';
-import { getVendorCapabilities } from '@/src/lib/vendor/vendor-control';
+import { getVendorCapabilities, getVendorVisibility } from '@/src/lib/vendor/vendor-control';
 
-// Admin → Vendor control surface.
-//   GET  : full vendor directory + per-vendor capability matrix + pending requests
-//   POST : create/edit vendors, set commission & escrow hold, approve requests,
-//          suspend/close, and toggle exactly what the vendor panel allows.
+// Admin → Vendor unified control surface.
+//   GET  : full vendor directory + visibility + store-wide accounting overview,
+//          OR ?export=csv|json&dataset=profiles|payouts|ledger bulk download
+//   POST : create/edit vendors, capabilities & visibility switches, onboarding,
+//          self-service approvals, and dry-run/commit CSV+JSON bulk imports.
 // Only the super admin may call this; vendor accounts are rejected outright.
 
 function sessionActor(req: NextRequest): { actor: ActorSecurityContext | null; status: number; errorBn?: string } {
@@ -52,6 +56,37 @@ async function handleGET(req: NextRequest) {
   const auth = sessionActor(req);
   if (!auth.actor) return NextResponse.json({ success: false, errorBn: auth.errorBn }, { status: auth.status });
 
+  const params = new URL(req.url).searchParams;
+  const exportFormat = params.get('export');
+  const exportDataset = params.get('dataset');
+  if (exportFormat || exportDataset) {
+    if (
+      (exportFormat !== 'csv' && exportFormat !== 'json') ||
+      (exportDataset !== 'profiles' && exportDataset !== 'payouts' && exportDataset !== 'ledger')
+    ) {
+      return NextResponse.json(
+        { success: false, errorBn: 'বাল্ক এক্সপোর্টের dataset বা format সঠিক নয়।' },
+        { status: 400 }
+      );
+    }
+    const exported = adminExportVendorBulk(auth.actor, {
+      dataset: exportDataset,
+      format: exportFormat,
+    });
+    if (!exported.success || !exported.body) {
+      return NextResponse.json({ success: false, errorBn: exported.errorBn }, { status: 400 });
+    }
+    return new Response(exported.body, {
+      status: 200,
+      headers: {
+        'Content-Type': exported.contentType ?? 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${exported.filename ?? 'vendor-export.txt'}"`,
+        'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  }
+
   const snapshot = getAdminVendorControlSnapshot();
   return NextResponse.json(
     { success: true, ...snapshot },
@@ -74,6 +109,19 @@ const capabilityPatchSchema = z
   })
   .strict();
 
+const visibilityPatchSchema = z
+  .object({
+    canViewOrders: z.boolean().optional(),
+    canViewReturns: z.boolean().optional(),
+    canViewEarningsLedger: z.boolean().optional(),
+    canViewCommissionDetails: z.boolean().optional(),
+    canViewPayoutHistory: z.boolean().optional(),
+    canViewStockHistory: z.boolean().optional(),
+    canViewApprovedReviews: z.boolean().optional(),
+    canViewPerformanceScorecard: z.boolean().optional(),
+  })
+  .strict();
+
 const bodySchema = z.discriminatedUnion('operation', [
   z
     .object({
@@ -87,11 +135,6 @@ const bodySchema = z.discriminatedUnion('operation', [
       payoutMethodBn: z.string().trim().min(2).max(80),
       payoutAccountNo: z.string().trim().min(4).max(40),
       status: z.enum(['pending_onboarding', 'active', 'suspended', 'closing_audit', 'closed']).optional(),
-      /**
-       * The 15-question consignment agreement, answered by the admin on the vendor's behalf.
-       * Mandatory: a vendor that reaches activation without these cannot be activated, so the
-       * profile is created complete rather than half-filled and blocked later.
-       */
       answers15: z.record(z.string().max(64), z.string().trim().max(1000)),
     })
     .strict(),
@@ -121,6 +164,13 @@ const bodySchema = z.discriminatedUnion('operation', [
     .strict(),
   z
     .object({
+      operation: z.literal('set_visibility'),
+      vendorId: z.string().min(1).max(64),
+      visibility: visibilityPatchSchema,
+    })
+    .strict(),
+  z
+    .object({
       operation: z.literal('decide_vendor_request'),
       requestId: z.string().min(1).max(80),
       decision: z.enum(['approve', 'reject']),
@@ -133,8 +183,6 @@ const bodySchema = z.discriminatedUnion('operation', [
       vendorId: z.string().min(1).max(64),
     })
     .strict(),
-  // The 15-question agreement is admin-owned: filled in when the vendor is created and
-  // editable afterwards from the same panel. There is no vendor write path for it.
   z
     .object({
       operation: z.literal('update_onboarding_answers'),
@@ -142,6 +190,15 @@ const bodySchema = z.discriminatedUnion('operation', [
       answers15: z.record(z.string().max(64), z.string().max(1000)),
       replace: z.boolean().optional(),
       noteBn: z.string().trim().max(400).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('bulk_import'),
+      dataset: z.enum(['profiles', 'payouts', 'ledger']),
+      format: z.enum(['csv', 'json']),
+      content: z.string().min(1).max(512 * 1024),
+      dryRun: z.boolean().default(true),
     })
     .strict(),
 ]);
@@ -159,8 +216,8 @@ async function handlePOST(req: NextRequest) {
   }
 
   const rawBody = await req.text();
-  const sizeCheck = assertJsonBodySize(rawBody, 32 * 1024);
-  if (!sizeCheck.ok) return NextResponse.json({ success: false, errorBn: sizeCheck.errorBn }, { status: 413 });
+  const maxAllowedCheck = assertJsonBodySize(rawBody, 560 * 1024);
+  if (!maxAllowedCheck.ok) return NextResponse.json({ success: false, errorBn: maxAllowedCheck.errorBn }, { status: 413 });
 
   let body: unknown;
   try {
@@ -178,6 +235,11 @@ async function handlePOST(req: NextRequest) {
   }
 
   const payload = parsed.data;
+  if (payload.operation !== 'bulk_import') {
+    const tightCheck = assertJsonBodySize(rawBody, 32 * 1024);
+    if (!tightCheck.ok) return NextResponse.json({ success: false, errorBn: tightCheck.errorBn }, { status: 413 });
+  }
+
   const actor = auth.actor;
 
   if (payload.operation === 'create_vendor') {
@@ -200,13 +262,22 @@ async function handlePOST(req: NextRequest) {
     return NextResponse.json(result, { status: result.success ? 200 : 400 });
   }
 
+  if (payload.operation === 'set_visibility') {
+    const result = adminSetVendorVisibility(actor, {
+      vendorId: payload.vendorId,
+      patch: payload.visibility,
+    });
+    return NextResponse.json(result, { status: result.success ? 200 : 400 });
+  }
+
   if (payload.operation === 'reset_capabilities') {
-    // Resetting clears only the admin overrides; the vendor falls back to the
-    // conservative defaults defined in vendor-control.ts and the restriction
-    // note disappears from their panel.
     const result = adminResetVendorCapabilities(actor, { vendorId: payload.vendorId });
     return NextResponse.json(
-      { ...result, capabilities: getVendorCapabilities(payload.vendorId) },
+      {
+        ...result,
+        capabilities: getVendorCapabilities(payload.vendorId),
+        visibility: getVendorVisibility(payload.vendorId),
+      },
       { status: result.success ? 200 : 400 }
     );
   }
@@ -217,6 +288,16 @@ async function handlePOST(req: NextRequest) {
       answers15: payload.answers15,
       replace: payload.replace,
       noteBn: payload.noteBn,
+    });
+    return NextResponse.json(result, { status: result.success ? 200 : 400 });
+  }
+
+  if (payload.operation === 'bulk_import') {
+    const result = adminBulkImportVendorData(actor, {
+      dataset: payload.dataset,
+      format: payload.format,
+      content: payload.content,
+      dryRun: payload.dryRun,
     });
     return NextResponse.json(result, { status: result.success ? 200 : 400 });
   }

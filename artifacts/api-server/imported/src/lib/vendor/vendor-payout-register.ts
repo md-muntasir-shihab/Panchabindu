@@ -27,6 +27,10 @@ import { readErpState } from '../db/repository';
 import { computeVendorEscrowBalance } from '../money';
 import type { ActorSecurityContext } from '../../types/permissions';
 import type { VendorEscrowBalance } from '../../types/domain';
+import {
+  computeVendorFinancialTotals,
+  maskPayoutAccount,
+} from './vendor-financial-core';
 
 /** bkash merchant cash-out, matching the rate the panel quotes elsewhere. */
 export const DEFAULT_PAYOUT_FEE_BP = 185;
@@ -119,12 +123,6 @@ interface AuditRow {
   targetId: string;
   createdAt: string;
   summaryBn: string;
-}
-
-function maskAccount(accountNo: string): string {
-  const digits = (accountNo ?? '').replace(/\s+/g, '');
-  if (digits.length <= 4) return '•'.repeat(digits.length || 4);
-  return `${'•'.repeat(digits.length - 4)}${digits.slice(-4)}`;
 }
 
 function feeFor(amountPoisha: number): number {
@@ -232,7 +230,7 @@ export function getAdminVendorPayoutRegister(
       netPayablePoisha: netPaid,
       netPaidPoisha: netPaid,
       payoutMethodBn: payout.payoutMethodBn,
-      payoutAccountMasked: maskAccount(payout.payoutAccountNo),
+      payoutAccountMasked: maskPayoutAccount(payout.payoutAccountNo),
       senderAccountNo: payout.senderAccountNo ?? null,
       noteBn: payout.noteBn ?? null,
       entryType: payout.entryType ?? 'vendor_request',
@@ -294,26 +292,14 @@ export function getAdminVendorPayoutRegister(
     const entries = p4b.vendorLedger.filter((entry) => entry.vendorId === vendor.vendorId);
     const balance = computeVendorEscrowBalance(vendor.vendorId, entries);
 
-    const outstandingPoisha = own
-      .filter((row) => row.status === 'requested' || row.status === 'approved')
-      .reduce((total, row) => total + row.requestedAmountPoisha, 0);
-    const totalEarnedPoisha = Math.max(
-      0,
-      entries
-        .filter(
-          (e) =>
-            !['PAYOUT_HOLD', 'PAYOUT_HOLD_RELEASE', 'PAYOUT_DISBURSED'].includes(e.entryType)
-        )
-        .reduce((sum, e) => sum + e.amountPoisha, 0)
-    );
-    const totalOwedPoisha = Math.max(
-      0,
-      balance.pendingPoisha +
-        balance.lockedPoisha +
-        balance.availablePoisha +
-        outstandingPoisha -
-        balance.clawbackDebtPoisha
-    );
+    const totalsForVendor = computeVendorFinancialTotals({
+      balance,
+      entries,
+      payouts: own,
+    });
+    const outstandingPoisha = totalsForVendor.unpaidHeldPayoutsPoisha;
+    const totalEarnedPoisha = totalsForVendor.totalEarnedPoisha;
+    const totalOwedPoisha = totalsForVendor.totalOwedPoisha;
     const parcelOrderIds = orderIdsByVendor.get(vendor.vendorId) ?? new Set<string>();
     const shippedOrderNos = new Set(
       erp.orders

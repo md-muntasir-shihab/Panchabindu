@@ -16,6 +16,17 @@ export interface VendorCapabilityFlags {
   maxActiveProducts: number;
 }
 
+export interface VendorVisibilityFlags {
+  canViewOrders: boolean;
+  canViewReturns: boolean;
+  canViewEarningsLedger: boolean;
+  canViewCommissionDetails: boolean;
+  canViewPayoutHistory: boolean;
+  canViewStockHistory: boolean;
+  canViewApprovedReviews: boolean;
+  canViewPerformanceScorecard: boolean;
+}
+
 export interface VendorProfileDTO {
   vendorCode: string;
   businessNameBn: string;
@@ -327,6 +338,7 @@ export interface AdminVendorCommissionHistoryDTO extends VendorCommissionHistory
 export interface VendorWorkspaceDTO {
   profile: VendorProfileDTO;
   capabilities: VendorCapabilityFlags;
+  visibility?: VendorVisibilityFlags;
   escrow: {
     pendingPoisha: number;
     lockedPoisha: number;
@@ -395,6 +407,7 @@ export interface AdminVendorRowDTO {
   payoutAccountNo: string;
   createdAt: string;
   capabilities: VendorCapabilityFlags;
+  visibility?: VendorVisibilityFlags;
   restrictionNoteBn: string | null;
   balance: {
     pendingPoisha: number;
@@ -404,6 +417,9 @@ export interface AdminVendorRowDTO {
     clawbackDebtPoisha: number;
     withdrawablePoisha: number;
   };
+  totalEarnedPoisha?: number;
+  totalPaidPoisha?: number;
+  totalOwedPoisha?: number;
   activeProducts: number;
   totalProducts: number;
   pendingRequests: number;
@@ -437,6 +453,65 @@ export interface AdminVendorRequestDTO {
   reviewNoteBn: string | null;
 }
 
+export interface AdminVendorOverviewTotalsDTO {
+  totalVendors: number;
+  activeVendors: number;
+  pendingOnboardingVendors: number;
+  suspendedVendors: number;
+  pendingPoisha: number;
+  lockedPoisha: number;
+  availablePoisha: number;
+  payoutHoldPoisha: number;
+  clawbackDebtPoisha: number;
+  withdrawablePoisha: number;
+  totalEarnedPoisha: number;
+  totalPaidPoisha: number;
+  totalOwedPoisha: number;
+  outstandingPayoutRequestsPoisha: number;
+  totalCommissionPoisha: number;
+  totalNetSalesPoisha: number;
+  totalReturnDebitPoisha: number;
+  totalReturnCount: number;
+  totalConsignmentLots: number;
+  pendingStockLots: number;
+  pendingStockUnits: number;
+  pendingStockValuePoisha: number;
+  totalActiveProducts: number;
+  totalStoreStockUnits: number;
+  totalStoreStockCostPoisha: number;
+  payoutChannelBreakdown: Array<{
+    methodBn: string;
+    count: number;
+    paidPoisha: number;
+    feePoisha: number;
+  }>;
+}
+
+export type AdminVendorBulkDataset = 'profiles' | 'payouts' | 'ledger';
+export type AdminVendorBulkFormat = 'csv' | 'json';
+
+export interface AdminVendorBulkRowReport {
+  rowNumber: number;
+  identifier: string;
+  status: 'valid' | 'duplicate_skipped' | 'error';
+  summaryBn: string;
+  summaryEn: string;
+}
+
+export interface AdminVendorBulkImportResult {
+  success: boolean;
+  errorBn?: string;
+  dataset: AdminVendorBulkDataset;
+  format: AdminVendorBulkFormat;
+  dryRun: boolean;
+  totalRows: number;
+  validCount: number;
+  duplicateSkippedCount: number;
+  errorCount: number;
+  committedCount: number;
+  rows: AdminVendorBulkRowReport[];
+}
+
 export interface AdminVendorControlSnapshot {
   success: boolean;
   vendors: AdminVendorRowDTO[];
@@ -448,6 +523,14 @@ export interface AdminVendorControlSnapshot {
     hintBn: string;
     hintEn: string;
   }>;
+  visibilityLabels?: Array<{
+    key: keyof VendorVisibilityFlags;
+    labelBn: string;
+    labelEn: string;
+    hintBn: string;
+    hintEn: string;
+  }>;
+  overviewTotals?: AdminVendorOverviewTotalsDTO;
   globalRules: {
     globalDefaultCommissionBp: number;
     globalEscrowHoldDays: number;

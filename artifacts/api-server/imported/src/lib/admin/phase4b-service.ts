@@ -510,6 +510,7 @@ export interface VendorKycDocument {
 
 export interface VendorControlEntry {
   capabilities: Record<string, boolean | number> | object;
+  visibility?: Record<string, boolean> | object;
   restrictionNoteBn?: string;
   updatedAt: string;
   updatedByUsername: string;

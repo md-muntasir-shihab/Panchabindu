@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
+import { Lock, MessageSquare, Send, ShieldCheck, Store } from 'lucide-react';
 import { adminFetch } from '@/lib/admin/admin-fetch';
 import { localizedFetch } from '@/lib/i18n/localized-fetch';
 import { Skeleton } from '@/components/ui/primitives';
@@ -34,6 +36,7 @@ export function SupportPanel({
   vendors?: VendorLookupItem[];
 }) {
   const t = React.useCallback((bn: string, en: string) => (locale === 'bn' ? bn : en), [locale]);
+  const reduceMotion = useReducedMotion();
   const url = mode === 'vendor' ? '/api/vendor/support' : '/api/admin/vendor-support';
   const fetcher = React.useCallback(
     (input: RequestInfo | URL, init?: RequestInit) =>
@@ -55,12 +58,25 @@ export function SupportPanel({
     return map;
   }, [vendors]);
 
+  const counts = React.useMemo(() => {
+    let open = 0;
+    let awaitingVendorReply = 0;
+    for (const ticket of tickets) {
+      if (ticket.status === 'open') {
+        open += 1;
+        const last = ticket.messages[ticket.messages.length - 1];
+        if (last && last.sender !== mode) awaitingVendorReply += 1;
+      }
+    }
+    return { total: tickets.length, open, closed: tickets.length - open, awaitingReply: awaitingVendorReply };
+  }, [tickets, mode]);
+
   const input =
     'block w-full min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 text-base md:text-sm text-ink focus:outline-none focus:border-ink';
   const textarea =
     'block w-full min-h-[88px] rounded-[var(--radius-md)] border border-border bg-bg px-3 py-2 text-base md:text-sm text-ink focus:outline-none focus:border-ink';
   const button =
-    'min-h-[44px] rounded-[var(--radius-md)] border border-border px-3 text-xs font-medium text-ink hover:bg-bg disabled:opacity-50 transition-colors cursor-pointer';
+    'min-h-[44px] rounded-[var(--radius-md)] border border-border px-3.5 text-xs font-semibold text-ink hover:bg-bg disabled:opacity-50 transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0';
 
   const mountedRef = React.useRef(true);
   React.useEffect(() => {
@@ -138,13 +154,32 @@ export function SupportPanel({
 
   return (
     <section className="space-y-4 rounded-[var(--radius-md)] border border-border bg-surface p-4 text-sm">
-      <div>
-        <h2 className="font-semibold text-ink">{t('ভেন্ডর সহায়তা', 'Vendor support')}</h2>
-        <p className="text-xs text-muted mt-1">
-          {t(
-            'পাসওয়ার্ড, পরিচয়পত্র বা ব্যাংক তথ্য পাঠাবেন না। এটি সাধারণ সহায়তা; আনুষ্ঠানিক বিরোধ নিষ্পত্তি নয়।',
-            'Do not send passwords, identity documents or bank details. This is general support, not a formal dispute process.'
-          )}
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
+        <div>
+          <h2 className="flex items-center gap-2 font-bold text-ink">
+            <MessageSquare className="h-4 w-4 text-ink" aria-hidden="true" />
+            <span>{t('ভেন্ডর সহায়তা কেন্দ্র', 'Vendor Support Desk')}</span>
+          </h2>
+          <p className="mt-1 text-xs text-muted">
+            {t(
+              'পাসওয়ার্ড, পরিচয়পত্র বা ব্যাংক তথ্য পাঠাবেন না। এটি সাধারণ সহায়তা; আনুষ্ঠানিক বিরোধ নিষ্পত্তি নয়।',
+              'Do not send passwords, identity documents or bank details. This is general support, not a formal dispute process.'
+            )}
+          </p>
+        </div>
+
+        <p className="font-mono text-xs text-muted tabular-nums">
+          {t('মোট', 'Total')}: <strong className="text-ink">{counts.total}</strong>
+          {' · '}
+          {t('খোলা', 'Open')}: <strong className="text-ink">{counts.open}</strong>
+          {counts.awaitingReply > 0 ? (
+            <>
+              {' · '}
+              <span className="font-semibold text-warning">
+                {t('নতুন উত্তর', 'New reply')}: {counts.awaitingReply}
+              </span>
+            </>
+          ) : null}
         </p>
       </div>
 
@@ -160,34 +195,49 @@ export function SupportPanel({
             }
             void send({ action: 'create', subject: cleanSubject, text: cleanText });
           }}
-          className="space-y-2.5"
+          className="space-y-3 rounded-[var(--radius-md)] border border-border bg-bg p-3.5"
         >
-          <label className="block text-xs text-ink">
-            {t('বিষয়', 'Subject')}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2 text-xs font-medium text-ink">
+              <label htmlFor="support-ticket-subject">{t('বিষয়', 'Subject')}</label>
+              <span className="font-mono text-[11px] text-muted tabular-nums">{subject.length}/160</span>
+            </div>
             <input
+              id="support-ticket-subject"
               required
               minLength={3}
               maxLength={160}
-              className={`${input} mt-1`}
+              className={`${input} bg-surface`}
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
+              placeholder={t('যেমন: পেআউট বা চালান সংক্রান্ত প্রশ্ন', 'e.g. Question about payout or challan')}
             />
-          </label>
-          <label className="block text-xs text-ink">
-            {t('বার্তা', 'Message')}
+          </div>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2 text-xs font-medium text-ink">
+              <label htmlFor="support-ticket-message">{t('বার্তা', 'Message')}</label>
+              <span className="font-mono text-[11px] text-muted tabular-nums">{text.length}/2000</span>
+            </div>
             <textarea
+              id="support-ticket-message"
               required
               minLength={3}
               maxLength={2000}
               rows={3}
-              className={`${textarea} mt-1`}
+              className={`${textarea} bg-surface`}
               value={text}
               onChange={(e) => setText(e.target.value)}
+              placeholder={t('বিস্তারিত লিখুন যাতে দ্রুত সমাধান করা যায়...', 'Describe clearly for quick resolution...')}
             />
-          </label>
-          <div className="flex flex-wrap items-center gap-3">
-            <button type="submit" className={button} disabled={busy}>
-              {t('টিকিট তৈরি করুন', 'Create ticket')}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="submit"
+              className="min-h-[44px] rounded-[var(--radius-md)] bg-ink px-4 text-xs font-semibold text-bg hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
+              disabled={busy}
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t('টিকিট তৈরি করুন', 'Create ticket')}</span>
             </button>
             <span className="text-xs text-muted">
               {t('একসাথে সর্বোচ্চ ২০টি খোলা টিকিট।', 'At most 20 open tickets at a time.')}
@@ -197,76 +247,116 @@ export function SupportPanel({
       )}
 
       {notice && (
-        <p role="status" className="text-xs text-ink border border-border rounded-[var(--radius-md)] bg-bg px-3 py-2">
+        <p role="status" className="text-xs font-medium text-ink border border-border rounded-[var(--radius-md)] bg-bg px-3 py-2.5">
           {notice}
         </p>
       )}
 
       {loading ? (
         <div className="space-y-2" aria-busy="true" aria-label={t('লোড হচ্ছে…', 'Loading…')}>
-          <Skeleton className="h-12 w-full" />
-          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-16 w-full" />
         </div>
       ) : tickets.length === 0 ? (
-        <p className="text-xs text-muted">{t('কোনো টিকিট নেই।', 'No tickets yet.')}</p>
+        <p className="rounded-[var(--radius-md)] border border-border bg-bg px-4 py-6 text-center text-xs text-muted">
+          {t('কোনো সাপোর্ট টিকিট নেই।', 'No support tickets yet.')}
+        </p>
       ) : (
         <ul className="space-y-3">
-          {tickets.map((ticket) => {
+          {tickets.map((ticket, index) => {
             const vendorInfo = ticket.vendorId ? vendorMap.get(ticket.vendorId) : undefined;
+            const lastMsg = ticket.messages[ticket.messages.length - 1];
+            const hasNewResponse = ticket.status === 'open' && lastMsg && lastMsg.sender !== mode;
+
             return (
-              <li
+              <motion.li
                 key={ticket.ticketId}
-                className="space-y-2.5 rounded-[var(--radius-md)] border border-border p-3"
+                initial={reduceMotion ? false : { opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={reduceMotion ? { duration: 0 } : { duration: 0.2, delay: Math.min(index * 0.03, 0.15) }}
+                className="space-y-3 rounded-[var(--radius-md)] border border-border bg-bg p-3.5"
               >
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="font-semibold text-ink break-words">{ticket.subject}</h3>
-                  <span className="text-xs text-muted tabular-nums">
-                    {ticket.status === 'open' ? t('খোলা', 'Open') : t('বন্ধ', 'Closed')} ·{' '}
-                    {new Date(ticket.updatedAt).toLocaleString(locale === 'bn' ? 'bn-BD' : 'en-GB')}
-                  </span>
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/70 pb-2.5">
+                  <div className="min-w-0 space-y-0.5">
+                    <h3 className="font-bold text-ink break-words">{ticket.subject}</h3>
+                    {mode === 'admin' && (
+                      <p className="text-xs text-muted">
+                        {vendorInfo
+                          ? `${locale === 'bn' ? vendorInfo.businessNameBn : vendorInfo.businessNameEn || vendorInfo.businessNameBn} · ${vendorInfo.vendorCode}`
+                          : `${t('ভেন্ডর ID', 'Vendor ID')}: ${ticket.vendorId ?? '—'}`}
+                      </p>
+                    )}
+                  </div>
+                  <div className="text-right text-xs font-mono tabular-nums text-muted">
+                    <span className={ticket.status === 'open' ? (hasNewResponse ? 'font-bold text-warning' : 'font-semibold text-success') : 'text-muted'}>
+                      {ticket.status === 'closed'
+                        ? t('বন্ধ', 'Closed')
+                        : hasNewResponse
+                        ? t('নতুন উত্তর এসেছে', 'New reply')
+                        : t('খোলা', 'Open')}
+                    </span>
+                    {' · '}
+                    <span>{ticket.messages.length} {t('বার্তা', 'msgs')}</span>
+                    {' · '}
+                    <span>{new Date(ticket.updatedAt).toLocaleString(locale === 'bn' ? 'bn-BD' : 'en-GB')}</span>
+                  </div>
                 </div>
-                {mode === 'admin' && (
-                  <p className="text-xs text-muted">
-                    {vendorInfo
-                      ? `${locale === 'bn' ? vendorInfo.businessNameBn : vendorInfo.businessNameEn || vendorInfo.businessNameBn} · ${vendorInfo.vendorCode}`
-                      : `${t('ভেন্ডর ID', 'Vendor ID')}: ${ticket.vendorId ?? '—'}`}
-                  </p>
-                )}
+
                 <ol className="space-y-2">
-                  {ticket.messages.map((message) => (
-                    <li
-                      key={message.messageId}
-                      className="rounded-[var(--radius-sm)] bg-bg p-2.5 text-xs border border-border/60"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-muted mb-1">
-                        <strong className="text-ink">
-                          {message.sender === 'admin' ? t('অ্যাডমিন', 'Admin') : t('ভেন্ডর', 'Vendor')}
-                        </strong>
-                        <span className="tabular-nums">
-                          {new Date(message.createdAt).toLocaleString(locale === 'bn' ? 'bn-BD' : 'en-GB')}
-                        </span>
-                      </div>
-                      <p className="whitespace-pre-wrap break-words text-ink">{message.text}</p>
-                    </li>
-                  ))}
+                  {ticket.messages.map((message) => {
+                    const isAdminMsg = message.sender === 'admin';
+                    return (
+                      <li
+                        key={message.messageId}
+                        className={`rounded-[var(--radius-sm)] border p-3 text-xs ${
+                          isAdminMsg
+                            ? 'border-ink/25 bg-surface ml-0 sm:ml-4'
+                            : 'border-border bg-bg mr-0 sm:mr-4'
+                        }`}
+                      >
+                        <div className="mb-1 flex items-center justify-between gap-2 text-muted">
+                          <strong className="inline-flex items-center gap-1.5 text-ink">
+                            {isAdminMsg ? (
+                              <ShieldCheck className="h-3.5 w-3.5 text-ink" aria-hidden="true" />
+                            ) : (
+                              <Store className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                            )}
+                            {isAdminMsg ? t('অ্যাডমিন টিম', 'Admin Team') : t('ভেন্ডর', 'Vendor')}
+                          </strong>
+                          <span className="font-mono text-[11px] tabular-nums">
+                            {new Date(message.createdAt).toLocaleString(locale === 'bn' ? 'bn-BD' : 'en-GB')}
+                          </span>
+                        </div>
+                        <p className="whitespace-pre-wrap break-words text-ink leading-relaxed">{message.text}</p>
+                      </li>
+                    );
+                  })}
                 </ol>
-                {ticket.status === 'open' && (
-                  <div className="space-y-2 pt-1">
+
+                {ticket.status === 'closed' ? (
+                  <p className="flex items-center gap-1.5 text-xs text-muted pt-1">
+                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t('এই টিকিটটি বন্ধ ও আর্কাইভ করা হয়েছে।', 'This ticket is closed and archived.')}
+                  </p>
+                ) : (
+                  <div className="space-y-2 border-t border-border/70 pt-2.5">
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
+                        const replyText = (replies[ticket.ticketId] || '').trim();
+                        if (!replyText) return;
                         void send({
                           action: 'reply',
                           ticketId: ticket.ticketId,
-                          text: replies[ticket.ticketId] || '',
+                          text: replyText,
                         });
                       }}
                       className="space-y-2"
                     >
-                      <label className="block text-xs text-ink">
-                        {t('উত্তর', 'Reply')}
+                      <label className="block text-xs font-medium text-ink">
+                        {t('উত্তর লিখুন', 'Reply')}
                         <textarea
-                          className={`${textarea} mt-1`}
+                          className={`${textarea} mt-1 bg-surface`}
                           required
                           rows={2}
                           maxLength={2000}
@@ -274,14 +364,16 @@ export function SupportPanel({
                           onChange={(e) =>
                             setReplies((old) => ({ ...old, [ticket.ticketId]: e.target.value }))
                           }
+                          placeholder={t('আপনার উত্তর লিখুন...', 'Write your reply...')}
                         />
                       </label>
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="submit"
                           className={button}
-                          disabled={busy || ticket.messages.length >= 100}
+                          disabled={busy || ticket.messages.length >= 100 || !(replies[ticket.ticketId] || '').trim()}
                         >
+                          <Send className="h-3.5 w-3.5" aria-hidden="true" />
                           {t('উত্তর পাঠান', 'Send reply')}
                         </button>
                         {mode === 'admin' &&
@@ -289,7 +381,7 @@ export function SupportPanel({
                             <div className="inline-flex items-center gap-2">
                               <button
                                 type="button"
-                                className="min-h-[44px] rounded-[var(--radius-md)] border border-danger bg-danger/10 px-3 text-xs font-semibold text-danger"
+                                className="min-h-[44px] rounded-[var(--radius-md)] border border-danger bg-danger/10 px-3 text-xs font-semibold text-danger whitespace-nowrap"
                                 disabled={busy}
                                 onClick={() =>
                                   void send({ action: 'close', ticketId: ticket.ticketId })
@@ -328,7 +420,7 @@ export function SupportPanel({
                     )}
                   </div>
                 )}
-              </li>
+              </motion.li>
             );
           })}
         </ul>
@@ -336,3 +428,4 @@ export function SupportPanel({
     </section>
   );
 }
+

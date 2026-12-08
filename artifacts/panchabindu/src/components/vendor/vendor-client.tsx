@@ -13,12 +13,10 @@ import { TwoFactorSetup } from '@/components/security/two-factor-setup';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
-  ClipboardList,
   Coins,
   LayoutDashboard,
   MessageSquare,
   Package,
-  ReceiptText,
   RefreshCw,
   ShieldCheck,
   Store,
@@ -31,11 +29,9 @@ import { formatPoishaToBdt } from '@/lib/money';
 import { Badge, Button, Card, Input, Skeleton } from '@/components/ui/primitives';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import { cn } from '@/lib/utils';
-import { CommissionHistoryTab } from '@/components/vendor/commission-history-tab';
 import {
   DashboardTab,
   EarningsTab,
-  OrdersTab,
   ProductsTab,
   ProfileTab,
   parseTaka,
@@ -53,9 +49,7 @@ const CSRF_KEY = 'bg_vendor_csrf_token';
 export type VendorTabKey =
   | 'overview'
   | 'products'
-  | 'orders'
   | 'earnings'
-  | 'commissions'
   | 'support'
   | 'profile';
 
@@ -69,14 +63,7 @@ interface TabDef {
 const TABS: TabDef[] = [
   { key: 'overview', labelBn: 'ড্যাশবোর্ড', labelEn: 'Dashboard', icon: <LayoutDashboard className="h-4 w-4 shrink-0" aria-hidden="true" /> },
   { key: 'products', labelBn: 'পণ্য ও ইতিহাস', labelEn: 'Products & History', icon: <Package className="h-4 w-4 shrink-0" aria-hidden="true" /> },
-  { key: 'orders', labelBn: 'অর্ডার ও রিটার্ন', labelEn: 'Orders & Returns', icon: <ClipboardList className="h-4 w-4 shrink-0" aria-hidden="true" /> },
-  { key: 'earnings', labelBn: 'আয় ও এসক্রো', labelEn: 'Earnings & Escrow', icon: <Coins className="h-4 w-4 shrink-0" aria-hidden="true" /> },
-  {
-    key: 'commissions',
-    labelBn: 'কমিশন হিস্টোরি',
-    labelEn: 'Commission History',
-    icon: <ReceiptText className="h-4 w-4 shrink-0" aria-hidden="true" />,
-  },
+  { key: 'earnings', labelBn: 'আর্নিং', labelEn: 'Earnings', icon: <Coins className="h-4 w-4 shrink-0" aria-hidden="true" /> },
   { key: 'support', labelBn: 'সহায়তা', labelEn: 'Support', icon: <MessageSquare className="h-4 w-4 shrink-0" aria-hidden="true" /> },
   { key: 'profile', labelBn: 'প্রোফাইল', labelEn: 'Profile', icon: <Store className="h-4 w-4 shrink-0" aria-hidden="true" /> },
 ];
@@ -526,15 +513,17 @@ export function VendorClient() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              className="whitespace-nowrap shrink-0"
-              leftIcon={<Wallet className="h-4 w-4" aria-hidden="true" />}
-              onClick={openPayoutDrawer}
-            >
-              {t('পেআউট অনুরোধ', 'Request Payout')}
-            </Button>
+            {capabilities.canRequestPayout && (
+              <Button
+                variant="primary"
+                size="sm"
+                className="whitespace-nowrap shrink-0"
+                leftIcon={<Wallet className="h-4 w-4" aria-hidden="true" />}
+                onClick={openPayoutDrawer}
+              >
+                {t('পেআউট অনুরোধ', 'Request Payout')}
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -576,10 +565,8 @@ export function VendorClient() {
               const badge =
                 item.key === 'products'
                   ? counters.lowStockVariants
-                  : item.key === 'orders'
-                  ? counters.openOrders
                   : item.key === 'earnings'
-                  ? counters.pendingPayouts
+                  ? counters.pendingPayouts + counters.openOrders
                   : item.key === 'support'
                   ? counters.openSupportTickets
                   : 0;
@@ -628,8 +615,6 @@ export function VendorClient() {
         {tab === 'overview' && (
           <DashboardTab
             workspace={workspace}
-            onNavigate={setTab}
-            onOpenPayout={openPayoutDrawer}
             t={t}
             num={num}
             money={money}
@@ -639,12 +624,8 @@ export function VendorClient() {
         {tab === 'products' && (
           <ProductsTab workspace={workspace} send={send} busy={busy} t={t} num={num} money={money} bn={bn} />
         )}
-        {tab === 'orders' && <OrdersTab workspace={workspace} t={t} num={num} money={money} bn={bn} />}
         {tab === 'earnings' && (
           <EarningsTab workspace={workspace} onOpenPayout={openPayoutDrawer} t={t} num={num} money={money} bn={bn} />
-        )}
-        {tab === 'commissions' && (
-          <CommissionHistoryTab workspace={workspace} t={t} num={num} money={money} bn={bn} />
         )}
         {tab === 'support' && <SupportPanel locale={locale} mode="vendor" />}
         {tab === 'profile' && (
@@ -657,7 +638,6 @@ export function VendorClient() {
               num={num}
               money={money}
               bn={bn}
-              onNavigate={setTab}
             />
             <KycPanel locale={locale} mode="vendor" />
             <AccountSecurity

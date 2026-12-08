@@ -1225,3 +1225,180 @@ test('vendor portal hardening: URL validation, mass assignment strictness, suppo
     );
   }
 });
+
+test('server-side vendor visibility flags redact restricted workspace modules and reset cleanly', async () => {
+  const admin = adminSession();
+  const vendor = vendorSession();
+  const targetVendorId = vendor.actor.vendorId!;
+
+  const updateRes = await postAdminVendors(
+    vendorRequest('/api/admin/vendors', {
+      method: 'POST',
+      token: admin.token,
+      csrf: admin.csrf,
+      body: {
+        operation: 'set_visibility',
+        vendorId: targetVendorId,
+        visibility: {
+          canViewOrders: false,
+          canViewEarningsLedger: false,
+          canViewCommissionDetails: false,
+          canViewPerformanceScorecard: false,
+        },
+      },
+    })
+  );
+  assert.equal(updateRes.status, 200);
+
+  try {
+    const wsRes = await getWorkspace(vendorRequest('/api/vendor/workspace', { token: vendor.token }));
+    assert.equal(wsRes.status, 200);
+    const body = (await wsRes.json()) as {
+      workspace: {
+        visibility: {
+          canViewOrders: boolean;
+          canViewEarningsLedger: boolean;
+          canViewCommissionDetails: boolean;
+          canViewPerformanceScorecard: boolean;
+        };
+        orders: unknown[];
+        ledger: unknown[];
+        commissionHistory: { entries: unknown[]; totals: { entries: number } };
+        scorecard: unknown;
+      };
+    };
+    assert.equal(JSON.stringify(body).includes('vendorId"'), false, 'visibility DTO must never expose vendorId');
+    assert.equal(body.workspace.visibility.canViewOrders, false);
+    assert.equal(body.workspace.visibility.canViewEarningsLedger, false);
+    assert.equal(body.workspace.visibility.canViewCommissionDetails, false);
+    assert.equal(body.workspace.visibility.canViewPerformanceScorecard, false);
+    assert.deepEqual(body.workspace.orders, []);
+    assert.deepEqual(body.workspace.ledger, []);
+    assert.deepEqual(body.workspace.commissionHistory.entries, []);
+    assert.equal(body.workspace.commissionHistory.totals.entries, 0);
+    assert.equal(body.workspace.scorecard, null);
+  } finally {
+    await postAdminVendors(
+      vendorRequest('/api/admin/vendors', {
+        method: 'POST',
+        token: admin.token,
+        csrf: admin.csrf,
+        body: { operation: 'reset_capabilities', vendorId: targetVendorId },
+      })
+    );
+  }
+});
+
+test('admin bulk CSV and JSON export and dry-run/commit import preserve idempotency and formula safety', async () => {
+  const { readPhase4BStore, writePhase4BStore } = await import('@/src/lib/admin/phase4b-service');
+  const admin = adminSession();
+  const vendor = vendorSession();
+  const store = readPhase4BStore();
+  const prevVendors = [...store.vendors];
+  const prevLedger = [...store.vendorLedger];
+
+  try {
+    // 1. Export CSV and JSON
+    const csvRes = await getAdminVendors(
+      vendorRequest('/api/admin/vendors?export=csv&dataset=profiles', { token: admin.token })
+    );
+    assert.equal(csvRes.status, 200);
+    const csvText = await csvRes.text();
+    assert.ok(csvText.includes('vendorCode'));
+    assert.ok(csvText.includes('VND-001'));
+
+    const jsonRes = await getAdminVendors(
+      vendorRequest('/api/admin/vendors?export=json&dataset=ledger', { token: admin.token })
+    );
+    assert.equal(jsonRes.status, 200);
+    const jsonBody = (await jsonRes.json()) as { dataset: string; records: unknown[] };
+    assert.equal(jsonBody.dataset, 'ledger');
+    assert.ok(Array.isArray(jsonBody.records) && jsonBody.records.length > 0);
+
+    // Non-super-admin cannot export
+    assert.equal(
+      (await getAdminVendors(vendorRequest('/api/admin/vendors?export=csv&dataset=profiles', { token: vendor.token }))).status,
+      403
+    );
+
+    // 2. Dry-run CSV bulk ledger import (detects duplicate and valid row)
+    const dryRes = await postAdminVendors(
+      vendorRequest('/api/admin/vendors', {
+        method: 'POST',
+        token: admin.token,
+        csrf: admin.csrf,
+        body: {
+          operation: 'bulk_import',
+          dataset: 'ledger',
+          format: 'csv',
+          dryRun: true,
+          content: [
+            'vendorCode,escrowBucket,direction,amountPoisha,referenceNo,descriptionBn',
+            'VND-001,available,credit,25000,BULK-REF-901,বাল্ক টেস্ট ক্রেডিট',
+            'VND-001,available,credit,25000,BULK-REF-901,একই রেফারেন্স ডুপ্লিকেট',
+          ].join('\n'),
+        },
+      })
+    );
+    assert.equal(dryRes.status, 200);
+    const dryBody = (await dryRes.json()) as {
+      validCount: number;
+      duplicateSkippedCount: number;
+      committedCount: number;
+    };
+    assert.equal(dryBody.validCount, 1);
+    assert.equal(dryBody.duplicateSkippedCount, 1);
+    assert.equal(dryBody.committedCount, 0);
+
+    // 3. Commit valid row
+    const commitRes = await postAdminVendors(
+      vendorRequest('/api/admin/vendors', {
+        method: 'POST',
+        token: admin.token,
+        csrf: admin.csrf,
+        body: {
+          operation: 'bulk_import',
+          dataset: 'ledger',
+          format: 'csv',
+          dryRun: false,
+          content: [
+            'vendorCode,escrowBucket,direction,amountPoisha,referenceNo,descriptionBn',
+            'VND-001,available,credit,25000,BULK-REF-901,বাল্ক টেস্ট ক্রেডিট',
+          ].join('\n'),
+        },
+      })
+    );
+    assert.equal(commitRes.status, 200);
+    const commitBody = (await commitRes.json()) as { committedCount: number };
+    assert.equal(commitBody.committedCount, 1);
+
+    // Re-running with same referenceNo skips cleanly as duplicate
+    const retryRes = await postAdminVendors(
+      vendorRequest('/api/admin/vendors', {
+        method: 'POST',
+        token: admin.token,
+        csrf: admin.csrf,
+        body: {
+          operation: 'bulk_import',
+          dataset: 'ledger',
+          format: 'csv',
+          dryRun: false,
+          content: [
+            'vendorCode,escrowBucket,direction,amountPoisha,referenceNo,descriptionBn',
+            'VND-001,available,credit,25000,BULK-REF-901,পুনরাবৃত্তি স্কিপ হবে',
+          ].join('\n'),
+        },
+      })
+    );
+    assert.equal(retryRes.status, 200);
+    const retryBody = (await retryRes.json()) as { duplicateSkippedCount: number; committedCount: number };
+    assert.equal(retryBody.duplicateSkippedCount, 1);
+    assert.equal(retryBody.committedCount, 0);
+  } finally {
+    const restore = readPhase4BStore();
+    restore.vendors = prevVendors;
+    restore.vendorLedger = prevLedger;
+    writePhase4BStore(restore);
+  }
+});
+

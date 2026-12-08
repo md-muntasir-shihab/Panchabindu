@@ -47,8 +47,14 @@ import type { VendorStatus } from '../../types/database.types';
 import {
   getVendorCapabilities,
   getVendorRestrictionNote,
+  getVendorVisibility,
   type VendorCapabilityFlags,
+  type VendorVisibilityFlags,
 } from './vendor-control';
+import {
+  computeVendorFinancialTotals,
+  maskPayoutAccount,
+} from './vendor-financial-core';
 import {
   appendVendorRequest,
   findPendingRequest,
@@ -287,6 +293,7 @@ export interface VendorEscrowSummaryDTO {
 export interface VendorWorkspaceDTO {
   profile: VendorProfileDTO;
   capabilities: VendorCapabilityFlags;
+  visibility: VendorVisibilityFlags;
   escrow: VendorEscrowSummaryDTO;
   counters: VendorCountersDTO;
   products: VendorProductDTO[];
@@ -329,12 +336,6 @@ export class VendorNotFoundError extends Error {
 
 export function isVendorNotFound(error: unknown): boolean {
   return error instanceof VendorNotFoundError;
-}
-
-function maskAccount(account: string): string {
-  const clean = account.trim();
-  if (clean.length <= 4) return '••••';
-  return `${'•'.repeat(Math.max(2, clean.length - 4))}${clean.slice(-4)}`;
 }
 
 function maskReviewerName(name: string): string {
@@ -480,7 +481,7 @@ function maskRequestPayload(payload: Record<string, unknown>): Record<string, un
   if (typeof payload.payoutAccountNo !== 'string' || !payload.payoutAccountNo.trim()) {
     return payload;
   }
-  return { ...payload, payoutAccountNo: maskAccount(payload.payoutAccountNo) };
+  return { ...payload, payoutAccountNo: maskPayoutAccount(payload.payoutAccountNo) };
 }
 
 function toRequestDTO(request: VendorSelfServiceRequestRecord): VendorRequestDTO {
@@ -648,7 +649,7 @@ export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspace
         feePoisha,
         netPaidPoisha,
         payoutMethodBn: payout.payoutMethodBn,
-        payoutAccountMasked: maskAccount(payout.payoutAccountNo),
+        payoutAccountMasked: maskPayoutAccount(payout.payoutAccountNo),
         status: payout.status,
         rejectionReasonBn: payout.rejectionReasonBn,
         paymentTrxId: payout.paymentTrxId,
@@ -675,30 +676,12 @@ export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspace
     maturesAt: entry.maturesAt,
   }));
 
-  const totalEarnedPoisha = Math.max(
-    0,
-    escrowEntries
-      .filter(
-        (e) =>
-          !['PAYOUT_HOLD', 'PAYOUT_HOLD_RELEASE', 'PAYOUT_DISBURSED'].includes(e.entryType)
-      )
-      .reduce((sum, e) => sum + e.amountPoisha, 0)
-  );
-  const totalPaidPoisha = payouts
-    .filter((p) => p.status === 'paid')
-    .reduce((sum, p) => sum + p.requestedAmountPoisha, 0);
-  const unpaidHeldPayoutsPoisha = payouts
-    .filter((p) => p.status === 'requested' || p.status === 'approved')
-    .reduce((sum, p) => sum + p.requestedAmountPoisha, 0);
-  // escrow.availablePoisha already includes negative POST_PAYOUT_CLAWBACK entries,
-  // so subtracting clawbackDebtPoisha again would double-count debt.
-  const totalOwedPoisha = Math.max(
-    0,
-    escrow.pendingPoisha +
-      escrow.lockedPoisha +
-      escrow.availablePoisha +
-      unpaidHeldPayoutsPoisha
-  );
+  const { totalEarnedPoisha, totalPaidPoisha, totalOwedPoisha } =
+    computeVendorFinancialTotals({
+      balance: escrow,
+      entries: escrowEntries,
+      payouts,
+    });
 
   const scorecardRow = computeVendorPerformanceScorecards().find(
     (row) => row.vendorId === profile.vendorId
@@ -723,6 +706,65 @@ export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspace
     (ticket) => ticket.vendorId === profile.vendorId && ticket.status === 'open'
   ).length;
 
+  const visibility = getVendorVisibility(profile.vendorId);
+
+  const visibleOrders = visibility.canViewOrders ? orders : [];
+  const visibleReturns = visibility.canViewReturns
+    ? p4b.returnResolutions
+        .filter((item) => item.vendorId === profile.vendorId)
+        .map((item) => ({
+          returnId: item.returnId,
+          orderNo: item.orderNo,
+          faultType: item.faultType,
+          quantity: item.quantity,
+          vendorDebitPoisha: item.vendorDebitPoisha,
+          restockQuantity: item.restockQuantity,
+          createdAt: item.createdAt,
+        }))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    : [];
+  const visibleLedger = visibility.canViewEarningsLedger ? ledger : [];
+  const visiblePayouts = visibility.canViewPayoutHistory ? payouts : [];
+  const visibleLots = visibility.canViewStockHistory ? lots : [];
+  const visibleReviews = visibility.canViewApprovedReviews ? approvedReviews : [];
+  const visibleCommissionHistory: VendorCommissionHistoryDTO = visibility.canViewCommissionDetails
+    ? commissionHistory
+    : {
+        generatedAt: commissionHistory.generatedAt,
+        entries: [],
+        totals: {
+          entries: 0,
+          units: 0,
+          grossSalePoisha: 0,
+          discountPoisha: 0,
+          netSalePoisha: 0,
+          commissionPoisha: 0,
+          effectiveCommissionBp: 0,
+          payablePoisha: 0,
+          settledPoisha: 0,
+          unsettledPoisha: 0,
+          returnDebitPoisha: 0,
+          firstOrderAt: null,
+          lastOrderAt: null,
+        },
+        months: [],
+        products: [],
+        truncated: false,
+      };
+  const visibleScorecard =
+    visibility.canViewPerformanceScorecard && scorecardRow
+      ? {
+          ...sanitizeScorecard(scorecardRow),
+          averageRatingBp:
+            visibleReviews.length > 0
+              ? Math.round(
+                  (visibleReviews.reduce((s, r) => s + r.rating, 0) * 100) /
+                    visibleReviews.length
+                )
+              : 0,
+        }
+      : null;
+
   return {
     profile: {
       vendorCode: profile.vendorCode,
@@ -731,7 +773,7 @@ export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspace
       ownerNameBn: profile.ownerNameBn,
       contactPhone: profile.contactPhone,
       payoutMethodBn: profile.payoutMethodBn,
-      payoutAccountMasked: maskAccount(profile.payoutAccountNo),
+      payoutAccountMasked: maskPayoutAccount(profile.payoutAccountNo),
       status: profile.status,
       defaultCommissionBp: profile.defaultCommissionBp,
       escrowHoldDaysOverride: profile.escrowHoldDaysOverride,
@@ -744,6 +786,7 @@ export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspace
       restrictionNoteBn: getVendorRestrictionNote(profile.vendorId),
     },
     capabilities: getVendorCapabilities(profile.vendorId),
+    visibility,
     // Dropped vendorId on purpose: the vendor's own tenant key is not needed client-side.
     escrow: {
       pendingPoisha: escrow.pendingPoisha,
@@ -760,18 +803,18 @@ export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspace
       activeProducts: ownProducts.filter((product) => product.status === 'active').length,
       draftProducts: ownProducts.filter((product) => product.status === 'draft').length,
       lowStockVariants,
-      pendingLots: lots.filter((lot) => lot.status === 'pending_qc').length,
+      pendingLots: visibleLots.filter((lot) => lot.status === 'pending_qc').length,
       pendingProposals: proposals.filter((proposal) => proposal.status === 'pending_review').length,
-      pendingPayouts: payouts.filter(
+      pendingPayouts: visiblePayouts.filter(
         (payout) => payout.status === 'requested' || payout.status === 'approved'
       ).length,
-      openOrders: orders.filter((order) => OPEN_ORDER_STATUSES.includes(order.status)).length,
+      openOrders: visibleOrders.filter((order) => OPEN_ORDER_STATUSES.includes(order.status)).length,
       openSupportTickets,
-      approvedReviews: approvedReviews.length,
+      approvedReviews: visibleReviews.length,
     },
     products: ownProducts.map((product) => {
       const dto = toProductDTO(product, erp.categories);
-      const prodApproved = approvedReviews.filter((r) => r.productId === product.productId);
+      const prodApproved = visibleReviews.filter((r) => r.productId === product.productId);
       const avgBp =
         prodApproved.length > 0
           ? Math.round((prodApproved.reduce((s, r) => s + r.rating, 0) * 100) / prodApproved.length)
@@ -782,30 +825,15 @@ export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspace
         ratingAvgBp: avgBp,
       };
     }),
-    orders,
-    commissionHistory,
-    returns: p4b.returnResolutions.filter(item => item.vendorId === profile.vendorId).map(item => ({
-      returnId: item.returnId, orderNo: item.orderNo, faultType: item.faultType,
-      quantity: item.quantity, vendorDebitPoisha: item.vendorDebitPoisha,
-      restockQuantity: item.restockQuantity, createdAt: item.createdAt,
-    })).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    ledger,
-    payouts,
-    lots,
+    orders: visibleOrders,
+    commissionHistory: visibleCommissionHistory,
+    returns: visibleReturns,
+    ledger: visibleLedger,
+    payouts: visiblePayouts,
+    lots: visibleLots,
     proposals,
-    approvedReviews,
-    scorecard: scorecardRow
-      ? {
-          ...sanitizeScorecard(scorecardRow),
-          averageRatingBp:
-            approvedReviews.length > 0
-              ? Math.round(
-                  (approvedReviews.reduce((s, r) => s + r.rating, 0) * 100) /
-                    approvedReviews.length
-                )
-              : 0,
-        }
-      : null,
+    approvedReviews: visibleReviews,
+    scorecard: visibleScorecard,
     selfServiceRequests: listVendorRequests(profile.vendorId).map(toRequestDTO),
     categories: erp.categories
       .filter((category) => category.isActive !== false)

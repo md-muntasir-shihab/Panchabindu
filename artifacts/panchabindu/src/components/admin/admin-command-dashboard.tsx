@@ -994,7 +994,7 @@ export function AdminCommandDashboard({
           icon: <Store className="w-4 h-4" aria-hidden="true" />,
           tone: 'info',
           hint: bn ? 'এসক্রোতে' : 'in escrow',
-          onClick: () => onNavigate('vendor_payouts'),
+          onClick: () => onNavigate('vendors'),
         },
         {
           index: 4,
@@ -1328,7 +1328,7 @@ export function AdminCommandDashboard({
 
               <button
                 type="button"
-                onClick={() => onNavigate('vendor_payouts')}
+                onClick={() => onNavigate('vendors')}
                 className="min-h-[68px] p-3 text-left border border-border rounded-[var(--radius-md)] bg-surface hover:border-ink transition-colors cursor-pointer flex items-center justify-between gap-2"
               >
                 <div className="min-w-0">
@@ -1340,7 +1340,7 @@ export function AdminCommandDashboard({
 
               <button
                 type="button"
-                onClick={() => onNavigate('vendors_hub')}
+                onClick={() => onNavigate('vendors')}
                 className="min-h-[68px] p-3 text-left border border-border rounded-[var(--radius-md)] bg-surface hover:border-ink transition-colors cursor-pointer flex items-center justify-between gap-2"
               >
                 <div className="min-w-0">
@@ -1964,7 +1964,7 @@ export function AdminCommandDashboard({
           )}
           <button
             type="button"
-            onClick={() => onNavigate('vendor_payouts')}
+            onClick={() => onNavigate('vendors')}
             className="inline-flex min-h-[32px] items-center gap-1 text-[11px] font-semibold text-ink underline underline-offset-4 cursor-pointer"
           >
             {bn ? 'পেআউট লেজার খুলুন' : 'Open payout ledger'}

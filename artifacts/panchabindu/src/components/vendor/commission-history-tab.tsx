@@ -92,6 +92,7 @@ export function CommissionHistoryTab({
         <Button
           variant="outline"
           size="sm"
+          className="min-h-[44px] whitespace-nowrap shrink-0"
           onClick={() =>
             downloadCommissionCsv(
               visible,
@@ -109,12 +110,12 @@ export function CommissionHistoryTab({
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         {kpis.map((kpi) => (
           <Card key={kpi.label} surface="surface" padding="sm" className="space-y-1">
-            <p className="flex items-center gap-1.5 text-[11px] text-muted">
+            <p className="flex items-center gap-1.5 text-[11px] font-semibold text-muted">
               {kpi.icon}
               {kpi.label}
             </p>
-            <p className="font-bold tabular-nums text-ink">{kpi.value}</p>
-            <p className="text-[11px] text-muted">{kpi.hint}</p>
+            <p className="font-mono text-base font-bold tabular-nums text-ink">{kpi.value}</p>
+            <p className="text-[11px] text-muted tabular-nums">{kpi.hint}</p>
           </Card>
         ))}
       </div>

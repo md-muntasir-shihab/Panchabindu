@@ -84,6 +84,7 @@ import type {
   AdminVendorRequestDTO,
   AdminVendorRowDTO,
   VendorCapabilityFlags,
+  VendorVisibilityFlags,
 } from '@/lib/vendor/vendor-types';
 
 export type VendorsHubSubTab = 'directory' | 'approvals' | 'ledger_supply' | 'performance' | 'commissions';
@@ -123,7 +124,7 @@ export interface VendorsHubPanelProps {
   onClearFocusedVendor?: () => void;
 }
 
-type ProfileTab =
+export type ProfileTab =
   | 'overview'
   | 'permissions'
   | 'ledger_supply'
@@ -137,7 +138,7 @@ type ProfileTab =
 // different wording, so answers typed in this form never satisfied server validation.
 const ONBOARDING_15Q = VENDOR_ONBOARDING_15_QUESTIONS;
 
-const STATUS_META: Record<
+export const STATUS_META: Record<
   string,
   { bn: string; en: string; tone: 'success' | 'warning' | 'danger' | 'neutral' }
 > = {
@@ -1683,7 +1684,7 @@ export function VendorsHubPanel({
 // 360° VENDOR PROFILE DRAWER BODY
 // ---------------------------------------------------------------------------
 
-interface UnifiedVendorRow {
+export interface UnifiedVendorRow {
   profile: VendorProfileRecord;
   balance: VendorEscrowBalance;
   control: AdminVendorRowDTO | null;
@@ -1697,7 +1698,7 @@ interface UnifiedVendorRow {
   pendingRequests: number;
 }
 
-function Vendor360ProfileBody({
+export function Vendor360ProfileBody({
   locale,
   isSuperAdmin,
   currentUserRequiresTotp = false,
@@ -1776,9 +1777,12 @@ function Vendor360ProfileBody({
     activationReason: '',
   });
 
-  // Permissions State
+  // Permissions & Visibility State
   const [capDraft, setCapDraft] = React.useState<VendorCapabilityFlags | null>(
     vendor.control ? { ...vendor.control.capabilities } : null
+  );
+  const [visDraft, setVisDraft] = React.useState<VendorVisibilityFlags | null>(
+    vendor.control?.visibility ? { ...vendor.control.visibility } : null
   );
   const [maxProducts, setMaxProducts] = React.useState(
     vendor.control ? String(vendor.control.capabilities.maxActiveProducts) : '0'
@@ -1835,10 +1839,12 @@ function Vendor360ProfileBody({
     });
     if (vendor.control) {
       setCapDraft({ ...vendor.control.capabilities });
+      setVisDraft(vendor.control.visibility ? { ...vendor.control.visibility } : null);
       setMaxProducts(String(vendor.control.capabilities.maxActiveProducts));
       setRestrictionNote(vendor.control.restrictionNoteBn ?? '');
     } else {
       setCapDraft(null);
+      setVisDraft(null);
       setMaxProducts('0');
       setRestrictionNote('');
     }
@@ -2804,6 +2810,89 @@ function Vendor360ProfileBody({
                   {t('ডিফল্টে ফেরান', 'Reset to Default')}
                 </Button>
               </div>
+
+              {/* Server-Enforced Portal Section Visibility Switches */}
+              {visDraft && (controlSnapshot.visibilityLabels ?? []).length > 0 && (
+                <div className="space-y-3 border-t border-border pt-4">
+                  <div>
+                    <h4 className="text-xs font-bold text-ink">
+                      {t(
+                        'পোর্টাল দৃশ্যমানতা সুইচ (সার্ভার-নিয়ন্ত্রিত Visibility)',
+                        'Portal Visibility Switches (Server-Enforced)'
+                      )}
+                    </h4>
+                    <p className="mt-0.5 text-[11px] text-muted">
+                      {t(
+                        'যেকোনো সেকশন বন্ধ করলে ভেন্ডর পোর্টাল ও API থেকে ওই ডেটা সম্পূর্ণ লুকানো থাকবে।',
+                        'Turning off a section hides and redacts that data from the vendor portal and API.'
+                      )}
+                    </p>
+                  </div>
+
+                  <ul className="divide-y divide-border rounded-[var(--radius-md)] border border-border bg-bg">
+                    {(controlSnapshot.visibilityLabels ?? []).map((meta) => {
+                      const enabled = visDraft[meta.key] !== false;
+                      return (
+                        <li
+                          key={meta.key}
+                          className="flex items-center justify-between gap-3 px-3.5 py-2.5"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-ink">
+                              {t(meta.labelBn, meta.labelEn)}
+                            </p>
+                            <p className="text-[11px] text-muted">{t(meta.hintBn, meta.hintEn)}</p>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={enabled}
+                            aria-label={t(meta.labelBn, meta.labelEn)}
+                            onClick={() =>
+                              setVisDraft((curr) =>
+                                curr ? { ...curr, [meta.key]: !enabled } : curr
+                              )
+                            }
+                            className={cn(
+                              'inline-flex min-h-[36px] min-w-[68px] shrink-0 items-center justify-center gap-1 rounded-[var(--radius-sm)] border px-2.5 text-[11px] font-semibold cursor-pointer transition-colors',
+                              enabled
+                                ? 'border-success/60 bg-success/5 text-success'
+                                : 'border-danger/60 bg-danger/5 text-danger'
+                            )}
+                          >
+                            {enabled ? t('দৃশ্যমান', 'Visible') : t('লুকানো', 'Hidden')}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+
+                  <div>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      isLoading={busyAction === 'save-visibility'}
+                      onClick={() =>
+                        void onPostControl(
+                          'save-visibility',
+                          {
+                            operation: 'set_visibility',
+                            vendorId: vendor.profile.vendorId,
+                            visibility: visDraft,
+                          },
+                          {
+                            bn: 'ভেন্ডর পোর্টালের দৃশ্যমানতা সংরক্ষিত হয়েছে।',
+                            en: 'Vendor portal visibility settings saved.',
+                          }
+                        )
+                      }
+                      leftIcon={<Eye className="h-3.5 w-3.5" aria-hidden="true" />}
+                    >
+                      {t('দৃশ্যমানতা সংরক্ষণ করুন', 'Save Visibility')}
+                    </Button>
+                  </div>
+                </div>
+              )}
             </>
           )}
         </div>
@@ -3500,7 +3589,7 @@ function VendorKycReferencePanel({
 // ADMIN STOCK RECEIVING INTAKE FORM (Reusable in Queue & 360° Profile)
 // ---------------------------------------------------------------------------
 
-function AdminStockIntakeForm({
+export export function AdminStockIntakeForm({
   locale,
   isSuperAdmin = false,
   productVariants,
@@ -3692,7 +3781,7 @@ function AdminStockIntakeForm({
 // VENDOR PROFILE / ONBOARDING REQUEST ROW
 // ---------------------------------------------------------------------------
 
-function VendorRequestRow({
+export export function VendorRequestRow({
   request,
   locale,
   busy,
@@ -3810,7 +3899,7 @@ function VendorRequestRow({
 // UNIFIED NEW VENDOR ONBOARDING FORM (Quick Create + Optional 15Q)
 // ---------------------------------------------------------------------------
 
-function NewVendorForm({
+export export function NewVendorForm({
   locale,
   defaultCommissionBp,
   defaultHoldDays,
@@ -4163,7 +4252,7 @@ function NewVendorForm({
 // MULTI-SUPPLIER OFFERS & ORDER SPLIT (Compact Collapsible Tool)
 // ---------------------------------------------------------------------------
 
-function MultiSupplierOffersSection({
+export export function MultiSupplierOffersSection({
   locale,
   vendors,
   productVariants,

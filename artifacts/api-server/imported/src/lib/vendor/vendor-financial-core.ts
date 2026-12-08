@@ -1,0 +1,150 @@
+// src/lib/vendor/vendor-financial-core.ts
+// Single source of financial math, account masking, and spreadsheet-safe CSV/JSON
+// serialization & parsing shared across Admin Vendor Hub, Payout Register,
+// Vendor Workspace, and Bulk Import/Export routes.
+
+import type { Poisha, VendorEscrowBalance } from '../../types/domain';
+
+export function maskPayoutAccount(accountNo: string | null | undefined): string {
+  const clean = (accountNo ?? '').replace(/\s+/g, '').trim();
+  if (clean.length <= 4) return '••••';
+  return `${'•'.repeat(Math.max(2, clean.length - 4))}${clean.slice(-4)}`;
+}
+
+export interface VendorFinancialTotals {
+  totalEarnedPoisha: Poisha;
+  totalPaidPoisha: Poisha;
+  unpaidHeldPayoutsPoisha: Poisha;
+  totalOwedPoisha: Poisha;
+}
+
+const INTERNAL_PAYOUT_MOVEMENT_TYPES = new Set([
+  'PAYOUT_HOLD',
+  'PAYOUT_HOLD_RELEASE',
+  'PAYOUT_DISBURSED',
+]);
+
+export function computeVendorFinancialTotals(params: {
+  balance: VendorEscrowBalance;
+  entries: Array<{ entryType: string; amountPoisha: number }>;
+  payouts: Array<{ status: string; requestedAmountPoisha: number }>;
+}): VendorFinancialTotals {
+  const { balance, entries, payouts } = params;
+
+  const totalEarnedPoisha = Math.max(
+    0,
+    entries
+      .filter((entry) => !INTERNAL_PAYOUT_MOVEMENT_TYPES.has(entry.entryType))
+      .reduce((sum, entry) => sum + entry.amountPoisha, 0)
+  );
+
+  const totalPaidPoisha = payouts
+    .filter((payout) => payout.status === 'paid')
+    .reduce((sum, payout) => sum + payout.requestedAmountPoisha, 0);
+
+  const unpaidHeldPayoutsPoisha = payouts
+    .filter((payout) => payout.status === 'requested' || payout.status === 'approved')
+    .reduce((sum, payout) => sum + payout.requestedAmountPoisha, 0);
+
+  // balance.availablePoisha already accounts for negative POST_PAYOUT_CLAWBACK
+  // entries, so clawbackDebtPoisha is never subtracted a second time.
+  const totalOwedPoisha = Math.max(
+    0,
+    balance.pendingPoisha +
+      balance.lockedPoisha +
+      balance.availablePoisha +
+      unpaidHeldPayoutsPoisha
+  );
+
+  return {
+    totalEarnedPoisha,
+    totalPaidPoisha,
+    unpaidHeldPayoutsPoisha,
+    totalOwedPoisha,
+  };
+}
+
+/**
+ * Spreadsheet formula injection guard (RFC-4180 CSV + leading control/whitespace/fullwidth).
+ */
+export function escapeCsvTextCell(value: string | null | undefined): string {
+  const normalized = String(value ?? '').replace(/\r\n|\r|\n/g, ' ');
+  let firstVisibleIndex = 0;
+  while (
+    firstVisibleIndex < normalized.length &&
+    (normalized.charCodeAt(firstVisibleIndex) <= 0x20 ||
+      normalized.charCodeAt(firstVisibleIndex) === 0x7f)
+  ) {
+    firstVisibleIndex += 1;
+  }
+  const firstVisibleChar = normalized.charAt(firstVisibleIndex);
+  const needsPrefix =
+    normalized.startsWith('\t') ||
+    firstVisibleChar === '=' ||
+    firstVisibleChar === '+' ||
+    firstVisibleChar === '-' ||
+    firstVisibleChar === '@' ||
+    firstVisibleChar === '|' ||
+    firstVisibleChar === '\uFF1D' ||
+    firstVisibleChar === '\uFF0B' ||
+    firstVisibleChar === '\uFF0D' ||
+    firstVisibleChar === '\uFF20';
+  const safe = needsPrefix ? `'${normalized}` : normalized;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+export function buildCsvDocument(headers: string[], rows: Array<Array<string | number | null | undefined>>): string {
+  const headerLine = headers.map((h) => escapeCsvTextCell(h)).join(',');
+  const dataLines = rows.map((row) =>
+    row
+      .map((cell) => {
+        if (typeof cell === 'number' && Number.isFinite(cell)) return String(cell);
+        return escapeCsvTextCell(cell === null || cell === undefined ? '' : String(cell));
+      })
+      .join(',')
+  );
+  return '\uFEFF' + [headerLine, ...dataLines].join('\r\n') + '\r\n';
+}
+
+export function parseBulkCsvRows(source: string, maxRows = 500): string[][] {
+  if (new TextEncoder().encode(source).byteLength > 512 * 1024) {
+    throw new Error('CSV_TOO_LARGE');
+  }
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let quoted = false;
+  let closedQuote = false;
+  const text = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+
+  for (let index = 0; index <= text.length; index++) {
+    const character = text[index];
+    if (character === '"') {
+      if (quoted && text[index + 1] === '"') {
+        field += '"';
+        index++;
+      } else if (!quoted && field) {
+        throw new Error('INVALID_CSV_QUOTE');
+      } else {
+        quoted = !quoted;
+        closedQuote = !quoted;
+      }
+    } else if ((character === ',' || character === '\n' || character === undefined) && !quoted) {
+      row.push(field.trim());
+      field = '';
+      closedQuote = false;
+      if (character !== ',') {
+        if (row.some((value) => value)) rows.push(row);
+        row = [];
+        if (rows.length > maxRows + 1) throw new Error('CSV_ROW_LIMIT');
+      }
+    } else if (character !== undefined) {
+      if (closedQuote && !/\s/.test(character)) throw new Error('INVALID_CSV_QUOTE');
+      if (!closedQuote) field += character;
+    }
+  }
+
+  if (quoted) throw new Error('INVALID_CSV_QUOTE');
+  if (!rows.length) throw new Error('EMPTY_CSV');
+  return rows;
+}

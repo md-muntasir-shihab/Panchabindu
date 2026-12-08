@@ -1782,25 +1782,32 @@ export function OrderDetailsSheet({
 
               {/* Step 1: Inline Advance Entry Form */}
               {showAddAdvance && canEditOperations && (
-                <div className="p-3.5 border border-ink/40 rounded-[var(--radius-sm)] bg-surface space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="font-semibold text-ink text-xs inline-flex items-center gap-1.5">
-                      <span>
+                <div className="p-3.5 border border-ink/35 rounded-[var(--radius-sm)] bg-surface space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2">
+                    <div className="space-y-0.5">
+                      <p className="font-semibold text-ink text-xs inline-flex items-center gap-1.5">
+                        <span>
+                          {bn
+                            ? 'বিকাশ / Personal Send যাচাই — এক ধাপে'
+                            : 'bKash / Personal Send Verification — One Step'}
+                        </span>
+                        <FunctionInfoBadge
+                          locale={locale}
+                          titleBn="এক-ধাপে বিকাশ যাচাই ফর্ম"
+                          termEn="One-Step Verify"
+                          explanationBn="টাকা (ইংরেজি বা বাংলা সংখ্যা), বিকাশ TrxID ও প্রেরকের ১১ ডিজিটের মোবাইল নম্বর দিন। একই TrxID অন্য কোনো অর্ডারে থাকলে সিস্টেম স্বয়ংক্রিয়ভাবে ব্লক করবে। নতুন TrxID নিজে এন্ট্রি করলে 'যাচাইয়ের কারণ' (কমপক্ষে ৫ অক্ষর) বাধ্যতামূলক।"
+                          explanationEn="Enter amount, bKash TrxID, and 11-digit sender phone. Duplicate TrxIDs already used on another order are automatically blocked. When entering a brand-new TrxID yourself, a 5+ character reason is required."
+                        />
+                      </p>
+                      <p className="text-[11px] text-muted">
                         {bn
-                          ? 'বিকাশ / অগ্রিম যাচাই — এক ধাপে'
-                          : 'bKash / Advance Verification — one step'}
-                      </span>
-                      <FunctionInfoBadge
-                        locale={locale}
-                        titleBn="এক-ধাপে বিকাশ যাচাই ফর্ম"
-                        termEn="One-Step Verify"
-                        explanationBn="টাকা (ইংরেজি বা বাংলা সংখ্যা), বিকাশ TrxID ও প্রেরকের ১১ ডিজিটের মোবাইল নম্বর দিন। একই TrxID অন্য কোনো অর্ডারে থাকলে সিস্টেম স্বয়ংক্রিয়ভাবে ব্লক করবে। নতুন TrxID নিজে এন্ট্রি করলে 'যাচাইয়ের কারণ' (কমপক্ষে ৫ অক্ষর) বাধ্যতামূলক।"
-                        explanationEn="Enter amount, bKash TrxID, and 11-digit sender phone. Duplicate TrxIDs already used on another order are automatically blocked. When entering a brand-new TrxID yourself, a 5+ character reason is required."
-                      />
-                    </p>
+                          ? 'Personal Send Money বা মার্চেন্ট পেমেন্ট — TrxID ও ১১-ডিজিট নম্বর মিলিয়ে যোগ করুন।'
+                          : 'Personal Send Money or Merchant payment — verify TrxID and 11-digit sender phone.'}
+                      </p>
+                    </div>
                     <span className="text-[11px] text-muted font-mono tabular-nums">
                       {bn ? 'সর্বোচ্চ বকেয়া:' : 'Max due:'}{' '}
-                      {formatPoishaToBdt(liveDuePoisha, locale)}
+                      <strong className="text-ink">{formatPoishaToBdt(liveDuePoisha, locale)}</strong>
                     </span>
                   </div>
 
@@ -1819,7 +1826,7 @@ export function OrderDetailsSheet({
                         value={advAmountTaka}
                         onChange={(e) => setAdvAmountTaka(e.target.value)}
                         placeholder={bn ? 'যেমন: 150' : 'e.g. 150'}
-                        className="w-full min-h-[40px] sm:min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink font-mono text-xs focus:outline-none focus:border-ink"
+                        className="w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink font-mono text-base md:text-xs tabular-nums focus:outline-none focus:border-ink"
                       />
                       <div className="flex flex-wrap items-center gap-1 pt-0.5">
                         {[150, 200, 500]
@@ -1829,7 +1836,7 @@ export function OrderDetailsSheet({
                               key={amt}
                               type="button"
                               onClick={() => setAdvAmountTaka(String(amt))}
-                              className="px-1.5 py-0.5 rounded-[var(--radius-sm)] border border-border bg-bg text-[10px] font-mono text-muted hover:text-ink hover:border-ink cursor-pointer"
+                              className="px-2 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-[10px] font-mono text-muted hover:text-ink hover:border-ink cursor-pointer"
                             >
                               ৳{amt}
                             </button>
@@ -1840,7 +1847,7 @@ export function OrderDetailsSheet({
                             onClick={() =>
                               setAdvAmountTaka(String(Number((liveDuePoisha / 100).toFixed(2))))
                             }
-                            className="px-1.5 py-0.5 rounded-[var(--radius-sm)] border border-border bg-bg text-[10px] text-muted hover:text-ink hover:border-ink cursor-pointer"
+                            className="px-2 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-[10px] text-muted hover:text-ink hover:border-ink cursor-pointer"
                           >
                             {bn ? 'সম্পূর্ণ বাকি' : 'Full due'}
                           </button>
@@ -1860,7 +1867,7 @@ export function OrderDetailsSheet({
                         value={advTrxId}
                         onChange={(e) => setAdvTrxId(e.target.value.toUpperCase())}
                         placeholder="BL8K9M2P10"
-                        className="w-full min-h-[40px] sm:min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink font-mono text-xs focus:outline-none focus:border-ink"
+                        className="w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink font-mono text-base md:text-xs focus:outline-none focus:border-ink"
                       />
                       {(() => {
                         const dupHit = findClientDuplicateBkashTrx(
@@ -1873,7 +1880,7 @@ export function OrderDetailsSheet({
                         return (
                           <p
                             role="alert"
-                            className="text-[11px] font-medium text-rose-700 dark:text-rose-400"
+                            className="text-[11px] font-semibold text-rose-700 dark:text-rose-400"
                           >
                             {bn
                               ? `ডুপ্লিকেট TrxID — ইতোমধ্যে অর্ডার ${dupHit.conflictOrderNo}-এ ব্যবহৃত।`
@@ -1887,7 +1894,7 @@ export function OrderDetailsSheet({
                         htmlFor="adv-phone"
                         className="block text-[11px] font-medium text-ink"
                       >
-                        {bn ? 'প্রেরকের নম্বর *' : 'Sender Phone *'}
+                        {bn ? 'প্রেরকের ১১-ডিজিট নম্বর *' : 'Sender 11-Digit Phone *'}
                       </label>
                       <input
                         id="adv-phone"
@@ -1896,7 +1903,7 @@ export function OrderDetailsSheet({
                         value={advSenderPhone}
                         onChange={(e) => setAdvSenderPhone(e.target.value)}
                         placeholder={order.customerPhone || '017XXXXXXXX'}
-                        className="w-full min-h-[40px] sm:min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink font-mono text-xs focus:outline-none focus:border-ink"
+                        className="w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink font-mono text-base md:text-xs focus:outline-none focus:border-ink"
                       />
                     </div>
                   </div>
@@ -1926,13 +1933,13 @@ export function OrderDetailsSheet({
                             ? 'যেমন: বিকাশ SMS ও স্টেটমেন্টে লেনদেন মিলেছে'
                             : 'e.g. Matched in bKash SMS and statement'
                         }
-                        className="flex-1 min-h-[44px] sm:min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink text-xs focus:outline-none focus:border-ink"
+                        className="flex-1 min-h-[44px] sm:min-h-[38px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink text-base md:text-xs focus:outline-none focus:border-ink"
                       />
                       <button
                         type="button"
                         disabled={isSubmittingAdvance}
                         onClick={() => void handleVerifyAdvanceForm()}
-                        className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                        className="min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                       >
                         {isSubmittingAdvance && (
                           <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -1966,7 +1973,7 @@ export function OrderDetailsSheet({
                               setAdvNote(preset);
                               setAdvanceFeedback(null);
                             }}
-                            className={`px-2 py-0.5 rounded-[var(--radius-sm)] border text-[10px] transition-colors cursor-pointer ${
+                            className={`px-2 py-1 rounded-[var(--radius-sm)] border text-[10px] transition-colors cursor-pointer ${
                               advNote.trim() === preset
                                 ? 'bg-ink text-bg border-ink font-semibold'
                                 : 'bg-bg text-muted border-border hover:text-ink hover:border-ink'
@@ -1992,8 +1999,8 @@ export function OrderDetailsSheet({
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold text-muted">
                     {bn
-                      ? 'অগ্রিম পেমেন্ট হিস্ট্রি (কত টাকা · কীভাবে · কখন · যাচাই)'
-                      : 'Advance Payment History (Amount · Method · When · Verification)'}
+                      ? 'অগ্রিম পেমেন্ট হিস্ট্রি (কত টাকা · চ্যানেল · TrxID · যাচাই)'
+                      : 'Advance Payment History (Amount · Channel · TrxID · Verification)'}
                   </span>
                   <span className="font-mono text-[11px] text-muted tabular-nums">
                     {formatLocaleNumber(orderSubmissions.length, locale)}{' '}
@@ -2045,9 +2052,6 @@ export function OrderDetailsSheet({
                         sub.status === 'submitted' ||
                         sub.status === 'under_review';
                       const isBusyRow = verifyingTrx === sub.trxId;
-                      // মেকার-চেকার: নিজের এন্ট্রি নিজে যাচাই করতে কারণ লাগে।
-                      // সুপার অ্যাডমিন কারণ লিখেই করতে পারেন, অন্য রোলে দ্বিতীয়
-                      // অপারেটর দরকার — আগেই সেটা বলে দেওয়া হয়।
                       const isOwnMakerEntry = Boolean(
                         currentUsername &&
                           sub.submittedByUsername &&
@@ -2061,33 +2065,34 @@ export function OrderDetailsSheet({
                           key={sub.submissionId ?? `${sub.orderNo}-${sub.trxId}`}
                           className="p-3 space-y-2"
                         >
-                          <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                               <span className="font-mono font-bold text-sm text-ink tabular-nums">
                                 {formatPoishaToBdt(sub.submittedAmountPoisha, locale)}
                               </span>
                               <span className="text-muted" aria-hidden="true">
                                 ·
                               </span>
-                              <span className="font-semibold text-ink uppercase">
-                                {sub.provider ?? 'bkash'}
+                              <span className="font-semibold text-xs text-ink uppercase">
+                                {sub.provider ?? 'bkash Personal'}
                               </span>
                               <span className="text-muted" aria-hidden="true">
                                 ·
                               </span>
-                              <span className="font-mono font-semibold text-ink select-all">
+                              <span className="font-mono font-semibold text-xs text-ink select-all">
                                 {sub.trxId}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => void handleCopyText(`trx-${sub.trxId}`, sub.trxId)}
-                                className="text-muted hover:text-ink cursor-pointer inline-flex items-center"
+                                className="min-h-[32px] min-w-[32px] rounded-[var(--radius-sm)] border border-border bg-bg text-muted hover:text-ink hover:border-ink cursor-pointer inline-flex items-center justify-center"
                                 title={bn ? 'TrxID কপি করুন' : 'Copy TrxID'}
+                                aria-label={bn ? 'TrxID কপি করুন' : 'Copy TrxID'}
                               >
                                 {copiedKey === `trx-${sub.trxId}` ? (
-                                  <Check className="w-3 h-3 text-emerald-600" />
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
                                 ) : (
-                                  <Copy className="w-3 h-3" />
+                                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                                 )}
                               </button>
                             </div>
@@ -2100,20 +2105,20 @@ export function OrderDetailsSheet({
 
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted">
                             <span>
-                              {bn ? 'প্রেরক:' : 'From:'}{' '}
+                              {bn ? 'প্রেরক:' : 'Sender:'}{' '}
                               <span className="font-mono text-ink">
                                 {sub.senderPhone || sub.senderPhoneMasked || '—'}
                               </span>
                               {sub.senderPhoneMatchesOrderPhone === false && (
-                                <span className="text-amber-700 dark:text-amber-400 ml-1">
+                                <span className="font-semibold text-amber-700 dark:text-amber-400 ml-1">
                                   ({bn ? 'অর্ডার নম্বরের সাথে ভিন্ন' : 'differs from order phone'})
                                 </span>
                               )}
                             </span>
                             <span aria-hidden="true">·</span>
                             <span>
-                              {bn ? 'জমার সময়:' : 'Submitted:'}{' '}
-                              <span className="font-mono text-ink">
+                              {bn ? 'জমা:' : 'Submitted:'}{' '}
+                              <span className="font-mono text-ink tabular-nums">
                                 {formatDateTime(sub.submittedAt, locale)}
                               </span>
                             </span>
@@ -2121,27 +2126,28 @@ export function OrderDetailsSheet({
                               <>
                                 <span aria-hidden="true">·</span>
                                 <span>
-                                  {bn ? 'এন্ট্রি:' : 'By:'} {sub.submittedByUsername}
+                                  {bn ? 'এন্ট্রি:' : 'Entry by:'}{' '}
+                                  <strong className="text-ink">{sub.submittedByUsername}</strong>
                                 </span>
                               </>
                             )}
                           </div>
 
                           {(sub.reviewedByUsername || sub.reviewNoteBn) && (
-                            <div className="text-[11px] text-muted pt-1 border-t border-border/50 flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <div className="text-[11px] text-muted pt-1.5 border-t border-border/50 flex flex-wrap items-center gap-x-3 gap-y-1">
                               {sub.reviewedByUsername && (
-                                <span>
+                                <span className="inline-flex items-center gap-1">
                                   <ShieldCheck
-                                    className="w-3 h-3 inline mr-1 text-emerald-600"
+                                    className="w-3.5 h-3.5 text-emerald-600 shrink-0"
                                     aria-hidden="true"
                                   />
-                                  {bn ? 'যাচাইকারী:' : 'Reviewed by:'}{' '}
-                                  <strong className="text-ink">
-                                    {sub.reviewedByUsername}
-                                  </strong>
-                                  {sub.reviewedAt
-                                    ? ` (${formatDateTime(sub.reviewedAt, locale)})`
-                                    : ''}
+                                  <span>
+                                    {bn ? 'যাচাইকারী:' : 'Reviewed by:'}{' '}
+                                    <strong className="text-ink">{sub.reviewedByUsername}</strong>
+                                    {sub.reviewedAt
+                                      ? ` (${formatDateTime(sub.reviewedAt, locale)})`
+                                      : ''}
+                                  </span>
                                 </span>
                               )}
                               {sub.reviewNoteBn && (
@@ -2152,7 +2158,6 @@ export function OrderDetailsSheet({
                             </div>
                           )}
 
-                          {/* গ্রাহকের দাবি হলে ১ ক্লিকে সরাসরি যাচাই, অথবা পরিমাণ সংশোধন করে যাচাই */}
                           {isPending && canEditOperations && (
                             <div className="pt-2 border-t border-border/60 flex flex-wrap items-center gap-2">
                               {!isOwnMakerEntry ? (
@@ -2161,7 +2166,7 @@ export function OrderDetailsSheet({
                                     type="button"
                                     disabled={isBusyRow}
                                     onClick={() => void handleQuickVerifyPendingClaim(sub)}
-                                    className="min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                    className="min-h-[38px] px-3 py-1 rounded-[var(--radius-sm)] bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                                   >
                                     {isBusyRow ? (
                                       <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -2185,7 +2190,7 @@ export function OrderDetailsSheet({
                                         block: 'start',
                                       });
                                     }}
-                                    className="min-h-[36px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-ink hover:border-ink font-medium text-xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                    className="min-h-[38px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-ink hover:border-ink font-medium text-xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
                                   >
                                     {bn ? 'পরিমাণ সংশোধন' : 'Edit Amount'}
                                   </button>
@@ -2207,7 +2212,7 @@ export function OrderDetailsSheet({
                                     });
                                     window.setTimeout(() => advNoteInputRef.current?.focus(), 120);
                                   }}
-                                  className="min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                  className="min-h-[38px] px-3 py-1 rounded-[var(--radius-sm)] bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                                 >
                                   <Check className="w-3.5 h-3.5" aria-hidden="true" />
                                   <span>{bn ? 'কারণসহ যাচাই করুন' : 'Verify with Reason'}</span>
@@ -2217,7 +2222,7 @@ export function OrderDetailsSheet({
                                 type="button"
                                 disabled={isBusyRow}
                                 onClick={() => void handleRejectAdvance(sub)}
-                                className="min-h-[36px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-rose-500/40 bg-bg text-rose-700 dark:text-rose-400 hover:bg-rose-500/10 font-semibold text-xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                                className="min-h-[38px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-rose-500/40 bg-bg text-rose-700 dark:text-rose-400 hover:bg-rose-500/10 font-semibold text-xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
                               >
                                 {bn ? 'প্রত্যাখ্যান' : 'Reject'}
                               </button>

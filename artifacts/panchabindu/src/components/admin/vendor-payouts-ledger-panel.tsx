@@ -76,6 +76,8 @@ export interface VendorPayoutsLedgerPanelProps {
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
   onOpenVendorProfile: (vendorId: string) => void;
   onConsumeDeepLink?: () => void;
+  /** Suppress redundant outer page title & KPI tiles when hosted inside unified Vendors dashboard. */
+  embedded?: boolean;
 }
 
 const STATUS_META: Record<
@@ -185,6 +187,7 @@ export function VendorPayoutsLedgerPanel({
   onNotify,
   onOpenVendorProfile,
   onConsumeDeepLink,
+  embedded = false,
 }: VendorPayoutsLedgerPanelProps) {
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
@@ -484,114 +487,161 @@ export function VendorPayoutsLedgerPanel({
 
   return (
     <section className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
-        <div className="min-w-0">
-          <h2 className="text-lg font-bold tracking-tight text-ink flex items-center gap-2">
-            <span>{t('পেআউট ও এসক্রো লেজার', 'Payouts & Escrow Ledger')}</span>
-            <FunctionInfoBadge
-              locale={locale}
-              titleBn="ভেন্ডর পেআউট রেজিস্টার, ৭-দিন এসক্রো ম্যাচুরিটি ও রিটার্ন ইঞ্জিন"
-              titleEn="Vendor Payout Register, 7-Day Escrow Maturity & Return Engine"
-              descriptionBn="ভেন্ডরদের পাওনা টাকার সম্পূর্ণ হিসাব: পেআউট রিকোয়েস্ট অনুমোদন, সরাসরি বিকাশ/ব্যাংক পেমেন্ট (TrxID সহ), ডেলিভারির ৭ দিন পর পেন্ডিং থেকে উত্তোলনযোগ্য ব্যালেন্সে স্থানান্তর এবং ৪-ধরনের রিটার্ন দায়ভার সমন্বয়।"
-              descriptionEn="Complete vendor financial settlement engine: payout request approval, direct bKash/Bank payment with TrxID, 7-day post-delivery escrow maturity, and 4-way return fault attribution."
-              whereItWorksBn="১. পেআউট রেজিস্টার ও নিষ্পত্তি: ভেন্ডর পেআউট অনুরোধ অনুমোদন (Approve), পরিশোধ (Mark Paid) বা সরাসরি পেমেন্ট রেকর্ড করে। ২. এসক্রো লেজার ও ম্যাচুরিটি: অর্ডারের টাকা Pending → Locked → Withdrawable ধাপে প্রমোট করে এবং ভুল এন্ট্রি রিভার্সাল করে। ৩. রিটার্ন ও দায় সমন্বয়: রিটার্ন অর্ডারের দায় কে নেবে (কাস্টমার, সাপ্লায়ার, ওয়্যারহাউস নাকি কুরিয়ার) তা নির্ধারণ করে।"
-              whereItWorksEn="1. Payout Register: approves, marks paid, or records direct payouts. 2. Escrow Ledger & Maturity: promotes funds through Pending → Locked → Withdrawable and handles Maker-Checker reversals. 3. Returns & Liability: resolves 4-way return fault attribution."
-              onOffBehaviorBn="• 'সরাসরি পরিশোধ (Direct Pay)' মোডে পেমেন্ট সেভ করলে এক ধাপে TrxID সহ পরিশোধিত হবে। • 'অনুরোধ (Hold)' মোডে সেভ করলে টাকা হোল্ড হবে এবং মেকার-চেকার অনুমোদনের পর পরিশোধ করা যাবে। • 'উত্তোলনযোগ্য কম থাকলে অগ্রিম যোগ করে পরিশোধ' চেকবক্স অন (On) করলে ভেন্ডরের ব্যালেন্স কম থাকলেও স্বয়ংক্রিয়ভাবে ক্রেডিট যোগ করে পেমেন্ট সম্পন্ন হবে।"
-              onOffBehaviorEn="• 'Direct Pay Now' settles and records TrxID in one step. • 'Request (Hold)' holds funds for Maker-Checker approval. • Checking 'Auto-credit advance if withdrawable is low' (On) automatically credits the shortfall so settlement succeeds."
-              formulaBn="নিট প্রদেয় = পেআউট পরিমাণ − চ্যানেল ক্যাশ-আউট ফি (যেমন বিকাশ ১.৮৫%, ব্যাংক BEFTN ৳০)"
-              formulaEn="Net Payable = Payout Amount − Channel Cash-Out Fee (e.g. bKash 1.85%, Bank BEFTN ৳0)"
-              impactBn="ভেন্ডরের উত্তোলনযোগ্য ব্যালেন্স, অপরিবর্তনীয় এসক্রো লেজার (Immutable Ledger) এবং ড্যাশবোর্ডের ভেন্ডর প্রদেয় হিসাবে সরাসরি প্রভাব ফেলে।"
-              impactEn="Directly updates vendor withdrawable balances, the immutable escrow ledger, and dashboard vendor payable KPIs."
-            />
-          </h2>
-          <p className="mt-0.5 text-xs text-muted">
-            {t(
-              'ভেন্ডর পেআউট রেজিস্টার, সরাসরি পরিশোধ, ৭-দিন এসক্রো ম্যাচুরিটি, লেজার এবং রিটার্ন সমন্বয়।',
-              'Vendor payout register, direct settlement, 7-day escrow maturity, append-only ledger, and return adjustments.'
-            )}
-          </p>
-        </div>
+      {/* Header — streamlined toolbar when embedded inside Unified Vendors Dashboard */}
+      {!embedded ? (
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold tracking-tight text-ink flex items-center gap-2">
+              <span>{t('পেআউট ও এসক্রো লেজার', 'Payouts & Escrow Ledger')}</span>
+              <FunctionInfoBadge
+                locale={locale}
+                titleBn="ভেন্ডর পেআউট রেজিস্টার, ৭-দিন এসক্রো ম্যাচুরিটি ও রিটার্ন ইঞ্জিন"
+                titleEn="Vendor Payout Register, 7-Day Escrow Maturity & Return Engine"
+                descriptionBn="ভেন্ডরদের পাওনা টাকার সম্পূর্ণ হিসাব: পেআউট রিকোয়েস্ট অনুমোদন, সরাসরি বিকাশ/ব্যাংক পেমেন্ট (TrxID সহ), ডেলিভারির ৭ দিন পর পেন্ডিং থেকে উত্তোলনযোগ্য ব্যালেন্সে স্থানান্তর এবং ৪-ধরনের রিটার্ন দায়ভার সমন্বয়।"
+                descriptionEn="Complete vendor financial settlement engine: payout request approval, direct bKash/Bank payment with TrxID, 7-day post-delivery escrow maturity, and 4-way return fault attribution."
+                whereItWorksBn="১. পেআউট রেজিস্টার ও নিষ্পত্তি: ভেন্ডর পেআউট অনুরোধ অনুমোদন (Approve), পরিশোধ (Mark Paid) বা সরাসরি পেমেন্ট রেকর্ড করে। ২. এসক্রো লেজার ও ম্যাচুরিটি: অর্ডারের টাকা Pending → Locked → Withdrawable ধাপে প্রমোট করে এবং ভুল এন্ট্রি রিভার্সাল করে। ৩. রিটার্ন ও দায় সমন্বয়: রিটার্ন অর্ডারের দায় কে নেবে (কাস্টমার, সাপ্লায়ার, ওয়্যারহাউস নাকি কুরিয়ার) তা নির্ধারণ করে।"
+                whereItWorksEn="1. Payout Register: approves, marks paid, or records direct payouts. 2. Escrow Ledger & Maturity: promotes funds through Pending → Locked → Withdrawable and handles Maker-Checker reversals. 3. Returns & Liability: resolves 4-way return fault attribution."
+                onOffBehaviorBn="• 'সরাসরি পরিশোধ (Direct Pay)' মোডে পেমেন্ট সেভ করলে এক ধাপে TrxID সহ পরিশোধিত হবে। • 'অনুরোধ (Hold)' মোডে সেভ করলে টাকা হোল্ড হবে এবং মেকার-চেকার অনুমোদনের পর পরিশোধ করা যাবে। • 'উত্তোলনযোগ্য কম থাকলে অগ্রিম যোগ করে পরিশোধ' চেকবক্স অন (On) করলে ভেন্ডরের ব্যালেন্স কম থাকলেও স্বয়ংক্রিয়ভাবে ক্রেডিট যোগ করে পেমেন্ট সম্পন্ন হবে।"
+                onOffBehaviorEn="• 'Direct Pay Now' settles and records TrxID in one step. • 'Request (Hold)' holds funds for Maker-Checker approval. • Checking 'Auto-credit advance if withdrawable is low' (On) automatically credits the shortfall so settlement succeeds."
+                formulaBn="নিট প্রদেয় = পেআউট পরিমাণ − চ্যানেল ক্যাশ-আউট ফি (যেমন বিকাশ ১.৮৫%, পার্সোনাল সেন্ড ৳১০ + ১.৮৫%, ব্যাংক BEFTN ৳০)"
+                formulaEn="Net Payable = Payout Amount − Channel Cash-Out Fee (e.g. bKash 1.85%, Personal Send ৳10 + 1.85%, Bank BEFTN ৳0)"
+                impactBn="ভেন্ডরের উত্তোলনযোগ্য ব্যালেন্স, অপরিবর্তনীয় এসক্রো লেজার (Immutable Ledger) এবং ড্যাশবোর্ডের ভেন্ডর প্রদেয় হিসাবে সরাসরি প্রভাব ফেলে।"
+                impactEn="Directly updates vendor withdrawable balances, the immutable escrow ledger, and dashboard vendor payable KPIs."
+              />
+            </h2>
+            <p className="mt-0.5 text-xs text-muted">
+              {t(
+                'ভেন্ডর পেআউট রেজিস্টার, সরাসরি পরিশোধ, ৭-দিন এসক্রো ম্যাচুরিটি, লেজার এবং রিটার্ন সমন্বয়।',
+                'Vendor payout register, direct settlement, 7-day escrow maturity, append-only ledger, and return adjustments.'
+              )}
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void refreshAll()}
-            leftIcon={<RefreshCw className={cn('h-3.5 w-3.5', busy && 'animate-spin')} aria-hidden="true" />}
-          >
-            {t('রিফ্রেশ', 'Refresh')}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => window.print()}
-            leftIcon={<Printer className="h-3.5 w-3.5" aria-hidden="true" />}
-          >
-            {t('স্টেটমেন্ট প্রিন্ট', 'Print Statement')}
-          </Button>
-          {isSuperAdmin && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Button
-              variant="primary"
+              variant="outline"
               size="sm"
-              onClick={() => {
-                setSubTab('register');
-                setShowCreate((open) => !open);
-                setCreateError(null);
-              }}
-              leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+              onClick={() => void refreshAll()}
+              leftIcon={<RefreshCw className={cn('h-3.5 w-3.5', busy && 'animate-spin')} aria-hidden="true" />}
             >
-              {t('নতুন পেআউট / পরিশোধ', 'New Payout / Pay')}
+              {t('রিফ্রেশ', 'Refresh')}
             </Button>
-          )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => window.print()}
+              leftIcon={<Printer className="h-3.5 w-3.5" aria-hidden="true" />}
+            >
+              {t('স্টেটমেন্ট প্রিন্ট', 'Print Statement')}
+            </Button>
+            {isSuperAdmin && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setSubTab('register');
+                  setShowCreate((open) => !open);
+                  setCreateError(null);
+                }}
+                leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+              >
+                {t('নতুন পেআউট / পরিশোধ', 'New Payout / Pay')}
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums">
+            <span>
+              <span className="text-muted">{t('পরিশোধিত:', 'Disbursed:')}</span>{' '}
+              <strong className="text-success">{money(totals.totalDisbursedPoisha)}</strong>
+            </span>
+            <span className="text-muted">·</span>
+            <span>
+              <span className="text-muted">{t('অনিষ্পন্ন:', 'Outstanding:')}</span>{' '}
+              <strong className="text-warning">{money(totals.totalOutstandingPoisha)}</strong>
+            </span>
+            <span className="text-muted">·</span>
+            <span>
+              <span className="text-muted">{t('এসক্রো হোল্ড:', 'Escrow Held:')}</span>{' '}
+              <strong className="text-ink">{money(totals.escrowHeldPoisha)}</strong>
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => window.print()}
+              leftIcon={<Printer className="h-3.5 w-3.5" aria-hidden="true" />}
+            >
+              {t('স্টেটমেন্ট প্রিন্ট', 'Print Statement')}
+            </Button>
+            {isSuperAdmin && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setSubTab('register');
+                  setShowCreate((open) => !open);
+                  setCreateError(null);
+                }}
+                leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+              >
+                {t('নতুন পেআউট / পরিশোধ', 'New Payout / Pay')}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* 4 Financial KPI Tiles */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-[var(--radius-md)] border border-border bg-bg p-3.5">
-          <p className="text-xs text-muted">{t('মোট পরিশোধিত', 'Total Disbursed')}</p>
-          <p className="mt-1 font-mono text-xl font-bold tabular-nums text-success">
-            {money(totals.totalDisbursedPoisha)}
-          </p>
-          <p className="mt-0.5 text-[11px] text-muted">
-            {t(`${totals.paidCount} টি পেআউট`, `${totals.paidCount} paid payouts`)}
-          </p>
-        </div>
+      {!embedded && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="rounded-[var(--radius-md)] border border-border bg-bg p-3.5">
+            <p className="text-xs text-muted">{t('মোট পরিশোধিত', 'Total Disbursed')}</p>
+            <p className="mt-1 font-mono text-xl font-bold tabular-nums text-success">
+              {money(totals.totalDisbursedPoisha)}
+            </p>
+            <p className="mt-0.5 text-[11px] text-muted">
+              {t(`${totals.paidCount} টি পেআউট`, `${totals.paidCount} paid payouts`)}
+            </p>
+          </div>
 
-        <div className="rounded-[var(--radius-md)] border border-border bg-bg p-3.5">
-          <p className="text-xs text-muted">{t('অনিষ্পন্ন / বাকি', 'Outstanding')}</p>
-          <p className="mt-1 font-mono text-xl font-bold tabular-nums text-warning">
-            {money(totals.totalOutstandingPoisha)}
-          </p>
-          <p className="mt-0.5 text-[11px] text-muted">
-            {t(
-              `${totals.requestedCount} অনুরোধকৃত · ${totals.approvedCount} অনুমোদিত`,
-              `${totals.requestedCount} requested · ${totals.approvedCount} approved`
-            )}
-          </p>
-        </div>
+          <div className="rounded-[var(--radius-md)] border border-border bg-bg p-3.5">
+            <p className="text-xs text-muted">{t('অনিষ্পন্ন / বাকি', 'Outstanding')}</p>
+            <p className="mt-1 font-mono text-xl font-bold tabular-nums text-warning">
+              {money(totals.totalOutstandingPoisha)}
+            </p>
+            <p className="mt-0.5 text-[11px] text-muted">
+              {t(
+                `${totals.requestedCount} অনুরোধকৃত · ${totals.approvedCount} অনুমোদিত`,
+                `${totals.requestedCount} requested · ${totals.approvedCount} approved`
+              )}
+            </p>
+          </div>
 
-        <div className="rounded-[var(--radius-md)] border border-border bg-bg p-3.5">
-          <p className="text-xs text-muted">{t('এসক্রোতে হোল্ড', 'Held in Escrow')}</p>
-          <p className="mt-1 font-mono text-xl font-bold tabular-nums text-ink">
-            {money(totals.escrowHeldPoisha)}
-          </p>
-          <p className="mt-0.5 text-[11px] text-muted">
-            {t('মেয়াদপূর্তির অপেক্ষায়', 'Awaiting maturity')}
-          </p>
-        </div>
+          <div className="rounded-[var(--radius-md)] border border-border bg-bg p-3.5">
+            <p className="text-xs text-muted">{t('এসক্রোতে হোল্ড', 'Held in Escrow')}</p>
+            <p className="mt-1 font-mono text-xl font-bold tabular-nums text-ink">
+              {money(totals.escrowHeldPoisha)}
+            </p>
+            <p className="mt-0.5 text-[11px] text-muted">
+              {t('মেয়াদপূর্তির অপেক্ষায়', 'Awaiting maturity')}
+            </p>
+          </div>
 
-        <div className="rounded-[var(--radius-md)] border border-border bg-bg p-3.5">
-          <p className="text-xs text-muted">{t('ক্যাশ-আউট চার্জ (আনুমানিক)', 'Est. Cash-Out Fees')}</p>
-          <p className="mt-1 font-mono text-xl font-bold tabular-nums text-danger">
-            -{money(totals.estimatedFeePoisha)}
-          </p>
-          <p className="mt-0.5 text-[11px] text-muted">
-            {t('পরিশোধিত পেআউটে ১.৮৫%', '1.85% reference on paid')}
-          </p>
+          <div className="rounded-[var(--radius-md)] border border-border bg-bg p-3.5">
+            <p className="text-xs text-muted">{t('ক্যাশ-আউট চার্জ (আনুমানিক)', 'Est. Cash-Out Fees')}</p>
+            <p className="mt-1 font-mono text-xl font-bold tabular-nums text-danger">
+              -{money(totals.estimatedFeePoisha)}
+            </p>
+            <p className="mt-0.5 text-[11px] text-muted">
+              {t('পার্সোনাল ৳১০+১.৮৫% / মার্চেন্ট ১.৮৫%', 'Personal ৳10+1.85% / Merchant 1.85%')}
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Segmented Sub-Tab Navigation */}
       <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3">
@@ -739,13 +789,52 @@ export function VendorPayoutsLedgerPanel({
                       : t('ফি ক্যালকুলেটর চ্যানেল', 'Fee Preview Channel')}
                   </span>
                   {createMode === 'direct' ? (
-                    <input
-                      className={cn(inputCls, 'font-mono')}
-                      inputMode="decimal"
-                      placeholder="0"
-                      value={createFee}
-                      onChange={(e) => setCreateFee(e.target.value)}
-                    />
+                    <div className="space-y-1.5">
+                      <input
+                        className={cn(inputCls, 'font-mono')}
+                        inputMode="decimal"
+                        placeholder="0"
+                        value={createFee}
+                        onChange={(e) => setCreateFee(e.target.value)}
+                      />
+                      <div className="flex flex-wrap gap-1 text-[10px]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const amt = parseTaka(createAmount) ?? 0;
+                            setFeeEstimatorChannel('personal_send');
+                            setCreateMethod('বিকাশ পার্সোনাল সেন্ড (bKash Personal)');
+                            setCreateFee(((computeChannelFeePoisha(amt, 'personal_send').feePoisha) / 100).toFixed(2));
+                          }}
+                          className="rounded border border-border bg-bg px-1.5 py-0.5 font-mono text-muted hover:text-ink cursor-pointer"
+                        >
+                          {t('পার্সোনাল ৳১০+১.৮৫%', 'Personal ৳10+1.85%')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const amt = parseTaka(createAmount) ?? 0;
+                            setFeeEstimatorChannel('bkash_merchant');
+                            setCreateMethod('বিকাশ (bKash)');
+                            setCreateFee(((computeChannelFeePoisha(amt, 'bkash_merchant').feePoisha) / 100).toFixed(2));
+                          }}
+                          className="rounded border border-border bg-bg px-1.5 py-0.5 font-mono text-muted hover:text-ink cursor-pointer"
+                        >
+                          {t('মার্চেন্ট ১.৮৫%', 'Merchant 1.85%')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFeeEstimatorChannel('bank_beftn');
+                            setCreateMethod('ব্যাংক ট্রান্সফার (Bank Transfer)');
+                            setCreateFee('0');
+                          }}
+                          className="rounded border border-border bg-bg px-1.5 py-0.5 font-mono text-muted hover:text-ink cursor-pointer"
+                        >
+                          {t('BEFTN ৳০', 'BEFTN ৳0')}
+                        </button>
+                      </div>
+                    </div>
                   ) : (
                     <select
                       className={inputCls}
@@ -774,7 +863,8 @@ export function VendorPayoutsLedgerPanel({
                       onChange={(e) => setCreateMethod(e.target.value)}
                     >
                       <option value="বিকাশ (bKash)">বিকাশ (bKash)</option>
-                      <option value="ব্যাংক ট্রান্সফার (Bank Transfer)">ব্যাংক ট্রান্সফার (Bank Transfer)</option>
+                      <option value="বিকাশ পার্সোনাল সেন্ড (bKash Personal)">বিকাশ পার্সোনাল সেন্ড (Personal Send · ৳10 + 1.85%)</option>
+                      <option value="ব্যাংক ট্রান্সফার (Bank Transfer)">ব্যাংক ট্রান্সফার (Bank Transfer · BEFTN)</option>
                       <option value="নগদ ক্যাশ / অফিস (Cash)">নগদ ক্যাশ / অফিস (Cash)</option>
                     </select>
                   </label>

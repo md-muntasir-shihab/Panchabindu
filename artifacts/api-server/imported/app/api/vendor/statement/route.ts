@@ -2,35 +2,9 @@ import { ApiRequest } from '@/src/lib/http';
 import { backendRoute } from '@/src/lib/db/backend-route';
 import { authenticateVendorRequest } from '@/src/lib/vendor/vendor-auth';
 import { isVendorNotFound, requireOwnProfile } from '@/src/lib/vendor/vendor-workspace-service';
+import { escapeCsvTextCell, maskPayoutAccount } from '@/src/lib/vendor/vendor-financial-core';
 import { readPhase4BStore } from '@/src/lib/admin/phase4b-service';
 
-// Spreadsheet formula protection is applied to all text cells, including
-// whitespace/control-prefixed formulas; numeric poisha stays numeric.
-function textCell(value: string | null): string {
-  const normalized = String(value ?? '').replace(/\r\n|\r|\n/g, ' ');
-  let firstVisibleIndex = 0;
-  while (
-    firstVisibleIndex < normalized.length &&
-    (normalized.charCodeAt(firstVisibleIndex) <= 0x20 ||
-      normalized.charCodeAt(firstVisibleIndex) === 0x7f)
-  ) {
-    firstVisibleIndex += 1;
-  }
-  const firstVisibleChar = normalized.charAt(firstVisibleIndex);
-  const needsPrefix =
-    normalized.startsWith('\t') ||
-    firstVisibleChar === '=' ||
-    firstVisibleChar === '+' ||
-    firstVisibleChar === '-' ||
-    firstVisibleChar === '@' ||
-    firstVisibleChar === '|' ||
-    firstVisibleChar === '\uFF1D' ||
-    firstVisibleChar === '\uFF0B' ||
-    firstVisibleChar === '\uFF0D' ||
-    firstVisibleChar === '\uFF20';
-  const safe = needsPrefix ? `'${normalized}` : normalized;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
 function validDay(value: string | null): value is string {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -76,17 +50,16 @@ export const GET = backendRoute(async (req: ApiRequest) => {
       if (paid.some(p => !p.resolvedAt || !Number.isFinite(Date.parse(p.resolvedAt)) || !Number.isSafeInteger(p.requestedAmountPoisha) || p.requestedAmountPoisha <= 0)) return Response.json({ success: false, code: 'INVALID_PAYOUT_DATA' }, { status: 503 });
       const payments = paid.filter(p => Date.parse(p.resolvedAt!) >= start && Date.parse(p.resolvedAt!) < end);
       if (payments.length > 5000) return Response.json({ success: false, code: 'RANGE_TOO_LARGE' }, { status: 400 });
-      const mask = (value: string) => { const account = value.trim(); return account.length <= 4 ? '••••' : '•'.repeat(Math.max(2, account.length - 4)) + account.slice(-4); };
       return Response.json({ success: true, statement: {
         from, to, generatedAt: new Date().toISOString(), ledgerEntryCount: rows.length,
         buckets: result.map(r => ({ bucket: r.bucket, openingPoisha: Number(r.opening), creditsPoisha: Number(r.credits), debitsPoisha: Number(r.debits), closingPoisha: Number(r.closing) })),
         // "paid" means an admin recorded the status; it is not independent proof of transfer.
-        payouts: payments.map(p => ({ payoutId: p.payoutId, amountPoisha: p.requestedAmountPoisha, method: p.payoutMethodBn, accountMasked: mask(p.payoutAccountNo), transactionId: p.paymentTrxId, requestedAt: p.requestedAt, recordedPaidAt: p.resolvedAt })).sort((a, b) => a.recordedPaidAt!.localeCompare(b.recordedPaidAt!)),
+        payouts: payments.map(p => ({ payoutId: p.payoutId, amountPoisha: p.requestedAmountPoisha, method: p.payoutMethodBn, accountMasked: maskPayoutAccount(p.payoutAccountNo), transactionId: p.paymentTrxId, requestedAt: p.requestedAt, recordedPaidAt: p.resolvedAt })).sort((a, b) => a.recordedPaidAt!.localeCompare(b.recordedPaidAt!)),
       } });
     }
     const csv = ['created_at_utc,entry_id,type,bucket,order_no,description_bn,amount_poisha,matures_at_utc', ...rows.map(row => [
-      textCell(row.createdAt), textCell(row.id), textCell(row.entryType), textCell(row.escrowBucket),
-      textCell(row.orderNo), textCell(row.descriptionBn), String(row.amountPoisha), textCell(row.maturesAt),
+      escapeCsvTextCell(row.createdAt), escapeCsvTextCell(row.id), escapeCsvTextCell(row.entryType), escapeCsvTextCell(row.escrowBucket),
+      escapeCsvTextCell(row.orderNo), escapeCsvTextCell(row.descriptionBn), String(row.amountPoisha), escapeCsvTextCell(row.maturesAt),
     ].join(','))].join('\r\n') + '\r\n';
     return new Response('\uFEFF' + csv, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="vendor-ledger.csv"', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
   } catch (error) {

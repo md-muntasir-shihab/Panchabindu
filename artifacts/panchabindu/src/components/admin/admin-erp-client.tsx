@@ -59,7 +59,6 @@ import {
   Package,
   Store,
   Printer,
-  Banknote,
   TrendingUp,
   Sliders,
   ChevronLeft,
@@ -144,7 +143,7 @@ import { useLocaleStore } from '@/store/use-locale-store';
 import { Badge, Button, Card, FunctionInfoBadge, Input } from '../ui/primitives';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
 import type { MessagingHubSubTab } from './messaging-hub-panel';
-import type { VendorsHubSubTab } from './vendors-hub-panel';
+import type { VendorsUnifiedSubTab } from './vendors-unified-panel';
 import type { PayoutsLedgerSubTab } from './vendor-payouts-ledger-panel';
 import type { AdminPayoutStatus } from '@/lib/vendor/vendor-types';
 import type { SecurityResetTarget } from './users-rbac-panel';
@@ -172,11 +171,8 @@ const SyncHealthPanel = lazyWithRetry(() =>
 const Courier360AndRatesPanel = lazyWithRetry(() =>
   import('./courier-and-escrow-panel').then((m) => ({ default: m.Courier360AndRatesPanel })),
 );
-const VendorsHubPanel = lazyWithRetry(() =>
-  import('./vendors-hub-panel').then((m) => ({ default: m.VendorsHubPanel })),
-);
-const VendorPayoutsLedgerPanel = lazyWithRetry(() =>
-  import('./vendor-payouts-ledger-panel').then((m) => ({ default: m.VendorPayoutsLedgerPanel })),
+const VendorsUnifiedPanel = lazyWithRetry(() =>
+  import('./vendors-unified-panel').then((m) => ({ default: m.VendorsUnifiedPanel })),
 );
 const FinanceProduct360AndExpensesPanel = lazyWithRetry(() =>
   import('./phase4c-panels').then((m) => ({ default: m.FinanceProduct360AndExpensesPanel })),
@@ -449,7 +445,7 @@ const ADMIN_NAV_GROUPS: Array<{ id: string; bn: string; en: string; keys: AdminT
   { id: 'overview', bn: 'ওভারভিউ', en: 'Overview', keys: ['dashboard'] },
   { id: 'orders', bn: 'অর্ডার ও ডেলিভারি', en: 'Orders & Delivery', keys: ['orders_grid', 'smart_order_entry', 'courier_360', 'print_engine'] },
   { id: 'catalog', bn: 'পণ্য ও ক্যাটালগ', en: 'Products & Catalog', keys: ['product_studio'] },
-  { id: 'vendors', bn: 'ভেন্ডর ও পেআউট', en: 'Vendors & Payouts', keys: ['vendors_hub', 'vendor_payouts'] },
+  { id: 'vendors', bn: 'ভেন্ডরস', en: 'Vendors', keys: ['vendors'] },
   { id: 'finance', bn: 'ফাইন্যান্স', en: 'Finance', keys: ['finance_product360'] },
   { id: 'operations', bn: 'সিআরএম ও মেসেজিং', en: 'CRM & Messaging', keys: ['crm_contacts', 'messaging_hub'] },
   { id: 'settings', bn: 'সিস্টেম ও নিরাপত্তা', en: 'System & Security', keys: ['sync_health', 'phase5_readiness', 'users_and_rbac', 'control_center'] },
@@ -621,7 +617,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
   // Workspace Navigation & Toast Banner State
   const [activeTab, setActiveTab] = React.useState<AdminTabKey>('dashboard');
-  const [vendorsHubSubTab, setVendorsHubSubTab] = React.useState<VendorsHubSubTab>('directory');
+  const [vendorsSubTab, setVendorsSubTab] = React.useState<VendorsUnifiedSubTab>('overview');
   const [focusedVendorId, setFocusedVendorId] = React.useState<string | null>(null);
   const [vendorsStatusFilter, setVendorsStatusFilter] = React.useState<
     'all' | 'active' | 'pending_onboarding' | 'suspended'
@@ -807,7 +803,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             descEn: `Owner: ${v.profile.ownerNameBn} (${v.profile.vendorCode}) — awaiting activation`,
             timestampBn: 'অনবোর্ডিং',
             timestampEn: 'Onboarding',
-            targetTab: 'vendors_hub',
+            targetTab: 'vendors',
             targetQueue: `VENDORS_ONBOARDING:${v.profile.vendorId}`,
             severity: 'warning',
           });
@@ -827,7 +823,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             descEn: `${pr.payoutMethodBn} · Account: ${pr.payoutAccountNo} — awaiting approval`,
             timestampBn: 'পেআউট অনুরোধ',
             timestampEn: 'Payout Request',
-            targetTab: 'vendor_payouts',
+            targetTab: 'vendors',
             targetQueue: `PAYOUTS_REQUESTED:${pr.vendorId}`,
             severity: 'warning',
           });
@@ -841,7 +837,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             descEn: `${pr.payoutMethodBn} · ${pr.payoutAccountNo} — send transfer & record TrxID`,
             timestampBn: 'পরিশোধ বাকি',
             timestampEn: 'Ready to Pay',
-            targetTab: 'vendor_payouts',
+            targetTab: 'vendors',
             targetQueue: `PAYOUTS_APPROVED:${pr.vendorId}`,
             severity: 'info',
           });
@@ -868,7 +864,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           descEn: req.summaryBn ?? kindEn,
           timestampBn: 'প্রোফাইল অনুরোধ',
           timestampEn: 'Profile Request',
-          targetTab: 'vendors_hub',
+          targetTab: 'vendors',
           targetQueue: 'VENDORS_APPROVALS',
           severity: 'warning',
         });
@@ -886,7 +882,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           descEn: `Document (${doc.category}) awaiting admin verification.`,
           timestampBn: 'KYC পেন্ডিং',
           timestampEn: 'KYC Pending',
-          targetTab: 'vendors_hub',
+          targetTab: 'vendors',
           targetQueue: 'VENDORS_APPROVALS',
           severity: 'warning',
         });
@@ -905,7 +901,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             descEn: `${lot.productNameBn} — ${lot.dispatchedQty} pcs awaiting warehouse QC`,
             timestampBn: 'চালান QC',
             timestampEn: 'Lot QC',
-            targetTab: 'vendors_hub',
+            targetTab: 'vendors',
             targetQueue: 'VENDORS_APPROVALS',
             severity: 'warning',
           });
@@ -925,7 +921,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             descEn: `${prop.productNameBn} — proposed sale price ${formatPoishaToBdt(prop.proposedSalePricePoisha, 'en')}`,
             timestampBn: 'মূল্য প্রস্তাব',
             timestampEn: 'Price Proposal',
-            targetTab: 'vendors_hub',
+            targetTab: 'vendors',
             targetQueue: 'VENDORS_APPROVALS',
             severity: 'warning',
           });
@@ -945,7 +941,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             descEn: `${rev.reasonBn} — maker @${rev.createdByUsername}`,
             timestampBn: 'রিভার্সাল',
             timestampEn: 'Reversal',
-            targetTab: 'vendor_payouts',
+            targetTab: 'vendors',
             targetQueue: 'PAYOUTS_LEDGER',
             severity: 'danger',
           });
@@ -2566,17 +2562,17 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       ],
     },
     {
-      groupLabelBn: '০৪. ভেন্ডর ও পেআউট',
-      groupLabelEn: '04. Vendors & Payouts',
+      groupLabelBn: '০৪. ভেন্ডরস',
+      groupLabelEn: '04. Vendors',
       items: [
         {
-          key: 'vendors_hub',
-          labelBn: 'ভেন্ডরসমূহ',
+          key: 'vendors',
+          labelBn: 'ভেন্ডরস',
           labelEn: 'Vendors',
-          fullLabelBn: 'ভেন্ডর ডাইরেক্টরি, প্রোফাইল ও অনুমোদন',
-          fullLabelEn: 'Vendors, Profiles & Approvals',
+          fullLabelBn: 'ভেন্ডরস ড্যাশবোর্ড, সার্বিক হিসাব, পেআউট ও অনুমোদন',
+          fullLabelEn: 'Vendors Dashboard, Overview, Payouts & Approvals',
           icon: <Store className="w-4 h-4 shrink-0" aria-hidden="true" />,
-          hidden: isVendor,
+          hidden: isVendor || (!isSuperAdmin && !snapshot.vendorEscrow),
           badge: (() => {
             const pendingOnboarding = (snapshot.vendorEscrow?.vendors ?? []).filter(
               (v) => v.profile.status === 'pending_onboarding'
@@ -2589,8 +2585,20 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             ).length;
             const pendingReqs = (snapshot.pendingVendorRequests ?? []).length;
             const pendingKyc = (snapshot.pendingVendorKycDocs ?? []).length;
+            const pendingPayouts = (snapshot.vendorEscrow?.payoutRequests ?? []).filter(
+              (p) => p.status === 'requested' || p.status === 'approved'
+            ).length;
+            const pendingReversals = (snapshot.phase7Overview?.ledgerReversals ?? []).filter(
+              (r) => r.status === 'pending_checker_approval'
+            ).length;
             const totalPending =
-              pendingOnboarding + pendingLots + pendingProposals + pendingReqs + pendingKyc;
+              pendingOnboarding +
+              pendingLots +
+              pendingProposals +
+              pendingReqs +
+              pendingKyc +
+              pendingPayouts +
+              pendingReversals;
             return totalPending > 0 ? totalPending : snapshot.vendors?.length || undefined;
           })(),
           badgeStatus: (() => {
@@ -2605,29 +2613,15 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 (p) => p.status === 'pending_review'
               ).length +
               (snapshot.pendingVendorRequests ?? []).length +
-              (snapshot.pendingVendorKycDocs ?? []).length;
+              (snapshot.pendingVendorKycDocs ?? []).length +
+              (snapshot.vendorEscrow?.payoutRequests ?? []).filter(
+                (p) => p.status === 'requested' || p.status === 'approved'
+              ).length +
+              (snapshot.phase7Overview?.ledgerReversals ?? []).filter(
+                (r) => r.status === 'pending_checker_approval'
+              ).length;
             return pendingCount > 0 ? 'warning' : 'neutral';
           })(),
-        },
-        {
-          key: 'vendor_payouts',
-          labelBn: 'পেআউট ও লেজার',
-          labelEn: 'Payouts & Ledger',
-          fullLabelBn: 'ভেন্ডর পেআউট রেজিস্টার ও এসক্রো লেজার',
-          fullLabelEn: 'Vendor Payouts & Escrow Ledger',
-          icon: <Banknote className="w-4 h-4 shrink-0" aria-hidden="true" />,
-          hidden: !isSuperAdmin && !snapshot.vendorEscrow,
-          badge: (() => {
-            const pendingPayouts = (snapshot.vendorEscrow?.payoutRequests ?? []).filter(
-              (p) => p.status === 'requested' || p.status === 'approved'
-            ).length;
-            const pendingReversals = (snapshot.phase7Overview?.ledgerReversals ?? []).filter(
-              (r) => r.status === 'pending_checker_approval'
-            ).length;
-            const total = pendingPayouts + pendingReversals;
-            return total > 0 ? total : undefined;
-          })(),
-          badgeStatus: 'warning',
         },
       ],
     },
@@ -3148,30 +3142,33 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   setMessagingSubTab('vendor');
                   setActiveTab('messaging_hub');
                 } else if (n.targetQueue === 'VENDORS_APPROVALS') {
-                  setVendorsHubSubTab('approvals');
+                  setVendorsSubTab('approvals');
                   setFocusedVendorId(null);
-                  setActiveTab('vendors_hub');
+                  setActiveTab('vendors');
                 } else if (n.targetQueue?.startsWith('VENDORS_ONBOARDING:')) {
                   const vid = n.targetQueue.slice('VENDORS_ONBOARDING:'.length);
                   setVendorsStatusFilter('pending_onboarding');
-                  setVendorsHubSubTab('directory');
+                  setVendorsSubTab('directory');
                   setFocusedVendorId(vid || null);
-                  setActiveTab('vendors_hub');
+                  setActiveTab('vendors');
                 } else if (n.targetQueue?.startsWith('PAYOUTS_REQUESTED:')) {
                   const vid = n.targetQueue.slice('PAYOUTS_REQUESTED:'.length);
                   setPayoutsSubTab('register');
                   setPayoutsVendorFilter(vid || null);
                   setPayoutsStatusFilter('requested');
-                  setActiveTab('vendor_payouts');
+                  setVendorsSubTab('payouts');
+                  setActiveTab('vendors');
                 } else if (n.targetQueue?.startsWith('PAYOUTS_APPROVED:')) {
                   const vid = n.targetQueue.slice('PAYOUTS_APPROVED:'.length);
                   setPayoutsSubTab('register');
                   setPayoutsVendorFilter(vid || null);
                   setPayoutsStatusFilter('approved');
-                  setActiveTab('vendor_payouts');
+                  setVendorsSubTab('payouts');
+                  setActiveTab('vendors');
                 } else if (n.targetQueue === 'PAYOUTS_LEDGER') {
                   setPayoutsSubTab('ledger');
-                  setActiveTab('vendor_payouts');
+                  setVendorsSubTab('payouts');
+                  setActiveTab('vendors');
                 } else if (n.targetQueue?.startsWith('CUSTOMER_INQUIRY:')) {
                   setFocusedInquiryId(n.targetQueue.slice('CUSTOMER_INQUIRY:'.length));
                   setMessagingSubTab('customer');
@@ -4289,20 +4286,25 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           )}
 
         {/* ==================================================================
-            TAB: VENDORS HUB (Directory, 360° Profiles, Approvals & Performance)
+            TAB: UNIFIED 'ভেন্ডরস' DASHBOARD (Overview, Cards, Payouts, QC & Bulk)
            ================================================================== */}
-        {activeTab === 'vendors_hub' && !isVendor && (
+        {activeTab === 'vendors' && !isVendor && (isSuperAdmin || Boolean(snapshot.vendorEscrow)) && (
           <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
-          <VendorsHubPanel
+          <VendorsUnifiedPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
             currentUserRequiresTotp={Boolean(currentUser.require2fa && currentUser.totpEnrolled)}
-            initialSubTab={vendorsHubSubTab}
+            initialSubTab={vendorsSubTab}
+            initialPayoutSubTab={payoutsSubTab}
+            initialPayoutVendorFilter={payoutsVendorFilter}
+            initialPayoutStatusFilter={payoutsStatusFilter}
+            initialPayoutOpenCreateMode={payoutsOpenCreateMode}
             focusedVendorId={focusedVendorId}
             initialStatusFilter={vendorsStatusFilter}
             vendorsEscrow={snapshot.vendorEscrow?.vendors ?? []}
             ledgerEntries={snapshot.vendorEscrow?.ledgerEntries ?? []}
             payoutRequests={snapshot.vendorEscrow?.payoutRequests ?? []}
+            returnResolutions={snapshot.vendorEscrow?.returnResolutions ?? []}
             manualCourierParcels={snapshot.manualCourierParcels ?? []}
             product360={snapshot.product360 ?? []}
             stockIntakeVariants={stockIntakeOptions}
@@ -4317,21 +4319,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             onNotify={(msg, tone) =>
               setActionFeedback({ type: tone ?? 'success', text: msg })
             }
-            onOpenPayoutsForVendor={(vendorId, mode) => {
-              setPayoutsVendorFilter(vendorId);
-              setPayoutsStatusFilter('all');
-              if (mode === 'ledger') {
-                setPayoutsSubTab('ledger');
-                setPayoutsOpenCreateMode(null);
-              } else if (mode === 'direct_pay') {
-                setPayoutsSubTab('register');
-                setPayoutsOpenCreateMode('direct');
-              } else {
-                setPayoutsSubTab('register');
-                setPayoutsOpenCreateMode(null);
-              }
-              setActiveTab('vendor_payouts');
-            }}
             onOpenOrderDetails={(orderNo) =>
               setDetailsSheetState({ orderNo, initialFocus: 'top' })
             }
@@ -4344,37 +4331,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             onClearFocusedVendor={() => {
               setFocusedVendorId(null);
               setVendorsStatusFilter('all');
-            }}
-          />
-          </React.Suspense>
-        )}
-
-        {/* ==================================================================
-            TAB: VENDOR PAYOUTS & ESCROW LEDGER
-           ================================================================== */}
-        {activeTab === 'vendor_payouts' && (isSuperAdmin || Boolean(snapshot.vendorEscrow)) && (
-          <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
-          <VendorPayoutsLedgerPanel
-            locale={locale}
-            isSuperAdmin={isSuperAdmin}
-            initialSubTab={payoutsSubTab}
-            initialVendorFilter={payoutsVendorFilter}
-            initialStatusFilter={payoutsStatusFilter}
-            openCreateMode={payoutsOpenCreateMode}
-            vendorsEscrow={snapshot.vendorEscrow?.vendors ?? []}
-            ledgerEntries={snapshot.vendorEscrow?.ledgerEntries ?? []}
-            returnResolutions={snapshot.vendorEscrow?.returnResolutions ?? []}
-            maturityBatches={snapshot.phase7Overview?.maturityBatches ?? []}
-            ledgerReversals={snapshot.phase7Overview?.ledgerReversals ?? []}
-            availableOrderNos={orders.map((o) => o.orderNo!).filter(Boolean)}
-            onRefreshWorkspace={fetchWorkspace}
-            onNotify={(msg, tone) =>
-              setActionFeedback({ type: tone ?? 'success', text: msg })
-            }
-            onOpenVendorProfile={(vendorId) => {
-              setFocusedVendorId(vendorId);
-              setVendorsHubSubTab('directory');
-              setActiveTab('vendors_hub');
             }}
             onConsumeDeepLink={() => setPayoutsOpenCreateMode(null)}
           />
@@ -4609,15 +4565,15 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           )}
           <button
             type="button"
-            onClick={() => setActiveTab(isVendor ? 'vendor_payouts' : 'vendors_hub')}
+            onClick={() => setActiveTab('vendors')}
             className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
-              activeTab === 'vendors_hub' || activeTab === 'vendor_payouts'
+              activeTab === 'vendors'
                 ? 'text-ink font-bold'
                 : 'text-muted'
             }`}
           >
             <Store className="w-4 h-4" aria-hidden="true" />
-            <span>{locale === 'bn' ? 'ভেন্ডর' : 'Vendors'}</span>
+            <span>{locale === 'bn' ? 'ভেন্ডরস' : 'Vendors'}</span>
           </button>
         </div>
       </nav>
@@ -5059,30 +5015,33 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                               setMessagingSubTab('vendor');
                               setActiveTab('messaging_hub');
                             } else if (n.targetQueue === 'VENDORS_APPROVALS') {
-                              setVendorsHubSubTab('approvals');
+                              setVendorsSubTab('approvals');
                               setFocusedVendorId(null);
-                              setActiveTab('vendors_hub');
+                              setActiveTab('vendors');
                             } else if (n.targetQueue?.startsWith('VENDORS_ONBOARDING:')) {
                               const vid = n.targetQueue.slice('VENDORS_ONBOARDING:'.length);
                               setVendorsStatusFilter('pending_onboarding');
-                              setVendorsHubSubTab('directory');
+                              setVendorsSubTab('directory');
                               setFocusedVendorId(vid || null);
-                              setActiveTab('vendors_hub');
+                              setActiveTab('vendors');
                             } else if (n.targetQueue?.startsWith('PAYOUTS_REQUESTED:')) {
                               const vid = n.targetQueue.slice('PAYOUTS_REQUESTED:'.length);
                               setPayoutsSubTab('register');
                               setPayoutsVendorFilter(vid || null);
                               setPayoutsStatusFilter('requested');
-                              setActiveTab('vendor_payouts');
+                              setVendorsSubTab('payouts');
+                              setActiveTab('vendors');
                             } else if (n.targetQueue?.startsWith('PAYOUTS_APPROVED:')) {
                               const vid = n.targetQueue.slice('PAYOUTS_APPROVED:'.length);
                               setPayoutsSubTab('register');
                               setPayoutsVendorFilter(vid || null);
                               setPayoutsStatusFilter('approved');
-                              setActiveTab('vendor_payouts');
+                              setVendorsSubTab('payouts');
+                              setActiveTab('vendors');
                             } else if (n.targetQueue === 'PAYOUTS_LEDGER') {
                               setPayoutsSubTab('ledger');
-                              setActiveTab('vendor_payouts');
+                              setVendorsSubTab('payouts');
+                              setActiveTab('vendors');
                             } else if (n.targetQueue?.startsWith('CUSTOMER_INQUIRY:')) {
                               setFocusedInquiryId(n.targetQueue.slice('CUSTOMER_INQUIRY:'.length));
                               setMessagingSubTab('customer');
