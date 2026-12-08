@@ -2,6 +2,8 @@
 
 import * as React from 'react';
 import { TwoFactorSetup, extractTotpSecretFromUri } from '@/components/security/two-factor-setup';
+import { PasswordStrengthChecklist } from '@/components/security/password-strength-checklist';
+import { PASSWORD_MIN_LENGTH, validateStrongPassword } from '@/lib/security/password-policy';
 import {
   Check,
   Copy,
@@ -34,6 +36,7 @@ export interface AccountSecurityProps {
   initialEmail?: string;
   initialPhone?: string;
   initialTotpActive?: boolean;
+  mandatory2fa?: boolean;
   isBypassSession?: boolean;
   embedded?: boolean;
   defaultOpen?: boolean;
@@ -59,6 +62,7 @@ export function AccountSecurity({
   initialEmail = '',
   initialPhone = '',
   initialTotpActive = false,
+  mandatory2fa = false,
   isBypassSession = false,
   embedded = false,
   defaultOpen = false,
@@ -175,16 +179,27 @@ export function AccountSecurity({
         currentPasswordRef.current?.focus();
         return;
       }
-      const minLen = mode === 'customer' ? 10 : 8;
-      if (newPassword.trim().length < minLen) {
-        setFeedback({
-          type: 'error',
-          text:
-            mode === 'customer'
-              ? t('নতুন পাসওয়ার্ড কমপক্ষে ১০ অক্ষরের হতে হবে।', 'New password must be at least 10 characters.')
-              : t('নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।', 'New password must be at least 8 characters.'),
+      if (mode === 'customer') {
+        if (newPassword.trim().length < 10) {
+          setFeedback({
+            type: 'error',
+            text: t('নতুন পাসওয়ার্ড কমপক্ষে ১০ অক্ষরের হতে হবে।', 'New password must be at least 10 characters.'),
+          });
+          return;
+        }
+      } else {
+        const cleanLabel = accountLabel?.replace(/^@/, '') || undefined;
+        const strength = validateStrongPassword(newPassword, {
+          username: cleanLabel,
+          email: email || undefined,
         });
-        return;
+        if (!strength.valid) {
+          setFeedback({
+            type: 'error',
+            text: locale === 'bn' ? strength.errorBn : strength.errorEn,
+          });
+          return;
+        }
       }
       if (newPassword !== confirmNewPassword) {
         setFeedback({
@@ -193,6 +208,17 @@ export function AccountSecurity({
         });
         return;
       }
+    }
+
+    if (action === 'disable_mfa' && mandatory2fa) {
+      setFeedback({
+        type: 'error',
+        text: t(
+          'এই অ্যাকাউন্টের জন্য Two-Factor Authentication বাধ্যতামূলক; বন্ধ করা যাবে না।',
+          'Two-Factor Authentication is mandatory for this account and cannot be disabled.'
+        ),
+      });
+      return;
     }
 
     if (
@@ -554,6 +580,11 @@ export function AccountSecurity({
                   <h3 className="text-xs sm:text-sm font-bold text-ink">
                     {t('Two-Factor Authentication (TOTP 2FA)', 'Two-Factor Authentication (TOTP 2FA)')}
                   </h3>
+                  {mandatory2fa && (
+                    <span className="inline-flex items-center rounded-[var(--radius-sm)] border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      {t('এই অ্যাকাউন্টের জন্য 2FA বাধ্যতামূলক', '2FA Mandatory for this account')}
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-muted">
                   <span className={totpActive ? 'font-semibold text-emerald-700 dark:text-emerald-400' : 'font-semibold text-amber-700 dark:text-amber-400'}>
@@ -606,12 +637,13 @@ export function AccountSecurity({
                       <span className="block text-xs font-medium text-ink">
                         {mode === 'customer'
                           ? t('নতুন পাসওয়ার্ড (১০+ অক্ষর)', 'New password (10+ chars)')
-                          : t('নতুন পাসওয়ার্ড (৮+ অক্ষর)', 'New password (8+ chars)')}
+                          : t(`নতুন পাসওয়ার্ড (${PASSWORD_MIN_LENGTH}+ অক্ষর)`, `New password (${PASSWORD_MIN_LENGTH}+ chars)`)}
                       </span>
                       <input
                         className={inputClass}
                         type={showPasswords ? 'text' : 'password'}
                         autoComplete="new-password"
+                        minLength={mode === 'customer' ? 10 : PASSWORD_MIN_LENGTH}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                       />
@@ -632,6 +664,15 @@ export function AccountSecurity({
                   </>
                 )}
               </div>
+            )}
+
+            {showPasswordChange && mode !== 'customer' && newPassword.length > 0 && (
+              <PasswordStrengthChecklist
+                password={newPassword}
+                username={accountLabel?.replace(/^@/, '')}
+                email={email || undefined}
+                locale={locale}
+              />
             )}
 
             {/* Setup / Rotation Step (strictly hidden until setupUri is populated via user action) */}
@@ -656,7 +697,7 @@ export function AccountSecurity({
             />
 
             {/* Disable 2FA confirmation block */}
-            {totpActive && disablePanelOpen && !setupUri && (
+            {totpActive && !mandatory2fa && disablePanelOpen && !setupUri && (
               <div className="rounded-[var(--radius-md)] border border-danger/40 bg-surface p-3.5 space-y-3">
                 <p className="text-xs font-semibold text-ink">
                   {t(
@@ -757,7 +798,7 @@ export function AccountSecurity({
                     <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{t('নতুন অ্যাপে ট্রান্সফার / কী রিসেট', 'Rotate Authenticator Key')}</span>
                   </button>
-                  {!disablePanelOpen && (
+                  {!mandatory2fa && !disablePanelOpen && (
                     <button
                       type="button"
                       disabled={busy}

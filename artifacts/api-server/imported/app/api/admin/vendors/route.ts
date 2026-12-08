@@ -13,11 +13,14 @@ import { canAccessAdminWorkspace, type ActorSecurityContext } from '@/src/types/
 import {
   adminBulkImportVendorData,
   adminCreateVendor,
+  adminCreateVendorLogin,
   adminDecideVendorRequest,
   adminExportVendorBulk,
   adminResetVendorCapabilities,
+  adminSetOrResetVendorSecurity,
   adminSetVendorCapabilities,
   adminSetVendorVisibility,
+  adminUpdateVendorLoginProfile,
   adminUpdateVendorOnboardingAnswers,
   adminUpdateVendorProfile,
   getAdminVendorControlSnapshot,
@@ -201,6 +204,42 @@ const bodySchema = z.discriminatedUnion('operation', [
       dryRun: z.boolean().default(true),
     })
     .strict(),
+  z
+    .object({
+      operation: z.literal('create_vendor_login'),
+      vendorId: z.string().min(1).max(64),
+      username: z.string().trim().min(3).max(40),
+      email: z.string().trim().email().max(120),
+      phone: z.string().trim().max(24).nullable().optional(),
+      displayNameBn: z.string().trim().min(2).max(120),
+      displayNameEn: z.string().trim().max(120).optional(),
+      initialPassword: z.string().max(128).optional(),
+      maxDiscountBp: z.number().int().min(0).max(5000).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('update_vendor_login'),
+      vendorId: z.string().min(1).max(64),
+      targetUserId: z.string().min(1).max(64),
+      email: z.string().trim().email().max(120).optional(),
+      phone: z.string().trim().max(24).nullable().optional(),
+      displayNameBn: z.string().trim().min(2).max(120).optional(),
+      displayNameEn: z.string().trim().max(120).optional(),
+      isActive: z.boolean().optional(),
+      unlockAccount: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal('reset_vendor_security'),
+      vendorId: z.string().min(1).max(64),
+      targetUserId: z.string().min(1).max(64),
+      action: z.enum(['set_password', 'reset_password', 'reset_2fa', 'unlock_account']),
+      newPassword: z.string().max(128).optional(),
+      adminTotpCode: z.string().trim().max(16).optional(),
+    })
+    .strict(),
 ]);
 
 async function handlePOST(req: NextRequest) {
@@ -298,6 +337,45 @@ async function handlePOST(req: NextRequest) {
       format: payload.format,
       content: payload.content,
       dryRun: payload.dryRun,
+    });
+    return NextResponse.json(result, { status: result.success ? 200 : 400 });
+  }
+
+  if (payload.operation === 'create_vendor_login') {
+    const result = adminCreateVendorLogin(actor, {
+      vendorId: payload.vendorId,
+      username: payload.username,
+      email: payload.email,
+      phone: payload.phone,
+      displayNameBn: payload.displayNameBn,
+      displayNameEn: payload.displayNameEn,
+      initialPassword: payload.initialPassword,
+      maxDiscountBp: payload.maxDiscountBp,
+    });
+    return NextResponse.json(result, { status: result.success ? 201 : 400 });
+  }
+
+  if (payload.operation === 'update_vendor_login') {
+    const result = adminUpdateVendorLoginProfile(actor, {
+      vendorId: payload.vendorId,
+      targetUserId: payload.targetUserId,
+      email: payload.email,
+      phone: payload.phone,
+      displayNameBn: payload.displayNameBn,
+      displayNameEn: payload.displayNameEn,
+      isActive: payload.isActive,
+      unlockAccount: payload.unlockAccount,
+    });
+    return NextResponse.json(result, { status: result.success ? 200 : 400 });
+  }
+
+  if (payload.operation === 'reset_vendor_security') {
+    const result = adminSetOrResetVendorSecurity(actor, {
+      vendorId: payload.vendorId,
+      targetUserId: payload.targetUserId,
+      action: payload.action,
+      newPassword: payload.newPassword,
+      adminTotpCode: payload.adminTotpCode,
     });
     return NextResponse.json(result, { status: result.success ? 200 : 400 });
   }

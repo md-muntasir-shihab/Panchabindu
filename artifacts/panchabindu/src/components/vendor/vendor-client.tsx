@@ -11,9 +11,13 @@ import { KycPanel } from '@/components/vendor/kyc-panel';
 import { AccountSecurity } from '@/components/security/account-security';
 import { TwoFactorSetup } from '@/components/security/two-factor-setup';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { PasswordStrengthChecklist } from '@/components/security/password-strength-checklist';
+import { PASSWORD_MIN_LENGTH, validateStrongPassword } from '@/lib/security/password-policy';
 import {
   AlertTriangle,
   Coins,
+  Eye,
+  EyeOff,
   LayoutDashboard,
   MessageSquare,
   Package,
@@ -96,6 +100,7 @@ export function VendorClient() {
   const [password, setPassword] = useState('');
   const [totp, setTotp] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
   const [totpLoginEnabled, setTotpLoginEnabled] = useState(false);
   const [authMeta, setAuthMeta] = useState<{
     twoFactorActive: boolean;
@@ -255,8 +260,15 @@ export function VendorClient() {
 
   async function handleLogin(event: FormEvent) {
     event.preventDefault();
-    setBusy(true);
     setError('');
+    if (enrollment && (enrollment.mustChangePassword || newPassword.length > 0)) {
+      const strength = validateStrongPassword(newPassword, { username });
+      if (!strength.valid) {
+        setError(bn ? strength.errorBn : strength.errorEn);
+        return;
+      }
+    }
+    setBusy(true);
     try {
       const response = await vendorFetch('/api/admin/auth', {
         method: 'POST',
@@ -422,15 +434,32 @@ export function VendorClient() {
                 showVerificationForm={false}
               />
               {enrollment && enrollment.mustChangePassword && (
-                <Input
-                  type="password"
-                  label={t('নতুন পাসওয়ার্ড', 'New password')}
-                  autoComplete="new-password"
-                  minLength={8}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  required
-                />
+                <div className="space-y-2">
+                  <div className="relative">
+                    <Input
+                      type={showNewPassword ? 'text' : 'password'}
+                      label={t('নতুন পাসওয়ার্ড (১২+ অক্ষর)', 'New password (12+ chars)')}
+                      autoComplete="new-password"
+                      minLength={PASSWORD_MIN_LENGTH}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword((v) => !v)}
+                      aria-label={showNewPassword ? t('লুকান', 'Hide') : t('দেখুন', 'Show')}
+                      className="absolute right-2 bottom-1.5 w-9 h-9 flex items-center justify-center text-muted hover:text-ink cursor-pointer"
+                    >
+                      {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <PasswordStrengthChecklist
+                    password={newPassword}
+                    username={username}
+                    locale={locale}
+                  />
+                </div>
               )}
               {totpLoginEnabled && (!enrollment || enrollment.require2fa) && (
                 <Input
@@ -454,7 +483,9 @@ export function VendorClient() {
                   : t('লগইন', 'Log in')}
               </Button>
 
-              {!enrollment && <ForgotPasswordForm scope="staff" locale={bn ? 'bn' : 'en'} />}
+              {!enrollment && (
+                <ForgotPasswordForm scope="staff" hintRole="vendor" locale={bn ? 'bn' : 'en'} />
+              )}
             </form>
             <p className="text-[11px] text-muted">
               {t(
@@ -651,6 +682,7 @@ export function VendorClient() {
               initialEmail={authMeta.email}
               initialPhone={authMeta.phone}
               initialTotpActive={authMeta.twoFactorActive}
+              mandatory2fa
               isBypassSession={authMeta.isBypassSession}
               onProfileUpdated={async () => {
                 await syncAuthMeta();

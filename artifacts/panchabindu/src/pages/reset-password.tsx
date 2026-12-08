@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'wouter';
+import { Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ForgotPasswordForm } from '@/components/auth/forgot-password';
+import { PasswordStrengthChecklist } from '@/components/security/password-strength-checklist';
+import { PASSWORD_MIN_LENGTH, validateStrongPassword } from '@/lib/security/password-policy';
 
 /**
  * Landing page for the Supabase recovery email.
@@ -27,6 +30,7 @@ export default function ResetPasswordPage() {
 
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(initial.linkError ? 'লিংকটির মেয়াদ শেষ হয়েছে বা এটি আগেই ব্যবহার করা হয়েছে।' : null);
   const [done, setDone] = useState<false | 'staff' | 'customer'>(false);
@@ -46,8 +50,9 @@ export default function ResetPasswordPage() {
       setError('দুটি পাসওয়ার্ড এক নয়।');
       return;
     }
-    if (password.length < 8) {
-      setError('নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।');
+    const strength = validateStrongPassword(password);
+    if (!strength.valid) {
+      setError(strength.errorBn);
       return;
     }
     setBusy(true);
@@ -102,28 +107,42 @@ export default function ResetPasswordPage() {
           </div>
         ) : hasToken ? (
           <form onSubmit={submit} className="mt-4 space-y-3">
-            <label className="block space-y-1">
-              <span className="text-xs font-medium text-ink">নতুন পাসওয়ার্ড *</span>
-              <input
-                type="password"
-                autoComplete="new-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                placeholder="কমপক্ষে ৮ অক্ষর"
-                required
-                className="w-full rounded-[var(--radius-md)] border border-border bg-card px-3 py-2 text-sm text-ink"
-              />
-            </label>
+            <div className="space-y-2">
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-ink">নতুন পাসওয়ার্ড (১২+ অক্ষর) *</span>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    minLength={PASSWORD_MIN_LENGTH}
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    placeholder="কমপক্ষে ১২ অক্ষর (বড়/ছোট অক্ষর, সংখ্যা, চিহ্ন)"
+                    required
+                    className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-border bg-card px-3 py-2 pr-10 text-base md:text-sm text-ink"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-muted hover:text-ink cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </label>
+              <PasswordStrengthChecklist password={password} locale="bn" />
+            </div>
             <label className="block space-y-1">
               <span className="text-xs font-medium text-ink">নতুন পাসওয়ার্ড আবার লিখুন *</span>
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 autoComplete="new-password"
                 value={confirm}
                 onChange={(event) => setConfirm(event.target.value)}
                 placeholder="একই পাসওয়ার্ড"
                 required
-                className="w-full rounded-[var(--radius-md)] border border-border bg-card px-3 py-2 text-sm text-ink"
+                className="w-full min-h-[44px] rounded-[var(--radius-md)] border border-border bg-card px-3 py-2 text-base md:text-sm text-ink"
               />
             </label>
             {error && <p className="text-xs font-medium text-danger">{error}</p>}

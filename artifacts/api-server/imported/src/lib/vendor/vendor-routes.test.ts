@@ -16,6 +16,9 @@ import {
 } from '../../../app/api/admin/vendor-payouts/route';
 import { readAdminStore, writeAdminStore } from '@/src/lib/admin/phase4a-service';
 import { POST as postOnboarding } from '../../../app/api/vendor/onboarding/route';
+import { POST as postAdminWorkspace } from '../../../app/api/admin/workspace/route';
+import { getCurrentTotpCodeForUser } from '@/src/lib/admin/phase4a-service';
+import { verifyAdminSessionToken } from '@/src/lib/security/crypto-session';
 
 const ORIGIN = 'http://localhost';
 
@@ -1401,4 +1404,233 @@ test('admin bulk CSV and JSON export and dry-run/commit import preserve idempote
     writePhase4BStore(restore);
   }
 });
+
+test('vendor credentials are isolated from /api/admin/workspace and enforced exclusively via /api/admin/vendors', async () => {
+  const admin = adminSession();
+  const vendor = vendorSession();
+  const prevAdminStore = JSON.stringify(readAdminStore());
+  const vendorId = vendor.actor.vendorId!;
+
+  try {
+    // 1. /api/admin/workspace rejects create_user(roleSlug=vendor), update_user_profile(vendor), reset_user_security(vendor)
+    const wsCreate = await postAdminWorkspace(
+      vendorRequest('/api/admin/workspace', {
+        method: 'POST',
+        token: admin.token,
+        csrf: admin.csrf,
+        body: {
+          operation: 'create_user',
+          username: `blocked_ws_${Date.now().toString().slice(-5)}`,
+          email: `blocked_ws_${Date.now().toString().slice(-5)}@panchabindu.test`,
+          displayNameBn: 'ব্লকড ভেন্ডর',
+          displayNameEn: 'Blocked Vendor',
+          roleSlug: 'vendor',
+          vendorId,
+        },
+      })
+    );
+    assert.equal(wsCreate.status, 403);
+
+    const wsUpdate = await postAdminWorkspace(
+      vendorRequest('/api/admin/workspace', {
+        method: 'POST',
+        token: admin.token,
+        csrf: admin.csrf,
+        body: {
+          operation: 'update_user_profile',
+          targetUserId: 'usr-vendor-001',
+          displayNameBn: 'এডিট চেষ্টা',
+        },
+      })
+    );
+    assert.equal(wsUpdate.status, 403);
+
+    const wsReset = await postAdminWorkspace(
+      vendorRequest('/api/admin/workspace', {
+        method: 'POST',
+        token: admin.token,
+        csrf: admin.csrf,
+        body: {
+          operation: 'reset_user_security',
+          targetUserId: 'usr-vendor-001',
+          action: 'reset_password',
+        },
+      })
+    );
+    assert.equal(wsReset.status, 403);
+
+    // 2. Non-super-admin cannot create vendor logins on /api/admin/vendors
+    const nonAdminCreate = await postAdminVendors(
+      vendorRequest('/api/admin/vendors', {
+        method: 'POST',
+        token: vendor.token,
+        csrf: vendor.csrf,
+        body: {
+          operation: 'create_vendor_login',
+          vendorId,
+          username: 'unauth_vnd',
+          email: 'unauth_vnd@panchabindu.test',
+          displayNameBn: 'অননুমোদিত',
+        },
+      })
+    );
+    assert.equal(nonAdminCreate.status, 403);
+
+    // 3. Weak custom password is rejected (400)
+    const weakCreate = await postAdminVendors(
+      vendorRequest('/api/admin/vendors', {
+        method: 'POST',
+        token: admin.token,
+        csrf: admin.csrf,
+        body: {
+          operation: 'create_vendor_login',
+          vendorId,
+          username: `vnd_weak_${Date.now().toString().slice(-5)}`,
+          email: `vnd_weak_${Date.now().toString().slice(-5)}@panchabindu.test`,
+          displayNameBn: 'দুর্বল পাসওয়ার্ড',
+          initialPassword: 'weakpassword',
+        },
+      })
+    );
+    assert.equal(weakCreate.status, 400);
+
+    // 4. Create vendor login with custom 12+ password -> forces require2fa & mustChangePassword
+    const suffix = Date.now().toString().slice(-6);
+    const uname = `vnd_prof_${suffix}`;
+    const createOk = await postAdminVendors(
+      vendorRequest('/api/admin/vendors', {
+        method: 'POST',
+        token: admin.token,
+        csrf: admin.csrf,
+        body: {
+          operation: 'create_vendor_login',
+          vendorId,
+          username: uname,
+          email: `${uname}@panchabindu.test`,
+          phone: '01711223344',
+          displayNameBn: 'প্রোফাইল ভেন্ডর',
+          displayNameEn: 'Profile Vendor',
+          initialPassword: 'CustomStrong#2026',
+        },
+      })
+    );
+    assert.equal(createOk.status, 201, await createOk.clone().text());
+    const createdBody = (await createOk.json()) as {
+      success: boolean;
+      passwordSet?: boolean;
+      oneTimeTempPassword?: string;
+      user?: { userId: string; mustChangePassword: boolean; require2fa: boolean };
+    };
+    assert.equal(createdBody.success, true);
+    assert.equal(createdBody.passwordSet, true);
+    assert.equal(createdBody.oneTimeTempPassword, undefined);
+    assert.equal(createdBody.user?.mustChangePassword, true);
+    assert.equal(createdBody.user?.require2fa, true);
+
+    const createdUserId = createdBody.user!.userId;
+    const targetActor = getActorSecurityContext(createdUserId)!;
+    const targetSession = createAdminSession(targetActor);
+    assert.ok(verifyAdminSessionToken(targetSession.token));
+
+    // 5. Update vendor login profile (with wrong vendorId blocked)
+    const wrongVendorUpdate = await postAdminVendors(
+      vendorRequest('/api/admin/vendors', {
+        method: 'POST',
+        token: admin.token,
+        csrf: admin.csrf,
+        body: {
+          operation: 'update_vendor_login',
+          vendorId: '00000000-0000-4000-8000-000000000902',
+          targetUserId: createdUserId,
+          displayNameBn: 'ভুল ভেন্ডর',
+        },
+      })
+    );
+    assert.equal(wrongVendorUpdate.status, 400);
+
+    const rightUpdate = await postAdminVendors(
+      vendorRequest('/api/admin/vendors', {
+        method: 'POST',
+        token: admin.token,
+        csrf: admin.csrf,
+        body: {
+          operation: 'update_vendor_login',
+          vendorId,
+          targetUserId: createdUserId,
+          displayNameBn: 'আপডেটেড ভেন্ডর প্রোফাইল',
+          email: `updated_${uname}@panchabindu.test`,
+          phone: '01811223344',
+        },
+      })
+    );
+    assert.equal(rightUpdate.status, 200);
+
+    // 6. reset_vendor_security blocks reusing current password and requires valid Admin TOTP
+    const adminTotp = getCurrentTotpCodeForUser('usr-super-admin')!;
+    const reuseBlocked = await postAdminVendors(
+      vendorRequest('/api/admin/vendors', {
+        method: 'POST',
+        token: admin.token,
+        csrf: admin.csrf,
+        body: {
+          operation: 'reset_vendor_security',
+          vendorId,
+          targetUserId: createdUserId,
+          action: 'set_password',
+          newPassword: 'CustomStrong#2026',
+          adminTotpCode: adminTotp,
+        },
+      })
+    );
+    assert.equal(reuseBlocked.status, 400);
+
+    // 7. Auto temp password reset revokes active vendor sessions & keeps require2fa = true
+    const resetRes = await postAdminVendors(
+      vendorRequest('/api/admin/vendors', {
+        method: 'POST',
+        token: admin.token,
+        csrf: admin.csrf,
+        body: {
+          operation: 'reset_vendor_security',
+          vendorId,
+          targetUserId: createdUserId,
+          action: 'reset_password',
+          adminTotpCode: getCurrentTotpCodeForUser('usr-super-admin', Date.now() + 30_000),
+        },
+      })
+    );
+    assert.equal(resetRes.status, 200, await resetRes.clone().text());
+    const resetBody = (await resetRes.json()) as {
+      oneTimeTempPassword?: string;
+      user?: { mustChangePassword: boolean; require2fa: boolean };
+    };
+    assert.ok(resetBody.oneTimeTempPassword);
+    assert.equal(resetBody.user?.mustChangePassword, true);
+    assert.equal(resetBody.user?.require2fa, true);
+    assert.equal(verifyAdminSessionToken(targetSession.token), null);
+
+    // 8. reset_2fa keeps require2fa = true
+    const reset2faRes = await postAdminVendors(
+      vendorRequest('/api/admin/vendors', {
+        method: 'POST',
+        token: admin.token,
+        csrf: admin.csrf,
+        body: {
+          operation: 'reset_vendor_security',
+          vendorId,
+          targetUserId: createdUserId,
+          action: 'reset_2fa',
+          adminTotpCode: getCurrentTotpCodeForUser('usr-super-admin', Date.now() + 60_000),
+        },
+      })
+    );
+    assert.equal(reset2faRes.status, 200, await reset2faRes.clone().text());
+    const reset2faBody = (await reset2faRes.json()) as { user?: { require2fa: boolean; totpEnrolled: boolean } };
+    assert.equal(reset2faBody.user?.require2fa, true);
+    assert.equal(reset2faBody.user?.totpEnrolled, false);
+  } finally {
+    writeAdminStore(JSON.parse(prevAdminStore));
+  }
+});
+
 

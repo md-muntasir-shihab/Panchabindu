@@ -427,6 +427,8 @@ export interface AdminVendorRowDTO {
   linkedUsers: Array<{
     userId: string;
     username: string;
+    email?: string | null;
+    phone?: string | null;
     displayNameBn: string;
     displayNameEn: string;
     isActive: boolean;

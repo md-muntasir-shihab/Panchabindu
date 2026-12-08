@@ -11,6 +11,7 @@ const webSrc = path.join(repoRoot, 'artifacts/panchabindu/src');
 
 const IDENTICAL_SHARED_FILES = [
   'lib/money.ts',
+  'lib/security/password-policy.ts',
   'lib/security/secure-id.ts',
   'lib/security/workspace-policy.ts',
   'lib/storefront/storefront-config.ts',

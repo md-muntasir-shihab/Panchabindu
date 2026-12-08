@@ -694,46 +694,61 @@ test('Smart Order Entry: rejects archived products and incorporates repeat-retur
 test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Module RBAC Enforcement & Self-Service Updates', () => {
   const superAdminCtx = getActorSecurityContext('usr-super-admin')!;
   const suffix = `${Date.now().toString().slice(-6)}_b`;
-  const customUsername = `vnd_custom_${suffix}`;
+  const customUsername = `staff_custom_${suffix}`;
 
-  // 1. Create a vendor login directly with a custom 8+ char password & no forced gate/2FA
-  const createdVendorUser = createAdminUserBySuperAdmin(superAdminCtx, {
-    username: customUsername,
-    email: `${customUsername}@panchabindu.test`,
-    displayNameBn: 'ভেন্ডর ম্যানেজার',
-    displayNameEn: 'Vendor Manager',
+  // 1a. Vendor login creation always forces require2fa = true and mustChangePassword = true
+  const vendorEnforced = createAdminUserBySuperAdmin(superAdminCtx, {
+    username: `vnd_enf_${suffix}`,
+    email: `vnd_enf_${suffix}@panchabindu.test`,
+    displayNameBn: 'বাধ্যতামূলক ভেন্ডর',
+    displayNameEn: 'Enforced Vendor',
     roleSlug: 'vendor',
     vendorId: '00000000-0000-4000-8000-000000000901',
-    maxDiscountBp: 500,
-    initialPassword: 'Pass#1234',
+    initialPassword: 'VendorEnf#2026',
     mustChangePassword: false,
     require2fa: false,
   });
-  assert.equal(createdVendorUser.success, true, createdVendorUser.errorBn);
-  assert.equal(createdVendorUser.passwordSet, true);
-  assert.equal(createdVendorUser.oneTimeTempPassword, undefined);
-  assert.equal(createdVendorUser.user?.mustChangePassword, false);
-  assert.equal(createdVendorUser.user?.require2fa, false);
+  assert.equal(vendorEnforced.success, true, vendorEnforced.errorBn);
+  assert.equal(vendorEnforced.user?.mustChangePassword, true);
+  assert.equal(vendorEnforced.user?.require2fa, true);
 
-  const vendorUserId = createdVendorUser.user!.userId;
+  // 1b. Non-vendor staff can still use custom 12+ char password & optional flags
+  const createdStaffUser = createAdminUserBySuperAdmin(superAdminCtx, {
+    username: customUsername,
+    email: `${customUsername}@panchabindu.test`,
+    displayNameBn: 'স্টাফ ম্যানেজার',
+    displayNameEn: 'Staff Manager',
+    roleSlug: 'marketing_manager',
+    maxDiscountBp: 500,
+    initialPassword: 'StaffPass#1234',
+    mustChangePassword: false,
+    require2fa: false,
+  });
+  assert.equal(createdStaffUser.success, true, createdStaffUser.errorBn);
+  assert.equal(createdStaffUser.passwordSet, true);
+  assert.equal(createdStaffUser.oneTimeTempPassword, undefined);
+  assert.equal(createdStaffUser.user?.mustChangePassword, false);
+  assert.equal(createdStaffUser.user?.require2fa, false);
+
+  const staffUserId = createdStaffUser.user!.userId;
   const directLogin = authenticateAdminUser({
     username: customUsername,
-    password: 'Pass#1234',
+    password: 'StaffPass#1234',
   });
   assert.equal(directLogin.success, true, directLogin.errorBn);
   assert.equal(directLogin.requiresFirstLoginGate, false);
 
   // 2. Super Admin edits name, role, maxDiscountBp, and tests self/last-super-admin protection
   const editedUser = updateAdminUserBySuperAdmin(superAdminCtx, {
-    targetUserId: vendorUserId,
-    displayNameBn: 'আপডেটেড ভেন্ডর নাম',
-    displayNameEn: 'Updated Vendor Name',
+    targetUserId: staffUserId,
+    displayNameBn: 'আপডেটেড স্টাফ নাম',
+    displayNameEn: 'Updated Staff Name',
     roleSlug: 'marketing_manager',
     maxDiscountBp: 1500,
   });
   assert.equal(editedUser.success, true, editedUser.errorBn);
-  assert.equal(editedUser.user?.displayNameBn, 'আপডেটেড ভেন্ডর নাম');
-  assert.equal(editedUser.user?.displayNameEn, 'Updated Vendor Name');
+  assert.equal(editedUser.user?.displayNameBn, 'আপডেটেড স্টাফ নাম');
+  assert.equal(editedUser.user?.displayNameEn, 'Updated Staff Name');
   assert.equal(editedUser.user?.roleSlug, 'marketing_manager');
   assert.equal(editedUser.user?.maxDiscountBp, 1500);
 
@@ -743,8 +758,8 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   });
   assert.equal(blockedSelfDemote.success, false);
 
-  // 3. Self-service display name update & 8-char password change
-  const selfNameUpdate = updateOwnSecurity(vendorUserId, {
+  // 3. Self-service display name update & 12+ char complex password change
+  const selfNameUpdate = updateOwnSecurity(staffUserId, {
     action: 'update_profile',
     displayNameBn: 'সেলফ নাম পরিবর্তন',
     displayNameEn: 'Self Renamed User',
@@ -752,32 +767,46 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   assert.equal(selfNameUpdate.success, true, selfNameUpdate.errorBn);
   assert.equal(selfNameUpdate.user?.displayNameBn, 'সেলফ নাম পরিবর্তন');
 
-  const shortPassBlocked = updateOwnSecurity(vendorUserId, {
+  const shortPassBlocked = updateOwnSecurity(staffUserId, {
     action: 'change_password',
-    currentPassword: 'Pass#1234',
+    currentPassword: 'StaffPass#1234',
     newPassword: 'Short12',
   });
   assert.equal(shortPassBlocked.success, false);
 
-  const selfPassChanged = updateOwnSecurity(vendorUserId, {
+  const weakPassBlocked = updateOwnSecurity(staffUserId, {
     action: 'change_password',
-    currentPassword: 'Pass#1234',
-    newPassword: 'EightCh1',
+    currentPassword: 'StaffPass#1234',
+    newPassword: 'alllowercase12',
+  });
+  assert.equal(weakPassBlocked.success, false);
+
+  const reusePassBlocked = updateOwnSecurity(staffUserId, {
+    action: 'change_password',
+    currentPassword: 'StaffPass#1234',
+    newPassword: 'StaffPass#1234',
+  });
+  assert.equal(reusePassBlocked.success, false);
+
+  const selfPassChanged = updateOwnSecurity(staffUserId, {
+    action: 'change_password',
+    currentPassword: 'StaffPass#1234',
+    newPassword: 'StrongSelf#2026',
   });
   assert.equal(selfPassChanged.success, true, selfPassChanged.errorBn);
 
-  const loginWithEightChar = authenticateAdminUser({
+  const loginWithStrong = authenticateAdminUser({
     username: customUsername,
-    password: 'EightCh1',
+    password: 'StrongSelf#2026',
   });
-  assert.equal(loginWithEightChar.success, true, loginWithEightChar.errorBn);
+  assert.equal(loginWithStrong.success, true, loginWithStrong.errorBn);
 
   // 4. Super Admin set_password (with TOTP when active) + unlock_account after failed attempts
   const adminTotp1 = getCurrentTotpCodeForUser('usr-super-admin', Date.now() + 90_000);
   const setPassRes = adminResetUserSecurity(superAdminCtx, {
-    targetUserId: vendorUserId,
+    targetUserId: staffUserId,
     action: 'set_password',
-    newPassword: 'AdminSet#99',
+    newPassword: 'AdminSet#9988',
     mustChangePassword: false,
     adminTotpCode: adminTotp1,
     timestampMs: Date.now() + 90_000,
@@ -791,13 +820,13 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   }
   const lockedAttempt = authenticateAdminUser({
     username: customUsername,
-    password: 'AdminSet#99',
+    password: 'AdminSet#9988',
   });
   assert.equal(lockedAttempt.success, false);
 
   const adminTotp2 = getCurrentTotpCodeForUser('usr-super-admin', Date.now() + 120_000);
   const unlockRes = adminResetUserSecurity(superAdminCtx, {
-    targetUserId: vendorUserId,
+    targetUserId: staffUserId,
     action: 'unlock_account',
     adminTotpCode: adminTotp2,
     timestampMs: Date.now() + 120_000,
@@ -806,7 +835,7 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
 
   const unlockedLogin = authenticateAdminUser({
     username: customUsername,
-    password: 'AdminSet#99',
+    password: 'AdminSet#9988',
   });
   assert.equal(unlockedLogin.success, true, unlockedLogin.errorBn);
 
@@ -817,7 +846,7 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
     displayNameBn: 'নন-২এফএ অ্যাডমিন',
     displayNameEn: 'Non 2FA Admin',
     roleSlug: 'super_admin',
-    initialPassword: 'SuperPass#1',
+    initialPassword: 'SuperPass#1234',
     mustChangePassword: false,
     require2fa: false,
   });
@@ -825,9 +854,9 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   const non2faAdminCtx = getActorSecurityContext(non2faAdminRes.user!.userId)!;
 
   const setPassNoTotp = adminResetUserSecurity(non2faAdminCtx, {
-    targetUserId: vendorUserId,
+    targetUserId: staffUserId,
     action: 'set_password',
-    newPassword: 'NoTotpReset#1',
+    newPassword: 'NoTotpReset#12',
     mustChangePassword: false,
   });
   assert.equal(setPassNoTotp.success, true, setPassNoTotp.errorBn);
@@ -839,7 +868,7 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
     displayNameBn: '২এফএ স্টাফ',
     displayNameEn: '2FA Staff',
     roleSlug: 'packaging_manager',
-    initialPassword: 'StaffPass#1',
+    initialPassword: 'StaffPass#1234',
     mustChangePassword: false,
     require2fa: true,
   });
@@ -852,6 +881,8 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   const staffCtxAfterReset = getActorSecurityContext(staff2fa.user!.userId);
   assert.equal(staffCtxAfterReset?.require2fa, true);
   assert.equal(staffCtxAfterReset?.totpEnrolled, false);
+
+  const vendorUserId = staffUserId;
 
   // 6. Dynamic Role 18-module permission matrix updates + immutable delete enforcement
   const mktCtxBefore = getActorSecurityContext(vendorUserId)!;

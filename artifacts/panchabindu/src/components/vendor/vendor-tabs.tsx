@@ -500,7 +500,6 @@ export function ProductsTab({
 }: MutatingTabProps & { bn: boolean }) {
   const { products, capabilities, categories, lots, approvedReviews } = workspace;
   const vis = resolveVendorVisibility(workspace);
-  const vis = resolveVendorVisibility(workspace);
   const intake = useMemo(
     () => summarizeProductIntake(products, { dayWindow: 30, monthWindow: 3, recentLimit: 1 }),
     [products]
@@ -2178,17 +2177,6 @@ const CAP_LABEL_KEYS = {
   canEditProfile: ['প্রোফাইল সম্পাদনা', 'Edit profile'],
   canEditPayoutProfile: ['পেআউট অ্যাকাউন্ট', 'Payout account'],
   canSubmitOnboardingAnswers: ['অনবোর্ডিং উত্তর', 'Onboarding answers'],
-} as const;
-
-const VIS_LABEL_KEYS = {
-  canViewOrders: ['অর্ডার তালিকা দেখা', 'View orders'],
-  canViewReturns: ['রিটার্ন সমন্বয় দেখা', 'View returns'],
-  canViewEarningsLedger: ['এসক্রো লেজার ও CSV', 'View escrow ledger & CSV'],
-  canViewCommissionDetails: ['কমিশন হিস্টোরি', 'View commission history'],
-  canViewPayoutHistory: ['পেআউট ইতিহাস', 'View payout history'],
-  canViewStockHistory: ['স্টক গ্রহণ ইতিহাস', 'View stock receiving history'],
-  canViewApprovedReviews: ['অনুমোদিত ক্রেতা রিভিউ', 'View approved reviews'],
-  canViewPerformanceScorecard: ['পারফরমেন্স স্কোরকার্ড', 'View performance scorecard'],
 } as const;
 
 const VIS_LABEL_KEYS = {

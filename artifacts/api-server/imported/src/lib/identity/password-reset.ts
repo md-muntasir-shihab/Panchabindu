@@ -22,6 +22,7 @@ import {
   resetCustomerPasswordByEmail,
 } from '../security/crypto-session';
 import { createSupabaseRecoveryGateway, type RecoveryGateway } from './recovery-gateway';
+import { validateStrongPassword } from '../security/password-policy';
 
 export type ResetFailureReason =
   | 'invalid_email'
@@ -52,7 +53,8 @@ const RATE_LIMITED_BN = 'অনেকবার চেষ্টা করা হ�
 const NOT_CONFIGURED_BN =
   'পাসওয়ার্ড রিসেট ইমেইল সেবা এখনো কনফিগার করা হয়নি। অনুগ্রহ করে সহায়তা নম্বরে যোগাযোগ করুন।';
 const INVALID_TOKEN_BN = 'লিংকটির মেয়াদ শেষ হয়েছে বা এটি বৈধ নয়। আবার রিসেট লিংক চেয়ে নিন।';
-const WEAK_PASSWORD_BN = 'নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।';
+const WEAK_PASSWORD_BN =
+  'নতুন পাসওয়ার্ড কমপক্ষে ১২ অক্ষরের হতে হবে এবং বড়/ছোট হাতের অক্ষর, সংখ্যা ও বিশেষ চিহ্ন থাকতে হবে।';
 
 export function resolveAppUrl(override?: string): string {
   const candidate = (override || process.env.APP_URL || '').trim().replace(/\/+$/, '');
@@ -107,7 +109,7 @@ export async function requestPasswordReset(
 }
 
 export async function completePasswordReset(
-  input: { accessToken?: string; tokenHash?: string; newPassword: string },
+  input: { accessToken?: string; tokenHash?: string; newPassword: string; ip?: string },
   deps: PasswordResetDeps = {}
 ): Promise<{
   success: boolean;
@@ -119,13 +121,17 @@ export async function completePasswordReset(
   const accessToken = (input.accessToken || '').trim();
   const tokenHash = (input.tokenHash || '').trim();
   const newPassword = input.newPassword || '';
-  if (newPassword.length < 8 || newPassword.length > 128) {
-    return { success: false, errorBn: WEAK_PASSWORD_BN, reason: 'weak_password' };
+  const strength = validateStrongPassword(newPassword);
+  if (!strength.valid) {
+    return { success: false, errorBn: strength.errorBn || WEAK_PASSWORD_BN, reason: 'weak_password' };
   }
   if (!accessToken && !tokenHash) return { success: false, errorBn: INVALID_TOKEN_BN, reason: 'invalid_token' };
 
   const rateLimit = deps.rateLimit ?? checkRateLimit;
   if (!rateLimit('password-reset:complete', 20, 15 * 60_000).allowed) {
+    return { success: false, errorBn: RATE_LIMITED_BN, reason: 'rate_limited' };
+  }
+  if (input.ip && !rateLimit(`password-reset:complete:ip:${input.ip}`, 8, 15 * 60_000).allowed) {
     return { success: false, errorBn: RATE_LIMITED_BN, reason: 'rate_limited' };
   }
 
@@ -142,6 +148,13 @@ export async function completePasswordReset(
 
   const staffResult = setStaffPassword(email, newPassword);
   if (staffResult?.success) return { success: true, accountKind: 'staff', email };
+  if (
+    staffResult?.errorBn &&
+    !staffResult.errorBn.includes('পাওয়া যায়নি') &&
+    !staffResult.errorBn.includes('পাওয়া যায়নি')
+  ) {
+    return { success: false, errorBn: staffResult.errorBn, reason: 'weak_password' };
+  }
 
   if (setCustomerPassword(email, newPassword)) {
     return { success: true, accountKind: 'customer', email };

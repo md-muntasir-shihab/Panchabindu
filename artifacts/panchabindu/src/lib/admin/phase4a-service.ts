@@ -53,6 +53,7 @@ import {
   verifyPassword,
   verifyTotpWithReplayGuard,
 } from '../security/crypto-session';
+import { validateStrongPassword } from '../security/password-policy';
 import {
   getDistrictById,
   getUpazilaById,
@@ -268,14 +269,21 @@ export function completeFirstLoginGate(input: {
     return { success: false, errorBn: 'বর্তমান টেম্পোরারি পাসওয়ার্ড সঠিক নয়।' };
   }
 
-  if (
-    input.newPassword.trim().length < 8 ||
-    input.newPassword === input.currentPassword
-  ) {
+  const strength = validateStrongPassword(input.newPassword, {
+    username: user.username,
+    email: user.email,
+  });
+  if (!strength.valid) {
+    return {
+      success: false,
+      errorBn: strength.errorBn,
+    };
+  }
+  if (input.newPassword === input.currentPassword || verifyPassword(input.newPassword, user.passwordHash)) {
     return {
       success: false,
       errorBn:
-        'নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে এবং আগের পাসওয়ার্ডের সমান হতে পারবে না।',
+        'নতুন পাসওয়ার্ড বর্তমান পাসওয়ার্ডের সমান হতে পারবে না।',
     };
   }
 
@@ -1514,19 +1522,33 @@ export function createAdminUserBySuperAdmin(
 
   if (input.roleSlug === 'vendor' && !input.vendorId) return { success: false, errorBn: 'ভেন্ডরের পরিচয় আবশ্যক।' };
   const hasCustomPassword = typeof input.initialPassword === 'string' && input.initialPassword.length > 0;
-  if (hasCustomPassword && (input.initialPassword!.trim().length < 8 || input.initialPassword!.length > 128)) {
-    return {
-      success: false,
-      errorBn: 'পাসওয়ার্ড কমপক্ষে ৮ থেকে ১২৮ অক্ষরের হতে হবে।',
-    };
+  if (hasCustomPassword) {
+    const strength = validateStrongPassword(input.initialPassword!, {
+      username: cleanUsername,
+    });
+    if (!strength.valid) {
+      return {
+        success: false,
+        errorBn: strength.errorBn,
+      };
+    }
   }
 
   const roleDef = store.roles.find((r) => r.roleSlug === input.roleSlug);
   const oneTimeTempPassword = hasCustomPassword
     ? input.initialPassword!
     : `Tmp#${crypto.randomBytes(24).toString('base64url')}`;
-  const mustChangePassword = hasCustomPassword ? Boolean(input.mustChangePassword) : true;
-  const require2fa = input.require2fa !== undefined ? Boolean(input.require2fa) : Boolean(roleDef?.require2fa ?? true);
+  const isVendorRole = input.roleSlug === 'vendor';
+  const mustChangePassword = isVendorRole
+    ? true
+    : hasCustomPassword
+      ? Boolean(input.mustChangePassword)
+      : true;
+  const require2fa = isVendorRole
+    ? true
+    : input.require2fa !== undefined
+      ? Boolean(input.require2fa)
+      : Boolean(roleDef?.require2fa ?? true);
   const uniqueTotpSecret = generateUniqueTotpSecret();
   const newUser: AdminUserAccount = {
     userId: `usr-${crypto.randomUUID()}`,
@@ -1684,8 +1706,16 @@ export function updateAdminUserBySuperAdmin(
   } else if (roleChanged) {
     target.maskCustomerPiiForVendor = nextRole === 'vendor';
   }
+  if ((target.roleSlug === 'vendor' || nextRole === 'vendor') && input.require2fa === false) {
+    return {
+      success: false,
+      errorBn: 'ভেন্ডর অ্যাকাউন্টের জন্য 2FA বাধ্যতামূলক — এটি বন্ধ করা যাবে না।',
+    };
+  }
   if (input.require2fa !== undefined) {
     target.require2fa = input.require2fa;
+  } else if (nextRole === 'vendor' && target.roleSlug !== 'vendor') {
+    target.require2fa = true;
   }
   if (input.unlockAccount) {
     target.failedLoginAttempts = 0;
@@ -1776,21 +1806,37 @@ export function adminResetUserSecurity(
     target.passwordHash = hashPassword(tempPass);
     target.temporaryPasswordExpiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
     target.mustChangePassword = true;
+    if (target.roleSlug === 'vendor') {
+      target.require2fa = true;
+    }
     target.failedLoginAttempts = 0;
     target.lockedUntilIso = null;
   } else if (input.action === 'set_password') {
     const nextPass = input.newPassword ?? '';
-    if (nextPass.trim().length < 8 || nextPass.length > 128) {
-      return { success: false, errorBn: 'নতুন পাসওয়ার্ড কমপক্ষে ৮ থেকে ১২৮ অক্ষরের হতে হবে।' };
+    const strength = validateStrongPassword(nextPass, {
+      username: target.username,
+      email: target.email,
+    });
+    if (!strength.valid) {
+      return { success: false, errorBn: strength.errorBn };
+    }
+    if (verifyPassword(nextPass, target.passwordHash)) {
+      return { success: false, errorBn: 'নতুন পাসওয়ার্ড বর্তমান পাসওয়ার্ডের সাথে মিলতে পারবে না।' };
     }
     target.passwordHash = hashPassword(nextPass);
     target.temporaryPasswordExpiresAt = null;
-    target.mustChangePassword = Boolean(input.mustChangePassword);
+    target.mustChangePassword = target.roleSlug === 'vendor' ? true : Boolean(input.mustChangePassword);
+    if (target.roleSlug === 'vendor') {
+      target.require2fa = true;
+    }
     target.failedLoginAttempts = 0;
     target.lockedUntilIso = null;
     passwordSet = true;
   } else if (input.action === 'reset_2fa') {
     target.totpEnrolled = false;
+    if (target.roleSlug === 'vendor') {
+      target.require2fa = true;
+    }
     target.backupCodeHashes = [];
     target.totpSecretEncrypted = encryptSecretAtRest(generateUniqueTotpSecret());
     target.lastUsedTotpStep = null;

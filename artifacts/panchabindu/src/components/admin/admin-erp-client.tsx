@@ -18,6 +18,12 @@ import { uiText } from '@/lib/i18n/ui-text';
 
 import * as React from 'react';
 import { TwoFactorSetup } from '@/components/security/two-factor-setup';
+import { PasswordStrengthChecklist } from '@/components/security/password-strength-checklist';
+import {
+  PASSWORD_MIN_LENGTH,
+  suggestStrongPassword,
+  validateStrongPassword,
+} from '@/lib/security/password-policy';
 import { Link } from 'wouter';
 import { adminApiRequest, type AdminFetchOptions } from '@/lib/admin/admin-fetch';
 import { lazyWithRetry } from '@/lib/lazy-with-retry';
@@ -1496,6 +1502,15 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     e.preventDefault();
     if (!gateUser) return;
     setGateError(null);
+    if (gateUser.mustChangePassword || gateNewPass.length > 0) {
+      const strength = validateStrongPassword(gateNewPass, {
+        username: gateUser.username,
+      });
+      if (!strength.valid) {
+        setGateError(locale === 'bn' ? strength.errorBn : strength.errorEn);
+        return;
+      }
+    }
     setGateSubmitting(true);
     try {
       const res = await fetch('/api/admin/auth', {
@@ -2120,18 +2135,28 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               required
             />
             {gateUser.mustChangePassword && (
-              <Input
-                label={
-                  locale === 'bn'
-                    ? 'নতুন পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর) *'
-                    : 'New Password (Min 8 Characters) *'
-                }
-                type="password"
-                value={gateNewPass}
-                onChange={(e) => setGateNewPass(e.target.value)}
-                placeholder="NewSecure#2026"
-                required
-              />
+              <div className="space-y-1.5">
+                <Input
+                  label={
+                    locale === 'bn'
+                      ? 'নতুন পাসওয়ার্ড (কমপক্ষে ১২ অক্ষর) *'
+                      : 'New Password (Min 12 Characters) *'
+                  }
+                  type="password"
+                  value={gateNewPass}
+                  onChange={(e) => setGateNewPass(e.target.value)}
+                  minLength={PASSWORD_MIN_LENGTH}
+                  placeholder="Min 12 chars (Aa1@)..."
+                  required
+                />
+                {gateNewPass.length > 0 && (
+                  <PasswordStrengthChecklist
+                    password={gateNewPass}
+                    username={gateUser.username}
+                    locale={locale}
+                  />
+                )}
+              </div>
             )}
             {gateUser.require2fa && (
               <Input
@@ -4220,11 +4245,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             activeRole={snapshot.activeRole}
             users={snapshot.users ?? []}
             roles={snapshot.roles ?? []}
-            vendors={
-              snapshot.vendors ??
-              snapshot.vendorEscrow?.vendors.map((v) => v.profile) ??
-              []
-            }
             auditLogs={snapshot.auditLogs ?? []}
             createdTempCredentials={createdTempCredentials}
             onCreatedTempCredentialsChange={setCreatedTempCredentials}
@@ -4327,7 +4347,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               setMessagingSubTab('vendor');
               setActiveTab('messaging_hub');
             }}
-            onOpenUsersRbac={() => setActiveTab('users_and_rbac')}
             onClearFocusedVendor={() => {
               setFocusedVendorId(null);
               setVendorsStatusFilter('all');
@@ -5108,15 +5127,17 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               const actorNeedsTotp = Boolean(currentUser.require2fa && currentUser.totpEnrolled);
               const adminTotpCode = securityResetTotp.trim();
               if (actorNeedsTotp && !adminTotpCode) return;
-              if (securityResetModal.action === 'set_password' && securityResetNewPass.length < 8) {
-                setActionFeedback({
-                  type: 'error',
-                  text:
-                    locale === 'bn'
-                      ? 'নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।'
-                      : 'New password must be at least 8 characters.',
+              if (securityResetModal.action === 'set_password') {
+                const strength = validateStrongPassword(securityResetNewPass, {
+                  username: securityResetModal.username,
                 });
-                return;
+                if (!strength.valid) {
+                  setActionFeedback({
+                    type: 'error',
+                    text: locale === 'bn' ? strength.errorBn : strength.errorEn,
+                  });
+                  return;
+                }
               }
               setSecurityResetSubmitting(true);
               try {
@@ -5229,22 +5250,35 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           >
             {securityResetModal.action === 'set_password' && (
               <div className="space-y-3">
-                <div className="space-y-1">
-                  <label className="block font-semibold text-ink">
-                    {locale === 'bn'
-                      ? 'নতুন পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর) *'
-                      : 'New Password (min 8 chars) *'}
-                  </label>
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="block font-semibold text-ink">
+                      {locale === 'bn'
+                        ? 'নতুন পাসওয়ার্ড (কমপক্ষে ১২ অক্ষর) *'
+                        : 'New Password (min 12 chars) *'}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSecurityResetNewPass(suggestStrongPassword(16));
+                        setSecurityResetShowPass(true);
+                      }}
+                      className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-[11px] font-medium text-ink hover:border-ink cursor-pointer"
+                    >
+                      <KeyRound className="w-3 h-3" aria-hidden="true" />
+                      <span>{locale === 'bn' ? 'শক্তিশালী পাসওয়ার্ড' : 'Suggest Strong'}</span>
+                    </button>
+                  </div>
                   <div className="flex items-center gap-2">
                     <input
                       type={securityResetShowPass ? 'text' : 'password'}
                       value={securityResetNewPass}
                       onChange={(e) => setSecurityResetNewPass(e.target.value)}
-                      minLength={8}
+                      minLength={PASSWORD_MIN_LENGTH}
                       required
                       autoComplete="new-password"
                       placeholder={
-                        locale === 'bn' ? 'কমপক্ষে ৮ অক্ষরের পাসওয়ার্ড' : 'At least 8 characters'
+                        locale === 'bn' ? 'কমপক্ষে ১২ অক্ষরের জটিল পাসওয়ার্ড' : 'At least 12 characters'
                       }
                       className="flex-1 min-h-[44px] px-3 py-2 text-base md:text-xs bg-bg text-ink border border-border rounded-[var(--radius-md)] focus:outline-2 focus:outline-offset-0 focus:outline-ink"
                     />
@@ -5269,6 +5303,13 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                       )}
                     </button>
                   </div>
+                  {securityResetNewPass.length > 0 && (
+                    <PasswordStrengthChecklist
+                      password={securityResetNewPass}
+                      username={securityResetModal.username}
+                      locale={locale}
+                    />
+                  )}
                 </div>
                 <label className="flex items-center gap-2.5 min-h-[44px] cursor-pointer text-ink">
                   <input
@@ -5339,7 +5380,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   (Boolean(currentUser.require2fa && currentUser.totpEnrolled) &&
                     !securityResetTotp.trim()) ||
                   (securityResetModal.action === 'set_password' &&
-                    securityResetNewPass.length < 8)
+                    !validateStrongPassword(securityResetNewPass, {
+                      username: securityResetModal.username,
+                    }).valid)
                 }
               >
                 {securityResetSubmitting

@@ -220,7 +220,7 @@ test('Customer TOTP 2FA setup, 2-step login challenge, single-use backup codes &
 
 test('Staff TOTP status endpoint & rotate flow preserves existing enrollment until verified', async () => {
   const store = readAdminStore();
-  const staff = store.users.find((u) => u.roleSlug === 'order_staff') ?? store.users.find((u) => u.roleSlug === 'vendor')!;
+  const staff = store.users.find((u) => u.roleSlug === 'order_staff') ?? store.users.find((u) => u.roleSlug === 'marketing_manager')!;
   staff.passwordHash = hashPassword('StaffRotate#2026');
   staff.mustChangePassword = false;
   staff.require2fa = false;

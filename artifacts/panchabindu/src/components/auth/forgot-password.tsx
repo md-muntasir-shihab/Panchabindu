@@ -5,6 +5,7 @@ export type ResetScope = 'staff' | 'customer' | 'any';
 
 interface ForgotPasswordFormProps {
   scope: ResetScope;
+  hintRole?: 'staff' | 'vendor';
   locale?: 'bn' | 'en';
   className?: string;
 }
@@ -14,7 +15,12 @@ interface ForgotPasswordFormProps {
  * It only asks for the mailbox — the server decides whether that account exists (and never
  * reveals it), then Supabase sends the recovery link that lands on /reset-password.
  */
-export function ForgotPasswordForm({ scope, locale = 'bn', className }: ForgotPasswordFormProps) {
+export function ForgotPasswordForm({
+  scope,
+  hintRole = 'staff',
+  locale = 'bn',
+  className,
+}: ForgotPasswordFormProps) {
   const bn = locale === 'bn';
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState('');
@@ -103,9 +109,13 @@ export function ForgotPasswordForm({ scope, locale = 'bn', className }: ForgotPa
           {recoveryConfigured === false && (
             <p className="rounded-[var(--radius-sm)] border border-warning/50 bg-surface px-2.5 py-2 text-[11px] leading-relaxed text-ink">
               {scope === 'staff'
-                ? bn
-                  ? 'এই পরিবেশে ইমেইল রিসেট সার্ভিস এখনো সংযুক্ত নয়। সুপার অ্যাডমিন "ইউজার ও রোল" পেজ থেকে সরাসরি নতুন পাসওয়ার্ড বা ওয়ান-টাইম টেম্প পাসওয়ার্ড সেট করে দিতে পারবেন।'
-                  : 'Email recovery is not configured in this environment yet. A Super Admin can set or reset your password directly from Users & RBAC.'
+                ? hintRole === 'vendor'
+                  ? bn
+                    ? 'এই পরিবেশে ইমেইল রিসেট সার্ভিস এখনো সংযুক্ত নয়। সুপার অ্যাডমিন "ভেন্ডরস → প্রোফাইল" থেকে সরাসরি নতুন পাসওয়ার্ড বা ওয়ান-টাইম টেম্প পাসওয়ার্ড সেট করে দিতে পারবেন।'
+                    : 'Email recovery is not configured in this environment yet. A Super Admin can set or reset your password directly from Vendors → Profile.'
+                  : bn
+                    ? 'এই পরিবেশে ইমেইল রিসেট সার্ভিস এখনো সংযুক্ত নয়। সুপার অ্যাডমিন "ইউজার ও রোল" পেজ থেকে সরাসরি নতুন পাসওয়ার্ড বা ওয়ান-টাইম টেম্প পাসওয়ার্ড সেট করে দিতে পারবেন।'
+                    : 'Email recovery is not configured in this environment yet. A Super Admin can set or reset your password directly from Users & RBAC.'
                 : bn
                   ? 'ইমেইল রিসেট সার্ভিস এখনো কনফিগার করা হয়নি। লগইন থাকা অবস্থায় প্রোফাইল থেকে পাসওয়ার্ড পরিবর্তন করুন অথবা সহায়তায় যোগাযোগ করুন।'
                   : 'Email password recovery is not configured yet. Please change your password from Profile while signed in or contact support.'}

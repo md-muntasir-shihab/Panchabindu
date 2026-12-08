@@ -24,12 +24,17 @@ import type {
   RoleDefinitionRecord,
   SanitizedAdminUserDTO,
 } from '@/lib/admin/phase4a-service';
-import type { VendorProfileRecord } from '@/lib/admin/phase4b-service';
 import type {
   ModulePermissionRule,
   PermissionModuleKey,
   SystemRoleSlug,
 } from '@/types/permissions';
+import { PasswordStrengthChecklist } from '@/components/security/password-strength-checklist';
+import {
+  PASSWORD_MIN_LENGTH,
+  suggestStrongPassword,
+  validateStrongPassword,
+} from '@/lib/security/password-policy';
 import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { localizedField } from '@/lib/i18n/ui-text';
 import { LocalizedText } from '@/components/ui/localized-text';
@@ -58,7 +63,6 @@ export interface UsersRbacPanelProps {
   activeRole?: RoleDefinitionRecord;
   users: SanitizedAdminUserDTO[];
   roles: RoleDefinitionRecord[];
-  vendors: VendorProfileRecord[];
   auditLogs: ImmutableAuditLogRecord[];
   createdTempCredentials: CreatedTempCredentialState | null;
   onCreatedTempCredentialsChange: (next: CreatedTempCredentialState | null) => void;
@@ -125,7 +129,6 @@ export function UsersRbacPanel({
   activeRole,
   users,
   roles,
-  vendors,
   auditLogs,
   createdTempCredentials,
   onCreatedTempCredentialsChange,
@@ -136,7 +139,16 @@ export function UsersRbacPanel({
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
 
-  // Create user state
+  const staffUsers = React.useMemo(
+    () => users.filter((u) => u.roleSlug !== 'vendor'),
+    [users]
+  );
+  const staffRoles = React.useMemo(
+    () => roles.filter((r) => r.roleSlug !== 'vendor'),
+    [roles]
+  );
+
+  // Create user state (staff roles only — vendor accounts are managed in Vendors -> Profile)
   const [newUsername, setNewUsername] = React.useState('');
   const [newEmail, setNewEmail] = React.useState('');
   const [newPhone, setNewPhone] = React.useState('');
@@ -144,7 +156,6 @@ export function UsersRbacPanel({
   const [newDisplayNameEn, setNewDisplayNameEn] = React.useState('');
   const [newRoleSlug, setNewRoleSlug] =
     React.useState<SystemRoleSlug>('marketing_manager');
-  const [newVendorId, setNewVendorId] = React.useState('');
   const [newMaxDiscountBp, setNewMaxDiscountBp] = React.useState<number>(1500);
   const [newInitialPassword, setNewInitialPassword] = React.useState('');
   const [showNewPassword, setShowNewPassword] = React.useState(false);
@@ -196,9 +207,7 @@ export function UsersRbacPanel({
   const [editDisplayNameBn, setEditDisplayNameBn] = React.useState('');
   const [editDisplayNameEn, setEditDisplayNameEn] = React.useState('');
   const [editRoleSlug, setEditRoleSlug] = React.useState<SystemRoleSlug>('marketing_manager');
-  const [editVendorId, setEditVendorId] = React.useState('');
   const [editMaxDiscountBp, setEditMaxDiscountBp] = React.useState<number>(0);
-  const [editMaskVendorPii, setEditMaskVendorPii] = React.useState<boolean>(false);
   const [editRequire2fa, setEditRequire2fa] = React.useState<boolean>(false);
   const [editIsActive, setEditIsActive] = React.useState<boolean>(true);
   const [savingEditUser, setSavingEditUser] = React.useState(false);
@@ -223,10 +232,8 @@ export function UsersRbacPanel({
     setEditPhone(u.phone ?? '');
     setEditDisplayNameBn(u.displayNameBn);
     setEditDisplayNameEn(u.displayNameEn);
-    setEditRoleSlug(u.roleSlug);
-    setEditVendorId(u.vendorId ?? '');
+    setEditRoleSlug(u.roleSlug === 'vendor' ? 'marketing_manager' : u.roleSlug);
     setEditMaxDiscountBp(u.maxDiscountBp);
-    setEditMaskVendorPii(u.maskCustomerPiiForVendor);
     setEditRequire2fa(u.require2fa);
     setEditIsActive(u.isActive);
     setEditNewPassword('');
@@ -237,25 +244,17 @@ export function UsersRbacPanel({
   };
 
   const enrolled2faCount = React.useMemo(
-    () => users.filter((u) => u.require2fa && u.totpEnrolled).length,
-    [users]
+    () => staffUsers.filter((u) => u.require2fa && u.totpEnrolled).length,
+    [staffUsers]
   );
   const pendingGateCount = React.useMemo(
-    () => users.filter((u) => u.mustChangePassword).length,
-    [users]
+    () => staffUsers.filter((u) => u.mustChangePassword).length,
+    [staffUsers]
   );
-
-  const vendorNameById = React.useMemo(() => {
-    const map = new Map<string, string>();
-    for (const v of vendors) {
-      map.set(v.vendorId, bn ? v.businessNameBn : v.businessNameEn);
-    }
-    return map;
-  }, [vendors, bn]);
 
   const filteredUsers = React.useMemo(() => {
     const q = userSearch.trim().toLowerCase();
-    return users.filter((u) => {
+    return staffUsers.filter((u) => {
       if (roleFilter !== 'all' && u.roleSlug !== roleFilter) return false;
       if (!q) return true;
       return (
@@ -267,7 +266,7 @@ export function UsersRbacPanel({
         (u.phone ?? '').toLowerCase().includes(q)
       );
     });
-  }, [users, userSearch, roleFilter]);
+  }, [staffUsers, userSearch, roleFilter]);
 
   const filteredAuditLogs = React.useMemo(() => {
     const q = auditSearch.trim().toLowerCase();
@@ -283,13 +282,18 @@ export function UsersRbacPanel({
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    const customPassTrimmed = newInitialPassword.trim();
-    if (newInitialPassword.length > 0 && customPassTrimmed.length < 8) {
-      onActionFeedback({
-        type: 'error',
-        text: t('কাস্টম পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।', 'Custom password must be at least 8 characters.'),
+    if (newInitialPassword.length > 0) {
+      const strength = validateStrongPassword(newInitialPassword, {
+        username: newUsername,
+        email: newEmail,
       });
-      return;
+      if (!strength.valid) {
+        onActionFeedback({
+          type: 'error',
+          text: bn ? strength.errorBn : strength.errorEn,
+        });
+        return;
+      }
     }
 
     setCreatingUser(true);
@@ -306,7 +310,6 @@ export function UsersRbacPanel({
           displayNameBn: newDisplayNameBn,
           displayNameEn: newDisplayNameEn.trim() || newDisplayNameBn.trim(),
           roleSlug: newRoleSlug,
-          vendorId: newRoleSlug === 'vendor' ? newVendorId : undefined,
           maxDiscountBp: newMaxDiscountBp,
           initialPassword: newInitialPassword.length > 0 ? newInitialPassword : undefined,
           mustChangePassword: newInitialPassword.length > 0 ? newMustChangePassword : true,
@@ -419,13 +422,6 @@ export function UsersRbacPanel({
       });
       return;
     }
-    if (editRoleSlug === 'vendor' && !editVendorId) {
-      onActionFeedback({
-        type: 'error',
-        text: t('ভেন্ডর রোলের জন্য ভেন্ডর প্রোফাইল নির্বাচন করুন।', 'Select a vendor profile for vendor role.'),
-      });
-      return;
-    }
 
     setSavingEditUser(true);
     try {
@@ -440,9 +436,9 @@ export function UsersRbacPanel({
           displayNameBn: editDisplayNameBn.trim(),
           displayNameEn: editDisplayNameEn.trim() || editDisplayNameBn.trim(),
           roleSlug: editRoleSlug,
-          vendorId: editRoleSlug === 'vendor' ? editVendorId : null,
+          vendorId: null,
           maxDiscountBp: editMaxDiscountBp,
-          maskCustomerPiiForVendor: editRoleSlug === 'vendor' ? editMaskVendorPii : false,
+          maskCustomerPiiForVendor: false,
           require2fa: editRequire2fa,
           isActive: editIsActive,
         }),
@@ -478,10 +474,14 @@ export function UsersRbacPanel({
   const handleSetEditUserPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser) return;
-    if (editNewPassword.trim().length < 8) {
+    const strength = validateStrongPassword(editNewPassword, {
+      username: editingUser.username,
+      email: editEmail,
+    });
+    if (!strength.valid) {
       onActionFeedback({
         type: 'error',
-        text: t('নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।', 'Password must be at least 8 characters.'),
+        text: bn ? strength.errorBn : strength.errorEn,
       });
       return;
     }
@@ -655,22 +655,22 @@ export function UsersRbacPanel({
               <span>{t('ইউজার ও RBAC সিকিউরিটি ম্যাট্রিক্স', 'Users & RBAC Security Matrix')}</span>
               <FunctionInfoBadge
                 locale={locale}
-                titleBn="ইউজার অ্যাকাউন্ট, পাসওয়ার্ড, 2FA ও ১৮-মডিউল RBAC পারমিশন"
-                titleEn="User Provisioning, Passwords, 2FA & 18-Module RBAC Permissions"
-                descriptionBn="স্টাফ ও ভেন্ডরদের লগইন অ্যাকাউন্ট তৈরি, পাসওয়ার্ড পরিবর্তন, 2FA চালু/বন্ধ এবং কোন রোলের ইউজার কোন মডিউলে কী দেখতে বা এডিট করতে পারবে তা এখান থেকে নিয়ন্ত্রণ করা হয়।"
-                descriptionEn="Manages staff and vendor login accounts, password resets, 2FA enforcement, and granular 18-module CRUD permissions per role."
-                whereItWorksBn="১. নতুন ইউজার তৈরি কার্ড: স্টাফ বা ভেন্ডর ইউজার ও ওয়ান-টাইম পাসওয়ার্ড তৈরি করে। ২. ১৮-মডিউল পারমিশন ম্যাট্রিক্স: প্রতিটি রোলের Read/Create/Update/Delete অনুমতি ও ডিসকাউন্ট সীমা নির্ধারণ করে। ৩. ইউজার তালিকা: যেকোনো ইউজারের পাসওয়ার্ড সেট, অ্যাকাউন্ট আনলক বা নিষ্ক্রিয় (Off) করে।"
-                whereItWorksEn="1. Create User card: provisions staff/vendor logins with custom or one-time passwords. 2. 18-Module Matrix: configures Read/Create/Update/Delete permissions and discount caps per role. 3. User Directory: edits profiles, sets passwords, unlocks, or deactivates accounts."
-                onOffBehaviorBn="• ইউজার এডিট ড্রয়ারে 'সক্রিয় (Active)' সুইচ অফ (Off) করলে ওই ইউজার আর লগইন করতে পারবে না। • '2FA বাধ্যতামূলক' অন (On) করলে লগইনের সময় Google Authenticator কোড লাগবে। • 'ভেন্ডরের জন্য গ্রাহকের ফোন/ঠিকানা মাস্ক করুন' অন (On) করলে ভেন্ডর কাস্টমারের পুরো নম্বর দেখতে পাবে না (017**** দেখাবে)।"
-                onOffBehaviorEn="• Turning Off 'Active' immediately blocks that user from logging in. • Turning On 'Require 2FA' enforces TOTP verification on login. • Turning On 'Mask customer phone/address for vendor' hides full customer PII (shows 017****)."
-                impactBn="পুরো অ্যাডমিন ERP ও ভেন্ডর পোর্টালের সার্ভার-সাইড অ্যাক্সেস কন্ট্রোল এবং ডেটা গোপনীয়তা নিশ্চিত করে।"
-                impactEn="Governs server-side access control and data privacy across the entire Admin ERP and Vendor Portal."
+                titleBn="স্টাফ অ্যাকাউন্ট, পাসওয়ার্ড, 2FA ও ১৮-মডিউল RBAC পারমিশন"
+                titleEn="Staff Provisioning, Passwords, 2FA & 18-Module RBAC Permissions"
+                descriptionBn="স্টাফ ইউজারদের লগইন তৈরি, পাসওয়ার্ড পরিবর্তন, 2FA চালু/বন্ধ এবং ১৮টি মডিউলের রোলের অনুমতি নিয়ন্ত্রণ করা হয়। ভেন্ডর লগইন ও পাসওয়ার্ড শুধুমাত্র 'ভেন্ডরস → প্রোফাইল' থেকে পরিচালিত হয়।"
+                descriptionEn="Manages staff login accounts, password resets, 2FA enforcement, and granular 18-module CRUD permissions per role. Vendor credentials are managed exclusively inside Vendors -> Profile."
+                whereItWorksBn="১. নতুন স্টাফ তৈরি কার্ড: স্টাফ ইউজার ও ১২+ অক্ষরের শক্তিশালী বা ১-কালীন পাসওয়ার্ড তৈরি করে। ২. ১৮-মডিউল পারমিশন ম্যাট্রিক্স: ৪টি রোলের Read/Create/Update/Delete অনুমতি নির্ধারণ করে। ৩. স্টাফ তালিকা: পাসওয়ার্ড সেট, অ্যাকাউন্ট আনলক বা নিষ্ক্রিয় (Off) করে।"
+                whereItWorksEn="1. Create Staff card: provisions staff logins with strong 12+ or one-time passwords. 2. 18-Module Matrix: configures CRUD permissions per role. 3. Staff Directory: edits profiles, resets security, unlocks, or deactivates accounts."
+                onOffBehaviorBn="• ইউজার এডিট ড্রয়ারে 'সক্রিয় (Active)' সুইচ অফ (Off) করলে ওই স্টাফ আর লগইন করতে পারবে না। • '2FA বাধ্যতামূলক' অন (On) করলে লগইনের সময় Authenticator কোড লাগবে।"
+                onOffBehaviorEn="• Turning Off 'Active' immediately blocks that staff user from logging in. • Turning On 'Require 2FA' enforces Authenticator verification on login."
+                impactBn="পুরো অ্যাডমিন ERP-এর সার্ভার-সাইড অ্যাক্সেস কন্ট্রোল এবং ডেটা গোপনীয়তা নিশ্চিত করে।"
+                impactEn="Governs server-side access control and data privacy across the Admin ERP."
               />
             </h1>
             <p className="text-xs text-muted mt-1 max-w-2xl">
               {t(
-                'নতুন স্টাফ ও ভেন্ডর ইউজার তৈরি, পাসওয়ার্ড সেট/রিসেট, নাম ও রোল সম্পাদনা, ১৮-মডিউল পারমিশন এবং অপরিবর্তনীয় অডিট লগ।',
-                'Create staff & vendor logins, set or change passwords, edit display names & roles, manage the 18-module permission matrix, and review immutable audit logs.'
+                'নতুন স্টাফ ইউজার তৈরি, ১২+ অক্ষরের পাসওয়ার্ড সেট/রিসেট, ১৮-মডিউল রোল পারমিশন এবং অপরিবর্তনীয় অডিট লগ। ভেন্ডর লগইন ও পাসওয়ার্ড ভেন্ডরস → প্রোফাইল থেকে পরিচালিত হয়।',
+                'Create staff logins, set 12+ character passwords, manage the 18-module permission matrix, and review audit logs. Vendor logins are managed exclusively under Vendors -> Profile.'
               )}
             </p>
           </div>
@@ -718,12 +718,12 @@ export function UsersRbacPanel({
       {/* 2. Security KPI Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="p-4 border border-border rounded-[var(--radius-md)] bg-surface space-y-1">
-          <span className="text-xs text-muted">{t('মোট সিস্টেম ইউজার', 'Total System Users')}</span>
+          <span className="text-xs text-muted">{t('মোট স্টাফ ইউজার', 'Total Staff Users')}</span>
           <p className="text-2xl font-bold font-mono text-ink tabular-nums">
-            {formatLocaleNumber(users.length, locale)}
+            {formatLocaleNumber(staffUsers.length, locale)}
           </p>
           <p className="text-[11px] text-muted">
-            {t('নো পাবলিক সাইনআপ', 'Admin-provisioned only')}
+            {t('ভেন্ডর লগইন ভেন্ডরস প্রোফাইলে', 'Vendors managed in Vendors tab')}
           </p>
         </div>
 
@@ -764,19 +764,19 @@ export function UsersRbacPanel({
       {/* 3. Super Admin Provisioning & 4-Role Policy + 18-Module Matrix */}
       {isSuperAdmin && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-          {/* Create Staff / Vendor User */}
+          {/* Create Staff User (Vendor logins are provisioned strictly from Vendors -> Profile) */}
           <Card surface="bg" padding="md" className="xl:col-span-5 space-y-4">
             <div className="flex items-center justify-between border-b border-border pb-2.5">
               <h2 className="text-sm font-bold text-ink flex items-center gap-2">
                 <UserPlus className="w-4 h-4 text-muted" aria-hidden="true" />
                 <span>
                   {t(
-                    'নতুন স্টাফ / ভেন্ডর ইউজার তৈরি করুন',
-                    'Create Staff / Vendor User'
+                    'নতুন স্টাফ ইউজার তৈরি করুন',
+                    'Create Staff User'
                   )}
                 </span>
               </h2>
-              <Badge status="neutral">Admin Provisioned</Badge>
+              <Badge status="neutral">Staff Only</Badge>
             </div>
 
             <form onSubmit={handleCreateUser} className="space-y-3">
@@ -842,7 +842,7 @@ export function UsersRbacPanel({
                     }
                     className={selectClass}
                   >
-                    {roles.map((r) => (
+                    {staffRoles.map((r) => (
                       <option key={r.roleSlug} value={r.roleSlug}>
                         {bn
                           ? `${r.nameBn} (${r.roleSlug})`
@@ -867,44 +867,30 @@ export function UsersRbacPanel({
                 />
               </div>
 
-              {newRoleSlug === 'vendor' && (
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="create-user-vendor-select"
-                    className="block text-xs font-medium text-ink"
-                  >
-                    {t('ভেন্ডর প্রোফাইল নির্বাচন করুন *', 'Select Vendor Profile *')}
-                  </label>
-                  <select
-                    id="create-user-vendor-select"
-                    required
-                    value={newVendorId}
-                    onChange={(e) => setNewVendorId(e.target.value)}
-                    className={selectClass}
-                  >
-                    <option value="">
-                      {t('ভেন্ডর বেছে নিন', 'Choose vendor')}
-                    </option>
-                    {vendors.map((v) => (
-                      <option key={v.vendorId} value={v.vendorId}>
-                        {bn ? v.businessNameBn : v.businessNameEn} ({v.vendorCode})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
               {/* Optional Custom Password */}
               <div className="space-y-1.5">
-                <label
-                  htmlFor="create-user-password"
-                  className="block text-xs font-medium text-ink"
-                >
-                  {t(
-                    'পাসওয়ার্ড (ঐচ্ছিক — খালি রাখলে ১-কালীন পাসওয়ার্ড তৈরি হবে)',
-                    'Password (optional — leave blank for auto 1-time password)'
-                  )}
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label
+                    htmlFor="create-user-password"
+                    className="block text-xs font-medium text-ink"
+                  >
+                    {t(
+                      'পাসওয়ার্ড (ঐচ্ছিক — ১২+ অক্ষর বা খালি রাখলে ১-কালীন পাসওয়ার্ড)',
+                      'Password (optional — 12+ chars or leave blank for auto 1-time)'
+                    )}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewInitialPassword(suggestStrongPassword(16));
+                      setShowNewPassword(true);
+                    }}
+                    className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-surface text-[11px] font-medium text-ink hover:border-ink cursor-pointer"
+                  >
+                    <KeyRound className="w-3 h-3" aria-hidden="true" />
+                    <span>{t('শক্তিশালী পাসওয়ার্ড', 'Suggest Strong')}</span>
+                  </button>
+                </div>
                 <div className="relative">
                   <input
                     id="create-user-password"
@@ -912,7 +898,7 @@ export function UsersRbacPanel({
                     autoComplete="new-password"
                     value={newInitialPassword}
                     onChange={(e) => setNewInitialPassword(e.target.value)}
-                    placeholder={t('কমপক্ষে ৮ অক্ষর...', 'Minimum 8 characters...')}
+                    placeholder={t('কমপক্ষে ১২ অক্ষর (বড়/ছোট, সংখ্যা, চিহ্ন)...', 'Min 12 chars (upper, lower, digit, symbol)...')}
                     className={`${selectClass} pr-11`}
                   />
                   <button
@@ -924,6 +910,15 @@ export function UsersRbacPanel({
                     {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
+                {newInitialPassword.length > 0 && (
+                  <PasswordStrengthChecklist
+                    password={newInitialPassword}
+                    username={newUsername}
+                    email={newEmail}
+                    locale={locale}
+                    className="pt-1"
+                  />
+                )}
               </div>
 
               <div className="space-y-2 rounded-[var(--radius-sm)] border border-border bg-surface p-3 text-xs">
@@ -1229,17 +1224,25 @@ export function UsersRbacPanel({
         </div>
       )}
 
-      {/* 4. System Users & Security Directory */}
+      {/* 4. Staff Users & Security Directory */}
       <Card surface="bg" padding="md" className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-muted" aria-hidden="true" />
-            <h2 className="text-base font-bold text-ink">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-muted" aria-hidden="true" />
+              <h2 className="text-base font-bold text-ink">
+                {t(
+                  'স্টাফ ইউজার, পাসওয়ার্ড ও অ্যাক্সেস তালিকা',
+                  'Staff Users, Passwords & Access Directory'
+                )}
+              </h2>
+            </div>
+            <p className="text-[11px] text-muted">
               {t(
-                'সিস্টেম ইউজার, পাসওয়ার্ড ও অ্যাক্সেস তালিকা',
-                'System Users, Passwords & Access Directory'
+                'ভেন্ডর লগইন ও পাসওয়ার্ড সেট/রিসেট এখন শুধুমাত্র ভেন্ডরস → প্রোফাইল থেকে পরিচালিত হয়।',
+                'Vendor logins and password resets are managed exclusively inside Vendors -> Profile.'
               )}
-            </h2>
+            </p>
           </div>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
@@ -1264,8 +1267,8 @@ export function UsersRbacPanel({
               onChange={(e) => setRoleFilter(e.target.value)}
               className="min-h-[44px] px-3 py-1.5 text-base md:text-xs bg-surface text-ink border border-border rounded-[var(--radius-sm)] focus:outline-none focus:border-ink"
             >
-              <option value="all">{t('সব রোল', 'All Roles')}</option>
-              {roles.map((r) => (
+              <option value="all">{t('সব স্টাফ রোল', 'All Staff Roles')}</option>
+              {staffRoles.map((r) => (
                 <option key={r.roleSlug} value={r.roleSlug}>
                   {bn ? r.nameBn : r.nameEn}
                 </option>
@@ -1279,7 +1282,7 @@ export function UsersRbacPanel({
             <thead>
               <tr className="border-b border-border bg-surface text-[11px] font-semibold text-muted">
                 <th className="p-3">{t('নাম ও ইউজারনেম', 'Name & Username')}</th>
-                <th className="p-3">{t('রোল ও ভেন্ডর', 'Role & Vendor')}</th>
+                <th className="p-3">{t('সিস্টেম রোল', 'System Role')}</th>
                 <th className="p-3">{t('স্ট্যাটাস ও 2FA', 'Status & 2FA')}</th>
                 <th className="p-3">{t('সর্বোচ্চ ছাড়', 'Discount Cap')}</th>
                 {isSuperAdmin && (
@@ -1296,7 +1299,7 @@ export function UsersRbacPanel({
                     colSpan={isSuperAdmin ? 5 : 4}
                     className="p-6 text-center text-muted"
                   >
-                    {t('কোনো ইউজার পাওয়া যায়নি।', 'No matching users found.')}
+                    {t('কোনো স্টাফ ইউজার পাওয়া যায়নি।', 'No matching staff users found.')}
                   </td>
                 </tr>
               ) : (
@@ -1304,7 +1307,6 @@ export function UsersRbacPanel({
                   const isLocked = Boolean(
                     u.lockedUntilIso && Date.parse(u.lockedUntilIso) > Date.now()
                   );
-                  const linkedVendorName = u.vendorId ? vendorNameById.get(u.vendorId) : null;
                   return (
                     <tr key={u.userId} className="hover:bg-surface/60 transition-colors">
                       <td className="p-3">
@@ -1332,11 +1334,6 @@ export function UsersRbacPanel({
                         <span className="font-mono text-[11px] px-2 py-0.5 rounded-[var(--radius-sm)] border border-border bg-surface text-ink">
                           {u.roleSlug}
                         </span>
-                        {linkedVendorName && (
-                          <div className="text-[11px] text-muted mt-1">
-                            {linkedVendorName}
-                          </div>
-                        )}
                       </td>
                       <td className="p-3">
                         <div className="flex flex-wrap gap-1.5">
@@ -1567,7 +1564,7 @@ export function UsersRbacPanel({
                     onChange={(e) => setEditRoleSlug(e.target.value as SystemRoleSlug)}
                     className={`${selectClass} disabled:opacity-60`}
                   >
-                    {roles.map((r) => (
+                    {staffRoles.map((r) => (
                       <option key={r.roleSlug} value={r.roleSlug}>
                         {bn ? `${r.nameBn} (${r.roleSlug})` : `${r.nameEn} (${r.roleSlug})`}
                       </option>
@@ -1589,31 +1586,6 @@ export function UsersRbacPanel({
                   }
                 />
               </div>
-
-              {editRoleSlug === 'vendor' && (
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="edit-user-vendor-select"
-                    className="block text-xs font-medium text-ink"
-                  >
-                    {t('ভেন্ডর প্রোফাইল *', 'Linked Vendor Profile *')}
-                  </label>
-                  <select
-                    id="edit-user-vendor-select"
-                    required
-                    value={editVendorId}
-                    onChange={(e) => setEditVendorId(e.target.value)}
-                    className={selectClass}
-                  >
-                    <option value="">{t('ভেন্ডর বেছে নিন', 'Choose vendor')}</option>
-                    {vendors.map((v) => (
-                      <option key={v.vendorId} value={v.vendorId}>
-                        {bn ? v.businessNameBn : v.businessNameEn} ({v.vendorCode})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-[var(--radius-sm)] border border-border bg-bg p-3">
                 <label className="flex items-center gap-2 cursor-pointer">
@@ -1644,23 +1616,6 @@ export function UsersRbacPanel({
                     {t('অ্যাকাউন্ট সক্রিয় (Active)', 'Account Active')}
                   </span>
                 </label>
-
-                {editRoleSlug === 'vendor' && (
-                  <label className="flex items-center gap-2 cursor-pointer sm:col-span-2">
-                    <input
-                      type="checkbox"
-                      checked={editMaskVendorPii}
-                      onChange={(e) => setEditMaskVendorPii(e.target.checked)}
-                      className="h-4 w-4 accent-ink"
-                    />
-                    <span className="text-ink">
-                      {t(
-                        'গ্রাহকের ফোন ও ঠিকানা ভেন্ডরের কাছে মাস্ক করুন',
-                        'Mask customer phone/address from this vendor'
-                      )}
-                    </span>
-                  </label>
-                )}
               </div>
 
               <div className="flex flex-wrap justify-end gap-2">
@@ -1675,11 +1630,24 @@ export function UsersRbacPanel({
               onSubmit={handleSetEditUserPassword}
               className="space-y-3.5 rounded-[var(--radius-md)] border border-border bg-surface/50 p-4"
             >
-              <div className="flex items-center justify-between border-b border-border pb-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
                 <h3 className="text-sm font-bold text-ink flex items-center gap-1.5">
                   <KeyRound className="w-4 h-4 text-muted" aria-hidden="true" />
                   <span>{t('নতুন পাসওয়ার্ড সেট / পরিবর্তন করুন', 'Set or Change Password')}</span>
                 </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextPass = suggestStrongPassword(16);
+                    setEditNewPassword(nextPass);
+                    setEditConfirmPassword(nextPass);
+                    setShowEditPassword(true);
+                  }}
+                  className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-[11px] font-medium text-ink hover:border-ink cursor-pointer"
+                >
+                  <KeyRound className="w-3 h-3" aria-hidden="true" />
+                  <span>{t('শক্তিশালী পাসওয়ার্ড', 'Suggest Strong')}</span>
+                </button>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1688,7 +1656,7 @@ export function UsersRbacPanel({
                     htmlFor="edit-user-new-pass"
                     className="block text-xs font-medium text-ink"
                   >
-                    {t('নতুন পাসওয়ার্ড (কমপক্ষে ৮ অক্ষর) *', 'New Password (min 8 chars) *')}
+                    {t('নতুন পাসওয়ার্ড (কমপক্ষে ১২ অক্ষর) *', 'New Password (min 12 chars) *')}
                   </label>
                   <div className="relative">
                     <input
@@ -1698,7 +1666,7 @@ export function UsersRbacPanel({
                       value={editNewPassword}
                       onChange={(e) => setEditNewPassword(e.target.value)}
                       required
-                      minLength={8}
+                      minLength={PASSWORD_MIN_LENGTH}
                       className={`${selectClass} pr-11`}
                     />
                     <button
@@ -1719,9 +1687,17 @@ export function UsersRbacPanel({
                   value={editConfirmPassword}
                   onChange={(e) => setEditConfirmPassword(e.target.value)}
                   required
-                  minLength={8}
+                  minLength={PASSWORD_MIN_LENGTH}
                 />
               </div>
+              {editNewPassword.length > 0 && (
+                <PasswordStrengthChecklist
+                  password={editNewPassword}
+                  username={editingUser.username}
+                  email={editEmail}
+                  locale={locale}
+                />
+              )}
 
               <label className="flex items-center gap-2 cursor-pointer">
                 <input

@@ -199,6 +199,31 @@ test('invalid or missing tokens and weak passwords are refused', async () => {
   assert.equal((await completePasswordReset({ accessToken: 'bogus', newPassword: 'LongEnough#1' }, deps)).success, false);
   assert.equal((await completePasswordReset({ newPassword: 'LongEnough#1' }, deps)).success, false);
   assert.equal((await completePasswordReset({ accessToken: 'staff-token', newPassword: 'short' }, deps)).success, false);
+  assert.equal((await completePasswordReset({ accessToken: 'staff-token', newPassword: 'alllowercase12' }, deps)).success, false);
+
+  const { setAdminPasswordByEmail, readAdminStore, writeAdminStore } = await import(
+    '../../artifacts/api-server/imported/src/lib/admin/phase4a-service'
+  );
+  const store = readAdminStore();
+  const vnd = store.users.find((u) => u.roleSlug === 'vendor')!;
+  const prevEmail = vnd.email;
+  const prevReq = vnd.require2fa;
+  vnd.email = 'vendor-reset-check@panchabindu.test';
+  vnd.require2fa = false;
+  writeAdminStore(store);
+  try {
+    const res = setAdminPasswordByEmail('vendor-reset-check@panchabindu.test', 'ResetVendor#2026');
+    assert.equal(res.success, true);
+    const after = readAdminStore().users.find((u) => u.userId === vnd.userId)!;
+    assert.equal(after.require2fa, true);
+    assert.equal(after.mustChangePassword, true);
+  } finally {
+    const restore = readAdminStore();
+    const target = restore.users.find((u) => u.userId === vnd.userId)!;
+    target.email = prevEmail;
+    target.require2fa = prevReq;
+    writeAdminStore(restore);
+  }
 });
 
 test('the redirect target always points at the reset page', () => {

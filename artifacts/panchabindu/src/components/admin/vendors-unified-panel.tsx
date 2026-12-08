@@ -50,8 +50,10 @@ import {
   STATUS_META,
   Vendor360ProfileBody,
   VendorRequestRow,
+  VendorTempCredentialCard,
   type ProfileTab,
   type UnifiedVendorRow,
+  type VendorControlActionResult,
 } from './vendors-hub-panel';
 import { VendorsOverviewTab, type VendorsOverviewVendorSummary } from './vendors-overview-tab';
 import { VendorsBulkSlaTab } from './vendors-bulk-sla-tab';
@@ -125,7 +127,6 @@ export interface VendorsUnifiedPanelProps {
   onOpenOrderDetails: (orderNo: string) => void;
   onOpenProductStudio: () => void;
   onOpenVendorInbox: () => void;
-  onOpenUsersRbac: () => void;
   onClearFocusedVendor?: () => void;
   onConsumeDeepLink?: () => void;
 }
@@ -169,7 +170,6 @@ export function VendorsUnifiedPanel({
   onOpenOrderDetails,
   onOpenProductStudio,
   onOpenVendorInbox,
-  onOpenUsersRbac,
   onClearFocusedVendor,
   onConsumeDeepLink,
 }: VendorsUnifiedPanelProps) {
@@ -215,6 +215,10 @@ export function VendorsUnifiedPanel({
   );
   const [profileTab, setProfileTab] = React.useState<ProfileTab>('overview');
   const [showNewVendorSheet, setShowNewVendorSheet] = React.useState(false);
+  const [createdVendorTempCred, setCreatedVendorTempCred] = React.useState<{
+    username: string;
+    tempPassword: string;
+  } | null>(null);
 
   // Approvals queue state
   const [approvalFilter, setApprovalFilter] = React.useState<
@@ -296,7 +300,7 @@ export function VendorsUnifiedPanel({
       actionKey: string,
       body: Record<string, unknown>,
       successMsg: { bn: string; en: string }
-    ): Promise<false | { vendorId?: string; vendorCode?: string }> => {
+    ): Promise<false | VendorControlActionResult> => {
       setBusyAction(actionKey);
       try {
         const res = await fetch('/api/admin/vendors', {
@@ -310,6 +314,9 @@ export function VendorsUnifiedPanel({
           errorEn?: string;
           vendorId?: string;
           vendorCode?: string;
+          oneTimeTempPassword?: string;
+          passwordSet?: boolean;
+          user?: { username?: string };
         };
         if (!res.ok || !data.success) {
           onNotify(
@@ -324,6 +331,10 @@ export function VendorsUnifiedPanel({
         return {
           vendorId: typeof data.vendorId === 'string' ? data.vendorId : undefined,
           vendorCode: typeof data.vendorCode === 'string' ? data.vendorCode : undefined,
+          oneTimeTempPassword:
+            typeof data.oneTimeTempPassword === 'string' ? data.oneTimeTempPassword : undefined,
+          passwordSet: typeof data.passwordSet === 'boolean' ? data.passwordSet : undefined,
+          user: data.user,
         };
       } catch {
         onNotify(t('নেটওয়ার্ক সমস্যা হয়েছে।', 'Network error.'), 'error');
@@ -629,6 +640,15 @@ export function VendorsUnifiedPanel({
           )}
         </div>
       </div>
+
+      {createdVendorTempCred && (
+        <VendorTempCredentialCard
+          locale={locale}
+          username={createdVendorTempCred.username}
+          tempPassword={createdVendorTempCred.tempPassword}
+          onDismiss={() => setCreatedVendorTempCred(null)}
+        />
+      )}
 
       {/* 5 Unified Navigation Tabs */}
       <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3">
@@ -1529,10 +1549,6 @@ export function VendorsUnifiedPanel({
               setDrawerVendorId(null);
               onOpenVendorInbox();
             }}
-            onOpenUsersRbac={() => {
-              setDrawerVendorId(null);
-              onOpenUsersRbac();
-            }}
           />
         )}
       </ResponsiveSheet>
@@ -1553,7 +1569,7 @@ export function VendorsUnifiedPanel({
           locale={locale}
           defaultCommissionBp={controlSnapshot?.globalRules.globalDefaultCommissionBp ?? 1500}
           defaultHoldDays={controlSnapshot?.globalRules.globalEscrowHoldDays ?? 7}
-          busy={busyAction === 'create-vendor'}
+          busy={busyAction === 'create-vendor' || busyAction === 'create-vendor-login'}
           onCreateVendor={async ({ vendor, login }) => {
             const created = await postVendorControl(
               'create-vendor',
@@ -1575,24 +1591,22 @@ export function VendorsUnifiedPanel({
                   'error'
                 );
               } else {
-                const userRes = await postWorkspace(
+                const userRes = await postVendorControl(
                   'create-vendor-login',
                   {
-                    operation: 'create_user',
+                    operation: 'create_vendor_login',
+                    vendorId,
                     username: login.username,
                     email: login.email,
+                    phone: login.phone || null,
                     displayNameBn: login.displayNameBn,
                     displayNameEn: login.displayNameEn,
-                    roleSlug: 'vendor',
-                    vendorId,
-                    initialPassword: login.password,
-                    mustChangePassword: login.mustChangePassword,
-                    require2fa: login.require2fa,
+                    initialPassword: login.password || undefined,
                   },
-                  t(
-                    `ভেন্ডর ও লগইন তৈরি হয়েছে (@${login.username}).`,
-                    `Vendor and login created (@${login.username}).`
-                  )
+                  {
+                    bn: `ভেন্ডর ও লগইন তৈরি হয়েছে (@${login.username}).`,
+                    en: `Vendor and login created (@${login.username}).`,
+                  }
                 );
                 if (!userRes) {
                   onNotify(
@@ -1602,6 +1616,11 @@ export function VendorsUnifiedPanel({
                     ),
                     'error'
                   );
+                } else if (userRes.oneTimeTempPassword) {
+                  setCreatedVendorTempCred({
+                    username: userRes.user?.username ?? login.username,
+                    tempPassword: userRes.oneTimeTempPassword,
+                  });
                 }
               }
             } else if (vendorCode) {

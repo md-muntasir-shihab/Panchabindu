@@ -1615,22 +1615,49 @@ async function handlePOST(req: NextRequest) {
     }
 
     if (payload.operation === 'create_user') {
-      if (payload.roleSlug === 'vendor' && !readPhase4BStore().vendors.some(v => v.vendorId === payload.vendorId)) {
-        return NextResponse.json({ success: false, errorBn: 'সঠিক ভেন্ডর প্রোফাইল নির্বাচন করুন।' }, { status: 400 });
+      if (payload.roleSlug === 'vendor') {
+        return NextResponse.json(
+          {
+            success: false,
+            errorBn: 'ভেন্ডর লগইন অ্যাকাউন্ট শুধুমাত্র ভেন্ডরস প্রোফাইল থেকেই তৈরি করা যাবে।',
+          },
+          { status: 403 }
+        );
       }
       const res = createAdminUserBySuperAdmin(ctx, payload);
       return NextResponse.json(res, { status: res.success ? 201 : 400 });
     }
 
     if (payload.operation === 'update_user_profile') {
-      if (payload.roleSlug === 'vendor' && !readPhase4BStore().vendors.some(v => v.vendorId === payload.vendorId)) {
-        return NextResponse.json({ success: false, errorBn: 'সঠিক ভেন্ডর প্রোফাইল নির্বাচন করুন।' }, { status: 400 });
+      const existingTarget = readAdminStore().users.find(
+        (u) => u.userId === payload.targetUserId
+      );
+      if (existingTarget?.roleSlug === 'vendor' || payload.roleSlug === 'vendor') {
+        return NextResponse.json(
+          {
+            success: false,
+            errorBn: 'ভেন্ডর অ্যাকাউন্ট শুধুমাত্র ভেন্ডরস প্রোফাইল থেকেই পরিচালনা করা যাবে।',
+          },
+          { status: 403 }
+        );
       }
       const res = updateAdminUserBySuperAdmin(ctx, payload);
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }
 
     if (payload.operation === 'reset_user_security') {
+      const existingTarget = readAdminStore().users.find(
+        (u) => u.userId === payload.targetUserId
+      );
+      if (existingTarget?.roleSlug === 'vendor') {
+        return NextResponse.json(
+          {
+            success: false,
+            errorBn: 'ভেন্ডর পাসওয়ার্ড ও 2FA শুধুমাত্র ভেন্ডরস প্রোফাইল থেকেই সেট বা রিসেট করা যাবে।',
+          },
+          { status: 403 }
+        );
+      }
       const res = adminResetUserSecurity(ctx, payload);
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }

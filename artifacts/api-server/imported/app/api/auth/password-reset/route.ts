@@ -30,7 +30,7 @@ const resetSchema = z.discriminatedUnion('action', [
     action: z.literal('complete'),
     accessToken: z.string().trim().max(4096).optional(),
     tokenHash: z.string().trim().max(512).optional(),
-    newPassword: z.string().min(8).max(128),
+    newPassword: z.string().min(12).max(128),
   }),
 ]);
 
@@ -60,7 +60,11 @@ async function handlePOST(req: NextRequest) {
     const parsed = resetSchema.safeParse(parsedJson);
     if (!parsed.success) {
       return NextResponse.json(
-        { success: false, errorBn: 'ইমেইল অথবা নতুন পাসওয়ার্ড সঠিকভাবে দিন (পাসওয়ার্ড অন্তত ৮ অক্ষর)।' },
+        {
+          success: false,
+          errorBn:
+            'ইমেইল অথবা নতুন পাসওয়ার্ড সঠিকভাবে দিন (কমপক্ষে ১২ অক্ষর, বড়/ছোট হাতের অক্ষর, সংখ্যা ও বিশেষ চিহ্নসহ)।',
+        },
         { status: 400 }
       );
     }
@@ -112,7 +116,14 @@ async function handlePOST(req: NextRequest) {
       accessToken: parsed.data.accessToken,
       tokenHash: parsed.data.tokenHash,
       newPassword: parsed.data.newPassword,
+      ip: getClientIpFromRequest(req),
     });
+
+    const completeStatus = result.success
+      ? 200
+      : result.reason === 'rate_limited'
+        ? 429
+        : 400;
 
     return NextResponse.json(
       {
@@ -124,7 +135,7 @@ async function handlePOST(req: NextRequest) {
           ? 'পাসওয়ার্ড পরিবর্তন হয়েছে। নতুন পাসওয়ার্ড দিয়ে লগইন করুন।'
           : undefined,
       },
-      { status: result.success ? 200 : 400 }
+      { status: completeStatus }
     );
   } catch {
     return NextResponse.json(

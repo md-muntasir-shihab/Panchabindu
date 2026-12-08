@@ -6,9 +6,13 @@
 
 import crypto from 'node:crypto';
 import {
+  adminResetUserSecurity,
   appendImmutableAuditLog,
+  createAdminUserBySuperAdmin,
   readAdminStore,
+  updateAdminUserBySuperAdmin,
   writeAdminStore,
+  type SanitizedAdminUserDTO,
 } from '../admin/phase4a-service';
 import {
   adminDirectVendorSettlement,
@@ -77,6 +81,8 @@ export interface AdminVendorRowDTO {
   linkedUsers: Array<{
     userId: string;
     username: string;
+    email: string | null;
+    phone: string | null;
     displayNameBn: string;
     displayNameEn: string;
     isActive: boolean;
@@ -291,6 +297,8 @@ export function getAdminVendorControlSnapshot(): AdminVendorControlSnapshot {
         .map((user) => ({
           userId: user.userId,
           username: user.username,
+          email: user.email ?? null,
+          phone: user.phone ?? null,
           displayNameBn: user.displayNameBn,
           displayNameEn: user.displayNameEn,
           isActive: user.isActive,
@@ -1634,3 +1642,167 @@ export function adminBulkImportVendorData(
     rows: reports,
   };
 }
+
+// ============================================================================
+// VENDOR PROFILE LOGIN & CREDENTIAL MANAGEMENT (SINGLE SOURCE OF TRUTH)
+// ============================================================================
+
+export function adminCreateVendorLogin(
+  actor: ActorSecurityContext,
+  input: {
+    vendorId: string;
+    username: string;
+    email: string;
+    phone?: string | null;
+    displayNameBn: string;
+    displayNameEn?: string;
+    initialPassword?: string;
+    maxDiscountBp?: number;
+  }
+): {
+  success: boolean;
+  errorBn?: string;
+  user?: SanitizedAdminUserDTO;
+  oneTimeTempPassword?: string;
+  passwordSet?: boolean;
+} {
+  const guard = requireSuperAdmin(actor);
+  if (!guard.ok) return { success: false, errorBn: guard.errorBn };
+
+  const vendor = readPhase4BStore().vendors.find((item) => item.vendorId === input.vendorId);
+  if (!vendor) {
+    return { success: false, errorBn: 'ভেন্ডর পাওয়া যায়নি।' };
+  }
+
+  const trimmedInitialPassword = input.initialPassword?.trim() ? input.initialPassword : undefined;
+  const result = createAdminUserBySuperAdmin(actor, {
+    username: input.username,
+    email: input.email,
+    phone: input.phone ?? null,
+    displayNameBn: input.displayNameBn,
+    displayNameEn: input.displayNameEn?.trim() || input.displayNameBn,
+    roleSlug: 'vendor',
+    vendorId: vendor.vendorId,
+    maxDiscountBp: input.maxDiscountBp ?? 0,
+    initialPassword: trimmedInitialPassword,
+    mustChangePassword: true,
+    require2fa: true,
+  });
+
+  if (result.success && result.user) {
+    auditAdminVendorAction(
+      actor,
+      'VENDOR_LOGIN_CREATED_FROM_PROFILE',
+      vendor.vendorCode,
+      `ভেন্ডর প্রোফাইল থেকে ${vendor.businessNameBn} (${vendor.vendorCode}) এর জন্য লগইন @${result.user.username} তৈরি করা হয়েছে।`,
+      { vendorId: vendor.vendorId, targetUserId: result.user.userId, require2fa: true, mustChangePassword: true }
+    );
+  }
+
+  return result;
+}
+
+export function adminUpdateVendorLoginProfile(
+  actor: ActorSecurityContext,
+  input: {
+    vendorId: string;
+    targetUserId: string;
+    email?: string;
+    phone?: string | null;
+    displayNameBn?: string;
+    displayNameEn?: string;
+    isActive?: boolean;
+    unlockAccount?: boolean;
+  }
+): {
+  success: boolean;
+  errorBn?: string;
+  user?: SanitizedAdminUserDTO;
+} {
+  const guard = requireSuperAdmin(actor);
+  if (!guard.ok) return { success: false, errorBn: guard.errorBn };
+
+  const vendor = readPhase4BStore().vendors.find((item) => item.vendorId === input.vendorId);
+  if (!vendor) {
+    return { success: false, errorBn: 'ভেন্ডর পাওয়া যায়নি।' };
+  }
+
+  const target = readAdminStore().users.find((u) => u.userId === input.targetUserId);
+  if (!target || target.roleSlug !== 'vendor' || target.vendorId !== vendor.vendorId) {
+    return { success: false, errorBn: 'এই ভেন্ডরের সাথে যুক্ত ভেন্ডর লগইন পাওয়া যায়নি।' };
+  }
+
+  const result = updateAdminUserBySuperAdmin(actor, {
+    targetUserId: input.targetUserId,
+    email: input.email,
+    phone: input.phone,
+    displayNameBn: input.displayNameBn,
+    displayNameEn: input.displayNameEn,
+    isActive: input.isActive,
+    unlockAccount: input.unlockAccount,
+  });
+
+  if (result.success && result.user) {
+    auditAdminVendorAction(
+      actor,
+      'VENDOR_LOGIN_UPDATED_FROM_PROFILE',
+      vendor.vendorCode,
+      `ভেন্ডর প্রোফাইল থেকে @${result.user.username} এর তথ্য/অবস্থা আপডেট করা হয়েছে।`,
+      { vendorId: vendor.vendorId, targetUserId: result.user.userId, isActive: result.user.isActive }
+    );
+  }
+
+  return result;
+}
+
+export function adminSetOrResetVendorSecurity(
+  actor: ActorSecurityContext,
+  input: {
+    vendorId: string;
+    targetUserId: string;
+    action: 'set_password' | 'reset_password' | 'reset_2fa' | 'unlock_account';
+    newPassword?: string;
+    adminTotpCode?: string;
+    timestampMs?: number;
+  }
+): {
+  success: boolean;
+  errorBn?: string;
+  oneTimeTempPassword?: string;
+  passwordSet?: boolean;
+} {
+  const guard = requireSuperAdmin(actor);
+  if (!guard.ok) return { success: false, errorBn: guard.errorBn };
+
+  const vendor = readPhase4BStore().vendors.find((item) => item.vendorId === input.vendorId);
+  if (!vendor) {
+    return { success: false, errorBn: 'ভেন্ডর পাওয়া যায়নি।' };
+  }
+
+  const target = readAdminStore().users.find((u) => u.userId === input.targetUserId);
+  if (!target || target.roleSlug !== 'vendor' || target.vendorId !== vendor.vendorId) {
+    return { success: false, errorBn: 'এই ভেন্ডরের সাথে যুক্ত ভেন্ডর লগইন পাওয়া যায়নি।' };
+  }
+
+  const result = adminResetUserSecurity(actor, {
+    targetUserId: input.targetUserId,
+    action: input.action,
+    newPassword: input.newPassword,
+    mustChangePassword: true,
+    adminTotpCode: input.adminTotpCode,
+    timestampMs: input.timestampMs,
+  });
+
+  if (result.success) {
+    auditAdminVendorAction(
+      actor,
+      'VENDOR_LOGIN_SECURITY_UPDATED_FROM_PROFILE',
+      vendor.vendorCode,
+      `ভেন্ডর প্রোফাইল থেকে @${target.username} এর সিকিউরিটি (${input.action}) সম্পন্ন হয়েছে।`,
+      { vendorId: vendor.vendorId, targetUserId: target.userId, action: input.action }
+    );
+  }
+
+  return result;
+}
+
