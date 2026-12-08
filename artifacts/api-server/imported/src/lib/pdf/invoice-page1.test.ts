@@ -70,6 +70,7 @@ const baseInput = () => ({
     consignmentId: 'SF-998877',
     trackingCode: 'SF-998877',
     trackingUrl: 'https://panchabindu.bd/order-tracking/trk_501a9f8e7d6c5b4a3f2e1d0c9b8a7f6e',
+    trustedTrackingOrigin: 'https://panchabindu.bd',
     totalWeightGrams: 1250,
     bdPostServiceType: 'VPP_PARCEL',
   },
@@ -133,21 +134,90 @@ test('buildInvoicePage1Pdf paginates a very long item list without dropping data
   }
 });
 
-test('buildStickerQrPayload only carries a bounded tracking path', () => {
-  assert.equal(buildStickerQrPayload(''), '');
-  assert.equal(buildStickerQrPayload('   '), '');
-  const safe = 'https://panchabindu.bd/order-tracking/trk_501a9f8e7d6c5b4a3f2e1d0c9b8a7f6e';
-  assert.equal(buildStickerQrPayload(safe), safe);
-  assert.equal(buildStickerQrPayload(`${safe}?phone=01700000000`), '');
-  assert.equal(buildStickerQrPayload(`${safe}#private`), '');
-  assert.equal(buildStickerQrPayload('javascript:alert(1)'), '');
-  assert.equal(buildStickerQrPayload(safe.replace('https:', 'http:')), '');
-  assert.equal(buildStickerQrPayload('/order-tracking/trk_501a9f8e7d6c5b4a3f2e1d0c9b8a7f6e'), '');
-  assert.equal(buildStickerQrPayload('https://panchabindu.bd/order-tracking/01700000000'), '');
-  assert.equal(buildStickerQrPayload('x'.repeat(600)), '');
+test('buildStickerQrPayload requires a trusted HTTPS origin and opaque tracking path', () => {
+  const origin = 'https://panchabindu.bd';
+  const safe = `${origin}/order-tracking/trk_501a9f8e7d6c5b4a3f2e1d0c9b8a7f6e`;
+  assert.equal(buildStickerQrPayload(safe, origin), safe);
+  for (const unsafe of [
+    '', '   ', `${safe}?phone=01700000000`, `${safe}#private`, 'javascript:alert(1)',
+    safe.replace('https:', 'http:'), '/order-tracking/trk_501a9f8e7d6c5b4a3f2e1d0c9b8a7f6e',
+    `${origin}/order-tracking/01700000000`, 'x'.repeat(600),
+    safe.replace('panchabindu.bd', 'attacker.example'),
+    safe.replace('panchabindu.bd', 'panchabindu.bd.attacker.example'),
+    safe.replace('panchabindu.bd', 'panchabindu.bd:8443'),
+  ]) assert.equal(buildStickerQrPayload(unsafe, origin), '');
+  for (const untrustedConfig of ['', 'http://panchabindu.bd', `${origin}/path`,
+    `${origin}/?secret=1`, 'https://user@panchabindu.bd', 'not a URL']) {
+    assert.equal(buildStickerQrPayload(safe, untrustedConfig), '');
+  }
+});
+
+test('invoice omits QR if trusted tracking origin is missing or does not match', async () => {
+  const input = baseInput();
+  input.courier.trustedTrackingOrigin = '';
+  const result = await buildInvoicePage1Pdf(input);
+  assert.ok(result.warnings.some((warning) => warning.includes('QR')));
+  input.courier.trustedTrackingOrigin = 'https://attacker.example';
+  const mismatch = await buildInvoicePage1Pdf(input);
+  assert.ok(mismatch.warnings.some((warning) => warning.includes('QR')));
 });
 
 test('toBanglaDigitString converts ASCII digits', () => {
   assert.equal(toBanglaDigitString('01711002233'), '০১৭১১০০২২৩৩');
   assert.equal(toBanglaDigitString(1205), '১২০৫');
+});
+
+test('embedded tracking QR decodes to the opaque trusted URL', async () => {
+  const { default: jsQR } = await import('jsqr');
+  const { PDFDict, PDFName, PDFNumber } = await import('pdf-lib');
+  const input = baseInput();
+  const { bytes } = await buildInvoicePage1Pdf(input);
+  const doc = await PDFDocument.load(bytes);
+  const decoded: string[] = [];
+  for (const page of doc.getPages()) {
+    const resources = page.node.Resources();
+    const objects = resources?.lookupMaybe(PDFName.of('XObject'), PDFDict);
+    if (!objects) continue;
+    for (const [, ref] of objects.entries()) {
+      const image = doc.context.lookup(ref);
+      if (!(image instanceof PDFRawStream) || image.dict.get(PDFName.of('Subtype')) !== PDFName.of('Image')) continue;
+      const width = image.dict.lookup(PDFName.of('Width'), PDFNumber).asNumber();
+      const height = image.dict.lookup(PDFName.of('Height'), PDFNumber).asNumber();
+      const color = image.dict.get(PDFName.of('ColorSpace'));
+      const raw = decodePDFRawStream(image).decode();
+      const channels = color === PDFName.of('DeviceRGB') ? 3 : color === PDFName.of('DeviceGray') ? 1 : 0;
+      if (!channels || raw.length !== width * height * channels) continue;
+      const rgba = new Uint8ClampedArray(width * height * 4);
+      for (let i = 0; i < width * height; i += 1) {
+        rgba[i * 4] = raw[i * channels]!;
+        rgba[i * 4 + 1] = raw[i * channels + (channels === 3 ? 1 : 0)]!;
+        rgba[i * 4 + 2] = raw[i * channels + (channels === 3 ? 2 : 0)]!;
+        rgba[i * 4 + 3] = 255;
+      }
+      const qr = jsQR(rgba, width, height);
+      if (qr) decoded.push(qr.data);
+    }
+  }
+  assert.deepEqual(decoded, [input.courier.trackingUrl]);
+});
+
+test('oversized checklist and footer are laid out on continuation pages', async () => {
+  const input = baseInput();
+  input.packagingChecklistBn = Array.from({ length: 150 }, (_, index) =>
+    `CHECKLIST${index} ` + 'দীর্ঘ প্যাকেজিং নির্দেশনা '.repeat(5));
+  input.footerNoteBn = 'ফুটার নির্দেশনা '.repeat(500);
+  const result = await buildInvoicePage1Pdf(input);
+  const doc = await PDFDocument.load(result.bytes);
+  assert.ok(result.pageCount > 4);
+  assert.equal(doc.getPageCount(), result.pageCount);
+  // Continuation pages must have drawing commands, not just empty allocated pages.
+  for (const page of doc.getPages()) {
+    const contents = page.node.Contents();
+    const refs = contents instanceof PDFArray ? Array.from({ length: contents.size() }, (_, i) => contents.get(i)) : [contents];
+    const length = refs.reduce((sum, ref) => {
+      const stream = doc.context.lookup(ref);
+      return sum + (stream instanceof PDFRawStream ? decodePDFRawStream(stream).decode().length : 0);
+    }, 0);
+    assert.ok(length > 1000);
+  }
 });

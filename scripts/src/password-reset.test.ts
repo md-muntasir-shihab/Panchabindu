@@ -1,5 +1,18 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { after } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+// The real password-reset adapter writes identity state. Never run it against the
+// repository's persistent .data directory or reuse credentials between test runs.
+const originalCwd = process.cwd();
+const fixtureCwd = mkdtempSync(path.join(tmpdir(), 'panchabindu-password-reset-'));
+process.chdir(fixtureCwd);
+after(() => {
+  process.chdir(originalCwd);
+  rmSync(fixtureCwd, { recursive: true, force: true });
+});
 
 // The identity modules read their env on first call; keep the runner hermetic.
 process.env.NODE_ENV = 'test';
@@ -216,7 +229,9 @@ test('invalid or missing tokens and weak passwords are refused', async () => {
     assert.equal(res.success, true);
     const after = readAdminStore().users.find((u) => u.userId === vnd.userId)!;
     assert.equal(after.require2fa, true);
-    assert.equal(after.mustChangePassword, true);
+    // The mailbox owner has just chosen their own password; unlike an admin-issued
+    // temporary password, it does not require a second forced password change.
+    assert.equal(after.mustChangePassword, false);
   } finally {
     const restore = readAdminStore();
     const target = restore.users.find((u) => u.userId === vnd.userId)!;

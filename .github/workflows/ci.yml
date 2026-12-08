@@ -95,6 +95,10 @@ jobs:
       - name: Admin order-management pure helpers
         run: pnpm run test:order-management
 
+      # Renderer checks are not a substitute for role-isolation and deployed PDF tests.
+      - name: Order PDF renderer regression checks
+        run: pnpm run test:print:v2 && pnpm run test:order:financials
+
       - name: Isolated security and RBAC snapshot suite
         run: pnpm run test:security
 

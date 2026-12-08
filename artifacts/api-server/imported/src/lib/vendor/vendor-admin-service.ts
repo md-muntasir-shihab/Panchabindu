@@ -1770,6 +1770,7 @@ export function adminSetOrResetVendorSecurity(
   errorBn?: string;
   oneTimeTempPassword?: string;
   passwordSet?: boolean;
+  user?: { userId: string; mustChangePassword: boolean; require2fa: boolean; totpEnrolled: boolean };
 } {
   const guard = requireSuperAdmin(actor);
   if (!guard.ok) return { success: false, errorBn: guard.errorBn };

@@ -43,11 +43,16 @@ export function toBanglaDigitString(value: string | number): string {
 }
 
 /** The sticker QR carries the public tracking path only — never a phone, address or order total. */
-export function buildStickerQrPayload(trackingUrl: string): string {
+export function buildStickerQrPayload(trackingUrl: string, trustedOrigin: string): string {
   const trimmed = trackingUrl.trim();
   if (!trimmed || trimmed.length > 512) return '';
   try {
     const url = new URL(trimmed);
+    const origin = new URL(trustedOrigin);
+    // The caller must obtain this origin from trusted server configuration, not
+    // from the request or from the order record. Fail closed if it is malformed.
+    if (origin.protocol !== 'https:' || origin.username || origin.password ||
+        origin.pathname !== '/' || origin.search || origin.hash || url.origin !== origin.origin) return '';
     // A standalone printable QR needs an absolute URL. Only the opaque tracking token
     // is allowed in the path; query strings and fragments can carry customer data.
     if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
@@ -117,6 +122,8 @@ export interface InvoicePage1Input {
     consignmentId: string;
     trackingCode: string;
     trackingUrl: string;
+    /** Trusted server-configured public origin; never derive this from request headers or order data. */
+    trustedTrackingOrigin?: string;
     totalWeightGrams: number;
     bdPostServiceType?: string;
     declaredValuePoisha?: number;
@@ -921,70 +928,51 @@ function drawSticker(writer: PageWriter, input: InvoicePage1Input, codes: Sticke
 }
 
 function drawPackagingChecklist(writer: PageWriter, input: InvoicePage1Input): void {
-  const { font } = writer;
-  const items = input.packagingChecklistBn.map((item) => clamp(item, 80)).filter(Boolean);
-  if (items.length === 0) return;
-
-  const columns = 2;
-  const rows = Math.ceil(items.length / columns);
-  const height = 30 + rows * 16;
-  writer.ensure(height + 24);
-  const { page } = writer;
-
-  page.drawRectangle({
-    x: M,
-    y: writer.y - height,
-    width: CONTENT_WIDTH,
-    height,
-    borderColor: RULE,
-    borderWidth: 0.7,
-    color: rgb(0.99, 0.99, 1),
-  });
-  drawBanglaText(page, font, 'প্যাকেজিং চেকলিস্ট', {
-    x: M + 10,
-    y: writer.y - 15,
-    fontSize: 9,
-    color: INK,
-  });
-
-  const columnWidth = CONTENT_WIDTH / columns;
-  items.forEach((item, index) => {
-    const column = index % columns;
-    const row = Math.floor(index / columns);
-    const x = M + 10 + column * columnWidth;
-    const y = writer.y - 34 - row * 16;
-    page.drawRectangle({
-      x,
-      y: y - 2,
-      width: 9,
-      height: 9,
-      borderColor: INK,
-      borderWidth: 0.7,
-      color: WHITE,
+  const items = input.packagingChecklistBn.filter((item) => item.trim());
+  if (!items.length) return;
+  const columnWidth = CONTENT_WIDTH / 2;
+  const drawTitle = () => {
+    drawBanglaText(writer.page, writer.font, 'প্যাকেজিং চেকলিস্ট', {
+      x: M, y: writer.y, fontSize: 9, color: INK,
     });
-    drawBanglaText(page, font, item, {
-      x: x + 14,
-      y,
-      fontSize: 8,
-      color: INK,
-      maxWidth: columnWidth - 30,
-    });
-  });
-
-  writer.y -= height + 14;
+    writer.y -= 17;
+  };
+  writer.ensure(38);
+  drawTitle();
+  for (let index = 0; index < items.length; index += 2) {
+    const columns = [items[index]!, items[index + 1] ?? ''].map((item) =>
+      wrapText(writer.font, item, 8, columnWidth - 30));
+    const count = Math.max(...columns.map((lines) => lines.length));
+    for (let row = 0; row < count; row += 1) {
+      writer.ensure(16, drawTitle);
+      for (let column = 0; column < 2; column += 1) {
+        const line = columns[column]?.[row];
+        if (!line) continue;
+        const x = M + column * columnWidth;
+        if (row === 0) {
+          writer.page.drawRectangle({ x, y: writer.y - 2, width: 9, height: 9,
+            borderColor: INK, borderWidth: 0.7, color: WHITE });
+        }
+        drawBanglaText(writer.page, writer.font, line, {
+          x: x + 14, y: writer.y, fontSize: 8, color: INK,
+        });
+      }
+      writer.y -= 13;
+    }
+    writer.gap(3);
+  }
+  writer.gap(6);
 }
 
 function drawFooter(writer: PageWriter, input: InvoicePage1Input): void {
-  const text = clamp(input.footerNoteBn, 400);
-  if (!text) return;
-  const footerY = writer.y > M + 26 ? writer.y : M + 12;
-  drawBanglaText(writer.page, writer.font, text, {
-    x: M,
-    y: footerY,
-    fontSize: 7.5,
-    color: MUTED,
-    maxWidth: CONTENT_WIDTH,
-  });
+  const lines = wrapText(writer.font, input.footerNoteBn, 7.5, CONTENT_WIDTH);
+  for (const line of lines) {
+    writer.ensure(14);
+    drawBanglaText(writer.page, writer.font, line, {
+      x: M, y: writer.y, fontSize: 7.5, color: MUTED,
+    });
+    writer.gap(12);
+  }
 }
 
 export async function buildInvoicePage1Pdf(input: InvoicePage1Input): Promise<InvoicePage1Result> {
@@ -1024,7 +1012,7 @@ export async function buildInvoicePage1Pdf(input: InvoicePage1Input): Promise<In
     }
   }
 
-  const qrPayload = buildStickerQrPayload(input.courier.trackingUrl);
+  const qrPayload = buildStickerQrPayload(input.courier.trackingUrl, input.courier.trustedTrackingOrigin ?? '');
   if (qrPayload) {
     try {
       const qr = await bwipjs.toBuffer({
