@@ -68,7 +68,10 @@
     "test:login": "node scripts/src/isolated-domain-tests.mjs login",
     "test:contacts": "node scripts/src/isolated-domain-tests.mjs contacts",
     "test:checkout": "node scripts/src/isolated-domain-tests.mjs checkout",
-    "test:order-management": "tsx --tsconfig artifacts/panchabindu/tsconfig.json --test artifacts/panchabindu/src/lib/admin/order-management.test.ts"
+    "test:order-management": "tsx --tsconfig artifacts/panchabindu/tsconfig.json --test artifacts/panchabindu/src/lib/admin/order-management.test.ts",
+    "test:print:page1": "tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/pdf/invoice-page1.test.ts",
+    "test:print:page2": "tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/pdf/internal-report-page2.test.ts",
+    "test:print:bulk": "tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/pdf/order-print-bulk.test.ts"
   },
   "dependencies": {},
   "devDependencies": {
