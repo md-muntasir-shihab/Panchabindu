@@ -31,6 +31,19 @@ const inquiry = {
   activity: [],
 };
 
+const template = {
+  eventKey: 'ORDER_CONFIRMED',
+  eventLabelBn: 'অর্ডার কনফার্ম',
+  templateBn: 'প্রিয় {customer_name}, অর্ডার {order_id} কনফার্ম হয়েছে।',
+  templateEn: 'Dear {customer_name}, order {order_id} is confirmed.',
+  waMeFreeEnabled: true,
+  smsLinkFreeEnabled: true,
+  whatsappCloudPaidEnabled: false,
+  httpSmsGatewayEnabled: false,
+  emailResendEnabled: false,
+  delayMinutes: 0,
+};
+
 async function renderPanel(props: Record<string, unknown> = {}): Promise<string> {
   const { MessagingHubPanel } = await import('@/components/admin/messaging-hub-panel');
   return renderToStaticMarkup(
@@ -72,6 +85,24 @@ test('the inquiry workspace keeps 44px hit targets and 16px mobile inputs', asyn
   assert.doesNotMatch(html, /min-h-\[40px\]/);
   assert.match(html, /min-h-\[44px\]/);
   assert.match(html, /text-base md:text-sm/);
+});
+
+test('only a super admin sees the template editor controls', async () => {
+  const staff = await renderPanel({ initialSubTab: 'templates', messageTemplates: [template] });
+  assert.doesNotMatch(staff, /টেমপ্লেট এডিট/);
+
+  const admin = await renderPanel({
+    initialSubTab: 'templates',
+    isSuperAdmin: true,
+    messageTemplates: [template],
+  });
+  assert.match(admin, /মেসেজ টেমপ্লেট এডিটর/);
+  assert.match(admin, /টেমপ্লেট এডিট/);
+  // The editor opens on demand; its form must not be rendered up front.
+  assert.doesNotMatch(admin, /টেমপ্লেট সেভ করুন/);
+  // Placeholder tokens supported by renderOrderMessagePreview are listed for the editor.
+  assert.match(admin, /\{customer_name\}/);
+  assert.match(admin, /\{tracking_link\}/);
 });
 
 test('the inquiry detail offers call/WhatsApp for a valid BD number and no auto-send claim', async () => {

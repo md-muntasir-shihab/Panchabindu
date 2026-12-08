@@ -38,8 +38,9 @@ Status: FIXED
 ID: MSG2-03
 Severity: P2 | Category: Functional gap (feature)
 Where: Templates & Automation tab
-What: `update_message_template` exists in the workspace schema, route handler and RBAC (`messaging/update`, marketing allowed) but **no UI calls it** — `artifacts/panchabindu/src/components/admin/*` has zero references. The tab can generate a preview and toggle automation, yet the bilingual template text cannot be edited anywhere in the app.
-Deferred: adding a template editor is a new feature (editor + validation + audit trail UI), not a repair; needs the owner's go-ahead.
+What: `update_message_template` existed in the workspace schema, route handler and RBAC (`messaging/update`, marketing allowed) but **no UI called it**, so the bilingual template text could not be edited anywhere in the app.
+Fix (owner-approved, 2026-12-08): super-admin template editor in the Templates tab — BN/EN textareas with character counters and the renderer's placeholder tokens, all five channel toggles (paid channels flagged), delay minutes, inline issue list, save/cancel. `buildTemplateUpdatePayload` always sends the complete record (the route blanks omitted fields), validates empty/over-1200 text and delay `0..1440`, and the workspace schema now enforces the same bounds (`.max(1200)`, `delayMinutes.max(1440)`).
+Status: FIXED (super admin only — the service still rejects marketing, see §5)
 ```
 
 ```
@@ -70,11 +71,12 @@ How to check: sign in as super admin, open `/admin` → Messaging → hard-refre
 | Check | Result |
 | --- | --- |
 | `npm run typecheck` | `[EXECUTED]` exit 0 (4/4 packages) |
-| `npm run test:messaging` | `[EXECUTED]` 4/4 pass (selection resolver, empty-order state, 44px/16px classes, valid BD call/WhatsApp links) |
+| `npm run test:messaging` | `[EXECUTED]` 9/9 pass (selection resolver, empty-order state, 44px/16px classes, valid BD call/WhatsApp links, editor visibility by role, full payload, validation, bilingual issue text) |
 | ESLint `--max-warnings=0` on the 3 files | `[EXECUTED]` exit 0 |
 | `test:messaging:api` (MSG-01/02 live server) | not run — needs a running strict-auth preview |
 | Browser / Axe matrix | `[ASSUMED]` not run — no admin session |
 
 ## 5. Remaining
 
-- MSG2-03 (template editor) needs an owner decision; it is the only real functional hole left on this tab.
+- MSG2-03 is delivered for super admins. The service (`updateMessageTemplateAndTrigger`) still hard-rejects non-super-admins while `workspace-policy.ts` allows `messaging/update` for marketing — decide which one is the truth before exposing the editor to marketing.
+- MSG2-04 (manual "replied" label) and MSG2-05 (browser/Axe pass + live `test:messaging:api`) remain open.
