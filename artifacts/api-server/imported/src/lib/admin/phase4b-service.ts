@@ -3014,6 +3014,74 @@ export function recordManualCourierRemittance(
   return { success: true, record };
 }
 
+/**
+ * Courier fees for one provider, on an accrued basis.
+ *
+ * A receivable is COD minus what the courier actually kept. The courier keeps the fee it
+ * deducted on a remittance, plus the charge of a delivered/settled parcel that no remittance
+ * has covered yet. A standalone (batch) remittance has no parcel link, so it is treated as
+ * settling that provider's oldest uncovered parcels up to its expected COD — otherwise the
+ * parcel charge and the batch fee would both be counted for the same money.
+ */
+export function computeCourierProviderFees(input: {
+  parcels: Array<
+    Pick<
+      ManualCourierParcelRecord,
+      'parcelId' | 'orderNo' | 'status' | 'collectableCodPoisha' | 'courierChargePoisha'
+    >
+  >;
+  remittances: Array<
+    Pick<
+      CourierRemittanceLedgerRecord,
+      'parcelId' | 'orderNo' | 'isStandalone' | 'expectedCodPoisha' | 'courierFeeDeductedPoisha'
+    >
+  >;
+}): {
+  effectiveFeesPoisha: number;
+  remittanceFeeTotal: number;
+  accruedUncoveredFeesPoisha: number;
+} {
+  const remittanceFeeTotal = input.remittances.reduce(
+    (sum, r) => sum + r.courierFeeDeductedPoisha,
+    0
+  );
+
+  const coveredParcelIds = new Set<string>();
+  const coveredOrderKeys = new Set<string>();
+  for (const r of input.remittances) {
+    if (r.parcelId) coveredParcelIds.add(r.parcelId);
+    const orderKey = r.orderNo?.trim().toUpperCase() || '';
+    if (orderKey && orderKey !== 'STANDALONE') coveredOrderKeys.add(orderKey);
+  }
+
+  const uncovered = input.parcels
+    .filter((p) => p.status === 'delivered' || p.status === 'settled')
+    .filter(
+      (p) =>
+        !coveredParcelIds.has(p.parcelId) &&
+        !(p.orderNo && coveredOrderKeys.has(p.orderNo.trim().toUpperCase()))
+    )
+    .map((p) => ({ codPoisha: p.collectableCodPoisha, feePoisha: p.courierChargePoisha }));
+
+  for (const r of input.remittances) {
+    if (!r.isStandalone) continue;
+    let budget = r.expectedCodPoisha;
+    while (uncovered.length > 0 && budget > 0) {
+      const next = uncovered[0];
+      if (!next || next.codPoisha > budget) break;
+      budget -= next.codPoisha;
+      uncovered.shift();
+    }
+  }
+
+  const accruedUncoveredFeesPoisha = uncovered.reduce((sum, p) => sum + p.feePoisha, 0);
+  return {
+    effectiveFeesPoisha: remittanceFeeTotal + accruedUncoveredFeesPoisha,
+    remittanceFeeTotal,
+    accruedUncoveredFeesPoisha,
+  };
+}
+
 export function computeManualCourierAccountsSummary(): ManualCourierAccountsSummary {
   const erpState = readErpState();
   const p4bStore = readPhase4BStore();
@@ -3054,7 +3122,6 @@ export function computeManualCourierAccountsSummary(): ManualCourierAccountsSumm
     let settledParcels = 0;
     let inTransitCodPoisha = 0;
     let deliveredCollectableCodPoisha = 0;
-    let totalCourierFeesPoisha = 0;
 
     const countedOrderKeys = new Set<string>();
     const countedParcelIds = new Set<string>();
@@ -3063,7 +3130,6 @@ export function computeManualCourierAccountsSummary(): ManualCourierAccountsSumm
       totalParcelsSent += 1;
       countedParcelIds.add(p.parcelId);
       if (p.orderNo) countedOrderKeys.add(p.orderNo.trim().toUpperCase());
-      totalCourierFeesPoisha += p.courierChargePoisha;
 
       if (p.status === 'dispatched' || p.status === 'in_transit') {
         inTransitParcels += 1;
@@ -3096,13 +3162,11 @@ export function computeManualCourierAccountsSummary(): ManualCourierAccountsSumm
     }
 
     const provRemittances = remittances.filter((r) => r.courierProvider === provider);
-    let remittanceFeeTotal = 0;
     let totalAdjustmentsPoisha = 0;
     let totalReceivedPoisha = 0;
     let shortPaymentTotalPoisha = 0;
 
     for (const r of provRemittances) {
-      remittanceFeeTotal += r.courierFeeDeductedPoisha;
       totalAdjustmentsPoisha += r.adjustmentPoisha ?? 0;
       totalReceivedPoisha += r.remittedAmountPoisha;
       shortPaymentTotalPoisha += r.shortPaymentPoisha;
@@ -3119,9 +3183,10 @@ export function computeManualCourierAccountsSummary(): ManualCourierAccountsSumm
       }
     }
 
-    // Avoid double-counting parcel-level vs remittance-level fees: remittance fees override if >0, else sum parcel charge where unremitted
-    const effectiveFeesPoisha =
-      remittanceFeeTotal > 0 ? remittanceFeeTotal : totalCourierFeesPoisha;
+    const { effectiveFeesPoisha } = computeCourierProviderFees({
+      parcels: provParcels,
+      remittances: provRemittances,
+    });
 
     const netReceivablePoisha = Math.max(
       0,
