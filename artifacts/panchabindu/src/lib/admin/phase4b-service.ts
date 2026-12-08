@@ -78,6 +78,8 @@ export interface CustomerSafeSlipPartDTO {
   senderPostCode?: string;
   customerName: string;
   customerPhone: string;
+  divisionNameBn?: string;
+  postOffice?: string;
   districtNameBn: string;
   upazilaNameBn: string;
   streetAddress: string;

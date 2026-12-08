@@ -37,6 +37,7 @@ import type {
   PrintTemplateConfig,
 } from '@/lib/admin/phase4b-service';
 import { formatPoishaToBdt } from '@/lib/money';
+import { formatPrintAddress } from '@/lib/admin/print-address';
 import type { PublicSafeSiteSettingsDTO } from '@/lib/db/repository';
 import { safeStoreUrl } from '@/lib/storefront/storefront-config';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
@@ -400,6 +401,12 @@ export function PrintableSlipsDocument({
     <div ref={containerRef} className="print-slips space-y-6 print:space-y-0">
       {slips.map((slip) => {
         const p12 = slip.customerAndCourierPart;
+        const address = formatPrintAddress({
+          ...p12,
+          divisionNameBn: localizedField(p12, 'divisionNameBn', locale),
+          districtNameBn: localizedField(p12, 'districtNameBn', locale),
+          upazilaNameBn: localizedField(p12, 'upazilaNameBn', locale),
+        });
         const p3 = isSuperAdmin ? slip.internalPart3 : null;
         const canShowPart3 = Boolean(isSuperAdmin && p3 && visibleParts[2]);
 
@@ -453,15 +460,20 @@ export function PrintableSlipsDocument({
                   <LocalizedText source={"মোবাইল:"} area="admin" />{" "}{p12.customerPhone}
                 </p>
                 <p className="text-ink">
-                  {localizedField(p12, "upazilaNameBn", locale)}, {localizedField(p12, "districtNameBn", locale)}
-                  {p12.postCode ? ` (${p12.postCode})` : ''} — {p12.streetAddress}
+                  {address}
                 </p>
-                {(p12.recipientCity || p12.recipientZone) && (
+                {p12.courierProvider === 'pathao' && (p12.recipientCity || p12.recipientZone) && (
                   <p className="font-mono text-[10.5px] text-ink">
                     Pathao: {p12.recipientCity || '—'} → {p12.recipientZone || '—'}
                     {p12.recipientArea ? ` → ${p12.recipientArea}` : ''}
                     {p12.totalWeightGrams ? ` · ${(p12.totalWeightGrams / 1000).toFixed(2)}kg` : ''}
                   </p>
+                )}
+                {p12.courierProvider !== 'pathao' && p12.totalWeightGrams ? (
+                  <p className="font-mono text-[10.5px] text-ink">{(p12.totalWeightGrams / 1000).toFixed(2)}kg</p>
+                ) : null}
+                {p12.specialInstruction && (
+                  <p className="text-ink whitespace-pre-wrap"><strong>{locale === 'bn' ? 'নির্দেশনা: ' : 'Instructions: '}</strong>{p12.specialInstruction}</p>
                 )}
                 {p12.landmark && (
                   <p className="text-muted text-[11px]">
@@ -552,17 +564,16 @@ export function PrintableSlipsDocument({
                     <LocalizedText source={"মোবাইল:"} area="admin" />{" "}{p12.customerPhone}
                   </p>
                   <p className="text-ink text-[10px] leading-snug">
-                    {localizedField(p12, "upazilaNameBn", locale)}, {localizedField(p12, "districtNameBn", locale)}
-                    {p12.postCode
-                      ? ` (${locale === 'bn' ? 'পোস্টকোড' : 'Post code'}: ${p12.postCode})`
-                      : ''}{' '}
-                    — {p12.streetAddress}
+                    {address}
                   </p>
                   {(p12.recipientCity || p12.recipientZone) && (
                     <p className="font-mono text-[9px] text-muted">
                       Zone: {p12.recipientCity} → {p12.recipientZone}
                       {p12.totalWeightGrams ? ` · ${(p12.totalWeightGrams / 1000).toFixed(2)}kg` : ''}
                     </p>
+                  )}
+                  {p12.specialInstruction && (
+                    <p className="text-ink whitespace-pre-wrap"><strong>{locale === 'bn' ? 'নির্দেশনা: ' : 'Instructions: '}</strong>{p12.specialInstruction}</p>
                   )}
                   {p12.landmark && (
                     <p className="text-muted text-[9.5px]">
@@ -720,20 +731,25 @@ export function PrintableSlipsDocument({
                     <LocalizedText source={"ফোন:"} area="admin" />{" "}{p12.customerPhone}
                   </p>
                   <p className="text-ink text-[10px] leading-snug font-medium">
-                    {localizedField(p12, "upazilaNameBn", locale)}, {localizedField(p12, "districtNameBn", locale)}
-                    {p12.postCode ? ` [${p12.postCode}]` : ''} — {p12.streetAddress}
+                    {address}
                   </p>
-                  {(p12.recipientCity || p12.recipientZone) && (
+                  {p12.courierProvider === 'pathao' && (p12.recipientCity || p12.recipientZone) && (
                     <p className="font-mono text-[9px] text-ink">
                       Pathao: {p12.recipientCity} → {p12.recipientZone}
                       {p12.totalWeightGrams ? ` · ${(p12.totalWeightGrams / 1000).toFixed(2)}kg` : ''}
                     </p>
                   )}
+                  {p12.courierProvider !== 'pathao' && p12.totalWeightGrams ? (
+                    <p className="font-mono text-[9px] text-ink">{(p12.totalWeightGrams / 1000).toFixed(2)}kg</p>
+                  ) : null}
                   {p12.senderAddressBn && (
                     <p className="text-muted text-[8.5px]">
                       {locale === 'bn' ? 'প্রেরক ঠিকানা:' : 'Sender address:'} {p12.senderAddressBn}{' '}
                       {p12.senderPostCode ? `(${p12.senderPostCode})` : ''}
                     </p>
+                  )}
+                  {p12.specialInstruction && (
+                    <p className="text-ink whitespace-pre-wrap"><strong>{locale === 'bn' ? 'নির্দেশনা: ' : 'Instructions: '}</strong>{p12.specialInstruction}</p>
                   )}
                   {p12.landmark && (
                     <p className="text-muted text-[9.5px]">

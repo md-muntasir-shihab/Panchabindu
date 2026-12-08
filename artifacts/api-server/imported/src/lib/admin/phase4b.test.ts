@@ -29,6 +29,36 @@ import {
   writePhase4BStore,
 } from './phase4b-service';
 
+test('print slip uses configured sender and only the selected postal service', () => {
+  const original = readErpState();
+  const state = structuredClone(original);
+  const order = state.orders.find((item) => item.orderNo === 'ORD-261106-0001')!;
+  state.siteSettings.courierSenderAddressBn = '';
+  state.siteSettings.courierSenderPostCode = '';
+  if (state.siteSettings.aboutContactPage) state.siteSettings.aboutContactPage.warehouseAddressBn = '';
+  order.courierProvider = 'steadfast';
+  order.bdPostServiceType = 'VPP_PARCEL';
+  order.specialInstruction = 'আগে ফোন করুন';
+  order.customerNote = 'উপহার হিসেবে প্যাক করুন';
+  try {
+    writeErpState(state);
+    const actor = getActorSecurityContext('usr-super-admin')!;
+    const slip = generateOrderPrintSlips(actor, { orderNos: [order.orderNo] }).slips[0]!.customerAndCourierPart;
+    assert.equal(slip.senderAddressBn, '');
+    assert.equal(slip.senderPostCode, '');
+    assert.equal(slip.bdPostServiceType, undefined);
+    assert.equal(slip.specialInstruction, 'আগে ফোন করুন\nউপহার হিসেবে প্যাক করুন');
+    assert.equal(slip.divisionNameBn, 'ঢাকা');
+    assert.equal(slip.bdPostDeclaredValuePoisha, undefined);
+    order.courierProvider = 'bd_post';
+    writeErpState(state);
+    const postal = generateOrderPrintSlips(actor, { orderNos: [order.orderNo] }).slips[0]!.customerAndCourierPart;
+    assert.equal(postal.bdPostServiceType, 'VPP_PARCEL');
+  } finally {
+    writeErpState(original);
+  }
+});
+
 test('Phase 4B Case 1: A4 3-Part Print Slip DTO Customer-Safety & Role Cost Hiding', () => {
   const adminCtx = getActorSecurityContext('usr-super-admin')!;
   const pkgCtx = getActorSecurityContext('usr-packaging-01')!;
