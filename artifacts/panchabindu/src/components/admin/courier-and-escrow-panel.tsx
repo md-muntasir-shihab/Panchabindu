@@ -21,6 +21,8 @@ import type {
 import { Button, Card, FunctionInfoBadge, Input } from '../ui/primitives';
 import { CourierReceivablesPanel } from './courier-receivables-panel';
 import { CourierBulkCsvPanel } from './courier-bulk-csv-panel';
+import type { ExporterSiteSettingsInput } from '@/lib/courier/bulk-csv-exporter';
+import { parseRateTakaToPoisha } from './courier-receivables';
 
 // ============================================================================
 // COURIER 360, PICKUP BATCH MANIFEST, REMITTANCE & DELIVERY RATES PANEL
@@ -37,6 +39,7 @@ export interface Courier360AndRatesPanelProps {
   courierClaims: CourierClaimRecord[];
   districtRates: DistrictRateOverrideRecord[];
   orders?: Array<Partial<OrderGridRowDTO>>;
+  siteSettings?: ExporterSiteSettingsInput;
   onRefreshWorkspace: () => Promise<void>;
 }
 
@@ -45,6 +48,7 @@ export function Courier360AndRatesPanel({
   isSuperAdmin,
   districtRates,
   orders = [],
+  siteSettings,
   remittanceLedger,
   courierClaims,
   pickupBatches,
@@ -54,6 +58,7 @@ export function Courier360AndRatesPanel({
 }: Courier360AndRatesPanelProps) {
   const [subTab, setSubTab] = React.useState<'overview' | 'bulk_csv' | 'district_rates'>('overview');
   const [feedback, setFeedback] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [savingRate, setSavingRate] = React.useState(false);
   const [selectedDistrictId, setSelectedDistrictId] = React.useState<number>(47);
   const selectedDistRecord = districtRates.find((d) => d.districtId === selectedDistrictId) ?? districtRates[0];
   const [rateBase1KgTaka, setRateBase1KgTaka] = React.useState(String((selectedDistRecord?.base1KgPoisha ?? 6000) / 100));
@@ -69,6 +74,70 @@ export function Courier360AndRatesPanel({
       setRateExtraKgTaka(String(record.extraPerKgPoisha / 100));
       setRateBdPostKgTaka(String(record.bdPostPerKgPoisha / 100));
       setRateFreeDist(record.isFreeDeliveryDistrict);
+    }
+  };
+
+  const handleSaveDistrictRate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingRate) return;
+    const basePoisha = parseRateTakaToPoisha(rateBase1KgTaka);
+    const extraPoisha = parseRateTakaToPoisha(rateExtraKgTaka);
+    const bdPostPoisha = parseRateTakaToPoisha(rateBdPostKgTaka);
+    if (basePoisha === null || extraPoisha === null || bdPostPoisha === null) {
+      setFeedback({
+        type: 'error',
+        text:
+          locale === 'bn'
+            ? 'প্রতিটি রেট শূন্য বা ধনাত্মক সংখ্যা হতে হবে (খালি বা ঋণাত্মক ঘর গ্রহণযোগ্য নয়)।'
+            : 'Every rate must be zero or a positive number (blank or negative values are rejected).',
+      });
+      return;
+    }
+    setFeedback(null);
+    setSavingRate(true);
+    try {
+      const res = await fetch('/api/admin/workspace', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          operation: 'upsert_district_rate',
+          districtId: selectedDistrictId,
+          base1KgPoisha: basePoisha,
+          extraPerKgPoisha: extraPoisha,
+          bdPostPerKgPoisha: bdPostPoisha,
+          isFreeDeliveryDistrict: rateFreeDist,
+        }),
+      });
+      const data = (await res.json()) as { success?: boolean; errorBn?: string };
+      if (!res.ok || !data.success) {
+        setFeedback({
+          type: 'error',
+          text:
+            data.errorBn ??
+            (locale === 'bn'
+              ? 'জেলাভিত্তিক রেট সংরক্ষণ করা যায়নি।'
+              : 'Could not save the district rate.'),
+        });
+        return;
+      }
+      setFeedback({
+        type: 'success',
+        text:
+          locale === 'bn'
+            ? 'নির্বাচিত জেলার ডেলিভারি চার্জ সফলভাবে আপডেট হয়েছে।'
+            : 'The selected district delivery rate was updated.',
+      });
+      await onRefreshWorkspace();
+    } catch {
+      setFeedback({
+        type: 'error',
+        text:
+          locale === 'bn'
+            ? 'নেটওয়ার্ক ত্রুটি: জেলাভিত্তিক রেট সংরক্ষণ করা যায়নি।'
+            : 'Network error: the district rate was not saved.',
+      });
+    } finally {
+      setSavingRate(false);
     }
   };
 
@@ -147,6 +216,7 @@ export function Courier360AndRatesPanel({
       {subTab === 'bulk_csv' && (
         <CourierBulkCsvPanel
           orders={orders}
+          siteSettings={siteSettings}
           onExecuteOperation={async (payload) => {
             const res = await fetch('/api/admin/workspace', {
               method: 'POST',
@@ -214,28 +284,7 @@ export function Courier360AndRatesPanel({
           </div>
 
           <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const res = await fetch('/api/admin/workspace', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  operation: 'upsert_district_rate',
-                  districtId: selectedDistrictId,
-                  base1KgPoisha: Math.round((Number(rateBase1KgTaka) || 0) * 100),
-                  extraPerKgPoisha: Math.round((Number(rateExtraKgTaka) || 0) * 100),
-                  bdPostPerKgPoisha: Math.round((Number(rateBdPostKgTaka) || 0) * 100),
-                  isFreeDeliveryDistrict: rateFreeDist,
-                }),
-              });
-              if (res.ok) {
-                setFeedback({
-                  type: 'success',
-                  text: 'নির্বাচিত জেলার ডেলিভারি চার্জ সফলভাবে আপডেট হয়েছে।',
-                });
-                await onRefreshWorkspace();
-              }
-            }}
+            onSubmit={handleSaveDistrictRate}
             className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end text-xs"
           >
             <div className="space-y-1.5">
@@ -293,7 +342,7 @@ export function Courier360AndRatesPanel({
                   <LocalizedText source={'এই জেলায় ফ্রি ডেলিভারি'} area="admin" />
                 </span>
               </label>
-              <Button type="submit" variant="primary" size="sm">
+              <Button type="submit" variant="primary" size="sm" isLoading={savingRate}>
                 <LocalizedText source={'রেট সংরক্ষণ করুন'} area="admin" />{' '}
               </Button>
             </div>

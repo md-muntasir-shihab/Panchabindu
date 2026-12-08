@@ -193,6 +193,13 @@ export function VendorsOverviewTab({
     };
   }, [ledgerEntries, lots, overviewTotals, payoutRequests, product360, vendors]);
 
+  // The KPI row is authoritative only when the server summary is present. Without it the
+  // workspace snapshot is used, and purchase cost is redacted for non-super-admin roles —
+  // so the stock valuation must read "unknown" instead of a fabricated ৳0.
+  const totalsFromServer = Boolean(overviewTotals);
+  const costDataVisible =
+    totalsFromServer || product360.some((p) => typeof p.supplierCostPoisha === 'number');
+
   const escrowTotalPoisha = Math.max(
     1,
     summary.pendingPoisha +
@@ -263,6 +270,18 @@ export function VendorsOverviewTab({
         </span>
       </div>
 
+      {!totalsFromServer && (
+        <p
+          role="status"
+          className="rounded-[var(--radius-md)] border border-warning/40 bg-warning/10 px-3.5 py-2 text-[11px] leading-relaxed text-ink"
+        >
+          {t(
+            'সার্ভার সারাংশ পাওয়া যায়নি — নিচের কয়েকটি সংখ্যা ওয়ার্কস্পেস স্ন্যাপশট থেকে আনুমানিক।',
+            'Server totals are unavailable — some figures below are estimated from the workspace snapshot.'
+          )}
+        </p>
+      )}
+
       {/* Top Store-to-Vendor Accounting KPIs (8 crisp single-elevation cards) */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-[var(--radius-md)] border border-border bg-bg p-3.5">
@@ -292,11 +311,13 @@ export function VendorsOverviewTab({
             <Boxes className="h-4 w-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
           </div>
           <p className="mt-1.5 font-mono text-xl font-bold tabular-nums text-ink">
-            {money(summary.totalStoreStockCostPoisha)}
+            {costDataVisible ? money(summary.totalStoreStockCostPoisha) : '—'}
           </p>
           <p className="mt-0.5 font-mono text-[11px] tabular-nums text-muted">
             {num(summary.totalActiveProducts)} {t('পণ্য', 'SKUs')} ·{' '}
             {num(summary.totalStoreStockUnits)} {t('পিস মজুদ', 'pcs in stock')}
+            {!costDataVisible &&
+              ` · ${t('ক্রয়মূল্য আপনার রোলে দেখা যায় না', 'cost hidden for your role')}`}
           </p>
         </div>
 
@@ -311,7 +332,7 @@ export function VendorsOverviewTab({
             {money(summary.totalEarnedPoisha)}
           </p>
           <p className="mt-0.5 font-mono text-[11px] tabular-nums text-muted">
-            {t('নিট বিক্রয়:', 'Gross Sales:')} {money(summary.totalNetSalesPoisha)}
+            {t('নিট বিক্রয়:', 'Net Sales:')} {money(summary.totalNetSalesPoisha)}
           </p>
         </div>
 
@@ -413,6 +434,8 @@ export function VendorsOverviewTab({
             </span>
           </div>
 
+          {/* Widths stay strictly proportional: a minimum width per bucket pushed the row past
+              100% and the clipped track silently hid the last segment. */}
           <div className="flex h-3 w-full overflow-hidden rounded-[var(--radius-sm)] bg-surface">
             {escrowSegments.map((seg) => {
               const pct = (seg.amountPoisha / escrowTotalPoisha) * 100;
@@ -420,7 +443,7 @@ export function VendorsOverviewTab({
               return (
                 <div
                   key={seg.key}
-                  style={{ width: `${Math.max(2, pct)}%` }}
+                  style={{ width: `${pct}%` }}
                   className={cn('h-full transition-all', seg.barClass)}
                   title={`${seg.label}: ${money(seg.amountPoisha)}`}
                 />

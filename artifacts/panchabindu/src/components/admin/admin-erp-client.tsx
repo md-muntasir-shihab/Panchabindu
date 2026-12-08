@@ -4300,6 +4300,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               courierClaims={snapshot.courierClaims ?? []}
               districtRates={snapshot.districtRates ?? []}
               orders={orders}
+              siteSettings={siteSettings}
               onRefreshWorkspace={fetchWorkspace}
             />
             </React.Suspense>

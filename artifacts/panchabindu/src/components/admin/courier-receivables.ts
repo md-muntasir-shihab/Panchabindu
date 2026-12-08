@@ -12,6 +12,35 @@ export function courierStage(status?: string): CourierStage {
 export function validPoisha(amount: unknown): amount is number {
   return typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= 0;
 }
+export type ManualParcelStatusLike = 'dispatched' | 'in_transit' | 'delivered' | 'returned' | 'settled';
+/**
+ * Only delivered/settled parcels carry a delivery timestamp. The server feeds this
+ * value into the vendor escrow event time, so reverting a delivered parcel must
+ * clear the stale date instead of keeping it.
+ */
+export function nextParcelDeliveredAt(
+  currentDeliveredAt: string | null | undefined,
+  nextStatus: ManualParcelStatusLike
+): string | null {
+  if (nextStatus !== 'delivered' && nextStatus !== 'settled') return null;
+  return currentDeliveredAt || new Date().toISOString();
+}
+/** Manual entry may never declare a parcel settled — only a recorded remittance can. */
+export function canSelectParcelStatus(
+  option: ManualParcelStatusLike,
+  current: ManualParcelStatusLike
+): boolean {
+  return option !== 'settled' || current === 'settled';
+}
+/** Parses a taka input into integer poisha; blank, negative or non-finite input is rejected (null). */
+export function parseRateTakaToPoisha(value: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const taka = Number(trimmed);
+  if (!Number.isFinite(taka) || taka < 0) return null;
+  const poisha = Math.round(taka * 100);
+  return Number.isSafeInteger(poisha) ? poisha : null;
+}
 /** A gross order COD projection, never a verified courier balance. Refuse unsafe totals. */
 export function summarizeCourierOrders(orders: CourierOrder[], allOrders: CourierOrder[] = orders) {
   const duplicateNos = new Set<string>();

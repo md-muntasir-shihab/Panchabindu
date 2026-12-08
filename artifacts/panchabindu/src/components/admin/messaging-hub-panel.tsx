@@ -32,6 +32,17 @@ import type {
 } from '@/components/vendor/support-panel';
 import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { Badge, Button, Card, EmptyState, FunctionInfoBadge } from '../ui/primitives';
+import { resolveSelectedOption } from './messaging-selection';
+import {
+  buildTemplateUpdatePayload,
+  draftFromTemplate,
+  messageTemplateIssueText,
+  MESSAGE_DELAY_MAX_MINUTES,
+  MESSAGE_TEMPLATE_MAX_LENGTH,
+  MESSAGE_TEMPLATE_PLACEHOLDERS,
+  type MessageTemplateDraft,
+  type MessageTemplateIssue,
+} from './messaging-template';
 
 export type MessagingHubSubTab = 'customer' | 'vendor' | 'templates';
 
@@ -50,6 +61,24 @@ const INQUIRY_PRIORITY_LABELS: Record<InquiryPriority, [string, string]> = {
   normal: ['স্বাভাবিক', 'Normal'],
   high: ['জরুরি', 'High'],
 };
+
+const TEMPLATE_CHANNELS: Array<{
+  key:
+    | 'waMeFreeEnabled'
+    | 'smsLinkFreeEnabled'
+    | 'whatsappCloudPaidEnabled'
+    | 'httpSmsGatewayEnabled'
+    | 'emailResendEnabled';
+  bn: string;
+  en: string;
+  paid?: boolean;
+}> = [
+  { key: 'waMeFreeEnabled', bn: 'wa.me লিংক (ফ্রি)', en: 'wa.me link (free)' },
+  { key: 'smsLinkFreeEnabled', bn: 'SMS অ্যাপ লিংক (ফ্রি)', en: 'SMS app link (free)' },
+  { key: 'whatsappCloudPaidEnabled', bn: 'WhatsApp Cloud API (পেইড)', en: 'WhatsApp Cloud API (paid)', paid: true },
+  { key: 'httpSmsGatewayEnabled', bn: 'HTTP SMS গেটওয়ে (পেইড)', en: 'HTTP SMS gateway (paid)', paid: true },
+  { key: 'emailResendEnabled', bn: 'ইমেইল — Resend (পেইড)', en: 'Email — Resend (paid)', paid: true },
+];
 
 export interface MessagingHubPanelProps {
   locale: 'bn' | 'en';
@@ -172,7 +201,7 @@ function CustomerInquiryDetail({
         <div className="flex flex-wrap items-center gap-2">
           <a
             href={`tel:${bdPhone}`}
-            className="inline-flex min-h-[40px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink hover:bg-bg"
+            className="inline-flex min-h-[44px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink hover:bg-bg"
           >
             <Phone className="w-3.5 h-3.5" aria-hidden="true" />
             {t('কল করুন', 'Call')}
@@ -181,7 +210,7 @@ function CustomerInquiryDetail({
             href={`https://wa.me/88${bdPhone}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[40px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink hover:bg-bg"
+            className="inline-flex min-h-[44px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink hover:bg-bg"
           >
             <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             WhatsApp
@@ -353,6 +382,9 @@ export function MessagingHubPanel({
     tone: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [editingTemplateKey, setEditingTemplateKey] = React.useState<MessageEventKey | null>(null);
+  const [templateDraft, setTemplateDraft] = React.useState<MessageTemplateDraft | null>(null);
+  const [templateIssues, setTemplateIssues] = React.useState<MessageTemplateIssue[]>([]);
 
   React.useEffect(() => {
     setSubTab(initialSubTab);
@@ -364,6 +396,21 @@ export function MessagingHubPanel({
       setSubTab('customer');
     }
   }, [initialInquiryId]);
+
+  // Keep the generator's selection valid when orders/templates arrive after mount, so the
+  // dropdown and the state can never disagree (a stuck '' left Generate disabled; a stale
+  // event key rendered a preview for a template that was not on screen).
+  React.useEffect(() => {
+    setSelectedOrderNo((prev) => resolveSelectedOption(prev, availableOrderNos));
+  }, [availableOrderNos]);
+
+  React.useEffect(() => {
+    const eventKeys = messageTemplates.map((tpl) => tpl.eventKey);
+    setSelectedEventKey(
+      (prev) =>
+        (resolveSelectedOption(prev, eventKeys) || 'ORDER_CONFIRMED') as MessageEventKey
+    );
+  }, [messageTemplates]);
 
   const vendorMap = React.useMemo(() => {
     const map = new Map<string, VendorLookupItem>();
@@ -621,6 +668,74 @@ export function MessagingHubPanel({
     }
   };
 
+  const openTemplateEditor = (template: MessageTemplateRecord) => {
+    setEditingTemplateKey(template.eventKey);
+    setTemplateDraft(draftFromTemplate(template));
+    setTemplateIssues([]);
+    setTemplateNotice(null);
+  };
+
+  const closeTemplateEditor = () => {
+    setEditingTemplateKey(null);
+    setTemplateDraft(null);
+    setTemplateIssues([]);
+  };
+
+  const handleSaveTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!templateDraft) return;
+    const template = messageTemplates.find((tpl) => tpl.eventKey === editingTemplateKey);
+    if (!template) {
+      setTemplateNotice({
+        tone: 'error',
+        text: t(
+          'টেমপ্লেটটি আর পাওয়া যাচ্ছে না। রিফ্রেশ করে আবার চেষ্টা করুন।',
+          'This template no longer exists. Refresh and try again.'
+        ),
+      });
+      return;
+    }
+    const built = buildTemplateUpdatePayload(template, templateDraft);
+    if (!built.ok) {
+      setTemplateIssues(built.issues);
+      return;
+    }
+    setTemplateIssues([]);
+    setTemplateBusy(true);
+    setTemplateNotice(null);
+    try {
+      const res = await adminFetch('/api/admin/workspace', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(built.payload),
+      });
+      const data = (await res.json()) as { success?: boolean; errorBn?: string };
+      if (!res.ok || !data.success) {
+        setTemplateNotice({
+          tone: 'error',
+          text: data.errorBn || t('টেমপ্লেট সংরক্ষণ ব্যর্থ হয়েছে।', 'Could not save the template.'),
+        });
+        return;
+      }
+      await onRefreshWorkspace();
+      closeTemplateEditor();
+      setTemplateNotice({
+        tone: 'success',
+        text: t(
+          'টেমপ্লেট ও ট্রিগার সেটিংস সংরক্ষিত হয়েছে।',
+          'Template and trigger settings saved.'
+        ),
+      });
+    } catch {
+      setTemplateNotice({
+        tone: 'error',
+        text: t('সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।', 'Server connection failed.'),
+      });
+    } finally {
+      setTemplateBusy(false);
+    }
+  };
+
   return (
     <section className="space-y-5">
       {/* Header + 3-Tab Switcher */}
@@ -725,7 +840,7 @@ export function MessagingHubPanel({
                   'নাম, ফোন বা বিষয় দিয়ে খুঁজুন...',
                   'Search by customer name, phone, or subject...'
                 )}
-                className="w-full min-h-[44px] pl-9 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-sm text-ink focus:outline-none focus:border-ink"
+                className="w-full min-h-[44px] pl-9 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-base md:text-sm text-ink focus:outline-none focus:border-ink"
               />
             </div>
 
@@ -743,7 +858,7 @@ export function MessagingHubPanel({
                   key={k}
                   type="button"
                   onClick={() => setCustomerStatusFilter(k)}
-                  className={`min-h-[38px] px-3 rounded-[var(--radius-md)] border transition-colors ${
+                  className={`min-h-[44px] px-3 rounded-[var(--radius-md)] border transition-colors ${
                     customerStatusFilter === k
                       ? 'bg-ink text-bg border-ink font-medium'
                       : 'bg-surface text-muted border-border hover:text-ink'
@@ -837,7 +952,7 @@ export function MessagingHubPanel({
                   'ভেন্ডরের নাম, কোড বা টিকিট বিষয় খুঁজুন...',
                   'Search by vendor name, code, or ticket subject...'
                 )}
-                className="w-full min-h-[44px] pl-9 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-sm text-ink focus:outline-none focus:border-ink"
+                className="w-full min-h-[44px] pl-9 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-base md:text-sm text-ink focus:outline-none focus:border-ink"
               />
             </div>
 
@@ -853,7 +968,7 @@ export function MessagingHubPanel({
                   key={k}
                   type="button"
                   onClick={() => setVendorFilter(k)}
-                  className={`min-h-[38px] px-3 rounded-[var(--radius-md)] border transition-colors ${
+                  className={`min-h-[44px] px-3 rounded-[var(--radius-md)] border transition-colors ${
                     vendorFilter === k
                       ? 'bg-ink text-bg border-ink font-medium'
                       : 'bg-surface text-muted border-border hover:text-ink'
@@ -1218,7 +1333,7 @@ export function MessagingHubPanel({
                       href={previewResult.waMeUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-[40px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] bg-ink text-bg text-xs font-semibold"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] bg-ink text-bg text-xs font-semibold"
                     >
                       <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                       WhatsApp ↗
@@ -1227,7 +1342,7 @@ export function MessagingHubPanel({
                   {previewResult.smsUrl && (
                     <a
                       href={previewResult.smsUrl}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] border border-border bg-bg text-xs font-medium text-ink"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] border border-border bg-bg text-xs font-medium text-ink"
                     >
                       SMS ↗
                     </a>
@@ -1261,6 +1376,184 @@ export function MessagingHubPanel({
               </div>
             )}
           </Card>
+
+          {/* Editable message templates (super admin only) */}
+          {isSuperAdmin && messageTemplates.length > 0 && (
+            <Card surface="bg" padding="md" className="space-y-3">
+              <div className="border-b border-border pb-3">
+                <h2 className="text-sm font-bold text-ink flex items-center gap-2">
+                  <MessageSquare className="w-4 h-4" aria-hidden="true" />
+                  {t('মেসেজ টেমপ্লেট এডিটর', 'Message Template Editor')}
+                </h2>
+                <p className="text-xs text-muted mt-0.5">
+                  {t(
+                    'প্রতিটি ইভেন্টের বাংলা ও ইংরেজি টেক্সট এবং চ্যানেল/ডিলে সেটিংস এখান থেকে বদলান। সেভ করলে পুরো রেকর্ড একসাথে সংরক্ষিত হয়।',
+                    'Edit the Bangla and English text plus channel/delay settings per event. Saving stores the complete record.'
+                  )}
+                </p>
+                <p className="text-[11px] text-muted mt-1 break-words font-mono">
+                  {MESSAGE_TEMPLATE_PLACEHOLDERS.join(' ')}
+                </p>
+              </div>
+              <ul className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-surface">
+                {messageTemplates.map((tpl) => {
+                  const editing = editingTemplateKey === tpl.eventKey;
+                  return (
+                    <li key={tpl.eventKey} className="p-3.5 space-y-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-ink">{tpl.eventLabelBn}</span>
+                            <span className="font-mono text-[11px] text-muted">{tpl.eventKey}</span>
+                            {TEMPLATE_CHANNELS.filter((ch) => tpl[ch.key]).map((ch) => (
+                              <Badge key={ch.key} status={ch.paid ? 'warning' : 'success'}>
+                                {ch.paid ? t('পেইড', 'Paid') : t('ফ্রি', 'Free')}
+                              </Badge>
+                            ))}
+                            {tpl.delayMinutes > 0 && (
+                              <span className="text-muted tabular-nums">
+                                +{formatLocaleNumber(tpl.delayMinutes, locale)} {t('মিনিট', 'min')}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-muted line-clamp-1">
+                            {bn ? tpl.templateBn : tpl.templateEn}
+                          </p>
+                        </div>
+                        {!editing && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={templateBusy}
+                            onClick={() => openTemplateEditor(tpl)}
+                          >
+                            {t('টেমপ্লেট এডিট', 'Edit template')}
+                          </Button>
+                        )}
+                      </div>
+
+                      {editing && templateDraft && (
+                        <form
+                          onSubmit={handleSaveTemplate}
+                          className="space-y-3 border-t border-border pt-3"
+                        >
+                          {templateIssues.length > 0 && (
+                            <ul
+                              role="alert"
+                              className="rounded-[var(--radius-md)] border border-danger/40 bg-danger/10 px-3 py-2 text-danger space-y-0.5"
+                            >
+                              {templateIssues.map((issue) => (
+                                <li key={issue}>{messageTemplateIssueText(issue, bn)}</li>
+                              ))}
+                            </ul>
+                          )}
+                          <div className="block space-y-1">
+                            <span className="flex items-center justify-between gap-2 font-medium text-ink">
+                              <span>{t('বাংলা টেমপ্লেট', 'Bangla template')}</span>
+                              <span className="font-mono text-[11px] text-muted tabular-nums">
+                                {formatLocaleNumber(templateDraft.templateBn.length, locale)}/
+                                {MESSAGE_TEMPLATE_MAX_LENGTH}
+                              </span>
+                            </span>
+                            <textarea
+                              id={`template-bn-${tpl.eventKey}`}
+                              aria-label={t('বাংলা টেমপ্লেট', 'Bangla template')}
+                              className="w-full min-h-[96px] px-3 py-2 text-base md:text-xs rounded-[var(--radius-md)] border border-border bg-bg text-ink focus:outline-none focus:border-ink"
+                              maxLength={MESSAGE_TEMPLATE_MAX_LENGTH}
+                              value={templateDraft.templateBn}
+                              onChange={(e) =>
+                                setTemplateDraft({ ...templateDraft, templateBn: e.target.value })
+                              }
+                              required
+                            />
+                          </div>
+                          <div className="block space-y-1">
+                            <span className="flex items-center justify-between gap-2 font-medium text-ink">
+                              <span>{t('ইংরেজি টেমপ্লেট', 'English template')}</span>
+                              <span className="font-mono text-[11px] text-muted tabular-nums">
+                                {formatLocaleNumber(templateDraft.templateEn.length, locale)}/
+                                {MESSAGE_TEMPLATE_MAX_LENGTH}
+                              </span>
+                            </span>
+                            <textarea
+                              id={`template-en-${tpl.eventKey}`}
+                              aria-label={t('ইংরেজি টেমপ্লেট', 'English template')}
+                              className="w-full min-h-[96px] px-3 py-2 text-base md:text-xs rounded-[var(--radius-md)] border border-border bg-bg text-ink focus:outline-none focus:border-ink"
+                              maxLength={MESSAGE_TEMPLATE_MAX_LENGTH}
+                              value={templateDraft.templateEn}
+                              onChange={(e) =>
+                                setTemplateDraft({ ...templateDraft, templateEn: e.target.value })
+                              }
+                              required
+                            />
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {TEMPLATE_CHANNELS.map((ch) => (
+                              <label
+                                key={ch.key}
+                                className="inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] border border-border bg-bg px-3 cursor-pointer"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={templateDraft[ch.key]}
+                                  onChange={(e) =>
+                                    setTemplateDraft({ ...templateDraft, [ch.key]: e.target.checked })
+                                  }
+                                  className="accent-ink"
+                                />
+                                <span className="text-ink">{bn ? ch.bn : ch.en}</span>
+                              </label>
+                            ))}
+                          </div>
+                          <p className="text-[11px] text-muted">
+                            {t(
+                              'পেইড চ্যানেল চালু করলে প্রকৃত খরচ যোগ হবে — ডিফল্টে বন্ধ।',
+                              'Paid channels add real cost when enabled — off by default.'
+                            )}
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                            <label className="block space-y-1">
+                              <span className="font-medium text-ink">
+                                {t('ডিলে (মিনিট)', 'Delay (minutes)')}
+                              </span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={MESSAGE_DELAY_MAX_MINUTES}
+                                step={1}
+                                className="w-full min-h-[44px] px-3 py-2 text-base md:text-xs rounded-[var(--radius-md)] border border-border bg-bg text-ink focus:outline-none focus:border-ink"
+                                value={templateDraft.delayMinutes}
+                                onChange={(e) =>
+                                  setTemplateDraft({ ...templateDraft, delayMinutes: e.target.value })
+                                }
+                              />
+                            </label>
+                          </div>
+                          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={templateBusy}
+                              onClick={closeTemplateEditor}
+                            >
+                              {t('বাতিল', 'Cancel')}
+                            </Button>
+                            <Button type="submit" size="sm" variant="primary" disabled={templateBusy}>
+                              {templateBusy
+                                ? t('সংরক্ষণ হচ্ছে...', 'Saving...')
+                                : t('টেমপ্লেট সেভ করুন', 'Save template')}
+                            </Button>
+                          </div>
+                        </form>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </Card>
+          )}
 
           {/* Automation Rules & Global Kill-Switch */}
           {isSuperAdmin && (

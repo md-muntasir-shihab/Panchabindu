@@ -59,6 +59,7 @@ import {
   writeAdminStore,
 } from './admin-store';
 import { deriveNextBestAction } from './order-next-action';
+import { computeOrderFinancials } from './order-financials';
 
 // ============================================================================
 // 1. INTERFACES & DATA STRUCTURES (PHASE 4B)
@@ -90,6 +91,18 @@ export interface CustomerSafeSlipPartDTO {
   senderPostCode?: string;
   customerName: string;
   customerPhone: string;
+  customerId?: string | null;
+  customerEmail?: string;
+  customerAlternatePhone?: string;
+  customerMobileCarrier?: string;
+  customerTypeBn?: string;
+  divisionNameBn?: string;
+  postOffice?: string;
+  productDiscountPoisha: Poisha;
+  couponDiscountPoisha: Poisha;
+  additionalChargePoisha: Poisha;
+  promoCode?: string | null;
+  orderStatusBn?: string;
   districtNameBn: string;
   upazilaNameBn: string;
   streetAddress: string;
@@ -142,6 +155,11 @@ export interface InternalSlipPart3AccountingSummaryDTO {
   totalSupplierPayableEscrowPoisha: Poisha;
   grossPlatformMarginPoisha: Poisha;
   estimatedVatOnMarginPoisha: Poisha;
+  actualCourierCostPoisha?: Poisha | null;
+  actualNetProfitPoisha?: Poisha | null;
+  additionalChargePoisha?: Poisha;
+  productDiscountPoisha?: Poisha;
+  couponDiscountPoisha?: Poisha;
   netPlatformRetainedProfitPoisha: Poisha;
   vendorSplitBreakdown: Array<{
     vendorCode: string;
@@ -166,6 +184,8 @@ export interface InternalSlipPart3DTO {
   callStatus?: string;
   callAttempts?: number;
   addressQualityScore?: number;
+  riskScore?: number;
+  paymentVerifiedBy?: string | null;
   fraudRiskTierBn?: string;
   courierProvider?: CourierProvider;
   consignmentId?: string;
@@ -974,6 +994,7 @@ export function generateOrderPrintSlips(
       ord.recipientZone?.trim() || resolvedGeo.recipientZone;
     const recipientArea =
       ord.recipientArea?.trim() || resolvedGeo.recipientArea;
+    const postOffice = ord.postOffice?.trim() || '';
     const totalWeightGrams = computeOrderWeightGrams(
       ord,
       rawLines,
@@ -993,6 +1014,9 @@ export function generateOrderPrintSlips(
       siteSettings: erpState.siteSettings,
     });
 
+    const customerProfile = erpState.customerProfiles
+      ? Object.values(erpState.customerProfiles).find((p) => p.phone === ord.customerPhone) ?? null
+      : null;
     const customerAndCourierPart: CustomerSafeSlipPartDTO = {
       orderNo: ord.orderNo,
       createdAt: ord.createdAt,
@@ -1008,11 +1032,20 @@ export function generateOrderPrintSlips(
         erpState.siteSettings.aboutContactPage?.warehouseAddressBn ||
         'বাড়ি ১২, রোড ৫, ধানমন্ডি, ঢাকা-১২০৫',
       senderPostCode: erpState.siteSettings.courierSenderPostCode || '1205',
+      customerId: ord.customerId ?? null,
       customerName: ord.customerName,
       customerPhone:
         ctx.roleSlug === 'vendor' && ctx.maskCustomerPiiForVendor
           ? `${ord.customerPhone.slice(0, 3)}****${ord.customerPhone.slice(-3)}`
           : ord.customerPhone,
+      customerEmail: ord.customerEmail ?? undefined,
+      customerAlternatePhone: customerProfile?.alternatePhone ?? undefined,
+      customerMobileCarrier: customerProfile?.mobileCarrier ?? undefined,
+      customerTypeBn: !ord.customerId
+        ? 'গেস্ট'
+        : erpState.orders.filter((o) => o.customerPhone === ord.customerPhone).length > 1
+        ? `রিপিট (${erpState.orders.filter((o) => o.customerPhone === ord.customerPhone).length}টি অর্ডার)`
+        : 'রেজিস্টার্ড',
       districtNameBn: ord.districtNameBn,
       upazilaNameBn: ord.upazilaNameBn,
       streetAddress:
@@ -1021,6 +1054,8 @@ export function generateOrderPrintSlips(
           : ord.streetAddress,
       landmark: ord.landmark,
       postCode,
+      divisionNameBn: ord.divisionNameBn,
+      postOffice,
       recipientCity,
       recipientZone,
       recipientArea,
@@ -1041,10 +1076,17 @@ export function generateOrderPrintSlips(
       paymentStatus: ord.paymentStatus,
       subtotalPoisha: ord.subtotalPoisha,
       discountPoisha: ord.discountPoisha,
+      productDiscountPoisha:
+        ord.productDiscountPoisha !== undefined
+          ? ord.productDiscountPoisha
+          : ord.discountPoisha,
+      couponDiscountPoisha: ord.couponDiscountPoisha ?? 0,
       deliveryChargePoisha: ord.deliveryChargePoisha,
+      additionalChargePoisha: ord.additionalChargePoisha ?? 0,
       totalPayablePoisha: ord.totalPayablePoisha,
       advancePaidPoisha: ord.advancePaidPoisha,
       codCollectablePoisha: ord.codCollectablePoisha,
+      promoCode: (ord as { promoCode?: string | null }).promoCode ?? null,
       items: customerSafeItems,
     };
 
@@ -1178,47 +1220,97 @@ export function generateOrderPrintSlips(
         ord.districtId,
         erpState.siteSettings.bdPostDefaultPerKgPoisha
       );
+      const billableKg = Math.max(1, Math.ceil(Math.max(totalWeightGrams ?? 1, 1) / 1000));
       const estimatedActualCourierCostPoisha =
         ord.courierProvider === 'bd_post'
-          ? districtRates.bdPostPerKgPoisha
-          : districtRates.base1KgPoisha;
-      const deliverySubsidyPoisha = Math.max(
-        0,
-        estimatedActualCourierCostPoisha - ord.deliveryChargePoisha
+          ? districtRates.bdPostPerKgPoisha * billableKg
+          : districtRates.base1KgPoisha + (billableKg - 1) * districtRates.extraPerKgPoisha;
+
+      // Actual courier fee from manual courier parcels/remittances for this order, when present.
+      const manualParcels = (p4bStore.manualCourierParcels ?? []).filter(
+        (p) => (p.orderNo ?? '').trim().toUpperCase() === ord.orderNo.trim().toUpperCase()
       );
-      const packagingMaterialCostPoisha =
-        erpState.siteSettings.defaultPackagingCostPoisha;
-      const netMarginAfterPromo = Math.max(
-        0,
-        grossPlatformMarginPoisha - ord.discountPoisha
+      const manualRemittances = p4bStore.courierRemittanceLedger.filter(
+        (r) => (r.orderNo ?? '').trim().toUpperCase() === ord.orderNo.trim().toUpperCase()
       );
-      const estimatedVatOnMarginPoisha = Math.round(
-        (netMarginAfterPromo * 500) / 10000
-      );
-      const netPlatformRetainedProfitPoisha =
-        netMarginAfterPromo -
-        deliverySubsidyPoisha -
-        packagingMaterialCostPoisha -
-        estimatedVatOnMarginPoisha;
+      let actualCourierFeePoisha: number | null = null;
+      let codReceivedPoisha = 0;
+      if (manualParcels.length > 0 || manualRemittances.length > 0) {
+        const { effectiveFeesPoisha } = computeCourierProviderFees({
+          parcels: manualParcels,
+          remittances: manualRemittances,
+        });
+        const hasSettlement =
+          manualRemittances.length > 0 ||
+          manualParcels.some((p) => p.status === 'delivered' || p.status === 'settled');
+        actualCourierFeePoisha = hasSettlement ? effectiveFeesPoisha : null;
+        codReceivedPoisha = manualRemittances.reduce((s, r) => s + r.expectedCodPoisha, 0);
+      }
+
+      const productDiscountPoisha =
+        ord.productDiscountPoisha !== undefined ? ord.productDiscountPoisha : ord.discountPoisha;
+      const couponDiscountPoisha = ord.couponDiscountPoisha ?? 0;
+      const additionalChargePoisha = ord.additionalChargePoisha ?? 0;
+
+      const financial = computeOrderFinancials({
+        order: {
+          subtotalPoisha: ord.subtotalPoisha,
+          productDiscountPoisha,
+          couponDiscountPoisha,
+          deliveryChargePoisha: ord.deliveryChargePoisha,
+          additionalChargePoisha,
+          totalPayablePoisha: ord.totalPayablePoisha,
+          advancePaidPoisha: ord.advancePaidPoisha,
+          codCollectablePoisha: ord.codCollectablePoisha,
+        },
+        lines: rawLines.map((l) => ({
+          quantity: l.quantity,
+          supplierCostPoisha: l.snapSupplierCostPoisha,
+          supplierPayablePoisha: l.snapSupplierPayablePoisha,
+          platformMarginPoisha: l.snapPlatformMarginPoisha,
+          unitSalePricePoisha: l.snapUnitSalePricePoisha,
+          lineSubtotalPoisha: l.lineSubtotalPoisha,
+          promoDiscountPoisha:
+            ord.discountPoisha > 0
+              ? Math.round((ord.discountPoisha * l.lineSubtotalPoisha) / Math.max(1, ord.subtotalPoisha))
+              : 0,
+        })),
+        courier: {
+          customerChargePoisha: ord.deliveryChargePoisha,
+          estimatedCostPoisha: estimatedActualCourierCostPoisha,
+          actualFeePoisha: actualCourierFeePoisha,
+          returnChargePoisha: 0,
+          additionalChargePoisha: 0,
+          codReceivedPoisha,
+          codSettledPoisha: manualRemittances.length > 0 ? codReceivedPoisha : 0,
+        },
+        packagingCostPoisha: erpState.siteSettings.defaultPackagingCostPoisha,
+        taxProvisionBp: 500,
+        platformExpensePoisha: 0,
+      });
 
       accountingSummary = {
-        grossMerchandiseSubtotalPoisha: ord.subtotalPoisha,
-        promoCode:
-          (ord as { promoCode?: string | null }).promoCode ?? null,
-        promoDiscountPoisha: ord.discountPoisha,
-        customerDeliveryChargePoisha: ord.deliveryChargePoisha,
-        estimatedActualCourierCostPoisha,
-        deliverySubsidyPoisha,
-        packagingMaterialCostPoisha,
-        totalCustomerPayablePoisha: ord.totalPayablePoisha,
-        advancePaidPoisha: ord.advancePaidPoisha,
-        codCollectablePoisha: ord.codCollectablePoisha,
-        totalSupplierCostPoisha,
-        totalSupplierProfitPoisha,
-        totalSupplierPayableEscrowPoisha,
-        grossPlatformMarginPoisha,
-        estimatedVatOnMarginPoisha,
-        netPlatformRetainedProfitPoisha,
+        grossMerchandiseSubtotalPoisha: financial.sales.totalProductSalesPoisha,
+        promoCode: (ord as { promoCode?: string | null }).promoCode ?? null,
+        promoDiscountPoisha: financial.sales.totalDiscountPoisha,
+        customerDeliveryChargePoisha: financial.courier.customerChargePoisha,
+        estimatedActualCourierCostPoisha: financial.courier.estimatedCostPoisha,
+        actualCourierCostPoisha: financial.courier.actualCostPoisha,
+        deliverySubsidyPoisha: financial.courier.deliverySubsidyPoisha,
+        packagingMaterialCostPoisha: financial.expenses.packagingCostPoisha,
+        totalCustomerPayablePoisha: financial.customer.totalPayablePoisha,
+        advancePaidPoisha: financial.customer.advancePaidPoisha,
+        codCollectablePoisha: financial.customer.codCollectablePoisha,
+        totalSupplierCostPoisha: financial.supplier.totalSupplierCostPoisha,
+        totalSupplierProfitPoisha: financial.supplier.totalSupplierProfitPoisha,
+        totalSupplierPayableEscrowPoisha: financial.supplier.totalSupplierPayablePoisha,
+        grossPlatformMarginPoisha: financial.supplier.totalPlatformMarginPoisha,
+        estimatedVatOnMarginPoisha: financial.expenses.taxProvisionPoisha,
+        actualNetProfitPoisha: financial.profit.actualNetProfitPoisha,
+        additionalChargePoisha,
+        productDiscountPoisha,
+        couponDiscountPoisha,
+        netPlatformRetainedProfitPoisha: financial.profit.estimatedNetProfitPoisha,
         vendorSplitBreakdown: Array.from(vendorMap.values()),
       };
     }
@@ -1235,6 +1327,8 @@ export function generateOrderPrintSlips(
         callStatus: meta?.callStatus ?? 'confirmed_yes',
         callAttempts: meta?.callAttempts ?? 1,
         addressQualityScore: ord.addressQualityScore,
+        riskScore: ord.riskScore,
+        paymentVerifiedBy: (ord as { paymentVerifiedBy?: string | null }).paymentVerifiedBy ?? null,
         fraudRiskTierBn:
           ord.addressQualityScore >= 80
             ? 'নিরাপদ (Low Risk)'
@@ -3014,6 +3108,74 @@ export function recordManualCourierRemittance(
   return { success: true, record };
 }
 
+/**
+ * Courier fees for one provider, on an accrued basis.
+ *
+ * A receivable is COD minus what the courier actually kept. The courier keeps the fee it
+ * deducted on a remittance, plus the charge of a delivered/settled parcel that no remittance
+ * has covered yet. A standalone (batch) remittance has no parcel link, so it is treated as
+ * settling that provider's oldest uncovered parcels up to its expected COD — otherwise the
+ * parcel charge and the batch fee would both be counted for the same money.
+ */
+export function computeCourierProviderFees(input: {
+  parcels: Array<
+    Pick<
+      ManualCourierParcelRecord,
+      'parcelId' | 'orderNo' | 'status' | 'collectableCodPoisha' | 'courierChargePoisha'
+    >
+  >;
+  remittances: Array<
+    Pick<
+      CourierRemittanceLedgerRecord,
+      'parcelId' | 'orderNo' | 'isStandalone' | 'expectedCodPoisha' | 'courierFeeDeductedPoisha'
+    >
+  >;
+}): {
+  effectiveFeesPoisha: number;
+  remittanceFeeTotal: number;
+  accruedUncoveredFeesPoisha: number;
+} {
+  const remittanceFeeTotal = input.remittances.reduce(
+    (sum, r) => sum + r.courierFeeDeductedPoisha,
+    0
+  );
+
+  const coveredParcelIds = new Set<string>();
+  const coveredOrderKeys = new Set<string>();
+  for (const r of input.remittances) {
+    if (r.parcelId) coveredParcelIds.add(r.parcelId);
+    const orderKey = r.orderNo?.trim().toUpperCase() || '';
+    if (orderKey && orderKey !== 'STANDALONE') coveredOrderKeys.add(orderKey);
+  }
+
+  const uncovered = input.parcels
+    .filter((p) => p.status === 'delivered' || p.status === 'settled')
+    .filter(
+      (p) =>
+        !coveredParcelIds.has(p.parcelId) &&
+        !(p.orderNo && coveredOrderKeys.has(p.orderNo.trim().toUpperCase()))
+    )
+    .map((p) => ({ codPoisha: p.collectableCodPoisha, feePoisha: p.courierChargePoisha }));
+
+  for (const r of input.remittances) {
+    if (!r.isStandalone) continue;
+    let budget = r.expectedCodPoisha;
+    while (uncovered.length > 0 && budget > 0) {
+      const next = uncovered[0];
+      if (!next || next.codPoisha > budget) break;
+      budget -= next.codPoisha;
+      uncovered.shift();
+    }
+  }
+
+  const accruedUncoveredFeesPoisha = uncovered.reduce((sum, p) => sum + p.feePoisha, 0);
+  return {
+    effectiveFeesPoisha: remittanceFeeTotal + accruedUncoveredFeesPoisha,
+    remittanceFeeTotal,
+    accruedUncoveredFeesPoisha,
+  };
+}
+
 export function computeManualCourierAccountsSummary(): ManualCourierAccountsSummary {
   const erpState = readErpState();
   const p4bStore = readPhase4BStore();
@@ -3054,7 +3216,6 @@ export function computeManualCourierAccountsSummary(): ManualCourierAccountsSumm
     let settledParcels = 0;
     let inTransitCodPoisha = 0;
     let deliveredCollectableCodPoisha = 0;
-    let totalCourierFeesPoisha = 0;
 
     const countedOrderKeys = new Set<string>();
     const countedParcelIds = new Set<string>();
@@ -3063,7 +3224,6 @@ export function computeManualCourierAccountsSummary(): ManualCourierAccountsSumm
       totalParcelsSent += 1;
       countedParcelIds.add(p.parcelId);
       if (p.orderNo) countedOrderKeys.add(p.orderNo.trim().toUpperCase());
-      totalCourierFeesPoisha += p.courierChargePoisha;
 
       if (p.status === 'dispatched' || p.status === 'in_transit') {
         inTransitParcels += 1;
@@ -3096,13 +3256,11 @@ export function computeManualCourierAccountsSummary(): ManualCourierAccountsSumm
     }
 
     const provRemittances = remittances.filter((r) => r.courierProvider === provider);
-    let remittanceFeeTotal = 0;
     let totalAdjustmentsPoisha = 0;
     let totalReceivedPoisha = 0;
     let shortPaymentTotalPoisha = 0;
 
     for (const r of provRemittances) {
-      remittanceFeeTotal += r.courierFeeDeductedPoisha;
       totalAdjustmentsPoisha += r.adjustmentPoisha ?? 0;
       totalReceivedPoisha += r.remittedAmountPoisha;
       shortPaymentTotalPoisha += r.shortPaymentPoisha;
@@ -3119,9 +3277,10 @@ export function computeManualCourierAccountsSummary(): ManualCourierAccountsSumm
       }
     }
 
-    // Avoid double-counting parcel-level vs remittance-level fees: remittance fees override if >0, else sum parcel charge where unremitted
-    const effectiveFeesPoisha =
-      remittanceFeeTotal > 0 ? remittanceFeeTotal : totalCourierFeesPoisha;
+    const { effectiveFeesPoisha } = computeCourierProviderFees({
+      parcels: provParcels,
+      remittances: provRemittances,
+    });
 
     const netReceivablePoisha = Math.max(
       0,
