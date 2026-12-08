@@ -3589,7 +3589,7 @@ function VendorKycReferencePanel({
 // ADMIN STOCK RECEIVING INTAKE FORM (Reusable in Queue & 360° Profile)
 // ---------------------------------------------------------------------------
 
-export export function AdminStockIntakeForm({
+export function AdminStockIntakeForm({
   locale,
   isSuperAdmin = false,
   productVariants,
@@ -3781,7 +3781,7 @@ export export function AdminStockIntakeForm({
 // VENDOR PROFILE / ONBOARDING REQUEST ROW
 // ---------------------------------------------------------------------------
 
-export export function VendorRequestRow({
+export function VendorRequestRow({
   request,
   locale,
   busy,
@@ -3899,7 +3899,7 @@ export export function VendorRequestRow({
 // UNIFIED NEW VENDOR ONBOARDING FORM (Quick Create + Optional 15Q)
 // ---------------------------------------------------------------------------
 
-export export function NewVendorForm({
+export function NewVendorForm({
   locale,
   defaultCommissionBp,
   defaultHoldDays,
@@ -4252,7 +4252,7 @@ export export function NewVendorForm({
 // MULTI-SUPPLIER OFFERS & ORDER SPLIT (Compact Collapsible Tool)
 // ---------------------------------------------------------------------------
 
-export export function MultiSupplierOffersSection({
+export function MultiSupplierOffersSection({
   locale,
   vendors,
   productVariants,
