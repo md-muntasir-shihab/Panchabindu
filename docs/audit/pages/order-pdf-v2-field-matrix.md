@@ -57,7 +57,7 @@ Legend: **P1** = new Page 1 (customer invoice + sticker + packaging) · **P2** =
 | `checklistItemsBn` | H. QC checklist | now persisted per order (packaging table), not just config text |
 | `internalStaffNote` | A / G | keep super-admin only |
 
-## 3. Requested-but-missing data (P1 migration `0019_print_v2.sql` + rollback)
+## 3. Requested-but-missing data (P1 migration `0012_print_v2.sql` + rollback)
 
 | Item | Storage | Why |
 | --- | --- | --- |
