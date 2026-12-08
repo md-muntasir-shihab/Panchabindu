@@ -32,6 +32,7 @@ import type {
 } from '@/components/vendor/support-panel';
 import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { Badge, Button, Card, EmptyState, FunctionInfoBadge } from '../ui/primitives';
+import { resolveSelectedOption } from './messaging-selection';
 
 export type MessagingHubSubTab = 'customer' | 'vendor' | 'templates';
 
@@ -172,7 +173,7 @@ function CustomerInquiryDetail({
         <div className="flex flex-wrap items-center gap-2">
           <a
             href={`tel:${bdPhone}`}
-            className="inline-flex min-h-[40px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink hover:bg-bg"
+            className="inline-flex min-h-[44px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink hover:bg-bg"
           >
             <Phone className="w-3.5 h-3.5" aria-hidden="true" />
             {t('কল করুন', 'Call')}
@@ -181,7 +182,7 @@ function CustomerInquiryDetail({
             href={`https://wa.me/88${bdPhone}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[40px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink hover:bg-bg"
+            className="inline-flex min-h-[44px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink hover:bg-bg"
           >
             <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             WhatsApp
@@ -364,6 +365,21 @@ export function MessagingHubPanel({
       setSubTab('customer');
     }
   }, [initialInquiryId]);
+
+  // Keep the generator's selection valid when orders/templates arrive after mount, so the
+  // dropdown and the state can never disagree (a stuck '' left Generate disabled; a stale
+  // event key rendered a preview for a template that was not on screen).
+  React.useEffect(() => {
+    setSelectedOrderNo((prev) => resolveSelectedOption(prev, availableOrderNos));
+  }, [availableOrderNos]);
+
+  React.useEffect(() => {
+    const eventKeys = messageTemplates.map((tpl) => tpl.eventKey);
+    setSelectedEventKey(
+      (prev) =>
+        (resolveSelectedOption(prev, eventKeys) || 'ORDER_CONFIRMED') as MessageEventKey
+    );
+  }, [messageTemplates]);
 
   const vendorMap = React.useMemo(() => {
     const map = new Map<string, VendorLookupItem>();
@@ -725,7 +741,7 @@ export function MessagingHubPanel({
                   'নাম, ফোন বা বিষয় দিয়ে খুঁজুন...',
                   'Search by customer name, phone, or subject...'
                 )}
-                className="w-full min-h-[44px] pl-9 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-sm text-ink focus:outline-none focus:border-ink"
+                className="w-full min-h-[44px] pl-9 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-base md:text-sm text-ink focus:outline-none focus:border-ink"
               />
             </div>
 
@@ -743,7 +759,7 @@ export function MessagingHubPanel({
                   key={k}
                   type="button"
                   onClick={() => setCustomerStatusFilter(k)}
-                  className={`min-h-[38px] px-3 rounded-[var(--radius-md)] border transition-colors ${
+                  className={`min-h-[44px] px-3 rounded-[var(--radius-md)] border transition-colors ${
                     customerStatusFilter === k
                       ? 'bg-ink text-bg border-ink font-medium'
                       : 'bg-surface text-muted border-border hover:text-ink'
@@ -837,7 +853,7 @@ export function MessagingHubPanel({
                   'ভেন্ডরের নাম, কোড বা টিকিট বিষয় খুঁজুন...',
                   'Search by vendor name, code, or ticket subject...'
                 )}
-                className="w-full min-h-[44px] pl-9 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-sm text-ink focus:outline-none focus:border-ink"
+                className="w-full min-h-[44px] pl-9 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-base md:text-sm text-ink focus:outline-none focus:border-ink"
               />
             </div>
 
@@ -853,7 +869,7 @@ export function MessagingHubPanel({
                   key={k}
                   type="button"
                   onClick={() => setVendorFilter(k)}
-                  className={`min-h-[38px] px-3 rounded-[var(--radius-md)] border transition-colors ${
+                  className={`min-h-[44px] px-3 rounded-[var(--radius-md)] border transition-colors ${
                     vendorFilter === k
                       ? 'bg-ink text-bg border-ink font-medium'
                       : 'bg-surface text-muted border-border hover:text-ink'
@@ -1218,7 +1234,7 @@ export function MessagingHubPanel({
                       href={previewResult.waMeUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-[40px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] bg-ink text-bg text-xs font-semibold"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] bg-ink text-bg text-xs font-semibold"
                     >
                       <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                       WhatsApp ↗
@@ -1227,7 +1243,7 @@ export function MessagingHubPanel({
                   {previewResult.smsUrl && (
                     <a
                       href={previewResult.smsUrl}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] border border-border bg-bg text-xs font-medium text-ink"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] border border-border bg-bg text-xs font-medium text-ink"
                     >
                       SMS ↗
                     </a>
