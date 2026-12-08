@@ -105,12 +105,11 @@ function secureRandomIndex(maxExclusive: number): number {
   }
   const limit = Math.floor(0x100000000 / maxExclusive) * maxExclusive;
   const buf = new Uint32Array(1);
-  let value = 0;
-  do {
+  while (true) {
     cryptoObj.getRandomValues(buf);
-    value = buf[0]!;
-  } while (value >= limit);
-  return value % maxExclusive;
+    const value = buf[0]!;
+    if (value < limit) return value % maxExclusive;
+  }
 }
 
 export function suggestStrongPassword(length = 16): string {

@@ -57,7 +57,9 @@ Legend: **P1** = new Page 1 (customer invoice + sticker + packaging) · **P2** =
 | `checklistItemsBn` | H. QC checklist | now persisted per order (packaging table), not just config text |
 | `internalStaffNote` | A / G | keep super-admin only |
 
-## 3. Requested-but-missing data (P1 migration `0012_print_v2.sql` + rollback)
+## 3. Requested-but-missing data (unreviewed `0012_print_v2.sql` draft + rollback)
+
+The SQL is quarantined in `artifacts/api-server/supabase/drafts/`, not a runnable migration. See the implementation audit for historical-data and rollback blockers.
 
 | Item | Storage | Why |
 | --- | --- | --- |

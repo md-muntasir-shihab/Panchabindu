@@ -3313,6 +3313,7 @@ export function adminResetUserSecurity(
   errorBn?: string;
   oneTimeTempPassword?: string;
   passwordSet?: boolean;
+  user?: { userId: string; mustChangePassword: boolean; require2fa: boolean; totpEnrolled: boolean };
 } {
   if (ctx.roleSlug !== 'super_admin') {
     return {
@@ -3449,6 +3450,12 @@ export function adminResetUserSecurity(
     success: true,
     oneTimeTempPassword: tempPass,
     passwordSet: passwordSet || undefined,
+    user: {
+      userId: target.userId,
+      mustChangePassword: target.mustChangePassword,
+      require2fa: target.require2fa,
+      totpEnrolled: target.totpEnrolled,
+    },
   };
 }
 

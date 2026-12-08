@@ -1405,9 +1405,13 @@ test('admin bulk CSV and JSON export and dry-run/commit import preserve idempote
   }
 });
 
-test('vendor credentials are isolated from /api/admin/workspace and enforced exclusively via /api/admin/vendors', async () => {
+test('vendor credentials are isolated from /api/admin/workspace and enforced exclusively via /api/admin/vendors', async (t) => {
   const admin = adminSession();
   const vendor = vendorSession();
+  // Advance the verifier clock as well as the generated TOTP. A future code two
+  // steps away is outside the verifier's one-step window and must not be accepted.
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
   const prevAdminStore = JSON.stringify(readAdminStore());
   const vendorId = vendor.actor.vendorId!;
 
@@ -1585,6 +1589,7 @@ test('vendor credentials are isolated from /api/admin/workspace and enforced exc
     assert.equal(reuseBlocked.status, 400);
 
     // 7. Auto temp password reset revokes active vendor sessions & keeps require2fa = true
+    now += 30_000;
     const resetRes = await postAdminVendors(
       vendorRequest('/api/admin/vendors', {
         method: 'POST',
@@ -1595,7 +1600,7 @@ test('vendor credentials are isolated from /api/admin/workspace and enforced exc
           vendorId,
           targetUserId: createdUserId,
           action: 'reset_password',
-          adminTotpCode: getCurrentTotpCodeForUser('usr-super-admin', Date.now() + 30_000),
+          adminTotpCode: getCurrentTotpCodeForUser('usr-super-admin'),
         },
       })
     );
@@ -1607,9 +1612,13 @@ test('vendor credentials are isolated from /api/admin/workspace and enforced exc
     assert.ok(resetBody.oneTimeTempPassword);
     assert.equal(resetBody.user?.mustChangePassword, true);
     assert.equal(resetBody.user?.require2fa, true);
+    assert.deepEqual(Object.keys(resetBody.user!).sort(), [
+      'mustChangePassword', 'require2fa', 'totpEnrolled', 'userId',
+    ]);
     assert.equal(verifyAdminSessionToken(targetSession.token), null);
 
     // 8. reset_2fa keeps require2fa = true
+    now += 30_000;
     const reset2faRes = await postAdminVendors(
       vendorRequest('/api/admin/vendors', {
         method: 'POST',
@@ -1620,7 +1629,7 @@ test('vendor credentials are isolated from /api/admin/workspace and enforced exc
           vendorId,
           targetUserId: createdUserId,
           action: 'reset_2fa',
-          adminTotpCode: getCurrentTotpCodeForUser('usr-super-admin', Date.now() + 60_000),
+          adminTotpCode: getCurrentTotpCodeForUser('usr-super-admin'),
         },
       })
     );

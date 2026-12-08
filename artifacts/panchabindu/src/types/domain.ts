@@ -268,6 +268,8 @@ export interface CustomerDefaultProfileRecord {
   fullName: string;
   phone: string;
   email?: string | null;
+  alternatePhone?: string | null;
+  mobileCarrier?: string | null;
   divisionId?: number;
   districtId: number;
   upazilaId: number;
@@ -327,6 +329,10 @@ export interface OrderGridRowDTO {
   customTrackingUrl?: string | null;
   subtotalPoisha: Poisha;
   discountPoisha: Poisha;
+  productDiscountPoisha?: Poisha;
+  couponDiscountPoisha?: Poisha;
+  additionalChargePoisha?: Poisha;
+  promoCode?: string | null;
   deliveryChargePoisha: Poisha;
   totalPayablePoisha: Poisha;
   advancePaidPoisha: Poisha;

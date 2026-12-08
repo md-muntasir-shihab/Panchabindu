@@ -96,29 +96,45 @@ export function measureLine(font: BanglaFont, text: string, fontSize: number): n
   return (shapeLine(font, text).width * fontSize) / font.upem;
 }
 
-/**
- * Greedy word wrap. Bangla words are space separated like Latin, and the shaped width is
- * measured per candidate line (never per character), so a joining mark is never separated
- * from its base consonant.
- */
+/** Wrap to the measured width, splitting long words only at grapheme boundaries. */
 export function wrapText(
   font: BanglaFont,
   text: string,
   fontSize: number,
   maxWidth: number
 ): string[] {
+  if (!Number.isFinite(maxWidth) || maxWidth <= 0 || !Number.isFinite(fontSize) || fontSize <= 0) {
+    throw new RangeError('Invalid text layout dimensions');
+  }
   const normalized = text.replace(/\s+/g, ' ').trim();
   if (!normalized) return [];
-  const words = normalized.split(' ');
+  const segmenter = new Intl.Segmenter('bn', { granularity: 'grapheme' });
   const lines: string[] = [];
   let current = '';
-  for (const word of words) {
+  for (const word of normalized.split(' ')) {
     const candidate = current ? `${current} ${word}` : word;
-    if (current && measureLine(font, candidate, fontSize) > maxWidth) {
-      lines.push(current);
-      current = word;
-    } else {
+    if (measureLine(font, candidate, fontSize) <= maxWidth) {
       current = candidate;
+      continue;
+    }
+    if (current) { lines.push(current); current = ''; }
+    if (measureLine(font, word, fontSize) <= maxWidth) {
+      current = word;
+      continue;
+    }
+    // Long IDs and URLs do not contain spaces. Never split a combining sequence
+    // or conjunct merely to make it fit; reject a single unrenderable cluster.
+    for (const { segment } of segmenter.segment(word)) {
+      const next = current + segment;
+      if (measureLine(font, next, fontSize) > maxWidth) {
+        if (!current || measureLine(font, segment, fontSize) > maxWidth) {
+          throw new RangeError('A grapheme is wider than the available text column');
+        }
+        lines.push(current);
+        current = segment;
+      } else {
+        current = next;
+      }
     }
   }
   if (current) lines.push(current);

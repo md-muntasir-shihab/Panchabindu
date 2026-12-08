@@ -86,3 +86,39 @@ test('buildInternalReportPage2Pdf produces a valid A4 PDF', async () => {
   assert.ok(Math.abs(size.width - 595.28) < 1);
   assert.ok(Math.abs(size.height - 841.89) < 1);
 });
+
+test('long private fields wrap over continuation pages without dropping text or running below the margin', async () => {
+  const events: import('./internal-report-page2').InternalReportLayoutEvent[] = [];
+  const name = 'SUPPLIER'.repeat(80);
+  const address = 'ADDRESS'.repeat(1600);
+  const note = 'NOTE'.repeat(500);
+  const checklist = 'CHECK'.repeat(500);
+  const result = await buildInternalReportPage2Pdf({
+    orderNo: 'PB-TEST-123', createdAtIso: '2026-12-08T10:15:00+06:00',
+    customerFullAddressBn: address, printCount: 0, isReprintWarning: false,
+    escrowHoldDays: 7, estimatedMaturityDaysLabelBn: '', internalStaffNote: note,
+    checklistItemsBn: [checklist], branding: { brandNameBn: 'PB' },
+    lines: [{ lineNo: 1, vendorCode: 'VND-1', vendorBusinessName: name,
+      vendorContactPhone: '01700000000', vendorPayoutMethodBn: 'bank',
+      internalVendorSku: 'INT-ABC', publicSku: 'PUB-ABC', productNameBn: 'PRODUCT',
+      variantTitleBn: 'VARIANT', warehouseBinCode: 'BIN-12', consignmentLotRef: 'LOT-9',
+      quantity: 2, snapSupplierCostPoisha: 12345, allocatedPromoDiscountPoisha: 123 }],
+  }, { observeLine: (event) => events.push(event) });
+  assert.ok(result.pageCount > 3);
+  const values = (label: string) => events.filter((e) => e.kind === 'value' && e.label === label).map((e) => e.text).join('');
+  assert.equal(values('পূর্ণ ঠিকানা'), address);
+  assert.equal(values('সরবরাহকারী').replace(/\s/g, ''), `VND-1·${name}`);
+  assert.equal(values('সরবরাহকারীর ফোন'), '01700000000');
+  assert.equal(values('গুদাম বিন'), 'BIN-12');
+  assert.equal(values('কনসাইনমেন্ট লট'), 'LOT-9');
+  assert.ok(events.some((e) => e.kind === 'label' && e.label === 'একক সরবরাহ খরচ'));
+  assert.ok(!events.some((e) => e.kind === 'label' && e.label === 'মোট সরবরাহ খরচ'), 'unavailable financial figures must not be invented as zero');
+  assert.equal(values('ঠিকানা স্কোর'), '—');
+  assert.equal(values('কুরিয়ার স্ট্যাটাস'), '—');
+  const paras = events.filter((e) => e.kind === 'paragraph').map((e) => e.text).join('');
+  assert.ok(paras.includes(note));
+  assert.ok(paras.includes(checklist));
+  assert.ok(events.every((e) => e.y >= 54 && e.y <= 808), 'all observed baselines fit inside page margins');
+  const addressPages = new Set(events.filter((e) => e.kind === 'value' && e.label === 'পূর্ণ ঠিকানা').map((e) => e.page));
+  assert.ok(addressPages.size > 1, 'long address must continue on later pages');
+});

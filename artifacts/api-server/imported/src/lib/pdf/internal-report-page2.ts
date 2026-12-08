@@ -3,7 +3,7 @@ import { formatPoishaToBdt } from '../money';
 import {
   drawBanglaText,
   loadBanglaFont,
-  measureLine,
+  wrapText,
   type BanglaFont,
 } from './bangla-typesetter';
 
@@ -59,6 +59,12 @@ export interface InternalReportLine {
   lineNo: number;
   vendorCode: string;
   vendorBusinessName: string;
+  vendorId?: string;
+  vendorContactPhone?: string;
+  vendorPayoutMethodBn?: string;
+  weightGrams?: number;
+  warehouseBinCode?: string;
+  consignmentLotRef?: string;
   internalVendorSku: string;
   publicSku: string;
   productNameBn: string;
@@ -100,6 +106,9 @@ export interface InternalReportAccounting {
   vendorSplitBreakdown?: Array<{
     vendorCode: string;
     vendorNameBn: string;
+    vendorContactPhone?: string;
+    payoutMethodBn?: string;
+    payoutAccountNo?: string;
     itemsCount: number;
     totalUnits: number;
     supplierCostPoisha: number;
@@ -117,6 +126,8 @@ export interface InternalReportPage2Input {
   callStatus?: string;
   callAttempts?: number;
   addressQualityScore?: number;
+  riskScore?: number;
+  paymentVerifiedBy?: string | null;
   fraudRiskTierBn?: string;
   courierProvider?: string;
   consignmentId?: string;
@@ -149,6 +160,16 @@ export interface InternalReportPage2Result {
   pageCount: number;
 }
 
+/** Optional in-process layout diagnostics. Events contain private data and must not be logged. */
+export interface InternalReportLayoutEvent {
+  kind: 'label' | 'value' | 'paragraph';
+  label?: string;
+  text: string;
+  page: number;
+  x: number;
+  y: number;
+}
+
 class PageWriter {
   page: PDFPage = null as unknown as PDFPage;
   y = 0;
@@ -159,7 +180,8 @@ class PageWriter {
     readonly font: BanglaFont,
     readonly latin: PDFFont,
     readonly latinBold: PDFFont,
-    readonly orderNo: string
+    readonly orderNo: string,
+    readonly observeLine?: (event: InternalReportLayoutEvent) => void
   ) {}
 
   newPage(runningHeader = false): void {
@@ -218,7 +240,7 @@ class PageWriter {
   }
 
   sectionTitle(text: string): void {
-    this.ensure(24);
+    this.ensure(38);
     this.page.drawRectangle({
       x: M,
       y: this.y - 16,
@@ -235,24 +257,43 @@ class PageWriter {
     this.y -= 20;
   }
 
+  /** Every line is reserved separately, so arbitrarily long fields continue safely. */
   keyValue(label: string, value: string, valueColor = INK): void {
-    this.ensure(12);
-    drawBanglaText(this.page, this.font, label, {
-      x: M,
-      y: this.y,
-      fontSize: 8,
-      color: MUTED,
-      maxWidth: 150,
-    });
-    drawBanglaText(this.page, this.font, value || '—', {
-      x: M + 156,
-      y: this.y,
-      fontSize: 8.5,
-      color: valueColor,
-      maxWidth: CONTENT_WIDTH - 160,
-    });
-    this.y -= 13;
+    const labels = wrapText(this.font, label, 8, 150);
+    const values = wrapText(this.font, value || '—', 8.5, CONTENT_WIDTH - 160);
+    const count = Math.max(labels.length, values.length);
+    for (let i = 0; i < count; i += 1) {
+      this.ensure(15);
+      if (labels[i]) {
+        drawBanglaText(this.page, this.font, labels[i]!, { x: M, y: this.y, fontSize: 8, color: MUTED });
+        this.observeLine?.({ kind: 'label', label, text: labels[i]!, page: this.pageCount, x: M, y: this.y });
+      }
+      if (values[i]) {
+        drawBanglaText(this.page, this.font, values[i]!, { x: M + 156, y: this.y, fontSize: 8.5, color: valueColor });
+        this.observeLine?.({ kind: 'value', label, text: values[i]!, page: this.pageCount, x: M + 156, y: this.y });
+      }
+      this.y -= 13;
+    }
   }
+
+  paragraph(text: string, options: { fontSize: number; x?: number; width?: number; color?: typeof INK; checkbox?: boolean }): void {
+    const x = options.x ?? M;
+    const width = options.width ?? CONTENT_WIDTH;
+    const lines = wrapText(this.font, text, options.fontSize, width);
+    for (const [index, line] of lines.entries()) {
+      this.ensure(options.fontSize * 1.5 + 2);
+      if (index === 0 && options.checkbox) {
+        this.page.drawRectangle({ x: x - 14, y: this.y - 2, width: 9, height: 9,
+          borderColor: INK, borderWidth: 0.6, color: WHITE });
+      }
+      drawBanglaText(this.page, this.font, line, {
+        x, y: this.y, fontSize: options.fontSize, color: options.color ?? INK,
+      });
+      this.observeLine?.({ kind: 'paragraph', text: line, page: this.pageCount, x, y: this.y });
+      this.y -= options.fontSize * 1.35 + 2;
+    }
+  }
+
 }
 
 function drawHeader(writer: PageWriter, input: InternalReportPage2Input): void {
@@ -298,95 +339,50 @@ function drawOrderInfo(writer: PageWriter, input: InternalReportPage2Input): voi
   writer.keyValue('তারিখ', new Intl.DateTimeFormat('bn-BD', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Dhaka' }).format(new Date(input.createdAtIso)));
   writer.keyValue('স্ট্যাটাস', input.orderStatus ?? '—');
   writer.keyValue('সোর্স', input.orderSource ?? '—');
-  writer.keyValue('কল স্ট্যাটাস', `${input.callStatus ?? '—'} (চেষ্টা ${toBn(input.callAttempts ?? 0)})`);
+  writer.keyValue('কল স্ট্যাটাস', `${input.callStatus ?? '—'} (চেষ্টা ${input.callAttempts == null ? '—' : toBn(input.callAttempts)})`);
   writer.keyValue('ঝুঁকি', input.fraudRiskTierBn ?? '—', input.fraudRiskTierBn?.includes('উচ্চ') ? WARN : INK);
-  writer.keyValue('ঠিকানা স্কোর', toBn(input.addressQualityScore ?? 0));
+  writer.keyValue('ঠিকানা স্কোর', input.addressQualityScore == null ? '—' : toBn(input.addressQualityScore));
+  if (input.riskScore != null) writer.keyValue('ঝুঁকি স্কোর', toBn(input.riskScore));
   writer.keyValue('গ্রাহক', input.customerName ?? '—');
   writer.keyValue('ফোন', input.customerPhone ?? '—');
   writer.keyValue('পূর্ণ ঠিকানা', input.customerFullAddressBn ?? '—');
   writer.keyValue('পোস্ট কোড / শহর', `${input.postCode ?? '—'} · ${input.recipientCity ?? '—'}${input.recipientZone ? ` (${input.recipientZone})` : ''}`);
   writer.keyValue('ওজন', input.totalWeightGrams ? `${toBn((input.totalWeightGrams / 1000).toFixed(2))} কেজি` : '—');
-  writer.keyValue('কুরিয়ার স্ট্যাটাস', input.courierReadinessReady ? 'প্রস্তুত' : input.courierMissingSummaryBn || 'অসম্পূর্ণ');
+  writer.keyValue('কুরিয়ার স্ট্যাটাস', input.courierReadinessReady === true ? 'প্রস্তুত' : input.courierReadinessReady === false ? input.courierMissingSummaryBn || 'অসম্পূর্ণ' : '—');
   writer.keyValue('হোল্ড / ম্যাচিউরিটি', `${toBn(input.escrowHoldDays)} দিন · ${input.estimatedMaturityDaysLabelBn}`);
 }
 
 function drawProductLines(writer: PageWriter, input: InternalReportPage2Input): void {
   writer.sectionTitle('B. পণ্য ও সরবরাহকারী');
-  const lines = input.lines;
-  if (lines.length === 0) {
-    writer.bangla('কোনো লাইন নেই', { fontSize: 9, color: MUTED });
-    writer.gap(10);
+  if (!input.lines.length) {
+    writer.paragraph('কোনো লাইন নেই', { fontSize: 9, color: MUTED });
     return;
   }
-
-  for (const line of lines) {
-    writer.ensure(58);
-    writer.page.drawRectangle({
-      x: M,
-      y: writer.y - 56,
-      width: CONTENT_WIDTH,
-      height: 56,
-      color: rgb(0.99, 0.99, 1),
-      borderColor: RULE,
-      borderWidth: 0.5,
-    });
-    const top = writer.y - 12;
-    drawBanglaText(writer.page, writer.font, `${toBn(line.lineNo)}. ${clamp(line.productNameBn, 60)}`, {
-      x: M + 6,
-      y: top,
-      fontSize: 9,
-      color: INK,
-      maxWidth: 200,
-    });
-    drawBanglaText(writer.page, writer.font, line.variantTitleBn, {
-      x: M + 6,
-      y: top - 12,
-      fontSize: 7.5,
-      color: MUTED,
-      maxWidth: 200,
-    });
-    drawBanglaText(writer.page, writer.font, `SKU: ${line.publicSku} · ভেন্ডর: ${line.vendorCode}`, {
-      x: M + 6,
-      y: top - 24,
-      fontSize: 7,
-      color: MUTED,
-      maxWidth: 200,
-    });
-    const cost = line.lineSupplierCostTotalPoisha ?? 0;
-    const payable = line.lineSupplierPayableTotalPoisha ?? 0;
-    const margin = line.linePlatformMarginTotalPoisha ?? 0;
-    const net = line.lineNetPlatformMarginPoisha ?? margin;
-    const rightX = A4.width - M - 6;
-    let ry = top;
-    const row = (label: string, value: string, color = INK) => {
-      const width = measureLine(writer.font, value, 7.5);
-      drawBanglaText(writer.page, writer.font, label, {
-        x: rightX - 150,
-        y: ry,
-        fontSize: 7,
-        color: MUTED,
-      });
-      drawBanglaText(writer.page, writer.font, value, {
-        x: rightX - width,
-        y: ry,
-        fontSize: 7.5,
-        color,
-      });
-      ry -= 10;
-    };
-    row('বিক্রয়', money(line.lineSaleSubtotalPoisha ?? 0));
-    row('সাপ্লায়ার খরচ', money(cost));
-    row('সাপ্লায়ার প্রাপ্য', money(payable));
-    row('প্ল্যাটফর্ম মার্জিন', money(margin));
-    row('নেট মার্জিন (প্রোমো পরে)', money(net));
-    drawBanglaText(writer.page, writer.font, `পরিমাণ: ${toBn(line.quantity)} · কমিশন: ${toBn(line.commissionBp ?? 0)} bp`, {
-      x: M + 210,
-      y: top - 12,
-      fontSize: 7.5,
-      color: MUTED,
-      maxWidth: 120,
-    });
-    writer.y -= 60;
+  for (const line of input.lines) {
+    writer.ensure(30);
+    writer.paragraph(`${toBn(line.lineNo)}. ${line.productNameBn}`, { fontSize: 9, color: INK });
+    writer.keyValue('ভ্যারিয়েন্ট', line.variantTitleBn || '—');
+    writer.keyValue('পাবলিক SKU', line.publicSku || '—');
+    writer.keyValue('সরবরাহকারীর SKU', line.internalVendorSku || '—');
+    writer.keyValue('সরবরাহকারী', [line.vendorCode, line.vendorBusinessName].filter(Boolean).join(' · ') || '—');
+    if (line.vendorId) writer.keyValue('সরবরাহকারী আইডি', line.vendorId);
+    if (line.vendorContactPhone) writer.keyValue('সরবরাহকারীর ফোন', line.vendorContactPhone);
+    if (line.vendorPayoutMethodBn) writer.keyValue('পেমেন্ট পদ্ধতি', line.vendorPayoutMethodBn);
+    if (line.warehouseBinCode) writer.keyValue('গুদাম বিন', line.warehouseBinCode);
+    if (line.consignmentLotRef) writer.keyValue('কনসাইনমেন্ট লট', line.consignmentLotRef);
+    if (line.weightGrams != null) writer.keyValue('ওজন (গ্রাম)', toBn(line.weightGrams));
+    writer.keyValue('পরিমাণ', toBn(line.quantity));
+    const monetary: Array<[string, number | undefined]> = [
+      ['একক বিক্রয় মূল্য', line.unitSalePricePoisha], ['বিক্রয় উপমোট', line.lineSaleSubtotalPoisha],
+      ['একক সরবরাহ খরচ', line.snapSupplierCostPoisha], ['একক সরবরাহকারী লাভ', line.snapSupplierProfitPoisha],
+      ['একক সরবরাহকারী প্রাপ্য', line.snapSupplierPayablePoisha], ['মোট সরবরাহ খরচ', line.lineSupplierCostTotalPoisha],
+      ['মোট সরবরাহকারী লাভ', line.lineSupplierProfitTotalPoisha], ['মোট সরবরাহকারী প্রাপ্য', line.lineSupplierPayableTotalPoisha],
+      ['একক প্ল্যাটফর্ম মার্জিন', line.snapPlatformMarginPoisha], ['মোট প্ল্যাটফর্ম মার্জিন', line.linePlatformMarginTotalPoisha],
+      ['বরাদ্দ প্রোমো ডিসকাউন্ট', line.allocatedPromoDiscountPoisha], ['ডিসকাউন্ট পরবর্তী মার্জিন', line.lineNetPlatformMarginPoisha],
+    ];
+    for (const [label, value] of monetary) if (value != null) writer.keyValue(label, money(value));
+    if (line.commissionBp != null) writer.keyValue('কমিশন (bp)', toBn(line.commissionBp));
+    writer.gap(5);
   }
 }
 
@@ -420,60 +416,23 @@ function drawAccounting(writer: PageWriter, input: InternalReportPage2Input): vo
 
   for (const row of rows) {
     if (row.value === 0 && row.negative) continue;
-    writer.ensure(12);
-    drawBanglaText(writer.page, writer.font, row.label, {
-      x: M,
-      y: writer.y,
-      fontSize: 8,
-      color: row.strong ? INK : MUTED,
-      maxWidth: 200,
-    });
     const text = row.negative && row.value !== 0 ? `− ${money(Math.abs(row.value))}` : money(row.value);
-    const width = measureLine(writer.font, text, row.strong ? 9 : 8.5);
-    drawBanglaText(writer.page, writer.font, text, {
-      x: A4.width - M - width,
-      y: writer.y,
-      fontSize: row.strong ? 9 : 8.5,
-      color: row.strong ? BRAND : INK,
-    });
-    if (row.strong) {
-      writer.page.drawLine({
-        start: { x: M, y: writer.y - 3 },
-        end: { x: A4.width - M, y: writer.y - 3 },
-        thickness: 0.4,
-        color: RULE,
-      });
-    }
-    writer.y -= 13;
+    writer.keyValue(row.label, text, row.strong ? BRAND : INK);
   }
 
-  if (a.vendorSplitBreakdown && a.vendorSplitBreakdown.length > 0) {
-    writer.gap(8);
-    drawBanglaText(writer.page, writer.font, 'ভেন্ডর স্প্লিট', {
-      x: M,
-      y: writer.y,
-      fontSize: 8.5,
-      color: INK,
-    });
-    writer.gap(14);
+  if (a.vendorSplitBreakdown?.length) {
+    writer.sectionTitle('ভেন্ডর স্প্লিট');
     for (const v of a.vendorSplitBreakdown) {
-      writer.ensure(34);
-      drawBanglaText(writer.page, writer.font, `${v.vendorCode} — ${clamp(v.vendorNameBn, 40)}`, {
-        x: M + 4,
-        y: writer.y,
-        fontSize: 8,
-        color: INK,
-        maxWidth: 160,
-      });
-      const info = `${toBn(v.itemsCount)} আইটেম · ${toBn(v.totalUnits)} ইউনিট · খরচ ${money(v.supplierCostPoisha)} · প্রাপ্য ${money(v.supplierPayablePoisha)} · মার্জিন ${money(v.platformMarginPoisha)}`;
-      drawBanglaText(writer.page, writer.font, info, {
-        x: M + 4,
-        y: writer.y - 11,
-        fontSize: 7,
-        color: MUTED,
-        maxWidth: CONTENT_WIDTH - 8,
-      });
-      writer.y -= 26;
+      writer.keyValue('ভেন্ডর', [v.vendorCode, v.vendorNameBn].filter(Boolean).join(' · '));
+      if (v.vendorContactPhone) writer.keyValue('যোগাযোগ', v.vendorContactPhone);
+      if (v.payoutMethodBn) writer.keyValue('পেমেন্ট পদ্ধতি', v.payoutMethodBn);
+      if (v.payoutAccountNo) writer.keyValue('পেমেন্ট অ্যাকাউন্ট', v.payoutAccountNo);
+      writer.keyValue('আইটেম / ইউনিট', `${toBn(v.itemsCount)} / ${toBn(v.totalUnits)}`);
+      writer.keyValue('সরবরাহ খরচ', money(v.supplierCostPoisha));
+      writer.keyValue('সরবরাহকারী লাভ', money(v.supplierProfitPoisha));
+      writer.keyValue('সরবরাহকারী প্রাপ্য', money(v.supplierPayablePoisha));
+      writer.keyValue('প্ল্যাটফর্ম মার্জিন', money(v.platformMarginPoisha));
+      writer.gap(4);
     }
   }
 
@@ -491,6 +450,7 @@ function drawCourier(writer: PageWriter, input: InternalReportPage2Input): void 
   writer.keyValue('পেমেন্ট পদ্ধতি', input.paymentMethod ?? '—');
   writer.keyValue('পেমেন্ট স্ট্যাটাস', input.paymentStatus ?? '—');
   if (input.manualPaymentTrxId) writer.keyValue('ম্যানুয়াল Trx ID', input.manualPaymentTrxId);
+  if (input.paymentVerifiedBy) writer.keyValue('পেমেন্ট যাচাইকারী', input.paymentVerifiedBy);
   if (input.accountingSummary) {
     writer.keyValue('আনুমানিক খরচ', money(input.accountingSummary.estimatedActualCourierCostPoisha));
     if (input.accountingSummary.actualCourierCostPoisha != null) {
@@ -503,61 +463,31 @@ function drawCourier(writer: PageWriter, input: InternalReportPage2Input): void 
 function drawTransactions(writer: PageWriter, input: InternalReportPage2Input): void {
   writer.sectionTitle('E. ট্রানজ্যাকশন ও নোট');
   if (input.internalStaffNote) {
-    drawBanglaText(writer.page, writer.font, input.internalStaffNote, {
-      x: M,
-      y: writer.y,
-      fontSize: 8.5,
-      color: INK,
-      maxWidth: CONTENT_WIDTH,
-    });
-    writer.gap(16);
+    writer.paragraph(input.internalStaffNote, { fontSize: 8.5 });
   } else {
-    writer.bangla('কোনো স্টাফ নোট নেই', { fontSize: 8, color: MUTED });
-    writer.gap(10);
+    writer.paragraph('কোনো স্টাফ নোট নেই', { fontSize: 8, color: MUTED });
   }
 }
 
 function drawChecklist(writer: PageWriter, input: InternalReportPage2Input): void {
   if (input.checklistItemsBn.length === 0) return;
   writer.sectionTitle('F. QC চেকলিস্ট');
-  for (const item of input.checklistItemsBn.map((i) => clamp(i, 80))) {
-    writer.ensure(12);
-    writer.page.drawRectangle({
-      x: M,
-      y: writer.y - 2,
-      width: 9,
-      height: 9,
-      borderColor: INK,
-      borderWidth: 0.6,
-      color: WHITE,
-    });
-    drawBanglaText(writer.page, writer.font, item, {
-      x: M + 14,
-      y: writer.y,
-      fontSize: 8,
-      color: INK,
-      maxWidth: CONTENT_WIDTH - 18,
-    });
-    writer.y -= 13;
+  for (const item of input.checklistItemsBn) {
+    writer.paragraph(item, { x: M + 14, width: CONTENT_WIDTH - 18, fontSize: 8, checkbox: true });
   }
 }
 
 function drawFooter(writer: PageWriter, input: InternalReportPage2Input): void {
-  const text = `এই পেজটি অভ্যন্তরীণ — গ্রাহক বা ভেন্ডরের সাথে শেয়ার করা নিষিদ্ধ। ব্র্যান্ড: ${clamp(input.branding.brandNameBn, 60)}`;
-  writer.ensure(20);
+  const text = `এই পেজটি অভ্যন্তরীণ — গ্রাহক বা ভেন্ডরের সাথে শেয়ার করা নিষিদ্ধ। ব্র্যান্ড: ${input.branding.brandNameBn}`;
+  writer.ensure(30);
   writer.hr(RULE, 0.6);
   writer.gap(10);
-  drawBanglaText(writer.page, writer.font, text, {
-    x: M,
-    y: writer.y,
-    fontSize: 7,
-    color: MUTED,
-    maxWidth: CONTENT_WIDTH,
-  });
+  writer.paragraph(text, { fontSize: 7, color: MUTED });
 }
 
 export async function buildInternalReportPage2Pdf(
-  input: InternalReportPage2Input
+  input: InternalReportPage2Input,
+  options?: { observeLine?: (event: InternalReportLayoutEvent) => void }
 ): Promise<InternalReportPage2Result> {
   const font = await loadBanglaFont();
   const doc = await PDFDocument.create();
@@ -569,7 +499,7 @@ export async function buildInternalReportPage2Pdf(
   const latin = await doc.embedFont(StandardFonts.Helvetica);
   const latinBold = await doc.embedFont(StandardFonts.HelveticaBold);
 
-  const writer = new PageWriter(doc, font, latin, latinBold, input.orderNo);
+  const writer = new PageWriter(doc, font, latin, latinBold, input.orderNo, options?.observeLine);
   writer.newPage();
   drawHeader(writer, input);
   drawOrderInfo(writer, input);
