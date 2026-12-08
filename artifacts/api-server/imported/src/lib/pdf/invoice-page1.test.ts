@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PDFDocument } from 'pdf-lib';
+import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
 import { buildInvoicePage1Pdf, buildStickerQrPayload, toBanglaDigitString } from './invoice-page1';
 
 const baseInput = () => ({
@@ -69,7 +69,7 @@ const baseInput = () => ({
     providerBn: 'স্টেডফাস্ট',
     consignmentId: 'SF-998877',
     trackingCode: 'SF-998877',
-    trackingUrl: 'https://panchabindu.bd/order-tracking/abc123secure',
+    trackingUrl: 'https://panchabindu.bd/order-tracking/trk_501a9f8e7d6c5b4a3f2e1d0c9b8a7f6e',
     totalWeightGrams: 1250,
     bdPostServiceType: 'VPP_PARCEL',
   },
@@ -115,12 +115,35 @@ test('buildInvoicePage1Pdf paginates a very long item list without dropping data
   const result = await buildInvoicePage1Pdf(input);
   const doc = await PDFDocument.load(result.bytes);
   assert.ok(doc.getPageCount() >= 3, `expected >=3 pages, got ${doc.getPageCount()}`);
+  // Inspect each content stream: page count alone does not prove that continuation
+  // rows were drawn on the new page rather than accidentally on the first page.
+  const streams = doc.getPages().map((page) => {
+    const contents = page.node.Contents();
+    const refs = contents instanceof PDFArray ? Array.from({ length: contents.size() }, (_, i) => contents.get(i)) : [contents];
+    return refs.map((ref) => {
+      const stream = doc.context.lookup(ref);
+      return stream instanceof PDFRawStream ? Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1') : '';
+    }).join('\n');
+  });
+  for (let i = 1; i <= 40; i += 1) {
+    const encoded = `<${Buffer.from(`SKU-${i}`).toString('hex').toUpperCase()}>`;
+    const matchingPages = streams.flatMap((stream, page) => stream.includes(encoded) ? [page] : []);
+    assert.equal(matchingPages.length, 1, `SKU-${i} must be drawn exactly once`);
+    if (i === 40) assert.ok(matchingPages[0]! > 0, 'last SKU belongs on a continuation page');
+  }
 });
 
 test('buildStickerQrPayload only carries a bounded tracking path', () => {
   assert.equal(buildStickerQrPayload(''), '');
   assert.equal(buildStickerQrPayload('   '), '');
-  assert.equal(buildStickerQrPayload('https://panchabindu.bd/order-tracking/abc123'), 'https://panchabindu.bd/order-tracking/abc123');
+  const safe = 'https://panchabindu.bd/order-tracking/trk_501a9f8e7d6c5b4a3f2e1d0c9b8a7f6e';
+  assert.equal(buildStickerQrPayload(safe), safe);
+  assert.equal(buildStickerQrPayload(`${safe}?phone=01700000000`), '');
+  assert.equal(buildStickerQrPayload(`${safe}#private`), '');
+  assert.equal(buildStickerQrPayload('javascript:alert(1)'), '');
+  assert.equal(buildStickerQrPayload(safe.replace('https:', 'http:')), '');
+  assert.equal(buildStickerQrPayload('/order-tracking/trk_501a9f8e7d6c5b4a3f2e1d0c9b8a7f6e'), '');
+  assert.equal(buildStickerQrPayload('https://panchabindu.bd/order-tracking/01700000000'), '');
   assert.equal(buildStickerQrPayload('x'.repeat(600)), '');
 });
 

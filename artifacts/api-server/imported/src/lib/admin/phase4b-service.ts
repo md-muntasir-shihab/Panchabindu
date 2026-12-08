@@ -1,3 +1,4 @@
+import { getDivisionForDistrict } from '../geo/bd-address-directory';
 // src/lib/admin/phase4b-service.ts
 // Server-Side Admin ERP Service (Phase 4B):
 //   - Module B & O: Native CSS A4 3-Part Portrait + 4x6 Thermal Print Engine, Batch Sort, Reprint Counter, & Editable Template
@@ -1030,8 +1031,8 @@ export function generateOrderPrintSlips(
       senderAddressBn:
         erpState.siteSettings.courierSenderAddressBn ||
         erpState.siteSettings.aboutContactPage?.warehouseAddressBn ||
-        'বাড়ি ১২, রোড ৫, ধানমন্ডি, ঢাকা-১২০৫',
-      senderPostCode: erpState.siteSettings.courierSenderPostCode || '1205',
+        '',
+      senderPostCode: erpState.siteSettings.courierSenderPostCode || '',
       customerId: ord.customerId ?? null,
       customerName: ord.customerName,
       customerPhone:
@@ -1054,20 +1055,19 @@ export function generateOrderPrintSlips(
           : ord.streetAddress,
       landmark: ord.landmark,
       postCode,
-      divisionNameBn: ord.divisionNameBn,
+      divisionNameBn: ord.divisionNameBn || getDivisionForDistrict(ord.districtId)?.name_bn,
       postOffice,
       recipientCity,
       recipientZone,
       recipientArea,
       totalWeightGrams,
-      specialInstruction:
-        ord.specialInstruction?.trim() || ord.customerNote?.trim() || '',
-      bdPostServiceType:
-        ord.bdPostServiceType ||
-        erpState.siteSettings.defaultBdPostServiceType ||
-        (ord.codCollectablePoisha > 0 ? 'VPP_PARCEL' : 'REGISTERED_PARCEL'),
-      bdPostDeclaredValuePoisha:
-        ord.bdPostDeclaredValuePoisha ?? ord.subtotalPoisha,
+      specialInstruction: Array.from(new Set([ord.specialInstruction?.trim(), ord.customerNote?.trim()].filter((value): value is string => Boolean(value)))).join('\n'),
+      bdPostServiceType: ord.courierProvider === 'bd_post'
+        ? ord.bdPostServiceType || erpState.siteSettings.defaultBdPostServiceType || undefined
+        : undefined,
+      bdPostDeclaredValuePoisha: ord.courierProvider === 'bd_post'
+        ? ord.bdPostDeclaredValuePoisha ?? undefined
+        : undefined,
       courierProvider: ord.courierProvider,
       consignmentId,
       trackingCode,

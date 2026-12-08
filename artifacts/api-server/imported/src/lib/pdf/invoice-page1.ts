@@ -45,9 +45,17 @@ export function toBanglaDigitString(value: string | number): string {
 /** The sticker QR carries the public tracking path only — never a phone, address or order total. */
 export function buildStickerQrPayload(trackingUrl: string): string {
   const trimmed = trackingUrl.trim();
-  if (!trimmed) return '';
-  if (trimmed.length > 512) return '';
-  return trimmed;
+  if (!trimmed || trimmed.length > 512) return '';
+  try {
+    const url = new URL(trimmed);
+    // A standalone printable QR needs an absolute URL. Only the opaque tracking token
+    // is allowed in the path; query strings and fragments can carry customer data.
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
+        !/^\/order-tracking\/trk_[a-f0-9]{32}$/.test(url.pathname)) return '';
+    return url.href;
+  } catch {
+    return '';
+  }
 }
 
 export interface InvoicePage1Input {
@@ -494,7 +502,7 @@ function drawItemTableHeader(writer: PageWriter): void {
 }
 
 function drawItems(writer: PageWriter, input: InvoicePage1Input, warnings: string[]): void {
-  const { page, font } = writer;
+  const { font } = writer;
   drawItemTableHeader(writer);
 
   for (const [index, item] of input.items.entries()) {
@@ -510,6 +518,7 @@ function drawItems(writer: PageWriter, input: InvoicePage1Input, warnings: strin
     );
 
     writer.ensure(rowHeight + 6, () => drawItemTableHeader(writer));
+    const page = writer.page;
 
     const top = writer.y;
     let baseline = top - 12;
@@ -581,7 +590,7 @@ function drawItems(writer: PageWriter, input: InvoicePage1Input, warnings: strin
 
   if (input.items.length === 0) {
     writer.y -= 16;
-    drawBanglaText(page, font, 'এই অর্ডারে কোনো পণ্য লাইন পাওয়া যায়নি', {
+    drawBanglaText(writer.page, font, 'এই অর্ডারে কোনো পণ্য লাইন পাওয়া যায়নি', {
       x: M + 4,
       y: writer.y,
       fontSize: 9,
@@ -593,8 +602,8 @@ function drawItems(writer: PageWriter, input: InvoicePage1Input, warnings: strin
 }
 
 function drawTotals(writer: PageWriter, input: InvoicePage1Input): void {
-  const { page, font } = writer;
   writer.ensure(196);
+  const { page, font } = writer;
   writer.gap(16);
 
   const boxWidth = 250;
@@ -726,9 +735,9 @@ interface StickerCodes {
 }
 
 function drawSticker(writer: PageWriter, input: InvoicePage1Input, codes: StickerCodes): void {
-  const { page, font } = writer;
   const stickerHeight = 300;
   writer.ensure(stickerHeight + 44);
+  const { page, font } = writer;
   writer.gap(6);
 
   writer.hr(MUTED, 0.8, [4, 4]);
@@ -912,7 +921,7 @@ function drawSticker(writer: PageWriter, input: InvoicePage1Input, codes: Sticke
 }
 
 function drawPackagingChecklist(writer: PageWriter, input: InvoicePage1Input): void {
-  const { page, font } = writer;
+  const { font } = writer;
   const items = input.packagingChecklistBn.map((item) => clamp(item, 80)).filter(Boolean);
   if (items.length === 0) return;
 
@@ -920,6 +929,7 @@ function drawPackagingChecklist(writer: PageWriter, input: InvoicePage1Input): v
   const rows = Math.ceil(items.length / columns);
   const height = 30 + rows * 16;
   writer.ensure(height + 24);
+  const { page } = writer;
 
   page.drawRectangle({
     x: M,

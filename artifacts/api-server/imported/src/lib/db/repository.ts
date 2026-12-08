@@ -33,6 +33,7 @@ import {
   getDistrictDeliveryRates,
   getUpazilaById,
 } from '../geo/bd-geocode';
+import { getDivisionForDistrict } from '../geo/bd-address-directory';
 import {
   isValidBdPostCode,
   resolveGeoCourierDefaults,
@@ -2101,13 +2102,19 @@ function isCustomerPhoneBlacklisted(rawPhone: string): boolean {
     customerName: input.customerName,
     customerPhone: input.customerPhone,
     customerEmail: input.customerEmail?.trim() || null,
+    divisionId: district.division_id,
+    divisionNameBn: getDivisionForDistrict(district.id)?.name_bn,
+    divisionNameEn: getDivisionForDistrict(district.id)?.name_en,
     districtId: district.id,
     districtNameBn: district.name_bn,
+    districtNameEn: district.name_en,
     upazilaId: upazila.id,
     upazilaNameBn: upazila.name_bn,
+    upazilaNameEn: upazila.name_en,
     streetAddress: input.streetAddress,
     landmark: input.landmark ?? '',
     postCode: effectivePostCode,
+    postOffice: input.postOffice?.trim() || undefined,
     recipientCity: effectiveCity,
     recipientZone: effectiveZone,
     recipientArea: effectiveArea,
@@ -2119,6 +2126,7 @@ function isCustomerPhoneBlacklisted(rawPhone: string): boolean {
     totalWeightGrams: effectiveWeightGrams,
     itemDescSummary,
     specialInstruction: (input.specialInstruction || input.customerNote || '').trim(),
+    customerNote: input.customerNote?.trim() || '',
     bdPostServiceType:
       input.bdPostServiceType ?? state.siteSettings.defaultBdPostServiceType ?? 'vpp_cod',
     bdPostDeclaredValuePoisha: totalPayablePoisha,

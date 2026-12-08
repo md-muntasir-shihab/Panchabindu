@@ -12,6 +12,7 @@ import {
   getPublicProductBySlug,
   getPublicStorefrontData,
   requestOrderCancellation,
+  readErpState,
   saveAbandonedCartSnapshot,
   submitManualBkashPayment,
   submitProductReview,
@@ -69,11 +70,13 @@ test('Repository Case 4: createStorefrontOrder enforces idempotency, stock reser
     upazilaId: 365, // Dhanmondi
     streetAddress: 'বাড়ি ১৮, রোড ৯/এ, ধানমন্ডি আবাসিক এলাকা',
     landmark: 'ইবনে সিনা হাসপাতালের পেছনে',
+    postOffice: 'ধানমন্ডি পোস্ট অফিস',
+    specialInstruction: 'আগে ফোন করুন',
     source: 'storefront',
     deliveryMethod: 'courier',
     paymentMethod: 'cod',
     advancePaidPoisha: 0,
-    customerNote: '',
+    customerNote: 'উপহার হিসেবে প্যাক করুন',
     internalStaffNote: '',
     promoCode: 'EID10',
     idempotencyKey: idemKey,
@@ -88,6 +91,12 @@ test('Repository Case 4: createStorefrontOrder enforces idempotency, stock reser
 
   assert.equal(res1.success, true);
   assert.ok(res1.order);
+  const stored = readErpState().orders.find((order) => order.orderNo === res1.order!.orderNo)!;
+  assert.equal(stored.postOffice, 'ধানমন্ডি পোস্ট অফিস');
+  assert.equal(stored.divisionId, 6);
+  assert.equal(stored.divisionNameBn, 'ঢাকা');
+  assert.equal(stored.customerNote, 'উপহার হিসেবে প্যাক করুন');
+  assert.equal(stored.specialInstruction, 'আগে ফোন করুন');
   assert.equal(res1.order.subtotalPoisha, 245000);
   assert.equal(res1.order.discountPoisha, 24500); // 10% of 2450 BDT = 245 BDT
 
@@ -99,11 +108,13 @@ test('Repository Case 4: createStorefrontOrder enforces idempotency, stock reser
     upazilaId: 365,
     streetAddress: 'বাড়ি ১৮, রোড ৯/এ, ধানমন্ডি আবাসিক এলাকা',
     landmark: 'ইবনে সিনা হাসপাতালের পেছনে',
+    postOffice: 'ধানমন্ডি পোস্ট অফিস',
+    specialInstruction: 'আগে ফোন করুন',
     source: 'storefront',
     deliveryMethod: 'courier',
     paymentMethod: 'cod',
     advancePaidPoisha: 0,
-    customerNote: '',
+    customerNote: 'উপহার হিসেবে প্যাক করুন',
     internalStaffNote: '',
     promoCode: 'EID10',
     idempotencyKey: idemKey,
