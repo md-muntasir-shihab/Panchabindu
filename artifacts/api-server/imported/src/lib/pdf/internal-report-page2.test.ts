@@ -119,7 +119,7 @@ test('long private fields wrap over continuation pages without dropping text or 
   const paras = events.filter((e) => e.kind === 'paragraph').map((e) => e.text).join('');
   assert.ok(paras.includes(note));
   assert.ok(paras.includes(checklist));
-  assert.ok(events.every((e) => e.y >= 54 && e.y <= 808), 'all observed baselines fit inside page margins');
+  assert.ok(events.every((e) => e.kind === 'identity' || (e.y >= 54 && e.y <= 808)), 'all observed baselines fit inside page margins');
   const addressPages = new Set(events.filter((e) => e.kind === 'value' && e.label === 'পূর্ণ ঠিকানা').map((e) => e.page));
   assert.ok(addressPages.size > 1, 'long address must continue on later pages');
 });
@@ -234,5 +234,24 @@ test('all activity entries beyond 40 render in order on continuation pages', asy
   assert.deepEqual(actionLines.map((event) => event.text.match(/ACTION-\d{3}/)?.[0]), activityLog.map((event) => event.actionCode));
   for (const event of activityLog) assert.ok(paragraphs.some((line) => line.text.includes(event.summaryBn)));
   assert.ok(new Set(actionLines.map((line) => line.page)).size > 1);
-  assert.ok(observed.every((line) => line.y >= 54 && line.y <= 808));
+  assert.ok(observed.every((line) => line.kind === 'identity' || (line.y >= 54 && line.y <= 808)));
+});
+
+test('internal report shows order identity on the first and continuation pages', async () => {
+  const events: InternalReportLayoutEvent[] = [];
+  const orderNo = 'ORD-IDENTITY-12345678901234567890123456789012345678901234567890';
+  const result = await buildInternalReportPage2Pdf({
+    orderNo, createdAtIso: '2026-12-08T20:30:00Z', printCount: 2, isReprintWarning: true,
+    escrowHoldDays: 0, estimatedMaturityDaysLabelBn: '', checklistItemsBn: [], lines: [], branding: { brandNameBn: 'PB' },
+    activityLog: Array.from({ length: 35 }, (_, i) => ({ actionCode: `EVENT-${i}`, summaryBn: 'Test activity', actorUsername: 'test', createdAt: '2026-12-09T00:00:00Z' })),
+  }, { observeLine: (event) => events.push(event) });
+  assert.ok(result.pageCount > 1);
+  const normalized = (text: string) => text.replace(/\s/g, '');
+  assert.equal(normalized(events.filter((e) => e.label === 'header-order').map((e) => e.text).join('')), orderNo);
+  assert.ok(events.some((e) => e.label === 'header-date' && e.text.includes('৯')));
+  for (let page = 2; page <= result.pageCount; page++) {
+    const header = events.filter((e) => e.page === page && e.label === 'running-identity').map((e) => e.text).join('');
+    assert.ok(normalized(header).includes(orderNo));
+    assert.ok(header.includes('৯'));
+  }
 });

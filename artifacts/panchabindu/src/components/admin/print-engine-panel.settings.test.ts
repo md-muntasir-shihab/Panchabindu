@@ -4,6 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   PrintEnginePanel,
+  PrintableSlipsDocument,
   getDhakaOrderDate,
   type PackagingRecordUI,
   type PdfDesignConfigDTO,
@@ -127,4 +128,44 @@ test('super admin history offers order-based archived PDF version search', () =>
   const html = renderPanel('history');
   assert.match(html, /অর্ডারভিত্তিক PDF সংস্করণ/);
   assert.match(html, /ইতিহাস খুঁজুন/);
+});
+
+
+test('two-page A4 markup shows Dhaka dates and restricts the internal page', () => {
+  type Props = React.ComponentProps<typeof PrintableSlipsDocument>;
+  const orderNo = 'ORD-SYNTHETIC-9988';
+  const customer = { orderNo, createdAt: '2026-12-08T20:30:00Z', customerName: 'Example', customerPhone: '000', courierProvider: 'test', items: [], paymentMethod: 'cod', paymentStatus: 'unpaid', subtotalPoisha: 0, discountPoisha: 0, deliveryChargePoisha: 0, additionalChargePoisha: 0, advancePaidPoisha: 0, totalPayablePoisha: 0, codCollectablePoisha: 0 };
+  const internal = { orderNo, lines: [], checklistItemsBn: [], printCount: 1, accountingSummary: { vendorSplitBreakdown: [], grossMerchandiseSubtotalPoisha: 0, promoDiscountPoisha: 0, customerDeliveryChargePoisha: 0, estimatedActualCourierCostPoisha: 0, packagingMaterialCostPoisha: 0, totalSupplierCostPoisha: 0, totalSupplierProfitPoisha: 0, totalSupplierPayableEscrowPoisha: 0, grossPlatformMarginPoisha: 0, estimatedVatOnMarginPoisha: 0, netPlatformRetainedProfitPoisha: 0, advancePaidPoisha: 0, codCollectablePoisha: 0 }, internalStaffNote: 'PRIVATE-SYNTHETIC-ONLY' };
+  const props = { slips: [{ orderNo, customerAndCourierPart: customer, internalPart3: internal }], visibleParts: [true, true, true], printConfig, siteSettings: { brandNameEn: 'Example Brand', supportPhone: '000' }, locale: 'en', isSuperAdmin: true, isVendor: false, containerRef: React.createRef<HTMLDivElement>() } as unknown as Props;
+  const html = renderToStaticMarkup(React.createElement(PrintableSlipsDocument, props));
+  assert.equal((html.match(/class="print-order-identity /g) ?? []).length, 3);
+  assert.equal((html.match(/9 Dec 2026/g) ?? []).length, 3);
+  assert.match(html, /PRIVATE-SYNTHETIC-ONLY/);
+  const customerHtml = renderToStaticMarkup(React.createElement(PrintableSlipsDocument, { ...props, isSuperAdmin: false }));
+  assert.equal((customerHtml.match(/class="print-order-identity /g) ?? []).length, 2);
+  assert.doesNotMatch(customerHtml, /PRIVATE-SYNTHETIC-ONLY/);
+  assert.equal((html.match(/class="print-a4-sheet /g) ?? []).length, 2);
+  assert.ok(html.indexOf('print-customer-sheet') < html.indexOf('print-internal-sheet'));
+  const [firstPage, secondPage] = html.split('print-internal-sheet');
+  assert.match(firstPage!, /print-customer-part/);
+  assert.match(firstPage!, /print-courier-part/);
+  assert.doesNotMatch(firstPage!, /PRIVATE-SYNTHETIC-ONLY/);
+  assert.match(secondPage!, /PRIVATE-SYNTHETIC-ONLY/);
+  assert.equal((customerHtml.match(/class="print-a4-sheet /g) ?? []).length, 1);
+  assert.doesNotMatch(html, /thermal|থার্মাল/i);
+  const second = { ...props.slips[0]!, orderNo: 'ORD-SECOND', customerAndCourierPart: { ...props.slips[0]!.customerAndCourierPart, orderNo: 'ORD-SECOND' }, internalPart3: { ...props.slips[0]!.internalPart3!, orderNo: 'ORD-SECOND' } };
+  const multi = renderToStaticMarkup(React.createElement(PrintableSlipsDocument, { ...props, slips: [props.slips[0]!, second] }));
+  assert.deepEqual([...multi.matchAll(/print-(customer|internal)-sheet/g)].map((match) => match[1]), ['customer', 'internal', 'customer', 'internal']);
+});
+
+
+test('queue and settings do not offer thermal printing even with legacy stored mode', () => {
+  const legacyConfig = { ...printConfig, defaultMode: 'thermal_4x6' } as typeof printConfig;
+  for (const initialSubTab of ['queue', 'templates'] as const) {
+    const html = renderToStaticMarkup(React.createElement(PrintEnginePanel, {
+      locale: 'en', isSuperAdmin: true, isVendor: false, availableOrderNos: [], initialPrintConfig: legacyConfig,
+      siteSettings, onRefreshWorkspace: async () => {}, initialSubTab,
+    }));
+    assert.doesNotMatch(html, /thermal|থার্মাল/i);
+  }
 });

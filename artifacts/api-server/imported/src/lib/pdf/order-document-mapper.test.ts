@@ -289,3 +289,10 @@ test('customer instructions remain on the invoice even when optional notes are h
   const mapped = mapSlipToPage1Input(slip(), { design, packagingChecklistBn: [], footerNoteBn: '', trustedTrackingOrigin: '' });
   assert.equal(mapped.notesBn, 'কল করে ডেলিভারি দিন');
 });
+
+test('internal order date uses the customer order timestamp, never the print time, when missing', () => {
+  const missing = { ...internal(), createdAt: undefined };
+  const mapped = mapSlipToPage2Input(missing, { roleSlug: 'super_admin', checklistItemsBn: [], orderCreatedAt: '2026-12-08T20:30:00Z' });
+  assert.equal(mapped.createdAtIso, '2026-12-08T20:30:00Z');
+  assert.equal(mapSlipToPage2Input(missing, { roleSlug: 'super_admin', checklistItemsBn: [] }).createdAtIso, '');
+});

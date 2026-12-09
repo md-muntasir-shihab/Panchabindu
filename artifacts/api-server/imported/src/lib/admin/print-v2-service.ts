@@ -195,6 +195,7 @@ function buildPageInputs(
   const page2 = mapSlipToPage2Input(bundle.internalPart3, {
     roleSlug: ctx.roleSlug,
     brandNameBn: bundle.customerAndCourierPart.senderBrandNameBn,
+    orderCreatedAt: bundle.customerAndCourierPart.createdAt,
     checklistItemsBn: config.packaging.checklistItemsBn,
     ...(bundle.internalPart3 ? buildPage2Extras(bundle.customerAndCourierPart.orderNo, bundle.internalPart3) : {}),
   });

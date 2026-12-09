@@ -127,7 +127,7 @@
   --color-danger: #9f1239;
   --color-warning: #92400e;
 }
-.print-a4-sheet, .print-thermal-sheet { background: #fff; color: #172b24; }
+.print-a4-sheet { background: #fff; color: #172b24; }
 .print-brand-mark {
   position: relative; display: inline-flex; width: 34px; height: 34px; flex: none;
   align-items: center; justify-content: center; overflow: hidden;
@@ -143,7 +143,6 @@
 .print-customer-part thead tr { background: #eaf5ee; }
 .print-courier-part .bg-surface { background: #eef6fc; }
 .print-internal-part .bg-surface { background: #fff4df; }
-.print-thermal-sheet { --color-ink: #111; --color-border: #777; --color-muted: #333; --color-surface: #fff; }
 
 /* Checkout is scoped to the storefront; ERP form controls are unaffected. */
 .checkout-page { color: #183127; }
@@ -307,7 +306,7 @@
    ========================================================================== */
 
 /* --- Tables: a real card, sticky header, row hover, last-row corner clip ---
-   `:not(.print-a4-sheet *)` keeps the A4 invoice / thermal sticker sheets flat and
+   `:not(.print-a4-sheet *)` keeps the A4 order sheets flat and
    paper-coloured — they must print exactly as they render on screen. */
 .admin-theme table:not(.print-a4-sheet table) {
   border-collapse: separate;
@@ -397,8 +396,7 @@
 }
 
 /* Print previews are paper: never inherit the rounded/elevated chrome. */
-.admin-theme .print-a4-sheet,
-.admin-theme .print-thermal-sheet {
+.admin-theme .print-a4-sheet {
   border-radius: 0;
   box-shadow: none;
 }
@@ -410,10 +408,7 @@
 /* Print sheets live inside the admin scope; keep their own type intact. */
 .admin-theme .print-a4-sheet h1,
 .admin-theme .print-a4-sheet h2,
-.admin-theme .print-a4-sheet h3,
-.admin-theme .print-thermal-sheet h1,
-.admin-theme .print-thermal-sheet h2,
-.admin-theme .print-thermal-sheet h3 {
+.admin-theme .print-a4-sheet h3 {
   font-family: var(--font-sans);
   letter-spacing: normal;
   line-height: 1.35;

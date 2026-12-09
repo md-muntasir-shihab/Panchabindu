@@ -15,6 +15,7 @@ import {
   RULE,
   WHITE,
   sanitizeText,
+  formatOrderDate,
   PageWriter,
   type LayoutEvent,
   type PdfPalette,
@@ -230,15 +231,6 @@ export function buildCourierTrackingQr(
   return url.href;
 }
 
-function formatDateBn(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat('bn-BD', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'Asia/Dhaka',
-  }).format(date);
-}
 
 function money(poisha: number): string {
   return formatPoishaToBdt(Math.round(poisha), 'bn');
@@ -250,8 +242,9 @@ function drawHeader(
   design: PdfDesignSettings,
   logoImage: PDFImage | undefined,
 ): void {
-  const { page, latin, latinBold, palette } = writer;
-  const bandHeight = 52;
+  const { page, latin, palette } = writer;
+  const orderLines = wrapText(writer.font, sanitizeText(input.orderNo), 9, 145);
+  const bandHeight = Math.max(52, 42 + orderLines.length * 11);
   const onBrand = palette.onBrand;
   const softOnBrand =
     accentLuminance(design.accentHex) > 0.6 ? rgb(0.2, 0.24, 0.3) : rgb(0.88, 0.93, 1);
@@ -311,20 +304,18 @@ function drawHeader(
     font: latin,
     color: softOnBrand,
   });
-  page.drawText(sanitizeText(input.orderNo), {
-    x: rightX,
-    y: A4.height - 30,
-    size: 11,
-    font: latinBold,
-    color: onBrand,
+  drawBanglaText(page, writer.font, sanitizeText(input.orderNo), {
+    x: rightX, y: A4.height - 30, fontSize: 9, color: onBrand, maxWidth: 145,
+    onLine: (line) => writer.recordIdentity('header-order', line, rightX, A4.height - 30),
   });
-  draw(writer, formatDateBn(input.createdAtIso), {
+  draw(writer, formatOrderDate(input.createdAtIso), {
     x: rightX,
-    y: A4.height - 42,
+    y: A4.height - 31 - orderLines.length * 11,
     fontSize: 7.5,
     color: softOnBrand,
   });
 
+  writer.recordIdentity('header-date', formatOrderDate(input.createdAtIso), rightX, A4.height - 31 - orderLines.length * 11);
   writer.y = A4.height - bandHeight - 8;
 }
 
@@ -338,14 +329,11 @@ function drawPlainHeader(writer: PageWriter, input: InvoicePage1Input): void {
     color: palette.ink,
     maxWidth: CONTENT_WIDTH - 190,
   });
-  page.drawText(sanitizeText(input.orderNo), {
-    x: A4.width - M - 130,
-    y: A4.height - M - 4,
-    size: 9.5,
-    font: writer.latinBold,
-    color: palette.ink,
+  const identity = drawBanglaText(page, writer.font, `অর্ডার: ${sanitizeText(input.orderNo)} · ${formatOrderDate(input.createdAtIso)}`, {
+    x: M, y: A4.height - M - 20, fontSize: 8, color: palette.ink, maxWidth: CONTENT_WIDTH,
+    onLine: (line) => writer.recordIdentity('plain-header', line, M, A4.height - M - 20),
   });
-  writer.y = A4.height - M - 14;
+  writer.y = identity.lastBaselineY - 5;
   writer.hr(palette.rule, 0.8);
   writer.gap(8);
 }
@@ -931,7 +919,10 @@ function drawSticker(
   const brandLines = wrapText(font, sanitizeText(input.branding.brandNameBn), 8, 120);
   const senderHeight = Math.max(22, 22 + Math.max(0, senderLines.length - 1) * 6.5 * 1.35,
     22 + Math.max(0, brandLines.length - 1) * 8 * 1.35);
-  const offset = senderHeight - 22;
+  const identityOrderLines = wrapText(font, `অর্ডার: ${sanitizeText(input.orderNo)}`, 8, 260);
+  const identityDateLines = wrapText(font, `তারিখ: ${formatOrderDate(input.createdAtIso)}`, 7.5, CONTENT_WIDTH - 286);
+  const identityHeight = Math.max(22, Math.max(identityOrderLines.length * 10.8, identityDateLines.length * 10.125) + 8);
+  const offset = senderHeight - 22 + identityHeight;
   const metaHeights = meta.map(([, value]) => Math.max(10.5, wrapText(font, sanitizeText(value), 7, 88).length * 7 * 1.35 + 2));
   const serviceLines = input.courier.bdPostServiceType
     ? wrapText(font, `সেবা: ${input.courier.bdPostServiceType}`, 6.5, 150).length : 0;
@@ -991,6 +982,18 @@ function drawSticker(
     sender,
     { x: M + 138, y: top - 15, fontSize: 6.5, color: MUTED, maxWidth: senderWidth, onLine: (line) => observe?.('sender', line) },
   );
+
+  // Identity stays inside the detachable label, even when it moves to another page.
+  const identityY = top - senderHeight;
+  page.drawRectangle({ x: M, y: identityY - identityHeight, width: CONTENT_WIDTH, height: identityHeight, color: rgb(0.97, 0.98, 0.99) });
+  drawBanglaText(page, font, `অর্ডার: ${sanitizeText(input.orderNo)}`, {
+    x: M + 8, y: identityY - 12, fontSize: 8, color: INK, maxWidth: 260,
+    onLine: (line) => observe?.('order', line),
+  });
+  drawBanglaText(page, font, `তারিখ: ${formatOrderDate(input.createdAtIso)}`, {
+    x: M + 278, y: identityY - 12, fontSize: 7.5, color: INK, maxWidth: CONTENT_WIDTH - 286,
+    onLine: (line) => observe?.('date', line),
+  });
 
   // Recipient block (left column)
   const leftX = M + 8;
@@ -1234,6 +1237,7 @@ export async function buildInvoicePage1Pdf(
 
   const writer = new PageWriter(doc, font, latin, latinBold, input.orderNo, {
     margin: M,
+    orderCreatedAt: input.createdAtIso,
     palette: buildPalette(design.accentHex),
     fontScale: design.fontScale,
     observeLine: options?.observeLine,

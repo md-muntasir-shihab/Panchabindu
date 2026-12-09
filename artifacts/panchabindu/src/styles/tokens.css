@@ -147,17 +147,12 @@ body {
 }
 
 /* ==========================================================================
-   NATIVE BROWSER PRINT ENGINE (A4 3-PART INVOICE & 4x6 THERMAL STICKER)
+   NATIVE BROWSER PRINT ENGINE (A4 ORDER DOCUMENT)
    Rule: Render Bangla in native browser HTML/CSS so conjuncts never break.
    ========================================================================== */
 @media print {
   @page {
     size: A4 portrait;
-    margin: 0;
-  }
-
-  @page thermal {
-    size: 101.6mm 152.4mm;
     margin: 0;
   }
 
@@ -180,14 +175,6 @@ body {
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-  }
-
-  .print-thermal-sheet {
-    page: thermal;
-    width: 101.6mm;
-    min-height: 152.4mm;
-    page-break-after: always;
-    box-sizing: border-box;
   }
 
   .print-cut-line {

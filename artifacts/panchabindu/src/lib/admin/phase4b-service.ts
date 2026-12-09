@@ -1,6 +1,6 @@
 // src/lib/admin/phase4b-service.ts
 // Server-Side Admin ERP Service (Phase 4B):
-//   - Module B & O: Native CSS A4 3-Part Portrait + 4x6 Thermal Print Engine, Batch Sort, Reprint Counter, & Editable Template
+//   - Module B & O: Native CSS A4 order print engine, Batch Sort, Reprint Counter, & Editable Template
 //   - Module C, D & M: District Delivery Rate Table, Courier Adapter (No Fake Success), Pickup Batch + Handover Manifest,
 //                      Courier 360 Aging Buckets (0-3/4-7/8-14/15+d), Short-Payment Detector, & Courier Claim Tracker
 //   - Module E: Append-Only Vendor Escrow Ledger (Pending -> Locked -> Available), 4-Way Return/Damage Engine,
@@ -680,7 +680,7 @@ export function writePhase4BStore(store: Phase4BPersistentStore): void {
 }
 
 // ============================================================================
-// 2. MODULE B & O: A4 3-PART PORTRAIT & 4X6 THERMAL PRINT ENGINE
+// 2. MODULE B & O: A4 ORDER PRINT ENGINE
 // ============================================================================
 
 /**

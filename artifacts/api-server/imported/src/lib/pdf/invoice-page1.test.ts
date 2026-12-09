@@ -292,7 +292,7 @@ test('oversized product and instructions continue without clipping their text', 
   const paragraphs = observed.filter((event) => event.kind === 'paragraph').map((event) => event.text).join('');
   assert.ok(paragraphs.includes(notes));
   assert.ok(paragraphs.includes(checklist));
-  assert.ok(observed.every((event) => event.y >= 60 && event.y <= 806));
+  assert.ok(observed.every((event) => event.kind === 'identity' || (event.y >= 60 && event.y <= 806)));
 });
 
 test('expanded sticker draws all long recipient, sender, address and courier values', async () => {
@@ -326,4 +326,18 @@ test('embeds a JPEG product thumbnail in the invoice PDF', async () => {
   const pdf = await PDFDocument.load(result.bytes);
   assert.ok(pdf.context.enumerateIndirectObjects().some(([, object]) =>
     object instanceof PDFRawStream && object.dict.toString().includes('/DCTDecode')));
+});
+
+test('invoice and detachable sticker show the real order number and Dhaka order date', async () => {
+  const input = baseInput();
+  input.orderNo = 'ORD-IDENTITY-EXAMPLE-1234567890123456789012345678901234567890';
+  input.createdAtIso = '2026-12-08T20:30:00Z';
+  const lines: import('./layout').LayoutEvent[] = [];
+  const sticker: Record<string, string[]> = {};
+  await buildInvoicePage1Pdf(input, { observeLine: (event) => lines.push(event), observeStickerLine: (key, value) => (sticker[key] ??= []).push(value) });
+  const normalized = (value: string) => value.replace(/\s/g, '');
+  assert.equal(normalized(lines.filter((event) => event.label === 'header-order').map((event) => event.text).join('')), input.orderNo);
+  assert.ok(lines.some((event) => event.label === 'header-date' && event.text.includes('৯')));
+  assert.ok(normalized((sticker.order ?? []).join('')).includes(input.orderNo));
+  assert.ok((sticker.date ?? []).join('').includes('৯'));
 });

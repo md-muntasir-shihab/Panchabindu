@@ -11,3 +11,9 @@
 | Financial data leakage | P1 | Full PDF is restricted to super admin; customer mapping excludes page 2. Existing isolated regression tests pass; comprehensive live role/accounting audit remains. |
 
 Research: OWASP API Security Top 10 API1:2023 requires authorization on each accessed object: https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/ .
+
+### Identity refresh (2026-12-09)
+The identity strip uses the existing order number and creation timestamp only; it does not add customer or financial fields to QR, metadata or filenames. The existing server-side authorization and customer/internal data separation remain the boundary, not the conditional markup. The PDF observation callbacks can expose private order data and are intended for in-process tests only, not logging. Physical print and browser layout remain unverified.
+
+### Two-page correction (2026-12-09)
+A physical page break is a usability aid, not an authorization boundary. Server-side role checks remain mandatory and non-super-admin markup omits the internal sheet. Native output is a summary; the full PDF remains super-admin-only. Large native sheets fail closed rather than clipping; full PDFs use continuation pages. Legacy saved thermal defaults are ignored, not migrated in production.

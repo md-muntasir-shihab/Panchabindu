@@ -647,7 +647,7 @@ export function runPhase5PreLaunchAudit(
     sampleProof: `Districts with destinations: ${districtsWithThanas}/64, destinations: ${coverageThanas}`,
   });
 
-  // 10. CHK-11: A4 3-Part & 4x6 Thermal Print Slip Customer Safety
+  // 10. CHK-11: A4 Order Print Customer Safety
   const superCtx = getActorSecurityContext('usr-super-admin') ?? {
     userId: 'usr-super-admin',
     username: 'admin',
@@ -678,8 +678,8 @@ export function runPhase5PreLaunchAudit(
     checkId: 'CHK-11',
     category: 'logistics_print',
     titleBn:
-      'এ৪ ৩-পার্ট ও ৪×৬ থার্মাল প্রিন্ট স্লিপ নিরাপত্তা (কাস্টমার কপিতে মার্জিন নেই)',
-    titleEn: 'A4 3-Part & Thermal Print Slip Customer Copy Safety',
+      'এ৪ অর্ডার প্রিন্ট নিরাপত্তা (কাস্টমার কপিতে মার্জিন নেই)',
+    titleEn: 'A4 Order Print Customer Copy Safety',
     passed: slipSafe,
     severity: 'high',
     invariantRule:
@@ -1135,8 +1135,8 @@ export function runConsignmentLifecycleDryRun(params?: {
     {
       stageNo: 3,
       stageCode: 'STAGE_3_PRINT_AND_PACK',
-      titleBn: 'এ৪ ৩-পার্ট স্লিপ প্রিন্ট ও কিউসি প্যাকিং সম্পন্ন (Module B)',
-      titleEn: 'A4 3-Part Slip Print & QC Packing Completed (Module B)',
+      titleBn: 'এ৪ অর্ডার প্রিন্ট ও কিউসি প্যাকিং সম্পন্ন (Module B)',
+      titleEn: 'A4 Order Print & QC Packing Completed (Module B)',
       orderStatus: 'packed',
       stockStateText: `OnHand: ${initialOnHand} | Reserved: ${initialReserved + 1} | InTransit: ${initialTransit}`,
       escrowBucketText: 'PENDING',

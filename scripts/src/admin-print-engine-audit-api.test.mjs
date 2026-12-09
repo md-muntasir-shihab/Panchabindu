@@ -259,6 +259,7 @@ test('Print Engine API: update_print_config enforces strict bounds, .strict(), a
   const ctx = await ensureAdminCtx();
 
   const invalidPatches = [
+    { defaultMode: 'thermal_4x6' },
     { part1HeightMm: 59 },
     { part2HeightMm: 121 },
     { part3HeightMm: 95.5 },

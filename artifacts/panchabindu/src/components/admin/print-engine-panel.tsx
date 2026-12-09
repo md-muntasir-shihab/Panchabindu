@@ -4,11 +4,11 @@ import { LocalizedText } from '@/components/ui/localized-text';
 
 
 // src/components/admin/print-engine-panel.tsx
-// Module B & O: Streamlined Responsive A4 3-Part & 4x6 Thermal Print Engine
+// Module B & O: A4 order print engine
 // Features:
 //   1. Clean 3-Tab Layout: Print Queue (প্রিন্ট কিউ), Template Settings (টেম্পলেট সেটিংস), Print History (প্রিন্ট হিস্ট্রি)
 //   2. Advanced Sorting: Order Date (Newest/Oldest), Highest COD, District, Courier
-//   3. Direct Browser Native Print for A4 3-Part Slips & 4x6 Thermal Stickers
+//   3. Direct browser print for A4 order documents
 //   4. Responsive Mobile Cards & Desktop Grid Layouts
 //   5. Strict Zero-Leak Security Rule A2 (Customer parts never leak vendor/cost details)
 
@@ -407,11 +407,9 @@ function sanitizePrintableClone(root: HTMLElement): void {
 
 export async function executeNativeSlipPrint({
   printableEl,
-  layoutMode,
   locale,
 }: {
   printableEl: HTMLElement;
-  layoutMode: 'a4_3part' | 'thermal_4x6';
   locale: 'bn' | 'en';
 }): Promise<void> {
   let frame: HTMLIFrameElement | null = null;
@@ -429,7 +427,7 @@ export async function executeNativeSlipPrint({
     frame.setAttribute('title', 'Print preview');
     Object.assign(frame.style, {
       position: 'fixed',
-      width: layoutMode === 'thermal_4x6' ? '101.6mm' : '210mm',
+      width: '210mm',
       height: '297mm',
       left: '-10000px',
       top: '0',
@@ -469,20 +467,20 @@ export async function executeNativeSlipPrint({
       });
     });
     const pageStyle = doc.createElement('style');
-    const paperWidthMm = layoutMode === 'thermal_4x6' ? 101.6 : 210;
-    const paperHeightMm = layoutMode === 'thermal_4x6' ? 152.4 : 297;
+    const paperWidthMm = 210;
+    const paperHeightMm = 297;
     const supportsZoom =
       typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('zoom', '1');
     // Apply the same physical layout in the hidden frame and at print time so
-    // measurement is meaningful. Each order is a separate page; never clip data.
+    // measurement is meaningful. Each sheet is measured separately; never clip data.
     const sheetScaleRule = supportsZoom
       ? `width: calc(${paperWidthMm}mm / var(--print-scale, 1)) !important; zoom: var(--print-scale, 1);`
       : `width: ${paperWidthMm}mm !important; transform: scale(var(--print-scale, 1)); transform-origin: top left;`;
-    pageStyle.textContent = `@page { size: ${layoutMode === 'thermal_4x6' ? '101.6mm 152.4mm' : 'A4 portrait'}; margin: 0; }
+    pageStyle.textContent = `@page { size: A4 portrait; margin: 0; }
       html, body { margin: 0 !important; padding: 0 !important; background: white !important; }
       .print-slips { margin: 0 !important; padding: 0 !important; }
-      .print-a4-sheet, .print-thermal-sheet { box-sizing: border-box; ${sheetScaleRule} max-width: none !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 4mm !important; display: block !important; break-after: page; page-break-after: always; overflow: visible !important; }
-      .print-a4-sheet:last-child, .print-thermal-sheet:last-child { break-after: auto; page-break-after: auto; }
+      .print-a4-sheet { box-sizing: border-box; ${sheetScaleRule} max-width: none !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 4mm !important; display: block !important; break-after: page; page-break-after: always; overflow: visible !important; }
+      .print-a4-sheet:last-child { break-after: auto; page-break-after: auto; }
       .print-slip-part { box-sizing: border-box; min-height: 0 !important; break-inside: avoid; }
       .print-slips .overflow-x-auto { overflow: visible !important; }
       .print-slips table { width: 100% !important; table-layout: fixed; overflow-wrap: anywhere; }
@@ -520,7 +518,7 @@ export async function executeNativeSlipPrint({
     const maxHeightPx = ((paperHeightMm - 2) * 96) / 25.4;
     const maxWidthPx = (paperWidthMm * 96) / 25.4;
     const sheets = Array.from(
-      doc.querySelectorAll<HTMLElement>('.print-a4-sheet, .print-thermal-sheet')
+      doc.querySelectorAll<HTMLElement>('.print-a4-sheet')
     );
     for (const sheet of sheets) {
       let scale = 1;
@@ -549,8 +547,8 @@ export async function executeNativeSlipPrint({
       ) {
         throw new Error(
           locale === 'bn'
-            ? 'এক পৃষ্ঠায় স্পষ্টভাবে দেখানোর জন্য তথ্য বেশি। A4-এ কম অংশ বেছে নিন বা আলাদা কপি প্রিন্ট করুন; কোনো তথ্য কাটা হয়নি।'
-            : 'Too much content to fit legibly on one page. Select fewer A4 parts or print separate copies; no information was clipped.'
+            ? 'এই পাতায় তথ্য বেশি। কোনো তথ্য না কেটে অতিরিক্ত পাতায় পেতে PDF ডাউনলোড করুন।'
+            : 'This page has too much content to fit legibly. Download the PDF for continuation pages; no information was clipped.'
         );
       }
     }
@@ -566,7 +564,6 @@ export async function executeNativeSlipPrint({
 
 export interface PrintableSlipsDocumentProps {
   slips: OrderPrintSlipBundle[];
-  layoutMode: 'a4_3part' | 'thermal_4x6';
   visibleParts: boolean[];
   printConfig: PrintTemplateConfig;
   siteSettings: PublicSafeSiteSettingsDTO;
@@ -576,9 +573,20 @@ export interface PrintableSlipsDocumentProps {
   containerRef: React.RefObject<HTMLDivElement | null>;
 }
 
+/** Each detachable section identifies the actual order and its Bangladesh-time date. */
+function PrintOrderIdentity({ orderNo, createdAt, locale }: { orderNo: string; createdAt: string; locale: 'bn' | 'en' }) {
+  const date = new Date(createdAt);
+  const formatted = Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat(locale === 'bn' ? 'bn-BD' : 'en-GB', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Dhaka',
+  }).format(date);
+  return <div className="print-order-identity flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[10px] text-ink">
+    <span className="font-bold break-all">{locale === 'bn' ? 'অর্ডার:' : 'Order:'} {orderNo}</span>
+    <span className="text-muted">{locale === 'bn' ? 'অর্ডারের তারিখ:' : 'Order date:'} <time>{formatted}</time></span>
+  </div>;
+}
+
 export function PrintableSlipsDocument({
   slips,
-  layoutMode,
   visibleParts,
   printConfig,
   siteSettings,
@@ -595,7 +603,7 @@ export function PrintableSlipsDocument({
   const safePart1H = Number.isFinite(printConfig.part1HeightMm) && printConfig.part1HeightMm >= 60 ? printConfig.part1HeightMm : 95;
   const safePart2H = Number.isFinite(printConfig.part2HeightMm) && printConfig.part2HeightMm >= 60 ? printConfig.part2HeightMm : 95;
   const safePart3H = Number.isFinite(printConfig.part3HeightMm) && printConfig.part3HeightMm >= 60 ? printConfig.part3HeightMm : 95;
-  const heightScale = Math.min(1, 275 / Math.max(180, safePart1H + safePart2H + safePart3H));
+  const heightScale = Math.min(1, 275 / Math.max(120, safePart1H + safePart2H));
 
   return (
     <div ref={containerRef} className="print-slips space-y-6 print:space-y-0">
@@ -608,107 +616,16 @@ export function PrintableSlipsDocument({
           upazilaNameBn: localizedField(p12, 'upazilaNameBn', locale),
         });
         const p3 = isSuperAdmin ? slip.internalPart3 : null;
-        const canShowPart3 = Boolean(isSuperAdmin && p3 && visibleParts[2]);
 
-        if (layoutMode === 'thermal_4x6') {
-          return (
-            <div
-              key={slip.orderNo}
-              className="print-thermal-sheet max-w-[101.6mm] mx-auto border-2 border-ink bg-bg text-ink p-4 space-y-3 print:break-after-page"
-            >
-              <div className="flex items-center justify-between border-b border-border pb-2">
-                <div className="flex items-center gap-2">
-                  <PrintBrandMark name={brandName} logoUrl={logoUrl} />
-                  <div>
-                    <p className="text-[10px] font-mono uppercase text-muted">
-                      <LocalizedText source={"4x6 THERMAL COURIER STICKER"} area="admin" />{" "}
-                    </p>
-                    <p className="text-xs font-bold text-ink">
-                      <LocalizedText source={"প্রেরক:"} area="admin" />{" "}{brandName} ({siteSettings.supportPhone})
-                    </p>
-                  </div>
-                </div>
-                <Badge status="info">{p12.courierProvider.toUpperCase()}</Badge>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 py-1">
-                <div>
-                  <Code128BarcodeSvg value={p12.trackingCode || p12.orderNo} height={40} />
-                  {!p12.trackingCode && (
-                    <p className="text-[9px]">
-                      {locale === 'bn' ? 'অর্ডার বারকোড' : 'Order barcode'}
-                    </p>
-                  )}
-                </div>
-                {(() => {
-                  const safeQrUrl = resolveSafeQrUrl(p12.trackingUrl);
-                  return safeQrUrl ? (
-                    <QRCodeSVG
-                      value={safeQrUrl}
-                      size={56}
-                      title={`Tracking QR ${p12.orderNo}`}
-                    />
-                  ) : null;
-                })()}
-              </div>
-
-              <div className="p-2 border border-border rounded-[var(--radius-sm)] space-y-1 text-xs">
-                <p className="font-bold text-sm text-ink">
-                  <LocalizedText source={"প্রাপক:"} area="admin" />{" "}{p12.customerName}
-                </p>
-                <p className="font-mono font-bold text-ink">
-                  <LocalizedText source={"মোবাইল:"} area="admin" />{" "}{p12.customerPhone}
-                </p>
-                <p className="text-ink">
-                  {address}
-                </p>
-                {p12.courierProvider === 'pathao' && (p12.recipientCity || p12.recipientZone) && (
-                  <p className="font-mono text-[10.5px] text-ink">
-                    Pathao: {p12.recipientCity || '—'} → {p12.recipientZone || '—'}
-                    {p12.recipientArea ? ` → ${p12.recipientArea}` : ''}
-                    {p12.totalWeightGrams ? ` · ${(p12.totalWeightGrams / 1000).toFixed(2)}kg` : ''}
-                  </p>
-                )}
-                {p12.courierProvider !== 'pathao' && p12.totalWeightGrams ? (
-                  <p className="font-mono text-[10.5px] text-ink">{(p12.totalWeightGrams / 1000).toFixed(2)}kg</p>
-                ) : null}
-                {p12.specialInstruction && (
-                  <p className="text-ink whitespace-pre-wrap"><strong>{locale === 'bn' ? 'নির্দেশনা: ' : 'Instructions: '}</strong>{p12.specialInstruction}</p>
-                )}
-                {p12.landmark && (
-                  <p className="text-muted text-[11px]">
-                    <LocalizedText source={"ল্যান্ডমার্ক:"} area="admin" />{" "}{p12.landmark}
-                  </p>
-                )}
-              </div>
-
-              {/* Large COD Box */}
-              <div className="p-2.5 border-2 border-ink bg-surface text-center">
-                <p className="text-[10px] font-bold uppercase text-muted">
-                  <LocalizedText source={"ডেলিভারির সময় প্রদেয় (COD COLLECTABLE)"} area="admin" />{" "}
-                </p>
-                <p className="text-2xl font-bold font-mono tabular-nums text-ink">
-                  {formatPoishaToBdt(p12.codCollectablePoisha, locale)}
-                </p>
-              </div>
-
-              <div className="text-[10px] font-mono text-muted flex justify-between pt-1 border-t border-border">
-                <span><LocalizedText source={"Order:"} area="admin" />{" "}{p12.orderNo}</span>
-                <span><LocalizedText source={"CNS:"} area="admin" />{" "}{p12.consignmentId || '—'}</span>
-              </div>
-            </div>
-          );
-        }
-
-        // Default: Professional A4 3-Part Portrait Layout (210mm x 297mm)
+        // A4: customer and courier first, restricted internal report second.
         return (
+          <React.Fragment key={slip.orderNo}>
           <div
-            key={slip.orderNo}
-            className="print-a4-sheet w-full max-w-[210mm] min-h-[290mm] mx-auto border border-border bg-bg text-ink p-3 sm:p-4 space-y-2.5 print:border-0 print:p-[5mm] print:space-y-1.5 print:break-after-page"
+            className="print-a4-sheet print-customer-sheet w-full max-w-[210mm] min-h-[290mm] mx-auto border border-border bg-bg text-ink p-3 sm:p-4 space-y-2.5 print:border-0 print:p-[5mm] print:space-y-1.5 print:break-after-page"
           >
             {/* PART 1: CUSTOMER INVOICE (গ্রাহক ইনভয়েস — ZERO COST LEAK) */}
             <div
-              className="print-slip-part print-customer-part border border-ink/80 rounded-[var(--radius-sm)] p-2.5 space-y-1.5 bg-bg"
+              className="print-slip-part print-customer-part border border-border rounded-[var(--radius-sm)] p-3 space-y-2 bg-bg"
               style={{
                 minHeight: `${safePart1H * heightScale}mm`,
                 display: visibleParts[0] ? undefined : 'none',
@@ -730,17 +647,13 @@ export function PrintableSlipsDocument({
                       {brandName}
                     </h2>
                     <p className="text-[9.5px] text-muted leading-tight">
-                      <LocalizedText source={"হেল্পলাইন:"} area="admin" />{" "}{siteSettings.supportPhone}{" "}
-                      <LocalizedText source={"· ইস্যু তারিখ:"} area="admin" />{' '}
-                      {new Date(p12.createdAt).toLocaleDateString(locale === 'bn' ? 'bn-BD' : 'en-GB')}
+                      <LocalizedText source={"হেল্পলাইন:"} area="admin" />{" "}{siteSettings.supportPhone}
                     </p>
                   </div>
                 </div>
 
                 <div className="text-right font-mono tabular-nums space-y-0.5">
-                  <p className="text-xs font-bold text-ink bg-surface px-2 py-0.5 border border-border rounded">
-                    <LocalizedText source={"ইনভয়েস:"} area="admin" />{" "}{p12.orderNo}
-                  </p>
+                  <PrintOrderIdentity orderNo={p12.orderNo} createdAt={p12.createdAt} locale={locale} />
                   <p className="text-[9.5px] text-ink font-semibold">
                     <LocalizedText source={"পেমেন্ট:"} area="admin" />{" "}
                     {p12.paymentMethod.toUpperCase()} ({formatPaymentStatusLabel(p12.paymentStatus, locale)})
@@ -894,7 +807,7 @@ export function PrintableSlipsDocument({
 
             {/* PART 2: COURIER BOX STICKER (কুরিয়ার বক্স স্টিকার) */}
             <div
-              className="print-slip-part print-courier-part border border-ink/80 rounded-[var(--radius-sm)] p-2.5 space-y-1.5 bg-bg"
+              className="print-slip-part print-courier-part border-2 border-ink rounded-[var(--radius-sm)] p-3 space-y-2 bg-bg"
               style={{
                 minHeight: `${safePart2H * heightScale}mm`,
                 display: visibleParts[1] ? undefined : 'none',
@@ -917,6 +830,10 @@ export function PrintableSlipsDocument({
                   </span>{' '}
                   · <span className="font-bold">{p12.consignmentId || '—'}</span>
                 </div>
+              </div>
+
+              <div className="border border-border rounded-[var(--radius-sm)] bg-surface/50 px-2 py-1">
+                <PrintOrderIdentity orderNo={p12.orderNo} createdAt={p12.createdAt} locale={locale} />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
@@ -987,8 +904,7 @@ export function PrintableSlipsDocument({
                     {formatPoishaToBdt(p12.codCollectablePoisha, locale)}
                   </p>
                   <p className="text-[8.5px] font-mono text-muted">
-                    <LocalizedText source={"Order:"} area="admin" />{" "}{p12.orderNo}{" "}
-                    <LocalizedText source={"· পিস:"} area="admin" />{' '}
+                    <LocalizedText source={"পিস:"} area="admin" />{' '}
                     {p12.items.reduce((acc, i) => acc + i.quantity, 0)}
                     <LocalizedText source={"টি"} area="admin" />{" "}
                   </p>
@@ -996,31 +912,14 @@ export function PrintableSlipsDocument({
               </div>
             </div>
 
-            {/* CUT LINE 2 & PART 3: STRICTLY SUPER ADMIN ONLY */}
-            {isSuperAdmin && p3 && (
-              <>
-            <div
-              style={{
-                display:
-                  (visibleParts[0] || visibleParts[1]) && canShowPart3
-                    ? undefined
-                    : 'none',
-              }}
-              className="flex items-center gap-2 text-[8.5px] font-mono text-muted py-0"
-            >
-              <Scissors className="w-3 h-3 shrink-0" aria-hidden="true" />
-              <div className="flex-1 border-t border-dashed border-ink" />
-              <span>
-                <LocalizedText source={"✂ CUT HERE — PART 3 ADMIN, ACCOUNTS & WAREHOUSE MASTER RECORD (অ্যাডমিন ও হিসাব সংরক্ষণ কপি)"} area="admin" />{" "}
-              </span>
-              <div className="flex-1 border-t border-dashed border-ink" />
-            </div>
-
+          </div>
+          {isSuperAdmin && p3 && visibleParts[2] && (
+          <div className="print-a4-sheet print-internal-sheet w-full max-w-[210mm] min-h-[290mm] mx-auto border border-border bg-bg text-ink p-3 sm:p-4 print:border-0 print:p-[5mm] print:break-after-page">
             {/* PART 3: ADMIN, ACCOUNTS & WAREHOUSE MASTER COPY */}
             <div
-              className="print-slip-part print-internal-part border-2 border-ink rounded-[var(--radius-sm)] p-2.5 bg-surface/60 space-y-2"
+              className="print-slip-part print-internal-part border border-border rounded-[var(--radius-sm)] p-3 bg-surface/60 space-y-2"
               style={{
-                minHeight: `${safePart3H * heightScale}mm`,
+                minHeight: `${safePart3H}mm`,
                 display: visibleParts[2] ? undefined : 'none',
               }}
             >
@@ -1032,9 +931,7 @@ export function PrintableSlipsDocument({
                     <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.2 bg-ink text-bg rounded">
                       <LocalizedText source={"PART 3 ·"} area="admin" />{" "}{localizedField(printConfig, "part3TitleBn", locale)}
                     </span>
-                    <span className="text-[9.5px] font-mono font-bold text-ink">
-                      <LocalizedText source={"অর্ডার:"} area="admin" />{" "}{p3.orderNo}
-                    </span>
+                    <PrintOrderIdentity orderNo={p3.orderNo} createdAt={p12.createdAt} locale={locale} />
                     <span className="text-[9px] font-mono text-muted">
                       <LocalizedText source={"· এসক্রো রুল:"} area="admin" />{" "}{localizedField(p3, "estimatedMaturityDaysLabelBn", locale)}
                     </span>
@@ -1042,15 +939,14 @@ export function PrintableSlipsDocument({
                   <p className="text-[9px] text-muted mt-0.5 font-mono">
                     <LocalizedText source={"গ্রাহক:"} area="admin" />{" "}{p3.customerName ?? p12.customerName} (
                     {p3.customerPhone ?? p12.customerPhone}<LocalizedText source={") · সোর্স:"} area="admin" />{' '}
-                    {(p3.orderSource ?? 'storefront').toUpperCase()}{" "}
+                    {p3.orderSource ? p3.orderSource.toUpperCase() : '—'}{" "}
                     <LocalizedText source={"· কল স্ট্যাটাস:"} area="admin" />{' '}
                     {formatCallStatusLabel(p3.callStatus, locale)}{" "}
                     <LocalizedText source={"(চেষ্টা:"} area="admin" />{' '}
                     {p3.callAttempts == null ? '—' : formatLocaleNumber(p3.callAttempts, locale)}
                     <LocalizedText source={") · ঝুঁকি:"} area="admin" />{' '}
                     {formatFraudRiskLabel(p3.fraudRiskTierBn, locale)}{" "}
-                    <LocalizedText source={"(স্কোর:"} area="admin" />{' '}
-                    {p3.addressQualityScore == null ? '—' : formatLocaleNumber(p3.addressQualityScore, locale)}%)
+                    <span> · {locale === 'bn' ? 'ঠিকানা মান:' : 'Address quality:'} {p3.addressQualityScore == null ? '—' : `${formatLocaleNumber(p3.addressQualityScore, locale)}%`}</span>
                     {p3.postCode ? ` · ${locale === 'bn' ? 'পোস্টকোড' : 'Post code'}: ${p3.postCode}` : ''}
                     {p3.recipientCity ? ` · ${p3.recipientCity}→${p3.recipientZone}` : ''}
                     {p3.totalWeightGrams ? ` · ${(p3.totalWeightGrams / 1000).toFixed(2)}kg` : ''}
@@ -1354,9 +1250,9 @@ export function PrintableSlipsDocument({
                 </div>
               </div>
             </div>
-              </>
-            )}
           </div>
+          )}
+          </React.Fragment>
         );
       })}
     </div>
@@ -1451,17 +1347,10 @@ export function PrintEnginePanel({
   const [selectedOrderNos, setSelectedOrderNos] =
     React.useState<string[]>(initialSelectedOrderNos?.length ? initialSelectedOrderNos : availableOrderNos);
   const [searchQuery, setSearchQuery] = React.useState('');
-  const [visibleParts, setVisibleParts] = React.useState<boolean[]>([
-    true,
-    true,
-    isSuperAdmin,
-  ]);
   const [orderDate, setOrderDate] = React.useState('');
   const [courierFilter, setCourierFilter] = React.useState<string>('ALL');
   const [sortOption, setSortOption] = React.useState<PrintSortOption>('newest');
-  const [layoutMode, setLayoutMode] = React.useState<'a4_3part' | 'thermal_4x6'>(
-    initialPrintConfig.defaultMode
-  );
+
 
   // Print Slips & Config State
   const [printConfig, setPrintConfig] =
@@ -1527,7 +1416,6 @@ export function PrintEnginePanel({
 
   React.useEffect(() => {
     if (!isSuperAdmin) {
-      setVisibleParts((parts) => (parts[2] ? [parts[0], parts[1], false] : parts));
       setActiveSubTab((tab) => (tab === 'templates' ? 'queue' : tab));
     }
   }, [isSuperAdmin]);
@@ -1652,6 +1540,7 @@ export function PrintEnginePanel({
     const h3 = clampHeightMm(heightDrafts.part3HeightMm, printConfig.part3HeightMm);
     const sanitizedPatch: PrintTemplateConfig = {
       ...printConfig,
+      defaultMode: 'a4_3part',
       part1TitleBn: printConfig.part1TitleBn.trim(),
       part1TitleEn: printConfig.part1TitleEn.trim(),
       part2TitleBn: printConfig.part2TitleBn.trim(),
@@ -1686,7 +1575,6 @@ export function PrintEnginePanel({
         part2HeightMm: String(data.printConfig.part2HeightMm),
         part3HeightMm: String(data.printConfig.part3HeightMm),
       });
-      setLayoutMode(data.printConfig.defaultMode);
       setFeedback({
         type: 'success',
         message: bn ? 'প্রিন্ট সেটিংস সেভ হয়েছে।' : 'Print settings saved.',
@@ -2062,24 +1950,12 @@ export function PrintEnginePanel({
       });
   }, [slips]);
 
-  const effectiveVisibleParts = React.useMemo(
-    () => [visibleParts[0], visibleParts[1], isSuperAdmin ? visibleParts[2] : false],
-    [visibleParts, isSuperAdmin]
-  );
+  const effectiveVisibleParts = [true, true, isSuperAdmin];
 
   const handlePrint = async () => {
     if (!activeSlipsToPrint.length || !printableRef.current) return;
     if (activeSlipsToPrint.length > 100) {
       setFeedback({ type: 'error', message: bn ? 'সরাসরি প্রিন্টে সর্বোচ্চ ১০০টি অর্ডার নির্বাচন করুন, অথবা PDF ডাউনলোড করুন।' : 'Select at most 100 orders for direct print, or download the PDF.' });
-      return;
-    }
-    if (layoutMode === 'a4_3part' && !effectiveVisibleParts.some(Boolean)) {
-      setFeedback({
-        type: 'error',
-        message: bn
-          ? 'প্রিন্ট করার জন্য অন্তত একটি A4 অংশ নির্বাচন করুন।'
-          : 'Select at least one A4 section to print.',
-      });
       return;
     }
     setLoadingSlips(true);
@@ -2116,7 +1992,6 @@ export function PrintEnginePanel({
       }
       await executeNativeSlipPrint({
         printableEl: printableRef.current,
-        layoutMode,
         locale,
       });
       // Browsers do not report whether the dialog was cancelled or paper was printed.
@@ -2142,14 +2017,6 @@ export function PrintEnginePanel({
     }
   };
 
-  const partOptions: Array<{ index: number; label: string }> = [
-    { index: 0, label: bn ? 'গ্রাহক ইনভয়েস' : 'Customer' },
-    { index: 1, label: bn ? 'কুরিয়ার লেবেল' : 'Courier' },
-    ...(isSuperAdmin
-      ? [{ index: 2, label: bn ? 'অভ্যন্তরীণ কপি' : 'Internal' }]
-      : []),
-  ];
-
   return (
     <section className="space-y-5">
       {/* Top Header & Sub-Tab Navigation Bar (Hidden during native print) */}
@@ -2165,22 +2032,22 @@ export function PrintEnginePanel({
               </span>
               <FunctionInfoBadge
                 locale={locale}
-                titleBn="A4 ৩-পার্ট ইনভয়েস ও ৪×৬ থার্মাল স্টিকার প্রিন্ট ইঞ্জিন"
-                titleEn="A4 3-Part Invoice & 4×6 Thermal Label Print Engine"
-                descriptionBn="অর্ডারের জন্য এক পাতায় ৩-অংশের A4 স্লিপ (১. গ্রাহক ইনভয়েস, ২. কুরিয়ার লেবেল, ৩. অভ্যন্তরীণ প্যাকিং ও হিসাব কপি) অথবা ৪×৬ থার্মাল কুরিয়ার বারকোড স্টিকার প্রিন্ট করার মডিউল।"
-                descriptionEn="Prints 3-part A4 order slips (1. Customer Invoice, 2. Courier Label, 3. Internal Packing & Finance Copy) or 4×6 thermal courier barcode labels."
+                titleBn="দুই পাতার A4 অর্ডার প্রিন্ট"
+                titleEn="Two-page A4 Order Print"
+                descriptionBn="প্রথম পাতায় গ্রাহক ইনভয়েস ও কুরিয়ার স্টিকার; দ্বিতীয় পাতায় সুপার অ্যাডমিনের অভ্যন্তরীণ কপি।"
+                descriptionEn="First page: customer invoice and courier label. Second page: Super Admin internal report."
                 whereItWorksBn="১. প্রিন্ট কিউ: অর্ডার বাছাই করে একসাথে বাল্ক প্রিন্ট বা সিঙ্গেল প্রিন্ট করা যায়। ২. টেম্পলেট সেটিংস: প্রতি অংশের উচ্চতা (mm) ও প্যাকিং চেকলিস্ট কাস্টমাইজ করা যায়। ৩. প্রিন্ট ইতিহাস: কোন অর্ডার কতবার প্রিন্ট হয়েছে (Reprint Warning সহ) তা দেখায়।"
                 whereItWorksEn="1. Print Queue: filters, sorts, and prints single or bulk order slips. 2. Template Settings: customizes part heights (mm) and packing checklist items. 3. Print History: tracks print counts and reprint warnings."
-                onOffBehaviorBn="• কাগজের ধরন 'A4 ইনভয়েস ও লেবেল' রাখলে নিচের চেকবক্স দিয়ে কোন কোন অংশ (গ্রাহক / কুরিয়ার / অভ্যন্তরীণ) প্রিন্ট হবে তা অন/অফ করা যায়। • '৪×৬ থার্মাল কুরিয়ার স্টিকার' বেছে নিলে শুধু বারকোড ও COD সহ কুরিয়ার স্টিকার প্রিন্ট হবে। • গ্রাহক ও কুরিয়ার কপিতে কখনোই ভেন্ডরের কেনা দাম বা প্ল্যাটফর্মের লাভ ছাপা হয় না (Zero-Leak Rule)।"
-                onOffBehaviorEn="• In 'A4 invoice and labels' mode, checkboxes toggle which sections (Customer / Courier / Internal) print on the sheet. • Switching to '4×6 thermal courier label' prints only the barcode + COD sticker. • Customer and courier parts never expose vendor cost or platform margin."
+                onOffBehaviorBn="প্রথম পাতায় গ্রাহক ও কুরিয়ার কপি, দ্বিতীয় পাতায় শুধু সুপার অ্যাডমিনের অভ্যন্তরীণ কপি।"
+                onOffBehaviorEn="The first page contains customer and courier copies; the second is restricted to Super Admin."
                 impactBn="ওয়্যারহাউস প্যাকিং, কুরিয়ার হ্যান্ডওভার এবং ডুপ্লিকেট প্রিন্ট প্রতিরোধে সরাসরি কাজ করে।"
                 impactEn="Streamlines warehouse packing, courier handover, and duplicate-dispatch prevention."
               />
             </h1>
             <p className="text-xs text-muted">
               {bn
-                ? 'অনুমতি অনুযায়ী প্রতিটি কপির জন্য A4 ইনভয়েস বা ৪×৬ কুরিয়ার লেবেল প্রিন্ট করুন।'
-                : 'Print A4 documents or 4×6 courier labels with permission checks for each copy.'}
+                ? 'A4-এ ইনভয়েস ও কুরিয়ার স্টিকার প্রিন্ট করুন; সুপার অ্যাডমিন অভ্যন্তরীণ কপিও পাবেন।'
+                : 'Print the A4 invoice and courier label; Super Admin also receives the internal copy.'}
             </p>
           </div>
 
@@ -2331,11 +2198,7 @@ export function PrintEnginePanel({
                 </p>
               </div>
             </div>
-            <p className="mt-3 text-xs text-muted">
-              {bn
-                ? '৪×৬ থার্মাল: শুধু কুরিয়ার লেবেল। লোগো ও নাম স্টোর ডিজাইন সেটিংস থেকে আসে; পরিবর্তন সেভ করে রিলোড করুন। লোগো লোড না হলে নামের প্রথম অক্ষর দেখাবে। রঙ প্রিন্টার ও প্রিন্ট ডায়ালগের ওপর নির্ভর করে—থার্মাল সাধারণত সাদা-কালো।'
-                : '4×6 thermal: courier label only. Logo and name come from store design settings; save changes and reload. If the logo cannot load, the first letter is used. Colors depend on your printer and print dialog; thermal is usually monochrome.'}
-            </p>
+            <p className="mt-3 text-xs text-muted">{bn ? 'পৃষ্ঠা ১: গ্রাহক ও কুরিয়ার। পৃষ্ঠা ২: শুধু সুপার অ্যাডমিনের অভ্যন্তরীণ কপি।' : 'Page 1: customer and courier. Page 2: Super Admin internal copy.'}</p>
           </div>
 
           <Card surface="bg" padding="md" className="space-y-3 print:hidden">
@@ -2596,70 +2459,8 @@ export function PrintEnginePanel({
                   </select>
                 </div>
 
-                {/* Layout Mode Toggle */}
-                <div className="flex items-center gap-1.5 bg-surface border border-border rounded-[var(--radius-sm)] px-2 min-h-[44px] lg:min-h-[36px] lg:col-span-3">
-                  <label htmlFor={`${idPrefix}-queue-layout`} className="sr-only">
-                    {bn ? 'কাগজের ধরন' : 'Paper layout mode'}
-                  </label>
-                  <FileText className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
-                  <select
-                    id={`${idPrefix}-queue-layout`}
-                    value={layoutMode}
-                    onChange={(e) =>
-                      setLayoutMode(e.target.value as 'a4_3part' | 'thermal_4x6')
-                    }
-                    className="w-full min-h-[44px] lg:min-h-[36px] py-1.5 text-base lg:text-xs bg-transparent text-ink font-bold border-0 focus:ring-0 cursor-pointer"
-                  >
-                    <option value="a4_3part">
-                      {bn ? 'A4 ইনভয়েস ও লেবেল' : 'A4 invoice and labels'}
-                    </option>
-                    <option value="thermal_4x6">
-                      {bn ? '৪×৬ থার্মাল কুরিয়ার স্টিকার' : '4×6 thermal courier label'}
-                    </option>
-                  </select>
-                </div>
               </div>
-
-              {layoutMode === 'a4_3part' && (
-                <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs border-t border-border pt-2">
-                  <legend className="text-xs font-semibold text-ink mb-1">
-                    {bn ? 'প্রিন্টের অংশ' : 'Parts to print'}
-                  </legend>
-                  {partOptions.map(({ index, label }) => (
-                    <label
-                      key={index}
-                      className="inline-flex items-center gap-1.5 min-h-[44px] lg:min-h-0 cursor-pointer select-none"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={effectiveVisibleParts[index]}
-                        onChange={(e) =>
-                          setVisibleParts((parts) =>
-                            parts.map((value, i) =>
-                              i === index ? e.target.checked : value
-                            )
-                          )
-                        }
-                        className="accent-ink"
-                      />
-                      <span>{label}</span>
-                    </label>
-                  ))}
-                  {!isSuperAdmin && (
-                    <span className="text-[11px] text-muted">
-                      {bn
-                        ? '(অভ্যন্তরীণ কপি শুধু সুপার অ্যাডমিনের জন্য)'
-                        : '(Internal copy restricted to Super Admin)'}
-                    </span>
-                  )}
-                </fieldset>
-              )}
-
-              <p className="text-xs text-muted">
-                {bn
-                  ? 'প্রতি অর্ডার এক পৃষ্ঠায় ফিট করা হবে। অতি বেশি তথ্য থাকলে লেখা না কেটে পৃথক অংশ প্রিন্ট করতে বলা হবে। ডায়ালগে সঠিক কাগজের আকার ও ১০০% স্কেল বেছে নিন।'
-                  : 'Each order is fitted to one page. If it cannot fit legibly, select fewer parts instead of clipping data. Choose the correct paper size and 100% scale in the print dialog.'}
-              </p>
+              <p className="text-xs text-muted">{isSuperAdmin ? (bn ? 'পৃষ্ঠা ১: ইনভয়েস ও স্টিকার · পৃষ্ঠা ২: অভ্যন্তরীণ সারাংশ। লেনদেন ও কার্যক্রমসহ পূর্ণ রিপোর্টের জন্য PDF ডাউনলোড করুন।' : 'Page 1: invoice and sticker · Page 2: internal summary. Download the PDF for the full report, including transactions and activity.') : (bn ? 'পৃষ্ঠা ১: ইনভয়েস ও স্টিকার' : 'Page 1: invoice and sticker')}. {bn ? 'তথ্য বেশি হলে ধারাবাহিক পাতার জন্য PDF ডাউনলোড করুন।' : 'For lengthy orders, download the PDF for continuation pages.'}</p>
 
               {/* Row 2: Selection Counters & Direct Print Trigger Buttons */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
@@ -2711,19 +2512,11 @@ export function PrintEnginePanel({
                     className="min-h-[44px] lg:min-h-[38px]"
                     onClick={() => void handlePrint()}
                     disabled={
-                      activeSlipsToPrint.length === 0 ||
-                      loadingSlips ||
-                      (layoutMode === 'a4_3part' && !effectiveVisibleParts.some(Boolean))
+                      activeSlipsToPrint.length === 0 || loadingSlips
                     }
                     leftIcon={<Printer className="w-4 h-4" aria-hidden="true" />}
                   >
-                    {layoutMode === 'a4_3part'
-                      ? bn
-                        ? `A4 ইনভয়েস প্রিন্ট (${formatLocaleNumber(activeSlipsToPrint.length, locale)})`
-                        : `Print A4 Slips (${activeSlipsToPrint.length})`
-                      : bn
-                      ? `৪×৬ থার্মাল প্রিন্ট (${formatLocaleNumber(activeSlipsToPrint.length, locale)})`
-                      : `Print 4×6 Thermal (${activeSlipsToPrint.length})`}
+                    {bn ? `A4 প্রিন্ট (${formatLocaleNumber(activeSlipsToPrint.length, locale)})` : `Print A4 (${activeSlipsToPrint.length})`}
                   </Button>
                 </div>
               </div>
@@ -2832,7 +2625,6 @@ export function PrintEnginePanel({
              ==================================================================== */}
           <PrintableSlipsDocument
             slips={activeSlipsToPrint}
-            layoutMode={layoutMode}
             visibleParts={effectiveVisibleParts}
             printConfig={printConfig}
             siteSettings={siteSettings}
@@ -3341,42 +3133,13 @@ export function PrintEnginePanel({
               </h2>
               <p className="text-xs text-muted">
                 {bn
-                  ? 'ইনভয়েসের প্রতিটি অংশের শিরোনাম, পেপার সাইজ এবং গ্রাহক ফুটনোট নিয়ন্ত্রণ করুন।'
-                  : 'Configure copy headings, default paper size, height targets, and customer footnotes.'}
+                  ? 'ইনভয়েসের অংশের শিরোনাম ও গ্রাহক ফুটনোট নিয়ন্ত্রণ করুন।'
+                  : 'Configure copy headings, height targets, and customer footnotes.'}
               </p>
             </div>
 
             <form onSubmit={handleSaveTemplateConfig} className="space-y-4">
-              <label
-                htmlFor={`${idPrefix}-tpl-default-mode`}
-                className="block text-sm font-medium text-ink"
-              >
-                {bn ? 'ডিফল্ট কাগজ' : 'Default paper'}
-                <select
-                  id={`${idPrefix}-tpl-default-mode`}
-                  className="block w-full mt-1 min-h-[44px] lg:min-h-[38px] text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
-                  value={printConfig.defaultMode}
-                  onChange={(e) =>
-                    setPrintConfig((p) => ({
-                      ...p,
-                      defaultMode: e.target.value as PrintTemplateConfig['defaultMode'],
-                    }))
-                  }
-                >
-                  <option value="a4_3part">
-                    {bn ? 'A4 — ৩ অংশ' : 'A4 — 3 parts'}
-                  </option>
-                  <option value="thermal_4x6">
-                    {bn ? '৪ × ৬ ইঞ্চি — থার্মাল' : '4 × 6 inch — Thermal'}
-                  </option>
-                </select>
-              </label>
-
-              <p className="text-xs text-muted">
-                {bn
-                  ? 'অংশের উচ্চতা লক্ষ্য হিসেবে ব্যবহৃত হয় (৬০–১২০ মিমি)। তথ্য স্পষ্টভাবে এক পাতায় না ধরলে প্রিন্ট বন্ধ হবে—কম অংশ বেছে আলাদা কপি প্রিন্ট করুন।'
-                  : 'Part heights are targets (60–120 mm). If the content cannot fit legibly on one page, printing stops; select fewer parts and print separate copies.'}
-              </p>
+              <p className="text-xs text-muted">{bn ? 'A4: প্রথম পাতায় ইনভয়েস ও স্টিকার; দ্বিতীয় পাতায় অভ্যন্তরীণ কপি।' : 'A4: invoice and sticker on page 1; internal copy on page 2.'}</p>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <Input

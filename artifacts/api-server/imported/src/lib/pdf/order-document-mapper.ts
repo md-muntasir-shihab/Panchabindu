@@ -157,6 +157,7 @@ export interface Page2MapOptions {
   brandNameBn?: string;
   checklistItemsBn: string[];
   orderStatus?: string;
+  orderCreatedAt?: string;
   packagingStatusBn?: string;
   holdingPolicyBn?: string;
   activityLog?: Array<{ actionCode: string; summaryBn: string; actorUsername: string; createdAt: string }>;
@@ -233,7 +234,7 @@ export function mapSlipToPage2Input(
   const a = slip.accountingSummary;
   return {
     orderNo: slip.orderNo,
-    createdAtIso: slip.createdAt ?? new Date().toISOString(),
+    createdAtIso: slip.createdAt ?? options.orderCreatedAt ?? '',
     orderStatus: slip.orderStatus ?? options.orderStatus,
     orderSource: slip.orderSource,
     callStatus: slip.callStatus,
