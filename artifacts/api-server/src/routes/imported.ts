@@ -8,6 +8,9 @@ import * as passwordReset from '../../imported/app/api/auth/password-reset/route
 import * as emergency from '../../imported/app/api/admin/emergency/route';
 import * as brandMedia from '../../imported/app/api/admin/brand-media/route';
 import * as workspace from '../../imported/app/api/admin/workspace/route';
+import * as smsGateway from '../../imported/app/api/admin/sms-gateway/route';
+import * as smsGatewayDispatch from '../../imported/app/api/admin/sms-gateway/dispatch/route';
+import * as smsGatewayStatus from '../../imported/app/api/admin/sms-gateway/status/route';
 import * as abandoned from '../../imported/app/api/cart/abandoned/route';
 import * as adminAnalytics from '../../imported/app/api/admin/analytics/route';
 import * as adminAnalyticsVisibility from '../../imported/app/api/admin/analytics/visibility/route';
@@ -49,6 +52,7 @@ import * as adminVendorPayouts from '../../imported/app/api/admin/vendor-payouts
 import * as adminVendorCommissions from '../../imported/app/api/admin/vendor-commissions/route';
 import * as webhook from '../../imported/app/api/webhooks/courier/route';
 import * as courierStatusCron from '../../imported/app/api/cron/courier-status/route';
+import * as smsGatewayCron from '../../imported/app/api/cron/sms-gateway/route';
 import { pageData, manifest, sitemap, robots } from './page-data';
 
 type Handler = (request: ApiRequest, context: { params: Promise<Record<string, string>> }) => Promise<Response>;
@@ -204,12 +208,15 @@ const routes: Array<[string, Record<string, unknown>]> = [
   ['/api/account/orders/:orderNo/invoice', accountInvoice],
   ['/api/account/orders', account], ['/api/admin/auth', adminAuth],
   ['/api/auth/password-reset', passwordReset],
+  ['/api/admin/sms-gateway/dispatch', smsGatewayDispatch],
+  ['/api/admin/sms-gateway/status', smsGatewayStatus],
+  ['/api/admin/sms-gateway', smsGateway],
   ['/api/admin/emergency', emergency], ['/api/admin/brand-media', brandMedia], ['/api/admin/workspace', workspace],
   ['/api/admin/system-health', adminSystemHealth], ['/api/admin/analytics', adminAnalytics],
   ['/api/admin/analytics/visibility', adminAnalyticsVisibility],
   ['/api/admin/customer-privacy', adminCustomerPrivacy],
   ['/api/analytics/ingest', analyticsIngest],
-  ['/api/cron/analytics-maintenance', analyticsMaintenance],
+  ['/api/cron/analytics-maintenance', analyticsMaintenance], ['/api/cron/sms-gateway', smsGatewayCron],
   ['/api/cart/abandoned', abandoned], ['/api/catalog/import', catalogImport],
   ['/api/media/:assetId', mediaAsset], ['/api/media', media],
   ['/api/orders/cancellation-request', cancellation], ['/api/orders/return-request', returns],

@@ -45,3 +45,6 @@ Exercise test suite with approved browser tooling on isolated data; verify migra
 
 ### 2026-12-09 Orders Grid পুনঃপরীক্ষা
 Available orders পরিবর্তনে পূর্বনির্বাচিত ID আর না থাকলে queue এখন ফাঁকা থাকে; সব অর্ডার নীরবে নির্বাচন হয় না। Shared print panel-এর UI suite 9/9, root typecheck ও build সফল। বাস্তব browser pagination এবং printer যাচাই হয়নি।
+
+### 2026-12-09 Customer invoice/payment follow-up
+Customer copy now shows the stored payment reference; only the super-admin internal page includes payment submissions and staff review notes. Submitted amounts are not substituted for verified totals. See `customer-invoice-reviews-payment-2026-12-09.md` for ownership, disclosure, archived snapshot and testing limitations.

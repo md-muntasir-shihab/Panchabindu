@@ -317,6 +317,7 @@ export interface PublicOrderTrackingDTO {
 }
 
 export interface AuthenticatedCustomerOrderDTO extends PublicOrderTrackingDTO {
+  reviewProducts?: Array<{ slug: string; name: string }>;
   streetAddress: string;
   landmark: string | null;
 }
@@ -2459,6 +2460,10 @@ export function getAuthenticatedCustomerOrders(sessionToken: string | undefined)
     )
     .map((o) => ({
       ...mapOrderRowToPublicTrackingDTO(o, state.orderLines.filter((l) => l.orderId === o.id)),
+      reviewProducts: o.status === 'delivered' ? Array.from(new Set(state.orderLines.filter((line) => line.orderId === o.id).map((line) => line.productId))).flatMap((productId) => {
+        const product = state.products.find((p) => p.productId === productId);
+        return product ? [{ slug: product.slug, name: product.nameBn }] : [];
+      }) : [],
       streetAddress: o.streetAddress,
       landmark: o.landmark || null,
     }));

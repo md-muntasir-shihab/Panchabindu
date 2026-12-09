@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-sms-route-'));
+process.chdir(fixture);
+process.env.NODE_ENV = 'test';
+process.env.PANCHABINDU_PERSISTENCE = 'json';
+process.env.CREDENTIALS_ENCRYPTION_KEY = 'isolated-synthetic-credentials-key-test-2026';
+process.env.SESSION_SECRET = 'isolated-synthetic-session-secret-key-test-2026';
+const { ApiRequest } = await import('../http');
+const { createAdminSession } = await import('../security/crypto-session');
+const { readAdminStore, writeAdminStore } = await import('../admin/admin-store');
+const { GET, POST } = await import('../../../app/api/admin/sms-gateway/route');
+const { withRuntimePersistence } = await import('../db/runtime-persistence');
+const { readPhase4CStore, writePhase4CStore } = await import('../admin/phase4c-service');
+const { POST: dispatch } = await import('../../../app/api/admin/sms-gateway/dispatch/route');
+const { POST: status } = await import('../../../app/api/admin/sms-gateway/status/route');
+const { GET: cron } = await import('../../../app/api/cron/sms-gateway/route');
+process.env.CRON_SECRET = 'synthetic-cron-secret-for-tests-only';
+const store = readAdminStore();
+for (const user of store.users) if (user.userId === 'usr-super-admin' || user.userId === 'usr-marketing-01') { user.mustChangePassword = false; user.totpEnrolled = true; }
+writeAdminStore(store);
+const admin = createAdminSession({ userId: 'usr-super-admin', username: 'synthetic-admin', roleSlug: 'super_admin' });
+const staff = createAdminSession({ userId: 'usr-marketing-01', username: 'synthetic-staff', roleSlug: 'marketing_manager' });
+function req(method: string, body?: unknown, token?: string, csrf?: string, origin = 'http://localhost') {
+  return new ApiRequest('http://localhost/api/admin/sms-gateway', { method, headers: { host: 'localhost', origin, ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { cookie: `bg_admin_session=${token}` } : {}), ...(csrf ? { 'x-csrf-token': csrf } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+}
+
+test('credentials and queue are super-admin only, CSRF protected, encrypted, and never returned', async () => {
+  assert.equal((await GET(req('GET'))).status, 403);
+  assert.equal((await GET(req('GET', undefined, staff.token))).status, 403);
+  assert.equal((await POST(req('POST', { action: 'save_credentials', username: 'synthetic-user', password: 'synthetic-password' }, admin.token))).status, 403);
+  assert.equal((await POST(req('POST', { action: 'save_credentials', username: 'synthetic-user', password: 'synthetic-password' }, admin.token, admin.csrfToken, 'https://evil.example'))).status, 403);
+  const saved = await POST(req('POST', { action: 'save_credentials', username: 'synthetic-user', password: 'synthetic-password' }, admin.token, admin.csrfToken));
+  assert.equal(saved.status, 200, await saved.clone().text());
+  const body = await saved.text();
+  assert.doesNotMatch(body, /synthetic-password|synthetic-user|encrypted/);
+  assert.match(body, /"configured":true/);
+  const raw = fs.readFileSync(path.join(fixture, '.data/erp-phase4c-store.json'), 'utf8');
+  assert.doesNotMatch(raw, /synthetic-password|synthetic-user/);
+  assert.ok(readAdminStore().auditLogs.some((entry) => entry.actionCode === 'SMS_GATEWAY_CREDENTIALS_SAVED'));
+  const message = { action: 'queue', idempotencyKey: 'synthetic-request-1234', phone: '+8801712345678', text: 'secret synthetic text', consentConfirmed: true, consentEvidence: 'recorded synthetic consent' };
+  const queued = await POST(req('POST', message, admin.token, admin.csrfToken));
+  assert.equal(queued.status, 200, await queued.clone().text());
+  const data = await queued.json();
+  assert.equal(data.message.status, 'queued');
+  assert.equal(data.workerEnabled, true);
+  assert.doesNotMatch(JSON.stringify(data), /secret synthetic text|8801712345678|encryptedPayload/);
+  const retry = await POST(req('POST', message, admin.token, admin.csrfToken));
+  assert.equal((await retry.json()).message.id, data.message.id);
+  assert.equal((await dispatch(new ApiRequest('http://localhost/api/admin/sms-gateway/dispatch', { method: 'POST', headers: { origin: 'http://localhost', 'content-type': 'application/json' }, body: JSON.stringify({ id: data.message.id }) }))).status, 403);
+  let calls = 0;
+  const previousFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, init) => { calls++; assert.equal(url, 'https://api.sms-gate.app/3rdparty/v1/messages'); const payload = JSON.parse(String(init?.body)); return Response.json({ id: payload.id, state: 'Pending' }, { status: 202 }); };
+    const sendReq = () => new ApiRequest('http://localhost/api/admin/sms-gateway/dispatch', { method: 'POST', headers: { origin: 'http://localhost', host: 'localhost', cookie: `bg_admin_session=${admin.token}`, 'x-csrf-token': admin.csrfToken, 'content-type': 'application/json' }, body: JSON.stringify({ id: data.message.id }) });
+    await withRuntimePersistence(() => { const settings = readPhase4CStore(); settings.automationKillSwitchActive = true; writePhase4CStore(settings); });
+    assert.equal((await dispatch(sendReq())).status, 409);
+    assert.equal(calls, 0);
+    await withRuntimePersistence(() => { const settings = readPhase4CStore(); settings.automationKillSwitchActive = false; writePhase4CStore(settings); });
+    const responses = await Promise.all([dispatch(sendReq()), dispatch(sendReq())]);
+    assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
+    assert.equal(calls, 1);
+    const sentResult = await responses.find((r) => r.status === 200)!.json();
+    assert.equal(sentResult.message.status, 'accepted');
+    globalThis.fetch = async (url) => { assert.equal(url, `https://api.sms-gate.app/3rdparty/v1/messages/${data.message.id}`); return Response.json({ id: data.message.id, state: 'Delivered' }); };
+    const statusReq = new ApiRequest('http://localhost/api/admin/sms-gateway/status', { method: 'POST', headers: { origin: 'http://localhost', host: 'localhost', cookie: `bg_admin_session=${admin.token}`, 'x-csrf-token': admin.csrfToken, 'content-type': 'application/json' }, body: JSON.stringify({ id: data.message.id }) });
+    const checked = await status(statusReq);
+    assert.equal(checked.status, 200, await checked.clone().text());
+    assert.equal((await checked.json()).message.status, 'delivered');
+  } finally { globalThis.fetch = previousFetch; }
+  const next = await POST(req('POST', { ...message, idempotencyKey: 'synthetic-request-4567' }, admin.token, admin.csrfToken));
+  const nextData = await next.json();
+  const cancelled = await POST(req('POST', { action: 'cancel', id: nextData.message.id }, admin.token, admin.csrfToken));
+  assert.equal((await cancelled.json()).message.status, 'cancelled');
+  const revoked = await POST(req('POST', { action: 'revoke_credentials' }, admin.token, admin.csrfToken));
+  assert.equal((await revoked.json()).configured, false);
+});
+test('background worker is opt-in, authenticated, and claims only once', async () => {
+  const workerReq = (key?: string) => new ApiRequest('http://localhost/api/cron/sms-gateway', { headers: key ? { authorization: `Bearer ${key}` } : {} });
+  assert.equal((await cron(workerReq())).status, 401);
+  assert.equal((await cron(workerReq('wrong'))).status, 401);
+  assert.equal((await cron(workerReq(process.env.CRON_SECRET))).status, 200);
+  const credentials = await POST(req('POST', { action: 'save_credentials', username: 'synthetic-user', password: 'synthetic-password' }, admin.token, admin.csrfToken));
+  assert.equal(credentials.status, 200);
+  const message = { action: 'queue', idempotencyKey: 'synthetic-worker-1234', phone: '+8801712345678', text: 'synthetic worker', consentConfirmed: true, consentEvidence: 'synthetic consent note' };
+  const queued = await POST(req('POST', message, admin.token, admin.csrfToken));
+  const item = (await queued.json()).message;
+  assert.equal((await cron(workerReq(process.env.CRON_SECRET))).status, 200);
+  const before = await GET(req('GET', undefined, admin.token));
+  assert.equal((await before.json()).messages.find((entry: { id: string }) => entry.id === item.id).status, 'queued');
+  assert.equal((await POST(req('POST', { action: 'set_background', enabled: true }, staff.token, staff.csrfToken))).status, 403);
+  assert.equal((await POST(req('POST', { action: 'set_background', enabled: true }, admin.token, admin.csrfToken))).status, 200);
+  let calls = 0; const previous = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, init) => { calls++; assert.equal(url, 'https://api.sms-gate.app/3rdparty/v1/messages'); const payload = JSON.parse(String(init?.body)); return Response.json({ id: payload.id, state: 'Pending' }, { status: 202 }); };
+    await withRuntimePersistence(() => { const settings = readPhase4CStore(); settings.automationKillSwitchActive = true; writePhase4CStore(settings); });
+    assert.equal((await cron(workerReq(process.env.CRON_SECRET))).status, 200);
+    assert.equal(calls, 0);
+    await withRuntimePersistence(() => { const settings = readPhase4CStore(); settings.automationKillSwitchActive = false; writePhase4CStore(settings); });
+    const responses = await Promise.all([cron(workerReq(process.env.CRON_SECRET)), cron(workerReq(process.env.CRON_SECRET))]);
+    assert.ok(responses.every((r) => r.status === 200));
+    assert.equal(calls, 1);
+    const after = await GET(req('GET', undefined, admin.token));
+    assert.equal((await after.json()).messages.find((entry: { id: string }) => entry.id === item.id).status, 'accepted');
+  } finally { globalThis.fetch = previous; }
+  assert.equal((await POST(req('POST', { action: 'set_background', enabled: false }, admin.token, admin.csrfToken))).status, 200);
+});
+test.after(() => fs.rmSync(fixture, { recursive: true, force: true }));

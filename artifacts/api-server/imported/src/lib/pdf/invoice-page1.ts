@@ -161,7 +161,7 @@ export interface InvoicePage1Input {
     codCollectablePoisha: number;
     promoCode?: string | null;
   };
-  payment: { methodBn: string; statusBn: string };
+  payment: { methodBn: string; statusBn: string; reference?: string | null };
   items: Array<{
     nameBn: string;
     variantBn: string;
@@ -735,6 +735,7 @@ function drawTotals(
   const rightHeight = rows.length * 11 + (input.totals.promoCode ? 10 : 0) + 27 + 22 + 6;
   const leftHeight = 13 + Math.max(1, wrapText(font, sanitizeText(input.payment.methodBn), 8.5, leftWidth).length) * 12 +
     Math.max(1, wrapText(font, sanitizeText(input.payment.statusBn), 8, leftWidth).length) * 11 +
+    (input.payment.reference ? Math.max(1, wrapText(font, sanitizeText(`পেমেন্ট রেফারেন্স: ${input.payment.reference}`), 8, leftWidth).length) * 11 : 0) +
     (input.orderStatusBn ? Math.max(1, wrapText(font, `অর্ডার স্ট্যাটাস: ${sanitizeText(input.orderStatusBn)}`, 7.5, leftWidth).length) * 11 : 0) +
     (noteLines.length ? 18 + noteLines.length * 10 : 0);
   const blockHeight = Math.max(rightHeight, leftHeight) + 8;
@@ -746,6 +747,7 @@ function drawTotals(
     writer.keyValue('ক্যাশ অন ডেলিভারি (COD)', money(input.totals.codCollectablePoisha));
     writer.keyValue('পেমেন্ট পদ্ধতি', input.payment.methodBn);
     writer.keyValue('পেমেন্ট স্ট্যাটাস', input.payment.statusBn);
+    if (input.payment.reference) writer.keyValue('পেমেন্ট রেফারেন্স', input.payment.reference);
     if (input.orderStatusBn) writer.keyValue('অর্ডার স্ট্যাটাস', input.orderStatusBn);
     if (input.notesBn) { writer.sectionTitle('বিশেষ নির্দেশনা', writer.palette.brand, writer.palette.brandWash); writer.paragraph(input.notesBn, { fontSize: 8.5 }); }
     writer.gap(10);
@@ -842,6 +844,11 @@ function drawTotals(
     maxWidth: leftWidth,
   });
   leftY = statusDraw.lastBaselineY;
+  if (input.payment.reference) {
+    leftY -= 11;
+    const referenceDraw = drawBanglaText(page, font, `পেমেন্ট রেফারেন্স: ${input.payment.reference}`, { x: M, y: leftY, fontSize: 8, color: INK, maxWidth: leftWidth });
+    leftY = referenceDraw.lastBaselineY;
+  }
   if (input.orderStatusBn) {
     leftY -= 11;
     drawBanglaText(page, font, `অর্ডার স্ট্যাটাস: ${input.orderStatusBn}`, {

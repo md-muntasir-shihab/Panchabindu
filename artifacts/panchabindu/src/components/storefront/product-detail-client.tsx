@@ -697,7 +697,7 @@ export function ProductDetailClient({
         </div>
 
         {/* Verified Customer Reviews */}
-        <section className="space-y-5 border-t border-border pt-10">
+        <section id="reviews" className="space-y-5 border-t border-border pt-10">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-display text-xl sm:text-2xl font-bold text-ink">
               {locale === 'bn'
@@ -837,8 +837,8 @@ export function ProductDetailClient({
           <Input
             label={
               locale === 'bn'
-                ? 'অর্ডার করা মোবাইল নম্বর (ভেরিফাইড ব্যাজের জন্য) *'
-                : 'Order Mobile Number (For Verified Badge) *'
+                ? 'মোবাইল নম্বর * (ভেরিফায়েড ব্যাজ লগইন করা অ্যাকাউন্টের ডেলিভারিকৃত অর্ডার থেকে নির্ধারিত হয়)'
+                : 'Mobile number * (verified badge requires a delivered order in your signed-in account)'
             }
             value={revPhone}
             onChange={(e) => setRevPhone(e.target.value)}

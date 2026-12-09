@@ -98,6 +98,7 @@ export interface CustomerSafeSlipPartDTO {
   trackingUrl: string;
   paymentMethod: string;
   paymentStatus: string;
+  paymentReference?: string | null;
   subtotalPoisha: Poisha;
   discountPoisha: Poisha;
   deliveryChargePoisha: Poisha;
@@ -163,6 +164,7 @@ export interface InternalSlipPart3DTO {
   paymentMethod?: string;
   paymentStatus?: string;
   manualPaymentTrxId?: string | null;
+  paymentSubmissions?: Array<{ trxId: string; provider?: string; amountPoisha: number; status: string; reviewNote?: string | null }>;
   customerName?: string;
   customerPhone?: string;
   customerFullAddressBn?: string;
@@ -803,6 +805,7 @@ export function generateOrderPrintSlips(
       trackingUrl: `https://bongoconsign.bd/order-tracking/${ord.secureTrackingToken ?? ord.orderNo}`,
       paymentMethod: ord.paymentMethod,
       paymentStatus: ord.paymentStatus,
+      paymentReference: ctx.roleSlug === 'vendor' ? null : ord.manualPaymentTrxId ?? null,
       subtotalPoisha: ord.subtotalPoisha,
       discountPoisha: ord.discountPoisha,
       deliveryChargePoisha: ord.deliveryChargePoisha,
@@ -1010,6 +1013,7 @@ export function generateOrderPrintSlips(
       paymentMethod: ord.paymentMethod,
       paymentStatus: ord.paymentStatus,
       manualPaymentTrxId: ord.manualPaymentTrxId,
+      paymentSubmissions: (erpState.manualBkashSubmissions ?? []).filter((submission) => submission.orderNo === ord.orderNo).map((submission) => ({ trxId: submission.trxId, provider: submission.provider, amountPoisha: submission.submittedAmountPoisha, status: submission.status, reviewNote: submission.reviewNoteBn })),
       customerName: ord.customerName,
       customerPhone:
         ctx.roleSlug === 'vendor' && ctx.maskCustomerPiiForVendor

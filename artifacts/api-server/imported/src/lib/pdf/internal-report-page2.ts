@@ -137,6 +137,7 @@ export interface InternalReportPage2Input {
   paymentMethod?: string;
   paymentStatus?: string;
   manualPaymentTrxId?: string | null;
+  paymentSubmissions?: Array<{ trxId: string; provider?: string; amountPoisha: number; status: string; reviewNote?: string | null }>;
   customerName?: string;
   customerPhone?: string;
   customerFullAddressBn?: string;
@@ -384,6 +385,12 @@ function drawCourier(writer: PageWriter, input: InternalReportPage2Input, design
 
 function drawTransactions(writer: PageWriter, input: InternalReportPage2Input, design: PdfDesignSettings): void {
   writer.sectionTitle(design.labels.page2Transactions, writer.palette.brand, writer.palette.brandWash);
+  for (const payment of input.paymentSubmissions ?? []) {
+    writer.keyValue('পেমেন্ট রেফারেন্স', payment.trxId);
+    writer.keyValue('পদ্ধতি / যাচাই', `${payment.provider ?? '—'} / ${payment.status}`);
+    writer.keyValue('জমা দেওয়া পরিমাণ', money(payment.amountPoisha));
+    if (payment.reviewNote) writer.keyValue('যাচাই নোট (অভ্যন্তরীণ)', payment.reviewNote);
+  }
   const t = input.transactionInfo;
   if (t) {
     if (t.trxId) writer.keyValue('ট্রানজ্যাকশন আইডি', t.trxId);

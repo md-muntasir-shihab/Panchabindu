@@ -1,4 +1,5 @@
 'use client';
+import { renderQuickOrderTemplate } from './order-message-template';
 import { ForgotPasswordForm } from '@/components/auth/forgot-password';
 import { AccountSecurity } from '@/components/security/account-security';
 import { localizedField } from '@/lib/i18n/ui-text';
@@ -1863,28 +1864,16 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     ord: EnrichedOrderRow,
     type: 'tracking_link' | 'order_confirmed' | 'delivered' | 'advance_reminder'
   ) => {
-    const bn = locale === 'bn';
-    const name = ord.customerName || (bn ? 'সম্মানিত গ্রাহক' : 'Valued customer');
-    const brand = (bn ? siteSettings.brandNameBn : siteSettings.brandNameEn) || 'Panchabindu';
-    const number = ord.orderNo || '—';
-    const total = typeof ord.totalPayablePoisha === 'number' ? formatPoishaToBdt(ord.totalPayablePoisha, locale) : '—';
-    const due = typeof ord.codCollectablePoisha === 'number' ? formatPoishaToBdt(ord.codCollectablePoisha, locale) : '—';
-    const statusUrl = getOrderStatusUrl(ord);
-    const items = ord.items?.map(i => `• ${i.productNameBn} (${i.variantTitleBn}) × ${i.quantity}`).join('\n');
-    const greeting = bn ? `প্রিয় ${name},` : `Dear ${name},`;
-    let subject: string;
-    if (type === 'tracking_link') subject = bn ? 'আপনার অর্ডারের বর্তমান অবস্থা দেখুন।' : 'Please check the current status of your order.';
-    else if (type === 'delivered') subject = bn ? 'আপনার অর্ডার সম্পর্কে আমাদের সঙ্গে যোগাযোগ করার জন্য ধন্যবাদ।' : 'Thank you for your order.';
-    else if (type === 'advance_reminder') subject = bn ? 'আপনার অর্ডারের পেমেন্ট বিষয়ে আমাদের সঙ্গে যোগাযোগ করুন।' : 'Please contact us regarding payment for your order.';
-    else subject = bn ? 'আপনার অর্ডারের তথ্য নিচে দেওয়া হলো।' : 'Your order details are below.';
-    const lines = [greeting, '', subject, `${bn ? 'অর্ডার নম্বর' : 'Order number'}: ${number}`];
-    if (items) lines.push(`${bn ? 'পণ্য' : 'Items'}:\n${items}`);
-    lines.push(`${bn ? 'মোট' : 'Total'}: ${total}`, `${bn ? 'বকেয়া' : 'Outstanding'}: ${due}`);
-    if (statusUrl) lines.push(`${bn ? 'অর্ডার স্ট্যাটাস' : 'Order status'}: ${statusUrl}`);
-    else if (type === 'tracking_link') lines.push(bn ? 'নিরাপদ স্ট্যাটাস লিংক বর্তমানে পাওয়া যাচ্ছে না।' : 'A secure status link is currently unavailable.');
-    if (siteSettings.supportPhone) lines.push(`${bn ? 'সহায়তা' : 'Support'}: ${siteSettings.supportPhone}`);
-    lines.push('', bn ? 'ধন্যবাদান্তে,' : 'Kind regards,', brand);
-    return lines.join('\n');
+    return renderQuickOrderTemplate(snapshot?.messageTemplates ?? [], type, locale, {
+      customer_name: ord.customerName || '—', order_id: ord.orderNo || '—',
+      brand_name: (locale === 'bn' ? siteSettings.brandNameBn : siteSettings.brandNameEn) || '—',
+      total: typeof ord.totalPayablePoisha === 'number' ? formatPoishaToBdt(ord.totalPayablePoisha, locale) : '—',
+      cod_amount: typeof ord.codCollectablePoisha === 'number' ? formatPoishaToBdt(ord.codCollectablePoisha, locale) : '—',
+      tracking_id: ord.trackingCode || '—', tracking_link: getOrderStatusUrl(ord) || '—',
+      items: ord.items?.map((item) => `${item.productNameBn} (${item.variantTitleBn}) × ${item.quantity}`).join(', ') || '—',
+      support_phone: siteSettings.supportPhone || '—', delivery_days: '—',
+    }) ?? '';
+
   };
 
   const handleOpenMessageStudio = (

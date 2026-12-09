@@ -314,6 +314,7 @@ export interface PublicOrderTrackingDTO {
 }
 
 export interface AuthenticatedCustomerOrderDTO extends PublicOrderTrackingDTO {
+  reviewProducts?: Array<{ slug: string; name: string }>;
   streetAddress: string;
   landmark: string | null;
 }
