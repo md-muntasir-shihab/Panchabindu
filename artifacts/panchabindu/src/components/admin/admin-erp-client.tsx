@@ -1289,18 +1289,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   } | null>(null);
   const [printPreviewOrderNo, setPrintPreviewOrderNo] = React.useState<string | null>(null);
 
-  // Customer Message Studio State
-  const [activeMessageOrder, setActiveMessageOrder] =
-    React.useState<EnrichedOrderRow | null>(null);
-  const [messageTemplateType, setMessageTemplateType] = React.useState<
-    'tracking_link' | 'order_confirmed' | 'delivered' | 'advance_reminder'
-  >('tracking_link');
-  const [messageCustomText, setMessageCustomText] = React.useState('');
-  const [messageCopied, setMessageCopied] = React.useState(false);
-  const [gatewayState, setGatewayState] = React.useState<{ configured: boolean; stopped: boolean; automaticEnabled: boolean } | null>(null);
-  const [gatewayBusy, setGatewayBusy] = React.useState(false);
-  const [gatewayNotice, setGatewayNotice] = React.useState('');
-  const gatewayRequestKey = React.useRef<string | null>(null);
+  // Compose requests handed off to the Messaging Hub (Logs & History tab) — the one place to compose and send a custom message.
+  const [logsCompose, setLogsCompose] = React.useState<{ phone: string; text: string } | null>(null);
 
   // Live Courier Tracking Sync State
   const [isSyncingTracking, setIsSyncingTracking] = React.useState(false);
@@ -1880,7 +1870,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
   };
 
-  const handleOpenMessageStudio = (
+  const handleOpenMessageLogs = (
     ord: EnrichedOrderRow,
     defaultType?:
       | 'tracking_link'
@@ -1888,133 +1878,18 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       | 'delivered'
       | 'advance_reminder'
   ) => {
-    setActiveMessageOrder(ord);
-
-    let tType = defaultType;
-    if (!tType) {
-      if (ord.status === 'delivered') {
-        tType = 'delivered';
-      } else if (
-        ord.trackingCode ||
-        ord.status === 'shipped' ||
-        ord.status === 'out_for_delivery'
-      ) {
-        tType = 'tracking_link';
-      } else {
-        tType = 'order_confirmed';
-      }
-    }
-    setMessageTemplateType(tType);
+    const tType = defaultType
+      ? defaultType
+      : ord.status === 'delivered'
+        ? 'delivered'
+        : ord.trackingCode || ord.status === 'shipped' || ord.status === 'out_for_delivery'
+          ? 'tracking_link'
+          : 'order_confirmed';
     const text = buildOrderMessageText(ord, tType);
-    setMessageCustomText(text);
-    setMessageCopied(false);
-  };
-
-  const handleDispatchCustomerMessage = async (channel: 'wa_me' | 'sms_app' | 'copy_clipboard') => {
-    const text = messageCustomText.trim();
-    if (!text) { setActionFeedback({ type: 'error', text: locale === 'bn' ? 'প্রথমে মেসেজ লিখুন।' : 'Enter a message first.' }); return; }
-    if (channel === 'copy_clipboard') {
-      try {
-        await navigator.clipboard.writeText(text);
-        setMessageCopied(true);
-        setTimeout(() => setMessageCopied(false), 3000);
-        setActionFeedback({ type: 'success', text: locale === 'bn' ? 'মেসেজ কপি হয়েছে; পাঠানো হয়নি।' : 'Message copied; it has not been sent.' });
-      } catch { setActionFeedback({ type: 'error', text: locale === 'bn' ? 'কপি করা যায়নি; লেখা নির্বাচন করে কপি করুন।' : 'Copy failed; select and copy the text manually.' }); }
-      return;
-    }
-    const phone = normalizeBdPhone(activeMessageOrder?.customerPhone ?? '');
-    if (!phone) { setActionFeedback({ type: 'error', text: locale === 'bn' ? 'সঠিক গ্রাহক মোবাইল নম্বর প্রয়োজন।' : 'A valid customer mobile number is required.' }); return; }
-    if (channel === 'wa_me') {
-      // Open synchronously in the click gesture: awaiting an API request here is blocked as a popup.
-      window.open(`https://wa.me/88${phone}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
-    } else {
-      window.location.href = `sms:${phone}?body=${encodeURIComponent(text)}`;
-    }
-    setActionFeedback({ type: 'success', text: locale === 'bn' ? 'মেসেজ অ্যাপ খোলার অনুরোধ করা হয়েছে। সেখানে পাঠানো নিশ্চিত করুন।' : 'Requested the messaging app. Confirm sending there.' });
-  };
-
-  const loadGatewayState = React.useCallback(async () => {
-    try {
-      const response = await adminFetch('/api/admin/sms-gateway', { cache: 'no-store' });
-      if (!response.ok) { setGatewayState(null); return; }
-      const data = await response.json() as { configured?: boolean; stopped?: boolean; automaticEnabled?: boolean };
-      setGatewayState({ configured: data.configured === true, stopped: data.stopped === true, automaticEnabled: data.automaticEnabled === true });
-    } catch {
-      setGatewayState(null);
-    }
-  }, []);
-
-  React.useEffect(() => {
-    if (activeMessageOrder) void loadGatewayState();
-  }, [activeMessageOrder, loadGatewayState]);
-
-  const requireGatewayOrderPhone = () => {
-    const phone = normalizeBdPhone(activeMessageOrder?.customerPhone ?? '');
-    return phone ? `+88${phone}` : null;
-  };
-
-  const handleAndroidGatewaySend = async () => {
-    if (!isSuperAdmin) {
-      setActionFeedback({ type: 'error', text: locale === 'bn' ? 'Android SIM Gateway পাঠাতে Super Admin অনুমতি প্রয়োজন।' : 'Super Admin permission is required for Android SIM gateway sending.' });
-      return;
-    }
-    const text = messageCustomText.trim();
-    if (!text) { setActionFeedback({ type: 'error', text: locale === 'bn' ? 'প্রথমে মেসেজ লিখুন।' : 'Enter a message first.' }); return; }
-    const phone = requireGatewayOrderPhone();
-    if (!phone) { setActionFeedback({ type: 'error', text: locale === 'bn' ? 'সঠিক গ্রাহক মোবাইল নম্বর প্রয়োজন।' : 'A valid customer mobile number is required.' }); return; }
-    if (!window.confirm(locale === 'bn' ? `এই মেসেজটি ${activeMessageOrder?.orderNo ?? 'অর্ডার'} গ্রাহকের নম্বরে Android SIM থেকে পাঠাবেন?` : `Send this message from the connected Android SIM for ${activeMessageOrder?.orderNo ?? 'this order'}?`)) return;
-    setGatewayBusy(true); setGatewayNotice('');
-    if (!gatewayRequestKey.current) gatewayRequestKey.current = crypto.randomUUID();
-    try {
-      const queueResponse = await adminFetch('/api/admin/sms-gateway', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'queue', idempotencyKey: gatewayRequestKey.current, phone, text, consentConfirmed: true, consentEvidence: 'অর্ডার টেবিলের মেসেজ অপশন থেকে Super Admin-এর সরাসরি নির্দেশ (অপারেটর কর্তৃক অনুমোদিত)' }),
-      });
-      const queueResult = await queueResponse.json() as { success?: boolean; code?: string; message?: { id?: string; status?: string } };
-      if (!queueResponse.ok || !queueResult.success || !queueResult.message?.id) {
-        setGatewayNotice(locale === 'bn' ? `Queue করা যায়নি (${queueResult.code || queueResponse.status})।` : `Could not queue the SMS (${queueResult.code || queueResponse.status}).`);
-        return;
-      }
-      const dispatchResponse = await adminFetch('/api/admin/sms-gateway/dispatch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: queueResult.message.id }),
-      });
-      const dispatchResult = await dispatchResponse.json() as { success?: boolean; code?: string; message?: { status?: string } };
-      if (!dispatchResponse.ok || !dispatchResult.success) {
-        setGatewayNotice(locale === 'bn' ? `ফল নিশ্চিত নয় (${dispatchResult.code || dispatchResponse.status}); পুনরায় পাঠানোর আগে Messaging Hub থেকে অবস্থা যাচাই করুন।` : `Outcome unclear (${dispatchResult.code || dispatchResponse.status}); check status in Messaging Hub before retrying.`);
-        return;
-      }
-      gatewayRequestKey.current = null;
-      setGatewayNotice(locale === 'bn' ? `Gateway অবস্থা: ${dispatchResult.message?.status ?? 'accepted'}। গ্রহণ করা মানে ডেলিভারি নয়।` : `Gateway status: ${dispatchResult.message?.status ?? 'accepted'}. Acceptance is not delivery.`);
-      await loadGatewayState();
-    } catch {
-      setGatewayNotice(locale === 'bn' ? 'নেটওয়ার্ক ত্রুটি। একই অনুরোধ আবার চেষ্টা করলে আগের Queue ID ব্যবহার হবে।' : 'Network error. Retrying uses the same queue ID.');
-    } finally {
-      setGatewayBusy(false);
-    }
-  };
-
-  const handleToggleAutomaticOrderStatusSms = async () => {
-    if (!isSuperAdmin) return;
-    const enabled = !gatewayState?.automaticEnabled;
-    if (enabled && !window.confirm(locale === 'bn' ? 'চালু করলে ফোন নম্বর থাকা সব অর্ডারের স্ট্যাটাস পরিবর্তনে ট্রানজেকশনাল SMS পাঠানোর চেষ্টা হবে। আপনি ফোন নম্বরধারী সব অর্ডারের জন্য এটি নির্বাচন করেছেন। চালু করবেন?' : 'Enabling attempts a transactional SMS for every status change on orders with a phone number. You selected this for all phone-number orders. Enable?')) return;
-    setGatewayBusy(true); setGatewayNotice('');
-    try {
-      const response = await adminFetch('/api/admin/sms-gateway', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'set_status_auto', enabled }) });
-      const result = await response.json() as { success?: boolean; code?: string; automaticEnabled?: boolean; configured?: boolean; stopped?: boolean };
-      if (!response.ok || !result.success) {
-        setGatewayNotice(locale === 'bn' ? `স্বয়ংক্রিয় SMS ${enabled ? 'চালু' : 'বন্ধ'} করা যায়নি (${result.code || response.status})।` : `Could not ${enabled ? 'enable' : 'disable'} automatic SMS (${result.code || response.status}).`);
-        return;
-      }
-      setGatewayState({ configured: result.configured === true, stopped: result.stopped === true, automaticEnabled: result.automaticEnabled === true });
-      setGatewayNotice(locale === 'bn' ? (enabled ? 'স্বয়ংক্রিয় অর্ডার-স্ট্যাটাস SMS চালু।' : 'স্বয়ংক্রিয় অর্ডার-স্ট্যাটাস SMS বন্ধ।') : (enabled ? 'Automatic order-status SMS enabled.' : 'Automatic order-status SMS disabled.'));
-    } catch {
-      setGatewayNotice(locale === 'bn' ? 'নেটওয়ার্ক ত্রুটি। আবার চেষ্টা করুন।' : 'Network error. Try again.');
-    } finally {
-      setGatewayBusy(false);
-    }
+    const phone = normalizeBdPhone(ord.customerPhone ?? '');
+    setLogsCompose({ phone: phone ? `+88${phone}` : '', text });
+    setMessagingSubTab('logs');
+    setActiveTab('messaging_hub');
   };
 
   const handleOpenMfsModal = (ord: EnrichedOrderRow) => {
@@ -3640,7 +3515,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             }
             onOpenDispatch={(ord, mode) => openDispatchSheet(ord, mode)}
             onOpenMfs={(ord) => handleOpenMfsModal(ord)}
-            onOpenMessage={(ord) => handleOpenMessageStudio(ord)}
+            onOpenMessage={(ord) => handleOpenMessageLogs(ord)}
             onOpenPrint={(orderNo) => setPrintPreviewOrderNo(orderNo)}
             onOpenDetails={(ord) => openOrderDetailsSheet(ord, 'top')}
             onOpenCustomerProfile={(ord) => { if (ord.orderNo && !isVendor) setCrmOrderNo(ord.orderNo); }}
@@ -4540,6 +4415,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             locale={locale}
             isSuperAdmin={isSuperAdmin}
             initialSubTab={messagingSubTab}
+            logsCompose={logsCompose}
             initialInquiryId={focusedInquiryId}
             inquiries={snapshot.inquiries ?? []}
             users={snapshot.users ?? []}
@@ -4708,7 +4584,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             actionType: 'log_call_attempt',
           })
         }
-        onOpenMessage={(ord) => handleOpenMessageStudio(ord)}
+        onOpenMessage={(ord) => handleOpenMessageLogs(ord)}
         onOpenPrint={(orderNo) => setPrintPreviewOrderNo(orderNo)}
         onFeedback={(fb) => setActionFeedback(fb)}
       />
@@ -4826,226 +4702,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           }}
         />
         </React.Suspense>
-      </ResponsiveSheet>
-
-      {/* =====================================================================
-          2. CUSTOMER MESSAGE STUDIO RESPONSIVE SHEET (WHATSAPP, SMS, LIVE TRACKING)
-         ===================================================================== */}
-      <ResponsiveSheet
-        open={Boolean(activeMessageOrder)}
-        onOpenChange={(open) => {
-          if (!open) setActiveMessageOrder(null);
-        }}
-        title={
-          activeMessageOrder
-            ? `গ্রাহক মেসেজ প্যানেল: ${activeMessageOrder.orderNo}`
-            : 'মেসেজ প্যানেল'
-        }
-      >
-        {activeMessageOrder && (
-          <div className="space-y-4 text-xs">
-            {/* Customer & Order Header Strip */}
-            <div className="p-3 border border-border rounded-[var(--radius-md)] bg-surface flex items-center justify-between">
-              <div>
-                <p className="font-bold text-ink">
-                  {activeMessageOrder.customerName}
-                </p>
-                <p className="font-mono text-muted text-[11px]">
-                  {activeMessageOrder.customerPhone} · {localizedField(activeMessageOrder, "districtNameBn", locale)}
-                </p>
-              </div>
-              <div className="text-right">
-                <span className="font-mono text-ink font-bold">
-                  {activeMessageOrder.orderNo}
-                </span>
-                <p className="text-[10px] text-muted">
-                  <LocalizedText source={"স্ট্যাটাস:"} area="admin" />{" "}{activeMessageOrder.status}
-                </p>
-              </div>
-            </div>
-
-            {/* Template Selector Chips */}
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-semibold text-ink">
-                <LocalizedText source={"মেসেজ টেমপ্লেট নির্বাচন করুন (Quick Templates):"} area="admin" />{" "}</label>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMessageTemplateType('tracking_link');
-                    setMessageCustomText(
-                      buildOrderMessageText(activeMessageOrder, 'tracking_link')
-                    );
-                  }}
-                  className={`px-2.5 py-1 rounded-[var(--radius-sm)] border text-xs font-semibold cursor-pointer transition-colors ${
-                    messageTemplateType === 'tracking_link'
-                      ? 'bg-ink text-surface border-ink'
-                      : 'bg-surface text-ink border-border hover:bg-bg'
-                  }`}
-                >
-                  <LocalizedText source={"কুরিয়ার ট্র্যাকিং লিংক"} area="admin" />{" "}</button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMessageTemplateType('delivered');
-                    setMessageCustomText(
-                      buildOrderMessageText(activeMessageOrder, 'delivered')
-                    );
-                  }}
-                  className={`px-2.5 py-1 rounded-[var(--radius-sm)] border text-xs font-semibold cursor-pointer transition-colors ${
-                    messageTemplateType === 'delivered'
-                      ? 'bg-ink text-surface border-ink'
-                      : 'bg-surface text-ink border-border hover:bg-bg'
-                  }`}
-                >
-                  <LocalizedText source={"ডেলিভারি সম্পন্ন ও ফিডব্যাক"} area="admin" />{" "}</button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMessageTemplateType('order_confirmed');
-                    setMessageCustomText(
-                      buildOrderMessageText(
-                        activeMessageOrder,
-                        'order_confirmed'
-                      )
-                    );
-                  }}
-                  className={`px-2.5 py-1 rounded-[var(--radius-sm)] border text-xs font-semibold cursor-pointer transition-colors ${
-                    messageTemplateType === 'order_confirmed'
-                      ? 'bg-ink text-surface border-ink'
-                      : 'bg-surface text-ink border-border hover:bg-bg'
-                  }`}
-                >
-                  <LocalizedText source={"অর্ডার নিশ্চিতকরণ"} area="admin" />{" "}</button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMessageTemplateType('advance_reminder');
-                    setMessageCustomText(
-                      buildOrderMessageText(
-                        activeMessageOrder,
-                        'advance_reminder'
-                      )
-                    );
-                  }}
-                  className={`px-2.5 py-1 rounded-[var(--radius-sm)] border text-xs font-semibold cursor-pointer transition-colors ${
-                    messageTemplateType === 'advance_reminder'
-                      ? 'bg-ink text-surface border-ink'
-                      : 'bg-surface text-ink border-border hover:bg-bg'
-                  }`}
-                >
-                  <LocalizedText source={"বিকাশ অগ্রিম রিমাইন্ডার"} area="admin" />{" "}</button>
-              </div>
-            </div>
-
-            {/* Editable Message Textarea */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label htmlFor="admin-message-studio-body" className="text-[11px] font-semibold text-ink">
-                  <LocalizedText source={"মেসেজের বিষয়বস্তু (প্রয়োজনমতো পরিবর্তন বা সাজিয়ে নিতে পারেন):"} area="admin" />{" "}</label>
-                <span className="font-mono text-muted text-[10px]">
-                  {messageCustomText.length} {" "}<LocalizedText source={"অক্ষর"} area="admin" />{" "}</span>
-              </div>
-              <textarea
-                id="admin-message-studio-body"
-                rows={11}
-                value={messageCustomText}
-                onChange={(e) => setMessageCustomText(e.target.value)}
-                className="w-full p-3 border border-border rounded-[var(--radius-md)] bg-surface text-ink font-sans text-base md:text-xs leading-relaxed focus:outline-none focus:ring-1 focus:ring-ink"
-                placeholder={uiText("মেসেজের টেক্সট লিখুন...", locale)}
-              />
-            </div>
-
-            {/* Android SIM Gateway: direct send and order-status automation */}
-            <div className="rounded-[var(--radius-md)] border border-blue-200 dark:border-blue-900 bg-blue-50/60 dark:bg-blue-950/20 p-3 space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-[11px] font-bold text-ink">Android SIM Gateway</p>
-                  <p className="text-[10px] text-muted">{locale === 'bn' ? 'ফোনের SIM থেকে সরাসরি পাঠাতে পারেন; গ্রহণ করা মানে ডেলিভারি নয়।' : 'Send directly from the phone SIM; acceptance is not delivery.'}</p>
-                </div>
-                {gatewayState && <span className={`text-[10px] font-mono rounded px-2 py-1 ${gatewayState.automaticEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>{gatewayState.automaticEnabled ? (locale === 'bn' ? 'স্বয়ংক্রিয় চালু' : 'Auto on') : (locale === 'bn' ? 'স্বয়ংক্রিয় বন্ধ' : 'Auto off')}</span>}
-              </div>
-              {isSuperAdmin ? (
-                <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleAndroidGatewaySend()}
-                      disabled={gatewayBusy || (gatewayState !== null && (!gatewayState.configured || gatewayState.stopped))}
-                      className="min-h-[44px] px-3 py-2 rounded-[var(--radius-sm)] bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <Send className="w-4 h-4" aria-hidden="true" />
-                      <span>{locale === 'bn' ? 'Android SIM দিয়ে এখনই পাঠান' : 'Send now from Android SIM'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleAutomaticOrderStatusSms()}
-                      disabled={gatewayBusy || (!gatewayState?.automaticEnabled && gatewayState !== null && (!gatewayState.configured || gatewayState.stopped))}
-                      className="min-h-[44px] px-3 py-2 rounded-[var(--radius-sm)] border border-blue-300 dark:border-blue-800 bg-surface text-ink font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      <span>{gatewayState?.automaticEnabled ? (locale === 'bn' ? 'স্ট্যাটাস SMS স্বয়ংক্রিয় বন্ধ করুন' : 'Disable status SMS automation') : (locale === 'bn' ? 'স্ট্যাটাস SMS স্বয়ংক্রিয় চালু করুন' : 'Enable status SMS automation')}</span>
-                    </button>
-                  </div>
-                  <p className="text-[10px] text-muted">{locale === 'bn' ? 'চালু করলে ফোন নম্বর থাকা সব অর্ডারের স্ট্যাটাস পরিবর্তনে ট্রানজেকশনাল SMS পাঠানোর চেষ্টা হবে। নিশ্চিত ডেলিভারি Gateway/ক্যারিয়ার ফলাফলের ওপর নির্ভর করে।' : 'When enabled, every status change on an order with a phone number attempts a transactional SMS. Delivery depends on the gateway/carrier result.'}</p>
-                  {gatewayState && !gatewayState.configured && <p className="text-[10px] text-amber-700 dark:text-amber-400">{locale === 'bn' ? 'Messaging Hub-এ Cloud credentials আগে সংরক্ষণ করুন।' : 'Save Cloud credentials in Messaging Hub first.'}</p>}
-                  {gatewayState?.stopped && <p className="text-[10px] text-amber-700 dark:text-amber-400">{locale === 'bn' ? 'কিল সুইচ/ইমার্জেন্সি স্টপ চালু থাকায় পাঠানো যাবে না।' : 'Sending is blocked while the kill switch or emergency stop is active.'}</p>}
-                  {gatewayNotice && <p role="status" className="text-[10px] text-ink">{gatewayNotice}</p>}
-                </>
-              ) : (
-                <p className="text-[10px] text-muted">{locale === 'bn' ? 'Android SIM Gateway শুধু Super Admin ব্যবহার করতে পারবেন।' : 'Android SIM Gateway is limited to Super Admin.'}</p>
-              )}
-            </div>
-
-            {/* Quick Actions Bar */}
-            <div className="pt-2 border-t border-border space-y-2">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleDispatchCustomerMessage('wa_me')}
-                  className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold rounded-[var(--radius-sm)] flex items-center justify-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
-                >
-                  <MessageSquare className="w-4 h-4" />
-                  <span><LocalizedText source={"WhatsApp-এ পাঠান"} area="admin" /></span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleDispatchCustomerMessage('sms_app')}
-                  className="px-3 py-2 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold rounded-[var(--radius-sm)] flex items-center justify-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
-                >
-                  <Send className="w-4 h-4" />
-                  <span><LocalizedText source={"SMS অ্যাপে পাঠান"} area="admin" /></span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleDispatchCustomerMessage('copy_clipboard')
-                  }
-                  className="px-3 py-2 bg-surface hover:bg-bg text-ink border border-border font-bold rounded-[var(--radius-sm)] flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
-                >
-                  {messageCopied ? (
-                    <>
-                      <Check className="w-4 h-4 text-emerald-600" />
-                      <span className="text-emerald-600"><LocalizedText source={"কপি হয়েছে!"} area="admin" /></span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-4 h-4" />
-                      <span><LocalizedText source={"মেসেজ কপি করুন"} area="admin" /></span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <p className="text-[10px] text-muted text-center pt-1">
-                {locale === 'bn' ? 'WhatsApp বা SMS অ্যাপে গিয়ে নিজে পাঠাতে হবে। অ্যাপ খোলা বা কপি করা মানে মেসেজ পাঠানো নয়; পাঠানো নিশ্চিত বা লগ করা হয় না।' : 'Send the message in WhatsApp or your SMS app. Opening or copying does not confirm delivery, and is not logged as sent.'}</p>
-            </div>
-          </div>
-        )}
       </ResponsiveSheet>
 
       {/* =====================================================================

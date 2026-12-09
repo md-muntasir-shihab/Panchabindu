@@ -62,13 +62,17 @@ test('preview logs group by phone into chat threads with order history', async (
   assert.match(html, /কথোপকথন|লগ ও হিস্টোরি|প্রিভিউ কথোপকথন/);
 });
 
-test('the composer and SIM send controls are super-admin only', async () => {
+test('the custom-message composer is everyone; the Android SIM send is super-admin only', async () => {
   const staffView = await renderPanel({ isSuperAdmin: false });
-  assert.doesNotMatch(staffView, /id="history-composer"/);
+  assert.match(staffView, /id="history-composer"/);
+  assert.match(staffView, /id="history-compose-phone"/);
+  assert.match(staffView, /WhatsApp/);
+  assert.doesNotMatch(staffView, /aria-label="Android SIM দিয়ে পাঠান"/);
   assert.match(staffView, /মেসেজ পাঠানো শুধু Super Admin/);
 
   const adminView = await renderPanel({ isSuperAdmin: true });
   assert.match(adminView, /id="history-composer"/);
+  assert.match(adminView, /aria-label="Android SIM দিয়ে পাঠান"/);
 });
 
 test('empty preview logs show a designed empty state', async () => {
