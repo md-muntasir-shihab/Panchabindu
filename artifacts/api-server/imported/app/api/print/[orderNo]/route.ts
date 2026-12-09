@@ -4,7 +4,8 @@ import { backendRoute } from '@/src/lib/db/backend-route';
 import { readErpState } from '@/src/lib/db/repository';
 import { extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf } from '@/src/lib/security/crypto-session';
 import { getActorSecurityContext, appendImmutableAuditLog, readAdminStore, writeAdminStore } from '@/src/lib/admin/phase4a-service';
-import { generateOrderPrintSlips } from '@/src/lib/admin/phase4b-service';
+import { generateOrderPrintSlips, recordPrintSnapshot } from '@/src/lib/admin/phase4b-service';
+import { PrintPermissionError, buildSingleOrderPdf } from '@/src/lib/admin/print-v2-service';
 import { hasModulePermission, isFirstLoginGateCleared } from '@/src/types/permissions';
 
 const PRINT_HEADERS = { 'Cache-Control': 'private, no-store' } as const;
@@ -19,7 +20,7 @@ function hasAsciiControlChars(value: string): boolean {
 
 const printBodySchema = z
   .object({
-    copy: z.enum(['customer', 'packaging', 'finance']),
+    copy: z.enum(['customer', 'packaging', 'finance', 'pdf_full', 'pdf_customer']),
     reprintReason: z
       .string()
       .trim()
@@ -61,14 +62,62 @@ export const POST = backendRoute(async (request: NextRequest, context: { params:
   );
   if (!ownLines.length) return Response.json({ success: false }, { status: 404, headers: PRINT_HEADERS });
   const audit = readAdminStore();
+  const isPdfCopy = input.copy === 'pdf_full' || input.copy === 'pdf_customer';
   const hasPreviousPrint =
     input.copy === 'finance'
       ? (order.printCount ?? 0) > 0 ||
         audit.auditLogs.some((log) => log.targetId === orderNo && log.actionCode === 'PRINT_FINANCE')
+      : isPdfCopy
+      ? (order.printCount ?? 0) > 0 ||
+        audit.auditLogs.some(
+          (log) =>
+            log.targetId === orderNo &&
+            (log.actionCode.startsWith('PRINT_') || log.actionCode === 'ORDER_SLIP_PRINTED'),
+        )
       : audit.auditLogs.some((log) => log.targetId === orderNo && log.actionCode === `PRINT_${input.copy.toUpperCase()}`);
   if (hasPreviousPrint && !input.reprintReason) {
     return Response.json({ success: false, code: 'REPRINT_REASON_REQUIRED' }, { status: 422, headers: PRINT_HEADERS });
   }
+  if (isPdfCopy) {
+    const copy = input.copy === 'pdf_full' ? 'full' : 'customer';
+    if (copy === 'full' && actor.roleSlug !== 'super_admin') {
+      return Response.json({ success: false }, { status: 403, headers: PRINT_HEADERS });
+    }
+    try {
+      const built = await buildSingleOrderPdf(actor, orderNo, copy);
+      const pdfAudit = readAdminStore();
+      const log = appendImmutableAuditLog(pdfAudit, {
+        actorUserId: actor.userId,
+        actorUsername: actor.username,
+        actorRole: actor.roleSlug,
+        actionCode: copy === 'full' ? 'PRINT_FULL' : 'PRINT_CUSTOMER',
+        targetType: 'order',
+        targetId: orderNo,
+        summaryBn:
+          copy === 'full'
+            ? 'দুই-পৃষ্ঠা সম্পূর্ণ অর্ডার PDF তৈরি হয়েছে।'
+            : 'গ্রাহক কপি PDF তৈরি হয়েছে।',
+        metadata: { copy, fileName: built.fileName, reprintReason: input.reprintReason ?? null },
+      });
+      writeAdminStore(pdfAudit);
+      recordPrintSnapshot(actor, orderNo, copy, built.fileName, built.sha256, built.document, log.id);
+      return new Response(built.bytes, {
+        status: 200,
+        headers: {
+          ...PRINT_HEADERS,
+          'Content-Type': 'application/pdf',
+          'Content-Disposition': `attachment; filename="${built.fileName}"`,
+          'Content-Length': String(built.bytes.byteLength),
+        },
+      });
+    } catch (error) {
+      if (error instanceof PrintPermissionError) {
+        return Response.json({ success: false }, { status: 403, headers: PRINT_HEADERS });
+      }
+      return Response.json({ success: false, code: 'PRINT_BUILD_FAILED' }, { status: 422, headers: PRINT_HEADERS });
+    }
+  }
+
   if (input.copy === 'finance') {
     if (actor.roleSlug !== 'super_admin') {
       return Response.json({ success: false }, { status: 403, headers: PRINT_HEADERS });

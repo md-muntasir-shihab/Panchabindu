@@ -1,0 +1,358 @@
+import {
+  type PDFDocument,
+  type PDFFont,
+  type PDFPage,
+  type Color,
+  rgb,
+} from 'pdf-lib';
+import {
+  drawBanglaText,
+  measureLine,
+  wrapText,
+  type BanglaFont,
+} from './bangla-typesetter';
+
+/**
+ * Shared A4 layout kernel for the two-page order document.
+ *
+ * Page 1 (customer invoice + courier sticker) and Page 2 (internal report)
+ * used to carry duplicated PageWriter classes with slightly different margins
+ * and helpers. This module is the single source for both, plus a density
+ * system that fits a normal order into exactly two A4 pages without dropping
+ * fields: font sizes, line gaps, section spacing and thumbnail size scale
+ * with the chosen profile, and when the content still overflows,
+ * continuation pages are emitted instead of hidden content.
+ */
+
+export const A4 = { width: 595.28, height: 841.89 } as const;
+
+export type DensityProfile = 'comfortable' | 'compact' | 'dense';
+
+export interface DensityFactors {
+  /** Multiplier applied to base font sizes. */
+  readonly fontSizeFactor: number;
+  /** Multiplier applied to line gaps / row heights. */
+  readonly lineGapFactor: number;
+  /** Product thumbnail edge, in points. */
+  readonly thumbnailPx: number;
+  /** Vertical space between sections. */
+  readonly sectionGapPt: number;
+  /** Vertical padding inside a table row. */
+  readonly rowPaddingPt: number;
+}
+
+/** Colours a renderer draws with. Page 1 derives them from the admin accent colour. */
+export interface PdfPalette {
+  readonly ink: Color;
+  readonly muted: Color;
+  readonly rule: Color;
+  readonly white: Color;
+  readonly brand: Color;
+  readonly brandDark: Color;
+  readonly brandWash: Color;
+  /** Text colour that stays readable on `brand`. */
+  readonly onBrand: Color;
+}
+
+export const DEFAULT_PALETTE: PdfPalette = {
+  ink: rgb(0.09, 0.11, 0.15),
+  muted: rgb(0.42, 0.45, 0.5),
+  rule: rgb(0.82, 0.85, 0.89),
+  white: rgb(1, 1, 1),
+  brand: rgb(0.13, 0.42, 0.85),
+  brandDark: rgb(0.07, 0.24, 0.55),
+  brandWash: rgb(0.94, 0.96, 0.99),
+  onBrand: rgb(1, 1, 1),
+};
+
+export const DENSITY_PROFILES: Record<DensityProfile, DensityFactors> = {
+  comfortable: { fontSizeFactor: 1.0, lineGapFactor: 1.0, thumbnailPx: 20, sectionGapPt: 16, rowPaddingPt: 6 },
+  compact: { fontSizeFactor: 0.94, lineGapFactor: 0.95, thumbnailPx: 16, sectionGapPt: 12, rowPaddingPt: 4 },
+  dense: { fontSizeFactor: 0.88, lineGapFactor: 0.9, thumbnailPx: 12, sectionGapPt: 9, rowPaddingPt: 3 },
+};
+
+/** Most readable first; `pickDensityProfile` walks this order. */
+export const DENSITY_ORDER: readonly DensityProfile[] = ['comfortable', 'compact', 'dense'];
+
+/**
+ * Picks the densest profile whose estimated content height fits the page
+ * budget. If none fits, returns the densest profile and the caller must let
+ * the writer continue onto extra pages — data is never omitted.
+ */
+export function pickDensityProfile(
+  measure: (profile: DensityProfile) => number,
+  targetPageCount = 2,
+  margin = 36,
+): DensityProfile {
+  const budget = targetPageCount * A4.height - targetPageCount * margin * 2;
+  for (const profile of DENSITY_ORDER) {
+    if (measure(profile) <= budget) return profile;
+  }
+  return DENSITY_ORDER[DENSITY_ORDER.length - 1]!;
+}
+
+/** Strips control characters (no glyphs, can corrupt a text run). Never length-truncates. */
+export function sanitizeText(text: string | undefined | null): string {
+  if (!text) return '';
+  let cleaned = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (
+      (code >= 0x00 && code <= 0x08) ||
+      code === 0x0b ||
+      code === 0x0c ||
+      (code >= 0x0e && code <= 0x1f) ||
+      code === 0x7f
+    ) {
+      continue;
+    }
+    cleaned += text[i];
+  }
+  return cleaned;
+}
+
+export interface LayoutEvent {
+  kind: 'label' | 'value' | 'paragraph';
+  label?: string;
+  text: string;
+  page: number;
+  x: number;
+  y: number;
+}
+
+export interface PageWriterOptions {
+  margin: number;
+  observeLine?: (event: LayoutEvent) => void;
+  /** Draw the running order-number header on continuation pages. */
+  runningHeader?: boolean;
+  /** Admin-controlled palette. Defaults to the brand palette. */
+  palette?: PdfPalette;
+  /** Admin-controlled text scale (0.85–1.15). Applied to the writer's own text helpers. */
+  fontScale?: number;
+}
+
+/**
+ * Cursor-based writer shared by the customer page and the internal page.
+ * `ensure(height)` starts a continuation page when the next block does not
+ * fit; blocks that must stay atomic (the courier sticker, section titles)
+ * call `ensure` with their full height before drawing.
+ */
+export class PageWriter {
+  page: PDFPage = null as unknown as PDFPage;
+  y = 0;
+  pageCount = 0;
+
+  readonly doc: PDFDocument;
+  readonly font: BanglaFont;
+  readonly latin: PDFFont;
+  readonly latinBold: PDFFont;
+  readonly orderNo: string;
+  private readonly margin: number;
+  private readonly observeLine?: PageWriterOptions['observeLine'];
+  private readonly runningHeader: boolean;
+  private readonly _palette: PdfPalette;
+  private readonly _fontScale: number;
+
+  constructor(
+    doc: PDFDocument,
+    font: BanglaFont,
+    latin: PDFFont,
+    latinBold: PDFFont,
+    orderNo: string,
+    options: PageWriterOptions,
+  ) {
+    this.doc = doc;
+    this.font = font;
+    this.latin = latin;
+    this.latinBold = latinBold;
+    this.orderNo = orderNo;
+    this.margin = options.margin;
+    this.observeLine = options.observeLine;
+    this.runningHeader = options.runningHeader ?? true;
+    this._palette = options.palette ?? DEFAULT_PALETTE;
+    const scale = options.fontScale ?? 1;
+    this._fontScale = Number.isFinite(scale) ? Math.min(1.15, Math.max(0.85, scale)) : 1;
+  }
+
+  get palette(): PdfPalette {
+    return this._palette;
+  }
+
+  get fontScale(): number {
+    return this._fontScale;
+  }
+
+  /** Scales an admin-facing font size. Never below a legible floor. */
+  size(points: number): number {
+    return Math.round(points * this._fontScale * 100) / 100;
+  }
+
+  get contentWidth(): number {
+    return A4.width - this.margin * 2;
+  }
+
+  newPage(withRunningHeader = false): void {
+    this.page = this.doc.addPage([A4.width, A4.height]);
+    this.pageCount += 1;
+    this.y = A4.height - this.margin;
+    if (withRunningHeader || this.runningHeader) {
+      this.drawRunningHeader();
+    }
+  }
+
+  private drawRunningHeader(): void {
+    this.page.drawText(sanitizeText(this.orderNo).slice(0, 40), {
+      x: A4.width - this.margin - 120,
+      y: A4.height - this.margin - 10,
+      size: 8,
+      font: this.latin,
+      color: this._palette.muted,
+    });
+    this.page.drawLine({
+      start: { x: this.margin, y: A4.height - this.margin - 16 },
+      end: { x: A4.width - this.margin, y: A4.height - this.margin - 16 },
+      thickness: 0.6,
+      color: this._palette.rule,
+    });
+    this.y = A4.height - this.margin - 30;
+  }
+
+  /** Reserves vertical space, starting a continuation page when it does not fit. */
+  ensure(height: number, onNewPage?: () => void): void {
+    if (this.y - height >= this.margin + 24) return;
+    this.newPage(true);
+    onNewPage?.();
+  }
+
+  gap(height: number): void {
+    this.y -= height;
+  }
+
+  /** Draws wrapped Bangla text at the cursor; returns the widest line (points). */
+  bangla(
+    text: string,
+    options: { x?: number; fontSize: number; color?: Color; maxWidth?: number; lineHeight?: number },
+  ): number {
+    const safe = sanitizeText(text);
+    if (!safe) return 0;
+    const drawn = drawBanglaText(this.page, this.font, safe, {
+      x: options.x ?? this.margin,
+      y: this.y,
+      fontSize: this.size(options.fontSize),
+      color: options.color ?? this._palette.ink,
+      maxWidth: options.maxWidth,
+      lineHeight: options.lineHeight,
+    });
+    this.y = drawn.lastBaselineY;
+    return drawn.width;
+  }
+
+  /** Right-aligned single-line Bangla at the cursor. */
+  banglaRight(text: string, options: { xRight: number; fontSize: number; color?: Color }): void {
+    const safe = sanitizeText(text).slice(0, 60);
+    if (!safe) return;
+    const scaled = this.size(options.fontSize);
+    const width = measureLine(this.font, safe, scaled);
+    drawBanglaText(this.page, this.font, safe, {
+      x: options.xRight - width,
+      y: this.y,
+      fontSize: scaled,
+      color: options.color,
+    });
+  }
+
+  /** ASCII/Latin text (order numbers, SKUs, barcodes) at an explicit coordinate. */
+  latinText(text: string, options: { x: number; y?: number; size: number; color?: Color; bold?: boolean }): void {
+    this.page.drawText(sanitizeText(text).slice(0, 120), {
+      x: options.x,
+      y: options.y ?? this.y,
+      size: this.size(options.size),
+      color: options.color ?? this._palette.ink,
+      ...(options.bold ? { font: this.latinBold } : { font: this.latin }),
+    });
+  }
+
+  hr(color: Color = this._palette.rule, thickness = 0.7, dashArray?: number[]): void {
+    this.page.drawLine({
+      start: { x: this.margin, y: this.y },
+      end: { x: A4.width - this.margin, y: this.y },
+      thickness,
+      color,
+      ...(dashArray ? { dashArray } : {}),
+    });
+  }
+
+  sectionTitle(text: string, color: Color, bandColor: Color): void {
+    this.ensure(38);
+    this.page.drawRectangle({
+      x: this.margin,
+      y: this.y - 16,
+      width: this.contentWidth,
+      height: 16,
+      color: bandColor,
+    });
+    drawBanglaText(this.page, this.font, sanitizeText(text).slice(0, 120), {
+      x: this.margin + 8,
+      y: this.y - 11.5,
+      fontSize: this.size(8.5),
+      color,
+    });
+    this.y -= 20;
+  }
+
+  keyValue(label: string, value: string, valueColor: Color = INK): void {
+    const labelSize = this.size(8);
+    const valueSize = this.size(8.5);
+    const labels = wrapText(this.font, sanitizeText(label).slice(0, 80), labelSize, 150);
+    const values = wrapText(this.font, sanitizeText(value) || '—', valueSize, this.contentWidth - 160);
+    const count = Math.max(labels.length, values.length);
+    for (let i = 0; i < count; i += 1) {
+      this.ensure(15);
+      if (labels[i]) {
+        drawBanglaText(this.page, this.font, labels[i]!, { x: this.margin, y: this.y, fontSize: labelSize, color: this._palette.muted });
+        this.observeLine?.({ kind: 'label', label, text: labels[i]!, page: this.pageCount, x: this.margin, y: this.y });
+      }
+      if (values[i]) {
+        drawBanglaText(this.page, this.font, values[i]!, { x: this.margin + 156, y: this.y, fontSize: valueSize, color: valueColor });
+        this.observeLine?.({ kind: 'value', label, text: values[i]!, page: this.pageCount, x: this.margin + 156, y: this.y });
+      }
+      this.y -= 13;
+    }
+  }
+
+  paragraph(text: string, options: { fontSize: number; x?: number; width?: number; color?: Color; checkbox?: boolean }): void {
+    const safe = sanitizeText(text);
+    if (!safe) return;
+    const x = options.x ?? this.margin;
+    const width = options.width ?? this.contentWidth;
+    const fontSize = this.size(options.fontSize);
+    const lines = wrapText(this.font, safe, fontSize, width);
+    for (const [index, line] of lines.entries()) {
+      this.ensure(fontSize * 1.5 + 2);
+      if (index === 0 && options.checkbox) {
+        this.page.drawRectangle({
+          x: x - 14,
+          y: this.y - 2,
+          width: 9,
+          height: 9,
+          borderColor: this._palette.ink,
+          borderWidth: 0.6,
+          color: this._palette.white,
+        });
+      }
+      drawBanglaText(this.page, this.font, line, {
+        x,
+        y: this.y,
+        fontSize,
+        color: options.color,
+      });
+      this.observeLine?.({ kind: 'paragraph', text: line, page: this.pageCount, x, y: this.y });
+      this.y -= fontSize * 1.35 + 2;
+    }
+  }
+}
+
+export const INK = rgb(0.09, 0.11, 0.15);
+export const MUTED = rgb(0.42, 0.45, 0.5);
+export const RULE = rgb(0.82, 0.85, 0.89);
+export const WHITE = rgb(1, 1, 1);

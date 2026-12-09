@@ -72,7 +72,9 @@
     "test:print:v2": "tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/pdf/bangla-typesetter.test.ts artifacts/api-server/imported/src/lib/pdf/invoice-page1.test.ts artifacts/api-server/imported/src/lib/pdf/internal-report-page2.test.ts artifacts/api-server/imported/src/lib/pdf/order-print-document.test.ts",
     "test:print:page1": "tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/pdf/invoice-page1.test.ts",
     "test:print:page2": "tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/pdf/internal-report-page2.test.ts",
-    "test:print:bulk": "tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/pdf/order-print-bulk.test.ts"
+    "test:print:bulk": "tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/pdf/order-print-bulk.test.ts",
+    "test:print:assets": "node --test scripts/src/pdf-bundle-assets.test.mjs",
+    "test:print:p5p6": "tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/pdf/design.test.ts artifacts/api-server/imported/src/lib/pdf/naming.test.ts artifacts/api-server/imported/src/lib/pdf/order-document-mapper.test.ts artifacts/api-server/imported/src/lib/admin/print-snapshots.test.ts"
   },
   "dependencies": {},
   "devDependencies": {

@@ -22,6 +22,7 @@ import * as orders from '../../imported/app/api/orders/route';
 import * as tracking from '../../imported/app/api/orders/track/[secureToken]/route';
 import * as payments from '../../imported/app/api/payments/manual-bkash/submissions/route';
 import * as print from '../../imported/app/api/print/[orderNo]/route';
+import * as bulkPrint from '../../imported/app/api/admin/print/bulk/route';
 import * as promo from '../../imported/app/api/promo/validate/route';
 import * as reviews from '../../imported/app/api/reviews/route';
 import * as inquiry from '../../imported/app/api/storefront/inquiry/route';
@@ -210,6 +211,7 @@ const routes: Array<[string, Record<string, unknown>]> = [
   ['/api/orders/cancellation-request', cancellation], ['/api/orders/return-request', returns],
   ['/api/orders/track/:secureToken', tracking], ['/api/orders', orders],
   ['/api/payments/manual-bkash/submissions', payments], ['/api/print/:orderNo', print],
+  ['/api/admin/print/bulk', bulkPrint],
   ['/api/promo/validate', promo], ['/api/reviews', reviews],
   ['/api/storefront/inquiry', inquiry], ['/api/storefront', storefront],
   ['/api/admin/vendor-support', adminVendorSupport], ['/api/vendor/support', vendorSupport],
