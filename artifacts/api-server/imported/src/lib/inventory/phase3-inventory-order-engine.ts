@@ -304,6 +304,7 @@ function createInitialPhase3Store(): Phase3PersistedStore {
 }
 
 import { trackPostResponseTask } from '../notifications/post-response-tasks';
+import { queueOrderStatusSmsIfEnabled, newOrderStatusEventId } from '../notifications/android-sms-order-status';
 
 export function readPhase3Store(): Phase3PersistedStore {
   const parsed = readLocalJsonStore<Phase3PersistedStore>(PHASE3_STORE_PATH, {
@@ -821,6 +822,7 @@ export function releaseExpiredStockReservations(nowMs: number = Date.now()): {
   let releasedReservationsCount = 0;
   let releasedUnitsTotal = 0;
   const releasedOrderNos = new Set<string>();
+  const statusChangeEvents: Array<{ orderNo: string; previousStatus: string; nextStatus: string; eventId: string }> = [];
 
   for (const resv of p3.stockReservations) {
     if (resv.status !== 'active') continue;
@@ -875,6 +877,7 @@ export function releaseExpiredStockReservations(nowMs: number = Date.now()): {
     releasedOrderNos.add(resv.orderNo);
 
     if (ord && ord.status === 'pending_confirmation') {
+      statusChangeEvents.push({ orderNo: ord.orderNo, previousStatus: ord.status, nextStatus: 'cancelled', eventId: newOrderStatusEventId('reservation-expiry') });
       ord.status = 'cancelled';
       ord.nextBestAction = 'COMPLETED';
     }
@@ -883,6 +886,9 @@ export function releaseExpiredStockReservations(nowMs: number = Date.now()): {
   if (releasedReservationsCount > 0) {
     writeErpState(erp);
     writePhase3Store(p3);
+    for (const event of statusChangeEvents) {
+      queueOrderStatusSmsIfEnabled(event);
+    }
   }
 
   return {
@@ -1251,6 +1257,7 @@ export function executeVendorFulfillmentGroupAction(
   if (!ord) {
     return { success: false, errorBn: 'অর্ডারটি খুঁজে পাওয়া যায়নি।' };
   }
+  const parentStatusBefore = ord.status;
 
   const groups =
     p3.fulfillmentGroupsByOrder[input.orderNo] ??
@@ -1501,6 +1508,7 @@ export function executeVendorFulfillmentGroupAction(
   writeErpState(erp);
   writePhase4BStore(p4b);
   writePhase3Store(p3);
+  queueOrderStatusSmsIfEnabled({ orderNo: ord.orderNo, previousStatus: parentStatusBefore, nextStatus: ord.status, eventId: newOrderStatusEventId('vendor-rollup') });
 
   const orthogonalState =
     computeOrthogonalOrderState(input.orderNo) ?? undefined;
@@ -1705,6 +1713,7 @@ export function executeOrderStateTransition(params: {
     };
   }
 
+  const transitionId = `tr-${Date.now()}-${cryptoRandomBase36(4)}`;
   const cleanedParamTracking = cleanCourierIdentifier(params.trackingCode);
   const cleanedParamConsignment = cleanCourierIdentifier(params.consignmentId);
   const effectiveTracking =
@@ -1792,6 +1801,7 @@ export function executeOrderStateTransition(params: {
 
   ord.status = params.toState;
   writeErpState(erp);
+  queueOrderStatusSmsIfEnabled({ orderNo: ord.orderNo, previousStatus: fromState, nextStatus: params.toState, eventId: transitionId });
 
   // Sync fulfillment groups if present
   const groups = p3.fulfillmentGroupsByOrder[ord.orderNo];
@@ -1823,7 +1833,7 @@ export function executeOrderStateTransition(params: {
   const orthoAfter = computeOrthogonalOrderState(ord.orderNo)!;
   const latestP3 = readPhase3Store();
   const transitionRecord: OrderStateTransitionAuditRecord = {
-    transitionId: `tr-${Date.now()}-${cryptoRandomBase36(4)}`,
+    transitionId,
     idempotencyKey: params.idempotencyKey,
     orderNo: ord.orderNo,
     fromOrderStatus: fromState,
@@ -2251,6 +2261,7 @@ export function inspectAndResolveOrderReturn(
   }
 
   // Update order status if all units returned
+  const orderStatusBeforeReturnQc = ord.status;
   const totalOrderedAcrossOrder = erp.orderLines
     .filter((l) => l.orderId === ord.id)
     .reduce((s, l) => s + l.quantity, 0);
@@ -2295,6 +2306,7 @@ export function inspectAndResolveOrderReturn(
   writeErpState(erp);
   writePhase4BStore(p4b);
   writePhase3Store(p3);
+  queueOrderStatusSmsIfEnabled({ orderNo: ord.orderNo, previousStatus: orderStatusBeforeReturnQc, nextStatus: ord.status, eventId: `return-qc-${returnCaseCode}` });
   computeOrthogonalOrderState(ord.orderNo);
 
   return {

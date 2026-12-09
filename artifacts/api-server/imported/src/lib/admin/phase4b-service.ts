@@ -61,6 +61,7 @@ import {
   writeAdminStore,
 } from './admin-store';
 import { deriveNextBestAction } from './order-next-action';
+import { queueOrderStatusSmsIfEnabled } from '../notifications/android-sms-order-status';
 import { computeOrderFinancials } from './order-financials';
 import {
   PDF_LABEL_DEFAULTS,
@@ -2904,12 +2905,14 @@ export function upsertManualCourierParcel(
   const adminStore = readAdminStore();
   p4bStore.manualCourierParcels = p4bStore.manualCourierParcels ?? [];
 
+  let linkedOrderStatusBefore: string | null = null;
   let linkedOrder: (typeof erpState.orders)[number] | undefined;
   const trimmedOrderNo = input.orderNo?.trim() || null;
   if (!input.isStandalone && trimmedOrderNo) {
     linkedOrder = erpState.orders.find(
       (o) => o.orderNo.toUpperCase() === trimmedOrderNo.toUpperCase()
     );
+    linkedOrderStatusBefore = linkedOrder?.status ?? null;
     if (!linkedOrder) {
       return {
         success: false,
@@ -3119,6 +3122,14 @@ export function upsertManualCourierParcel(
   });
 
   writeErpState(erpState);
+  if (linkedOrder && linkedOrderStatusBefore !== null) {
+    queueOrderStatusSmsIfEnabled({
+      orderNo: linkedOrder.orderNo,
+      previousStatus: linkedOrderStatusBefore,
+      nextStatus: linkedOrder.status,
+      eventId: `manual-courier-${record.parcelId}-${linkedOrderStatusBefore}-${linkedOrder.status}`,
+    });
+  }
   writePhase4BStore(p4bStore);
   writeAdminStore(adminStore);
   return { success: true, parcel: record };
@@ -3204,6 +3215,7 @@ export function recordManualCourierRemittance(
           (o) => o.orderNo.toUpperCase() === trimmedOrderNo.toUpperCase()
         )
       : undefined;
+  const remittanceLinkedOrderStatusBefore = linkedOrder?.status ?? null;
 
   if (!input.isStandalone && trimmedOrderNo && !linkedOrder && !input.parcelId) {
     return {
@@ -3330,6 +3342,14 @@ export function recordManualCourierRemittance(
   });
 
   writeErpState(erpState);
+  if (linkedOrder && remittanceLinkedOrderStatusBefore !== null) {
+    queueOrderStatusSmsIfEnabled({
+      orderNo: linkedOrder.orderNo,
+      previousStatus: remittanceLinkedOrderStatusBefore,
+      nextStatus: linkedOrder.status,
+      eventId: `manual-remittance-${record.id}-${remittanceLinkedOrderStatusBefore}-${linkedOrder.status}`,
+    });
+  }
   writePhase4BStore(p4bStore);
   writeAdminStore(adminStore);
   return { success: true, record };

@@ -1,5 +1,6 @@
 import type { StorefrontConfig } from '../storefront/storefront-config';
 import { getStorefrontConfig } from '../storefront/storefront-config';
+import { queueOrderStatusSmsIfEnabled } from '../notifications/android-sms-order-status';
 // src/lib/db/repository.ts
 // Enforces:
 //   - Rule A1/A2: Server-side field hiding (Customer NEVER sees vendor_id, internal_vendor_sku, supplier_cost_poisha, or margin)
@@ -3657,6 +3658,7 @@ export function requestOrderCancellation(input: {
     };
   }
 
+  const targetOrderStatusBefore = targetOrder.status;
   // Release reserved stock if transitioning to cancelled
   if (targetOrder.status !== 'cancelled') {
     const orderLines = state.orderLines.filter(
@@ -3680,6 +3682,7 @@ export function requestOrderCancellation(input: {
   }
 
   writeErpState(state);
+  queueOrderStatusSmsIfEnabled({ orderNo: targetOrder.orderNo, previousStatus: targetOrderStatusBefore, nextStatus: targetOrder.status, eventId: `customer-cancel-${targetOrder.orderNo}` });
   const tracking = getPublicOrderTracking(targetOrder.orderNo);
   return {
     success: true,

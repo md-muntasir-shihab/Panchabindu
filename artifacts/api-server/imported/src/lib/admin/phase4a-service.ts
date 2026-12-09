@@ -113,6 +113,7 @@ import {
   type SanitizedAdminUserDTO,
 } from './admin-store';
 import { deriveNextBestAction } from './order-next-action';
+import { queueOrderStatusSmsIfEnabled, newOrderStatusEventId } from '../notifications/android-sms-order-status';
 import { readPhase4BStore, writePhase4BStore } from './phase4b-service';
 
 export {
@@ -2287,6 +2288,7 @@ export function updateFullOrderDetails(
   }
   ord.consignmentId = payload.consignmentId?.trim() || null;
   ord.trackingCode = payload.trackingCode?.trim() || null;
+  const orderStatusBeforeFullDetailsEdit = ord.status;
   ord.status = payload.status;
   ord.source = payload.source;
   ord.riskScore = riskResult.riskScore;
@@ -2328,6 +2330,12 @@ export function updateFullOrderDetails(
 
   ord.nextBestAction = deriveNextBestAction(ord);
   adminStore.orderMeta[ord.orderNo] = meta;
+  queueOrderStatusSmsIfEnabled({
+    orderNo: ord.orderNo,
+    previousStatus: orderStatusBeforeFullDetailsEdit,
+    nextStatus: ord.status,
+    eventId: newOrderStatusEventId('full-details'),
+  });
 
   // 6. Immutable Audit Log
   appendImmutableAuditLog(adminStore, {
