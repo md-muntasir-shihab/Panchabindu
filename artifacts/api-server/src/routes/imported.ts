@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from 'express';
 import { ApiRequest } from '../../imported/src/lib/http';
 import { captureServerException } from '../lib/observability';
 import * as account from '../../imported/app/api/account/orders/route';
+import * as accountInvoice from '../../imported/app/api/account/orders/[orderNo]/invoice/route';
 import * as adminAuth from '../../imported/app/api/admin/auth/route';
 import * as passwordReset from '../../imported/app/api/auth/password-reset/route';
 import * as emergency from '../../imported/app/api/admin/emergency/route';
@@ -23,6 +24,7 @@ import * as tracking from '../../imported/app/api/orders/track/[secureToken]/rou
 import * as payments from '../../imported/app/api/payments/manual-bkash/submissions/route';
 import * as print from '../../imported/app/api/print/[orderNo]/route';
 import * as bulkPrint from '../../imported/app/api/admin/print/bulk/route';
+import * as bulkPrintStream from '../../imported/app/api/admin/print/bulk/stream/route';
 import * as promo from '../../imported/app/api/promo/validate/route';
 import * as reviews from '../../imported/app/api/reviews/route';
 import * as inquiry from '../../imported/app/api/storefront/inquiry/route';
@@ -198,6 +200,7 @@ function adapt(handler: Handler): RequestHandler {
 
 export const importedRouter = Router();
 const routes: Array<[string, Record<string, unknown>]> = [
+  ['/api/account/orders/:orderNo/invoice', accountInvoice],
   ['/api/account/orders', account], ['/api/admin/auth', adminAuth],
   ['/api/auth/password-reset', passwordReset],
   ['/api/admin/emergency', emergency], ['/api/admin/brand-media', brandMedia], ['/api/admin/workspace', workspace],
@@ -211,6 +214,7 @@ const routes: Array<[string, Record<string, unknown>]> = [
   ['/api/orders/cancellation-request', cancellation], ['/api/orders/return-request', returns],
   ['/api/orders/track/:secureToken', tracking], ['/api/orders', orders],
   ['/api/payments/manual-bkash/submissions', payments], ['/api/print/:orderNo', print],
+  ['/api/admin/print/bulk/stream', bulkPrintStream],
   ['/api/admin/print/bulk', bulkPrint],
   ['/api/promo/validate', promo], ['/api/reviews', reviews],
   ['/api/storefront/inquiry', inquiry], ['/api/storefront', storefront],

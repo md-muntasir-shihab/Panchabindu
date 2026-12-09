@@ -4,7 +4,7 @@
  *   Full admin PDF:  PB_YYYYMMDD_ORDER-{orderNo}_FULL.pdf
  *   Customer copy:   PB_YYYYMMDD_ORDER-{orderNo}_CUSTOMER.pdf
  *   Reprint:         PB_YYYYMMDD_ORDER-{orderNo}_REPRINT-02.pdf
- *   Bulk archive:    PB_ORDERS_YYYYMMDD_BATCH-001.zip
+ *   Batch PDF:       PB_ORDERS_YYYYMMDD_BATCH-001.pdf
  *
  * A customer name, phone number or e-mail never appears in a file name.
  */
@@ -13,7 +13,7 @@ export type PrintDocumentCopy = 'full' | 'customer';
 
 const ORDER_NO_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
-/** Throws on an order number that could escape a ZIP entry or a header value. */
+/** Throws on an order number that could escape a file name or a header value. */
 export function assertSafeOrderNo(orderNo: string): string {
   const trimmed = orderNo.trim();
   if (!ORDER_NO_PATTERN.test(trimmed)) throw new Error('Invalid order number');
@@ -53,12 +53,13 @@ export function buildPbDocumentName(
   return `PB_${date}_ORDER-${safeOrderNo}_${copy === 'full' ? 'FULL' : 'CUSTOMER'}.pdf`;
 }
 
-export function buildPbZipName(batchDate: string, batchNumber = 1): string {
+/** Name of the single file that holds every order of one batch. */
+export function buildPbBatchName(batchDate: string, batchNumber = 1): string {
   const date = assertBatchDate(batchDate);
   if (!Number.isSafeInteger(batchNumber) || batchNumber < 1 || batchNumber > 999) {
     throw new Error('Invalid batch number');
   }
-  return `PB_ORDERS_${date}_BATCH-${String(batchNumber).padStart(3, '0')}.zip`;
+  return `PB_ORDERS_${date}_BATCH-${String(batchNumber).padStart(3, '0')}.pdf`;
 }
 
 /** `YYYYMMDD` for the Bangladesh business day, independent of the server time zone. */

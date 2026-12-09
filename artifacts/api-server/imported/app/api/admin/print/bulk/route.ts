@@ -1,8 +1,13 @@
 import { ApiRequest as NextRequest } from '@/src/lib/http';
-import { z } from 'zod';
+import type { z } from 'zod';
+import {
+  MAX_BULK_BODY_BYTES,
+  bulkBodySchema,
+} from '@/src/lib/admin/bulk-print-request';
 import { backendRoute } from '@/src/lib/db/backend-route';
 import { readErpState } from '@/src/lib/db/repository';
 import {
+  checkRateLimit,
   extractAdminSessionTokenFromRequest,
   verifyAdminSessionToken,
   verifyOriginAndCsrf,
@@ -17,54 +22,39 @@ import { recordPrintSnapshots } from '@/src/lib/admin/phase4b-service';
 import {
   PrintBuildError,
   PrintPermissionError,
-  buildBulkOrderPdfZip,
+  buildBulkOrderPdf,
 } from '@/src/lib/admin/print-v2-service';
 import { isFirstLoginGateCleared } from '@/src/types/permissions';
 
-// Bulk order PDF export: one PDF per order inside one ZIP. The internal Page 2 is only rendered
+// Bulk order PDF export: one PDF file for the whole batch. The internal Page 2 is only rendered
 // for a super admin (enforced in the mapper and the service, not by hiding a button).
 
-const ZIP_HEADERS = {
+const PDF_HEADERS = {
   'Cache-Control': 'private, no-store',
   'X-Content-Type-Options': 'nosniff',
 } as const;
 
-const MAX_BODY_BYTES = 8 * 1024;
-const MAX_ORDERS = 50;
-
-function hasAsciiControlChars(value: string): boolean {
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) return true;
-  }
-  return false;
-}
-
-const bulkBodySchema = z
-  .object({
-    orderNos: z.array(z.string().trim().min(1).max(64)).min(1).max(MAX_ORDERS),
-    copy: z.enum(['full', 'customer']),
-    reprintReason: z
-      .string()
-      .trim()
-      .max(500)
-      .refine((v) => !hasAsciiControlChars(v), 'Invalid control characters in reprintReason')
-      .optional(),
-  })
-  .strict();
 
 export const POST = backendRoute(async (request: NextRequest) => {
   const session = verifyAdminSessionToken(extractAdminSessionTokenFromRequest(request));
   const actor = session && session.purpose !== 'enrollment' ? getActorSecurityContext(session.userId) : null;
   if (!actor || actor.roleSlug !== session?.roleSlug || !isFirstLoginGateCleared(actor)) {
-    return Response.json({ success: false }, { status: 401, headers: ZIP_HEADERS });
+    return Response.json({ success: false }, { status: 401, headers: PDF_HEADERS });
   }
   if (!verifyOriginAndCsrf(request, session).ok) {
-    return Response.json({ success: false }, { status: 403, headers: ZIP_HEADERS });
+    return Response.json({ success: false }, { status: 403, headers: PDF_HEADERS });
+  }
+  // Each call renders up to 50 PDFs, so cap how often one account can ask for it.
+  const limit = checkRateLimit(`bulk-print:${actor.userId}`, 10, 5 * 60_000);
+  if (!limit.allowed) {
+    return Response.json(
+      { success: false, code: 'RATE_LIMITED' },
+      { status: 429, headers: { ...PDF_HEADERS, 'Retry-After': String(limit.retryAfterSeconds) } },
+    );
   }
   const raw = await request.text();
-  if (Buffer.byteLength(raw) > MAX_BODY_BYTES) {
-    return Response.json({ success: false }, { status: 413, headers: ZIP_HEADERS });
+  if (Buffer.byteLength(raw) > MAX_BULK_BODY_BYTES) {
+    return Response.json({ success: false }, { status: 413, headers: PDF_HEADERS });
   }
   let input: z.infer<typeof bulkBodySchema>;
   try {
@@ -72,7 +62,7 @@ export const POST = backendRoute(async (request: NextRequest) => {
   } catch {
     return Response.json(
       { success: false, code: 'INVALID_BULK_PRINT_REQUEST' },
-      { status: 400, headers: ZIP_HEADERS },
+      { status: 400, headers: PDF_HEADERS },
     );
   }
 
@@ -80,7 +70,7 @@ export const POST = backendRoute(async (request: NextRequest) => {
   const state = readErpState();
   const knownOrderNos = new Set(state.orders.map((order) => order.orderNo));
   if (orderNos.some((orderNo) => !knownOrderNos.has(orderNo))) {
-    return Response.json({ success: false, code: 'ORDER_NOT_FOUND' }, { status: 404, headers: ZIP_HEADERS });
+    return Response.json({ success: false, code: 'ORDER_NOT_FOUND' }, { status: 404, headers: PDF_HEADERS });
   }
 
   const auditBefore = readAdminStore();
@@ -94,18 +84,29 @@ export const POST = backendRoute(async (request: NextRequest) => {
       ),
   );
   if (hasPreviousPrint && !input.reprintReason) {
-    return Response.json({ success: false, code: 'REPRINT_REASON_REQUIRED' }, { status: 422, headers: ZIP_HEADERS });
+    return Response.json({ success: false, code: 'REPRINT_REASON_REQUIRED' }, { status: 422, headers: PDF_HEADERS });
+  }
+
+  // A second print of the same order is numbered _REPRINT-02, _REPRINT-03, ...
+  const reprintSeqByOrderNo: Record<string, number> = {};
+  for (const orderNo of orderNos) {
+    const printCount = state.orders.find((order) => order.orderNo === orderNo)?.printCount ?? 0;
+    if (printCount > 0) reprintSeqByOrderNo[orderNo] = printCount + 1;
   }
 
   let built;
   try {
-    built = await buildBulkOrderPdfZip(actor, { orderNos, copy: input.copy });
+    built = await buildBulkOrderPdf(actor, {
+      orderNos,
+      copy: input.copy,
+      ...(Object.keys(reprintSeqByOrderNo).length ? { reprintSeqByOrderNo } : {}),
+    });
   } catch (error) {
     if (error instanceof PrintPermissionError) {
-      return Response.json({ success: false }, { status: 403, headers: ZIP_HEADERS });
+      return Response.json({ success: false }, { status: 403, headers: PDF_HEADERS });
     }
     if (error instanceof PrintBuildError) {
-      return Response.json({ success: false, code: 'PRINT_BUILD_FAILED' }, { status: 422, headers: ZIP_HEADERS });
+      return Response.json({ success: false, code: 'PRINT_BUILD_FAILED' }, { status: 422, headers: PDF_HEADERS });
     }
     throw error;
   }
@@ -117,7 +118,7 @@ export const POST = backendRoute(async (request: NextRequest) => {
         code: 'NO_DOCUMENT_GENERATED',
         failures: built.failures,
       },
-      { status: 422, headers: ZIP_HEADERS },
+      { status: 422, headers: PDF_HEADERS },
     );
   }
 
@@ -137,7 +138,7 @@ export const POST = backendRoute(async (request: NextRequest) => {
           ? 'দুই-পৃষ্ঠা সম্পূর্ণ অর্ডার PDF তৈরি হয়েছে (বাল্ক)।'
           : 'গ্রাহক কপি PDF তৈরি হয়েছে (বাল্ক)।',
       metadata: {
-        batchFile: built.zipFileName,
+        batchFile: built.pdfFileName,
         fileName: entry.fileName,
         copy: input.copy,
         reprintReason: input.reprintReason ?? null,
@@ -159,15 +160,20 @@ export const POST = backendRoute(async (request: NextRequest) => {
     })),
   );
 
-  return new Response(built.zipBytes, {
+  return new Response(built.pdfBytes, {
     status: 200,
     headers: {
-      ...ZIP_HEADERS,
-      'Content-Type': 'application/zip',
-      'Content-Disposition': `attachment; filename="${built.zipFileName}"`,
-      'Content-Length': String(built.zipBytes.byteLength),
+      ...PDF_HEADERS,
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${built.pdfFileName}"`,
+      'Content-Length': String(built.pdfBytes.byteLength),
       'X-PB-Generated': String(built.generated.length),
       'X-PB-Failures': String(built.failures.length),
+      // Bounded list so the UI can name the failed orders without a second request.
+      'X-PB-Failed-Orders': built.failures
+        .slice(0, 20)
+        .map((failure) => failure.orderNo)
+        .join(','),
       'X-PB-Included-Page2': built.includedPage2 ? '1' : '0',
     },
   });
