@@ -1276,6 +1276,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
   // Orders Grid Filter & Selection State
   const [orderSearch, setOrderSearch] = React.useState('');
+  const [orderDate, setOrderDate] = React.useState('');
+  const [crmOrderNo, setCrmOrderNo] = React.useState<string | null>(null);
   const [stageFilter, setStageFilter] = React.useState<OrderStageTab>('all');
   const [queueFilter, setQueueFilter] = React.useState<OrderQueueFilter>('ALL');
   const [showBulkCsvModal, setShowBulkCsvModal] = React.useState(false);
@@ -1707,7 +1709,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   };
 
   const handleExportOrders = () => {
-    const exportRows = filteredOrders.map((order) => ({
+    const exportRows = filteredOrders.filter((order) => !selectedOrderNos.length || (order.orderNo && selectedOrderNos.includes(order.orderNo))).map((order) => ({
       orderNo: order.orderNo ?? '',
       createdAt: order.createdAt ?? '',
       customerName: order.customerName ?? '',
@@ -2406,7 +2408,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     stage: stageFilter,
     queueFilter,
     search: orderSearch,
-  });
+  }).filter((order) => !orderDate || (order.createdAt && !Number.isNaN(new Date(order.createdAt).getTime()) ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(order.createdAt)) : '') === orderDate);
 
   // Smart Order Entry Live Profit & Delivery Calculation
   const allVariantsFlat = products
@@ -3564,6 +3566,10 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             onOpenMessage={(ord) => handleOpenMessageStudio(ord)}
             onOpenPrint={(orderNo) => setPrintPreviewOrderNo(orderNo)}
             onOpenDetails={(ord) => openOrderDetailsSheet(ord, 'top')}
+            onOpenCustomerProfile={(ord) => { if (ord.orderNo && !isVendor) setCrmOrderNo(ord.orderNo); }}
+            orderDate={orderDate}
+            onOrderDateChange={(date) => { setOrderDate(date); setSelectedOrderNos([]); }}
+            onPrintSelected={() => { if (selectedOrderNos.length) setActiveTab('print_engine'); }}
           />
         )}
 
@@ -4664,6 +4670,44 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         onRefreshWorkspace={fetchWorkspace}
       />
 
+      {!isVendor && crmOrderNo && <ResponsiveSheet open={true} onOpenChange={(open) => { if (!open) setCrmOrderNo(null); }} title={locale === 'bn' ? 'গ্রাহকের CRM প্রোফাইল' : 'Customer CRM profile'} size="wide">
+        <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
+          <CrmContactsPanel
+            profileOrderNo={crmOrderNo ?? undefined}
+            onCloseProfile={() => setCrmOrderNo(null)}
+            locale={locale}
+            isSuperAdmin={isSuperAdmin}
+            customers360={snapshot.phase6Overview?.customers360 ?? []}
+            orders={orders}
+            inquiries={snapshot.inquiries ?? []}
+            abandonedCarts={snapshot.phase6Overview?.abandonedCarts ?? []}
+            manualPaymentSubmissions={snapshot.manualPaymentSubmissions ?? []}
+            messageLogs={snapshot.messageLogs ?? []}
+            returnResolutions={snapshot.vendorEscrow?.returnResolutions ?? []}
+            customerRefunds={snapshot.phase7Overview?.customerRefunds ?? []}
+            auditLogs={snapshot.auditLogs ?? []}
+            blacklistedPhones={Object.fromEntries(
+              Object.entries(snapshot.blacklistedPhones ?? {}).map(([phone, val]) => [
+                phone,
+                typeof val === 'string'
+                  ? { reasonBn: val, addedAt: new Date().toISOString() }
+                  : {
+                      reasonBn: val.reasonBn,
+                      addedAt: val.blacklistedAt ?? new Date().toISOString(),
+                    },
+              ])
+            )}
+            onOpenInquiryInInbox={(inquiryId) => {
+              setCrmOrderNo(null);
+              setFocusedInquiryId(inquiryId);
+              setMessagingSubTab('customer');
+              setActiveTab('messaging_hub');
+            }}
+            onRefreshWorkspace={fetchWorkspace}
+          />
+        </React.Suspense>
+      </ResponsiveSheet>}
+
       {/* =====================================================================
           1B. DATE-RANGE COURIER BULK CSV EXPORT STUDIO RESPONSIVE SHEET
          ===================================================================== */}
@@ -4678,7 +4722,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       >
         <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
         <CourierBulkCsvPanel
-          orders={orders}
+          orders={selectedOrderNos.length ? filteredOrders.filter((order) => order.orderNo && selectedOrderNos.includes(order.orderNo)) : filteredOrders}
           siteSettings={siteSettings}
           onOpenOrderEditor={(orderNo) => {
             setShowBulkCsvModal(false);
@@ -4700,10 +4744,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               });
               await fetchWorkspace();
             } else {
-              setActionFeedback({
-                type: 'error',
-                text: data.errorBn || 'আপডেট ব্যর্থ হয়েছে।',
-              });
+              throw new Error(data.errorBn || 'আপডেট ব্যর্থ হয়েছে।');
             }
           }}
         />

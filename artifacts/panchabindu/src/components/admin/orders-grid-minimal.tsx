@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   Truck,
   Wallet,
+  UserRound,
 } from 'lucide-react';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
@@ -89,6 +90,10 @@ export interface OrdersGridMinimalProps {
   onOpenMessage: (ord: MinimalOrderRow) => void;
   onOpenPrint: (orderNo: string) => void;
   onOpenDetails: (ord: MinimalOrderRow) => void;
+  onOpenCustomerProfile: (ord: MinimalOrderRow) => void;
+  orderDate: string;
+  onOrderDateChange: (date: string) => void;
+  onPrintSelected: () => void;
 }
 
 const STAGE_TABS: ReadonlyArray<{
@@ -139,6 +144,7 @@ function formatShortOrderDate(iso: string | undefined, locale: 'bn' | 'en'): str
   return d.toLocaleDateString(locale === 'bn' ? 'bn-BD' : 'en-GB', {
     day: 'numeric',
     month: 'short',
+    timeZone: 'Asia/Dhaka',
   });
 }
 
@@ -171,9 +177,35 @@ export function OrdersGridMinimal({
   onOpenMessage,
   onOpenPrint,
   onOpenDetails,
+  onOpenCustomerProfile,
+  orderDate,
+  onOrderDateChange,
+  onPrintSelected,
 }: OrdersGridMinimalProps) {
   const bn = locale === 'bn';
   const [openMenuOrderNo, setOpenMenuOrderNo] = React.useState<string | null>(null);
+  const [dayOpen, setDayOpen] = React.useState<Record<string, boolean>>({});
+  const dayKey = (iso?: string) => {
+    const date = new Date(iso ?? '');
+    return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+  };
+  const days = React.useMemo(() => {
+    const groups = new Map<string, MinimalOrderRow[]>();
+    for (const order of filteredOrders) { const date = dayKey(order.createdAt); groups.set(date, [...(groups.get(date) ?? []), order]); }
+    return [...groups.entries()].sort(([a], [b]) => b.localeCompare(a));
+  }, [filteredOrders]);
+  const groupedRows = days.flatMap(([date, rows], index) => rows.map((ord, rowIndex) => ({ ord, date, index, first: rowIndex === 0, count: rows.length, rows })));
+  const selectDay = (rows: MinimalOrderRow[]) => {
+    const numbers = rows.map((r) => r.orderNo).filter((n): n is string => Boolean(n));
+    onSelectedOrderNosChange((selected) => numbers.every((n) => selected.includes(n)) ? selected.filter((n) => !numbers.includes(n)) : [...new Set([...selected, ...numbers])]);
+  };
+  const dayControls = (date: string, index: number, count: number, rows: MinimalOrderRow[]) => {
+    const expanded = dayOpen[date] ?? index === 0;
+    return <div className="flex items-center gap-3 px-3 py-2 bg-surface text-xs font-semibold">
+      {!isVendor && <input type="checkbox" aria-label={bn ? `${date || 'তারিখ নেই'} দিনের সব অর্ডার নির্বাচন` : `Select orders for ${date || 'unknown date'}`} checked={rows.every((r) => Boolean(r.orderNo && selectedOrderNos.includes(r.orderNo)))} onChange={() => selectDay(rows)} />}
+      <button type="button" aria-expanded={expanded} onClick={() => setDayOpen((previous) => ({ ...previous, [date]: !expanded }))} className="flex-1 text-left min-h-[36px]">{expanded ? '▾' : '▸'} {date || (bn ? 'তারিখ নেই' : 'Unknown date')} · {formatLocaleNumber(count, locale)} {bn ? 'টি অর্ডার' : 'orders'}</button>
+    </div>;
+  };
 
   React.useEffect(() => {
     if (!openMenuOrderNo) return;
@@ -218,6 +250,23 @@ export function OrdersGridMinimal({
     }
     return map;
   }, [manualPaymentSubmissions]);
+
+  const approvedSubmissionByOrderNo = React.useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const submission of manualPaymentSubmissions) {
+      if (submission.status !== 'approved') continue;
+      const ids = map.get(submission.orderNo) ?? new Set<string>();
+      ids.add(submission.trxId.trim().toUpperCase());
+      map.set(submission.orderNo, ids);
+    }
+    return map;
+  }, [manualPaymentSubmissions]);
+  const paymentForOrder = (order: MinimalOrderRow) => {
+    const pending = order.orderNo ? pendingSubmissionByOrderNo.get(order.orderNo) : undefined;
+    const approved = order.orderNo ? approvedSubmissionByOrderNo.get(order.orderNo) : undefined;
+    const sameTrx = Boolean(order.manualPaymentTrxId && approved?.has(order.manualPaymentTrxId.trim().toUpperCase()));
+    return computeOrderPaymentSummary(sameTrx && !pending ? { ...order, manualPaymentTrxId: undefined } : order, pending);
+  };
 
   const allVisibleSelected =
     filteredOrders.length > 0 &&
@@ -495,7 +544,7 @@ export function OrdersGridMinimal({
             className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 border border-border bg-bg hover:bg-surface text-ink font-medium rounded-[var(--radius-sm)] inline-flex items-center gap-1.5 text-xs transition-colors cursor-pointer whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
-            <span>{bn ? 'অর্ডার CSV এক্সপোর্ট' : 'Export Orders to CSV'}</span>
+            <span>{bn ? 'অর্ডার ব্যাকআপ CSV' : 'Order backup CSV'}</span>
           </button>
 
           {!isVendor && (
@@ -506,7 +555,7 @@ export function OrdersGridMinimal({
                 className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 border border-border bg-bg hover:bg-surface text-ink font-medium rounded-[var(--radius-sm)] inline-flex items-center gap-1.5 text-xs transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Truck className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
-                <span>{bn ? 'কুরিয়ার CSV' : 'Courier CSV'}</span>
+                <span>{bn ? 'কুরিয়ার ইমপোর্ট CSV' : 'Courier import CSV'}</span>
               </button>
 
               <button
@@ -696,6 +745,12 @@ export function OrdersGridMinimal({
         </div>
       )}
 
+      <div className="flex flex-wrap gap-2 items-end rounded-[var(--radius-md)] border border-border bg-bg p-3">
+        <label className="text-xs font-semibold text-ink">{bn ? 'অর্ডারের তারিখ (বাংলাদেশ সময়)' : 'Order date (Bangladesh time)'}<input type="date" value={orderDate} onChange={(event) => onOrderDateChange(event.target.value)} className="block mt-1 min-h-[40px] border border-border rounded px-2 bg-bg text-ink" /></label>
+        <button type="button" onClick={toggleSelectAll} className="min-h-[40px] px-3 rounded border border-border text-xs font-semibold">{allVisibleSelected ? (bn ? 'দৃশ্যমান নির্বাচন বাতিল' : 'Deselect visible') : (bn ? 'দিনের অর্ডার নির্বাচন' : 'Select visible orders')}</button>
+        <button type="button" disabled={isVendor || !selectedOrderNos.length} onClick={onPrintSelected} className="min-h-[40px] px-3 rounded border border-border text-xs font-semibold disabled:opacity-50">{bn ? 'নির্বাচিত প্রিন্ট' : 'Print selected'}</button>
+      </div>
+
       {/* 4. Empty State OR Minimalist Orders List / Table */}
       {filteredOrders.length === 0 ? (
         <div className="py-12 px-4 text-center border border-border rounded-[var(--radius-md)] bg-bg">
@@ -712,13 +767,10 @@ export function OrdersGridMinimal({
         <>
           {/* Mobile Minimalist Cards */}
           <div className="lg:hidden space-y-2.5">
-            {filteredOrders.map((ord, idx) => {
+            {groupedRows.map(({ ord, date, index, first, count, rows }, idx) => {
               const orderNo = ord.orderNo ?? `row-${idx}`;
               const isBusy = Boolean(ord.orderNo && pendingActionOrderNos.includes(ord.orderNo));
-              const payment = computeOrderPaymentSummary(
-                ord,
-                ord.orderNo ? pendingSubmissionByOrderNo.get(ord.orderNo) : null
-              );
+              const payment = paymentForOrder(ord);
               const tracking = resolveOrderTrackingDisplay(ord, locale);
               const statusMeta = ord.status ? ORDER_STATUS_META[ord.status] : null;
               const canEditCourier =
@@ -729,8 +781,9 @@ export function OrdersGridMinimal({
                 );
 
               return (
-                <article
-                  key={ord.id ?? orderNo}
+                <React.Fragment key={ord.id ?? orderNo}>
+                {first && dayControls(date, index, count, rows)}
+                {(dayOpen[date] ?? index === 0) && <article
                   className="p-3.5 border border-border rounded-[var(--radius-md)] bg-bg space-y-3 text-xs"
                 >
                   {/* Card Top: Order No + Status */}
@@ -811,7 +864,7 @@ export function OrdersGridMinimal({
                     </div>
                   </div>
                   {!isVendor &&
-                    !payment.isFullyPaid &&
+                    (payment.hasPendingVerification || (!payment.isFullyPaid && payment.verifiedPaidPoisha === 0 && !approvedSubmissionByOrderNo.has(ord.orderNo ?? ''))) &&
                     ord.status !== 'cancelled' &&
                     ord.status !== 'returned' && (
                       <button
@@ -915,6 +968,7 @@ export function OrdersGridMinimal({
                           <Printer className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                       )}
+                      {!isVendor && ord.orderNo && <button type="button" onClick={() => onOpenCustomerProfile(ord)} title={bn ? 'CRM গ্রাহক প্রোফাইল' : 'CRM customer profile'} aria-label={bn ? 'CRM গ্রাহক প্রোফাইল' : 'CRM customer profile'} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center border border-border rounded-[var(--radius-sm)] bg-surface text-ink"><UserRound className="w-4 h-4" aria-hidden="true" /></button>}
                       <button
                         type="button"
                         onClick={() => onOpenDetails(ord)}
@@ -924,7 +978,8 @@ export function OrdersGridMinimal({
                       </button>
                     </div>
                   </div>
-                </article>
+                </article>}
+                </React.Fragment>
               );
             })}
           </div>
@@ -1041,15 +1096,12 @@ export function OrdersGridMinimal({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/70">
-                  {filteredOrders.map((ord, idx) => {
+                  {groupedRows.map(({ ord, date, index, first, count, rows }, idx) => {
                     const orderNo = ord.orderNo ?? `row-${idx}`;
                     const isBusy = Boolean(
                       ord.orderNo && pendingActionOrderNos.includes(ord.orderNo)
                     );
-                    const payment = computeOrderPaymentSummary(
-                      ord,
-                      ord.orderNo ? pendingSubmissionByOrderNo.get(ord.orderNo) : null
-                    );
+                    const payment = paymentForOrder(ord);
                     const tracking = resolveOrderTrackingDisplay(ord, locale);
                     const statusMeta = ord.status
                       ? ORDER_STATUS_META[ord.status]
@@ -1070,8 +1122,9 @@ export function OrdersGridMinimal({
                       );
 
                     return (
-                      <tr
-                        key={ord.id ?? orderNo}
+                      <React.Fragment key={ord.id ?? orderNo}>
+                      {first && <tr><td colSpan={isVendor ? 6 : 7}>{dayControls(date, index, count, rows)}</td></tr>}
+                      {(dayOpen[date] ?? index === 0) && <tr
                         className="hover:bg-surface/60 transition-colors align-top"
                       >
                         {!isVendor && (
@@ -1247,6 +1300,8 @@ export function OrdersGridMinimal({
 
                             {!payment.hasPendingVerification &&
                               !payment.isFullyPaid &&
+                              payment.verifiedPaidPoisha === 0 &&
+                              !approvedSubmissionByOrderNo.has(ord.orderNo ?? '') &&
                               ord.status !== 'cancelled' &&
                               ord.status !== 'returned' &&
                               !isVendor && (
@@ -1340,6 +1395,7 @@ export function OrdersGridMinimal({
                               </button>
                             )}
 
+                            {!isVendor && ord.orderNo && <button type="button" onClick={() => onOpenCustomerProfile(ord)} title={bn ? 'CRM গ্রাহক প্রোফাইল' : 'CRM customer profile'} aria-label={bn ? 'CRM গ্রাহক প্রোফাইল' : 'CRM customer profile'} className="p-1.5 rounded-[var(--radius-sm)] text-muted hover:text-ink hover:bg-surface"><UserRound className="w-4 h-4" aria-hidden="true" /></button>}
                             <button
                               type="button"
                               onClick={() => onOpenDetails(ord)}
@@ -1455,7 +1511,8 @@ export function OrdersGridMinimal({
                             </div>
                           </div>
                         </td>
-                      </tr>
+                      </tr>}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>

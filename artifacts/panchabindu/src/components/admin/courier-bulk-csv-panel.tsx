@@ -64,6 +64,11 @@ const ALL_STATUSES: Array<{ value: OrderStatus; labelBn: string }> = [
   { value: 'delivered', labelBn: 'ডেলিভারড (Delivered)' },
 ];
 
+/** Customer-visible courier instructions must never inherit a private staff note. */
+export function courierInstructionDraft(order: Pick<OrderGridRowDTO, 'specialInstruction'>): string {
+  return order.specialInstruction || '';
+}
+
 export function CourierBulkCsvPanel({
   orders,
   products = [],
@@ -75,16 +80,13 @@ export function CourierBulkCsvPanel({
   const [format, setFormat] = useState<CourierBulkExportFormat>('pathao');
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
-  const [selectedStatuses, setSelectedStatuses] = useState<OrderStatus[]>([
-    'confirmed',
-    'packed',
-  ]);
+  const [selectedStatuses, setSelectedStatuses] = useState<OrderStatus[]>(['confirmed', 'packed']);
   const [providerFilter, setProviderFilter] = useState<CourierProvider | 'all'>('all');
   const [storeNameOverride, setStoreNameOverride] = useState<string>(
-    siteSettings?.pathaoDefaultStoreName || 'Panchabindu Store'
+    siteSettings?.pathaoDefaultStoreName || ''
   );
   const [showOnlyFlagged, setShowOnlyFlagged] = useState<boolean>(false);
-  const [forceIncludeFlagged, setForceIncludeFlagged] = useState<boolean>(true);
+  const [forceIncludeFlagged, setForceIncludeFlagged] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [copiedNotice, setCopiedNotice] = useState<boolean>(false);
   const [busyOrderNo, setBusyOrderNo] = useState<string | null>(null);
@@ -196,13 +198,11 @@ export function CourierBulkCsvPanel({
       found.pathaoStoreName ||
         storeNameOverride ||
         siteSettings?.pathaoDefaultStoreName ||
-        'Panchabindu Store'
+        ''
     );
     setEditItemType(found.pathaoItemType || 'parcel');
     setEditWeightGrams(found.totalWeightGrams || 500);
-    setEditSpecialInstruction(
-      found.specialInstruction || found.internalStaffNote || ''
-    );
+    setEditSpecialInstruction(courierInstructionDraft(found));
     setEditBdPostServiceType(
       normalizeBdPostServiceType(
         found.bdPostServiceType,
@@ -284,6 +284,9 @@ export function CourierBulkCsvPanel({
         autoSyncGeo: false,
       });
       setEditingOrder(null);
+      setSyncNotice(null);
+    } catch (error) {
+      setSyncNotice(error instanceof Error ? error.message : 'কুরিয়ার তথ্য সংরক্ষণ করা যায়নি।');
     } finally {
       setBusyOrderNo(null);
     }
@@ -307,6 +310,8 @@ export function CourierBulkCsvPanel({
         orderNos: targetOrderNos,
         overwriteExisting: true,
       });
+    } catch (error) {
+      setSyncNotice(error instanceof Error ? error.message : 'কুরিয়ার তথ্য সিঙ্ক করা যায়নি।');
     } finally {
       setSyncingAll(false);
     }
@@ -589,7 +594,7 @@ export function CourierBulkCsvPanel({
         {/* Status Checkboxes & Red Flag Toggles */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold text-muted">স্ট্যাটাস ফিল্টার:</span>
+            <span className="font-semibold text-muted">স্ট্যাটাস ফিল্টার (ডিফল্ট: Confirmed ও Packed):</span>
             {ALL_STATUSES.map((st) => {
               const active = selectedStatuses.includes(st.value);
               return (

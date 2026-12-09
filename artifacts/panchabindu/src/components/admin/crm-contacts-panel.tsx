@@ -53,6 +53,9 @@ export interface CrmContactsPanelProps {
   auditLogs?: ImmutableAuditLogRecord[];
   onOpenInquiryInInbox?: (inquiryId: string) => void;
   onRefreshWorkspace: () => Promise<void>;
+  /** Open an order's existing CRM profile inside the caller's sheet. */
+  profileOrderNo?: string;
+  onCloseProfile?: () => void;
 }
 
 function toNormalizedPhone(raw: string): string {
@@ -80,6 +83,8 @@ export function CrmContactsPanel({
   auditLogs = [],
   onOpenInquiryInInbox,
   onRefreshWorkspace,
+  profileOrderNo,
+  onCloseProfile,
 }: CrmContactsPanelProps) {
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
@@ -488,9 +493,15 @@ export function CrmContactsPanel({
   }, [filteredContacts, safeDirectoryPage]);
 
   const selectedCustomer = React.useMemo(() => {
+    if (profileOrderNo) {
+      const target = orders.find((order) => order.orderNo === profileOrderNo);
+      const phone = target?.customerPhone && normalizeBdPhone(target.customerPhone);
+      if (!phone) return null;
+      return unifiedContacts.find((c) => c.phoneKey === phone && c.orders.some((o) => o.orderNo === profileOrderNo)) ?? null;
+    }
     if (!selectedPhone) return null;
     return unifiedContacts.find((c) => c.phoneKey === selectedPhone) ?? null;
-  }, [unifiedContacts, selectedPhone]);
+  }, [unifiedContacts, selectedPhone, profileOrderNo, orders]);
 
   const openCustomerProfile = React.useCallback((phoneKey: string) => {
     setSelectedPhone(phoneKey);
@@ -685,13 +696,17 @@ export function CrmContactsPanel({
         isSuperAdmin={isSuperAdmin}
         busyKey={busyKey}
         feedback={feedback}
-        onBack={() => setSelectedPhone(null)}
+        onBack={() => profileOrderNo ? onCloseProfile?.() : setSelectedPhone(null)}
         onBlacklistMutation={handleBlacklistMutation}
         onRecordCartReminder={handleRecordCartReminder}
         onRecoverCart={handleRecoverCart}
         onOpenInquiryInInbox={onOpenInquiryInInbox}
       />
     );
+  }
+
+  if (profileOrderNo) {
+    return <p role="status" className="p-4 text-sm text-muted">{t('এই অর্ডারের জন্য বৈধ গ্রাহক নম্বর বা CRM প্রোফাইল পাওয়া যায়নি।', 'No valid customer phone or CRM profile was found for this order.')}</p>;
   }
 
   // ============================================================================

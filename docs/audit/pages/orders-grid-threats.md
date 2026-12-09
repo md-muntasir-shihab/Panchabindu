@@ -46,3 +46,9 @@ Verified via `pnpm audit`, `osv-scanner` (`npm run audit:osv`), and `search_web`
 | **T-OG-08** | **State Machine Transition Bypass & Bulk Partial Failure Silent Corruption** | A06:2025, A08:2025 | Yes | Attempt direct `pending -> delivered` skip or updating `cancelled`/`returned` order items/dispatch -> state machine must block invalid transitions; `bulk_status` must report partial/failed orders cleanly. |
 | **T-OG-09** | **Maker-Checker Bypass & Double-Credit / Idempotency Race** | A08:2025, API6 | Yes | Attempt self-approval without `selfApprovalOverrideReasonBn` (>=5 chars), re-verify approved `trxId`, fire concurrent approval calls -> max 1 credit succeeds, no double journal entry. |
 | **T-OG-10** | **XSS / Unsanitized URLs & PII Exposure in Exports/Console/Bundle** | A02:2025, A05:2025, API3 | Yes | Payload `<img src=x onerror=alert(1)>` in notes/customer/courier name, `javascript:` in tracking URL / custom courier URL, verify escaped React rendering, `assertSafeExternalHttpUrl`, no stack trace or secrets in 4xx/5xx responses. |
+
+### 2026-12-09: CRM and date/export follow-up
+CRM access reuses role-filtered data and is hidden for vendors; it requires an exact order match plus valid normalized phone. Existing phone-based aggregation can merge shared-number contacts and should not be used as identity verification. Export actions must remain role-authorized and escape spreadsheet formulas; date selection uses Bangladesh time. Actual courier import schema compatibility and browser accessibility have not been verified. Backup CSV must not be mistaken for a courier import template.
+
+### পুনঃপরীক্ষা: 2026-12-09
+Private staff note কুরিয়ার instruction-এ implicit fallback হওয়া বন্ধ (উচ্চ, `courier-bulk-csv-panel.tsx`); selection হারালে print queue সব অর্ডারে প্রসারিত হওয়া বন্ধ (উচ্চ, `print-engine-panel.tsx`)। দুটি ক্ষেত্রেই synthetic regression যুক্ত। প্রকৃত কুরিয়ার import ও browser interaction এখনো যাচাই বাকি।
