@@ -110,7 +110,7 @@ import type {
   VendorPayoutRequestRecord,
   VendorProfileRecord,
 } from '@/lib/admin/phase4b-service';
-import type { PdfDesignConfigDTO, CourierConfigUI } from './print-engine-panel';
+import type { PdfDesignConfigDTO, CourierConfigUI, PackagingRecordUI } from './print-engine-panel';
 import type {
   AutomationExecutionLogRecord,
   AutomationRuleRecord,
@@ -289,6 +289,7 @@ interface WorkspaceSnapshotResponse {
   printConfig?: PrintTemplateConfig;
   printConfigV2?: PdfDesignConfigDTO;
   courierConfigs?: CourierConfigUI[];
+  orderPackagingRecords?: PackagingRecordUI[];
   districtRates?: DistrictRateOverrideRecord[];
   courier360?: Courier360ProviderSummary[];
   manualCourierParcels?: ManualCourierParcelRecord[];
@@ -4281,6 +4282,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             initialPrintConfig={snapshot.printConfig}
             initialPrintDesign={snapshot.printConfigV2}
             initialCourierConfigs={snapshot.courierConfigs}
+            initialPackagingRecords={snapshot.orderPackagingRecords}
             siteSettings={siteSettings}
             onRefreshWorkspace={fetchWorkspace}
           />

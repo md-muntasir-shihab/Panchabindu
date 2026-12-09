@@ -7,6 +7,14 @@ import {
   normalizeHexColor,
   prefersDarkTextOnAccent,
   resolvePdfDesign,
+  PDF_LABEL_DEFAULTS,
+  MAX_LABEL_LENGTH,
+  MAX_CUSTOM_FIELDS,
+  MAX_TABLE_BORDER_PT,
+  MIN_ROW_PADDING_PT,
+  MAX_SECTION_GAP_PT,
+  MAX_VAT_BPS,
+  normalizeCustomFields,
 } from './design';
 
 test('normalizeHexColor accepts #rgb and #rrggbb and rejects everything else', () => {
@@ -61,4 +69,46 @@ test('mandatory fields and sections can never be hidden by a stored config', () 
 test('prefersDarkTextOnAccent protects legibility on a light accent', () => {
   assert.equal(prefersDarkTextOnAccent('#ffffff'), true);
   assert.equal(prefersDarkTextOnAccent('#0b1d3a'), false);
+});
+
+test('label overrides are trimmed, capped and unknown keys dropped', () => {
+  const resolved = resolvePdfDesign({
+    labels: {
+      page2Accounting: '  কাস্টম হিসাব  ',
+      page1GrandTotal: 'x'.repeat(200),
+      notARealKey: 'nope',
+    },
+  });
+  assert.equal(resolved.labels.page2Accounting, 'কাস্টম হিসাব');
+  assert.equal(resolved.labels.page1GrandTotal.length, MAX_LABEL_LENGTH);
+  assert.equal(resolved.labels.page2Courier, PDF_LABEL_DEFAULTS.page2Courier);
+  assert.ok(!('notARealKey' in resolved.labels));
+});
+
+test('custom fields are limited, de-duplicated and must carry a label and value', () => {
+  const fields = normalizeCustomFields([
+    { key: 'gift', label: 'উপহার', value: 'হ্যাঁ', showOnPage2: true },
+    { key: 'gift', label: 'ডুপ্লিকেট', value: 'না' },
+    { key: 'bad key!', label: 'ভুল', value: 'না' },
+    { key: 'blank', label: '', value: '' },
+    ...Array.from({ length: 6 }, (_, i) => ({ key: `f${i}`, label: `L${i}`, value: `V${i}` })),
+  ]);
+  assert.equal(fields.length, MAX_CUSTOM_FIELDS);
+  assert.equal(fields[0]!.label, 'উপহার');
+  assert.equal(fields[0]!.showOnPage1, true);
+  assert.equal(fields[0]!.showOnPage2, true);
+  assert.equal(new Set(fields.map((f) => f.key)).size, fields.length);
+});
+
+test('table, spacing and financial settings clamp to supported ranges', () => {
+  const resolved = resolvePdfDesign({
+    table: { borderWidthPt: 99, borderHex: '#abc', rowPaddingPt: 0 },
+    spacing: { sectionGapPt: 500 },
+    financial: { vatOnMarginBps: 9000 },
+  });
+  assert.equal(resolved.table.borderWidthPt, MAX_TABLE_BORDER_PT);
+  assert.equal(resolved.table.borderHex, '#aabbcc');
+  assert.equal(resolved.table.rowPaddingPt, MIN_ROW_PADDING_PT);
+  assert.equal(resolved.sectionGapPt, MAX_SECTION_GAP_PT);
+  assert.equal(resolved.financial.vatOnMarginBps, MAX_VAT_BPS);
 });
