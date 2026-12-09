@@ -4266,7 +4266,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         )}
 
         {/* ==================================================================
-            TAB 5: PHASE 4B — A4 3-PART & 4x6 THERMAL PRINT ENGINE (MODULE B & O)
+            TAB 5: PHASE 4B — A4 ORDER PRINT ENGINE (MODULE B & O)
            ================================================================== */}
         {activeTab === 'print_engine' && snapshot.printConfig && (
           <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>

@@ -268,26 +268,26 @@ export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideIte
   },
   print_engine: {
     titleBn: 'প্রিন্ট ইঞ্জিন ও ইনভয়েস স্টুডিও (Print Engine & Invoice Studio)',
-    titleEn: 'Print Engine & Invoice Studio (3-Part A4 & 4x6 Thermal)',
-    purposeBn: 'থ্রি-পার্ট A4 অপস প্রিন্ট স্লিপ (গ্রাহক, ওয়্যারহাউস, এসক্রো অডিট) এবং ৪x৬ কুরিয়ার থার্মাল স্টিকার।',
-    purposeEn: 'Three-part operational A4 print slips (Customer Copy, Warehouse Packing Slip, Accounts Audit Copy) and 4x6 thermal barcode labels.',
+    titleEn: 'Print Engine & Invoice Studio (A4)',
+    purposeBn: 'A4 প্রথম পাতায় গ্রাহক ইনভয়েস ও কুরিয়ার স্টিকার, দ্বিতীয় পাতায় সুপার অ্যাডমিনের অভ্যন্তরীণ কপি।',
+    purposeEn: 'A4 invoice and courier label on the first page, with the Super Admin internal report on the second.',
     workflowBn: [
       '১. অর্ডার সেকশন বা প্রিন্ট ইঞ্জিনে প্রিন্ট করার জন্য অর্ডার সিলেক্ট করুন।',
-      '২. A4 ৩-পার্ট স্লিপ নির্বাচন করলে গ্রাহক কপি, প্যাকেজিং স্লিপ এবং এসক্রো কপি পৃথক কালারে প্রিন্ট হবে।',
-      '৩. ৪x৬ থার্মাল স্টিকার মোডে কুরিয়ার বারকোড স্টিকার প্রিন্ট করুন।',
+      '২. A4 প্রিন্ট বা প্রতিটি অর্ডারের আলাদা PDF ডাউনলোড করুন।',
+      '৩. স্টিকার প্রথম পাতা থেকে কাটুন; দ্বিতীয় পাতা অভ্যন্তরীণ ব্যবহারে রাখুন।',
     ],
     workflowEn: [
       '1. Select orders for single or bulk operational printing.',
-      '2. Choose A4 3-Part mode to render Customer Invoice, Warehouse Packing Slip, and Accounts Copy.',
-      '3. Choose 4x6 Thermal mode for adhesive courier shipping labels with Code128 barcodes.',
+      '2. Print A4 or download a separate PDF for each order.',
+      '3. Detach the courier sticker from page one; keep the internal page private.',
     ],
     rulesBn: [
       '• গ্রাহক কপিতে ইন্টারনাল ভেন্ডর SKU এবং সাপ্লায়ার কেনা দাম সম্পূর্ণ গোপন থাকবে।',
-      '• প্যাকিং স্লিপে ইন্টারনাল SKU সহ প্যাকেজিং কিউসি আইটেম লিস্ট দেখানো হবে।',
+      '• ইন্টারনাল SKU ও হিসাব কপি কেবল সুপার অ্যাডমিন দেখতে পারবেন।',
     ],
     rulesEn: [
       '• Customer copy strictly redacts internal vendor SKUs and supplier cost fields.',
-      '• Packing slips display internal vendor SKUs to warehouse pickers.',
+      '• Internal SKUs and accounting information are restricted to Super Admin.',
     ],
   },
   phase5_readiness: {

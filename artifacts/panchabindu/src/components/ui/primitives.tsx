@@ -642,7 +642,7 @@ export const FINANCIAL_TERM_GLOSSARY: Record<
     explanationEn:
       'Exact integer BDT the courier collects upon delivery after subtracting verified advance payments.',
     whereItWorksBn:
-      'অর্ডার গ্রিড, অর্ডার ডিটেইলস, প্রিন্ট ইঞ্জিনের কুরিয়ার স্লিপ/থার্মাল লেবেল এবং কুরিয়ার বাল্ক CSV এক্সপোর্টে কাজ করে।',
+      'অর্ডার গ্রিড, অর্ডার ডিটেইলস, প্রিন্ট ইঞ্জিনের কুরিয়ার স্টিকার এবং কুরিয়ার বাল্ক CSV এক্সপোর্টে কাজ করে।',
     whereItWorksEn:
       'Syncs across Orders Grid, Order Details, Print Engine labels, and Courier Bulk CSV exports.',
     onOffBehaviorBn:

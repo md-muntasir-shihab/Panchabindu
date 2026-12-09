@@ -1,6 +1,6 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { formatPoishaToBdt } from '../money';
-import { drawBanglaText, loadBanglaFont } from './bangla-typesetter';
+import { drawBanglaText, loadBanglaFont, wrapText } from './bangla-typesetter';
 import {
   A4,
   INK,
@@ -8,6 +8,7 @@ import {
   RULE,
   WHITE,
   sanitizeText,
+  formatOrderDate,
   PageWriter,
   type PdfPalette,
 } from './layout';
@@ -201,7 +202,7 @@ export interface InternalReportPage2Result {
 
 /** Optional in-process layout diagnostics. Events contain private data and must not be logged. */
 export interface InternalReportLayoutEvent {
-  kind: 'label' | 'value' | 'paragraph';
+  kind: 'label' | 'value' | 'paragraph' | 'identity';
   label?: string;
   text: string;
   page: number;
@@ -210,12 +211,14 @@ export interface InternalReportLayoutEvent {
 }
 
 function drawHeader(writer: PageWriter, input: InternalReportPage2Input): void {
-  const { page, font, latinBold, palette } = writer;
+  const { page, font, palette } = writer;
+  const orderLines = wrapText(font, sanitizeText(input.orderNo), 9, 145);
+  const bandHeight = Math.max(64, 55 + orderLines.length * 11);
   page.drawRectangle({
     x: 0,
-    y: A4.height - 56,
+    y: A4.height - bandHeight,
     width: A4.width,
-    height: 56,
+    height: bandHeight,
     color: palette.brand,
   });
   const softOnBrand = palette.onBrand === WHITE ? rgb(0.88, 0.93, 1) : rgb(0.2, 0.24, 0.3);
@@ -231,26 +234,22 @@ function drawHeader(writer: PageWriter, input: InternalReportPage2Input): void {
     fontSize: 8,
     color: softOnBrand,
   });
-  page.drawText(sanitizeText(input.orderNo), {
-    x: A4.width - M - 150,
-    y: A4.height - 30,
-    size: 11,
-    font: latinBold,
-    color: palette.onBrand,
+  drawBanglaText(page, font, sanitizeText(input.orderNo), {
+    x: A4.width - M - 150, y: A4.height - 23, fontSize: 9, color: palette.onBrand, maxWidth: 145,
+    onLine: (line) => writer.recordIdentity('header-order', line, A4.width - M - 150, A4.height - 23),
+  });
+  drawBanglaText(page, font, formatOrderDate(input.createdAtIso), {
+    x: A4.width - M - 150, y: A4.height - 24 - orderLines.length * 11, fontSize: 7.2, color: softOnBrand, maxWidth: 145,
+    onLine: (line) => writer.recordIdentity('header-date', line, A4.width - M - 150, A4.height - 24 - orderLines.length * 11),
   });
   drawBanglaText(page, font, `প্রিন্ট #${toBn(input.printCount)}${input.isReprintWarning ? ' (পুনর্মুদ্রণ)' : ''}`, {
-    x: A4.width - M - 150,
-    y: A4.height - 44,
-    fontSize: 7.5,
-    color: softOnBrand,
+    x: A4.width - M - 150, y: A4.height - 39 - orderLines.length * 11, fontSize: 7.5, color: softOnBrand, maxWidth: 145,
   });
-  writer.y = A4.height - 56 - 20;
+  writer.y = A4.height - bandHeight - 16;
 }
 
 function drawOrderInfo(writer: PageWriter, input: InternalReportPage2Input, design: PdfDesignSettings): void {
   writer.sectionTitle(design.labels.page2OrderInfo, writer.palette.brand, writer.palette.brandWash);
-  writer.keyValue('অর্ডার নম্বর', input.orderNo);
-  writer.keyValue('তারিখ', new Intl.DateTimeFormat('bn-BD', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Dhaka' }).format(new Date(input.createdAtIso)));
   writer.keyValue('স্ট্যাটাস', input.orderStatus ?? '—');
   writer.keyValue('সোর্স', input.orderSource ?? '—');
   writer.keyValue('কল স্ট্যাটাস', `${input.callStatus ?? '—'} (চেষ্টা ${input.callAttempts == null ? '—' : toBn(input.callAttempts)})`);
@@ -264,7 +263,6 @@ function drawOrderInfo(writer: PageWriter, input: InternalReportPage2Input, desi
   writer.keyValue('ওজন', input.totalWeightGrams ? `${toBn((input.totalWeightGrams / 1000).toFixed(2))} কেজি` : '—');
   writer.keyValue('কুরিয়ার স্ট্যাটাস', input.courierReadinessReady === true ? 'প্রস্তুত' : input.courierReadinessReady === false ? input.courierMissingSummaryBn || 'অসম্পূর্ণ' : '—');
   writer.keyValue('প্যাকেজিং স্ট্যাটাস', input.packagingStatusBn ?? '—');
-  writer.keyValue('শিপিং স্ট্যাটাস', input.orderStatus ?? '—');
   writer.keyValue('হোল্ড পলিসি', input.holdingPolicyBn ?? `${toBn(input.escrowHoldDays)} দিন`);
   writer.keyValue('হোল্ড / ম্যাচিউরিটি', `${toBn(input.escrowHoldDays)} দিন · ${input.estimatedMaturityDaysLabelBn}`);
 }
@@ -515,6 +513,7 @@ export async function buildInternalReportPage2Pdf(
 
   const writer = new PageWriter(doc, font, latin, latinBold, input.orderNo, {
     margin: M,
+    orderCreatedAt: input.createdAtIso,
     observeLine: options?.observeLine,
     palette: buildPalette(design.accentHex),
     fontScale: design.fontScale,

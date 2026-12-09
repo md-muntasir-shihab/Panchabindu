@@ -24,6 +24,14 @@ import {
  * continuation pages are emitted instead of hidden content.
  */
 
+/** Stable order date in Bangladesh time. Missing/invalid values remain unknown. */
+export function formatOrderDate(iso: string | undefined): string {
+  if (!iso) return '—';
+  const value = new Date(iso);
+  if (Number.isNaN(value.getTime())) return '—';
+  return new Intl.DateTimeFormat('bn-BD', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Dhaka' }).format(value);
+}
+
 export const A4 = { width: 595.28, height: 841.89 } as const;
 
 export type DensityProfile = 'comfortable' | 'compact' | 'dense';
@@ -112,7 +120,7 @@ export function sanitizeText(text: string | undefined | null): string {
 }
 
 export interface LayoutEvent {
-  kind: 'label' | 'value' | 'paragraph';
+  kind: 'label' | 'value' | 'paragraph' | 'identity';
   label?: string;
   text: string;
   page: number;
@@ -125,6 +133,8 @@ export interface PageWriterOptions {
   observeLine?: (event: LayoutEvent) => void;
   /** Draw the running order-number header on continuation pages. */
   runningHeader?: boolean;
+  /** Actual order creation time, not the time of PDF generation. */
+  orderCreatedAt?: string;
   /** Admin-controlled palette. Defaults to the brand palette. */
   palette?: PdfPalette;
   /** Admin-controlled text scale (0.85–1.15). Applied to the writer's own text helpers. */
@@ -150,6 +160,7 @@ export class PageWriter {
   private readonly margin: number;
   private readonly observeLine?: PageWriterOptions['observeLine'];
   private readonly runningHeader: boolean;
+  private readonly orderCreatedAt: string;
   private readonly _palette: PdfPalette;
   private readonly _fontScale: number;
 
@@ -169,6 +180,7 @@ export class PageWriter {
     this.margin = options.margin;
     this.observeLine = options.observeLine;
     this.runningHeader = options.runningHeader ?? true;
+    this.orderCreatedAt = options.orderCreatedAt ?? '';
     this._palette = options.palette ?? DEFAULT_PALETTE;
     const scale = options.fontScale ?? 1;
     this._fontScale = Number.isFinite(scale) ? Math.min(1.15, Math.max(0.85, scale)) : 1;
@@ -195,29 +207,33 @@ export class PageWriter {
     this.page = this.doc.addPage([A4.width, A4.height]);
     this.pageCount += 1;
     this.y = A4.height - this.margin;
-    if (withRunningHeader || this.runningHeader) {
+    if (withRunningHeader || (this.runningHeader && this.pageCount > 1)) {
       this.drawRunningHeader();
     }
   }
 
   private drawRunningHeader(): void {
-    this.page.drawText(sanitizeText(this.orderNo).slice(0, 40), {
-      x: A4.width - this.margin - 120,
-      y: A4.height - this.margin - 10,
-      size: 8,
-      font: this.latin,
-      color: this._palette.muted,
+    const identity = `অর্ডার: ${sanitizeText(this.orderNo)}  ·  অর্ডারের তারিখ: ${formatOrderDate(this.orderCreatedAt)}`;
+    const top = A4.height - this.margin - 8;
+    const drawn = drawBanglaText(this.page, this.font, identity, {
+      x: this.margin, y: top, fontSize: 8, color: this._palette.ink, maxWidth: this.contentWidth,
+      onLine: (text) => this.observeLine?.({ kind: 'identity', label: 'running-identity', text, page: this.pageCount, x: this.margin, y: top }),
     });
+    const ruleY = drawn.lastBaselineY - 7;
     this.page.drawLine({
-      start: { x: this.margin, y: A4.height - this.margin - 16 },
-      end: { x: A4.width - this.margin, y: A4.height - this.margin - 16 },
+      start: { x: this.margin, y: ruleY },
+      end: { x: A4.width - this.margin, y: ruleY },
       thickness: 0.6,
       color: this._palette.rule,
     });
-    this.y = A4.height - this.margin - 30;
+    this.y = ruleY - 14;
   }
 
   /** Reserves vertical space, starting a continuation page when it does not fit. */
+  recordIdentity(label: string, text: string, x: number, y: number): void {
+    this.observeLine?.({ kind: 'identity', label, text, page: this.pageCount, x, y });
+  }
+
   ensure(height: number, onNewPage?: () => void): void {
     if (this.y - height >= this.margin + 24) return;
     this.newPage(true);

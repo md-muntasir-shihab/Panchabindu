@@ -1030,7 +1030,7 @@ export function OrdersGridMinimal({
                           locale={locale}
                           titleBn="দ্রুত অপারেশন টুলস (Quick Actions)"
                           termEn="Quick Tools"
-                          explanationBn="প্রতিটি অর্ডারের ডান পাশে ৪টি দ্রুত টুল বাটন থাকে: ১) ফোন কল ও কল সংখ্যা লগ, ২) গ্রাহককে WhatsApp/SMS মেসেজ পাঠানোর টেমপ্লেট স্টুডিও, ৩) ৩-পার্ট A4 বা থার্মাল লেবেল প্রিন্ট প্রিভিউ, ৪) বিস্তারিত এডিট ও অতিরিক্ত স্ট্যাটাস (হোল্ড/বাতিল/রিটার্ন) মেনু।"
+                          explanationBn="প্রতিটি অর্ডারের ডান পাশে ৪টি দ্রুত টুল বাটন থাকে: ১) ফোন কল ও কল সংখ্যা লগ, ২) গ্রাহককে WhatsApp/SMS মেসেজ পাঠানোর টেমপ্লেট স্টুডিও, ৩) A4 ইনভয়েস ও কুরিয়ার স্টিকার প্রিন্ট প্রিভিউ, ৪) বিস্তারিত এডিট ও অতিরিক্ত স্ট্যাটাস (হোল্ড/বাতিল/রিটার্ন) মেনু।"
                           explanationEn="Provides 1-click buttons for call logging, WhatsApp/SMS message studio, invoice/label print preview, full order editor, and secondary status menu (cancel/return)."
                           whereItWorksBn="অর্ডার গ্রিডের প্রতিটি সারির ডান পাশে কাজ করে এবং মেসেজিং হাব ও প্রিন্ট ইঞ্জিনের সাথে যুক্ত।"
                           onOffBehaviorBn="যেকোনো টুল আইকনে ক্লিক করলে সংশ্লিষ্ট পপ-আপ শিট খোলে; '...' মেনুতে ক্লিক করলে অর্ডার বাতিল বা রিটার্ন করার অপশন পাওয়া যায়।"

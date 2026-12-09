@@ -659,7 +659,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
   z.object({
     operation: z.literal('update_print_config'),
     patch: z.object({
-      defaultMode: z.enum(['a4_3part', 'thermal_4x6']).optional(),
+      defaultMode: z.literal('a4_3part').optional(),
       part1TitleBn: z.string().trim().min(2).max(100).optional(),
       part1TitleEn: z.string().trim().min(2).max(100).optional(),
       part2TitleBn: z.string().trim().min(2).max(100).optional(),
