@@ -1,5 +1,9 @@
 # Audit Ledger
 
+## Latest Print Engine audit (2026-12-09)
+
+`/admin` print engine and customer invoice: **IN PROGRESS / NOT RELEASE-READY** on `arena/8df9a2f8-panchabindu`; the historical DONE rows below refer to earlier audits, not current release readiness. See `pages/print-engine-report.md`. Shared CI workflow changed only to run the new customer-invoice access regression; no shared business or persistence module was modified.
+
 > Maintained across every page audit. Updated: 2026-12-01 (Milestone M1 baseline on `audit/4-screens-2026-12-01`; prior update: 2026-11-24 / 2026-11-30 / 2026-12-01 § 5).
 
 ## 1. Pages Status

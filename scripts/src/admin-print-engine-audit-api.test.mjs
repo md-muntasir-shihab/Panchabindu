@@ -566,7 +566,7 @@ async function registerCustomer(phone, tag) {
   return cookie;
 }
 
-test('Customer invoice API: owner downloads, outsider and anonymous callers are rejected', async () => {
+test('Customer invoice API: anonymous, outsider and unverified phone claim are rejected', async () => {
   const ctx = await ensureAdminCtx();
   const ws = await fetch(`${BASE}/api/admin/workspace`, {
     headers: { Origin: BASE, Cookie: ctx.cookie },
@@ -589,16 +589,11 @@ test('Customer invoice API: owner downloads, outsider and anonymous callers are 
   assert.match(outsider.headers.get('cache-control') || '', /no-store/i);
 
   const ownerCookie = await registerCustomer(ownerPhone, 'owner');
-  const owner = await fetch(`${BASE}/api/account/orders/${encodeURIComponent(ctx.orderNo)}/invoice`, {
+  const unverifiedPhoneClaim = await fetch(`${BASE}/api/account/orders/${encodeURIComponent(ctx.orderNo)}/invoice`, {
     headers: { Cookie: ownerCookie },
   });
-  assert.equal(owner.status, 200, `owner download failed: ${owner.status}`);
-  assert.match(owner.headers.get('content-type') || '', /application\/pdf/);
-  assert.match(owner.headers.get('content-disposition') || '', /attachment; filename="PB_.+_CUSTOMER\.pdf"/);
-  assert.match(owner.headers.get('cache-control') || '', /no-store/i);
-  const bytes = new Uint8Array(await owner.arrayBuffer());
-  assert.equal(String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]), '%PDF');
-  assert.ok(bytes.length > 2000);
+  assert.equal(unverifiedPhoneClaim.status, 404, 'phone match alone must not claim another account or guest order');
+  assert.match(unverifiedPhoneClaim.headers.get('cache-control') || '', /no-store/i);
 });
 
 test('Bulk print stream API: per-order progress then the PDF in the final event', async () => {
