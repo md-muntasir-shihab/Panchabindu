@@ -49,6 +49,50 @@ export interface PdfDesignSectionFlags {
   sticker: boolean;
 }
 
+/** Every label an admin may rename. Anything not listed keeps its built-in text. */
+export const PDF_LABEL_DEFAULTS = {
+  page1GrandTotal: 'সর্বমোট প্রদেয়',
+  page1PackagingTitle: 'প্যাকেজিং চেকলিস্ট',
+  page1CustomFieldsTitle: 'অতিরিক্ত তথ্য',
+  page2OrderInfo: 'A. অর্ডার ও গ্রাহক তথ্য',
+  page2Lines: 'B. পণ্য ও সরবরাহকারী',
+  page2Accounting: 'C. লেজার ও লাভ-ক্ষতি',
+  page2Courier: 'D. কুরিয়ার ও সেটেলমেন্ট',
+  page2Transactions: 'E. ট্রানজ্যাকশন, কুরিয়ার সেটেলমেন্ট ও নোট',
+  page2Checklist: 'F. QC চেকলিস্ট',
+  page2Activity: 'G. অর্ডার অ্যাক্টিভিটি',
+  page2Signoffs: 'H. অনুমোদন ও স্বাক্ষর',
+  page2CustomFieldsTitle: 'অতিরিক্ত তথ্য',
+} as const;
+
+export type PdfLabelKey = keyof typeof PDF_LABEL_DEFAULTS;
+export const PDF_LABEL_KEYS = Object.keys(PDF_LABEL_DEFAULTS) as PdfLabelKey[];
+export const MAX_LABEL_LENGTH = 60;
+
+/** Admin-defined static lines printed on Page 1 and/or Page 2. */
+export interface PdfCustomField {
+  key: string;
+  label: string;
+  value: string;
+  showOnPage1: boolean;
+  showOnPage2: boolean;
+}
+
+export const MAX_CUSTOM_FIELDS = 5;
+
+export interface PdfTableSettings {
+  /** Rule thickness in points; 0 hides the item row separators. */
+  borderWidthPt: number;
+  borderHex: string;
+  /** Extra vertical padding inside an item row, in points. */
+  rowPaddingPt: number;
+}
+
+export interface PdfFinancialSettings {
+  /** VAT preview applied to the printed platform margin. Stored accounting is not changed. */
+  vatOnMarginBps: number;
+}
+
 export interface PdfDesignSettings {
   accentHex: string;
   logoPosition: PdfLogoPosition;
@@ -56,6 +100,11 @@ export interface PdfDesignSettings {
   boldHeadings: boolean;
   showSection: PdfDesignSectionFlags;
   showField: Record<PdfToggleableField, boolean>;
+  labels: Record<PdfLabelKey, string>;
+  customFields: PdfCustomField[];
+  table: PdfTableSettings;
+  sectionGapPt: number;
+  financial: PdfFinancialSettings;
 }
 
 export const DEFAULT_PDF_DESIGN: PdfDesignSettings = {
@@ -84,7 +133,19 @@ export const DEFAULT_PDF_DESIGN: PdfDesignSettings = {
     customerNote: true,
     packagingChecklist: true,
   },
+  labels: { ...PDF_LABEL_DEFAULTS },
+  customFields: [],
+  table: { borderWidthPt: 0.6, borderHex: '#c9d1d9', rowPaddingPt: 6 },
+  sectionGapPt: 16,
+  financial: { vatOnMarginBps: 500 },
 };
+
+export const MIN_ROW_PADDING_PT = 3;
+export const MAX_ROW_PADDING_PT = 10;
+export const MAX_TABLE_BORDER_PT = 1.5;
+export const MIN_SECTION_GAP_PT = 8;
+export const MAX_SECTION_GAP_PT = 20;
+export const MAX_VAT_BPS = 2500;
 
 export const MIN_FONT_SCALE = 0.85;
 export const MAX_FONT_SCALE = 1.15;
@@ -143,6 +204,61 @@ export interface PdfDesignConfigInput {
   };
   typography?: { fontScale?: unknown; boldHeadings?: unknown };
   fields?: Record<string, { visible?: unknown } | undefined>;
+  labels?: Record<string, unknown>;
+  customFields?: unknown;
+  table?: { borderWidthPt?: unknown; borderHex?: unknown; rowPaddingPt?: unknown };
+  spacing?: { sectionGapPt?: unknown };
+  financial?: { vatOnMarginBps?: unknown } | Record<string, unknown>;
+}
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  const numeric = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(numeric)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(numeric * 10) / 10));
+}
+
+/** Empty or over-long label text is rejected: the built-in label is better than a blank band. */
+export function normalizeLabelOverrides(input: unknown): Partial<Record<PdfLabelKey, string>> {
+  if (!input || typeof input !== 'object') return {};
+  const out: Partial<Record<PdfLabelKey, string>> = {};
+  for (const key of PDF_LABEL_KEYS) {
+    const raw = (input as Record<string, unknown>)[key];
+    if (typeof raw !== 'string') continue;
+    // Drop control characters (no glyphs, can corrupt a printed band) without a regex.
+    let clean = '';
+    for (const char of raw) {
+      const code = char.charCodeAt(0);
+      clean += code < 0x20 || code === 0x7f ? ' ' : char;
+    }
+    clean = clean.trim();
+    if (!clean) continue;
+    out[key] = clean.slice(0, MAX_LABEL_LENGTH);
+  }
+  return out;
+}
+
+export function normalizeCustomFields(input: unknown): PdfCustomField[] {
+  if (!Array.isArray(input)) return [];
+  const out: PdfCustomField[] = [];
+  const seen = new Set<string>();
+  for (const raw of input) {
+    if (!raw || typeof raw !== 'object') continue;
+    const entry = raw as Record<string, unknown>;
+    const key = typeof entry.key === 'string' ? entry.key.trim().toLowerCase() : '';
+    const label = typeof entry.label === 'string' ? entry.label.trim() : '';
+    const value = typeof entry.value === 'string' ? entry.value.trim() : '';
+    if (!/^[a-z0-9_]{1,24}$/.test(key) || !label || !value || seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      key,
+      label: label.slice(0, 40),
+      value: value.slice(0, 120),
+      showOnPage1: entry.showOnPage1 !== false,
+      showOnPage2: entry.showOnPage2 === true,
+    });
+    if (out.length >= MAX_CUSTOM_FIELDS) break;
+  }
+  return out;
 }
 
 const LOGO_POSITIONS: readonly PdfLogoPosition[] = ['left', 'center', 'right', 'hidden'];
@@ -189,5 +305,36 @@ export function resolvePdfDesign(config?: PdfDesignConfigInput): PdfDesignSettin
       sticker: pickFlag(layout?.showSticker, true, true),
     },
     showField,
+    labels: { ...PDF_LABEL_DEFAULTS, ...normalizeLabelOverrides(config?.labels) },
+    customFields: normalizeCustomFields(config?.customFields),
+    table: {
+      borderWidthPt: clampNumber(
+        config?.table?.borderWidthPt,
+        0,
+        MAX_TABLE_BORDER_PT,
+        DEFAULT_PDF_DESIGN.table.borderWidthPt,
+      ),
+      borderHex: normalizeHexColor(config?.table?.borderHex) ?? DEFAULT_PDF_DESIGN.table.borderHex,
+      rowPaddingPt: clampNumber(
+        config?.table?.rowPaddingPt,
+        MIN_ROW_PADDING_PT,
+        MAX_ROW_PADDING_PT,
+        DEFAULT_PDF_DESIGN.table.rowPaddingPt,
+      ),
+    },
+    sectionGapPt: clampNumber(
+      config?.spacing?.sectionGapPt,
+      MIN_SECTION_GAP_PT,
+      MAX_SECTION_GAP_PT,
+      DEFAULT_PDF_DESIGN.sectionGapPt,
+    ),
+    financial: {
+      vatOnMarginBps: clampNumber(
+        (config?.financial as { vatOnMarginBps?: unknown } | undefined)?.vatOnMarginBps,
+        0,
+        MAX_VAT_BPS,
+        DEFAULT_PDF_DESIGN.financial.vatOnMarginBps,
+      ),
+    },
   };
 }

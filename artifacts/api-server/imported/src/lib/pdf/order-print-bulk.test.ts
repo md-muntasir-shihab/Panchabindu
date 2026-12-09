@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import JSZip from 'jszip';
-import { buildOrderPrintBulkZip } from './order-print-bulk';
+import { PDFDocument } from 'pdf-lib';
+import { buildOrderPrintBulkPdf } from './order-print-bulk';
 
 const tinyPage1 = {
   orderNo: 'PB-1',
@@ -38,8 +38,8 @@ const page2 = (orderNo: string) => ({
   checklistItemsBn: [], lines: [], branding: { brandNameBn: 'পঞ্চবিন্দু' },
 });
 
-test('buildOrderPrintBulkZip creates a valid archive with named PDFs', async () => {
-  const result = await buildOrderPrintBulkZip({
+test('buildOrderPrintBulkPdf merges every order into one named PDF', async () => {
+  const result = await buildOrderPrintBulkPdf({
     batchDate: '20261208',
     batchNumber: 1,
     orders: [
@@ -47,21 +47,46 @@ test('buildOrderPrintBulkZip creates a valid archive with named PDFs', async () 
       { orderNo: 'PB-2', document: { page1: { ...tinyPage1, orderNo: 'PB-2' }, page2: page2('PB-2') } },
     ],
   });
-  assert.equal(result.zipFileName, 'PB_ORDERS_20261208_BATCH-001.zip');
+  assert.equal(result.pdfFileName, 'PB_ORDERS_20261208_BATCH-001.pdf');
   assert.deepEqual(result.pdfFileNames, [
     'PB_20261208_ORDER-PB-1_FULL.pdf',
     'PB_20261208_ORDER-PB-2_FULL.pdf',
   ]);
-  const zip = await JSZip.loadAsync(result.zipBytes);
-  const files = Object.keys(zip.files);
-  assert.equal(files.length, 2);
-  const first = await zip.file('PB_20261208_ORDER-PB-1_FULL.pdf')!.async('uint8array');
-  assert.ok(first.length > 1000);
+  assert.equal(String.fromCharCode(...result.pdfBytes.subarray(0, 4)), '%PDF');
+  assert.ok(result.pdfBytes.length > 1000);
+  // Every rendered order keeps all of its pages in the single file.
+  const merged = await PDFDocument.load(result.pdfBytes);
+  let expectedPages = 0;
+  for (const entry of result.generated) {
+    const single = await PDFDocument.load(entry.bytes);
+    assert.ok(single.getPageCount() >= 1);
+    expectedPages += single.getPageCount();
+  }
+  assert.equal(merged.getPageCount(), expectedPages);
+  assert.equal(result.generated.length, 2);
+  assert.match(result.generated[0].fileName, /^PB_\d{8}_ORDER-PB-1_FULL\.pdf$/);
 });
 
+test('a customer-copy batch keeps one page per order and no internal page', async () => {
+  const result = await buildOrderPrintBulkPdf({
+    batchDate: '20261208',
+    copy: 'customer',
+    orders: [
+      { orderNo: 'PB-1', document: { page1: tinyPage1, page2: page2('PB-1') } },
+      { orderNo: 'PB-2', document: { page1: { ...tinyPage1, orderNo: 'PB-2' }, page2: page2('PB-2') } },
+    ],
+  });
+  const merged = await PDFDocument.load(result.pdfBytes);
+  let expectedPages = 0;
+  for (const entry of result.generated) {
+    expectedPages += (await PDFDocument.load(entry.bytes)).getPageCount();
+  }
+  assert.equal(merged.getPageCount(), expectedPages);
+  assert.equal(result.includedPage2, false);
+});
 
 test('bulk refuses mismatched, duplicate, incomplete and unsafe entries without losing valid PDFs', async () => {
-  const result = await buildOrderPrintBulkZip({
+  const result = await buildOrderPrintBulkPdf({
     batchDate: '20261208',
     orders: [
       { orderNo: 'PB-1', document: { page1: tinyPage1, page2: page2('PB-1') } },
@@ -71,14 +96,15 @@ test('bulk refuses mismatched, duplicate, incomplete and unsafe entries without 
       { orderNo: '../escape', document: { page1: tinyPage1, page2: page2('../escape') } },
     ],
   });
-  assert.equal(result.pdfFileNames.length, 1);
+  assert.deepEqual(result.pdfFileNames, ['PB_20261208_ORDER-PB-1_FULL.pdf']);
   assert.equal(result.failures.length, 4);
-  const zip = await JSZip.loadAsync(result.zipBytes);
-  assert.deepEqual(Object.keys(zip.files), ['PB_20261208_ORDER-PB-1_FULL.pdf']);
+  const merged = await PDFDocument.load(result.pdfBytes);
+  const single = await PDFDocument.load(result.generated[0].bytes);
+  assert.equal(merged.getPageCount(), single.getPageCount());
 });
 
 test('bulk rejects invalid date, batch and oversized requests', async () => {
-  await assert.rejects(buildOrderPrintBulkZip({ batchDate: '20260230', orders: [] }));
-  await assert.rejects(buildOrderPrintBulkZip({ batchDate: '20261208', batchNumber: 0, orders: [] }));
-  await assert.rejects(buildOrderPrintBulkZip({ batchDate: '20261208', orders: Array(51).fill({}) }));
+  await assert.rejects(buildOrderPrintBulkPdf({ batchDate: '20260230', orders: [] }));
+  await assert.rejects(buildOrderPrintBulkPdf({ batchDate: '20261208', batchNumber: 0, orders: [] }));
+  await assert.rejects(buildOrderPrintBulkPdf({ batchDate: '20261208', orders: Array(51).fill({}) }));
 });

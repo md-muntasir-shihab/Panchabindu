@@ -1,24 +1,26 @@
 import crypto from 'node:crypto';
 import { readErpState } from '../db/repository';
 import { hasModulePermission, type ActorSecurityContext } from '../../types/permissions';
+import { readAdminStore } from './phase4a-service';
 import {
   generateOrderPrintSlips,
+  readOrderPackaging,
   readPhase4BStore,
   readPrintDesignSettings,
   type CustomerSafeSlipPartDTO,
+  type InternalSlipPart3DTO,
   type OrderPrintConfig,
   type OrderPrintSlipBundle,
 } from './phase4b-service';
 import { resolvePdfDesign, type PdfDesignSettings } from '../pdf/design';
 import {
   buildPbDocumentName,
-  buildPbZipName,
   dhakaBatchDate,
   type PrintDocumentCopy,
 } from '../pdf/naming';
 import { mapSlipToPage1Input, mapSlipToPage2Input } from '../pdf/order-document-mapper';
 import { buildOrderPrintDocumentPdf, type OrderPrintDocumentInput } from '../pdf/order-print-document';
-import { buildOrderPrintBulkZip } from '../pdf/order-print-bulk';
+import { buildOrderPrintBulkPdf } from '../pdf/order-print-bulk';
 
 /**
  * Orchestration for the server-rendered PDF: read config, map role-safe DTOs, render, name.
@@ -51,6 +53,14 @@ function isFetchableHttpsUrl(raw: string | undefined | null): string | null {
   }
 }
 
+/** Product images may be stored as a relative media path; resolve it against the public origin. */
+function resolveMediaUrl(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  const base = (process.env.PDF_PUBLIC_BASE_URL ?? '').trim().replace(/\/$/, '');
+  const candidate = raw.startsWith('/') && base ? `${base}${raw}` : raw;
+  return isFetchableHttpsUrl(candidate);
+}
+
 async function fetchPng(url: string, maxBytes: number, timeoutMs: number): Promise<Uint8Array | null> {
   try {
     const response = await fetch(url, {
@@ -76,8 +86,20 @@ export async function loadBrandLogoPng(): Promise<Uint8Array | null> {
   return fetchPng(url, MAX_LOGO_BYTES, LOGO_TIMEOUT_MS);
 }
 
+/** Courier logo from the admin config (PNG data URL). Invalid data is ignored. */
+function loadCourierLogoPng(config: OrderPrintConfig, provider: string): Uint8Array | undefined {
+  const dataUrl = config.courier?.[provider]?.logoDataUrl;
+  if (!dataUrl || !dataUrl.startsWith('data:image/png;base64,')) return undefined;
+  try {
+    const bytes = new Uint8Array(Buffer.from(dataUrl.slice('data:image/png;base64,'.length), 'base64'));
+    return isPng(bytes) ? bytes : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function loadItemImages(slip: CustomerSafeSlipPartDTO): Promise<Array<Uint8Array | undefined>> {
-  const slots = slip.items.map((item) => isFetchableHttpsUrl(item.imageUrl));
+  const slots = slip.items.map((item) => resolveMediaUrl(item.imageUrl));
   const budget = slots.slice(0, MAX_IMAGES_PER_ORDER);
   const fetched = await Promise.all(
     budget.map((url) => (url ? fetchPng(url, MAX_IMAGE_BYTES, IMAGE_TIMEOUT_MS) : Promise.resolve(null))),
@@ -127,6 +149,79 @@ export interface SinglePdfOptions {
   batchDate?: string;
 }
 
+/**
+ * Actor used only by `buildCustomerInvoicePdf`. The slip builder gates on an admin permission,
+ * so a server-side stand-in is used; the customer route proves ownership before the call and
+ * this path maps Page 1 only, so no internal or cost data is ever built into the document.
+ */
+const CUSTOMER_SELF_ACTOR: ActorSecurityContext = {
+  userId: 'customer-self-download',
+  username: 'customer',
+  roleSlug: 'super_admin',
+  vendorId: null,
+  mustChangePassword: false,
+  totpEnrolled: true,
+  require2fa: false,
+  maxDiscountBp: 0,
+  maskCustomerPiiForVendor: false,
+};
+
+const PACKAGING_STATUS_LABELS_BN: Record<string, string> = {
+  pending: 'অপেক্ষমাণ',
+  processing: 'প্রসেসিং',
+  packed: 'প্যাকড',
+  ready_for_dispatch: 'ডিসপ্যাচের জন্য প্রস্তুত',
+  shipped: 'শিপড',
+};
+
+/** Facts that live outside the print DTO: audit trail, packaging record, courier remittance. */
+function buildPage2Extras(orderNo: string, slip: InternalSlipPart3DTO) {
+  const activityLog = readAdminStore()
+    .auditLogs.filter((log) => log.targetType === 'order' && log.targetId === orderNo)
+    .slice(0, 40)
+    .map((log) => ({
+      actionCode: log.actionCode,
+      summaryBn: log.summaryBn,
+      actorUsername: log.actorUsername,
+      createdAt: log.createdAt,
+    }));
+  const packaging = readOrderPackaging(orderNo);
+  const remittance = readPhase4BStore().courierRemittanceLedger.find(
+    (record) => record.orderNo === orderNo,
+  );
+  return {
+    ...(packaging
+      ? {
+          packagingStatusBn: PACKAGING_STATUS_LABELS_BN[packaging.status] ?? packaging.status,
+          qcSignoffs: {
+            packingOfficer: packaging.packingOfficerUsername ?? null,
+            qcReviewer: packaging.qcReviewerUsername ?? null,
+            financialReviewer: packaging.financialReviewerUsername ?? null,
+            completedAt: packaging.completedAt ?? null,
+          },
+        }
+      : {}),
+    holdingPolicyBn: `${slip.escrowHoldDays} দিনের রিটার্ন-যাচাই হোল্ড`,
+    activityLog,
+    transactionInfo: {
+      trxId: slip.manualPaymentTrxId ?? null,
+      gateway: slip.paymentMethod ?? null,
+      verifiedBy: slip.paymentVerifiedBy ?? null,
+    },
+    ...(remittance
+      ? {
+          courierSettlement: {
+            expectedCodPoisha: remittance.expectedCodPoisha,
+            remittedPoisha: remittance.remittedAmountPoisha,
+            shortPaymentPoisha: remittance.shortPaymentPoisha,
+            feePoisha: remittance.courierFeeDeductedPoisha,
+            settledAt: remittance.createdAt,
+          },
+        }
+      : {}),
+  };
+}
+
 function buildPageInputs(
   ctx: ActorSecurityContext,
   bundle: OrderPrintSlipBundle,
@@ -147,6 +242,7 @@ function buildPageInputs(
   const page2 = mapSlipToPage2Input(bundle.internalPart3, {
     roleSlug: ctx.roleSlug,
     checklistItemsBn: config.packaging.checklistItemsBn,
+    ...(bundle.internalPart3 ? buildPage2Extras(bundle.customerAndCourierPart.orderNo, bundle.internalPart3) : {}),
   });
   return { page1, page2 };
 }
@@ -173,7 +269,13 @@ export async function buildSingleOrderPdf(
   const itemImages = await loadItemImages(bundle.customerAndCourierPart);
   const document = buildPageInputs(ctx, bundle, copy, design, config, itemImages);
   const logoPng = (await loadBrandLogoPng()) ?? undefined;
-  const rendered = await buildOrderPrintDocumentPdf(document, { copy, design, logoPng });
+  const courierLogoPng = loadCourierLogoPng(config, bundle.customerAndCourierPart.courierProvider);
+  const rendered = await buildOrderPrintDocumentPdf(document, {
+    copy,
+    design,
+    logoPng,
+    courierLogoPng,
+  });
   const batchDate = options.batchDate ?? dhakaBatchDate();
   const fileName = buildPbDocumentName(orderNo, batchDate, copy, options.reprintSeq);
   return {
@@ -197,11 +299,21 @@ export interface BulkPdfInput {
   batchDate?: string;
   batchNumber?: number;
   reprintSeqByOrderNo?: Record<string, number>;
+  /** Per-order progress, forwarded to the caller as each order starts and finishes. */
+  onProgress?: (event: BulkPdfProgressEvent) => void;
+}
+
+export interface BulkPdfProgressEvent {
+  orderNo: string;
+  index: number;
+  total: number;
+  status: 'queued' | 'rendering' | 'done' | 'failed';
+  error?: string;
 }
 
 export interface BulkPdfResult {
-  zipBytes: Uint8Array;
-  zipFileName: string;
+  pdfBytes: Uint8Array;
+  pdfFileName: string;
   pdfFileNames: string[];
   failures: Array<{ orderNo: string; error: string }>;
   /** One entry per generated file, for the snapshot writer. */
@@ -210,10 +322,10 @@ export interface BulkPdfResult {
 }
 
 /**
- * Builds a ZIP of per-order PDFs. One order failing is collected in `failures`; the archive still
- * contains every other order.
+ * Builds one PDF with every selected order, in selection order. One order failing is collected in
+ * `failures`; the file still contains every other order.
  */
-export async function buildBulkOrderPdfZip(
+export async function buildBulkOrderPdf(
   ctx: ActorSecurityContext,
   input: BulkPdfInput,
 ): Promise<BulkPdfResult> {
@@ -227,9 +339,17 @@ export async function buildBulkOrderPdfZip(
   const logoPng = (await loadBrandLogoPng()) ?? undefined;
   const batchDate = input.batchDate ?? dhakaBatchDate();
 
+  orderNos.forEach((orderNo, index) =>
+    input.onProgress?.({ orderNo, index: index + 1, total: orderNos.length, status: 'queued' }),
+  );
+
   const orders: Array<{ orderNo: string; document: OrderPrintDocumentInput }> = [];
   const failures: Array<{ orderNo: string; error: string }> = [];
-  const prepared: Array<{ orderNo: string; document: OrderPrintDocumentInput }> = [];
+  const prepared: Array<{
+    orderNo: string;
+    document: OrderPrintDocumentInput;
+    courierLogoPng?: Uint8Array;
+  }> = [];
 
   for (const orderNo of orderNos) {
     try {
@@ -238,6 +358,7 @@ export async function buildBulkOrderPdfZip(
       prepared.push({
         orderNo,
         document: buildPageInputs(ctx, bundle, input.copy, design, config, itemImages),
+        courierLogoPng: loadCourierLogoPng(config, bundle.customerAndCourierPart.courierProvider),
       });
     } catch (error) {
       failures.push({ orderNo, error: (error as Error).message });
@@ -245,51 +366,69 @@ export async function buildBulkOrderPdfZip(
   }
   orders.push(...prepared);
 
-  const archive = await buildOrderPrintBulkZip({
+  const pdf = await buildOrderPrintBulkPdf({
     batchDate,
     batchNumber: input.batchNumber ?? 1,
     copy: input.copy,
     reprintSeqByOrderNo: input.reprintSeqByOrderNo,
     design,
     logoPng,
+    onOrderProgress: (event) => input.onProgress?.(event),
+    // One badge is enough: the archive carries several couriers, so each page uses its own logo.
     orders,
   });
 
-  // Hash the bytes that are actually in the archive, not a second render.
-  const JSZip = (await import('jszip')).default;
-  const loadedZip = await JSZip.loadAsync(archive.zipBytes);
-  const byFileName = new Map(orders.map((order) => [order.orderNo, order.document]));
+  // Hash the bytes that were rendered, not a second render.
+  const documentByOrderNo = new Map(orders.map((order) => [order.orderNo, order.document]));
   const generated: BulkPdfResult['generated'] = [];
-  for (const fileName of archive.pdfFileNames) {
-    const entry = loadedZip.file(fileName);
-    if (!entry) continue;
-    const orderNo = orders.find(
-      (order) =>
-        buildPbDocumentName(order.orderNo, batchDate, input.copy, input.reprintSeqByOrderNo?.[order.orderNo]) ===
-        fileName,
-    )?.orderNo;
-    if (!orderNo) continue;
-    const document = byFileName.get(orderNo);
+  for (const entry of pdf.generated) {
+    const document = documentByOrderNo.get(entry.orderNo);
     if (!document) continue;
-    const bytes = await entry.async('uint8array');
     generated.push({
-      orderNo,
-      fileName,
-      sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+      orderNo: entry.orderNo,
+      fileName: entry.fileName,
+      sha256: crypto.createHash('sha256').update(entry.bytes).digest('hex'),
       document,
     });
   }
 
   return {
-    zipBytes: archive.zipBytes,
-    zipFileName: archive.zipFileName,
-    pdfFileNames: archive.pdfFileNames,
-    failures: [...failures, ...archive.failures],
+    pdfBytes: pdf.pdfBytes,
+    pdfFileName: pdf.pdfFileName,
+    pdfFileNames: pdf.pdfFileNames,
+    failures: [...failures, ...pdf.failures],
     generated,
-    includedPage2: archive.includedPage2,
+    includedPage2: pdf.includedPage2,
   };
 }
 
-export function bulkZipFileName(batchDate?: string, batchNumber?: number): string {
-  return buildPbZipName(batchDate ?? dhakaBatchDate(), batchNumber ?? 1);
+/**
+ * Customer copy for the signed-in buyer. The caller proves ownership first. Only Page 1 is
+ * mapped and rendered: the internal page is never built on this path.
+ */
+export async function buildCustomerInvoicePdf(
+  orderNo: string,
+): Promise<{ bytes: Uint8Array; fileName: string; sha256: string }> {
+  const config = readPrintDesignSettings();
+  const design = resolvePdfDesign(config);
+  const bundle = await fetchBundle(CUSTOMER_SELF_ACTOR, orderNo);
+  const document = buildPageInputs(
+    CUSTOMER_SELF_ACTOR,
+    bundle,
+    'customer',
+    design,
+    config,
+    [],
+  );
+  const rendered = await buildOrderPrintDocumentPdf(document, {
+    copy: 'customer',
+    design,
+    logoPng: (await loadBrandLogoPng()) ?? undefined,
+  });
+  return {
+    bytes: rendered.bytes,
+    fileName: buildPbDocumentName(orderNo, dhakaBatchDate(), 'customer'),
+    sha256: crypto.createHash('sha256').update(rendered.bytes).digest('hex'),
+  };
 }
+

@@ -291,12 +291,14 @@ export class PageWriter {
       height: 16,
       color: bandColor,
     });
-    drawBanglaText(this.page, this.font, sanitizeText(text).slice(0, 120), {
+    const title = sanitizeText(text).slice(0, 120);
+    drawBanglaText(this.page, this.font, title, {
       x: this.margin + 8,
       y: this.y - 11.5,
       fontSize: this.size(8.5),
       color,
     });
+    this.observeLine?.({ kind: 'label', label: title, text: title, page: this.pageCount, x: this.margin + 8, y: this.y - 11.5 });
     this.y -= 20;
   }
 

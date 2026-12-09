@@ -6,6 +6,7 @@ import {
   loadBanglaFont,
   measureLine,
   wrapText,
+  type BanglaFont,
 } from './bangla-typesetter';
 import {
   A4,
@@ -15,6 +16,7 @@ import {
   WHITE,
   sanitizeText,
   PageWriter,
+  type LayoutEvent,
   type PdfPalette,
 } from './layout';
 import {
@@ -40,7 +42,6 @@ const CONTENT_WIDTH = A4.width - M * 2;
 
 const COD_WASH = rgb(1, 0.96, 0.9);
 const DISCOUNT = rgb(0.66, 0.18, 0.18);
-const LOGO_SIZE = 38;
 
 /** Builds the drawing palette from the admin accent colour. */
 function buildPalette(accentHex: string): PdfPalette {
@@ -175,6 +176,8 @@ export interface InvoicePage1Input {
     consignmentId: string;
     trackingCode: string;
     trackingUrl: string;
+    /** Admin-configured HTTPS template with a `{tracking}` placeholder. */
+    trackingUrlTemplate?: string;
     /** Trusted server-configured public origin; never derive this from request headers or order data. */
     trustedTrackingOrigin?: string;
     totalWeightGrams: number;
@@ -195,6 +198,33 @@ export interface InvoicePage1Options {
   design?: PdfDesignSettings;
   /** Pre-fetched brand logo PNG bytes; the caller owns URL validation and the size limit. */
   logoPng?: Uint8Array;
+  /** Optional courier logo; drawn on the sticker only. */
+  courierLogoPng?: Uint8Array;
+  /** Test hook: every drawn text line is reported here. */
+  observeLine?: (event: LayoutEvent) => void;
+}
+
+/**
+ * Builds the courier tracking QR from the admin template. The tracking code is the only value
+ * interpolated, and it must be a short opaque token: no customer data can reach the QR.
+ */
+export function buildCourierTrackingQr(
+  template: string | undefined,
+  trackingCode: string,
+): string | null {
+  const cleanTemplate = (template ?? '').trim();
+  const code = (trackingCode ?? '').trim();
+  if (!cleanTemplate || !/^[A-Za-z0-9._-]{1,64}$/.test(code)) return null;
+  if (!cleanTemplate.includes('{tracking}')) return null;
+  let url: URL;
+  try {
+    url = new URL(cleanTemplate.replaceAll('{tracking}', encodeURIComponent(code)));
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.username || url.password) return null;
+  if (url.href.length > 512) return null;
+  return url.href;
 }
 
 function formatDateBn(iso: string): string {
@@ -218,7 +248,7 @@ function drawHeader(
   logoImage: PDFImage | undefined,
 ): void {
   const { page, latin, latinBold, palette } = writer;
-  const bandHeight = 74;
+  const bandHeight = 52;
   const onBrand = palette.onBrand;
   const softOnBrand =
     accentLuminance(design.accentHex) > 0.6 ? rgb(0.2, 0.24, 0.3) : rgb(0.88, 0.93, 1);
@@ -231,67 +261,68 @@ function drawHeader(
   });
 
   // Logo is optional: a corrupt or missing image must never fail a print.
+  const logoSize = 30;
   let textX = M;
   if (logoImage && design.logoPosition !== 'hidden') {
     const logoX =
       design.logoPosition === 'left'
         ? M
         : design.logoPosition === 'center'
-        ? (A4.width - LOGO_SIZE) / 2
-        : A4.width - M - LOGO_SIZE;
+        ? (A4.width - logoSize) / 2
+        : A4.width - M - logoSize;
     page.drawImage(logoImage, {
       x: logoX,
-      y: A4.height - bandHeight + (bandHeight - LOGO_SIZE) / 2,
-      width: LOGO_SIZE,
-      height: LOGO_SIZE,
+      y: A4.height - bandHeight + (bandHeight - logoSize) / 2,
+      width: logoSize,
+      height: logoSize,
     });
-    if (design.logoPosition === 'left') textX = M + LOGO_SIZE + 10;
+    if (design.logoPosition === 'left') textX = M + logoSize + 10;
   }
 
   draw(writer, sanitizeText(input.branding.brandNameBn), {
     x: textX,
-    y: A4.height - 32,
-    fontSize: 18,
+    y: A4.height - 20,
+    fontSize: 15,
     color: onBrand,
     maxWidth: A4.width - textX - 190,
   });
   page.drawText(sanitizeText(input.branding.brandNameEn).toUpperCase(), {
     x: textX,
-    y: A4.height - 50,
-    size: 8,
+    y: A4.height - 32,
+    size: 7.5,
     font: latin,
     color: softOnBrand,
   });
   draw(writer, 'কাস্টমার ইনভয়েস ও কুরিয়ার স্টিকার', {
     x: textX,
-    y: A4.height - 66,
-    fontSize: 8.5,
+    y: A4.height - 44,
+    fontSize: 8,
     color: softOnBrand,
   });
 
   const rightX = A4.width - M - 150;
   page.drawText('INVOICE NO', {
     x: rightX,
-    y: A4.height - 30,
-    size: 7,
+    y: A4.height - 18,
+    size: 6.5,
     font: latin,
     color: softOnBrand,
   });
   page.drawText(sanitizeText(input.orderNo), {
     x: rightX,
-    y: A4.height - 44,
-    size: 12,
+    y: A4.height - 30,
+    size: 11,
     font: latinBold,
     color: onBrand,
   });
   draw(writer, formatDateBn(input.createdAtIso), {
     x: rightX,
-    y: A4.height - 60,
-    fontSize: 8,
+    y: A4.height - 42,
+    fontSize: 7.5,
     color: softOnBrand,
   });
 
-  writer.y = A4.height - bandHeight - 22;
+  writer.y = A4.height - bandHeight - 8;
 }
 
 /** Minimal header used when the admin turns the branded band off. */
@@ -299,21 +330,21 @@ function drawPlainHeader(writer: PageWriter, input: InvoicePage1Input): void {
   const { page, palette } = writer;
   draw(writer, sanitizeText(input.branding.brandNameBn), {
     x: M,
-    y: A4.height - M - 6,
-    fontSize: 13,
+    y: A4.height - M - 4,
+    fontSize: 12,
     color: palette.ink,
     maxWidth: CONTENT_WIDTH - 190,
   });
   page.drawText(sanitizeText(input.orderNo), {
     x: A4.width - M - 130,
-    y: A4.height - M - 6,
-    size: 10,
+    y: A4.height - M - 4,
+    size: 9.5,
     font: writer.latinBold,
     color: palette.ink,
   });
-  writer.y = A4.height - M - 18;
+  writer.y = A4.height - M - 14;
   writer.hr(palette.rule, 0.8);
-  writer.gap(12);
+  writer.gap(8);
 }
 
 function drawCustomerBlock(
@@ -322,11 +353,52 @@ function drawCustomerBlock(
   design: PdfDesignSettings,
 ): void {
   const { page, font } = writer;
-  const top = writer.y;
-  const boxHeight = 112;
   const showCustomer = design.showSection.customerInfo;
   const half = showCustomer ? CONTENT_WIDTH / 2 - 8 : CONTENT_WIDTH;
+  const cardWidth = showCustomer ? half - 20 : CONTENT_WIDTH - 20;
 
+  // Measured first, so a long name or address grows the box instead of spilling out of it.
+  const a = input.address;
+  const region = [a.divisionNameBn, a.districtNameBn, a.upazilaNameBn].filter(Boolean).join(' › ');
+  const postal = [a.postOffice, a.postCode ? `পোস্ট কোড ${toBanglaDigitString(a.postCode)}` : '']
+    .filter(Boolean)
+    .join(' · ');
+  const route = [a.recipientArea, a.recipientZone, a.recipientCity].filter(Boolean).join(' · ');
+  const lines = (text: string, size: number) =>
+    text ? wrapText(font, sanitizeText(text), size, cardWidth).length : 0;
+  const addressHeight =
+    13 +
+    lines(region, 9) * 10 +
+    lines(postal, 7.8) * 9.5 +
+    lines(a.streetAddress, 8.2) * 10.5 +
+    lines(route, 7.8) * 9.5 +
+    lines(a.landmark, 7.6) * 9.5;
+
+  const alternate = design.showField.customerAlternatePhone ? input.customer.alternatePhone : undefined;
+  const phoneLine = alternate
+    ? `${input.customer.phone} · বিকল্প: ${alternate}`
+    : input.customer.phone;
+  const extras = [
+    design.showField.customerCarrier ? input.customer.mobileCarrier : undefined,
+    design.showField.customerEmail ? input.customer.email : undefined,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const badge = input.customer.customerTypeBn && design.showField.customerType
+    ? sanitizeText(input.customer.customerTypeBn)
+    : '';
+  const customerHeight = showCustomer
+    ? 13 +
+      14 +
+      lines(input.customer.name, 10.5) * 12 +
+      lines(phoneLine, 9) * 10 +
+      (extras ? 9 : 0) +
+      (badge ? 16 : 0)
+    : 0;
+  const boxHeight = Math.max(74, addressHeight, customerHeight) + 8;
+  writer.ensure(boxHeight + 10);
+
+  const top = writer.y;
   if (showCustomer) {
     page.drawRectangle({
       x: M,
@@ -338,8 +410,9 @@ function drawCustomerBlock(
       borderWidth: 0.6,
     });
   }
+  const addrX = showCustomer ? M + half + 16 : M;
   page.drawRectangle({
-    x: showCustomer ? M + half + 16 : M,
+    x: addrX,
     y: top - boxHeight,
     width: showCustomer ? half : CONTENT_WIDTH,
     height: boxHeight,
@@ -349,132 +422,123 @@ function drawCustomerBlock(
   });
 
   // Customer card
-  let y = top - 18;
+  let y = top - 13;
   if (showCustomer) {
-    draw(writer, 'গ্রাহক', { x: M + 10, y, fontSize: 8, color: MUTED });
-    y -= 18;
-    draw(writer, sanitizeText(input.customer.name), {
+    draw(writer, 'গ্রাহক', { x: M + 10, y, fontSize: 7.5, color: MUTED });
+    y -= 14;
+    const nameDraw = draw(writer, sanitizeText(input.customer.name), {
       x: M + 10,
       y,
-      fontSize: 12,
+      fontSize: 10.5,
       color: INK,
       maxWidth: half - 20,
     });
-    y -= 16;
-    const alternate = design.showField.customerAlternatePhone ? input.customer.alternatePhone : undefined;
-    const phoneLine = alternate
-      ? `${input.customer.phone} · বিকল্প: ${alternate}`
-      : input.customer.phone;
+    y = Math.min(y, nameDraw.lastBaselineY) - 12;
     draw(writer, phoneLine, {
       x: M + 10,
       y,
-      fontSize: 9.5,
+      fontSize: 9,
       color: INK,
       maxWidth: half - 20,
     });
-    const extras = [
-      design.showField.customerCarrier ? input.customer.mobileCarrier : undefined,
-      design.showField.customerEmail ? input.customer.email : undefined,
-    ]
-      .filter(Boolean)
-      .join(' · ');
     if (extras) {
-      y -= 14;
+      y -= 10;
       draw(writer, extras, {
         x: M + 10,
         y,
-        fontSize: 8.5,
+        fontSize: 8,
         color: MUTED,
         maxWidth: half - 20,
       });
     }
-    if (input.customer.customerTypeBn && design.showField.customerType) {
-      const badge = sanitizeText(input.customer.customerTypeBn);
-      const badgeWidth = measureLine(font, badge, 7.5) + 12;
+    if (badge) {
+      const badgeWidth = measureLine(font, badge, 7) + 10;
       page.drawRectangle({
         x: M + 10,
-        y: top - boxHeight + 10,
+        y: top - boxHeight + 7,
         width: badgeWidth,
-        height: 14,
+        height: 12,
         color: writer.palette.brand,
       });
       draw(writer, badge, {
-        x: M + 16,
-        y: top - boxHeight + 14,
-        fontSize: 7.5,
+        x: M + 15,
+        y: top - boxHeight + 10.5,
+        fontSize: 7,
         color: readableOn(design.accentHex),
       });
     }
   }
 
   // Address card
-  const addrX = showCustomer ? M + half + 26 : M + 10;
-  const addrWidth = CONTENT_WIDTH - (addrX - M) - 10;
-  y = top - 18;
-  drawBanglaText(page, font, 'ডেলিভারি ঠিকানা', { x: addrX, y, fontSize: 8, color: MUTED });
-  y -= 17;
-  const a = input.address;
-  const region = [a.divisionNameBn, a.districtNameBn, a.upazilaNameBn].filter(Boolean).join(' › ');
+  const innerX = addrX + 10;
+  const addrWidth = showCustomer ? half - 20 : CONTENT_WIDTH - 20;
+  y = top - 13;
+  drawBanglaText(page, font, 'ডেলিভারি ঠিকানা', { x: innerX, y, fontSize: 7.5, color: MUTED });
+  y -= 14;
   const regionDraw = drawBanglaText(page, font, region, {
-    x: addrX,
+    x: innerX,
     y,
-    fontSize: 10,
+    fontSize: 9,
     color: INK,
     maxWidth: addrWidth,
   });
   y = regionDraw.lastBaselineY;
-  const postal = [a.postOffice, a.postCode ? `পোস্ট কোড ${toBanglaDigitString(a.postCode)}` : '']
-    .filter(Boolean)
-    .join(' · ');
   if (postal) {
-    y -= 13;
-    drawBanglaText(page, font, postal, {
-      x: addrX,
+    y -= 9.5;
+    const postalDraw = drawBanglaText(page, font, postal, {
+      x: innerX,
       y,
-      fontSize: 8.5,
+      fontSize: 7.8,
       color: MUTED,
       maxWidth: addrWidth,
     });
+    y = postalDraw.lastBaselineY;
   }
   if (a.streetAddress) {
-    y -= 13;
-    const drawn = drawBanglaText(page, font, a.streetAddress, {
-      x: addrX,
+    y -= 10.5;
+    const streetDraw = drawBanglaText(page, font, sanitizeText(a.streetAddress), {
+      x: innerX,
       y,
-      fontSize: 9,
+      fontSize: 8.2,
       color: INK,
       maxWidth: addrWidth,
     });
-    y = drawn.lastBaselineY;
+    y = streetDraw.lastBaselineY;
   }
-  const route = [a.recipientArea, a.recipientZone, a.recipientCity].filter(Boolean).join(' · ');
   if (route) {
-    y -= 13;
-    drawBanglaText(page, font, route, {
-      x: addrX,
+    y -= 9.5;
+    const routeDraw = drawBanglaText(page, font, route, {
+      x: innerX,
       y,
-      fontSize: 8.5,
+      fontSize: 7.8,
       color: MUTED,
       maxWidth: addrWidth,
     });
+    y = routeDraw.lastBaselineY;
   }
   if (a.landmark) {
-    y -= 13;
-    drawBanglaText(page, font, a.landmark, {
-      x: addrX,
+    y -= 9.5;
+    drawBanglaText(page, font, sanitizeText(a.landmark), {
+      x: innerX,
       y,
-      fontSize: 8.5,
+      fontSize: 7.6,
       color: MUTED,
       maxWidth: addrWidth,
     });
   }
 
-  writer.y = top - boxHeight - 18;
+  writer.y = top - boxHeight - 10;
+}
+
+function tableBorderColor(design: PdfDesignSettings): Color {
+  const c = hexToRgb01(design.table.borderHex);
+  return c ? rgb(c.r, c.g, c.b) : RULE;
 }
 
 const COL = { index: 24, item: 248, qty: 34, unit: 78 } as const;
 const ITEM_TEXT_WIDTH = COL.item - 14;
-const TABLE_HEADER_HEIGHT = 16;
+const TABLE_HEADER_HEIGHT = 13;
+const ITEM_MIN_ROW_HEIGHT = 22;
 
 function drawItemTableHeader(writer: PageWriter): void {
   const { page, font } = writer;
@@ -486,22 +550,22 @@ function drawItemTableHeader(writer: PageWriter): void {
     height: TABLE_HEADER_HEIGHT,
     color: writer.palette.brandDark,
   });
-  const baseline = top - 11.5;
+  const baseline = top - 9.5;
   const qtyX = M + COL.index + COL.item + 2;
   const unitX = qtyX + COL.qty + 2;
-  drawBanglaText(page, font, '#', { x: M + 4, y: baseline, fontSize: 7.5, color: WHITE });
+  drawBanglaText(page, font, '#', { x: M + 4, y: baseline, fontSize: 7, color: WHITE });
   drawBanglaText(page, font, 'পণ্য', {
     x: M + COL.index + 4,
     y: baseline,
-    fontSize: 7.5,
+    fontSize: 7,
     color: WHITE,
   });
-  drawBanglaText(page, font, 'পরিমাণ', { x: qtyX, y: baseline, fontSize: 7.5, color: WHITE });
-  drawBanglaText(page, font, 'একক দাম', { x: unitX, y: baseline, fontSize: 7.5, color: WHITE });
+  drawBanglaText(page, font, 'পরিমাণ', { x: qtyX, y: baseline, fontSize: 7, color: WHITE });
+  drawBanglaText(page, font, 'একক দাম', { x: unitX, y: baseline, fontSize: 7, color: WHITE });
   drawBanglaText(page, font, 'মোট', {
     x: A4.width - M - 62,
     y: baseline,
-    fontSize: 7.5,
+    fontSize: 7,
     color: WHITE,
   });
   writer.y = top - TABLE_HEADER_HEIGHT;
@@ -521,23 +585,26 @@ async function drawItems(
     const variant = design.showField.itemVariant ? sanitizeText(item.variantBn) : '';
     const sku = design.showField.itemSku ? sanitizeText(item.publicSku) : '';
 
-    const nameLines = wrapText(font, name, 9, ITEM_TEXT_WIDTH);
-    const variantLines = variant ? wrapText(font, variant, 8, ITEM_TEXT_WIDTH) : [];
+    const nameLines = wrapText(font, name, 8.5, ITEM_TEXT_WIDTH);
+    const variantLines = variant ? wrapText(font, variant, 7.5, ITEM_TEXT_WIDTH) : [];
+    // Admin row padding adds equally above and below the baseline block.
+    const paddingExtra = Math.max(0, (design.table.rowPaddingPt - DEFAULT_PDF_DESIGN.table.rowPaddingPt) * 2);
+    // The SKU sits on the last name baseline, so it never adds a row of its own.
     const rowHeight = Math.max(
-      28,
-      12 + nameLines.length * 11 + variantLines.length * 9 + (sku ? 9 : 0)
+      ITEM_MIN_ROW_HEIGHT + paddingExtra,
+      8 + paddingExtra + nameLines.length * 9.5 + variantLines.length * 8,
     );
 
-    writer.ensure(rowHeight + 6, () => drawItemTableHeader(writer));
+    writer.ensure(rowHeight + 4, () => drawItemTableHeader(writer));
     const page = writer.page;
 
     const top = writer.y;
-    let baseline = top - 12;
+    let baseline = top - 8.5;
 
     drawBanglaText(page, font, toBanglaDigitString(index + 1), {
       x: M + 4,
       y: baseline,
-      fontSize: 8,
+      fontSize: 7.5,
       color: MUTED,
     });
 
@@ -547,26 +614,28 @@ async function drawItems(
     if (item.imagePng && design.showField.itemThumbnail) {
       try {
         const image: PDFImage = await writer.doc.embedPng(item.imagePng);
-        page.drawImage(image, { x: itemX, y: top - 26, width: 20, height: 20 });
-        textX = itemX + 26;
+        const thumb = Math.min(18, rowHeight - 6);
+        page.drawImage(image, { x: itemX, y: top - 6 - thumb, width: thumb, height: thumb });
+        textX = itemX + thumb + 6;
       } catch {
         warnings.push(`আইটেম ${index + 1}: থাম্বনেইল এমবেড করা যায়নি`);
       }
     }
 
     for (const line of nameLines) {
-      drawBanglaText(page, font, line, { x: textX, y: baseline, fontSize: 9, color: INK });
-      baseline -= 11;
+      drawBanglaText(page, font, line, { x: textX, y: baseline, fontSize: 8.2, color: INK });
+      baseline -= 9.5;
     }
     for (const line of variantLines) {
-      drawBanglaText(page, font, line, { x: textX, y: baseline, fontSize: 8, color: MUTED });
-      baseline -= 9;
+      drawBanglaText(page, font, line, { x: textX, y: baseline, fontSize: 7.2, color: MUTED });
+      baseline -= 8;
     }
     if (sku) {
+      // The SKU sits just under the last name line, inside the row's own lead.
       page.drawText(sku, {
         x: textX,
-        y: baseline,
-        size: 7,
+        y: nameLines.length ? baseline + 3.3 : baseline - 2,
+        size: 6.2,
         font: writer.latin,
         color: MUTED,
       });
@@ -576,27 +645,29 @@ async function drawItems(
     const unitX = qtyX + COL.qty + 2;
     drawBanglaText(page, font, toBanglaDigitString(item.quantity), {
       x: qtyX,
-      y: top - 12,
-      fontSize: 8.5,
+      y: top - 8.5,
+      fontSize: 8,
       color: INK,
     });
     drawBanglaText(page, font, money(item.unitPricePoisha), {
       x: unitX,
-      y: top - 12,
-      fontSize: 8.5,
+      y: top - 8.5,
+      fontSize: 8,
       color: INK,
     });
     const total = money(item.lineTotalPoisha);
-    const totalWidth = measureLine(font, total, 8.5);
+    const totalWidth = measureLine(font, total, 8);
     drawBanglaText(page, font, total, {
       x: A4.width - M - totalWidth - 6,
-      y: top - 12,
-      fontSize: 8.5,
+      y: top - 9,
+      fontSize: 8,
       color: INK,
     });
 
     writer.y = top - rowHeight;
-    writer.hr();
+    if (design.table.borderWidthPt > 0) {
+      writer.hr(tableBorderColor(design), design.table.borderWidthPt);
+    }
   }
 
   if (input.items.length === 0) {
@@ -604,7 +675,7 @@ async function drawItems(
     drawBanglaText(writer.page, font, 'এই অর্ডারে কোনো পণ্য লাইন পাওয়া যায়নি', {
       x: M + 4,
       y: writer.y,
-      fontSize: 9,
+      fontSize: 8.5,
       color: MUTED,
     });
     writer.y -= 12;
@@ -617,131 +688,154 @@ function drawTotals(
   input: InvoicePage1Input,
   design: PdfDesignSettings,
 ): void {
-  writer.ensure(196);
   const { page, font } = writer;
-  writer.gap(16);
-
   const boxWidth = 250;
   const boxX = A4.width - M - boxWidth;
-
+  const leftWidth = 230;
+  const noteLines = input.notesBn && design.showSection.notes && design.showField.customerNote
+    ? wrapText(font, sanitizeText(input.notesBn), 8.5, leftWidth)
+    : [];
   const rows: Array<{ label: string; value: number; negative?: boolean }> = [
     { label: 'সাব-টোটাল', value: input.totals.subtotalPoisha },
     { label: 'প্রোডাক্ট ডিসকাউন্ট', value: -input.totals.productDiscountPoisha, negative: true },
     { label: 'কুপন ডিসকাউন্ট', value: -input.totals.couponDiscountPoisha, negative: true },
     { label: 'ডেলিভারি চার্জ', value: input.totals.deliveryChargePoisha },
     { label: 'অতিরিক্ত চার্জ', value: input.totals.additionalChargePoisha },
-  ];
+  ].filter((row) => !(row.negative && row.value === 0));
+
+  const rightHeight = rows.length * 11 + (input.totals.promoCode ? 10 : 0) + 27 + 22 + 6;
+  const leftHeight = 13 + 12 + 11 + (input.orderStatusBn ? 11 : 0) +
+    (noteLines.length ? 18 + noteLines.length * 10 : 0);
+  const blockHeight = Math.max(rightHeight, leftHeight) + 8;
+  writer.ensure(blockHeight);
+  writer.gap(8);
 
   let y = writer.y;
   for (const row of rows) {
-    if (row.negative && row.value === 0) continue;
-    drawBanglaText(page, font, row.label, { x: boxX, y, fontSize: 8.5, color: MUTED });
+    drawBanglaText(page, font, row.label, { x: boxX, y, fontSize: 8, color: MUTED });
     const text = row.negative ? `− ${money(Math.abs(row.value))}` : money(row.value);
-    const width = measureLine(font, text, 8.5);
+    const width = measureLine(font, text, 8);
     drawBanglaText(page, font, text, {
       x: boxX + boxWidth - width,
       y,
-      fontSize: 8.5,
+      fontSize: 8,
       color: row.negative ? DISCOUNT : INK,
     });
-    y -= 14;
+    y -= 11;
   }
 
   if (input.totals.promoCode) {
     drawBanglaText(page, font, `প্রোমো কোড: ${input.totals.promoCode}`, {
       x: boxX,
       y,
-      fontSize: 8,
+      fontSize: 7.5,
       color: MUTED,
     });
-    y -= 13;
+    y -= 10;
   }
 
-  y -= 4;
+  y -= 3;
   page.drawRectangle({
     x: boxX - 8,
-    y: y - 20,
+    y: y - 17,
     width: boxWidth + 8,
-    height: 22,
+    height: 19,
     color: writer.palette.brand,
   });
-  drawBanglaText(page, font, 'সর্বমোট প্রদেয়', { x: boxX, y: y - 14, fontSize: 9.5, color: readableOn(design.accentHex) });
-  const totalText = money(input.totals.totalPayablePoisha);
-  const totalWidth = measureLine(font, totalText, 10.5);
-  drawBanglaText(page, font, totalText, {
-    x: boxX + boxWidth - totalWidth - 4,
-    y: y - 14,
-    fontSize: 10.5,
+  drawBanglaText(page, font, design.labels.page1GrandTotal, {
+    x: boxX,
+    y: y - 12,
+    fontSize: 9,
     color: readableOn(design.accentHex),
   });
-  y -= 36;
+  const totalText = money(input.totals.totalPayablePoisha);
+  const totalWidth = measureLine(font, totalText, 10);
+  drawBanglaText(page, font, totalText, {
+    x: boxX + boxWidth - totalWidth - 4,
+    y: y - 12,
+    fontSize: 10,
+    color: readableOn(design.accentHex),
+  });
+  y -= 28;
 
   const smallRow = (label: string, value: string, strong = false) => {
     drawBanglaText(page, font, label, {
       x: boxX,
       y,
-      fontSize: strong ? 9 : 8.5,
+      fontSize: strong ? 8.5 : 8,
       color: strong ? INK : MUTED,
     });
-    const width = measureLine(font, value, strong ? 9.5 : 8.5);
+    const width = measureLine(font, value, strong ? 9 : 8);
     drawBanglaText(page, font, value, {
       x: boxX + boxWidth - width,
       y,
-      fontSize: strong ? 9.5 : 8.5,
+      fontSize: strong ? 9 : 8,
       color: INK,
     });
-    y -= 15;
+    y -= 11;
   };
   smallRow('অগ্রিম পরিশোধিত', money(input.totals.advancePaidPoisha));
   smallRow('ক্যাশ অন ডেলিভারি (COD)', money(input.totals.codCollectablePoisha), true);
 
   // Left column: payment state + notes.
   let leftY = writer.y;
-  const leftWidth = 230;
-  drawBanglaText(page, font, 'পেমেন্ট পদ্ধতি', { x: M, y: leftY, fontSize: 8, color: MUTED });
-  leftY -= 14;
+  drawBanglaText(page, font, 'পেমেন্ট পদ্ধতি', { x: M, y: leftY, fontSize: 7.5, color: MUTED });
+  leftY -= 13;
   const methodDraw = drawBanglaText(page, font, input.payment.methodBn, {
     x: M,
     y: leftY,
-    fontSize: 9.5,
+    fontSize: 8.5,
     color: INK,
     maxWidth: leftWidth,
   });
-  leftY = methodDraw.lastBaselineY - 14;
+  leftY = Math.min(leftY, methodDraw.lastBaselineY) - 11;
   const statusDraw = drawBanglaText(page, font, input.payment.statusBn, {
     x: M,
     y: leftY,
-    fontSize: 8.5,
+    fontSize: 8,
     color: MUTED,
     maxWidth: leftWidth,
   });
   leftY = statusDraw.lastBaselineY;
   if (input.orderStatusBn) {
-    leftY -= 13;
+    leftY -= 11;
     drawBanglaText(page, font, `অর্ডার স্ট্যাটাস: ${input.orderStatusBn}`, {
       x: M,
       y: leftY,
-      fontSize: 8,
+      fontSize: 7.5,
       color: MUTED,
       maxWidth: leftWidth,
     });
   }
 
-  if (input.notesBn && design.showSection.notes && design.showField.customerNote) {
-    leftY -= 22;
-    drawBanglaText(page, font, 'বিশেষ নির্দেশনা', { x: M, y: leftY, fontSize: 8, color: MUTED });
-    leftY -= 14;
-    const noteDraw = drawBanglaText(page, font, input.notesBn, {
-      x: M,
-      y: leftY,
-      fontSize: 9,
-      color: INK,
-      maxWidth: leftWidth,
-    });
-    leftY = noteDraw.lastBaselineY;
+  if (noteLines.length) {
+    leftY -= 18;
+    drawBanglaText(page, font, 'বিশেষ নির্দেশনা', { x: M, y: leftY, fontSize: 7.5, color: MUTED });
+    for (const line of noteLines) {
+      leftY -= 10;
+      drawBanglaText(page, font, line, { x: M, y: leftY, fontSize: 8.5, color: INK });
+    }
   }
 
-  writer.y = Math.min(y, leftY) - 16;
+  writer.y = Math.min(y, leftY) - 10;
+}
+
+/** Lowers the font size until the text fits `maxLines`. The text is never truncated. */
+function fitBanglaSize(
+  font: BanglaFont,
+  text: string,
+  width: number,
+  size: number,
+  maxLines: number,
+  minSize: number,
+): { size: number; lines: string[] } {
+  let current = size;
+  let lines = wrapText(font, text, current, width);
+  while (lines.length > maxLines && current > minSize) {
+    current = Math.max(minSize, Math.round((current - 0.3) * 10) / 10);
+    lines = wrapText(font, text, current, width);
+  }
+  return { size: current, lines };
 }
 
 interface StickerCodes {
@@ -749,26 +843,32 @@ interface StickerCodes {
   qrPng: PDFImage | null;
 }
 
-function drawSticker(writer: PageWriter, input: InvoicePage1Input, codes: StickerCodes): void {
-  const stickerHeight = 300;
-  writer.ensure(stickerHeight + 44);
+function drawSticker(
+  writer: PageWriter,
+  input: InvoicePage1Input,
+  codes: StickerCodes,
+  courierLogo?: PDFImage,
+): void {
+  const stickerHeight = 156;
+  writer.ensure(stickerHeight + 24);
   const { page, font } = writer;
-  writer.gap(6);
+  writer.gap(4);
 
   writer.hr(MUTED, 0.8, [4, 4]);
-  writer.gap(14);
+  writer.gap(11);
   drawBanglaText(page, font, 'কুরিয়ার স্টিকার — কেটে পার্সেলের উপরে লাগান', {
     x: M,
     y: writer.y,
-    fontSize: 8.5,
+    fontSize: 7.5,
     color: MUTED,
   });
-  writer.gap(16);
+  writer.gap(12);
 
   const top = writer.y;
+  const bottom = top - stickerHeight;
   page.drawRectangle({
     x: M,
-    y: top - stickerHeight,
+    y: bottom,
     width: CONTENT_WIDTH,
     height: stickerHeight,
     borderColor: INK,
@@ -779,52 +879,56 @@ function drawSticker(writer: PageWriter, input: InvoicePage1Input, codes: Sticke
   // Sender strip
   page.drawRectangle({
     x: M,
-    y: top - 46,
+    y: top - 22,
     width: CONTENT_WIDTH,
-    height: 46,
+    height: 22,
     color: writer.palette.brandWash,
   });
-  drawBanglaText(page, font, 'প্রেরক', { x: M + 10, y: top - 15, fontSize: 7.5, color: MUTED });
   drawBanglaText(page, font, sanitizeText(input.branding.brandNameBn), {
-    x: M + 10,
-    y: top - 31,
-    fontSize: 10.5,
+    x: M + 8,
+    y: top - 15,
+    fontSize: 8,
     color: INK,
+    maxWidth: 120,
   });
   drawBanglaText(
     page,
     font,
     `${input.branding.senderAddressBn} · ${toBanglaDigitString(input.branding.supportPhone)}`,
-    { x: M + 190, y: top - 31, fontSize: 8, color: MUTED, maxWidth: CONTENT_WIDTH - 210 }
+    { x: M + 138, y: top - 15, fontSize: 6.5, color: MUTED, maxWidth: CONTENT_WIDTH - 160 },
   );
 
-  // Recipient block
-  let y = top - 64;
-  drawBanglaText(page, font, 'প্রাপক', { x: M + 10, y, fontSize: 7.5, color: MUTED });
-  y -= 20;
-  drawBanglaText(page, font, sanitizeText(input.customer.name), {
-    x: M + 10,
+  // Recipient block (left column)
+  const leftX = M + 8;
+  const leftWidth = 210;
+  let y = top - 36;
+  drawBanglaText(page, font, 'প্রাপক', { x: leftX, y, fontSize: 6.8, color: MUTED });
+  y -= 13;
+  const nameFit = fitBanglaSize(font, sanitizeText(input.customer.name), leftWidth, 10.5, 2, 8);
+  const nameDraw = drawBanglaText(page, font, sanitizeText(input.customer.name), {
+    x: leftX,
     y,
-    fontSize: 14,
+    fontSize: nameFit.size,
     color: INK,
-    maxWidth: 250,
+    maxWidth: leftWidth,
   });
-  y -= 18;
+  y = Math.min(y, nameDraw.lastBaselineY) - 11;
   drawBanglaText(page, font, sanitizeText(input.customer.phone), {
-    x: M + 10,
+    x: leftX,
     y,
-    fontSize: 12,
+    fontSize: 9.5,
     color: INK,
   });
-  y -= 16;
-  const streetDraw = drawBanglaText(page, font, input.address.streetAddress, {
-    x: M + 10,
+  y -= 11;
+  const streetFit = fitBanglaSize(font, sanitizeText(input.address.streetAddress), leftWidth, 8, 2, 6.8);
+  const streetDraw = drawBanglaText(page, font, sanitizeText(input.address.streetAddress), {
+    x: leftX,
     y,
-    fontSize: 9,
+    fontSize: streetFit.size,
     color: INK,
-    maxWidth: 250,
+    maxWidth: leftWidth,
   });
-  y = streetDraw.lastBaselineY - 14;
+  y = streetDraw.lastBaselineY - 9;
   const region = [
     input.address.upazilaNameBn,
     input.address.districtNameBn,
@@ -832,50 +936,29 @@ function drawSticker(writer: PageWriter, input: InvoicePage1Input, codes: Sticke
   ]
     .filter(Boolean)
     .join(', ');
-  drawBanglaText(page, font, region, {
-    x: M + 10,
+  const regionDraw = drawBanglaText(page, font, region, {
+    x: leftX,
     y,
-    fontSize: 9,
+    fontSize: 8,
     color: INK,
-    maxWidth: 250,
+    maxWidth: leftWidth,
   });
+  y = regionDraw.lastBaselineY;
   if (input.address.landmark) {
-    y -= 13;
-    drawBanglaText(page, font, input.address.landmark, {
-      x: M + 10,
+    y -= 8.5;
+    drawBanglaText(page, font, sanitizeText(input.address.landmark), {
+      x: leftX,
       y,
-      fontSize: 8,
+      fontSize: fitBanglaSize(font, sanitizeText(input.address.landmark), leftWidth, 7, 2, 6).size,
       color: MUTED,
-      maxWidth: 250,
+      maxWidth: leftWidth,
     });
   }
 
-  // COD box
-  const codX = M + 280;
-  page.drawRectangle({
-    x: codX,
-    y: top - 136,
-    width: CONTENT_WIDTH - 290,
-    height: 62,
-    color: COD_WASH,
-    borderColor: INK,
-    borderWidth: 0.8,
-  });
-  drawBanglaText(page, font, 'সিওডি (COD) আদায়যোগ্য', {
-    x: codX + 8,
-    y: top - 90,
-    fontSize: 8,
-    color: MUTED,
-  });
-  drawBanglaText(page, font, money(input.totals.codCollectablePoisha), {
-    x: codX + 8,
-    y: top - 116,
-    fontSize: 17,
-    color: INK,
-  });
-
-  // Meta rows
-  let metaY = top - 152;
+  // Meta rows (middle column)
+  const metaX = M + 226;
+  const metaWidth = 150;
+  let metaY = top - 38;
   const meta: Array<[string, string]> = [
     ['কুরিয়ার', input.courier.providerBn],
     ['ওজন', `${toBanglaDigitString((Math.max(1, input.courier.totalWeightGrams) / 1000).toFixed(1))} কেজি`],
@@ -883,56 +966,90 @@ function drawSticker(writer: PageWriter, input: InvoicePage1Input, codes: Sticke
     ['ট্র্যাকিং', input.courier.trackingCode || '—'],
   ];
   for (const [label, value] of meta) {
-    drawBanglaText(page, font, label, { x: M + 10, y: metaY, fontSize: 7.5, color: MUTED });
+    drawBanglaText(page, font, label, { x: metaX, y: metaY, fontSize: 6.5, color: MUTED });
     drawBanglaText(page, font, value, {
-      x: M + 96,
+      x: metaX + 62,
       y: metaY,
-      fontSize: 8,
+      fontSize: 7,
       color: INK,
-      maxWidth: CONTENT_WIDTH - 110,
+      maxWidth: metaWidth - 62,
     });
-    metaY -= 13;
+    metaY -= 10.5;
   }
   if (input.courier.bdPostServiceType) {
     drawBanglaText(page, font, `সেবা: ${input.courier.bdPostServiceType}`, {
-      x: M + 10,
+      x: metaX,
       y: metaY,
-      fontSize: 7.5,
+      fontSize: 6.5,
       color: MUTED,
-      maxWidth: 240,
+      maxWidth: metaWidth,
     });
   }
 
-  // Barcode + QR
-  const codesY = top - stickerHeight + 26;
-  if (codes.barcodePng) {
-    page.drawImage(codes.barcodePng, { x: M + 10, y: codesY, width: 200, height: 44 });
-  } else {
-    page.drawText(sanitizeText(input.orderNo), {
-      x: M + 10,
-      y: codesY + 18,
-      size: 14,
-      font: writer.latinBold,
-      color: INK,
-    });
-  }
+  // COD box + QR (right column)
+  const rightX = M + 384;
+  const rightWidth = CONTENT_WIDTH - 392;
+  page.drawRectangle({
+    x: rightX,
+    y: top - 72,
+    width: rightWidth,
+    height: 46,
+    color: COD_WASH,
+    borderColor: INK,
+    borderWidth: 0.8,
+  });
+  drawBanglaText(page, font, 'সিওডি (COD) আদায়যোগ্য', {
+    x: rightX + 6,
+    y: top - 40,
+    fontSize: 6.8,
+    color: MUTED,
+  });
+  drawBanglaText(page, font, money(input.totals.codCollectablePoisha), {
+    x: rightX + 6,
+    y: top - 62,
+    fontSize: 12.5,
+    color: INK,
+  });
   if (codes.qrPng) {
     page.drawImage(codes.qrPng, {
-      x: A4.width - M - 96,
-      y: codesY - 4,
-      width: 84,
-      height: 84,
+      x: rightX + 4,
+      y: top - 120,
+      width: 42,
+      height: 42,
     });
     page.drawText('SCAN TO TRACK', {
-      x: A4.width - M - 96,
-      y: codesY - 14,
-      size: 6.5,
+      x: rightX + 50,
+      y: top - 88,
+      size: 5.5,
       font: writer.latin,
       color: MUTED,
     });
   }
 
-  writer.y = top - stickerHeight - 18;
+  // Bottom band: barcode + order number
+  if (codes.barcodePng) {
+    page.drawImage(codes.barcodePng, { x: M + 8, y: bottom + 8, width: 170, height: 24 });
+  } else {
+    page.drawText(sanitizeText(input.orderNo), {
+      x: M + 8,
+      y: bottom + 16,
+      size: 12,
+      font: writer.latinBold,
+      color: INK,
+    });
+  }
+
+  if (courierLogo) {
+    const size = 20;
+    page.drawImage(courierLogo, {
+      x: A4.width - M - size - 8,
+      y: top - size - 8,
+      width: size,
+      height: size,
+    });
+  }
+
+  writer.y = bottom - 10;
 }
 
 function drawPackagingChecklist(
@@ -943,48 +1060,65 @@ function drawPackagingChecklist(
   if (!design.showSection.packaging || !design.showField.packagingChecklist) return;
   const items = input.packagingChecklistBn.filter((item) => item.trim());
   if (!items.length) return;
-  const columnWidth = CONTENT_WIDTH / 2;
+  const columns = 3;
+  const columnWidth = CONTENT_WIDTH / columns;
   const drawTitle = () => {
-    drawBanglaText(writer.page, writer.font, 'প্যাকেজিং চেকলিস্ট', {
-      x: M, y: writer.y, fontSize: 9, color: INK,
+    drawBanglaText(writer.page, writer.font, design.labels.page1PackagingTitle, {
+      x: M, y: writer.y, fontSize: 8.5, color: INK,
     });
-    writer.y -= 17;
+    writer.y -= 12;
   };
-  writer.ensure(38);
+  writer.gap(design.sectionGapPt / 4);
+  const rows = Math.ceil(items.length / columns);
+  writer.ensure(15 + rows * 9, drawTitle);
   drawTitle();
-  for (let index = 0; index < items.length; index += 2) {
-    const columns = [items[index]!, items[index + 1] ?? ''].map((item) =>
-      wrapText(writer.font, item, 8, columnWidth - 30));
-    const count = Math.max(...columns.map((lines) => lines.length));
-    for (let row = 0; row < count; row += 1) {
-      writer.ensure(16, drawTitle);
-      for (let column = 0; column < 2; column += 1) {
-        const line = columns[column]?.[row];
-        if (!line) continue;
-        const x = M + column * columnWidth;
-        if (row === 0) {
-          writer.page.drawRectangle({ x, y: writer.y - 2, width: 9, height: 9,
-            borderColor: INK, borderWidth: 0.7, color: WHITE });
-        }
+  for (let row = 0; row < rows; row += 1) {
+    for (let column = 0; column < columns; column += 1) {
+      const item = items[row * columns + column];
+      if (!item) continue;
+      const x = M + column * columnWidth;
+      writer.page.drawRectangle({
+        x, y: writer.y - 1, width: 8, height: 8,
+        borderColor: INK, borderWidth: 0.7, color: WHITE,
+      });
+      const lines = wrapText(writer.font, item, 7.2, columnWidth - 16);
+      let lineY = writer.y;
+      for (const line of lines) {
         drawBanglaText(writer.page, writer.font, line, {
-          x: x + 14, y: writer.y, fontSize: 8, color: INK,
+          x: x + 12, y: lineY, fontSize: 7.2, color: INK,
         });
+        lineY -= 8.5;
       }
-      writer.y -= 13;
     }
-    writer.gap(3);
+    writer.y -= 9;
   }
-  writer.gap(6);
+  writer.gap(4);
+}
+
+/** Admin-defined static lines on the customer copy (no internal values). */
+function drawCustomFields(writer: PageWriter, design: PdfDesignSettings): void {
+  const fields = design.customFields.filter((field) => field.showOnPage1);
+  if (!fields.length) return;
+  writer.gap(design.sectionGapPt / 2);
+  writer.ensure(20 + fields.length * 14);
+  drawBanglaText(writer.page, writer.font, design.labels.page1CustomFieldsTitle, {
+    x: M,
+    y: writer.y,
+    fontSize: 9,
+    color: INK,
+  });
+  writer.y -= 17;
+  for (const field of fields) writer.keyValue(field.label, field.value);
 }
 
 function drawFooter(writer: PageWriter, input: InvoicePage1Input): void {
-  const lines = wrapText(writer.font, input.footerNoteBn, 7.5, CONTENT_WIDTH);
+  const lines = wrapText(writer.font, sanitizeText(input.footerNoteBn), 7, CONTENT_WIDTH);
   for (const line of lines) {
-    writer.ensure(14);
+    writer.ensure(10);
     drawBanglaText(writer.page, writer.font, line, {
-      x: M, y: writer.y, fontSize: 7.5, color: MUTED,
+      x: M, y: writer.y, fontSize: 7, color: MUTED,
     });
-    writer.gap(12);
+    writer.gap(9);
   }
 }
 
@@ -1011,6 +1145,7 @@ export async function buildInvoicePage1Pdf(
     margin: M,
     palette: buildPalette(design.accentHex),
     fontScale: design.fontScale,
+    observeLine: options?.observeLine,
   });
   writer.newPage();
   if (options?.logoPng) {
@@ -1046,7 +1181,9 @@ export async function buildInvoicePage1Pdf(
     }
   }
 
-  const qrPayload = buildStickerQrPayload(input.courier.trackingUrl, input.courier.trustedTrackingOrigin ?? '');
+  const qrPayload =
+    buildCourierTrackingQr(input.courier.trackingUrlTemplate, input.courier.trackingCode) ??
+    buildStickerQrPayload(input.courier.trackingUrl, input.courier.trustedTrackingOrigin ?? '');
   if (qrPayload) {
     try {
       const qr = await bwipjs.toBuffer({
@@ -1063,8 +1200,17 @@ export async function buildInvoicePage1Pdf(
     warnings.push('সিকিউর ট্র্যাকিং লিংক নেই: স্টিকারে QR বাদ দেওয়া হয়েছে');
   }
 
-  if (design.showSection.sticker) drawSticker(writer, input, codes);
+  let courierLogo: PDFImage | undefined;
+  if (options?.courierLogoPng) {
+    try {
+      courierLogo = await doc.embedPng(options.courierLogoPng);
+    } catch {
+      warnings.push('কুরিয়ার লোগো এমবেড করা যায়নি');
+    }
+  }
+  if (design.showSection.sticker) drawSticker(writer, input, codes, courierLogo);
   drawPackagingChecklist(writer, input, design);
+  drawCustomFields(writer, design);
   drawFooter(writer, input);
 
   const bytes = await doc.save();

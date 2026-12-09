@@ -2,7 +2,7 @@ import { ApiRequest as NextRequest } from '@/src/lib/http';
 import { z } from 'zod';
 import { backendRoute } from '@/src/lib/db/backend-route';
 import { readErpState } from '@/src/lib/db/repository';
-import { extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf } from '@/src/lib/security/crypto-session';
+import { checkRateLimit, extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf } from '@/src/lib/security/crypto-session';
 import { getActorSecurityContext, appendImmutableAuditLog, readAdminStore, writeAdminStore } from '@/src/lib/admin/phase4a-service';
 import { generateOrderPrintSlips, recordPrintSnapshot } from '@/src/lib/admin/phase4b-service';
 import { PrintPermissionError, buildSingleOrderPdf } from '@/src/lib/admin/print-v2-service';
@@ -38,6 +38,13 @@ export const POST = backendRoute(async (request: NextRequest, context: { params:
   }
   if (!verifyOriginAndCsrf(request, session).ok) {
     return Response.json({ success: false }, { status: 403, headers: PRINT_HEADERS });
+  }
+  const limit = checkRateLimit(`order-print:${actor.userId}`, 30, 60_000);
+  if (!limit.allowed) {
+    return Response.json(
+      { success: false, code: 'RATE_LIMITED' },
+      { status: 429, headers: { ...PRINT_HEADERS, 'Retry-After': String(limit.retryAfterSeconds) } },
+    );
   }
   const raw = await request.text();
   if (Buffer.byteLength(raw) > 4096) {
@@ -84,7 +91,10 @@ export const POST = backendRoute(async (request: NextRequest, context: { params:
       return Response.json({ success: false }, { status: 403, headers: PRINT_HEADERS });
     }
     try {
-      const built = await buildSingleOrderPdf(actor, orderNo, copy);
+      const printCount = order.printCount ?? 0;
+      const built = await buildSingleOrderPdf(actor, orderNo, copy, {
+        ...(printCount > 0 ? { reprintSeq: printCount + 1 } : {}),
+      });
       const pdfAudit = readAdminStore();
       const log = appendImmutableAuditLog(pdfAudit, {
         actorUserId: actor.userId,

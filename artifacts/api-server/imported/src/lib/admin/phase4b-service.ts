@@ -62,12 +62,16 @@ import {
 import { deriveNextBestAction } from './order-next-action';
 import { computeOrderFinancials } from './order-financials';
 import {
+  PDF_LABEL_DEFAULTS,
   PDF_LOCKED_FIELDS,
   PDF_TOGGLEABLE_FIELDS,
   MAX_FONT_SCALE,
   MIN_FONT_SCALE,
   clampFontScale,
+  normalizeCustomFields,
   normalizeHexColor,
+  normalizeLabelOverrides,
+  resolvePdfDesign,
 } from '../pdf/design';
 
 // ============================================================================
@@ -3839,6 +3843,18 @@ export interface PrintDesignPatch {
   showPackaging?: boolean;
   /** Only toggleable keys are accepted; `false` on a locked key is an error, not a silent no-op. */
   fields?: Record<string, boolean>;
+  /** Allowlisted label overrides; unknown keys are dropped by the normaliser. */
+  labels?: Record<string, string>;
+  customFields?: Array<{
+    key: string;
+    label: string;
+    value: string;
+    showOnPage1?: boolean;
+    showOnPage2?: boolean;
+  }>;
+  table?: { borderWidthPt?: number; borderHex?: string; rowPaddingPt?: number };
+  sectionGapPt?: number;
+  vatOnMarginBps?: number;
 }
 
 const LOGO_POSITIONS = ['left', 'center', 'right', 'hidden'] as const;
@@ -3915,8 +3931,75 @@ export function updatePrintDesignSettings(
     }
   }
 
+  // Extra design settings live next to the typed config; the renderers read them structurally.
+  type Extras = {
+    labels?: Record<string, unknown>;
+    customFields?: unknown;
+    table?: { borderWidthPt?: unknown; borderHex?: unknown; rowPaddingPt?: unknown };
+    spacing?: { sectionGapPt?: unknown };
+    financial?: Record<string, unknown>;
+  };
   const p4bStore = readPhase4BStore();
-  p4bStore.printConfigV2 = next;
+  const storedExtras = (p4bStore.printConfigV2 ?? {}) as unknown as Extras;
+  const resolved = resolvePdfDesign({ ...storedExtras, ...next });
+
+  let labels = resolved.labels;
+  if (patch.labels !== undefined) {
+    if (typeof patch.labels !== 'object' || patch.labels === null || Array.isArray(patch.labels)) {
+      return { success: false, errorBn: 'লেবেল তালিকা বৈধ নয়।' };
+    }
+    labels = { ...PDF_LABEL_DEFAULTS, ...normalizeLabelOverrides(patch.labels) };
+    changed.push('labels');
+  }
+  let customFields = resolved.customFields;
+  if (patch.customFields !== undefined) {
+    if (!Array.isArray(patch.customFields)) return { success: false, errorBn: 'কাস্টম ফিল্ড তালিকা বৈধ নয়।' };
+    customFields = normalizeCustomFields(patch.customFields);
+    changed.push('customFields');
+  }
+  let table = resolved.table;
+  if (patch.table !== undefined) {
+    if (typeof patch.table !== 'object' || patch.table === null) {
+      return { success: false, errorBn: 'টেবিল সেটিংস বৈধ নয়।' };
+    }
+    if (patch.table.borderHex !== undefined && !normalizeHexColor(patch.table.borderHex)) {
+      return { success: false, errorBn: 'টেবিল বর্ডার রঙ #rrggbb ফরম্যাটে হতে হবে।' };
+    }
+    for (const key of ['borderWidthPt', 'rowPaddingPt'] as const) {
+      const value = patch.table[key];
+      if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) {
+        return { success: false, errorBn: 'টেবিল স্পেসিং মান সংখ্যা হতে হবে।' };
+      }
+    }
+    table = resolvePdfDesign({ table: { ...resolved.table, ...patch.table } }).table;
+    changed.push('table');
+  }
+  let sectionGapPt = resolved.sectionGapPt;
+  if (patch.sectionGapPt !== undefined) {
+    if (typeof patch.sectionGapPt !== 'number' || !Number.isFinite(patch.sectionGapPt)) {
+      return { success: false, errorBn: 'সেকশন গ্যাপ সংখ্যা হতে হবে।' };
+    }
+    sectionGapPt = resolvePdfDesign({ spacing: { sectionGapPt: patch.sectionGapPt } }).sectionGapPt;
+    changed.push('sectionGapPt');
+  }
+  let vatOnMarginBps = resolved.financial.vatOnMarginBps;
+  if (patch.vatOnMarginBps !== undefined) {
+    if (typeof patch.vatOnMarginBps !== 'number' || !Number.isFinite(patch.vatOnMarginBps)) {
+      return { success: false, errorBn: 'VAT হার সংখ্যা হতে হবে।' };
+    }
+    vatOnMarginBps = resolvePdfDesign({ financial: { vatOnMarginBps: patch.vatOnMarginBps } }).financial
+      .vatOnMarginBps;
+    changed.push('vatOnMarginBps');
+  }
+
+  p4bStore.printConfigV2 = {
+    ...next,
+    labels,
+    customFields,
+    table,
+    spacing: { sectionGapPt },
+    financial: { ...next.financial, vatOnMarginBps },
+  } as OrderPrintConfig;
   writePhase4BStore(p4bStore);
 
   const adminStore = readAdminStore();
@@ -3931,7 +4014,8 @@ export function updatePrintDesignSettings(
     metadata: { changed },
   });
   writeAdminStore(adminStore);
-  return { success: true, config: next };
+  // Return what was stored (including the extra design settings) so the panel can re-render it.
+  return { success: true, config: p4bStore.printConfigV2 };
 }
 
 export function listCourierConfigs(): CourierConfigRecord[] {

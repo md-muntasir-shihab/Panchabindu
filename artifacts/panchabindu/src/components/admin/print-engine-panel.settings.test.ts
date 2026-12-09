@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  PrintEnginePanel,
+  type PackagingRecordUI,
+  type PdfDesignConfigDTO,
+} from './print-engine-panel';
+
+// Some child panels rely on the classic JSX runtime during SSR; expose React globally.
+(globalThis as unknown as { React: typeof React }).React = React;
+
+/**
+ * Rendered-markup checks for the two admin surfaces added in this round: the PDF design
+ * settings form (labels, custom fields, table/spacing, financial formula) and the packaging
+ * workflow card. A real browser is not used here; the assertions pin the server-rendered DOM.
+ */
+
+const packaging: PackagingRecordUI = {
+  orderNo: 'ORD-TEST-0001',
+  status: 'processing',
+  productCollected: true,
+  quantityVerified: false,
+  variantVerified: false,
+  qualityChecked: false,
+  accessoriesIncluded: false,
+  customerNotesChecked: false,
+  invoiceIncluded: false,
+  packagingCompleted: false,
+  finalInspection: false,
+  updatedAt: '2026-12-09T10:00:00.000Z',
+};
+
+const printConfig = {
+  layout: {},
+  fields: {},
+  checklistItemsBn: [],
+  footerNoteBn: '',
+  packaging: { checklistItemsBn: [], statusTransitionsBn: {} },
+  courier: {},
+  financial: {},
+  export: {},
+} as unknown as Parameters<typeof PrintEnginePanel>[0]['initialPrintConfig'];
+
+const siteSettings = {} as Parameters<typeof PrintEnginePanel>[0]['siteSettings'];
+
+function renderPanel(
+  subTab: 'queue' | 'templates',
+  design?: PdfDesignConfigDTO,
+): string {
+  return renderToStaticMarkup(
+    React.createElement(PrintEnginePanel, {
+      locale: 'bn',
+      isSuperAdmin: true,
+      isVendor: false,
+      availableOrderNos: ['ORD-TEST-0001'],
+      initialPrintConfig: printConfig,
+      initialPrintDesign: design,
+      initialCourierConfigs: [],
+      initialPackagingRecords: [packaging],
+      siteSettings,
+      onRefreshWorkspace: async () => {},
+      initialSubTab: subTab,
+    }),
+  );
+}
+
+test('design tab renders label, table, spacing, VAT and custom-field controls', () => {
+  const html = renderPanel('templates');
+  assert.match(html, /PDF ডিজাইন/);
+  assert.match(html, /সেকশন ও ফিল্ডের নাম/);
+  assert.match(html, /টেবিল ও স্পেসিং/);
+  assert.match(html, /মার্জিনে VAT/);
+  assert.match(html, /কাস্টম ফিল্ড/);
+  // Default label values are shown as editable input values.
+  assert.match(html, /value="A\. অর্ডার ও গ্রাহক তথ্য"/);
+  assert.match(html, /value="সর্বমোট প্রদেয়"/);
+});
+
+test('stored label overrides, table values and custom fields reach the rendered form', () => {
+  const html = renderPanel('templates', {
+    labels: { page2Accounting: 'কাস্টম হিসাব শিরোনাম' },
+    customFields: [
+      { key: 'gift', label: 'উপহার', value: 'হ্যাঁ', showOnPage1: true, showOnPage2: false },
+    ],
+    table: { borderWidthPt: 1.2, borderHex: '#334455', rowPaddingPt: 9 },
+    spacing: { sectionGapPt: 11 },
+    financial: { vatOnMarginBps: 750 },
+  });
+  assert.match(html, /value="কাস্টম হিসাব শিরোনাম"/);
+  assert.match(html, /value="উপহার"/);
+  assert.match(html, /value="হ্যাঁ"/);
+  assert.match(html, /value="#334455"/);
+  assert.match(html, /value="1\.2"/);
+  assert.match(html, /value="9"/);
+  assert.match(html, /value="7\.5"/);
+});
+
+test('queue tab renders the packaging checklist and the progress-ready batch PDF card', () => {
+  const html = renderPanel('queue');
+  assert.match(html, /প্যাকেজিং ওয়ার্কফ্লো/);
+  assert.match(html, /ORD-TEST-0001/);
+  assert.match(html, /প্যাকেজিং সেভ করুন/);
+  assert.match(html, /পণ্য সংগ্রহ/);
+  assert.match(html, /PDF ডাউনলোড করুন/);
+  // Progress rows only exist while a download runs; the aria-live region is conditional.
+  assert.doesNotMatch(html, /অর্ডারভিত্তিক অগ্রগতি/);
+});

@@ -141,6 +141,7 @@ export function mapSlipToPage1Input(
       consignmentId: slip.consignmentId,
       trackingCode: slip.trackingCode,
       trackingUrl: slip.trackingUrl,
+      trackingUrlTemplate: options.courierConfig?.courier?.[slip.courierProvider]?.trackingUrlTemplate,
       trustedTrackingOrigin: options.trustedTrackingOrigin,
       totalWeightGrams: slip.totalWeightGrams ?? 0,
       bdPostServiceType: slip.bdPostServiceType,
@@ -155,6 +156,30 @@ export interface Page2MapOptions {
   roleSlug: string;
   checklistItemsBn: string[];
   orderStatus?: string;
+  packagingStatusBn?: string;
+  holdingPolicyBn?: string;
+  activityLog?: Array<{ actionCode: string; summaryBn: string; actorUsername: string; createdAt: string }>;
+  transactionInfo?: {
+    trxId?: string | null;
+    gateway?: string | null;
+    amountPoisha?: number;
+    refundPoisha?: number;
+    verifiedBy?: string | null;
+    statusBn?: string;
+  };
+  courierSettlement?: {
+    expectedCodPoisha?: number;
+    remittedPoisha?: number;
+    shortPaymentPoisha?: number;
+    feePoisha?: number;
+    settledAt?: string | null;
+  };
+  qcSignoffs?: {
+    packingOfficer?: string | null;
+    qcReviewer?: string | null;
+    financialReviewer?: string | null;
+    completedAt?: string | null;
+  };
 }
 
 export function mapSlipToPage2Input(
@@ -226,6 +251,12 @@ export function mapSlipToPage2Input(
     escrowHoldDays: slip.escrowHoldDays,
     estimatedMaturityDaysLabelBn: slip.estimatedMaturityDaysLabelBn,
     internalStaffNote: slip.internalStaffNote,
+    packagingStatusBn: options.packagingStatusBn,
+    holdingPolicyBn: options.holdingPolicyBn,
+    activityLog: options.activityLog,
+    transactionInfo: options.transactionInfo,
+    courierSettlement: options.courierSettlement,
+    qcSignoffs: options.qcSignoffs,
     checklistItemsBn: options.checklistItemsBn.length ? options.checklistItemsBn : slip.checklistItemsBn,
     ...(a
       ? {

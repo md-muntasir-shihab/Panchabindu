@@ -53,6 +53,8 @@ import {
   resolveVendorPayoutRequest,
   syncAllCourierTrackingStatuses,
   updatePrintTemplateConfig,
+  readOrderPackaging,
+  updateOrderPackaging,
   readPrintDesignSettings,
   updatePrintDesignSettings,
   listCourierConfigs,
@@ -227,6 +229,8 @@ async function handleGET(req: NextRequest) {
     // Two-page PDF design + courier configuration: super admin only.
     printConfigV2: isSuperAdmin ? readPrintDesignSettings() : undefined,
     courierConfigs: isSuperAdmin ? listCourierConfigs() : [],
+    // Packaging workflow is internal; vendors never receive it.
+    orderPackagingRecords: isVendor ? [] : (p4b.orderPackagingRecords ?? []),
     districtRates: isVendor ? [] : getAllDistrictDeliveryRatesWithOverrides(),
     courier360: isVendor ? [] : computeCourier360Summary(),
     manualCourierParcels: isVendor ? [] : (p4b.manualCourierParcels ?? []),
@@ -680,6 +684,31 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
       showNotes: z.boolean().optional(),
       showPackaging: z.boolean().optional(),
       fields: z.record(z.string().max(40), z.boolean()).optional(),
+      labels: z.record(z.string().max(40), z.string().trim().max(60)).optional(),
+      customFields: z
+        .array(
+          z
+            .object({
+              key: z.string().trim().regex(/^[a-z0-9_]{1,24}$/),
+              label: z.string().trim().min(1).max(40),
+              value: z.string().trim().min(1).max(120),
+              showOnPage1: z.boolean().optional(),
+              showOnPage2: z.boolean().optional(),
+            })
+            .strict(),
+        )
+        .max(5)
+        .optional(),
+      table: z
+        .object({
+          borderWidthPt: z.number().min(0).max(1.5).optional(),
+          borderHex: z.string().trim().max(9).optional(),
+          rowPaddingPt: z.number().min(3).max(10).optional(),
+        })
+        .strict()
+        .optional(),
+      sectionGapPt: z.number().min(8).max(20).optional(),
+      vatOnMarginBps: z.number().min(0).max(2500).optional(),
     }).strict(),
   }).strict(),
   z.object({
@@ -696,6 +725,26 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
       requiredFieldsBn: z.array(z.string().trim().max(60)).max(20).optional(),
       optionalFieldsBn: z.array(z.string().trim().max(60)).max(20).optional(),
       isActive: z.boolean().optional(),
+    }).strict(),
+  }).strict(),
+  z.object({
+    operation: z.literal('update_order_packaging'),
+    orderNo: z.string().trim().min(1).max(64),
+    patch: z.object({
+      status: z.enum(['pending', 'processing', 'packed', 'ready_for_dispatch', 'shipped']).optional(),
+      productCollected: z.boolean().optional(),
+      quantityVerified: z.boolean().optional(),
+      variantVerified: z.boolean().optional(),
+      qualityChecked: z.boolean().optional(),
+      accessoriesIncluded: z.boolean().optional(),
+      customerNotesChecked: z.boolean().optional(),
+      invoiceIncluded: z.boolean().optional(),
+      packagingCompleted: z.boolean().optional(),
+      finalInspection: z.boolean().optional(),
+      packingOfficerUsername: z.string().trim().max(60).nullable().optional(),
+      qcReviewerUsername: z.string().trim().max(60).nullable().optional(),
+      financialReviewerUsername: z.string().trim().max(60).nullable().optional(),
+      noteBn: z.string().trim().max(500).optional(),
     }).strict(),
   }).strict(),
   z.object({
@@ -1724,6 +1773,28 @@ async function handlePOST(req: NextRequest) {
     if (payload.operation === 'update_print_design') {
       const res = updatePrintDesignSettings(ctx, payload.patch);
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
+    }
+
+    if (payload.operation === 'update_order_packaging') {
+      const knownOrder = readErpState().orders.some((order) => order.orderNo === payload.orderNo);
+      if (!knownOrder) {
+        return NextResponse.json({ success: false, errorBn: 'অর্ডারটি পাওয়া যায়নি।' }, { status: 400 });
+      }
+      const res = updateOrderPackaging(ctx, payload.orderNo, payload.patch);
+      if (!res.success) return NextResponse.json(res, { status: 400 });
+      const adminStore = readAdminStore();
+      appendImmutableAuditLog(adminStore, {
+        actorUserId: ctx.userId,
+        actorUsername: ctx.username,
+        actorRole: ctx.roleSlug,
+        actionCode: 'ORDER_PACKAGING_UPDATED',
+        targetType: 'order',
+        targetId: payload.orderNo,
+        summaryBn: `অর্ডার ${payload.orderNo}-এর প্যাকেজিং তথ্য আপডেট হয়েছে।`,
+        metadata: { changed: Object.keys(payload.patch), status: payload.patch.status ?? null },
+      });
+      writeAdminStore(adminStore);
+      return NextResponse.json({ success: true, packaging: readOrderPackaging(payload.orderNo) });
     }
 
     if (payload.operation === 'upsert_courier_config') {
