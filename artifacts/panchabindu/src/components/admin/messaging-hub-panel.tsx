@@ -17,6 +17,7 @@ import {
   Store,
 } from 'lucide-react';
 import { adminFetch } from '@/lib/admin/admin-fetch';
+import { SmsGatewayPanel } from './sms-gateway-panel';
 import type { CustomerInquiryRecord } from '@/lib/db/repository';
 import type { SanitizedAdminUserDTO } from '@/lib/admin/phase4a-service';
 import type {
@@ -1377,6 +1378,8 @@ export function MessagingHubPanel({
             )}
           </Card>
 
+          {isSuperAdmin && <SmsGatewayPanel locale={locale} />}
+
           {/* Editable message templates (super admin only) */}
           {isSuperAdmin && messageTemplates.length > 0 && (
             <Card surface="bg" padding="md" className="space-y-3">
@@ -1566,12 +1569,12 @@ export function MessagingHubPanel({
                       locale={locale}
                       titleBn="অটোমেশন রুলস, ড্রাই-রান ও জরুরি কিল-সুইচ (On / Off)"
                       titleEn="Automation Rules, Dry-Run & Emergency Kill-Switch (On / Off)"
-                      descriptionBn="অর্ডার কনফার্ম, স্টক সতর্কতা বা এসক্রো ম্যাচুরিটির মতো ইভেন্টে স্বয়ংক্রিয় নোটিফিকেশন ও অ্যাকশন চালানোর নিয়মাবলি।"
-                      descriptionEn="Event-driven automation rules for order confirmation, low-stock alerts, and escrow maturity actions."
-                      whereItWorksBn="মেসেজিং মডিউলের 'টেমপ্লেট ও অটোমেশন' ট্যাবে এবং ব্যাকএন্ড ইভেন্ট ডিসপ্যাচারে কাজ করে।"
-                      whereItWorksEn="Operates inside the 'Templates & Automation' tab and the backend event dispatcher."
-                      onOffBehaviorBn="১. জরুরি কিল-সুইচ: অন (Active) করলে পুরো সিস্টেমের সব অটোমেশন রুল একসাথে পজ (বন্ধ) হয়ে যাবে; অফ (Resume) করলে আবার চালু হবে। ২. চালু/বন্ধ করুন: প্রতিটি রুল আলাদাভাবে অন (Active) বা অফ (Off) করা যায়। ৩. Dry-Run / Live: Dry-Run মোডে থাকলে শুধু টেস্ট লগ তৈরি হবে (আসল মেসেজ যাবে না); Switch Live করলে আসল অ্যাকশন কার্যকর হবে।"
-                      onOffBehaviorEn="1. Emergency Kill-Switch: when Active, pauses all automation rules globally; clicking Resume restores normal operation. 2. Enable/Disable: toggles each rule On or Off individually. 3. Dry-Run / Live: Dry-Run only logs simulated outcomes without sending live messages; Live mode executes real actions."
+                      descriptionBn="রুল সিমুলেশন: বর্তমানে বাস্তবে স্বয়ংক্রিয় SMS পাঠায় না।"
+                      descriptionEn="Rules simulation: this does not currently send automatic SMS."
+                      whereItWorksBn="মেসেজিং মডিউলের টেমপ্লেট ও অটোমেশন ট্যাবে পরীক্ষামূলক সিমুলেশন।"
+                      whereItWorksEn="Simulation in the messaging templates and automation tab."
+                      onOffBehaviorBn="১. জরুরি কিল-সুইচ: অন (Active) করলে পুরো সিস্টেমের সব অটোমেশন রুল একসাথে পজ (বন্ধ) হয়ে যাবে; অফ (Resume) করলে আবার চালু হবে। ২. চালু/বন্ধ করুন: প্রতিটি রুল আলাদাভাবে অন (Active) বা অফ (Off) করা যায়। ৩. বর্তমান সিমুলেশন কোনো আসল SMS পাঠায় না।"
+                      onOffBehaviorEn="1. Emergency Kill-Switch: when Active, pauses all automation rules globally; clicking Resume restores normal operation. 2. Enable/Disable: toggles each rule On or Off individually. 3. The current simulation does not send live SMS."
                       impactBn="ভুল অটোমেশন বা মেসেজ ফ্লাড তাৎক্ষণিক থামাতে এবং নিরাপদে নতুন রুল টেস্ট করতে সাহায্য করে।"
                       impactEn="Prevents accidental message floods and lets admins safely test rules before going live."
                     />
@@ -1691,7 +1694,7 @@ export function MessagingHubPanel({
           {messageLogs.length > 0 && (
             <Card surface="bg" padding="md" className="space-y-2.5">
               <h3 className="text-xs font-semibold text-ink uppercase tracking-wide">
-                {t('সাম্প্রতিক মেসেজ লগ', 'Recent Dispatch Log')} (
+                {t('সাম্প্রতিক মেসেজ প্রিভিউ লগ (পাঠানো নিশ্চিত নয়)', 'Recent message preview log (not proof of sending)')} (
                 {formatLocaleNumber(messageLogs.length, locale)})
               </h3>
               <ul className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-surface max-h-52 overflow-y-auto text-xs">
@@ -1700,7 +1703,7 @@ export function MessagingHubPanel({
                     <div className="min-w-0">
                       <span className="font-mono font-semibold text-ink">{m.orderNo}</span> ·{' '}
                       <span className="text-muted">{m.channel}</span> ·{' '}
-                      <span className="font-mono text-muted tabular-nums">{m.recipientPhone}</span>
+                      <span className="font-mono text-muted tabular-nums">{m.recipientPhone}</span> · <span>{m.status === 'ready_deep_link' ? t('শুধু প্রিভিউ', 'Preview only') : m.status === 'blocked_not_connected' ? t('সংযোগ নেই', 'Not connected') : t('পুরোনো রেকর্ড: পাঠানো', 'Legacy record: sent')}</span>
                     </div>
                     <span className="text-[11px] text-muted tabular-nums">
                       {formatLocaleDateTime(m.createdAt, locale)}

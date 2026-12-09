@@ -10,6 +10,7 @@
 //                   Dynamic Branding, Maintenance Mode, Scheduled Cron Jobs Dashboard, & Backup Snapshot
 
 import path from 'node:path';
+import type { SmsOutboxEntry } from '../notifications/android-sms-outbox';
 import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store';
 import type { OrderSource } from '../../types/database.types';
 import type { Poisha } from '../../types/domain';
@@ -20,7 +21,7 @@ import {
   type SiteSettingsRecord,
 } from '../db/repository';
 import type { PromoRuleInput } from '../../types/domain';
-import { calculateAutoNetProfit } from '../money';
+import { calculateAutoNetProfit, formatPoishaToBdt } from '../money';
 import { normalizeBdPhone } from '../validators';
 import { decryptSecretAtRest, encryptSecretAtRest } from '../security/crypto-session';
 import {
@@ -118,6 +119,7 @@ export interface MoneyMapAndPnlDTO {
 
 export type MessageEventKey =
   | 'ORDER_CONFIRMED'
+  | 'ADVANCE_REMINDER'
   | 'ORDER_PACKED'
   | 'ORDER_SHIPPED'
   | 'OUT_FOR_DELIVERY'
@@ -231,6 +233,10 @@ interface Phase4CPersistentStore {
   expenses: ExpenseLedgerRecord[];
   messageTemplates: MessageTemplateRecord[];
   messageLogs: MessageDispatchLogRecord[];
+  /** Encrypted SMS outbox; absent on older stores. */
+  smsGatewayOutbox?: SmsOutboxEntry[];
+  smsGatewayCredentials?: { encrypted: string; updatedAt: string };
+  smsBackgroundWorker?: { enabled: boolean; ownerUserId: string; updatedAt: string };
   /** Admin inbox alerts for order events (Resend). */
   notificationEmailSettings?: {
     enabled: boolean;
@@ -538,19 +544,31 @@ function createInitialPhase4CStore(): Phase4CPersistentStore {
   };
 }
 
+const ADVANCE_REMINDER_TEMPLATE: MessageTemplateRecord = {
+  eventKey: 'ADVANCE_REMINDER', eventLabelBn: 'অগ্রিম পেমেন্ট রিমাইন্ডার',
+  templateBn: 'প্রিয় {customer_name}, আপনার অর্ডার {order_id}-এর পেমেন্ট বিষয়ে আমাদের সঙ্গে যোগাযোগ করুন। {brand_name} — {support_phone}',
+  templateEn: 'Dear {customer_name}, please contact us about payment for order {order_id}. {brand_name} — {support_phone}',
+  waMeFreeEnabled: true, smsLinkFreeEnabled: true, whatsappCloudPaidEnabled: false,
+  httpSmsGatewayEnabled: false, emailResendEnabled: false, delayMinutes: 0,
+};
+
 export function readPhase4CStore(): Phase4CPersistentStore {
   const parsed = readLocalJsonStore<Phase4CPersistentStore>(PHASE4C_DATA_FILE, {
     arrays: ['expenses', 'messageTemplates', 'messageLogs', 'automationRules', 'automationLogs', 'sheetsSyncHistory', 'scheduledJobs'],
     objects: ['encryptedCredentialsVault'],
+    optionalArrays: ['smsGatewayOutbox'],
+    optionalObjects: ['smsGatewayCredentials', 'smsBackgroundWorker'],
     booleans: ['automationKillSwitchActive'],
   });
   if (parsed) {
+    if (!parsed.messageTemplates.some((t) => t.eventKey === 'ADVANCE_REMINDER')) parsed.messageTemplates.push({ ...ADVANCE_REMINDER_TEMPLATE });
     parsed.notificationEmailLog = Array.isArray(parsed.notificationEmailLog)
       ? parsed.notificationEmailLog
       : [];
     return parsed;
   }
   const initial = createInitialPhase4CStore();
+  initial.messageTemplates.push({ ...ADVANCE_REMINDER_TEMPLATE });
   writePhase4CStore(initial);
   return initial;
 }
@@ -1307,20 +1325,26 @@ export function renderOrderMessagePreview(
       ? lines.map((l) => `${l.productNameBn} x${l.quantity}`).join(', ')
       : 'কনসাইনমেন্ট পার্সেল';
 
-  const renderedText = rawTemplate
-    .replaceAll('{customer_name}', ord.customerName)
-    .replaceAll('{order_id}', ord.orderNo)
-    .replaceAll('{items}', itemsText)
-    .replaceAll('{total}', `৳${Math.round(ord.totalPayablePoisha / 100)}`)
-    .replaceAll('{cod_amount}', `৳${Math.round(ord.codCollectablePoisha / 100)}`)
-    .replaceAll('{tracking_id}', ord.trackingCode ?? 'PENDING')
-    .replaceAll(
-      '{tracking_link}',
-      `https://bongoconsign.com/order-tracking/${ord.orderNo}`
-    )
-    .replaceAll('{brand_name}', erpState.siteSettings.brandNameBn)
-    .replaceAll('{support_phone}', erpState.siteSettings.supportPhone)
-    .replaceAll('{delivery_days}', '২-৩ কার্যদিবস');
+  // A bearer tracking token must never be replaced with a sequential order number.
+  let trackingLink = '—';
+  const token = ord.secureTrackingToken?.trim();
+  const expiry = ord.trackingTokenExpiresAt ? Date.parse(ord.trackingTokenExpiresAt) : NaN;
+  try {
+    const base = new URL(process.env.APP_URL ?? '');
+    if (base.protocol === 'https:' && !base.username && !base.password && token && /^trk_[a-zA-Z0-9]+$/.test(token) && Number.isFinite(expiry) && expiry > Date.now()) {
+      trackingLink = `${base.origin}/order-tracking/${encodeURIComponent(token)}`;
+    }
+  } catch { /* No trusted origin: show no link, not an invented one. */ }
+  const replacements: Record<string, string> = {
+    customer_name: ord.customerName, order_id: ord.orderNo, items: itemsText,
+    total: formatPoishaToBdt(ord.totalPayablePoisha, input.locale),
+    cod_amount: formatPoishaToBdt(ord.codCollectablePoisha, input.locale),
+    tracking_id: ord.trackingCode || '—', tracking_link: trackingLink,
+    brand_name: (input.locale === 'en' ? erpState.siteSettings.brandNameEn : erpState.siteSettings.brandNameBn) || '—',
+    support_phone: erpState.siteSettings.supportPhone || '—', delivery_days: '—',
+  };
+  const renderedText = rawTemplate.replace(/\{(customer_name|order_id|items|total|cod_amount|tracking_id|tracking_link|brand_name|support_phone|delivery_days)\}/g,
+    (_, key: string) => replacements[key] ?? '—');
 
   const cleanPhone = ord.customerPhone.replace(/\D/g, '');
   const waPhone = cleanPhone.startsWith('88') ? cleanPhone : `88${cleanPhone}`;
@@ -1337,8 +1361,9 @@ export function renderOrderMessagePreview(
     eventKey: tpl.eventKey,
     channel: 'wa.me (Free)',
     recipientPhone: ord.customerPhone,
-    renderedMessage: renderedText,
-    deepLinkUrl: waMeUrl,
+    // Tracking URLs are bearer credentials: do not persist them in history.
+    renderedMessage: trackingLink === '—' ? renderedText : renderedText.split(trackingLink).join('[tracking link redacted]'),
+    deepLinkUrl: '',
     status: 'ready_deep_link',
     createdAt: new Date().toISOString(),
   };

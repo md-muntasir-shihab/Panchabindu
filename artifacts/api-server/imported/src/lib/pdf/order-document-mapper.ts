@@ -126,6 +126,7 @@ export function mapSlipToPage1Input(
     payment: {
       methodBn: paymentMethodBn(slip.paymentMethod),
       statusBn: paymentStatusBn(slip.paymentStatus),
+      reference: slip.paymentReference,
     },
     items: slip.items.map((item, index) => ({
       nameBn: item.productNameBn,
@@ -249,6 +250,7 @@ export function mapSlipToPage2Input(
     paymentMethod: slip.paymentMethod,
     paymentStatus: slip.paymentStatus,
     manualPaymentTrxId: slip.manualPaymentTrxId,
+    paymentSubmissions: slip.paymentSubmissions,
     customerName: slip.customerName,
     customerPhone: slip.customerPhone,
     customerFullAddressBn: slip.customerFullAddressBn,

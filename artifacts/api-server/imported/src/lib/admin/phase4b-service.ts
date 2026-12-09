@@ -135,6 +135,7 @@ export interface CustomerSafeSlipPartDTO {
   trackingUrl: string;
   paymentMethod: string;
   paymentStatus: string;
+  paymentReference?: string | null;
   subtotalPoisha: Poisha;
   discountPoisha: Poisha;
   deliveryChargePoisha: Poisha;
@@ -207,6 +208,7 @@ export interface InternalSlipPart3DTO {
   paymentMethod?: string;
   paymentStatus?: string;
   manualPaymentTrxId?: string | null;
+  paymentSubmissions?: Array<{ trxId: string; provider?: string; amountPoisha: number; status: string; reviewNote?: string | null }>;
   customerName?: string;
   customerPhone?: string;
   customerFullAddressBn?: string;
@@ -1279,6 +1281,7 @@ export function generateOrderPrintSlips(
       trackingUrl: ord.secureTrackingToken ? `/order-tracking/${encodeURIComponent(ord.secureTrackingToken)}` : '',
       paymentMethod: ord.paymentMethod,
       paymentStatus: ord.paymentStatus,
+      paymentReference: ctx.roleSlug === 'vendor' ? null : ord.manualPaymentTrxId ?? null,
       subtotalPoisha: ord.subtotalPoisha,
       discountPoisha: ord.discountPoisha,
       productDiscountPoisha:
@@ -1534,6 +1537,7 @@ export function generateOrderPrintSlips(
         paymentMethod: ord.paymentMethod,
         paymentStatus: ord.paymentStatus,
         manualPaymentTrxId: ord.manualPaymentTrxId,
+        paymentSubmissions: (erpState.manualBkashSubmissions ?? []).filter((submission) => submission.orderNo === ord.orderNo).map((submission) => ({ trxId: submission.trxId, provider: submission.provider, amountPoisha: submission.submittedAmountPoisha, status: submission.status, reviewNote: submission.reviewNoteBn })),
         customerName: ord.customerName,
         customerPhone: ord.customerPhone,
         customerFullAddressBn: `${ord.upazilaNameBn}, ${ord.districtNameBn} — ${ord.streetAddress}${ord.landmark ? ` (${ord.landmark})` : ''}`,

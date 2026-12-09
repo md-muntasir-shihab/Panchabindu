@@ -214,6 +214,10 @@ export function OrderTrackingClient({
                 {locale === 'bn' ? 'অর্ডারের বিস্তারিত' : 'Order Details & Tracking'}
               </h1>
 
+              {order && <Link href="/account?tab=orders" className="inline-flex min-h-[44px] items-center text-sm underline">
+                {locale === 'bn' ? 'ইনভয়েস ডাউনলোড ও ডেলিভারির পর রিভিউ দিতে আমার অর্ডারে যান' : 'Go to My orders to download your invoice and review delivered products'}
+              </Link>}
+
               <p className="text-xs sm:text-sm text-[var(--atelier-muted)] max-w-2xl">
                 {locale === 'bn'
                   ? 'এখানে সাইটে নথিভুক্ত অবস্থা দেখানো হয়; লাইভ কুরিয়ার ট্র্যাকিং সংযুক্ত নয়।'

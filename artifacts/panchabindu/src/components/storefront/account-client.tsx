@@ -174,7 +174,7 @@ export function AccountClient({
   const [totpEnabled, setTotpEnabled] = React.useState(false);
   const [mfaChallengeToken, setMfaChallengeToken] = React.useState<string | null>(null);
   const [mfaCode, setMfaCode] = React.useState('');
-  const [customerOrders, setCustomerOrders] = React.useState<PublicOrderTrackingDTO[]>([]);
+  const [customerOrders, setCustomerOrders] = React.useState<Array<PublicOrderTrackingDTO & { reviewProducts?: Array<{ slug: string; name: string }> }>>([]);
   const [authLoading, setAuthLoading] = React.useState(false);
   const [sessionLoading, setSessionLoading] = React.useState(true);
   const [sessionRetry, setSessionRetry] = React.useState(0);
@@ -1435,6 +1435,14 @@ export function AccountClient({
                               </div>
 
                               <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                                <a href={`/api/account/orders/${encodeURIComponent(ord.orderNo)}/invoice`} className="inline-flex min-h-[44px] items-center justify-center px-4 rounded-lg border border-accent text-ink hover:bg-accent hover:text-white">
+                                  {locale === 'bn' ? 'ইনভয়েস ডাউনলোড' : 'Download invoice'}
+                                </a>
+                                {ord.status === 'delivered' && ord.reviewProducts?.map((product) => (
+                                  <Link key={product.slug} href={`/product/${encodeURIComponent(product.slug)}#reviews`} className="inline-flex min-h-[44px] items-center px-4 rounded-lg border border-accent text-ink">
+                                    {locale === 'bn' ? `${product.name} — রিভিউ দিন` : `Review ${product.name}`}
+                                  </Link>
+                                ))}
                                 <Link
                                   href={`/order-tracking/${encodeURIComponent(
                                     ord.secureTrackingToken || ord.orderNo

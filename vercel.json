@@ -20,6 +20,10 @@
     {
       "path": "/api/cron/analytics-maintenance",
       "schedule": "0 20 * * *"
+    },
+    {
+      "path": "/api/cron/sms-gateway",
+      "schedule": "5 20 * * *"
     }
   ],
   "rewrites": [

@@ -876,6 +876,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     operation: z.literal('update_message_template'),
     eventKey: z.enum([
       'ORDER_CONFIRMED',
+      'ADVANCE_REMINDER',
       'ORDER_PACKED',
       'ORDER_SHIPPED',
       'OUT_FOR_DELIVERY',
@@ -898,6 +899,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     orderNo: z.string().min(1),
     eventKey: z.enum([
       'ORDER_CONFIRMED',
+      'ADVANCE_REMINDER',
       'ORDER_PACKED',
       'ORDER_SHIPPED',
       'OUT_FOR_DELIVERY',

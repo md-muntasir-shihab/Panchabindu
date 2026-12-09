@@ -108,6 +108,20 @@ test('Phase 4C Case 3: Bilingual Message Template Interpolation & Customer Black
   assert.equal(msgRes.renderedText?.includes('ORD-261106-0001'), true);
   assert.equal(msgRes.waMeUrl?.startsWith('https://wa.me/8801'), true);
   assert.equal(msgRes.smsUrl?.startsWith('sms:01'), true);
+  assert.doesNotMatch(msgRes.renderedText ?? '', /bongoconsign\.com|order-tracking\/ORD-/);
+  const priorAppUrl = process.env.APP_URL;
+  try {
+    process.env.APP_URL = 'https://shop.example.test';
+    const withLink = renderOrderMessagePreview(superCtx, { orderNo: 'ORD-261106-0001', eventKey: 'ORDER_CONFIRMED', locale: 'bn' });
+    assert.match(withLink.renderedText ?? '', /https:\/\/shop\.example\.test\/order-tracking\/trk_/);
+    assert.doesNotMatch(JSON.stringify(withLink.logRecord), /trk_/);
+    assert.equal(withLink.logRecord?.deepLinkUrl, '');
+    process.env.APP_URL = 'http://insecure.test';
+    const insecure = renderOrderMessagePreview(superCtx, { orderNo: 'ORD-261106-0001', eventKey: 'ORDER_CONFIRMED', locale: 'bn' });
+    assert.doesNotMatch(insecure.renderedText ?? '', /http:\/\//);
+  } finally {
+    if (priorAppUrl === undefined) delete process.env.APP_URL; else process.env.APP_URL = priorAppUrl;
+  }
 
   const blRes = upsertCustomerBlacklist(superCtx, {
     phone: '০১৭৯৯১১২২৩৩',

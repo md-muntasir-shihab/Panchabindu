@@ -141,6 +141,7 @@ export interface MoneyMapAndPnlDTO {
 
 export type MessageEventKey =
   | 'ORDER_CONFIRMED'
+  | 'ADVANCE_REMINDER'
   | 'ORDER_PACKED'
   | 'ORDER_SHIPPED'
   | 'OUT_FOR_DELIVERY'
@@ -536,14 +537,26 @@ function createInitialPhase4CStore(): Phase4CPersistentStore {
   };
 }
 
+const ADVANCE_REMINDER_TEMPLATE: MessageTemplateRecord = {
+  eventKey: 'ADVANCE_REMINDER', eventLabelBn: 'অগ্রিম পেমেন্ট রিমাইন্ডার',
+  templateBn: 'প্রিয় {customer_name}, আপনার অর্ডার {order_id}-এর পেমেন্ট বিষয়ে আমাদের সঙ্গে যোগাযোগ করুন। {brand_name} — {support_phone}',
+  templateEn: 'Dear {customer_name}, please contact us about payment for order {order_id}. {brand_name} — {support_phone}',
+  waMeFreeEnabled: true, smsLinkFreeEnabled: true, whatsappCloudPaidEnabled: false,
+  httpSmsGatewayEnabled: false, emailResendEnabled: false, delayMinutes: 0,
+};
+
 export function readPhase4CStore(): Phase4CPersistentStore {
   const parsed = readLocalJsonStore<Phase4CPersistentStore>(PHASE4C_DATA_FILE, {
     arrays: ['expenses', 'messageTemplates', 'messageLogs', 'automationRules', 'automationLogs', 'sheetsSyncHistory', 'scheduledJobs'],
     objects: ['encryptedCredentialsVault'],
     booleans: ['automationKillSwitchActive'],
   });
-  if (parsed) return parsed;
+  if (parsed) {
+    if (!parsed.messageTemplates.some((t) => t.eventKey === 'ADVANCE_REMINDER')) parsed.messageTemplates.push({ ...ADVANCE_REMINDER_TEMPLATE });
+    return parsed;
+  }
   const initial = createInitialPhase4CStore();
+  initial.messageTemplates.push({ ...ADVANCE_REMINDER_TEMPLATE });
   writePhase4CStore(initial);
   return initial;
 }

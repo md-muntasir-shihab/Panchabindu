@@ -658,6 +658,7 @@ export function PrintableSlipsDocument({
                     <LocalizedText source={"পেমেন্ট:"} area="admin" />{" "}
                     {p12.paymentMethod.toUpperCase()} ({formatPaymentStatusLabel(p12.paymentStatus, locale)})
                   </p>
+                  {p12.paymentReference && <p className="text-[9px] text-ink break-all">{locale === 'bn' ? 'পেমেন্ট রেফারেন্স' : 'Payment reference'}: {p12.paymentReference}</p>}
                   <p className="text-[9px] text-muted">
                     <LocalizedText source={"কুরিয়ার:"} area="admin" />{" "}
                     {p12.courierProvider.toUpperCase()}
@@ -1143,6 +1144,11 @@ export function PrintableSlipsDocument({
                       </div>
                     ))}
                   </div>
+
+                  {(p3.paymentSubmissions ?? []).length > 0 && <div className="sm:col-span-12 border border-border p-2 text-[10px] break-words">
+                    <strong>{locale === 'bn' ? 'পেমেন্ট জমা ও যাচাই (অভ্যন্তরীণ)' : 'Payment submissions and review (internal)'}</strong>
+                    {p3.paymentSubmissions?.map((payment, index) => <p key={`${payment.trxId}-${index}`}>{payment.provider ?? '—'} · {payment.trxId} · {formatPoishaToBdt(payment.amountPoisha, locale)} · {payment.status}{payment.reviewNote ? ` · ${payment.reviewNote}` : ''}</p>)}
+                  </div>}
 
                   {/* Right: Order-Level P&L, Delivery, bKash & Net Profit Ledger */}
                   <div className="sm:col-span-7 border border-border rounded-[var(--radius-sm)] p-1.5 bg-bg">

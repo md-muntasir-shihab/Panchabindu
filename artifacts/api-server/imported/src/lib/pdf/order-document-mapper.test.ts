@@ -296,3 +296,14 @@ test('internal order date uses the customer order timestamp, never the print tim
   assert.equal(mapped.createdAtIso, '2026-12-08T20:30:00Z');
   assert.equal(mapSlipToPage2Input(missing, { roleSlug: 'super_admin', checklistItemsBn: [] }).createdAtIso, '');
 });
+
+
+test('payment reference is customer-visible while review notes stay on internal page', () => {
+  const customer = { ...slip(), paymentReference: 'SYNTHETIC-REFERENCE' };
+  const page1 = mapSlipToPage1Input(customer, { design: DEFAULT_PDF_DESIGN, packagingChecklistBn: [], footerNoteBn: '', trustedTrackingOrigin: 'https://example.test' });
+  assert.equal(page1.payment.reference, 'SYNTHETIC-REFERENCE');
+  assert.doesNotMatch(JSON.stringify(page1), /PRIVATE-REVIEW-NOTE/);
+  const page2 = mapSlipToPage2Input({ ...internal(), paymentSubmissions: [{ trxId: 'SYNTHETIC-REFERENCE', amountPoisha: 1000, status: 'pending_verification', reviewNote: 'PRIVATE-REVIEW-NOTE' }] }, { roleSlug: 'super_admin', checklistItemsBn: [] });
+  assert.equal(page2.paymentSubmissions?.[0]?.reviewNote, 'PRIVATE-REVIEW-NOTE');
+  assert.throws(() => mapSlipToPage2Input(internal(), { roleSlug: 'packaging_manager', checklistItemsBn: [] }), Page2RequiresSuperAdminError);
+});
