@@ -303,3 +303,25 @@ swap for staff and customer, weak/invalid token refusal, and `create_user` email
 
 **Note:** the seeded accounts (admin, rupganj_vendor, marketing_lead, packing_lead, new_staff) have no
 real email, so they cannot receive recovery mail until a super admin fills it in on the Users panel.
+
+## 2026-12-09 — Order PDF v2: P5 design/courier control + P6 bulk ZIP route
+
+**What:** the admin can now control the two-page PDF design (brand colour, logo position, text
+scale, bold headings, section/field visibility with mandatory fields locked) and per-courier
+configuration from the existing Template Settings tab. `POST /api/admin/print/bulk` renders one
+PDF per order into `PB_ORDERS_YYYYMMDD_BATCH-001.zip`, records an immutable audit entry and a
+print snapshot (`copyType`, file name, sha256, mapped document, audit id) per file, and returns
+`application/zip` with `PB_` naming. Page 2 is built only for a super admin — the mapper throws for
+every other role, so a customer or packaging copy cannot contain cost or margin data even if the
+UI is bypassed. Single-order binary PDFs use `copy: 'pdf_full' | 'pdf_customer'`.
+
+**Persistence:** runtime JSON store (`printConfigV2`, `courierConfigs`, `printSnapshots`, newest
+500). No new table; `0012_print_v2.sql` stays a draft.
+
+**Tests:** `test:print:p5p6` (new, 20), `test:print:v2` 14, `test:print:bulk` 3, `test:parity` 4,
+`test:print:api` 10 (4 new bulk cases) — all pass; `npm run typecheck` exit 0.
+
+**Not verified:** Vercel wasm tracing (no deploy), pixel-level visual check (no rasteriser), the
+admin UI in a browser, and reference-PDF parity (the file is still absent).
+
+**Details:** `docs/audit/pages/order-pdf-p5-p6-2026-12-09.md`.

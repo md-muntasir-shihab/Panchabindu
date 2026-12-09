@@ -422,3 +422,78 @@ test('Print Engine API: ORD-261106-0002 has seeded order lines, generates 2-item
   assert.equal(financeRepeatWithReason.status, 200);
 });
 
+
+test('Bulk print API: rejects unauthenticated callers with 401 and no-store headers', async () => {
+  const res = await fetch(`${BASE}/api/admin/print/bulk`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'https://evil-bulk-print.example' },
+    body: JSON.stringify({ orderNos: ['ORD-261106-0001'], copy: 'full' }),
+  });
+  assert.equal(res.status, 401);
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(res.headers.get('cache-control') || '', /no-store/i);
+});
+
+test('Bulk print API: super admin receives a ZIP with PB_ naming and the internal page', async () => {
+  const ctx = await ensureAdminCtx();
+  const headers = {
+    'Content-Type': 'application/json',
+    Origin: BASE,
+    Cookie: ctx.cookie,
+    'x-csrf-token': ctx.csrfToken,
+  };
+  const res = await fetch(`${BASE}/api/admin/print/bulk`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ orderNos: [ctx.orderNo], copy: 'full', reprintReason: 'Bulk export test' }),
+  });
+  assert.equal(res.status, 200, `Expected 200, got ${res.status}`);
+  assert.match(res.headers.get('content-type') || '', /application\/zip/);
+  const disposition = res.headers.get('content-disposition') || '';
+  assert.match(disposition, /attachment; filename="PB_ORDERS_\d{8}_BATCH-001\.zip"/);
+  assert.equal(res.headers.get('x-pb-included-page2'), '1');
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  assert.equal(bytes[0], 0x50);
+  assert.equal(bytes[1], 0x4b);
+});
+
+test('Bulk print API: customer copy never includes the internal page', async () => {
+  const ctx = await ensureAdminCtx();
+  const headers = {
+    'Content-Type': 'application/json',
+    Origin: BASE,
+    Cookie: ctx.cookie,
+    'x-csrf-token': ctx.csrfToken,
+  };
+  const res = await fetch(`${BASE}/api/admin/print/bulk`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ orderNos: [ctx.orderNo], copy: 'customer', reprintReason: 'Customer copy test' }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-pb-included-page2'), '0');
+  assert.match(res.headers.get('content-disposition') || '', /PB_ORDERS_\d{8}_BATCH-001\.zip/);
+});
+
+test('Bulk print API: unknown orders and bad payloads are rejected', async () => {
+  const ctx = await ensureAdminCtx();
+  const headers = {
+    'Content-Type': 'application/json',
+    Origin: BASE,
+    Cookie: ctx.cookie,
+    'x-csrf-token': ctx.csrfToken,
+  };
+  const missing = await fetch(`${BASE}/api/admin/print/bulk`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ orderNos: ['ORD-DOES-NOT-EXIST'], copy: 'full' }),
+  });
+  assert.equal(missing.status, 404);
+
+  const bad = await fetch(`${BASE}/api/admin/print/bulk`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ orderNos: [ctx.orderNo], copy: 'everything' }),
+  });
+  assert.equal(bad.status, 400);
+});

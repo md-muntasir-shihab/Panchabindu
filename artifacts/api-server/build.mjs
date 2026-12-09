@@ -1,9 +1,10 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
 import { build as esbuild } from "esbuild";
 import esbuildPluginPino from "esbuild-plugin-pino";
-import { readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile, copyFile, mkdir } from "node:fs/promises";
 
 // Plugins (e.g. 'esbuild-plugin-pino') may use `require` to resolve dependencies
 globalThis.require = createRequire(import.meta.url);
@@ -160,6 +161,30 @@ globalThis.__dirname = __bannerPath.dirname(globalThis.__filename);
         }
       }),
   );
+
+  // The PDF engine ships two binary runtime assets that esbuild cannot trace:
+  //  - the Noto Sans Bengali font (loaded via assets/fonts/ next to the bundle), and
+  //  - the HarfBuzz wasm module. The bundled emscripten glue resolves the wasm
+  //    relative to its own module file (app.mjs), so it must sit directly in dist/.
+  // Vercel ships both via vercel.json -> functions.includeFiles; the local
+  // `dist/` layout mirrors that so `npm start` and `scripts/dev.mjs` work too.
+  const pdfAssets = [
+    [
+      path.resolve(artifactDir, "src/assets/fonts/NotoSansBengali-Regular.ttf"),
+      path.join(distDir, "assets/fonts/NotoSansBengali-Regular.ttf"),
+    ],
+    [
+      createRequire(import.meta.url).resolve("harfbuzzjs/dist/harfbuzz.wasm"),
+      path.join(distDir, "harfbuzz.wasm"),
+    ],
+  ];
+  for (const [source, target] of pdfAssets) {
+    if (!existsSync(source)) {
+      throw new Error(`PDF asset missing: ${source}`);
+    }
+    await mkdir(path.dirname(target), { recursive: true });
+    await copyFile(source, target);
+  }
 }
 
 buildAll().catch((err) => {

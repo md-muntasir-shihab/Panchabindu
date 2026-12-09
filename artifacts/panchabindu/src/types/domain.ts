@@ -352,4 +352,90 @@ export interface OrderGridRowDTO {
   createdAt: string;
 }
 
+export interface OrderPackagingRecord {
+  orderNo: string;
+  status: 'pending' | 'processing' | 'packed' | 'ready_for_dispatch' | 'shipped';
+  productCollected: boolean;
+  quantityVerified: boolean;
+  variantVerified: boolean;
+  qualityChecked: boolean;
+  accessoriesIncluded: boolean;
+  customerNotesChecked: boolean;
+  invoiceIncluded: boolean;
+  packagingCompleted: boolean;
+  finalInspection: boolean;
+  packingOfficerUsername?: string | null;
+  qcReviewerUsername?: string | null;
+  financialReviewerUsername?: string | null;
+  noteBn?: string;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  updatedAt: string;
+}
+
+export interface PrintSnapshotRecord {
+  snapshotId: string;
+  orderNo: string;
+  version: number;
+  copyType: 'full' | 'customer' | 'reprint';
+  fileName: string;
+  sha256: string;
+  snapshotJson: unknown;
+  createdByUsername: string;
+  createdAt: string;
+}
+
+export interface CourierConfigRecord {
+  provider: CourierProvider;
+  labelBn: string;
+  labelEn: string;
+  logoPng?: Uint8Array;
+  trackingUrlTemplate?: string;
+  serviceTypesBn: string[];
+  requiredFieldsBn: string[];
+  optionalFieldsBn: string[];
+  apiMode: 'none' | 'manual' | 'rest' | 'webhook';
+  credentialKeyNames: string[];
+  isActive: boolean;
+  updatedAt: string;
+  updatedByUsername: string;
+}
+
+export interface OrderPrintConfig {
+  layout: {
+    defaultPageSize: 'A4';
+    theme: string;
+    accentHex: string;
+    showBusinessHeader: boolean;
+    showCustomerInfo: boolean;
+    showAddress: boolean;
+    showItems: boolean;
+    showTotals: boolean;
+    showNotes: boolean;
+    showPackaging: boolean;
+    showSticker: boolean;
+  };
+  fields: Record<string, { visible: boolean; labelBn?: string; labelEn?: string; required: boolean; lockProtected?: boolean }>;
+  packaging: { checklistItemsBn: string[]; statusTransitionsBn: Record<string, string> };
+  courier: Record<string, CourierConfigRecord>;
+  financial: {
+    commissionBpDefault: number;
+    vatProvisionBp: number;
+    packagingCostPoishaDefault: number;
+    taxFormulaVersion: string;
+    netProfitFormulaVersion: string;
+    formulaLocked: boolean;
+  };
+  export: {
+    singlePdf: boolean;
+    bulkZip: boolean;
+    customerCopy: boolean;
+    adminFullCopy: boolean;
+    reprint: boolean;
+    fileNaming: 'pb_YYYYMMDD' | 'orderNo_only';
+    expiryHours: number;
+  };
+}
+
+
 

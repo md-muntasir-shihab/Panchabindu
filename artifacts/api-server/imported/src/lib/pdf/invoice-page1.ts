@@ -1,13 +1,27 @@
 import bwipjs from 'bwip-js';
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, type Color, type PDFImage } from 'pdf-lib';
 import { formatPoishaToBdt } from '../money';
 import {
   drawBanglaText,
   loadBanglaFont,
   measureLine,
   wrapText,
-  type BanglaFont,
 } from './bangla-typesetter';
+import {
+  A4,
+  INK,
+  MUTED,
+  RULE,
+  WHITE,
+  sanitizeText,
+  PageWriter,
+  type PdfPalette,
+} from './layout';
+import {
+  DEFAULT_PDF_DESIGN,
+  hexToRgb01,
+  type PdfDesignSettings,
+} from './design';
 
 /**
  * Page 1 of the two-page order document: the customer invoice, the cut-off courier sticker and
@@ -21,20 +35,59 @@ import {
  * job (and its responsibility to allow-list the host), not the renderer's.
  */
 
-export const A4 = { width: 595.28, height: 841.89 } as const;
-
 const M = 36;
 const CONTENT_WIDTH = A4.width - M * 2;
 
-const INK = rgb(0.09, 0.11, 0.15);
-const MUTED = rgb(0.42, 0.45, 0.5);
-const RULE = rgb(0.82, 0.85, 0.89);
-const BRAND = rgb(0.13, 0.42, 0.85);
-const BRAND_DARK = rgb(0.07, 0.24, 0.55);
-const BRAND_WASH = rgb(0.94, 0.96, 0.99);
-const WHITE = rgb(1, 1, 1);
 const COD_WASH = rgb(1, 0.96, 0.9);
 const DISCOUNT = rgb(0.66, 0.18, 0.18);
+const LOGO_SIZE = 38;
+
+/** Builds the drawing palette from the admin accent colour. */
+function buildPalette(accentHex: string): PdfPalette {
+  const accent = hexToRgb01(accentHex);
+  const brand = accent ? rgb(accent.r, accent.g, accent.b) : rgb(0.13, 0.42, 0.85);
+  const darken = (factor: number) =>
+    accent
+      ? rgb(accent.r * factor, accent.g * factor, accent.b * factor)
+      : rgb(0.07, 0.24, 0.55);
+  const wash = accent
+    ? rgb(0.96 + accent.r * 0.04, 0.96 + accent.g * 0.04, 0.96 + accent.b * 0.04)
+    : rgb(0.94, 0.96, 0.99);
+  return {
+    ink: rgb(0.09, 0.11, 0.15),
+    muted: rgb(0.42, 0.45, 0.5),
+    rule: rgb(0.82, 0.85, 0.89),
+    white: rgb(1, 1, 1),
+    brand,
+    brandDark: darken(0.62),
+    brandWash: wash,
+    onBrand: accentLuminance(accentHex) > 0.6 ? rgb(0.09, 0.11, 0.15) : rgb(1, 1, 1),
+  };
+}
+
+/** Relative luminance of the accent colour; > 0.6 means dark text is more readable. */
+function accentLuminance(accentHex: string): number {
+  const accent = hexToRgb01(accentHex);
+  if (!accent) return 0;
+  return 0.2126 * accent.r + 0.7152 * accent.g + 0.0722 * accent.b;
+}
+
+/** Chooses black or white text for legibility on the accent colour. */
+function readableOn(accentHex: string): Color {
+  return accentLuminance(accentHex) > 0.6 ? rgb(0.09, 0.11, 0.15) : rgb(1, 1, 1);
+}
+
+/** Wraps Bangla drawing so the admin text scale applies to every label and value. */
+function draw(
+  writer: PageWriter,
+  text: string,
+  options: { x: number; y: number; fontSize: number; color: Color; maxWidth?: number },
+) {
+  return drawBanglaText(writer.page, writer.font, text, {
+    ...options,
+    fontSize: writer.size(options.fontSize),
+  });
+}
 
 const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
 
@@ -138,25 +191,10 @@ export interface InvoicePage1Result {
   warnings: string[];
 }
 
-function clamp(text: string | undefined | null, maxLength: number): string {
-  if (!text) return '';
-  // Strip control characters (no glyphs, can corrupt a text run) and cap the length so one
-  // absurd field cannot blow up the file size.
-  let cleaned = '';
-  for (let i = 0; i < text.length; i += 1) {
-    const code = text.charCodeAt(i);
-    if (
-      (code >= 0x00 && code <= 0x08) ||
-      code === 0x0b ||
-      code === 0x0c ||
-      (code >= 0x0e && code <= 0x1f) ||
-      code === 0x7f
-    ) {
-      continue;
-    }
-    cleaned += text[i];
-  }
-  return cleaned.slice(0, maxLength);
+export interface InvoicePage1Options {
+  design?: PdfDesignSettings;
+  /** Pre-fetched brand logo PNG bytes; the caller owns URL validation and the size limit. */
+  logoPng?: Uint8Array;
 }
 
 function formatDateBn(iso: string): string {
@@ -173,138 +211,62 @@ function money(poisha: number): string {
   return formatPoishaToBdt(Math.round(poisha), 'bn');
 }
 
-class PageWriter {
-  page: PDFPage = null as unknown as PDFPage;
-  y = 0;
-  pageCount = 0;
-
-  constructor(
-    readonly doc: PDFDocument,
-    readonly font: BanglaFont,
-    readonly latin: PDFFont,
-    readonly latinBold: PDFFont,
-    readonly orderNo: string
-  ) {}
-
-  newPage(withRunningHeader = false): void {
-    this.page = this.doc.addPage([A4.width, A4.height]);
-    this.pageCount += 1;
-    this.y = A4.height - M;
-    if (withRunningHeader) this.runningHeader();
-  }
-
-  private runningHeader(): void {
-    this.page.drawText(clamp(this.orderNo, 40), {
-      x: A4.width - M - 120,
-      y: A4.height - M - 10,
-      size: 8,
-      font: this.latin,
-      color: MUTED,
-    });
-    this.page.drawLine({
-      start: { x: M, y: A4.height - M - 16 },
-      end: { x: A4.width - M, y: A4.height - M - 16 },
-      thickness: 0.6,
-      color: RULE,
-    });
-    this.y = A4.height - M - 30;
-  }
-
-  /** Reserves vertical space, starting a continuation page when it does not fit. */
-  ensure(height: number, onNewPage?: () => void): void {
-    if (this.y - height >= M + 24) return;
-    this.newPage(true);
-    onNewPage?.();
-  }
-
-  gap(height: number): void {
-    this.y -= height;
-  }
-
-  bangla(
-    text: string,
-    options: { x?: number; fontSize: number; color?: typeof INK; maxWidth?: number }
-  ): number {
-    if (!text) return 0;
-    const drawn = drawBanglaText(this.page, this.font, clamp(text, 600), {
-      x: options.x ?? M,
-      y: this.y,
-      fontSize: options.fontSize,
-      color: options.color ?? INK,
-      maxWidth: options.maxWidth,
-    });
-    this.y = drawn.lastBaselineY;
-    return drawn.width;
-  }
-
-  banglaRight(
-    text: string,
-    options: { xRight: number; fontSize: number; color?: typeof INK }
-  ): void {
-    if (!text) return;
-    const safe = clamp(text, 60);
-    const width = measureLine(this.font, safe, options.fontSize);
-    drawBanglaText(this.page, this.font, safe, {
-      x: options.xRight - width,
-      y: this.y,
-      fontSize: options.fontSize,
-      color: options.color ?? INK,
-    });
-  }
-
-  latinText(
-    text: string,
-    options: { x: number; y?: number; size: number; color?: typeof INK; bold?: boolean }
-  ): void {
-    this.page.drawText(clamp(text, 120), {
-      x: options.x,
-      y: options.y ?? this.y,
-      size: options.size,
-      color: options.color ?? INK,
-      ...(options.bold ? { font: this.latinBold } : {}),
-    });
-  }
-
-  hr(color = RULE, thickness = 0.7, dashArray?: number[]): void {
-    this.page.drawLine({
-      start: { x: M, y: this.y },
-      end: { x: A4.width - M, y: this.y },
-      thickness,
-      color,
-      ...(dashArray ? { dashArray } : {}),
-    });
-  }
-}
-
-function drawHeader(writer: PageWriter, input: InvoicePage1Input): void {
-  const { page, font, latin, latinBold } = writer;
+function drawHeader(
+  writer: PageWriter,
+  input: InvoicePage1Input,
+  design: PdfDesignSettings,
+  logoImage: PDFImage | undefined,
+): void {
+  const { page, latin, latinBold, palette } = writer;
   const bandHeight = 74;
+  const onBrand = palette.onBrand;
+  const softOnBrand =
+    accentLuminance(design.accentHex) > 0.6 ? rgb(0.2, 0.24, 0.3) : rgb(0.88, 0.93, 1);
   page.drawRectangle({
     x: 0,
     y: A4.height - bandHeight,
     width: A4.width,
     height: bandHeight,
-    color: BRAND,
+    color: palette.brand,
   });
 
-  drawBanglaText(page, font, clamp(input.branding.brandNameBn, 80), {
-    x: M,
+  // Logo is optional: a corrupt or missing image must never fail a print.
+  let textX = M;
+  if (logoImage && design.logoPosition !== 'hidden') {
+    const logoX =
+      design.logoPosition === 'left'
+        ? M
+        : design.logoPosition === 'center'
+        ? (A4.width - LOGO_SIZE) / 2
+        : A4.width - M - LOGO_SIZE;
+    page.drawImage(logoImage, {
+      x: logoX,
+      y: A4.height - bandHeight + (bandHeight - LOGO_SIZE) / 2,
+      width: LOGO_SIZE,
+      height: LOGO_SIZE,
+    });
+    if (design.logoPosition === 'left') textX = M + LOGO_SIZE + 10;
+  }
+
+  draw(writer, sanitizeText(input.branding.brandNameBn), {
+    x: textX,
     y: A4.height - 32,
     fontSize: 18,
-    color: WHITE,
+    color: onBrand,
+    maxWidth: A4.width - textX - 190,
   });
-  page.drawText(clamp(input.branding.brandNameEn, 80).toUpperCase(), {
-    x: M,
+  page.drawText(sanitizeText(input.branding.brandNameEn).toUpperCase(), {
+    x: textX,
     y: A4.height - 50,
     size: 8,
     font: latin,
-    color: rgb(0.85, 0.9, 1),
+    color: softOnBrand,
   });
-  drawBanglaText(page, font, 'কাস্টমার ইনভয়েস ও কুরিয়ার স্টিকার', {
-    x: M,
+  draw(writer, 'কাস্টমার ইনভয়েস ও কুরিয়ার স্টিকার', {
+    x: textX,
     y: A4.height - 66,
     fontSize: 8.5,
-    color: rgb(0.88, 0.93, 1),
+    color: softOnBrand,
   });
 
   const rightX = A4.width - M - 150;
@@ -313,44 +275,73 @@ function drawHeader(writer: PageWriter, input: InvoicePage1Input): void {
     y: A4.height - 30,
     size: 7,
     font: latin,
-    color: rgb(0.85, 0.9, 1),
+    color: softOnBrand,
   });
-  page.drawText(clamp(input.orderNo, 40), {
+  page.drawText(sanitizeText(input.orderNo), {
     x: rightX,
     y: A4.height - 44,
     size: 12,
     font: latinBold,
-    color: WHITE,
+    color: onBrand,
   });
-  drawBanglaText(page, font, formatDateBn(input.createdAtIso), {
+  draw(writer, formatDateBn(input.createdAtIso), {
     x: rightX,
     y: A4.height - 60,
     fontSize: 8,
-    color: rgb(0.88, 0.93, 1),
+    color: softOnBrand,
   });
 
   writer.y = A4.height - bandHeight - 22;
 }
 
-function drawCustomerBlock(writer: PageWriter, input: InvoicePage1Input): void {
+/** Minimal header used when the admin turns the branded band off. */
+function drawPlainHeader(writer: PageWriter, input: InvoicePage1Input): void {
+  const { page, palette } = writer;
+  draw(writer, sanitizeText(input.branding.brandNameBn), {
+    x: M,
+    y: A4.height - M - 6,
+    fontSize: 13,
+    color: palette.ink,
+    maxWidth: CONTENT_WIDTH - 190,
+  });
+  page.drawText(sanitizeText(input.orderNo), {
+    x: A4.width - M - 130,
+    y: A4.height - M - 6,
+    size: 10,
+    font: writer.latinBold,
+    color: palette.ink,
+  });
+  writer.y = A4.height - M - 18;
+  writer.hr(palette.rule, 0.8);
+  writer.gap(12);
+}
+
+function drawCustomerBlock(
+  writer: PageWriter,
+  input: InvoicePage1Input,
+  design: PdfDesignSettings,
+): void {
   const { page, font } = writer;
   const top = writer.y;
   const boxHeight = 112;
-  const half = CONTENT_WIDTH / 2 - 8;
+  const showCustomer = design.showSection.customerInfo;
+  const half = showCustomer ? CONTENT_WIDTH / 2 - 8 : CONTENT_WIDTH;
 
+  if (showCustomer) {
+    page.drawRectangle({
+      x: M,
+      y: top - boxHeight,
+      width: half,
+      height: boxHeight,
+      color: writer.palette.brandWash,
+      borderColor: RULE,
+      borderWidth: 0.6,
+    });
+  }
   page.drawRectangle({
-    x: M,
+    x: showCustomer ? M + half + 16 : M,
     y: top - boxHeight,
-    width: half,
-    height: boxHeight,
-    color: BRAND_WASH,
-    borderColor: RULE,
-    borderWidth: 0.6,
-  });
-  page.drawRectangle({
-    x: M + half + 16,
-    y: top - boxHeight,
-    width: half,
+    width: showCustomer ? half : CONTENT_WIDTH,
     height: boxHeight,
     color: rgb(0.98, 0.98, 0.99),
     borderColor: RULE,
@@ -359,58 +350,66 @@ function drawCustomerBlock(writer: PageWriter, input: InvoicePage1Input): void {
 
   // Customer card
   let y = top - 18;
-  drawBanglaText(page, font, 'গ্রাহক', { x: M + 10, y, fontSize: 8, color: MUTED });
-  y -= 18;
-  drawBanglaText(page, font, clamp(input.customer.name, 80), {
-    x: M + 10,
-    y,
-    fontSize: 12,
-    color: INK,
-    maxWidth: half - 20,
-  });
-  y -= 16;
-  const phoneLine = input.customer.alternatePhone
-    ? `${input.customer.phone} · বিকল্প: ${input.customer.alternatePhone}`
-    : input.customer.phone;
-  drawBanglaText(page, font, phoneLine, {
-    x: M + 10,
-    y,
-    fontSize: 9.5,
-    color: INK,
-    maxWidth: half - 20,
-  });
-  const extras = [input.customer.mobileCarrier, input.customer.email].filter(Boolean).join(' · ');
-  if (extras) {
-    y -= 14;
-    drawBanglaText(page, font, extras, {
+  if (showCustomer) {
+    draw(writer, 'গ্রাহক', { x: M + 10, y, fontSize: 8, color: MUTED });
+    y -= 18;
+    draw(writer, sanitizeText(input.customer.name), {
       x: M + 10,
       y,
-      fontSize: 8.5,
-      color: MUTED,
+      fontSize: 12,
+      color: INK,
       maxWidth: half - 20,
     });
-  }
-  if (input.customer.customerTypeBn) {
-    const badge = clamp(input.customer.customerTypeBn, 40);
-    const badgeWidth = measureLine(font, badge, 7.5) + 12;
-    page.drawRectangle({
+    y -= 16;
+    const alternate = design.showField.customerAlternatePhone ? input.customer.alternatePhone : undefined;
+    const phoneLine = alternate
+      ? `${input.customer.phone} · বিকল্প: ${alternate}`
+      : input.customer.phone;
+    draw(writer, phoneLine, {
       x: M + 10,
-      y: top - boxHeight + 10,
-      width: badgeWidth,
-      height: 14,
-      color: BRAND,
+      y,
+      fontSize: 9.5,
+      color: INK,
+      maxWidth: half - 20,
     });
-    drawBanglaText(page, font, badge, {
-      x: M + 16,
-      y: top - boxHeight + 14,
-      fontSize: 7.5,
-      color: WHITE,
-    });
+    const extras = [
+      design.showField.customerCarrier ? input.customer.mobileCarrier : undefined,
+      design.showField.customerEmail ? input.customer.email : undefined,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    if (extras) {
+      y -= 14;
+      draw(writer, extras, {
+        x: M + 10,
+        y,
+        fontSize: 8.5,
+        color: MUTED,
+        maxWidth: half - 20,
+      });
+    }
+    if (input.customer.customerTypeBn && design.showField.customerType) {
+      const badge = sanitizeText(input.customer.customerTypeBn);
+      const badgeWidth = measureLine(font, badge, 7.5) + 12;
+      page.drawRectangle({
+        x: M + 10,
+        y: top - boxHeight + 10,
+        width: badgeWidth,
+        height: 14,
+        color: writer.palette.brand,
+      });
+      draw(writer, badge, {
+        x: M + 16,
+        y: top - boxHeight + 14,
+        fontSize: 7.5,
+        color: readableOn(design.accentHex),
+      });
+    }
   }
 
   // Address card
-  const addrX = M + half + 26;
-  const addrWidth = half - 20;
+  const addrX = showCustomer ? M + half + 26 : M + 10;
+  const addrWidth = CONTENT_WIDTH - (addrX - M) - 10;
   y = top - 18;
   drawBanglaText(page, font, 'ডেলিভারি ঠিকানা', { x: addrX, y, fontSize: 8, color: MUTED });
   y -= 17;
@@ -485,7 +484,7 @@ function drawItemTableHeader(writer: PageWriter): void {
     y: top - TABLE_HEADER_HEIGHT,
     width: CONTENT_WIDTH,
     height: TABLE_HEADER_HEIGHT,
-    color: BRAND_DARK,
+    color: writer.palette.brandDark,
   });
   const baseline = top - 11.5;
   const qtyX = M + COL.index + COL.item + 2;
@@ -508,14 +507,19 @@ function drawItemTableHeader(writer: PageWriter): void {
   writer.y = top - TABLE_HEADER_HEIGHT;
 }
 
-function drawItems(writer: PageWriter, input: InvoicePage1Input, warnings: string[]): void {
+async function drawItems(
+  writer: PageWriter,
+  input: InvoicePage1Input,
+  warnings: string[],
+  design: PdfDesignSettings,
+): Promise<void> {
   const { font } = writer;
   drawItemTableHeader(writer);
 
   for (const [index, item] of input.items.entries()) {
-    const name = clamp(item.nameBn, 160);
-    const variant = clamp(item.variantBn, 120);
-    const sku = clamp(item.publicSku, 40);
+    const name = sanitizeText(item.nameBn);
+    const variant = design.showField.itemVariant ? sanitizeText(item.variantBn) : '';
+    const sku = design.showField.itemSku ? sanitizeText(item.publicSku) : '';
 
     const nameLines = wrapText(font, name, 9, ITEM_TEXT_WIDTH);
     const variantLines = variant ? wrapText(font, variant, 8, ITEM_TEXT_WIDTH) : [];
@@ -540,9 +544,9 @@ function drawItems(writer: PageWriter, input: InvoicePage1Input, warnings: strin
     const itemX = M + COL.index + 4;
     let textX = itemX;
 
-    if (item.imagePng) {
+    if (item.imagePng && design.showField.itemThumbnail) {
       try {
-        const image: PDFImage = writer.doc.embedPng(item.imagePng);
+        const image: PDFImage = await writer.doc.embedPng(item.imagePng);
         page.drawImage(image, { x: itemX, y: top - 26, width: 20, height: 20 });
         textX = itemX + 26;
       } catch {
@@ -608,7 +612,11 @@ function drawItems(writer: PageWriter, input: InvoicePage1Input, warnings: strin
   }
 }
 
-function drawTotals(writer: PageWriter, input: InvoicePage1Input): void {
+function drawTotals(
+  writer: PageWriter,
+  input: InvoicePage1Input,
+  design: PdfDesignSettings,
+): void {
   writer.ensure(196);
   const { page, font } = writer;
   writer.gap(16);
@@ -655,16 +663,16 @@ function drawTotals(writer: PageWriter, input: InvoicePage1Input): void {
     y: y - 20,
     width: boxWidth + 8,
     height: 22,
-    color: BRAND,
+    color: writer.palette.brand,
   });
-  drawBanglaText(page, font, 'সর্বমোট প্রদেয়', { x: boxX, y: y - 14, fontSize: 9.5, color: WHITE });
+  drawBanglaText(page, font, 'সর্বমোট প্রদেয়', { x: boxX, y: y - 14, fontSize: 9.5, color: readableOn(design.accentHex) });
   const totalText = money(input.totals.totalPayablePoisha);
   const totalWidth = measureLine(font, totalText, 10.5);
   drawBanglaText(page, font, totalText, {
     x: boxX + boxWidth - totalWidth - 4,
     y: y - 14,
     fontSize: 10.5,
-    color: WHITE,
+    color: readableOn(design.accentHex),
   });
   y -= 36;
 
@@ -719,7 +727,7 @@ function drawTotals(writer: PageWriter, input: InvoicePage1Input): void {
     });
   }
 
-  if (input.notesBn) {
+  if (input.notesBn && design.showSection.notes && design.showField.customerNote) {
     leftY -= 22;
     drawBanglaText(page, font, 'বিশেষ নির্দেশনা', { x: M, y: leftY, fontSize: 8, color: MUTED });
     leftY -= 14;
@@ -774,10 +782,10 @@ function drawSticker(writer: PageWriter, input: InvoicePage1Input, codes: Sticke
     y: top - 46,
     width: CONTENT_WIDTH,
     height: 46,
-    color: BRAND_WASH,
+    color: writer.palette.brandWash,
   });
   drawBanglaText(page, font, 'প্রেরক', { x: M + 10, y: top - 15, fontSize: 7.5, color: MUTED });
-  drawBanglaText(page, font, clamp(input.branding.brandNameBn, 80), {
+  drawBanglaText(page, font, sanitizeText(input.branding.brandNameBn), {
     x: M + 10,
     y: top - 31,
     fontSize: 10.5,
@@ -794,7 +802,7 @@ function drawSticker(writer: PageWriter, input: InvoicePage1Input, codes: Sticke
   let y = top - 64;
   drawBanglaText(page, font, 'প্রাপক', { x: M + 10, y, fontSize: 7.5, color: MUTED });
   y -= 20;
-  drawBanglaText(page, font, clamp(input.customer.name, 80), {
+  drawBanglaText(page, font, sanitizeText(input.customer.name), {
     x: M + 10,
     y,
     fontSize: 14,
@@ -802,7 +810,7 @@ function drawSticker(writer: PageWriter, input: InvoicePage1Input, codes: Sticke
     maxWidth: 250,
   });
   y -= 18;
-  drawBanglaText(page, font, clamp(input.customer.phone, 30), {
+  drawBanglaText(page, font, sanitizeText(input.customer.phone), {
     x: M + 10,
     y,
     fontSize: 12,
@@ -900,7 +908,7 @@ function drawSticker(writer: PageWriter, input: InvoicePage1Input, codes: Sticke
   if (codes.barcodePng) {
     page.drawImage(codes.barcodePng, { x: M + 10, y: codesY, width: 200, height: 44 });
   } else {
-    page.drawText(clamp(input.orderNo, 40), {
+    page.drawText(sanitizeText(input.orderNo), {
       x: M + 10,
       y: codesY + 18,
       size: 14,
@@ -927,7 +935,12 @@ function drawSticker(writer: PageWriter, input: InvoicePage1Input, codes: Sticke
   writer.y = top - stickerHeight - 18;
 }
 
-function drawPackagingChecklist(writer: PageWriter, input: InvoicePage1Input): void {
+function drawPackagingChecklist(
+  writer: PageWriter,
+  input: InvoicePage1Input,
+  design: PdfDesignSettings,
+): void {
+  if (!design.showSection.packaging || !design.showField.packagingChecklist) return;
   const items = input.packagingChecklistBn.filter((item) => item.trim());
   if (!items.length) return;
   const columnWidth = CONTENT_WIDTH / 2;
@@ -975,11 +988,17 @@ function drawFooter(writer: PageWriter, input: InvoicePage1Input): void {
   }
 }
 
-export async function buildInvoicePage1Pdf(input: InvoicePage1Input): Promise<InvoicePage1Result> {
+export async function buildInvoicePage1Pdf(
+  input: InvoicePage1Input,
+  options?: InvoicePage1Options,
+): Promise<InvoicePage1Result> {
   const warnings: string[] = [];
+  const design = options?.design ?? DEFAULT_PDF_DESIGN;
+  // Embedding is async in pdf-lib; a broken logo falls back to the brand name only.
+  let logoImage: PDFImage | undefined;
   const font = await loadBanglaFont();
   const doc = await PDFDocument.create();
-  doc.setTitle(clamp(`পঞ্চবিন্দু ইনভয়েস ${input.orderNo}`, 120));
+  doc.setTitle(sanitizeText(`পঞ্চবিন্দু ইনভয়েস ${input.orderNo}`).slice(0, 120));
   doc.setSubject('Customer invoice and courier sticker');
   doc.setCreator('Panchabindu print engine');
   doc.setProducer('Panchabindu');
@@ -988,19 +1007,34 @@ export async function buildInvoicePage1Pdf(input: InvoicePage1Input): Promise<In
   const latin = await doc.embedFont(StandardFonts.Helvetica);
   const latinBold = await doc.embedFont(StandardFonts.HelveticaBold);
 
-  const writer = new PageWriter(doc, font, latin, latinBold, input.orderNo);
+  const writer = new PageWriter(doc, font, latin, latinBold, input.orderNo, {
+    margin: M,
+    palette: buildPalette(design.accentHex),
+    fontScale: design.fontScale,
+  });
   writer.newPage();
-  drawHeader(writer, input);
-  drawCustomerBlock(writer, input);
-  drawItems(writer, input, warnings);
-  drawTotals(writer, input);
+  if (options?.logoPng) {
+    try {
+      logoImage = await doc.embedPng(options.logoPng);
+    } catch {
+      warnings.push('ব্র্যান্ড লোগো এমবেড করা যায়নি: মনোগ্রাম ব্যবহার করা হয়েছে');
+    }
+  }
+  if (design.showSection.businessHeader) {
+    drawHeader(writer, input, design, logoImage);
+  } else {
+    drawPlainHeader(writer, input);
+  }
+  drawCustomerBlock(writer, input, design);
+  if (design.showSection.items) await drawItems(writer, input, warnings, design);
+  if (design.showSection.totals) drawTotals(writer, input, design);
 
   const codes: StickerCodes = { barcodePng: null, qrPng: null };
   if (input.orderNo.trim()) {
     try {
       const barcode = await bwipjs.toBuffer({
         bcid: 'code128',
-        text: clamp(input.orderNo, 40),
+        text: sanitizeText(input.orderNo),
         scale: 3,
         height: 10,
         includetext: false,
@@ -1029,8 +1063,8 @@ export async function buildInvoicePage1Pdf(input: InvoicePage1Input): Promise<In
     warnings.push('সিকিউর ট্র্যাকিং লিংক নেই: স্টিকারে QR বাদ দেওয়া হয়েছে');
   }
 
-  drawSticker(writer, input, codes);
-  drawPackagingChecklist(writer, input);
+  if (design.showSection.sticker) drawSticker(writer, input, codes);
+  drawPackagingChecklist(writer, input, design);
   drawFooter(writer, input);
 
   const bytes = await doc.save();

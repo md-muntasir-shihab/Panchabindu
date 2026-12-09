@@ -53,6 +53,11 @@ import {
   resolveVendorPayoutRequest,
   syncAllCourierTrackingStatuses,
   updatePrintTemplateConfig,
+  readPrintDesignSettings,
+  updatePrintDesignSettings,
+  listCourierConfigs,
+  getCourierConfig,
+  upsertCourierConfig,
   upsertDistrictDeliveryRateOverride,
   upsertManualCourierParcel,
 } from '@/src/lib/admin/phase4b-service';
@@ -219,6 +224,9 @@ async function handleGET(req: NextRequest) {
     emergencyStopActive: isSuperAdmin ? p4c.emergencyStopActive === true : undefined,
     siteSettings: isSuperAdmin ? erpState.siteSettings : sanitizeSiteSettingsForPublic(erpState.siteSettings),
     printConfig: p4b.printConfig,
+    // Two-page PDF design + courier configuration: super admin only.
+    printConfigV2: isSuperAdmin ? readPrintDesignSettings() : undefined,
+    courierConfigs: isSuperAdmin ? listCourierConfigs() : [],
     districtRates: isVendor ? [] : getAllDistrictDeliveryRatesWithOverrides(),
     courier360: isVendor ? [] : computeCourier360Summary(),
     manualCourierParcels: isVendor ? [] : (p4b.manualCourierParcels ?? []),
@@ -659,6 +667,35 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
       part3HeightMm: z.number().int().min(60).max(120).optional(),
       checklistItemsBn: z.array(z.string().trim().max(160)).max(20).optional(),
       footerNoteBn: z.string().trim().max(300).optional(),
+    }).strict(),
+  }).strict(),
+  z.object({
+    operation: z.literal('update_print_design'),
+    patch: z.object({
+      accentHex: z.string().trim().max(9).optional(),
+      logoPosition: z.enum(['left', 'center', 'right', 'hidden']).optional(),
+      fontScale: z.number().min(0.85).max(1.15).optional(),
+      boldHeadings: z.boolean().optional(),
+      showBusinessHeader: z.boolean().optional(),
+      showNotes: z.boolean().optional(),
+      showPackaging: z.boolean().optional(),
+      fields: z.record(z.string().max(40), z.boolean()).optional(),
+    }).strict(),
+  }).strict(),
+  z.object({
+    operation: z.literal('upsert_courier_config'),
+    provider: z.enum(['manual', 'steadfast', 'pathao', 'redx', 'bd_post']),
+    patch: z.object({
+      labelBn: z.string().trim().min(1).max(60).optional(),
+      labelEn: z.string().trim().min(1).max(60).optional(),
+      trackingUrlTemplate: z.string().trim().max(300).optional(),
+      logoDataUrl: z.string().max(90_000).optional(),
+      apiMode: z.enum(['none', 'manual', 'rest', 'webhook']).optional(),
+      credentialKeyNames: z.array(z.string().trim().max(60)).max(20).optional(),
+      serviceTypesBn: z.array(z.string().trim().max(60)).max(20).optional(),
+      requiredFieldsBn: z.array(z.string().trim().max(60)).max(20).optional(),
+      optionalFieldsBn: z.array(z.string().trim().max(60)).max(20).optional(),
+      isActive: z.boolean().optional(),
     }).strict(),
   }).strict(),
   z.object({
@@ -1682,6 +1719,29 @@ async function handlePOST(req: NextRequest) {
     if (payload.operation === 'update_print_config') {
       const res = updatePrintTemplateConfig(ctx, payload.patch);
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
+    }
+
+    if (payload.operation === 'update_print_design') {
+      const res = updatePrintDesignSettings(ctx, payload.patch);
+      return NextResponse.json(res, { status: res.success ? 200 : 400 });
+    }
+
+    if (payload.operation === 'upsert_courier_config') {
+      const res = upsertCourierConfig(ctx, payload.provider, payload.patch);
+      if (!res.success) return NextResponse.json(res, { status: 400 });
+      const adminStore = readAdminStore();
+      appendImmutableAuditLog(adminStore, {
+        actorUserId: ctx.userId,
+        actorUsername: ctx.username,
+        actorRole: ctx.roleSlug,
+        actionCode: 'COURIER_CONFIG_UPDATED',
+        targetType: 'system',
+        targetId: `courier_config:${payload.provider}`,
+        summaryBn: `${payload.provider} কুরিয়ার কনফিগারেশন আপডেট করা হয়েছে।`,
+        metadata: { provider: payload.provider, changed: Object.keys(payload.patch) },
+      });
+      writeAdminStore(adminStore);
+      return NextResponse.json({ success: true, config: getCourierConfig(payload.provider) });
     }
 
     if (payload.operation === 'upsert_district_rate') {

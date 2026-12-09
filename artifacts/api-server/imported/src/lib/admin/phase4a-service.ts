@@ -113,6 +113,7 @@ import {
   type SanitizedAdminUserDTO,
 } from './admin-store';
 import { deriveNextBestAction } from './order-next-action';
+import { readPhase4BStore, writePhase4BStore } from './phase4b-service';
 
 export {
   ALL_MODULES,
@@ -1008,9 +1009,40 @@ export function createSmartAdminOrder(
   });
 
   writeAdminStore(adminStore);
+
+  if (created.order) {
+    const p4bStore = readPhase4BStore();
+    const packagingRecords = p4bStore.orderPackagingRecords ?? [];
+    const nowIso = new Date().toISOString();
+    if (!packagingRecords.some((r) => r.orderNo === created.order!.orderNo)) {
+      packagingRecords.push({
+        orderNo: created.order!.orderNo,
+        status: 'pending',
+        productCollected: false,
+        quantityVerified: false,
+        variantVerified: false,
+        qualityChecked: false,
+        accessoriesIncluded: false,
+        customerNotesChecked: false,
+        invoiceIncluded: false,
+        packagingCompleted: false,
+        finalInspection: false,
+        packingOfficerUsername: null,
+        qcReviewerUsername: null,
+        financialReviewerUsername: null,
+        noteBn: '',
+        startedAt: null,
+        completedAt: null,
+        updatedAt: nowIso,
+      });
+    }
+    p4bStore.orderPackagingRecords = packagingRecords;
+    writePhase4BStore(p4bStore);
+  }
+
   return {
     success: true,
-    orderNo: created.order.orderNo,
+    orderNo: created.order!.orderNo,
   };
 }
 

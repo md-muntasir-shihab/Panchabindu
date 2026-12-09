@@ -43,6 +43,91 @@ import { safeStoreUrl } from '@/lib/storefront/storefront-config';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { Badge, Button, Card, FunctionInfoBadge, Input } from '../ui/primitives';
 
+// Two-page PDF design settings (super admin). Mirrors OrderPrintConfig on the server.
+type PdfLogoPosition = 'left' | 'center' | 'right' | 'hidden';
+type CourierApiMode = 'none' | 'manual' | 'rest' | 'webhook';
+
+const PDF_TOGGLEABLE_FIELDS: Array<{ key: string; labelBn: string; labelEn: string }> = [
+  { key: 'customerAlternatePhone', labelBn: 'বিকল্প মোবাইল', labelEn: 'Alternate phone' },
+  { key: 'customerEmail', labelBn: 'ইমেইল', labelEn: 'Email' },
+  { key: 'customerCarrier', labelBn: 'মোবাইল অপারেটর', labelEn: 'Mobile carrier' },
+  { key: 'customerType', labelBn: 'গ্রাহক ধরন', labelEn: 'Customer type' },
+  { key: 'itemSku', labelBn: 'পণ্যের SKU', labelEn: 'Item SKU' },
+  { key: 'itemVariant', labelBn: 'ভ্যারিয়েন্ট', labelEn: 'Item variant' },
+  { key: 'itemThumbnail', labelBn: 'পণ্যের ছবি', labelEn: 'Item thumbnail' },
+  { key: 'customerNote', labelBn: 'গ্রাহকের নোট', labelEn: 'Customer note' },
+  { key: 'packagingChecklist', labelBn: 'প্যাকেজিং চেকলিস্ট', labelEn: 'Packaging checklist' },
+];
+
+const COURIER_PROVIDERS_UI: Array<{ value: string; labelBn: string }> = [
+  { value: 'steadfast', labelBn: 'স্টেডফাস্ট' },
+  { value: 'pathao', labelBn: 'পাঠাও' },
+  { value: 'redx', labelBn: 'রেডএক্স' },
+  { value: 'bd_post', labelBn: 'বাংলাদেশ পোস্ট' },
+  { value: 'manual', labelBn: 'ম্যানুয়াল / কাস্টম' },
+];
+
+/** Stored shape from GET /api/admin/workspace (super admin only). */
+export interface PdfDesignConfigDTO {
+  layout?: {
+    accentHex?: string;
+    logoPosition?: string;
+    showBusinessHeader?: boolean;
+    showNotes?: boolean;
+    showPackaging?: boolean;
+  };
+  typography?: { fontScale?: number; boldHeadings?: boolean };
+  fields?: Record<string, { visible?: boolean }>;
+}
+
+export interface PdfDesignConfigUI {
+  accentHex: string;
+  logoPosition: PdfLogoPosition;
+  fontScale: number;
+  boldHeadings: boolean;
+  showBusinessHeader: boolean;
+  showNotes: boolean;
+  showPackaging: boolean;
+  fields: Record<string, boolean>;
+}
+
+export interface CourierConfigUI {
+  provider: string;
+  labelBn: string;
+  labelEn: string;
+  trackingUrlTemplate?: string;
+  apiMode: CourierApiMode;
+  credentialKeyNames: string[];
+  isActive: boolean;
+}
+
+const DESIGN_DEFAULTS: PdfDesignConfigUI = {
+  accentHex: '#216bdb',
+  logoPosition: 'left',
+  fontScale: 1,
+  boldHeadings: true,
+  showBusinessHeader: true,
+  showNotes: true,
+  showPackaging: true,
+  fields: Object.fromEntries(PDF_TOGGLEABLE_FIELDS.map((field) => [field.key, true])),
+};
+
+function toDesignUI(config: PdfDesignConfigDTO | undefined): PdfDesignConfigUI {
+  if (!config) return DESIGN_DEFAULTS;
+  return {
+    accentHex: config.layout?.accentHex ?? DESIGN_DEFAULTS.accentHex,
+    logoPosition: (config.layout?.logoPosition as PdfLogoPosition) ?? DESIGN_DEFAULTS.logoPosition,
+    fontScale: config.typography?.fontScale ?? DESIGN_DEFAULTS.fontScale,
+    boldHeadings: config.typography?.boldHeadings ?? DESIGN_DEFAULTS.boldHeadings,
+    showBusinessHeader: config.layout?.showBusinessHeader ?? true,
+    showNotes: config.layout?.showNotes ?? true,
+    showPackaging: config.layout?.showPackaging ?? true,
+    fields: Object.fromEntries(
+      PDF_TOGGLEABLE_FIELDS.map((field) => [field.key, config.fields?.[field.key]?.visible ?? true]),
+    ),
+  };
+}
+
 // Code 128 set B: start, data, modulo-103 checksum, stop and quiet zones.
 const CODE128_PATTERNS = [
   '212222','222122','222221','121223','121322','131222','122213','122312','132212','221213',
@@ -1169,6 +1254,8 @@ export interface PrintEnginePanelProps {
   isVendor: boolean;
   availableOrderNos: string[];
   initialPrintConfig: PrintTemplateConfig;
+  initialPrintDesign?: PdfDesignConfigDTO;
+  initialCourierConfigs?: CourierConfigUI[];
   siteSettings: PublicSafeSiteSettingsDTO;
   onRefreshWorkspace: () => Promise<void>;
 }
@@ -1221,6 +1308,8 @@ export function PrintEnginePanel({
   isVendor,
   availableOrderNos,
   initialPrintConfig,
+  initialPrintDesign,
+  initialCourierConfigs,
   siteSettings,
   onRefreshWorkspace,
 }: PrintEnginePanelProps) {
@@ -1258,6 +1347,19 @@ export function PrintEnginePanel({
     part3HeightMm: String(initialPrintConfig.part3HeightMm),
   });
   const [savingConfig, setSavingConfig] = React.useState(false);
+  // Two-page PDF design + courier configuration (super admin only).
+  const [pdfDesign, setPdfDesign] = React.useState<PdfDesignConfigUI>(() =>
+    toDesignUI(initialPrintDesign),
+  );
+  const [savingDesign, setSavingDesign] = React.useState(false);
+  const [courierConfigs, setCourierConfigs] = React.useState<CourierConfigUI[]>(
+    initialCourierConfigs ?? [],
+  );
+  const [courierProvider, setCourierProvider] = React.useState<string>('steadfast');
+  const [savingCourier, setSavingCourier] = React.useState(false);
+  const [reprintReason, setReprintReason] = React.useState('');
+  const [downloadingZip, setDownloadingZip] = React.useState(false);
+  const [zipFailures, setZipFailures] = React.useState<Array<{ orderNo: string; error: string }>>([]);
   const [slips, setSlips] = React.useState<OrderPrintSlipBundle[]>([]);
   const [loadingSlips, setLoadingSlips] = React.useState(false);
   const [feedback, setFeedback] = React.useState<{
@@ -1468,6 +1570,193 @@ export function PrintEnginePanel({
       });
     } finally {
       setSavingConfig(false);
+    }
+  };
+
+  const courierDraft: CourierConfigUI =
+    courierConfigs.find((config) => config.provider === courierProvider) ?? {
+      provider: courierProvider,
+      labelBn: '',
+      labelEn: '',
+      trackingUrlTemplate: '',
+      apiMode: 'none',
+      credentialKeyNames: [],
+      isActive: true,
+    };
+
+  const patchCourierDraft = (patch: Partial<CourierConfigUI>) => {
+    setCourierConfigs((list) => {
+      const index = list.findIndex((config) => config.provider === courierProvider);
+      const next = { ...courierDraft, ...patch, provider: courierProvider };
+      if (index === -1) return [...list, next];
+      const copy = [...list];
+      copy[index] = next;
+      return copy;
+    });
+  };
+
+  // Save the two-page PDF design (super admin only)
+  const handleSaveDesign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSuperAdmin || savingDesign) return;
+    setFeedback(null);
+    setSavingDesign(true);
+    try {
+      const res = await fetch('/api/admin/workspace', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          operation: 'update_print_design',
+          patch: {
+            accentHex: pdfDesign.accentHex.trim(),
+            logoPosition: pdfDesign.logoPosition,
+            fontScale: pdfDesign.fontScale,
+            boldHeadings: pdfDesign.boldHeadings,
+            showBusinessHeader: pdfDesign.showBusinessHeader,
+            showNotes: pdfDesign.showNotes,
+            showPackaging: pdfDesign.showPackaging,
+            fields: pdfDesign.fields,
+          },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(
+          data.errorBn || (bn ? 'ডিজাইন সেভ করা সম্ভব হয়নি।' : 'Could not save the design.'),
+        );
+      }
+      setPdfDesign(toDesignUI(data.config));
+      setFeedback({
+        type: 'success',
+        message: bn ? 'PDF ডিজাইন সেভ হয়েছে।' : 'PDF design saved.',
+      });
+      await onRefreshWorkspace();
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        message: error instanceof Error ? error.message : bn ? 'সংযোগ ব্যর্থ হয়েছে।' : 'Connection failed.',
+      });
+    } finally {
+      setSavingDesign(false);
+    }
+  };
+
+  // Save one courier configuration (super admin only)
+  const handleSaveCourier = async () => {
+    if (!isSuperAdmin || savingCourier) return;
+    setFeedback(null);
+    setSavingCourier(true);
+    try {
+      const res = await fetch('/api/admin/workspace', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          operation: 'upsert_courier_config',
+          provider: courierProvider,
+          patch: {
+            labelBn: courierDraft.labelBn.trim(),
+            labelEn: courierDraft.labelEn.trim() || courierDraft.labelBn.trim(),
+            trackingUrlTemplate: (courierDraft.trackingUrlTemplate ?? '').trim(),
+            apiMode: courierDraft.apiMode,
+            credentialKeyNames: courierDraft.credentialKeyNames,
+            isActive: courierDraft.isActive,
+          },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(
+          data.errorBn || (bn ? 'কুরিয়ার সেভ করা সম্ভব হয়নি।' : 'Could not save the courier.'),
+        );
+      }
+      setFeedback({
+        type: 'success',
+        message: bn ? 'কুরিয়ার কনফিগারেশন সেভ হয়েছে।' : 'Courier configuration saved.',
+      });
+      await onRefreshWorkspace();
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        message: error instanceof Error ? error.message : bn ? 'সংযোগ ব্যর্থ হয়েছে।' : 'Connection failed.',
+      });
+    } finally {
+      setSavingCourier(false);
+    }
+  };
+
+  // Bulk export: one PDF per order inside one ZIP, generated on the server
+  const handleBulkZipDownload = async () => {
+    if (downloadingZip) return;
+    const orderNos = selectedOrderNos.slice(0, 50);
+    if (!orderNos.length) {
+      setFeedback({
+        type: 'error',
+        message: bn ? 'কোনো অর্ডার নির্বাচিত হয়নি।' : 'No order selected.',
+      });
+      return;
+    }
+    setFeedback(null);
+    setZipFailures([]);
+    setDownloadingZip(true);
+    try {
+      const res = await fetch('/api/admin/print/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderNos,
+          copy: 'full',
+          ...(reprintReason.trim() ? { reprintReason: reprintReason.trim() } : {}),
+        }),
+      });
+      if (res.status === 422) {
+        const data = await res.json().catch(() => ({}));
+        if (data.code === 'REPRINT_REASON_REQUIRED') {
+          throw new Error(
+            bn
+              ? 'এক বা একাধিক অর্ডার আগে প্রিন্ট হয়েছে — পুনর্মুদ্রণের কারণ লিখুন।'
+              : 'One or more orders were printed before — enter a reprint reason.',
+          );
+        }
+        setZipFailures(Array.isArray(data.failures) ? data.failures : []);
+        throw new Error(
+          data.code === 'NO_DOCUMENT_GENERATED'
+            ? bn
+              ? 'কোনো PDF তৈরি হয়নি।'
+              : 'No PDF could be generated.'
+            : bn
+            ? 'PDF তৈরি করা সম্ভব হয়নি।'
+            : 'Could not generate the PDFs.',
+        );
+      }
+      if (!res.ok) {
+        throw new Error(bn ? 'অনুমতি নেই বা সংযোগ ব্যর্থ।' : 'Not allowed or connection failed.');
+      }
+      const failures = Number(res.headers.get('X-PB-Failures') ?? '0');
+      const blob = await res.blob();
+      const disposition = res.headers.get('Content-Disposition') ?? '';
+      const match = /filename="([^"]+)"/.exec(disposition);
+      const fileName = match?.[1] ?? 'PB_ORDERS.zip';
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      setFeedback({
+        type: 'success',
+        message: bn
+          ? `${fileName} ডাউনলোড হয়েছে${failures > 0 ? `; ${failures}টি অর্ডার বাদ পড়েছে` : ''}।`
+          : `${fileName} downloaded${failures > 0 ? `; ${failures} order(s) failed` : ''}.`,
+      });
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        message: error instanceof Error ? error.message : bn ? 'সংযোগ ব্যর্থ হয়েছে।' : 'Connection failed.',
+      });
+    } finally {
+      setDownloadingZip(false);
     }
   };
 
@@ -1825,6 +2114,62 @@ export function PrintEnginePanel({
             </p>
           </div>
 
+          <Card surface="bg" padding="md" className="space-y-3 print:hidden">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-2">
+              <div>
+                <h2 className="text-sm font-bold text-ink flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
+                  {bn ? 'দুই-পৃষ্ঠা A4 PDF (ZIP)' : 'Two-page A4 PDF (ZIP)'}
+                </h2>
+                <p className="mt-1 text-xs text-muted">
+                  {bn
+                    ? 'প্রতিটি অর্ডারের জন্য আলাদা PDF তৈরি হয়: পৃষ্ঠা ১ গ্রাহক ইনভয়েস ও কুরিয়ার স্টিকার, পৃষ্ঠা ২ শুধু সুপার অ্যাডমিনের অভ্যন্তরীণ রিপোর্ট। সর্বোচ্চ ৫০টি অর্ডার।'
+                    : 'One PDF per order: page 1 is the customer invoice and courier sticker, page 2 is the super-admin-only internal report. Maximum 50 orders.'}
+                </p>
+              </div>
+              <Badge status="info">
+                {formatLocaleNumber(selectedOrderNos.length, locale)}/{formatLocaleNumber(50, locale)}
+              </Badge>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="sm:col-span-2">
+                <Input
+                  label={bn ? 'পুনর্মুদ্রণের কারণ (আগে প্রিন্ট হলে বাধ্যতামূলক)' : 'Reprint reason (required after a first print)'}
+                  maxLength={500}
+                  value={reprintReason}
+                  onChange={(e) => setReprintReason(e.target.value)}
+                />
+              </div>
+              <div className="flex items-end">
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  onClick={handleBulkZipDownload}
+                  disabled={downloadingZip || selectedOrderNos.length === 0}
+                  className="w-full min-h-[44px] lg:min-h-[38px]"
+                >
+                  {downloadingZip
+                    ? bn
+                      ? 'PDF তৈরি হচ্ছে…'
+                      : 'Building PDFs…'
+                    : bn
+                    ? 'ZIP ডাউনলোড করুন'
+                    : 'Download ZIP'}
+                </Button>
+              </div>
+            </div>
+            {zipFailures.length > 0 && (
+              <ul className="text-xs text-danger space-y-1" role="alert">
+                {zipFailures.map((failure) => (
+                  <li key={`${failure.orderNo}-${failure.error}`}>
+                    <span className="font-mono">{failure.orderNo}</span>: {failure.error}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
           {/* Controls Bar: Search, Sort, Filter, Mode & Action Buttons */}
           <div className="print:hidden space-y-3">
             <Card surface="bg" padding="md" className="space-y-3">
@@ -2162,6 +2507,248 @@ export function PrintEnginePanel({
           id={`${idPrefix}-panel-templates`}
           aria-labelledby={`${idPrefix}-tab-templates`}
         >
+          <Card surface="bg" padding="md" className="space-y-3 print:hidden">
+            <div className="border-b border-border pb-2">
+              <h2 className="text-base font-bold text-ink flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
+                <span>{bn ? 'PDF ডিজাইন (দুই-পৃষ্ঠা)' : 'PDF design (two pages)'}</span>
+              </h2>
+              <p className="text-xs text-muted">
+                {bn
+                  ? 'ব্র্যান্ড রঙ, লোগোর অবস্থান, লেখার আকার এবং কোন তথ্য ছাপা হবে তা নির্ধারণ করুন। গ্রাহকের নাম, ফোন, ঠিকানা, অঙ্ক ও কুরিয়ার কোড বাধ্যতামূলক — লুকানো যাবে না। বাংলা লেখার জন্য একটি ফন্ট ব্যবহার হয়, তাই পরিবর্তন করা যায় শুধু আকার ও বোল্ড।'
+                  : 'Set the brand colour, logo position, text size and which fields print. Customer name, phone, address, amounts and the courier code are mandatory and cannot be hidden. One Bangla font is used, so only size and bold can change.'}
+              </p>
+            </div>
+            <form onSubmit={handleSaveDesign} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <label className="block text-sm font-medium text-ink">
+                  {bn ? 'ব্র্যান্ড রঙ' : 'Brand colour'}
+                  <span className="mt-1 flex items-center gap-2">
+                    <input
+                      type="color"
+                      className="h-11 w-14 rounded border border-border bg-bg"
+                      value={/^#[0-9a-fA-F]{6}$/.test(pdfDesign.accentHex) ? pdfDesign.accentHex : '#216bdb'}
+                      onChange={(e) => setPdfDesign((d) => ({ ...d, accentHex: e.target.value }))}
+                      aria-label={bn ? 'ব্র্যান্ড রঙ নির্বাচন' : 'Pick brand colour'}
+                    />
+                    <input
+                      type="text"
+                      className="min-h-[44px] lg:min-h-[38px] w-full text-base lg:text-sm font-mono border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
+                      value={pdfDesign.accentHex}
+                      maxLength={7}
+                      onChange={(e) => setPdfDesign((d) => ({ ...d, accentHex: e.target.value }))}
+                      aria-label={bn ? 'রঙের হেক্স কোড' : 'Colour hex code'}
+                    />
+                  </span>
+                </label>
+                <label className="block text-sm font-medium text-ink">
+                  {bn ? 'লোগোর অবস্থান' : 'Logo position'}
+                  <select
+                    className="block w-full mt-1 min-h-[44px] lg:min-h-[38px] text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
+                    value={pdfDesign.logoPosition}
+                    onChange={(e) =>
+                      setPdfDesign((d) => ({ ...d, logoPosition: e.target.value as PdfLogoPosition }))
+                    }
+                  >
+                    <option value="left">{bn ? 'বাম' : 'Left'}</option>
+                    <option value="center">{bn ? 'মাঝখানে' : 'Center'}</option>
+                    <option value="right">{bn ? 'ডান' : 'Right'}</option>
+                    <option value="hidden">{bn ? 'লুকানো' : 'Hidden'}</option>
+                  </select>
+                </label>
+                <label className="block text-sm font-medium text-ink">
+                  {bn ? 'লেখার আকার' : 'Text size'}
+                  <span className="mt-1 flex items-center gap-2">
+                    <input
+                      type="range"
+                      min={0.85}
+                      max={1.15}
+                      step={0.05}
+                      value={pdfDesign.fontScale}
+                      onChange={(e) =>
+                        setPdfDesign((d) => ({ ...d, fontScale: Number(e.target.value) }))
+                      }
+                      className="w-full"
+                      aria-label={bn ? 'লেখার আকার' : 'Text size'}
+                    />
+                    <span className="font-mono text-xs text-muted">{pdfDesign.fontScale.toFixed(2)}×</span>
+                  </span>
+                </label>
+                <label className="flex items-center gap-2 text-sm font-medium text-ink min-h-[44px]">
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5"
+                    checked={pdfDesign.boldHeadings}
+                    onChange={(e) => setPdfDesign((d) => ({ ...d, boldHeadings: e.target.checked }))}
+                  />
+                  {bn ? 'শিরোনাম বোল্ড' : 'Bold headings'}
+                </label>
+              </div>
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium text-ink">
+                  {bn ? 'কোন অংশ ছাপা হবে' : 'Sections to print'}
+                </legend>
+                <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink">
+                  {([
+                    { key: 'showBusinessHeader', labelBn: 'ব্র্যান্ড হেডার', labelEn: 'Brand header' },
+                    { key: 'showNotes', labelBn: 'গ্রাহকের নোট', labelEn: 'Customer note' },
+                    { key: 'showPackaging', labelBn: 'প্যাকেজিং চেকলিস্ট', labelEn: 'Packaging checklist' },
+                  ] as const).map((item) => (
+                    <label key={item.key} className="flex items-center gap-2 min-h-[44px]">
+                      <input
+                        type="checkbox"
+                        className="h-5 w-5"
+                        checked={pdfDesign[item.key]}
+                        onChange={(e) =>
+                          setPdfDesign((d) => ({ ...d, [item.key]: e.target.checked }))
+                        }
+                      />
+                      {bn ? item.labelBn : item.labelEn}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium text-ink">
+                  {bn ? 'কোন ফিল্ড দেখাবে (পৃষ্ঠা ১)' : 'Fields to show (page 1)'}
+                </legend>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2 text-sm text-ink">
+                  {PDF_TOGGLEABLE_FIELDS.map((field) => (
+                    <label key={field.key} className="flex items-center gap-2 min-h-[44px]">
+                      <input
+                        type="checkbox"
+                        className="h-5 w-5"
+                        checked={pdfDesign.fields[field.key] !== false}
+                        onChange={(e) =>
+                          setPdfDesign((d) => ({
+                            ...d,
+                            fields: { ...d.fields, [field.key]: e.target.checked },
+                          }))
+                        }
+                      />
+                      {bn ? field.labelBn : field.labelEn}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <div className="flex justify-end pt-2 border-t border-border">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="md"
+                  disabled={savingDesign}
+                  className="min-h-[44px] lg:min-h-[38px]"
+                >
+                  {savingDesign
+                    ? bn
+                      ? 'সেভ হচ্ছে…'
+                      : 'Saving…'
+                    : bn
+                    ? 'ডিজাইন সেভ করুন'
+                    : 'Save design'}
+                </Button>
+              </div>
+            </form>
+          </Card>
+
+          <Card surface="bg" padding="md" className="space-y-3 print:hidden">
+            <div className="border-b border-border pb-2">
+              <h2 className="text-base font-bold text-ink flex items-center gap-2">
+                <Package className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
+                <span>{bn ? 'কুরিয়ার কনফিগারেশন' : 'Courier configuration'}</span>
+              </h2>
+              <p className="text-xs text-muted">
+                {bn
+                  ? 'কুরিয়ারের নাম, ট্র্যাকিং URL ও API মোড নির্ধারণ করুন। গোপন কী এখানে রাখবেন না — শুধু কী-এর নাম লিখুন। লেবেলে শুধু নির্বাচিত কুরিয়ারের তথ্য ছাপা হয়।'
+                  : 'Set the courier label, tracking URL and API mode. Never paste a secret here — only the key name. The label prints only the selected courier.'}
+              </p>
+            </div>
+            <label className="block text-sm font-medium text-ink">
+              {bn ? 'কুরিয়ার' : 'Courier'}
+              <select
+                className="block w-full mt-1 min-h-[44px] lg:min-h-[38px] text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
+                value={courierProvider}
+                onChange={(e) => setCourierProvider(e.target.value)}
+              >
+                {COURIER_PROVIDERS_UI.map((provider) => (
+                  <option key={provider.value} value={provider.value}>
+                    {bn ? provider.labelBn : provider.value}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <Input
+                label={bn ? 'লেবেল (বাংলা)' : 'Label (Bangla)'}
+                maxLength={60}
+                value={courierDraft.labelBn}
+                onChange={(e) => patchCourierDraft({ labelBn: e.target.value })}
+              />
+              <Input
+                label={bn ? 'ট্র্যাকিং URL টেমপ্লেট' : 'Tracking URL template'}
+                maxLength={300}
+                placeholder="https://track.example.com/?id={tracking}"
+                value={courierDraft.trackingUrlTemplate ?? ''}
+                onChange={(e) => patchCourierDraft({ trackingUrlTemplate: e.target.value })}
+              />
+              <label className="block text-sm font-medium text-ink">
+                {bn ? 'API মোড' : 'API mode'}
+                <select
+                  className="block w-full mt-1 min-h-[44px] lg:min-h-[38px] text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
+                  value={courierDraft.apiMode}
+                  onChange={(e) =>
+                    patchCourierDraft({ apiMode: e.target.value as CourierApiMode })
+                  }
+                >
+                  <option value="none">none</option>
+                  <option value="manual">manual</option>
+                  <option value="rest">rest</option>
+                  <option value="webhook">webhook</option>
+                </select>
+              </label>
+              <Input
+                label={bn ? 'কী-এর নাম (কমা দিয়ে)' : 'Key names (comma separated)'}
+                value={courierDraft.credentialKeyNames.join(', ')}
+                onChange={(e) =>
+                  patchCourierDraft({
+                    credentialKeyNames: e.target.value
+                      .split(',')
+                      .map((name) => name.trim())
+                      .filter(Boolean)
+                      .slice(0, 20),
+                  })
+                }
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border">
+              <label className="flex items-center gap-2 text-sm font-medium text-ink min-h-[44px]">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5"
+                  checked={courierDraft.isActive}
+                  onChange={(e) => patchCourierDraft({ isActive: e.target.checked })}
+                />
+                {bn ? 'সক্রিয়' : 'Active'}
+              </label>
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                onClick={handleSaveCourier}
+                disabled={savingCourier}
+                className="min-h-[44px] lg:min-h-[38px]"
+              >
+                {savingCourier
+                  ? bn
+                    ? 'সেভ হচ্ছে…'
+                    : 'Saving…'
+                  : bn
+                  ? 'কুরিয়ার সেভ করুন'
+                  : 'Save courier'}
+              </Button>
+            </div>
+          </Card>
+
           <Card surface="bg" padding="md" className="space-y-4 print:hidden">
             <div className="border-b border-border pb-2">
               <h2 className="text-base font-bold text-ink flex items-center gap-2">

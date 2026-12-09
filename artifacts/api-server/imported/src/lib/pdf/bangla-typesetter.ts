@@ -1,6 +1,5 @@
-import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
 import { Blob as HbBlob, Buffer as HbBuffer, Face, Font, shape } from 'harfbuzzjs';
+import { loadBanglaFontBytes } from './asset-resolver';
 import {
   PDFPage,
   appendBezierCurve,
@@ -28,10 +27,6 @@ import {
  * any print resolution without embedding (or subsetting) a font.
  */
 
-const FONT_PATH = fileURLToPath(
-  new URL('../../../../src/assets/fonts/NotoSansBengali-Regular.ttf', import.meta.url)
-);
-
 export interface BanglaFont {
   readonly face: Face;
   readonly font: Font;
@@ -57,10 +52,10 @@ let fontPromise: Promise<BanglaFont> | null = null;
 
 export function loadBanglaFont(): Promise<BanglaFont> {
   if (!fontPromise) {
-    // Module-relative asset path, never user input; the font is a shipped project file.
-    // eslint-disable-next-line security/detect-non-literal-fs-filename
-    fontPromise = readFile(FONT_PATH).then((bytes) => {
-      const face = new Face(new HbBlob(bytes));
+    // The font is a shipped project asset resolved by asset-resolver.ts (never user
+    // input); it works in both the tsx source layout and the esbuild dist layout.
+    fontPromise = loadBanglaFontBytes().then(({ fontBytes }) => {
+      const face = new Face(new HbBlob(fontBytes));
       return { face, font: new Font(face), upem: face.upem };
     });
     fontPromise.catch(() => {

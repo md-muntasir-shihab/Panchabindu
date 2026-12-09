@@ -110,6 +110,7 @@ import type {
   VendorPayoutRequestRecord,
   VendorProfileRecord,
 } from '@/lib/admin/phase4b-service';
+import type { PdfDesignConfigDTO, CourierConfigUI } from './print-engine-panel';
 import type {
   AutomationExecutionLogRecord,
   AutomationRuleRecord,
@@ -286,6 +287,8 @@ interface WorkspaceSnapshotResponse {
     missingCourierInfoCount?: number;
   };
   printConfig?: PrintTemplateConfig;
+  printConfigV2?: PdfDesignConfigDTO;
+  courierConfigs?: CourierConfigUI[];
   districtRates?: DistrictRateOverrideRecord[];
   courier360?: Courier360ProviderSummary[];
   manualCourierParcels?: ManualCourierParcelRecord[];
@@ -4276,6 +4279,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 : orders.map((o) => o.orderNo!).filter(Boolean)
             }
             initialPrintConfig={snapshot.printConfig}
+            initialPrintDesign={snapshot.printConfigV2}
+            initialCourierConfigs={snapshot.courierConfigs}
             siteSettings={siteSettings}
             onRefreshWorkspace={fetchWorkspace}
           />

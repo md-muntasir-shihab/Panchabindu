@@ -61,6 +61,14 @@ import {
 } from './admin-store';
 import { deriveNextBestAction } from './order-next-action';
 import { computeOrderFinancials } from './order-financials';
+import {
+  PDF_LOCKED_FIELDS,
+  PDF_TOGGLEABLE_FIELDS,
+  MAX_FONT_SCALE,
+  MIN_FONT_SCALE,
+  clampFontScale,
+  normalizeHexColor,
+} from '../pdf/design';
 
 // ============================================================================
 // 1. INTERFACES & DATA STRUCTURES (PHASE 4B)
@@ -486,6 +494,99 @@ export interface Courier360ProviderSummary {
   oldestUnsettledDays: number;
 }
 
+export interface OrderPackagingRecord {
+  orderNo: string;
+  status: 'pending' | 'processing' | 'packed' | 'ready_for_dispatch' | 'shipped';
+  productCollected: boolean;
+  quantityVerified: boolean;
+  variantVerified: boolean;
+  qualityChecked: boolean;
+  accessoriesIncluded: boolean;
+  customerNotesChecked: boolean;
+  invoiceIncluded: boolean;
+  packagingCompleted: boolean;
+  finalInspection: boolean;
+  packingOfficerUsername?: string | null;
+  qcReviewerUsername?: string | null;
+  financialReviewerUsername?: string | null;
+  noteBn?: string;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  updatedAt: string;
+}
+
+export interface PrintSnapshotRecord {
+  snapshotId: string;
+  orderNo: string;
+  version: number;
+  copyType: 'full' | 'customer' | 'reprint';
+  fileName: string;
+  sha256: string;
+  snapshotJson: unknown;
+  createdByUsername: string;
+  createdAt: string;
+  /** Id of the immutable audit entry that recorded this print (the live print log). */
+  auditLogId?: string;
+}
+
+export interface CourierConfigRecord {
+  provider: CourierProvider;
+  labelBn: string;
+  labelEn: string;
+  /** `data:image/png;base64,...`, max 64 KB decoded. JSON-safe so the store round-trips it. */
+  logoDataUrl?: string;
+  /** Must be HTTPS and contain `{tracking}`; the code never interpolates anything else. */
+  trackingUrlTemplate?: string;
+  serviceTypesBn: string[];
+  requiredFieldsBn: string[];
+  optionalFieldsBn: string[];
+  apiMode: 'none' | 'manual' | 'rest' | 'webhook';
+  credentialKeyNames: string[];
+  isActive: boolean;
+  updatedAt: string;
+  updatedByUsername: string;
+}
+
+export interface OrderPrintConfig {
+  layout: {
+    defaultPageSize: 'A4';
+    theme: string;
+    accentHex: string;
+    /** Where the brand logo sits in the Page 1 header band. */
+    logoPosition: 'left' | 'center' | 'right' | 'hidden';
+    showItemThumbnails: boolean;
+    showBusinessHeader: boolean;
+    showCustomerInfo: boolean;
+    showAddress: boolean;
+    showItems: boolean;
+    showTotals: boolean;
+    showNotes: boolean;
+    showPackaging: boolean;
+    showSticker: boolean;
+  };
+  typography: { fontScale: number; boldHeadings: boolean };
+  fields: Record<string, { visible: boolean; labelBn?: string; labelEn?: string; required: boolean; lockProtected?: boolean }>;
+  packaging: { checklistItemsBn: string[]; statusTransitionsBn: Record<string, string> };
+  courier: Record<string, CourierConfigRecord>;
+  financial: {
+    commissionBpDefault: number;
+    vatProvisionBp: number;
+    packagingCostPoishaDefault: number;
+    taxFormulaVersion: string;
+    netProfitFormulaVersion: string;
+    formulaLocked: boolean;
+  };
+  export: {
+    singlePdf: boolean;
+    bulkZip: boolean;
+    customerCopy: boolean;
+    adminFullCopy: boolean;
+    reprint: boolean;
+    fileNaming: 'pb_YYYYMMDD' | 'orderNo_only';
+    expiryHours: number;
+  };
+}
+
 interface Phase4BPersistentStore {
   printConfig: PrintTemplateConfig;
   districtRateOverrides: Record<number, DistrictRateOverrideRecord>;
@@ -504,6 +605,10 @@ interface Phase4BPersistentStore {
   supportTickets?: VendorSupportTicket[];
   /** Vendor-filed profile / payout-account / onboarding change requests. */
   vendorRequests?: VendorRequestEntry[] | Record<string, VendorRequestEntry>;
+  orderPackagingRecords?: OrderPackagingRecord[];
+  printSnapshots?: PrintSnapshotRecord[];
+  courierConfigs?: CourierConfigRecord[];
+  printConfigV2?: OrderPrintConfig;
 }
 
 export interface VendorSupportTicket {
@@ -561,6 +666,72 @@ const PHASE4B_DATA_FILE = path.join(
 import { VENDOR_ONBOARDING_15_QUESTIONS } from './vendor-onboarding-questions';
 
 export { VENDOR_ONBOARDING_15_QUESTIONS };
+
+/**
+ * Design defaults for the two-page PDF. Locked fields are always visible: they carry the
+ * customer identity, the delivery address, the amounts and the courier code. The server
+ * rejects a request that tries to hide them.
+ */
+export const DEFAULT_ORDER_PRINT_CONFIG: OrderPrintConfig = {
+  layout: {
+    defaultPageSize: 'A4',
+    theme: 'premium-minimal',
+    accentHex: '#216bdb',
+    logoPosition: 'left',
+    showItemThumbnails: true,
+    showBusinessHeader: true,
+    showCustomerInfo: true,
+    showAddress: true,
+    showItems: true,
+    showTotals: true,
+    showNotes: true,
+    showPackaging: true,
+    showSticker: true,
+  },
+  typography: { fontScale: 1, boldHeadings: true },
+  fields: Object.fromEntries([
+    ...PDF_TOGGLEABLE_FIELDS.map((field) => [field, { visible: true, required: false }]),
+    ...PDF_LOCKED_FIELDS.map((field) => [field, { visible: true, required: true, lockProtected: true }]),
+  ]),
+  packaging: {
+    checklistItemsBn: [
+      'পণ্য সংগ্রহ করা হয়েছে',
+      'পরিমাণ যাচাই করা হয়েছে',
+      'ভ্যারিয়েন্ট যাচাই করা হয়েছে',
+      'কোয়ালিটি চেক করা হয়েছে',
+      'অ্যাকসেসরিজ অন্তর্ভুক্ত',
+      'গ্রাহকের নোট যাচাই করা হয়েছে',
+      'ইনভয়েস অন্তর্ভুক্ত',
+      'প্যাকেজিং সম্পন্ন',
+      'চূড়ান্ত পার্সেল পরিদর্শন',
+    ],
+    statusTransitionsBn: {
+      pending: 'অপেক্ষমাণ',
+      processing: 'প্রসেসিং',
+      packed: 'প্যাকড',
+      ready_for_dispatch: 'ডিসপ্যাচের জন্য প্রস্তুত',
+      shipped: 'শিপড',
+    },
+  },
+  courier: {},
+  financial: {
+    commissionBpDefault: 0,
+    vatProvisionBp: 500,
+    packagingCostPoishaDefault: 1500,
+    taxFormulaVersion: 'v1',
+    netProfitFormulaVersion: 'v1',
+    formulaLocked: true,
+  },
+  export: {
+    singlePdf: true,
+    bulkZip: true,
+    customerCopy: true,
+    adminFullCopy: true,
+    reprint: true,
+    fileNaming: 'pb_YYYYMMDD',
+    expiryHours: 24,
+  },
+};
 
 function getInitialPhase4BStore(): Phase4BPersistentStore {
   const printConfig: PrintTemplateConfig = {
@@ -792,6 +963,7 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
 
   return {
     printConfig,
+    printConfigV2: DEFAULT_ORDER_PRINT_CONFIG,
     districtRateOverrides: {},
     pickupBatches: [],
     courierRemittanceLedger,
@@ -808,8 +980,8 @@ export function readPhase4BStore(): Phase4BPersistentStore {
   const parsed = readLocalJsonStore<Phase4BPersistentStore>(PHASE4B_DATA_FILE, {
     arrays: ['pickupBatches', 'courierRemittanceLedger', 'courierClaims', 'vendors', 'vendorLedger', 'payoutRequests', 'returnResolutions'],
     objects: ['printConfig', 'districtRateOverrides'],
-    optionalObjects: ['printCountsByOrderNo'],
-    optionalArrays: ['kycDocuments', 'supportTickets', 'manualCourierParcels'],
+    optionalObjects: ['printCountsByOrderNo', 'printConfigV2'],
+    optionalArrays: ['kycDocuments', 'supportTickets', 'manualCourierParcels', 'orderPackagingRecords', 'printSnapshots', 'courierConfigs'],
     optionalArraysAndObjects: ['vendorControls', 'vendorRequests'],
   });
   if (parsed) {
@@ -819,6 +991,10 @@ export function readPhase4BStore(): Phase4BPersistentStore {
       manualCourierParcels: parsed.manualCourierParcels ?? [],
       vendorControls: (parsed.vendorControls as Record<string, VendorControlEntry>) ?? {},
       vendorRequests: (parsed.vendorRequests as VendorRequestEntry[]) ?? [],
+      orderPackagingRecords: parsed.orderPackagingRecords ?? [],
+      printSnapshots: parsed.printSnapshots ?? [],
+      courierConfigs: parsed.courierConfigs ?? [],
+      ...(parsed.printConfigV2 !== undefined ? { printConfigV2: parsed.printConfigV2 } : {}),
     };
   }
 
@@ -3633,5 +3809,390 @@ export function adminDirectVendorSettlement(
   writePhase4BStore(p4bStore);
   writeAdminStore(adminStore);
   return { success: true, payout };
+}
+
+
+/** Stored design settings with the defaults filled in, so an older store still reads cleanly. */
+export function readPrintDesignSettings(): OrderPrintConfig {
+  const stored = readPhase4BStore().printConfigV2;
+  if (!stored) return DEFAULT_ORDER_PRINT_CONFIG;
+  return {
+    ...DEFAULT_ORDER_PRINT_CONFIG,
+    ...stored,
+    layout: { ...DEFAULT_ORDER_PRINT_CONFIG.layout, ...stored.layout },
+    typography: { ...DEFAULT_ORDER_PRINT_CONFIG.typography, ...stored.typography },
+    fields: { ...DEFAULT_ORDER_PRINT_CONFIG.fields, ...stored.fields },
+    packaging: { ...DEFAULT_ORDER_PRINT_CONFIG.packaging, ...stored.packaging },
+    courier: stored.courier ?? {},
+    financial: { ...DEFAULT_ORDER_PRINT_CONFIG.financial, ...stored.financial },
+    export: { ...DEFAULT_ORDER_PRINT_CONFIG.export, ...stored.export },
+  };
+}
+
+export interface PrintDesignPatch {
+  accentHex?: string;
+  logoPosition?: 'left' | 'center' | 'right' | 'hidden';
+  fontScale?: number;
+  boldHeadings?: boolean;
+  showBusinessHeader?: boolean;
+  showNotes?: boolean;
+  showPackaging?: boolean;
+  /** Only toggleable keys are accepted; `false` on a locked key is an error, not a silent no-op. */
+  fields?: Record<string, boolean>;
+}
+
+const LOGO_POSITIONS = ['left', 'center', 'right', 'hidden'] as const;
+
+/** Super-admin only. Every change is audited. */
+export function updatePrintDesignSettings(
+  ctx: ActorSecurityContext,
+  patch: PrintDesignPatch,
+): { success: boolean; errorBn?: string; config?: OrderPrintConfig } {
+  if (ctx.roleSlug !== 'super_admin' || !isFirstLoginGateCleared(ctx)) {
+    return { success: false, errorBn: 'শুধুমাত্র সুপার অ্যাডমিন PDF ডিজাইন পরিবর্তন করতে পারবেন।' };
+  }
+  if (!patch || typeof patch !== 'object') {
+    return { success: false, errorBn: 'অবৈধ ডিজাইন অনুরোধ।' };
+  }
+  const current = readPrintDesignSettings();
+  const next: OrderPrintConfig = {
+    ...current,
+    layout: { ...current.layout },
+    typography: { ...current.typography },
+    fields: { ...current.fields },
+  };
+  const changed: string[] = [];
+
+  if (patch.accentHex !== undefined) {
+    const hex = normalizeHexColor(patch.accentHex);
+    if (!hex) return { success: false, errorBn: 'রঙ #rrggbb ফরম্যাটে হতে হবে।' };
+    next.layout.accentHex = hex;
+    changed.push('accentHex');
+  }
+  if (patch.logoPosition !== undefined) {
+    if (!LOGO_POSITIONS.includes(patch.logoPosition)) {
+      return { success: false, errorBn: 'লোগো পজিশন বৈধ নয়।' };
+    }
+    next.layout.logoPosition = patch.logoPosition;
+    changed.push('logoPosition');
+  }
+  if (patch.fontScale !== undefined) {
+    if (typeof patch.fontScale !== 'number' || patch.fontScale < MIN_FONT_SCALE || patch.fontScale > MAX_FONT_SCALE) {
+      return { success: false, errorBn: `ফন্ট স্কেল ${MIN_FONT_SCALE}–${MAX_FONT_SCALE} এর মধ্যে হতে হবে।` };
+    }
+    next.typography.fontScale = clampFontScale(patch.fontScale);
+    changed.push('fontScale');
+  }
+  if (patch.boldHeadings !== undefined) {
+    if (typeof patch.boldHeadings !== 'boolean') return { success: false, errorBn: 'বোল্ড হেডিং মান বৈধ নয়।' };
+    next.typography.boldHeadings = patch.boldHeadings;
+    changed.push('boldHeadings');
+  }
+  const sectionKeys = {
+    showBusinessHeader: 'showBusinessHeader',
+    showNotes: 'showNotes',
+    showPackaging: 'showPackaging',
+  } as const;
+  for (const [patchKey, layoutKey] of Object.entries(sectionKeys)) {
+    const value = patch[patchKey as keyof PrintDesignPatch];
+    if (value === undefined) continue;
+    if (typeof value !== 'boolean') return { success: false, errorBn: 'সেকশন দৃশ্যমানতার মান বৈধ নয়।' };
+    next.layout[layoutKey] = value;
+    changed.push(patchKey);
+  }
+  if (patch.fields !== undefined) {
+    for (const [key, visible] of Object.entries(patch.fields)) {
+      if (typeof visible !== 'boolean') return { success: false, errorBn: 'ফিল্ড দৃশ্যমানতার মান বৈধ নয়।' };
+      if (PDF_LOCKED_FIELDS.includes(key)) {
+        if (!visible) return { success: false, errorBn: `“${key}” বাধ্যতামূলক ফিল্ড — লুকানো যাবে না।` };
+        continue;
+      }
+      if (!PDF_TOGGLEABLE_FIELDS.includes(key as (typeof PDF_TOGGLEABLE_FIELDS)[number])) {
+        return { success: false, errorBn: `অজানা ফিল্ড: ${key}` };
+      }
+      next.fields[key] = { ...(next.fields[key] ?? { required: false }), visible };
+      changed.push(`field:${key}`);
+    }
+  }
+
+  const p4bStore = readPhase4BStore();
+  p4bStore.printConfigV2 = next;
+  writePhase4BStore(p4bStore);
+
+  const adminStore = readAdminStore();
+  appendImmutableAuditLog(adminStore, {
+    actorUserId: ctx.userId,
+    actorUsername: ctx.username,
+    actorRole: ctx.roleSlug,
+    actionCode: 'PRINT_DESIGN_UPDATED',
+    targetType: 'system',
+    targetId: 'print_design_config',
+    summaryBn: 'দুই-পৃষ্ঠা PDF ডিজাইন সেটিংস আপডেট করা হয়েছে।',
+    metadata: { changed },
+  });
+  writeAdminStore(adminStore);
+  return { success: true, config: next };
+}
+
+export function listCourierConfigs(): CourierConfigRecord[] {
+  return readPhase4BStore().courierConfigs ?? [];
+}
+
+export function readOrderPackaging(orderNo: string): OrderPackagingRecord | undefined {
+  const p4bStore = readPhase4BStore();
+  return p4bStore.orderPackagingRecords?.find((r) => r.orderNo === orderNo);
+}
+
+const PACKAGING_STATUSES = [
+  'pending',
+  'processing',
+  'packed',
+  'ready_for_dispatch',
+  'shipped',
+] as const;
+const PACKAGING_BOOLEAN_KEYS = [
+  'productCollected',
+  'quantityVerified',
+  'variantVerified',
+  'qualityChecked',
+  'accessoriesIncluded',
+  'customerNotesChecked',
+  'invoiceIncluded',
+  'packagingCompleted',
+  'finalInspection',
+] as const;
+
+export function updateOrderPackaging(
+  ctx: ActorSecurityContext,
+  orderNo: string,
+  patch: Partial<OrderPackagingRecord>
+): { success: boolean; errorBn?: string } {
+  if (ctx.roleSlug === 'vendor') {
+    return { success: false, errorBn: 'Vendors cannot update packaging status.' };
+  }
+  const trimmedOrderNo = orderNo.trim();
+  if (!trimmedOrderNo || trimmedOrderNo.length > 64) {
+    return { success: false, errorBn: 'অবৈধ অর্ডার নম্বর।' };
+  }
+  if (patch.status !== undefined && !(PACKAGING_STATUSES as readonly string[]).includes(patch.status)) {
+    return { success: false, errorBn: 'অবৈধ প্যাকেজিং স্ট্যাটাস।' };
+  }
+  for (const key of PACKAGING_BOOLEAN_KEYS) {
+    const value = patch[key];
+    if (value !== undefined && typeof value !== 'boolean') {
+      return { success: false, errorBn: `অবৈধ মান: ${key}` };
+    }
+  }
+  for (const key of ['packingOfficerUsername', 'qcReviewerUsername', 'financialReviewerUsername'] as const) {
+    const value = patch[key];
+    if (value !== undefined && value !== null && (typeof value !== 'string' || value.length > 60)) {
+      return { success: false, errorBn: `অবৈধ মান: ${key}` };
+    }
+  }
+  if (patch.noteBn !== undefined && (typeof patch.noteBn !== 'string' || patch.noteBn.length > 500)) {
+    return { success: false, errorBn: 'নোট সর্বোচ্চ ৫০০ অক্ষরের হতে হবে।' };
+  }
+  const p4bStore = readPhase4BStore();
+  const records = p4bStore.orderPackagingRecords ?? [];
+  const index = records.findIndex((r) => r.orderNo === trimmedOrderNo);
+  const now = new Date().toISOString();
+  if (index === -1) {
+    records.push({
+      orderNo: trimmedOrderNo,
+      status: 'pending',
+      productCollected: false,
+      quantityVerified: false,
+      variantVerified: false,
+      qualityChecked: false,
+      accessoriesIncluded: false,
+      customerNotesChecked: false,
+      invoiceIncluded: false,
+      packagingCompleted: false,
+      finalInspection: false,
+      updatedAt: now,
+      ...patch,
+    });
+  } else {
+    records[index] = {
+      ...records[index]!,
+      ...patch,
+      updatedAt: now,
+    };
+  }
+  p4bStore.orderPackagingRecords = records;
+  writePhase4BStore(p4bStore);
+  return { success: true };
+}
+
+export function getCourierConfig(provider: CourierProvider): CourierConfigRecord | undefined {
+  const p4bStore = readPhase4BStore();
+  return p4bStore.courierConfigs?.find((c) => c.provider === provider);
+}
+
+const COURIER_PROVIDERS: readonly CourierProvider[] = ['manual', 'steadfast', 'pathao', 'redx', 'bd_post'];
+const COURIER_API_MODES = ['none', 'manual', 'rest', 'webhook'] as const;
+const MAX_COURIER_LOGO_BYTES = 64 * 1024;
+
+function isValidDataUrlPng(value: string): boolean {
+  if (!value.startsWith('data:image/png;base64,')) return false;
+  const base64 = value.slice('data:image/png;base64,'.length);
+  if (!/^[A-Za-z0-9+/=]+$/.test(base64)) return false;
+  return Math.floor((base64.length * 3) / 4) <= MAX_COURIER_LOGO_BYTES;
+}
+
+function isValidTrackingTemplate(value: string): boolean {
+  if (!value.includes('{tracking}')) return false;
+  try {
+    const url = new URL(value.replace('{tracking}', 'TRACKING'));
+    return url.protocol === 'https:' && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+export function upsertCourierConfig(
+  ctx: ActorSecurityContext,
+  provider: CourierProvider,
+  patch: Partial<CourierConfigRecord>
+): { success: boolean; errorBn?: string } {
+  if (ctx.roleSlug !== 'super_admin' || !isFirstLoginGateCleared(ctx)) {
+    return { success: false, errorBn: 'Only super admin can modify courier configuration.' };
+  }
+  if (!COURIER_PROVIDERS.includes(provider)) {
+    return { success: false, errorBn: 'অবৈধ কুরিয়ার প্রোভাইডার।' };
+  }
+  if (patch.labelBn !== undefined && (patch.labelBn.trim().length < 1 || patch.labelBn.trim().length > 60)) {
+    return { success: false, errorBn: 'কুরিয়ারের নাম ১–৬০ অক্ষরের হতে হবে।' };
+  }
+  if (patch.labelEn !== undefined && (patch.labelEn.trim().length < 1 || patch.labelEn.trim().length > 60)) {
+    return { success: false, errorBn: 'Courier label must be 1–60 characters.' };
+  }
+  if (patch.trackingUrlTemplate !== undefined) {
+    const template = patch.trackingUrlTemplate.trim();
+    if (template && (template.length > 300 || !isValidTrackingTemplate(template))) {
+      return { success: false, errorBn: 'ট্র্যাকিং URL অবশ্যই https:// এবং {tracking} প্লেসহোল্ডারসহ হতে হবে।' };
+    }
+  }
+  if (patch.logoDataUrl !== undefined && patch.logoDataUrl !== '' && !isValidDataUrlPng(patch.logoDataUrl)) {
+    return { success: false, errorBn: 'লোগো PNG ডেটা-URL হতে হবে (সর্বোচ্চ ৬৪ কেবি)।' };
+  }
+  if (patch.apiMode !== undefined && !(COURIER_API_MODES as readonly string[]).includes(patch.apiMode)) {
+    return { success: false, errorBn: 'অবৈধ API মোড।' };
+  }
+  for (const key of ['credentialKeyNames', 'serviceTypesBn', 'requiredFieldsBn', 'optionalFieldsBn'] as const) {
+    const list = patch[key];
+    if (list === undefined) continue;
+    if (!Array.isArray(list) || list.length > 20 || list.some((item) => typeof item !== 'string' || item.length > 60)) {
+      return { success: false, errorBn: `অবৈধ তালিকা: ${key} (সর্বোচ্চ ২০টি, প্রতিটি ৬০ অক্ষর)` };
+    }
+  }
+  if (patch.isActive !== undefined && typeof patch.isActive !== 'boolean') {
+    return { success: false, errorBn: 'অবৈধ isActive মান।' };
+  }
+  const p4bStore = readPhase4BStore();
+  const configs = p4bStore.courierConfigs ?? [];
+  const index = configs.findIndex((c) => c.provider === provider);
+  const now = new Date().toISOString();
+  if (index === -1) {
+    configs.push({
+      provider,
+      labelBn: provider,
+      labelEn: provider,
+      serviceTypesBn: [],
+      requiredFieldsBn: [],
+      optionalFieldsBn: [],
+      apiMode: 'none',
+      credentialKeyNames: [],
+      isActive: true,
+      updatedAt: now,
+      updatedByUsername: ctx.username,
+      ...patch,
+    });
+  } else {
+    configs[index] = {
+      ...configs[index]!,
+      ...patch,
+      updatedAt: now,
+      updatedByUsername: ctx.username,
+    };
+  }
+  p4bStore.courierConfigs = configs;
+  writePhase4BStore(p4bStore);
+  return { success: true };
+}
+
+const MAX_PRINT_SNAPSHOTS = 500;
+
+export interface PrintSnapshotEntry {
+  orderNo: string;
+  copyType: 'customer' | 'full' | 'reprint';
+  fileName: string;
+  sha256: string;
+  snapshot: unknown;
+  auditLogId?: string;
+}
+
+/** Writes a whole batch in one store read/write, so a 50-order export does not rewrite 50 times. */
+export function recordPrintSnapshots(ctx: ActorSecurityContext, entries: PrintSnapshotEntry[]): void {
+  if (!entries.length) return;
+  const p4bStore = readPhase4BStore();
+  const snapshots = p4bStore.printSnapshots ?? [];
+  const now = new Date().toISOString();
+  for (const entry of entries) {
+    const version = snapshots.filter((s) => s.orderNo === entry.orderNo).length + 1;
+    snapshots.push({
+      snapshotId: `snap-${crypto.randomBytes(8).toString('hex')}`,
+      orderNo: entry.orderNo,
+      version,
+      copyType: entry.copyType,
+      fileName: entry.fileName,
+      sha256: entry.sha256,
+      snapshotJson: entry.snapshot,
+      createdByUsername: ctx.username,
+      createdAt: now,
+      ...(entry.auditLogId ? { auditLogId: entry.auditLogId } : {}),
+    });
+  }
+  p4bStore.printSnapshots = snapshots.slice(-MAX_PRINT_SNAPSHOTS);
+  writePhase4BStore(p4bStore);
+}
+
+export function recordPrintSnapshot(
+  ctx: ActorSecurityContext,
+  orderNo: string,
+  copy: 'customer' | 'full' | 'reprint',
+  fileName: string,
+  sha256: string,
+  snapshot: unknown,
+  auditLogId?: string
+): void {
+  const p4bStore = readPhase4BStore();
+  const snapshots = p4bStore.printSnapshots ?? [];
+  const existingForOrder = snapshots.filter((s) => s.orderNo === orderNo);
+  const version = existingForOrder.length + 1;
+  snapshots.push({
+    snapshotId: `snap-${crypto.randomBytes(8).toString('hex')}`,
+    orderNo,
+    version,
+    copyType: copy,
+    fileName,
+    sha256,
+    snapshotJson: snapshot,
+    createdByUsername: ctx.username,
+    createdAt: new Date().toISOString(),
+    ...(auditLogId ? { auditLogId } : {}),
+  });
+  // Keep the store bounded; the newest entries are the ones an audit needs.
+  p4bStore.printSnapshots = snapshots.slice(-MAX_PRINT_SNAPSHOTS);
+  writePhase4BStore(p4bStore);
+}
+
+export function listPrintSnapshots(orderNo?: string): PrintSnapshotRecord[] {
+  const p4bStore = readPhase4BStore();
+  const snapshots = p4bStore.printSnapshots ?? [];
+  if (orderNo) {
+    return snapshots.filter((s) => s.orderNo === orderNo);
+  }
+  return snapshots;
 }
 
