@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  History,
   Inbox,
   MessageSquare,
   Phone,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import { adminFetch } from '@/lib/admin/admin-fetch';
 import { SmsGatewayPanel } from './sms-gateway-panel';
+import { MessageHistoryPanel } from './message-history-panel';
 import type { CustomerInquiryRecord } from '@/lib/db/repository';
 import type { SanitizedAdminUserDTO } from '@/lib/admin/phase4a-service';
 import type {
@@ -45,7 +47,7 @@ import {
   type MessageTemplateIssue,
 } from './messaging-template';
 
-export type MessagingHubSubTab = 'customer' | 'vendor' | 'templates';
+export type MessagingHubSubTab = 'customer' | 'vendor' | 'logs' | 'templates';
 
 type InquiryStatus = CustomerInquiryRecord['status'];
 type InquiryPriority = NonNullable<CustomerInquiryRecord['priority']>;
@@ -808,6 +810,21 @@ export function MessagingHubPanel({
           <button
             type="button"
             role="tab"
+            aria-selected={subTab === 'logs'}
+            onClick={() => setSubTab('logs')}
+            className={`min-h-[44px] px-3.5 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors ${
+              subTab === 'logs'
+                ? 'bg-ink text-bg border-ink'
+                : 'bg-surface text-ink border-border hover:bg-bg'
+            }`}
+          >
+            <History className="w-3.5 h-3.5" aria-hidden="true" />
+            {t('লগ ও হিস্টোরি', 'Logs & History')}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
             aria-selected={subTab === 'templates'}
             onClick={() => setSubTab('templates')}
             className={`min-h-[44px] px-3.5 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors ${
@@ -821,6 +838,16 @@ export function MessagingHubPanel({
           </button>
         </div>
       </div>
+
+      {/* TAB: Logs & History (chat-style) */}
+      {subTab === 'logs' && (
+        <MessageHistoryPanel
+          locale={locale}
+          isSuperAdmin={isSuperAdmin}
+          messageLogs={messageLogs}
+          inquiries={inquiries}
+        />
+      )}
 
       {/* ====================================================================
           TAB 1: CUSTOMER INBOX (Storefront Inquiries)
