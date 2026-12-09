@@ -126,6 +126,7 @@ export type MessageEventKey =
   | 'ORDER_DELIVERED'
   | 'DELIVERY_DELAYED'
   | 'RETURN_INITIATED'
+  | 'ORDER_CANCELLED'
   | 'PAYOUT_APPROVED_PAID';
 
 export interface MessageTemplateRecord {
@@ -237,6 +238,8 @@ interface Phase4CPersistentStore {
   smsGatewayOutbox?: SmsOutboxEntry[];
   smsGatewayCredentials?: { encrypted: string; updatedAt: string };
   smsBackgroundWorker?: { enabled: boolean; ownerUserId: string; updatedAt: string };
+  /** Operator-enabled order-status SMS; sends only BD phone numbers, not inferred consent. */
+  smsStatusAutoSms?: { enabled: boolean; ownerUserId: string; updatedAt: string };
   /** Admin inbox alerts for order events (Resend). */
   notificationEmailSettings?: {
     enabled: boolean;
@@ -544,6 +547,21 @@ function createInitialPhase4CStore(): Phase4CPersistentStore {
   };
 }
 
+const ORDER_STATUS_AUTO_DEFAULT_TEMPLATES: MessageTemplateRecord[] = [
+  {
+    eventKey: 'ORDER_CANCELLED',
+    eventLabelBn: 'অর্ডার বাতিল (Cancelled)',
+    templateBn: 'প্রিয় {customer_name}, আপনার অর্ডার #{order_id} বাতিল করা হয়েছে। বিস্তারিত জানতে যোগাযোগ করুন: {support_phone}',
+    templateEn: 'Dear {customer_name}, your order #{order_id} has been cancelled. Contact: {support_phone}',
+    waMeFreeEnabled: true,
+    smsLinkFreeEnabled: true,
+    whatsappCloudPaidEnabled: false,
+    httpSmsGatewayEnabled: false,
+    emailResendEnabled: false,
+    delayMinutes: 0,
+  },
+];
+
 const ADVANCE_REMINDER_TEMPLATE: MessageTemplateRecord = {
   eventKey: 'ADVANCE_REMINDER', eventLabelBn: 'অগ্রিম পেমেন্ট রিমাইন্ডার',
   templateBn: 'প্রিয় {customer_name}, আপনার অর্ডার {order_id}-এর পেমেন্ট বিষয়ে আমাদের সঙ্গে যোগাযোগ করুন। {brand_name} — {support_phone}',
@@ -557,18 +575,21 @@ export function readPhase4CStore(): Phase4CPersistentStore {
     arrays: ['expenses', 'messageTemplates', 'messageLogs', 'automationRules', 'automationLogs', 'sheetsSyncHistory', 'scheduledJobs'],
     objects: ['encryptedCredentialsVault'],
     optionalArrays: ['smsGatewayOutbox'],
-    optionalObjects: ['smsGatewayCredentials', 'smsBackgroundWorker'],
+    optionalObjects: ['smsGatewayCredentials', 'smsBackgroundWorker', 'smsStatusAutoSms'],
     booleans: ['automationKillSwitchActive'],
   });
   if (parsed) {
     if (!parsed.messageTemplates.some((t) => t.eventKey === 'ADVANCE_REMINDER')) parsed.messageTemplates.push({ ...ADVANCE_REMINDER_TEMPLATE });
+    for (const template of ORDER_STATUS_AUTO_DEFAULT_TEMPLATES) {
+      if (!parsed.messageTemplates.some((t) => t.eventKey === template.eventKey)) parsed.messageTemplates.push({ ...template });
+    }
     parsed.notificationEmailLog = Array.isArray(parsed.notificationEmailLog)
       ? parsed.notificationEmailLog
       : [];
     return parsed;
   }
   const initial = createInitialPhase4CStore();
-  initial.messageTemplates.push({ ...ADVANCE_REMINDER_TEMPLATE });
+  initial.messageTemplates.push({ ...ADVANCE_REMINDER_TEMPLATE }, ...ORDER_STATUS_AUTO_DEFAULT_TEMPLATES.map((template) => ({ ...template })));
   writePhase4CStore(initial);
   return initial;
 }
@@ -1288,21 +1309,12 @@ export function updateMessageTemplateAndTrigger(
   return { success: true, template: tpl };
 }
 
-export function renderOrderMessagePreview(
-  ctx: ActorSecurityContext,
-  input: {
-    orderNo: string;
-    eventKey: MessageEventKey;
-    locale: 'bn' | 'en';
-  }
-): {
-  success: boolean;
-  errorBn?: string;
-  renderedText?: string;
-  waMeUrl?: string;
-  smsUrl?: string;
-  logRecord?: MessageDispatchLogRecord;
-} {
+/** Renders a template without permission checks or dispatch logs; internal services use this inside an existing runtime transaction. */
+export function renderOrderMessageText(input: {
+  orderNo: string;
+  eventKey: MessageEventKey;
+  locale: 'bn' | 'en';
+}): { success: boolean; errorBn?: string; renderedText?: string } {
   const erpState = readErpState();
   const p4cStore = readPhase4CStore();
 
@@ -1346,6 +1358,34 @@ export function renderOrderMessagePreview(
   const renderedText = rawTemplate.replace(/\{(customer_name|order_id|items|total|cod_amount|tracking_id|tracking_link|brand_name|support_phone|delivery_days)\}/g,
     (_, key: string) => replacements[key] ?? '—');
 
+  return { success: true, renderedText };
+}
+
+export function renderOrderMessagePreview(
+  ctx: ActorSecurityContext,
+  input: {
+    orderNo: string;
+    eventKey: MessageEventKey;
+    locale: 'bn' | 'en';
+  }
+): {
+  success: boolean;
+  errorBn?: string;
+  renderedText?: string;
+  waMeUrl?: string;
+  smsUrl?: string;
+  logRecord?: MessageDispatchLogRecord;
+} {
+  const rendered = renderOrderMessageText(input);
+  if (!rendered.success || !rendered.renderedText) {
+    return { success: false, errorBn: rendered.errorBn };
+  }
+  const renderedText = rendered.renderedText;
+  const erpState = readErpState();
+  const p4cStore = readPhase4CStore();
+  const ord = erpState.orders.find((o) => o.orderNo === input.orderNo);
+  if (!ord) return { success: false, errorBn: 'অর্ডার পাওয়া যায়নি।' };
+
   const cleanPhone = ord.customerPhone.replace(/\D/g, '');
   const waPhone = cleanPhone.startsWith('88') ? cleanPhone : `88${cleanPhone}`;
   const waMeUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(
@@ -1358,11 +1398,11 @@ export function renderOrderMessagePreview(
   const logRecord: MessageDispatchLogRecord = {
     id: `msg-${Date.now()}`,
     orderNo: ord.orderNo,
-    eventKey: tpl.eventKey,
+    eventKey: input.eventKey,
     channel: 'wa.me (Free)',
     recipientPhone: ord.customerPhone,
     // Tracking URLs are bearer credentials: do not persist them in history.
-    renderedMessage: trackingLink === '—' ? renderedText : renderedText.split(trackingLink).join('[tracking link redacted]'),
+    renderedMessage: renderedText.replace(/https:\/\/[^\s]+\/order-tracking\/[^\s]+/g, '[tracking link redacted]'),
     deepLinkUrl: '',
     status: 'ready_deep_link',
     createdAt: new Date().toISOString(),

@@ -12,6 +12,7 @@ import {
 } from '../db/repository';
 import type { Poisha, StorefrontProductDTO } from '../../types/domain';
 import { normalizeBdPhone } from '../validators';
+import { queueOrderStatusSmsIfEnabled } from '../notifications/android-sms-order-status';
 
 export * from './phase6-catalog-facets';
 
@@ -340,9 +341,11 @@ export function submitCustomerReturnRequest(
     };
   }
 
+  const orderStatusBeforeReturnRequest = order.status;
   order.status = 'return_initiated';
   order.nextBestAction = 'PROCESS_PENDING_RETURN';
   writeErpState(state);
+  queueOrderStatusSmsIfEnabled({ orderNo: order.orderNo, previousStatus: orderStatusBeforeReturnRequest, nextStatus: order.status, eventId: `customer-return-${order.orderNo}` });
 
   return {
     success: true,

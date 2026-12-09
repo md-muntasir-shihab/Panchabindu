@@ -17,13 +17,14 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('save_credentials'), username: z.string().trim().min(1).max(128).regex(/^[^:\r\n]+$/), password: z.string().min(1).max(512).regex(/^[^\r\n]+$/) }).strict(),
   z.object({ action: z.literal('revoke_credentials') }).strict(),
   z.object({ action: z.literal('set_background'), enabled: z.boolean() }).strict(),
+  z.object({ action: z.literal('set_status_auto'), enabled: z.boolean() }).strict(),
   z.object({ action: z.literal('queue'), idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,100}$/), phone: z.string().regex(/^\+8801[3-9]\d{8}$/), text: z.string().min(1).max(1200), simNumber: z.number().int().min(1).max(3).optional(), consentConfirmed: z.literal(true), consentEvidence: z.string().trim().min(5).max(300) }).strict(),
   z.object({ action: z.literal('cancel'), id: z.string().uuid() }).strict(),
 ]);
 const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
 function state(actor: NonNullable<ReturnType<typeof authorized>>['actor']) {
   const store = readPhase4CStore();
-  return { configured: !!store.smsGatewayCredentials?.encrypted, configuredAt: store.smsGatewayCredentials?.updatedAt ?? null, stopped: store.automationKillSwitchActive || store.emergencyStopActive === true, messages: listSmsOutbox(actor).slice(0, 100), workerEnabled: true, backgroundEnabled: store.smsBackgroundWorker?.enabled === true, automaticEnabled: false };
+  return { configured: !!store.smsGatewayCredentials?.encrypted, configuredAt: store.smsGatewayCredentials?.updatedAt ?? null, stopped: store.automationKillSwitchActive || store.emergencyStopActive === true, messages: listSmsOutbox(actor).slice(0, 100), workerEnabled: true, backgroundEnabled: store.smsBackgroundWorker?.enabled === true, automaticEnabled: store.smsStatusAutoSms?.enabled === true };
 }
 export const GET = backendRoute(async (req: ApiRequest) => {
   const auth = authorized(req); if (!auth) return Response.json({ success: false }, { status: 403, headers });
@@ -37,6 +38,16 @@ export const POST = backendRoute(async (req: ApiRequest) => {
   const parsed = schema.safeParse(raw); if (!parsed.success) return Response.json({ success: false, code: 'INVALID_REQUEST' }, { status: 400, headers });
   const data = parsed.data;
   try {
+    if (data.action === 'set_status_auto') {
+      const store = readPhase4CStore();
+      if (data.enabled && (!store.smsGatewayCredentials?.encrypted?.startsWith('enc:v1:') || store.automationKillSwitchActive || store.emergencyStopActive === true)) return Response.json({ success: false, code: 'SMS_NOT_READY' }, { status: 409, headers });
+      store.smsStatusAutoSms = { enabled: data.enabled, ownerUserId: auth.actor.userId, updatedAt: new Date().toISOString() };
+      writePhase4CStore(store);
+      const audit = readAdminStore();
+      appendImmutableAuditLog(audit, { actorUserId: auth.actor.userId, actorUsername: auth.actor.username, actorRole: auth.actor.roleSlug, actionCode: data.enabled ? 'SMS_STATUS_AUTOMATION_ENABLED' : 'SMS_STATUS_AUTOMATION_DISABLED', targetType: 'system', targetId: 'android_sms_gateway', summaryBn: `Order-status SMS automation ${data.enabled ? 'enabled' : 'disabled'}.`, metadata: { enabled: data.enabled, scope: 'order_status' } });
+      writeAdminStore(audit);
+      return Response.json({ success: true, ...state(auth.actor) }, { headers });
+    }
     if (data.action === 'set_background') {
       const store = readPhase4CStore();
       if (data.enabled && (!store.smsGatewayCredentials?.encrypted || store.automationKillSwitchActive || store.emergencyStopActive)) return Response.json({ success: false, code: 'SMS_NOT_READY' }, { status: 409, headers });

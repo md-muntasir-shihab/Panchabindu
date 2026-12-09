@@ -27,6 +27,11 @@ interface RuntimeTransaction {
 const transactions = new AsyncLocalStorage<RuntimeTransaction>();
 let localQueue: Promise<unknown> = Promise.resolve();
 
+/** Run a callback outside any caller-owned transaction context. Used after commit for post-response side effects. */
+export function runOutsideRuntimePersistence<T>(callback: () => T): T {
+  return transactions.exit(callback);
+}
+
 export function usesPostgresPersistence(): boolean {
   const configured = process.env.PANCHABINDU_PERSISTENCE?.trim().toLowerCase();
   // Production never falls back to ephemeral JSON. If no mode was specified,

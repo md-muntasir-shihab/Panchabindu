@@ -79,6 +79,59 @@ export function queueManualSms(actor: ActorSecurityContext, input: { idempotency
   return metadata(entry);
 }
 
+/**
+ * Queue an operator-enabled transactional order-status SMS. Internal only: callers
+ * must already be inside a runtime transaction. This does not infer customer consent;
+ * the operator's explicit enabled setting authorizes this specific order event.
+ */
+export function enqueueOrderStatusSms(input: {
+  eventId: string;
+  orderNo: string;
+  phone: string;
+  text: string;
+  nextStatus: string;
+}): (SmsOutboxMetadata & { createdNew: boolean }) | null {
+  if (!hasActiveRuntimeContext()) throw new Error('SMS_TRANSACTION_REQUIRED');
+  const eventId = input.eventId.trim();
+  const text = input.text.trim();
+  if (!eventId || eventId.length > 180 || !input.orderNo.trim() || text.length > 1200 || !PHONE.test(input.phone)) throw new Error('SMS_INVALID_REQUEST');
+  const store = readPhase4CStore();
+  if (stopped(store)) return null;
+  const config = store.smsStatusAutoSms;
+  if (config?.enabled !== true || typeof config.ownerUserId !== 'string' || typeof config.updatedAt !== 'string') return null;
+  if (!store.smsGatewayCredentials?.encrypted?.startsWith('enc:v1:')) return null;
+  const idempotencyKey = `auto-${crypto.createHash('sha256').update(`order-status:${eventId}`).digest('base64url')}`;
+  const items = store.smsGatewayOutbox ?? [];
+  const previous = items.find((item) => item.idempotencyKey === idempotencyKey && item.actorUserId === 'system:order-status-sms');
+  if (previous) {
+    const old = decryptPayload(previous);
+    if (old.phone !== input.phone || old.text !== text) throw new Error('SMS_IDEMPOTENCY_CONFLICT');
+    return { ...metadata(previous), createdNew: false };
+  }
+  if (items.length >= MAX_OUTBOX) throw new Error('SMS_OUTBOX_FULL');
+  const id = crypto.randomUUID();
+  const payload: SecretPayload = {
+    id,
+    phone: input.phone,
+    text,
+    consentEvidence: `operator-enabled order-status SMS (${input.nextStatus.slice(0, 48)})`,
+  };
+  const at = new Date().toISOString();
+  const entry: SmsOutboxEntry = {
+    id,
+    actorUserId: 'system:order-status-sms',
+    idempotencyKey,
+    encryptedPayload: encryptSecretAtRest(JSON.stringify(payload)),
+    status: 'queued',
+    createdAt: at,
+    updatedAt: at,
+    history: [{ status: 'queued', at, reason: `automatic_order_status:${input.nextStatus.slice(0, 80)}` }],
+  };
+  store.smsGatewayOutbox = [...items, entry];
+  writePhase4CStore(store);
+  return { ...metadata(entry), createdNew: true };
+}
+
 /** Claim must be committed before attempting network delivery; no automatic retry of a claim. */
 export function claimQueuedSms(actor: ActorSecurityContext, id: string): GatewayMessage {
   requireTransactionAndAdmin(actor);
