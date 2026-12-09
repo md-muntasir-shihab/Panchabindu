@@ -434,7 +434,7 @@ test('Bulk print API: rejects unauthenticated callers with 401 and no-store head
   assert.match(res.headers.get('cache-control') || '', /no-store/i);
 });
 
-test('Bulk print API: super admin receives a ZIP with PB_ naming and the internal page', async () => {
+test('Bulk print API: super admin receives one PDF with PB_ naming and the internal page', async () => {
   const ctx = await ensureAdminCtx();
   const headers = {
     'Content-Type': 'application/json',
@@ -448,13 +448,12 @@ test('Bulk print API: super admin receives a ZIP with PB_ naming and the interna
     body: JSON.stringify({ orderNos: [ctx.orderNo], copy: 'full', reprintReason: 'Bulk export test' }),
   });
   assert.equal(res.status, 200, `Expected 200, got ${res.status}`);
-  assert.match(res.headers.get('content-type') || '', /application\/zip/);
+  assert.match(res.headers.get('content-type') || '', /application\/pdf/);
   const disposition = res.headers.get('content-disposition') || '';
-  assert.match(disposition, /attachment; filename="PB_ORDERS_\d{8}_BATCH-001\.zip"/);
+  assert.match(disposition, /attachment; filename="PB_ORDERS_\d{8}_BATCH-001\.pdf"/);
   assert.equal(res.headers.get('x-pb-included-page2'), '1');
   const bytes = new Uint8Array(await res.arrayBuffer());
-  assert.equal(bytes[0], 0x50);
-  assert.equal(bytes[1], 0x4b);
+  assert.equal(String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]), '%PDF');
 });
 
 test('Bulk print API: customer copy never includes the internal page', async () => {
@@ -472,7 +471,7 @@ test('Bulk print API: customer copy never includes the internal page', async () 
   });
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('x-pb-included-page2'), '0');
-  assert.match(res.headers.get('content-disposition') || '', /PB_ORDERS_\d{8}_BATCH-001\.zip/);
+  assert.match(res.headers.get('content-disposition') || '', /PB_ORDERS_\d{8}_BATCH-001\.pdf/);
 });
 
 test('Bulk print API: unknown orders and bad payloads are rejected', async () => {
@@ -496,4 +495,191 @@ test('Bulk print API: unknown orders and bad payloads are rejected', async () =>
     body: JSON.stringify({ orderNos: [ctx.orderNo], copy: 'everything' }),
   });
   assert.equal(bad.status, 400);
+});
+
+test('Workspace API: packaging checklist saves for an admin and rejects bad input', async () => {
+  const ctx = await ensureAdminCtx();
+  const checks = {
+    productCollected: true,
+    quantityVerified: true,
+    variantVerified: true,
+    qualityChecked: true,
+    accessoriesIncluded: false,
+    customerNotesChecked: true,
+    invoiceIncluded: true,
+    packagingCompleted: true,
+    finalInspection: false,
+  };
+  const saved = await postWorkspace(ctx, {
+    operation: 'update_order_packaging',
+    orderNo: ctx.orderNo,
+    patch: { status: 'packed', ...checks },
+  });
+  assert.equal(saved.status, 200, `Expected 200, got ${saved.status}`);
+  assert.equal(saved.data?.success, true);
+  assert.equal(saved.data?.packaging?.status, 'packed');
+  assert.equal(saved.data?.packaging?.productCollected, true);
+
+  const badStatus = await postWorkspace(ctx, {
+    operation: 'update_order_packaging',
+    orderNo: ctx.orderNo,
+    patch: { status: 'teleported' },
+  });
+  assert.equal(badStatus.status, 400);
+
+  const badCheck = await postWorkspace(ctx, {
+    operation: 'update_order_packaging',
+    orderNo: ctx.orderNo,
+    patch: { qualityChecked: 'yes' },
+  });
+  assert.equal(badCheck.status, 400);
+
+  const unknownOrder = await postWorkspace(ctx, {
+    operation: 'update_order_packaging',
+    orderNo: 'ORD-DOES-NOT-EXIST',
+    patch: { status: 'packed' },
+  });
+  assert.equal(unknownOrder.status, 400);
+});
+
+async function registerCustomer(phone, tag) {
+  const res = await fetch(`${BASE}/api/account/orders`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: BASE },
+    body: JSON.stringify({
+      action: 'register',
+      phone,
+      email: `print-audit-${tag}-${Date.now().toString(36)}@example.com`,
+      password: 'PrintAudit#Pass2026',
+    }),
+  });
+  const raw = await res.text();
+  assert.equal(res.status, 200, `customer register failed: ${res.status} ${raw}`);
+  const rawCookies = res.headers.getSetCookie?.() || [res.headers.get('set-cookie') || ''];
+  const cookie = rawCookies.map((c) => c.split(';')[0]).filter(Boolean).join('; ');
+  assert.match(cookie, /bg_customer_session=/);
+  return cookie;
+}
+
+test('Customer invoice API: owner downloads, outsider and anonymous callers are rejected', async () => {
+  const ctx = await ensureAdminCtx();
+  const ws = await fetch(`${BASE}/api/admin/workspace`, {
+    headers: { Origin: BASE, Cookie: ctx.cookie },
+  });
+  assert.equal(ws.status, 200);
+  const wsData = await ws.json();
+  const order = (wsData.orders || []).find((row) => row.orderNo === ctx.orderNo);
+  assert.ok(order, 'seeded order must exist');
+  const ownerPhone = String(order.customerPhone || '');
+  assert.match(ownerPhone, /^01\d{9}$/, `unexpected owner phone ${ownerPhone}`);
+
+  const anonymous = await fetch(`${BASE}/api/account/orders/${encodeURIComponent(ctx.orderNo)}/invoice`);
+  assert.equal(anonymous.status, 401);
+
+  const outsiderCookie = await registerCustomer('01799990011', 'outsider');
+  const outsider = await fetch(`${BASE}/api/account/orders/${encodeURIComponent(ctx.orderNo)}/invoice`, {
+    headers: { Cookie: outsiderCookie },
+  });
+  assert.equal(outsider.status, 404);
+  assert.match(outsider.headers.get('cache-control') || '', /no-store/i);
+
+  const ownerCookie = await registerCustomer(ownerPhone, 'owner');
+  const owner = await fetch(`${BASE}/api/account/orders/${encodeURIComponent(ctx.orderNo)}/invoice`, {
+    headers: { Cookie: ownerCookie },
+  });
+  assert.equal(owner.status, 200, `owner download failed: ${owner.status}`);
+  assert.match(owner.headers.get('content-type') || '', /application\/pdf/);
+  assert.match(owner.headers.get('content-disposition') || '', /attachment; filename="PB_.+_CUSTOMER\.pdf"/);
+  assert.match(owner.headers.get('cache-control') || '', /no-store/i);
+  const bytes = new Uint8Array(await owner.arrayBuffer());
+  assert.equal(String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]), '%PDF');
+  assert.ok(bytes.length > 2000);
+});
+
+test('Bulk print stream API: per-order progress then the PDF in the final event', async () => {
+  const ctx = await ensureAdminCtx();
+  const res = await fetch(`${BASE}/api/admin/print/bulk/stream`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/x-ndjson',
+      Origin: BASE,
+      Cookie: ctx.cookie,
+      'x-csrf-token': ctx.csrfToken,
+    },
+    body: JSON.stringify({ orderNos: [ctx.orderNo], copy: 'full', reprintReason: 'Stream progress test' }),
+  });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type') || '', /application\/x-ndjson/);
+  const text = await res.text();
+  const events = text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+
+  assert.equal(events[0].type, 'start');
+  assert.equal(events[0].total, 1);
+  const progress = events.filter((event) => event.type === 'progress');
+  assert.equal(progress[0].status, 'queued');
+  assert.equal(progress[0].orderNo, ctx.orderNo);
+  assert.ok(progress.some((event) => event.status === 'rendering'));
+  assert.ok(progress.some((event) => event.status === 'done'));
+  const done = events.find((event) => event.type === 'done');
+  assert.ok(done, 'stream must end with a done event');
+  assert.match(done.pdfFileName, /PB_ORDERS_\d{8}_BATCH-001\.pdf/);
+  assert.equal(done.includedPage2, true);
+  assert.deepEqual(done.generated, [ctx.orderNo]);
+  assert.equal(Buffer.from(done.pdfBase64, 'base64').subarray(0, 4).toString('utf8'), '%PDF');
+});
+
+test('Workspace API: label, custom field, table and VAT settings persist and reload', async () => {
+  const ctx = await ensureAdminCtx();
+  const saved = await postWorkspace(ctx, {
+    operation: 'update_print_design',
+    patch: {
+      labels: { page2Accounting: 'কাস্টম লেজার শিরোনাম' },
+      customFields: [
+        { key: 'gift', label: 'উপহার', value: 'হ্যাঁ', showOnPage1: true, showOnPage2: true },
+      ],
+      table: { borderWidthPt: 1.1, borderHex: '#334455', rowPaddingPt: 8 },
+      sectionGapPt: 12,
+      vatOnMarginBps: 750,
+    },
+  });
+  assert.equal(saved.status, 200, `save failed: ${saved.status} ${JSON.stringify(saved.data)}`);
+  assert.equal(saved.data?.config?.labels?.page2Accounting, 'কাস্টম লেজার শিরোনাম');
+  assert.equal(saved.data?.config?.table?.borderWidthPt, 1.1);
+  assert.equal(saved.data?.config?.spacing?.sectionGapPt, 12);
+  assert.equal(saved.data?.config?.financial?.vatOnMarginBps, 750);
+
+  const ws = await fetch(`${BASE}/api/admin/workspace`, {
+    headers: { Origin: BASE, Cookie: ctx.cookie },
+  });
+  const data = await ws.json();
+  const stored = data.printConfigV2;
+  assert.ok(stored, 'workspace must expose printConfigV2 to a super admin');
+  assert.equal(stored.labels.page2Accounting, 'কাস্টম লেজার শিরোনাম');
+  assert.equal(stored.customFields[0].label, 'উপহার');
+  assert.equal(stored.table.borderHex, '#334455');
+  assert.equal(stored.spacing.sectionGapPt, 12);
+  assert.equal(stored.financial.vatOnMarginBps, 750);
+
+  const badHex = await postWorkspace(ctx, {
+    operation: 'update_print_design',
+    patch: { table: { borderHex: 'not-a-colour' } },
+  });
+  assert.equal(badHex.status, 400);
+
+  const tooMany = await postWorkspace(ctx, {
+    operation: 'update_print_design',
+    patch: {
+      customFields: Array.from({ length: 6 }, (_, i) => ({
+        key: `x${i}`,
+        label: `L${i}`,
+        value: `V${i}`,
+      })),
+    },
+  });
+  assert.equal(tooMany.status, 400);
 });

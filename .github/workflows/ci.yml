@@ -99,6 +99,9 @@ jobs:
       - name: Order PDF renderer regression checks
         run: pnpm run test:print:v2 && pnpm run test:order:financials
 
+      - name: Order PDF design, naming and snapshot checks
+        run: pnpm run test:print:p5p6 && pnpm run test:print:bulk && pnpm run test:print:ui
+
       - name: Isolated security and RBAC snapshot suite
         run: pnpm run test:security
 
