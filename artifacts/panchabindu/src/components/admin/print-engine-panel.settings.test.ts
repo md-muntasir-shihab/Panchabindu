@@ -6,6 +6,7 @@ import {
   PrintEnginePanel,
   PrintableSlipsDocument,
   getDhakaOrderDate,
+  retainAvailablePrintSelection,
   type PackagingRecordUI,
   type PdfDesignConfigDTO,
 } from './print-engine-panel';
@@ -168,4 +169,11 @@ test('queue and settings do not offer thermal printing even with legacy stored m
     }));
     assert.doesNotMatch(html, /thermal|থার্মাল/i);
   }
+});
+
+
+test('print selection never silently expands to all orders when selected orders disappear', () => {
+  assert.deepEqual(retainAvailablePrintSelection(['TEST-A'], ['TEST-B', 'TEST-C']), []);
+  assert.deepEqual(retainAvailablePrintSelection(['TEST-A', 'TEST-B'], ['TEST-B', 'TEST-C']), ['TEST-B']);
+  assert.deepEqual(retainAvailablePrintSelection([], ['TEST-B']), []);
 });

@@ -1275,6 +1275,12 @@ export interface PrintEnginePanelProps {
   initialSubTab?: PrintSubTab;
 }
 
+/** Never replace an unavailable explicit selection with every available order. */
+export function retainAvailablePrintSelection(selected: string[], available: string[]): string[] {
+  const allowed = new Set(available);
+  return selected.filter((orderNo) => allowed.has(orderNo));
+}
+
 export function getDhakaOrderDate(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
@@ -1441,11 +1447,7 @@ export function PrintEnginePanel({
 
   React.useEffect(() => {
     const orders = JSON.parse(orderKey) as string[];
-    setSelectedOrderNos((previous) => {
-      const available = new Set(orders);
-      const kept = previous.filter((order) => available.has(order));
-      return kept.length > 0 ? kept : orders;
-    });
+    setSelectedOrderNos((previous) => retainAvailablePrintSelection(previous, orders));
     if (!orders.length) {
       setSlips([]);
       setLoadingSlips(false);

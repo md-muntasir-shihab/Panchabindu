@@ -3087,6 +3087,11 @@ export function OrderDetailsSheet({
             )}
           </section>
 
+          {order.customerNote?.trim() && <section className="rounded-[var(--radius-md)] border border-border bg-surface p-4 space-y-1" aria-label={bn ? 'গ্রাহকের নোট' : 'Customer note'}>
+            <h3 className="font-semibold text-ink text-sm">{bn ? 'গ্রাহকের নোট' : 'Customer note'}</h3>
+            <p className="whitespace-pre-wrap break-words text-ink">{order.customerNote}</p>
+          </section>}
+
           {/* =================================================================
               SECTION 4: CALL CONFIRMATION, ORDER STATUS & STAFF NOTES
              ================================================================= */}
@@ -3107,6 +3112,7 @@ export function OrderDetailsSheet({
                   explanationEn="Log confirmation call outcomes and advance order statuses along valid lifecycle transitions. Stock reservation and vendor escrow automatically reconcile on status changes."
                 />
               </h3>
+              {!isVendor && normalizeBdPhone(order.customerPhone ?? '') && <a href={`tel:${normalizeBdPhone(order.customerPhone ?? '')}`} onClick={() => { if (order.orderNo) onLogCall(order.orderNo); }} className="inline-flex min-h-[40px] items-center gap-2 rounded-[var(--radius-sm)] bg-ink px-3 font-semibold text-bg"><PhoneCall className="w-4 h-4" aria-hidden="true" />{bn ? 'গ্রাহককে কল করুন' : 'Call customer'}</a>}
               <span className="font-mono text-[11px] text-muted tabular-nums">
                 {bn ? 'মোট কল চেষ্টা:' : 'Call attempts:'}{' '}
                 {formatLocaleNumber(order.callAttempts ?? 0, locale)}
