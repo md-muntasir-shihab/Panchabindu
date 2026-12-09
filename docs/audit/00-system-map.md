@@ -1,5 +1,7 @@
 # 00 — System Map (Panchabindu Storefront & Consignment Platform)
 
+> 2026-12-09 current Print Engine source/data-flow update: `pages/print-engine-inventory.md`. Customer invoice now requires order customer-ID ownership and enters the production runtime context; guest orders are not claimed by phone. Prior environment and branch details below are historical, not the current environment.
+
 > Living architectural map maintained across page-by-page audits. Updated: 2026-12-01 (4-Screen Re-Audit Baseline on `audit/4-screens-2026-12-01`; prior baseline: 2026-11-30 Full `/admin` panel audit — 17 tabs mapped).
 
 ## 1. Tech Stack & Runtime

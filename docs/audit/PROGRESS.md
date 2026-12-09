@@ -1,5 +1,9 @@
 # Audit Progress
 
+## Current handoff — Print Engine (2026-12-09)
+
+Active branch `arena/8df9a2f8-panchabindu`. P0 invoice phone-claim and P1 missing durable transaction context fixed and covered by isolated tests. Current verification and blockers: `pages/print-engine-report.md`; inventory and threats are in the adjacent `print-engine-inventory.md` and `print-engine-threats.md`. Browser binary, physical scanning, staging migration and durable jobs remain outstanding. No production change or deployment was performed. Older branch/status references below are historical.
+
 - **Current Phase**: 4-Screen Re-Audit, Threat Research, Root-Cause Fix & Verification (`orders_grid`, `smart_order_entry`, `courier_360`, `print_engine`) on branch `audit/4-screens-2026-12-01` (building on 2026-11-30 Full Admin ERP audit).
 - **Active Branch**: `audit/4-screens-2026-12-01` (`main` untouched).
 

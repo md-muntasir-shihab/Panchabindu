@@ -1,5 +1,6 @@
 import { ApiRequest as NextRequest, ApiResponse as NextResponse } from '@/src/lib/http';
 import { readErpState } from '@/src/lib/db/repository';
+import { backendRoute } from '@/src/lib/db/backend-route';
 import {
   CUSTOMER_SESSION_COOKIE_NAME,
   checkRateLimit,
@@ -23,7 +24,7 @@ const PDF_HEADERS = {
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   context: { params: Promise<{ orderNo: string }> },
 ): Promise<Response> {
@@ -55,10 +56,9 @@ export async function GET(
   }
 
   const order = readErpState().orders.find((entry) => entry.orderNo.toUpperCase() === orderNo);
-  const owned =
-    !!order &&
-    ((Boolean(session.customerId) && order.customerId === session.customerId) ||
-      order.customerPhone === session.phone);
+  // A phone entered at registration is not proof of ownership. Guest orders and
+  // orders linked to another account cannot be claimed by matching the phone.
+  const owned = !!order && Boolean(session.customerId) && order.customerId === session.customerId;
   if (!order || !owned) {
     return NextResponse.json(
       { success: false, errorBn: 'অর্ডারটি পাওয়া যায়নি।' },
@@ -84,3 +84,5 @@ export async function GET(
     );
   }
 }
+
+export const GET = backendRoute(handleGET);
