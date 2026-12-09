@@ -21,6 +21,7 @@ interface RuntimeTransaction {
   rollback: Array<() => Promise<unknown>>;
   initialSecurityDoc: Record<string, unknown> | null;
   rateLimitPatch: RateLimitState | null;
+  printArchiveRequired: boolean;
 }
 
 const transactions = new AsyncLocalStorage<RuntimeTransaction>();
@@ -35,6 +36,13 @@ export function usesPostgresPersistence(): boolean {
 
 export function hasDurableRuntimeContext(): boolean {
   return transactions.getStore()?.durable === true;
+}
+
+/** Require the database migration and archive write in the same runtime commit. */
+export function requirePrintArchive(): void {
+  const transaction = transactions.getStore();
+  if (transaction?.durable) transaction.printArchiveRequired = true;
+  else if (!transaction && usesPostgresPersistence()) throw new Error('DATABASE_TRANSACTION_REQUIRED');
 }
 
 export function hasActiveRuntimeContext(): boolean {
@@ -116,6 +124,16 @@ function databaseClient() {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { fetch: timeoutFetch },
   });
+}
+
+/** Archive access is server-only; caller must enforce authorization. */
+export async function readPrintSnapshotArchive(orderNo: string, before: string | null, beforeId: string | null, limit: number): Promise<unknown[]> {
+  if (!hasDurableRuntimeContext()) throw new Error('DATABASE_TRANSACTION_REQUIRED');
+  const { data, error } = await databaseClient().rpc('erp_list_print_snapshot_archive', {
+    p_order_no: orderNo, p_before: before, p_before_id: beforeId, p_limit: limit,
+  });
+  if (error || !Array.isArray(data)) throw new Error('PRINT_ARCHIVE_READ_FAILED');
+  return data;
 }
 
 export interface RuntimePersistenceProbe {
@@ -261,6 +279,7 @@ export async function withRuntimePersistence<T>(operation: () => T | Promise<T>,
       rollback: [],
       initialSecurityDoc,
       rateLimitPatch: null,
+      printArchiveRequired: false,
     };
     return transactions.run(transaction, async () => {
       try {
@@ -268,7 +287,7 @@ export async function withRuntimePersistence<T>(operation: () => T | Promise<T>,
         const commitAll = options?.commitAuthFailure || await shouldCommit(value);
         if (transaction.dirty.size && commitAll) {
           const changes = Object.fromEntries([...transaction.dirty].map(name => [name, transaction.documents[name]]));
-          const result = await client.rpc('erp_commit_runtime_state', { expected_revision: String(data.revision), changes });
+          const result = await client.rpc(transaction.printArchiveRequired ? 'erp_commit_print_runtime_state' : 'erp_commit_runtime_state', { expected_revision: String(data.revision), changes });
           if (result.error) throw new Error(result.error.message.includes('CONFLICT') ? 'DATABASE_WRITE_CONFLICT' : 'DATABASE_COMMIT_FAILED');
         } else if (!commitAll) {
           await rollbackExternalEffects(transaction);
@@ -324,6 +343,7 @@ export async function withRuntimePersistence<T>(operation: () => T | Promise<T>,
         rollback: [],
         initialSecurityDoc,
         rateLimitPatch: null,
+        printArchiveRequired: false,
       };
       return await transactions.run(transaction, async () => {
         try {
@@ -342,6 +362,7 @@ export async function withRuntimePersistence<T>(operation: () => T | Promise<T>,
                 rollback: [],
                 initialSecurityDoc: null,
                 rateLimitPatch: null,
+                printArchiveRequired: false,
               });
             }
           }

@@ -130,3 +130,28 @@ test('empty order (no lines) still produces a coherent, zero-safe summary', () =
   assert.equal(summary.profit.estimatedNetProfitPoisha, -1500 - 11000);
   assert.equal(summary.profit.estimatedMarginBp, 0);
 });
+
+test('reference-style order retains the supplier split and estimated profit', () => {
+  const result = computeOrderFinancials({
+    order: { subtotalPoisha: 68000, productDiscountPoisha: 0, couponDiscountPoisha: 0, deliveryChargePoisha: 13000, additionalChargePoisha: 0, totalPayablePoisha: 81000, advancePaidPoisha: 0, codCollectablePoisha: 81000 },
+    lines: [{ quantity: 1, supplierCostPoisha: 45000, supplierPayablePoisha: 55000, platformMarginPoisha: 13000, unitSalePricePoisha: 68000, lineSubtotalPoisha: 68000, promoDiscountPoisha: 0 }],
+    courier: { customerChargePoisha: 13000, estimatedCostPoisha: 13000, actualFeePoisha: null, returnChargePoisha: 0, additionalChargePoisha: 0, codReceivedPoisha: 0, codSettledPoisha: 0 },
+    packagingCostPoisha: 1500, taxProvisionBp: 500, platformExpensePoisha: 0,
+  });
+  assert.equal(result.supplier.totalSupplierProfitPoisha, 10000);
+  assert.equal(result.supplier.totalSupplierPayablePoisha, 55000);
+  assert.equal(result.profit.estimatedNetProfitPoisha, 10850);
+  assert.equal(result.profit.actualNetProfitPoisha, null);
+});
+
+test('net remittance is not evidence of gross COD collected or customer outstanding', () => {
+  const input = baseInput();
+  input.courier.codReceivedPoisha = null;
+  input.courier.codSettledPoisha = 132000;
+  input.courier.actualFeePoisha = 13000;
+  const summary = computeOrderFinancials(input);
+  assert.equal(summary.courier.codSettledPoisha, 132000);
+  assert.equal(summary.customer.codReceivedPoisha, null);
+  assert.equal(summary.customer.outstandingPoisha, null);
+  assert.equal(summary.profit.actualNetProfitPoisha, 57250, 'fee deducted exactly once from revenue, not from net remittance again');
+});

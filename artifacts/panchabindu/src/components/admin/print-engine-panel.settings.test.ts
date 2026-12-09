@@ -4,6 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   PrintEnginePanel,
+  getDhakaOrderDate,
   type PackagingRecordUI,
   type PdfDesignConfigDTO,
 } from './print-engine-panel';
@@ -46,7 +47,7 @@ const printConfig = {
 const siteSettings = {} as Parameters<typeof PrintEnginePanel>[0]['siteSettings'];
 
 function renderPanel(
-  subTab: 'queue' | 'templates',
+  subTab: 'queue' | 'templates' | 'history',
   design?: PdfDesignConfigDTO,
 ): string {
   return renderToStaticMarkup(
@@ -103,7 +104,27 @@ test('queue tab renders the packaging checklist and the progress-ready batch PDF
   assert.match(html, /ORD-TEST-0001/);
   assert.match(html, /প্যাকেজিং সেভ করুন/);
   assert.match(html, /পণ্য সংগ্রহ/);
-  assert.match(html, /PDF ডাউনলোড করুন/);
+  assert.match(html, /আলাদা PDF ডাউনলোড করুন/);
   // Progress rows only exist while a download runs; the aria-live region is conditional.
   assert.doesNotMatch(html, /অর্ডারভিত্তিক অগ্রগতি/);
+});
+
+
+test('order date uses Bangladesh time across midnight and rejects invalid dates', () => {
+  assert.equal(getDhakaOrderDate('2026-12-08T17:59:59Z'), '2026-12-08');
+  assert.equal(getDhakaOrderDate('2026-12-08T18:00:00Z'), '2026-12-09');
+  assert.equal(getDhakaOrderDate('not a date'), '');
+});
+
+test('print queue exposes the Bangladesh order date filter', () => {
+  const html = renderPanel('queue');
+  assert.match(html, /type="date"/);
+  assert.match(html, /বাংলাদেশ সময়/);
+});
+
+
+test('super admin history offers order-based archived PDF version search', () => {
+  const html = renderPanel('history');
+  assert.match(html, /অর্ডারভিত্তিক PDF সংস্করণ/);
+  assert.match(html, /ইতিহাস খুঁজুন/);
 });

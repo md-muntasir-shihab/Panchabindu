@@ -171,6 +171,16 @@ export interface InternalReportPage2Input {
     feePoisha?: number;
     settledAt?: string | null;
   };
+  courierSettlements?: Array<{
+    reference: string; provider: string; expectedCodPoisha: number; remittedPoisha: number;
+    feePoisha: number; shortPaymentPoisha: number; adjustmentPoisha?: number;
+    settledAt: string; recordedBy: string; note?: string;
+  }>;
+  refunds?: Array<{
+    code: string; amountPoisha: number; status: string; channel: string;
+    reference?: string | null; requestedBy: string; approvedBy?: string | null;
+    createdAt: string; resolvedAt?: string | null;
+  }>;
   /** Who packed, checked and approved the money copy. */
   qcSignoffs?: {
     packingOfficer?: string | null;
@@ -299,7 +309,8 @@ function drawAccounting(writer: PageWriter, input: InternalReportPage2Input, des
   writer.sectionTitle(design.labels.page2Accounting, writer.palette.brand, writer.palette.brandWash);
   // Printed VAT preview uses the admin formula; stored accounting figures are not modified.
   const vatBps = design.financial.vatOnMarginBps;
-  const vatPreview = Math.round((a.grossPlatformMarginPoisha * vatBps) / 10000);
+  const taxableMargin = Math.max(0, a.grossMerchandiseSubtotalPoisha - a.promoDiscountPoisha - a.totalSupplierPayableEscrowPoisha);
+  const vatPreview = Math.round((taxableMargin * vatBps) / 10000);
   const vatLabel = `ট্যাক্স প্রিভিউ (${toBn((vatBps / 100).toFixed(2))}%)`;
   const netPreview =
     a.netPlatformRetainedProfitPoisha - (vatPreview - a.estimatedVatOnMarginPoisha);
@@ -319,12 +330,12 @@ function drawAccounting(writer: PageWriter, input: InternalReportPage2Input, des
   ];
   if (a.actualCourierCostPoisha != null) {
     rows.splice(3, 0, { label: 'কুরিয়ার আনুমানিক খরচ', value: a.estimatedActualCourierCostPoisha });
-    rows.splice(4, 0, { label: 'কুরিয়ার প্রকৃত খরচ', value: a.actualCourierCostPoisha });
+    rows.splice(4, 0, { label: 'নথিভুক্ত কুরিয়ার ফি', value: a.actualCourierCostPoisha });
   } else {
     rows.splice(3, 0, { label: 'কুরিয়ার আনুমানিক খরচ', value: a.estimatedActualCourierCostPoisha });
   }
   if (a.actualNetProfitPoisha != null) {
-    rows.push({ label: 'প্রকৃত নেট লাভ', value: a.actualNetProfitPoisha, strong: true });
+    rows.push({ label: 'নথিভুক্ত ফি-ভিত্তিক আনুমানিক লাভ', value: a.actualNetProfitPoisha, strong: true });
   }
 
   for (const row of rows) {
@@ -367,7 +378,7 @@ function drawCourier(writer: PageWriter, input: InternalReportPage2Input, design
   if (input.accountingSummary) {
     writer.keyValue('আনুমানিক খরচ', money(input.accountingSummary.estimatedActualCourierCostPoisha));
     if (input.accountingSummary.actualCourierCostPoisha != null) {
-      writer.keyValue('প্রকৃত খরচ', money(input.accountingSummary.actualCourierCostPoisha));
+      writer.keyValue('নথিভুক্ত ফি', money(input.accountingSummary.actualCourierCostPoisha));
     }
     writer.keyValue('সাবসিডি', money(input.accountingSummary.deliverySubsidyPoisha));
   }
@@ -394,6 +405,23 @@ function drawTransactions(writer: PageWriter, input: InternalReportPage2Input, d
     }
     if (s.settledAt) writer.keyValue('সেটেলমেন্ট তারিখ', s.settledAt);
   }
+  for (const record of input.courierSettlements ?? []) {
+    writer.keyValue('সেটেলমেন্ট রেফারেন্স / কুরিয়ার', `${record.reference} · ${record.provider}`);
+    writer.keyValue('COD প্রত্যাশিত', money(record.expectedCodPoisha));
+    writer.keyValue('নথিভুক্ত নেট জমা', money(record.remittedPoisha));
+    writer.keyValue('কাটা ফি', money(record.feePoisha));
+    if (record.adjustmentPoisha != null) writer.keyValue('সমন্বয়', money(record.adjustmentPoisha));
+    writer.keyValue('এই রেকর্ডের ঘাটতি', money(record.shortPaymentPoisha));
+    writer.keyValue('তারিখ / নথিভুক্তকারী', `${record.settledAt} · ${record.recordedBy}`);
+    if (record.note) writer.keyValue('কুরিয়ার মন্তব্য', record.note);
+  }
+  for (const refund of input.refunds ?? []) {
+    writer.keyValue('রিফান্ড / অবস্থা', `${refund.code} · ${refund.status}`);
+    writer.keyValue('রিফান্ড পরিমাণ', money(refund.amountPoisha));
+    writer.keyValue('মাধ্যম / রেফারেন্স', `${refund.channel} · ${refund.reference || '—'}`);
+    writer.keyValue('অনুরোধ / অনুমোদন', `${refund.requestedBy} · ${refund.approvedBy || '—'}`);
+    writer.keyValue('তারিখ', `${refund.createdAt}${refund.resolvedAt ? ` · ${refund.resolvedAt}` : ''}`);
+  }
   if (input.internalStaffNote) {
     writer.paragraph(input.internalStaffNote, { fontSize: 8.5 });
   } else {
@@ -408,7 +436,7 @@ function drawActivity(writer: PageWriter, input: InternalReportPage2Input, desig
     writer.paragraph('কোনো অ্যাক্টিভিটি রেকর্ড নেই', { fontSize: 8, color: MUTED });
     return;
   }
-  for (const event of activity.slice(0, 40)) {
+  for (const event of activity) {
     writer.ensure(16);
     const when = (() => {
       const parsed = new Date(event.createdAt);

@@ -111,7 +111,7 @@ export function mapSlipToPage1Input(
       recipientZone: slip.recipientZone,
       recipientArea: slip.recipientArea,
     },
-    notesBn: options.design.showSection.notes ? slip.specialInstruction : undefined,
+    notesBn: slip.specialInstruction,
     totals: {
       subtotalPoisha: slip.subtotalPoisha,
       productDiscountPoisha: slip.productDiscountPoisha,
@@ -154,6 +154,7 @@ export function mapSlipToPage1Input(
 
 export interface Page2MapOptions {
   roleSlug: string;
+  brandNameBn?: string;
   checklistItemsBn: string[];
   orderStatus?: string;
   packagingStatusBn?: string;
@@ -174,6 +175,16 @@ export interface Page2MapOptions {
     feePoisha?: number;
     settledAt?: string | null;
   };
+  courierSettlements?: Array<{
+    reference: string; provider: string; expectedCodPoisha: number; remittedPoisha: number;
+    feePoisha: number; shortPaymentPoisha: number; adjustmentPoisha?: number;
+    settledAt: string; recordedBy: string; note?: string;
+  }>;
+  refunds?: Array<{
+    code: string; amountPoisha: number; status: string; channel: string;
+    reference?: string | null; requestedBy: string; approvedBy?: string | null;
+    createdAt: string; resolvedAt?: string | null;
+  }>;
   qcSignoffs?: {
     packingOfficer?: string | null;
     qcReviewer?: string | null;
@@ -256,6 +267,8 @@ export function mapSlipToPage2Input(
     activityLog: options.activityLog,
     transactionInfo: options.transactionInfo,
     courierSettlement: options.courierSettlement,
+    courierSettlements: options.courierSettlements,
+    refunds: options.refunds,
     qcSignoffs: options.qcSignoffs,
     checklistItemsBn: options.checklistItemsBn.length ? options.checklistItemsBn : slip.checklistItemsBn,
     ...(a
@@ -283,6 +296,6 @@ export function mapSlipToPage2Input(
         }
       : {}),
     lines,
-    branding: { brandNameBn: 'পঞ্চবিন্দু' },
+    branding: { brandNameBn: options.brandNameBn ?? '' },
   };
 }

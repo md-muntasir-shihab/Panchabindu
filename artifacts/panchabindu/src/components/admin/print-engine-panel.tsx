@@ -15,6 +15,7 @@ import { LocalizedText } from '@/components/ui/localized-text';
 import * as React from 'react';
 import { flushSync } from 'react-dom';
 import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
+import { exportOrderPdfs, type ExportFailure } from '@/lib/admin/bulk-pdf-export';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Printer,
@@ -55,7 +56,6 @@ const PDF_TOGGLEABLE_FIELDS: Array<{ key: string; labelBn: string; labelEn: stri
   { key: 'itemSku', labelBn: 'পণ্যের SKU', labelEn: 'Item SKU' },
   { key: 'itemVariant', labelBn: 'ভ্যারিয়েন্ট', labelEn: 'Item variant' },
   { key: 'itemThumbnail', labelBn: 'পণ্যের ছবি', labelEn: 'Item thumbnail' },
-  { key: 'customerNote', labelBn: 'গ্রাহকের নোট', labelEn: 'Customer note' },
   { key: 'packagingChecklist', labelBn: 'প্যাকেজিং চেকলিস্ট', labelEn: 'Packaging checklist' },
 ];
 
@@ -1368,6 +1368,7 @@ export interface PrintEnginePanelProps {
   isSuperAdmin: boolean;
   isVendor: boolean;
   availableOrderNos: string[];
+  initialSelectedOrderNos?: string[];
   initialPrintConfig: PrintTemplateConfig;
   initialPrintDesign?: PdfDesignConfigDTO;
   initialCourierConfigs?: CourierConfigUI[];
@@ -1376,6 +1377,12 @@ export interface PrintEnginePanelProps {
   onRefreshWorkspace: () => Promise<void>;
   /** Starting tab; the app leaves this out and lands on the queue. */
   initialSubTab?: PrintSubTab;
+}
+
+export function getDhakaOrderDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 }
 
 export type PrintSubTab = 'queue' | 'templates' | 'history';
@@ -1425,6 +1432,7 @@ export function PrintEnginePanel({
   isSuperAdmin,
   isVendor,
   availableOrderNos,
+  initialSelectedOrderNos,
   initialPrintConfig,
   initialPrintDesign,
   initialCourierConfigs,
@@ -1441,13 +1449,14 @@ export function PrintEnginePanel({
 
   // Print Queue Controls
   const [selectedOrderNos, setSelectedOrderNos] =
-    React.useState<string[]>(availableOrderNos);
+    React.useState<string[]>(initialSelectedOrderNos?.length ? initialSelectedOrderNos : availableOrderNos);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [visibleParts, setVisibleParts] = React.useState<boolean[]>([
     true,
     true,
     isSuperAdmin,
   ]);
+  const [orderDate, setOrderDate] = React.useState('');
   const [courierFilter, setCourierFilter] = React.useState<string>('ALL');
   const [sortOption, setSortOption] = React.useState<PrintSortOption>('newest');
   const [layoutMode, setLayoutMode] = React.useState<'a4_3part' | 'thermal_4x6'>(
@@ -1479,7 +1488,18 @@ export function PrintEnginePanel({
   const [savingCourier, setSavingCourier] = React.useState(false);
   const [reprintReason, setReprintReason] = React.useState('');
   const [downloadingPdf, setDownloadingPdf] = React.useState(false);
-  const [pdfFailures, setPdfFailures] = React.useState<Array<{ orderNo: string; error: string }>>([]);
+  const [historyOrder, setHistoryOrder] = React.useState('');
+  const [historyEntries, setHistoryEntries] = React.useState<Array<{ snapshotId: string; version: number; copyType: string; fileName: string; createdAt: string; createdByUsername: string }>>([]);
+  const [historyCursor, setHistoryCursor] = React.useState<{ before: string; beforeId: string } | null>(null);
+  const [historyLoadedOrder, setHistoryLoadedOrder] = React.useState('');
+  const [historyLoading, setHistoryLoading] = React.useState(false);
+  const [historyError, setHistoryError] = React.useState('');
+  const [historySearched, setHistorySearched] = React.useState(false);
+
+  const [pdfFiles, setPdfFiles] = React.useState<Array<{ orderNo: string; name: string; url: string }>>([]);
+  const pdfUrls = React.useRef<string[]>([]);
+  React.useEffect(() => () => { pdfUrls.current.forEach((url) => URL.revokeObjectURL(url)); }, []);
+  const [pdfFailures, setPdfFailures] = React.useState<ExportFailure[]>([]);
   const [pdfProgress, setPdfProgress] = React.useState<
     Array<{ orderNo: string; status: 'queued' | 'rendering' | 'done' | 'failed'; error?: string }>
   >([]);
@@ -1517,8 +1537,22 @@ export function PrintEnginePanel({
     bnRef.current = bn;
   }, [bn]);
 
+  const fetchSlipBatches = async (orders: string[], isBn: boolean) => {
+    const result: OrderPrintSlipBundle[] = [];
+    for (let i = 0; i < orders.length; i += 100) {
+      const res = await fetch('/api/admin/workspace', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ operation: 'generate_print_slips', orderNos: orders.slice(i, i + 100) }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error((!isBn && data.errorEn) || data.errorBn || (isBn ? 'প্রিভিউ লোড করা যায়নি।' : 'Could not load preview.'));
+      result.push(...(data.slips || []));
+    }
+    return result;
+  };
+
   React.useEffect(() => {
-    const orders = (JSON.parse(orderKey) as string[]).slice(0, 100);
+    const orders = JSON.parse(orderKey) as string[];
     setSelectedOrderNos((previous) => {
       const available = new Set(orders);
       const kept = previous.filter((order) => available.has(order));
@@ -1526,30 +1560,17 @@ export function PrintEnginePanel({
     });
     if (!orders.length) {
       setSlips([]);
+      setLoadingSlips(false);
       return;
     }
     const id = ++requestId.current;
     setLoadingSlips(true);
-    fetch('/api/admin/workspace', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ operation: 'generate_print_slips', orderNos: orders }),
-    })
-      .then(async (res) => {
-        const data = await res.json();
-        const isBn = bnRef.current;
-        if (!res.ok || !data.success) {
-          throw new Error(
-            (!isBn && data.errorEn) ||
-              data.errorBn ||
-              (isBn ? 'প্রিভিউ লোড করা যায়নি।' : 'Could not load preview.')
-          );
-        }
-        if (id === requestId.current) setSlips(data.slips || []);
-      })
+    fetchSlipBatches(orders, bnRef.current)
+      .then((result) => { if (id === requestId.current) setSlips(result); })
       .catch((error) => {
         if (id === requestId.current) {
           const isBn = bnRef.current;
+          setSlips([]);
           setFeedback({
             type: 'error',
             message:
@@ -1569,27 +1590,15 @@ export function PrintEnginePanel({
     };
   }, [orderKey]);
 
-  const loadSlips = async () => {
-    const orders = (JSON.parse(orderKey) as string[]).slice(0, 100);
+  const loadSlips = async (keepFeedback = false) => {
+    const orders = JSON.parse(orderKey) as string[];
     if (!orders.length) return;
     const id = ++requestId.current;
     setLoadingSlips(true);
-    setFeedback(null);
+    if (!keepFeedback) setFeedback(null);
     try {
-      const res = await fetch('/api/admin/workspace', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ operation: 'generate_print_slips', orderNos: orders }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(
-          (!bn && data.errorEn) ||
-            data.errorBn ||
-            (bn ? 'প্রিভিউ লোড করা যায়নি।' : 'Could not load preview.')
-        );
-      }
-      if (id === requestId.current) setSlips(data.slips || []);
+      const result = await fetchSlipBatches(orders, bn);
+      if (id === requestId.current) setSlips(result);
     } catch (error) {
       setFeedback({
         type: 'error',
@@ -1826,133 +1835,49 @@ export function PrintEnginePanel({
     }
   };
 
-  // Bulk export: one PDF per order inside one PDF, generated on the server.
-  // The stream route reports each order's progress; the PDF arrives in the final event.
-  const handleBulkPdfDownload = async () => {
-    if (downloadingPdf) return;
-    const orderNos = selectedOrderNos.slice(0, 50);
-    if (!orderNos.length) {
-      setFeedback({
-        type: 'error',
-        message: bn ? 'কোনো অর্ডার নির্বাচিত হয়নি।' : 'No order selected.',
-      });
+  // The server commits a batch before responding; unknown outcomes require explicit retry.
+  const handleBulkPdfDownload = async (retry = false) => {
+    if (downloadingPdf || !isSuperAdmin) return;
+    const orderNos = retry ? pdfFailures.map((failure) => failure.orderNo) : activeSlipsToPrint.map((slip) => slip.orderNo);
+    if (!orderNos.length) return;
+    if (!reprintReason.trim() && (retry && pdfFailures.some((failure) => failure.kind === 'uncertain') || activeSlipsToPrint.some((slip) => orderNos.includes(slip.orderNo) && (getSlipPrintCount(slip) > 0 || (slip.printEvents?.length ?? 0) > 0)))) {
+      setFeedback({ type: 'error', message: bn ? 'আগে প্রিন্ট হওয়া বা অনিশ্চিত অর্ডারের জন্য পুনর্মুদ্রণের কারণ লিখুন।' : 'Enter a reprint reason for previously printed or uncertain orders.' });
       return;
     }
     setFeedback(null);
+    if (!retry) {
+      pdfUrls.current.forEach((url) => URL.revokeObjectURL(url));
+      pdfUrls.current = [];
+      setPdfFiles([]);
+    }
     setPdfFailures([]);
     setPdfProgress(orderNos.map((orderNo) => ({ orderNo, status: 'queued' as const })));
     setDownloadingPdf(true);
     try {
-      const res = await fetch('/api/admin/print/bulk/stream', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
-        body: JSON.stringify({
-          orderNos,
-          copy: 'full',
-          ...(reprintReason.trim() ? { reprintReason: reprintReason.trim() } : {}),
-        }),
+      const result = await exportOrderPdfs({ orderNos, reprintReason, bn, request: fetch, onProgress: (entry) => setPdfProgress((rows) => rows.map((row) => row.orderNo === entry.orderNo ? entry : row)) });
+      setPdfFailures(result.failures);
+      const links = result.files.map((file) => {
+        const url = URL.createObjectURL(file.blob);
+        pdfUrls.current.push(url);
+        return { orderNo: file.orderNo, name: file.name, url };
       });
-      if (!res.ok || !res.body) {
-        const data = await res.json().catch(() => ({}));
-        if (data.code === 'REPRINT_REASON_REQUIRED') {
-          throw new Error(
-            bn
-              ? 'এক বা একাধিক অর্ডার আগে প্রিন্ট হয়েছে — পুনর্মুদ্রণের কারণ লিখুন।'
-              : 'One or more orders were printed before — enter a reprint reason.',
-          );
-        }
-        setPdfFailures(Array.isArray(data.failures) ? data.failures : []);
-        throw new Error(bn ? 'PDF তৈরি করা সম্ভব হয়নি।' : 'Could not generate the PDFs.');
+      setPdfFiles((previous) => [...previous, ...links]);
+      for (const file of links) {
+        const anchor = document.createElement('a');
+        anchor.href = file.url;
+        anchor.download = file.name;
+        try { document.body.appendChild(anchor); anchor.click(); } catch { /* The individual link remains available. */ }
+        finally { anchor.remove(); }
       }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let finished = false;
-      for (;;) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        buffer += decoder.decode(chunk.value, { stream: true });
-        let newlineIndex = buffer.indexOf('\n');
-        while (newlineIndex >= 0) {
-          const line = buffer.slice(0, newlineIndex).trim();
-          buffer = buffer.slice(newlineIndex + 1);
-          newlineIndex = buffer.indexOf('\n');
-          if (!line) continue;
-          let event: {
-            type?: string;
-            orderNo?: string;
-            status?: 'queued' | 'rendering' | 'done' | 'failed';
-            error?: string;
-            code?: string;
-            pdfFileName?: string;
-            pdfBase64?: string;
-            failures?: Array<{ orderNo: string; error: string }>;
-          };
-          try {
-            event = JSON.parse(line);
-          } catch {
-            continue;
-          }
-          if (event.type === 'progress' && event.orderNo && event.status) {
-            const nextStatus = event.status;
-            setPdfProgress((rows) => {
-              const index = rows.findIndex((row) => row.orderNo === event.orderNo);
-              const entry = {
-                orderNo: event.orderNo as string,
-                status: nextStatus,
-                ...(event.error ? { error: event.error } : {}),
-              };
-              if (index < 0) return [...rows, entry];
-              return rows.map((row, i) => (i === index ? entry : row));
-            });
-          } else if (event.type === 'error') {
-            throw new Error(
-              event.code === 'NO_DOCUMENT_GENERATED'
-                ? bn
-                  ? 'কোনো PDF তৈরি হয়নি।'
-                  : 'No PDF could be generated.'
-                : bn
-                ? 'PDF তৈরি করা সম্ভব হয়নি।'
-                : 'Could not generate the PDFs.',
-            );
-          } else if (event.type === 'done' && event.pdfBase64) {
-            const failures = Array.isArray(event.failures) ? event.failures : [];
-            const binary = atob(event.pdfBase64);
-            const bytes = new Uint8Array(binary.length);
-            for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-            const blob = new Blob([bytes], { type: 'application/pdf' });
-            const fileName = event.pdfFileName ?? 'PB_ORDERS.pdf';
-            const url = URL.createObjectURL(blob);
-            const anchor = document.createElement('a');
-            anchor.href = url;
-            anchor.download = fileName;
-            document.body.appendChild(anchor);
-            anchor.click();
-            anchor.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 10_000);
-            setPdfFailures(failures);
-            setFeedback({
-              type: failures.length > 0 ? 'error' : 'success',
-              message: bn
-                ? `${fileName} ডাউনলোড হয়েছে${failures.length > 0 ? `; ${failures.length}টি অর্ডার বাদ পড়েছে` : ''}।`
-                : `${fileName} downloaded${failures.length > 0 ? `; ${failures.length} order(s) failed` : ''}.`,
-            });
-            finished = true;
-          }
-        }
-      }
-      if (!finished) {
-        throw new Error(bn ? 'স্ট্রিম অসম্পূর্ণ থেকে গেছে।' : 'The progress stream ended early.');
-      }
-    } catch (error) {
-      setFeedback({
-        type: 'error',
-        message: error instanceof Error ? error.message : bn ? 'সংযোগ ব্যর্থ হয়েছে।' : 'Connection failed.',
-      });
-    } finally {
-      setDownloadingPdf(false);
-    }
+      setFeedback({ type: result.failures.length || !links.length ? 'error' : 'success', message: bn
+        ? `${links.length}টি আলাদা PDF প্রস্তুত। ব্রাউজার ডাউনলোড আটকে দিলে নিচের লিংক ব্যবহার করুন।${result.failures.length ? ` ${result.failures.length}টি অর্ডারের অবস্থা নিচে দেখুন।` : ''}`
+        : `${links.length} separate PDFs are ready. If your browser blocks downloads, use the links below.${result.failures.length ? ` See the status of ${result.failures.length} remaining orders below.` : ''}` });
+      void loadSlips(true);
+    } catch {
+      // An unexpected client error may occur after a server commit.
+      setPdfFailures(orderNos.map((orderNo) => ({ orderNo, kind: 'uncertain', error: bn ? 'ফলাফল নিশ্চিত নয়; পুনর্মুদ্রণের কারণ দিয়ে চেষ্টা করুন।' : 'Outcome unknown; retry with a reprint reason.' })));
+      setFeedback({ type: 'error', message: bn ? 'এক্সপোর্টের ফলাফল নিশ্চিত নয়।' : 'Export outcome is unknown.' });
+    } finally { setDownloadingPdf(false); }
   };
 
   // Packaging checklist for the first selected order (packaging staff use this too).
@@ -2050,6 +1975,10 @@ export function PrintEnginePanel({
       });
     }
 
+    if (orderDate) {
+      result = result.filter((s) => getDhakaOrderDate(s.customerAndCourierPart.createdAt) === orderDate);
+    }
+
     // Courier filter
     if (courierFilter !== 'ALL') {
       result = result.filter(
@@ -2077,11 +2006,33 @@ export function PrintEnginePanel({
     });
 
     return result;
-  }, [slips, searchQuery, courierFilter, sortOption]);
+  }, [slips, searchQuery, courierFilter, sortOption, orderDate]);
 
   const handleSelectAll = () => {
     const allFilteredNos = filteredAndSortedSlips.map((s) => s.orderNo);
     setSelectedOrderNos(allFilteredNos);
+  };
+
+  const loadArchivedHistory = async (more = false) => {
+    if (historyLoading || !isSuperAdmin) return;
+    const orderNo = more ? historyLoadedOrder : historyOrder.trim();
+    if (!orderNo || (more && !historyCursor)) return;
+    setHistoryLoading(true);
+    setHistoryError('');
+    if (!more) { setHistoryEntries([]); setHistoryCursor(null); setHistorySearched(false); }
+    try {
+      const params = new URLSearchParams({ orderNo });
+      if (more && historyCursor) { params.set('before', historyCursor.before); params.set('beforeId', historyCursor.beforeId); }
+      const res = await fetch(`/api/admin/print/history?${params}`);
+      const data = await res.json();
+      if (!res.ok || !data.success || !Array.isArray(data.entries)) throw new Error(bn ? 'ইতিহাস লোড করা যায়নি।' : 'Could not load history.');
+      setHistoryEntries((previous) => more ? [...previous, ...data.entries] : data.entries);
+      setHistoryCursor(data.next ?? null);
+      setHistoryLoadedOrder(orderNo);
+      setHistorySearched(true);
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : (bn ? 'ইতিহাস লোড করা যায়নি।' : 'Could not load history.'));
+    } finally { setHistoryLoading(false); }
   };
 
   const handleDeselectAll = () => {
@@ -2118,6 +2069,10 @@ export function PrintEnginePanel({
 
   const handlePrint = async () => {
     if (!activeSlipsToPrint.length || !printableRef.current) return;
+    if (activeSlipsToPrint.length > 100) {
+      setFeedback({ type: 'error', message: bn ? 'সরাসরি প্রিন্টে সর্বোচ্চ ১০০টি অর্ডার নির্বাচন করুন, অথবা PDF ডাউনলোড করুন।' : 'Select at most 100 orders for direct print, or download the PDF.' });
+      return;
+    }
     if (layoutMode === 'a4_3part' && !effectiveVisibleParts.some(Boolean)) {
       setFeedback({
         type: 'error',
@@ -2388,18 +2343,19 @@ export function PrintEnginePanel({
               <div>
                 <h2 className="text-sm font-bold text-ink flex items-center gap-2">
                   <FileText className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
-                  {bn ? 'দুই-পৃষ্ঠা A4 PDF (এক ফাইল)' : 'Two-page A4 PDF (one file)'}
+                  {isSuperAdmin ? (bn ? 'ইনভয়েস ও অভ্যন্তরীণ রিপোর্ট PDF' : 'Invoice and internal report PDF') : (bn ? 'গ্রাহক ইনভয়েস PDF' : 'Customer invoice PDF')}
                 </h2>
                 <p className="mt-1 text-xs text-muted">
-                  {bn
-                    ? 'সব অর্ডার একটি PDF ফাইলে থাকে: পৃষ্ঠা ১ গ্রাহক ইনভয়েস ও কুরিয়ার স্টিকার, পৃষ্ঠা ২ শুধু সুপার অ্যাডমিনের অভ্যন্তরীণ রিপোর্ট। সর্বোচ্চ ৫০টি অর্ডার।'
-                    : 'One PDF file holds every order: page 1 is the customer invoice and courier sticker, page 2 is the super-admin-only internal report. Maximum 50 orders.'}
+                  {isSuperAdmin
+                    ? (bn ? 'ফিল্টারে দেখা নির্বাচিত প্রতিটি অর্ডারের ইনভয়েস ও অভ্যন্তরীণ রিপোর্ট আলাদা PDF হিসেবে ডাউনলোড হবে। ব্রাউজারে একাধিক ডাউনলোডের অনুমতি দিন।' : 'Each selected order matching the filters downloads as a separate invoice and internal report PDF. Allow multiple downloads in your browser.')
+                    : (bn ? 'এই বাল্ক PDF সুবিধা শুধু সুপার অ্যাডমিনের জন্য।' : 'This bulk PDF feature is restricted to super admins.')}
                 </p>
               </div>
               <Badge status="info">
-                {formatLocaleNumber(selectedOrderNos.length, locale)}/{formatLocaleNumber(50, locale)}
+                {formatLocaleNumber(activeSlipsToPrint.length, locale)}
               </Badge>
             </div>
+            {!isSuperAdmin && <p className="text-xs text-muted">{bn ? 'বাল্ক PDF এক্সপোর্ট শুধু সুপার অ্যাডমিনের জন্য।' : 'Bulk PDF export is restricted to super admins.'}</p>}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div className="sm:col-span-2">
                 <Input
@@ -2414,8 +2370,8 @@ export function PrintEnginePanel({
                   type="button"
                   variant="primary"
                   size="md"
-                  onClick={handleBulkPdfDownload}
-                  disabled={downloadingPdf || selectedOrderNos.length === 0}
+                  onClick={() => void handleBulkPdfDownload()}
+                  disabled={!isSuperAdmin || downloadingPdf || loadingSlips || activeSlipsToPrint.length === 0}
                   className="w-full min-h-[44px] lg:min-h-[38px]"
                 >
                   {downloadingPdf
@@ -2423,15 +2379,15 @@ export function PrintEnginePanel({
                       ? 'PDF তৈরি হচ্ছে…'
                       : 'Building PDFs…'
                     : bn
-                    ? 'PDF ডাউনলোড করুন'
-                    : 'Download PDF'}
+                    ? 'আলাদা PDF ডাউনলোড করুন'
+                    : 'Download separate PDFs'}
                 </Button>
               </div>
             </div>
             {downloadingPdf && pdfProgress.length > 0 && (
               <div className="space-y-1" role="status" aria-live="polite">
                 <p className="text-xs text-muted">
-                  {bn ? 'অর্ডারভিত্তিক অগ্রগতি' : 'Per-order progress'}:{' '}
+                  {bn ? 'সার্ভারে তৈরি ও ইতিহাস সংরক্ষণ শেষে অর্ডারভিত্তিক ফলাফল' : 'Per-order results after server generation and history commit'}:{' '}
                   {pdfProgress.filter((row) => row.status === 'done').length}/{pdfProgress.length}
                 </p>
                 <ul className="max-h-40 overflow-y-auto text-xs text-ink space-y-1">
@@ -2468,14 +2424,25 @@ export function PrintEnginePanel({
                 </ul>
               </div>
             )}
+            {pdfFiles.length > 0 && (
+              <div className="space-y-1 text-xs">
+                <p className="text-muted">{bn ? 'ব্রাউজার ডাউনলোড আটকে দিলে প্রতিটি ফাইল আলাদাভাবে ডাউনলোড করুন (এই পৃষ্ঠা খোলা থাকা পর্যন্ত)।' : 'If downloads are blocked, download each file below (available while this page remains open).'}</p>
+                <ul className="max-h-40 overflow-y-auto space-y-1">
+                  {pdfFiles.map((file) => <li key={file.url}><a className="underline" href={file.url} download={file.name}>{file.orderNo} — {file.name}</a></li>)}
+                </ul>
+              </div>
+            )}
             {pdfFailures.length > 0 && (
+              <div className="space-y-2">
               <ul className="text-xs text-danger space-y-1" role="alert">
                 {pdfFailures.map((failure) => (
                   <li key={`${failure.orderNo}-${failure.error}`}>
-                    <span className="font-mono">{failure.orderNo}</span>: {failure.error}
+                    <span className="font-mono">{failure.orderNo}</span>: {failure.kind === 'uncertain' ? (bn ? 'অনিশ্চিত' : 'Unknown') : failure.kind === 'not_attempted' ? (bn ? 'চেষ্টা হয়নি' : 'Not attempted') : (bn ? 'ব্যর্থ' : 'Failed')} — {failure.error}
                   </li>
                 ))}
               </ul>
+              <Button type="button" variant="secondary" disabled={downloadingPdf} onClick={() => void handleBulkPdfDownload(true)}>{bn ? 'শুধু তালিকাভুক্ত অর্ডার আবার চেষ্টা করুন' : 'Retry listed orders only'}</Button>
+              </div>
             )}
           </Card>
 
@@ -2571,6 +2538,12 @@ export function PrintEnginePanel({
                     }
                     className="w-full min-h-[44px] lg:min-h-[36px] pl-8 pr-2.5 py-1.5 text-base lg:text-xs bg-surface border border-border rounded-[var(--radius-sm)] text-ink placeholder:text-muted"
                   />
+                </div>
+
+                <div className="lg:col-span-3">
+                  <label htmlFor={`${idPrefix}-queue-date`} className="block text-xs font-semibold text-ink">{bn ? 'অর্ডারের তারিখ (বাংলাদেশ সময়)' : 'Order date (Bangladesh time)'}</label>
+                  <p className="text-xs text-muted">{bn ? 'তারিখ বদলালে সব অর্ডার আবার নির্বাচন হবে; সার্চ ও কুরিয়ার ফিল্টারও কার্যকর থাকবে।' : 'Changing the date selects all orders again; search and courier filters still apply.'}</p>
+                  <input id={`${idPrefix}-queue-date`} type="date" value={orderDate} onChange={(e) => { setOrderDate(e.target.value); setSelectedOrderNos(slips.map((s) => s.orderNo)); }} className="w-full min-h-[44px] bg-surface border border-border rounded-[var(--radius-sm)] p-2 text-ink" />
                 </div>
 
                 {/* Sort Option */}
@@ -3199,7 +3172,6 @@ export function PrintEnginePanel({
                 <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink">
                   {([
                     { key: 'showBusinessHeader', labelBn: 'ব্র্যান্ড হেডার', labelEn: 'Brand header' },
-                    { key: 'showNotes', labelBn: 'গ্রাহকের নোট', labelEn: 'Customer note' },
                     { key: 'showPackaging', labelBn: 'প্যাকেজিং চেকলিস্ট', labelEn: 'Packaging checklist' },
                   ] as const).map((item) => (
                     <label key={item.key} className="flex items-center gap-2 min-h-[44px]">
@@ -3603,6 +3575,24 @@ export function PrintEnginePanel({
           id={`${idPrefix}-panel-history`}
           aria-labelledby={`${idPrefix}-tab-history`}
         >
+          {isSuperAdmin && <Card surface="bg" padding="md" className="space-y-3 print:hidden mb-4">
+            <h2 className="font-bold text-ink">{bn ? 'অর্ডারভিত্তিক PDF সংস্করণ' : 'Order PDF versions'}</h2>
+            <p className="text-xs text-muted">{bn ? 'অর্ডার নম্বর দিয়ে সংরক্ষিত PDF তৈরির ইতিহাস দেখুন। এটি PDF ফাইল পুনরুদ্ধার নয়।' : 'Find stored PDF generation history by order number. Original PDF files are not stored here.'}</p>
+            <div className="flex flex-wrap items-end gap-2">
+              <Input label={bn ? 'অর্ডার নম্বর' : 'Order number'} value={historyOrder} maxLength={64} onChange={(e) => setHistoryOrder(e.target.value)} />
+              <Button type="button" disabled={historyLoading || !historyOrder.trim()} onClick={() => void loadArchivedHistory()}>{bn ? 'ইতিহাস খুঁজুন' : 'Find history'}</Button>
+            </div>
+            {historyError && <p role="alert" className="text-xs text-danger">{historyError}</p>}
+            {historySearched && !historyEntries.length && <p className="text-xs text-muted">{bn ? 'এই অর্ডারের কোনো PDF সংস্করণ নেই।' : 'No PDF versions found for this order.'}</p>}
+            {historyEntries.length > 0 && <ul className="space-y-2 text-xs">
+              {historyEntries.map((entry) => <li key={entry.snapshotId} className="rounded border border-border p-2">
+                <p className="font-semibold text-ink">{bn ? 'সংস্করণ' : 'Version'} {entry.version} · {entry.copyType}</p>
+                <p className="break-all text-muted">{entry.fileName}</p>
+                <p className="text-muted">{formatAuditTimestamp(entry.createdAt, locale)} · {entry.createdByUsername}</p>
+              </li>)}
+            </ul>}
+            {historyCursor && <Button type="button" variant="outline" disabled={historyLoading} onClick={() => void loadArchivedHistory(true)}>{bn ? 'আরও দেখুন' : 'Load more'}</Button>}
+          </Card>}
           <Card surface="bg" padding="md" className="space-y-4 print:hidden">
             <div className="border-b border-border pb-2 flex flex-wrap items-center justify-between gap-2">
               <div>

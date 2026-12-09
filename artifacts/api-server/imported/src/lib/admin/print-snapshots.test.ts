@@ -59,6 +59,18 @@ test('recordPrintSnapshots writes a whole batch in one go', () => {
   assert.equal(rows.filter((row) => row.orderNo === 'ORD-3').length, 1);
 });
 
+test('local snapshot history retains more than 500 records and monotonic versions', () => {
+  service.recordPrintSnapshots(ctx, Array.from({ length: 505 }, (_, index) => ({
+    orderNo: 'ORD-MANY', copyType: 'full' as const, fileName: `file-${index}.pdf`, sha256: 'test', snapshot: {},
+  })));
+  const rows = service.listPrintSnapshots('ORD-MANY');
+  assert.equal(rows.length, 505);
+  assert.equal(rows[0]?.version, 1);
+  assert.equal(rows.at(-1)?.version, 505);
+  service.recordPrintSnapshot(ctx, 'ORD-MANY', 'full', 'next.pdf', 'test', {});
+  assert.equal(service.listPrintSnapshots('ORD-MANY').at(-1)?.version, 506);
+});
+
 test('design updates are validated and audited; locked fields cannot be hidden', () => {
   const ok = service.updatePrintDesignSettings(ctx, {
     accentHex: '#0f6bff',
@@ -125,4 +137,83 @@ test('packaging updates reject unknown statuses and non-boolean checks', () => {
       .success,
     false,
   );
+});
+
+test('full PDF uses all retained order audit entries and customer PDF excludes them', async () => {
+  const { readErpState } = await import('../db/repository');
+  const { readAdminStore, writeAdminStore, appendImmutableAuditLog } = await import('./admin-store');
+  const { buildSingleOrderPdf } = await import('./print-v2-service');
+  const orderNo = readErpState().orders[0]!.orderNo;
+  const admin = readAdminStore();
+  for (let index = 0; index < 55; index++) {
+    appendImmutableAuditLog(admin, {
+      actorUserId: 'test-user', actorUsername: 'test-actor', actorRole: 'super_admin',
+      actionCode: `ACTIVITY_TEST_${index}`, targetType: 'order', targetId: orderNo,
+      summaryBn: `Test event ${index}`,
+    });
+  }
+  appendImmutableAuditLog(admin, {
+    actorUserId: 'test-user', actorUsername: 'test-actor', actorRole: 'super_admin',
+    actionCode: 'OTHER_ORDER_PRIVATE_TEST', targetType: 'order', targetId: 'OTHER-ORDER', summaryBn: 'Other order',
+  });
+  writeAdminStore(admin);
+  const full = await buildSingleOrderPdf(ctx, orderNo, 'full');
+  const activities = full.document.page2?.activityLog ?? [];
+  assert.equal(activities.filter((event) => event.actionCode.startsWith('ACTIVITY_TEST_')).length, 55);
+  assert.equal(activities[0]?.actionCode, 'ACTIVITY_TEST_54');
+  assert.ok(activities.some((event) => event.actionCode === 'ACTIVITY_TEST_0'));
+  assert.ok(!activities.some((event) => event.actionCode === 'OTHER_ORDER_PRIVATE_TEST'));
+  assert.ok(full.pageCount > 2);
+  const customer = await buildSingleOrderPdf(ctx, orderNo, 'customer');
+  assert.equal(customer.document.page2, undefined);
+  assert.equal(customer.includedPage2, false);
+});
+
+test('order PDF uses linked remittance records without mixing batch or parcel estimates', async () => {
+  const { readErpState } = await import('../db/repository');
+  const { recordManualCourierRemittance, readPhase4BStore, writePhase4BStore } = await import('./phase4b-service');
+  const { buildSingleOrderPdf } = await import('./print-v2-service');
+  const orderNo = readErpState().orders[0]!.orderNo;
+  const before = await buildSingleOrderPdf(ctx, orderNo, 'full');
+  assert.equal(before.document.page2?.accountingSummary?.actualCourierCostPoisha, null, 'expected COD or parcel status must not imply a recorded fee');
+  const first = recordManualCourierRemittance(ctx, {
+    isStandalone: false, orderNo, courierProvider: 'steadfast', settlementRef: 'TEST-PART-1',
+    paymentChannelBn: 'bank', expectedCodPoisha: 81000, courierFeeDeductedPoisha: 13000,
+    adjustmentPoisha: 0, remittedAmountPoisha: 65000,
+  });
+  assert.equal(first.success, true, first.errorBn);
+  assert.equal(first.record?.shortPaymentPoisha, 3000);
+  const second = recordManualCourierRemittance(ctx, {
+    isStandalone: false, orderNo, courierProvider: 'steadfast', settlementRef: 'TEST-PART-2',
+    paymentChannelBn: 'bank', expectedCodPoisha: 0, courierFeeDeductedPoisha: 0,
+    adjustmentPoisha: 0, remittedAmountPoisha: 3000,
+  });
+  assert.equal(second.success, true, second.errorBn);
+  // A legacy batch record can carry an order number without representing that order alone.
+  const store = readPhase4BStore();
+  store.courierRemittanceLedger.unshift({ ...first.record!, id: 'batch-test', settlementRef: 'BATCH-TEST', isStandalone: true, courierFeeDeductedPoisha: 99999, remittedAmountPoisha: 99999 });
+  writePhase4BStore(store);
+  const full = await buildSingleOrderPdf(ctx, orderNo, 'full');
+  const page = full.document.page2!;
+  const settlements = page.courierSettlements!;
+  assert.ok(settlements.some((row) => row.reference === 'TEST-PART-1' && row.shortPaymentPoisha === 3000));
+  assert.ok(settlements.some((row) => row.reference === 'TEST-PART-2' && row.remittedPoisha === 3000));
+  assert.ok(!settlements.some((row) => row.reference === 'BATCH-TEST'));
+  assert.equal(page.accountingSummary?.actualCourierCostPoisha, 13000);
+  const customer = await buildSingleOrderPdf(ctx, orderNo, 'customer');
+  assert.equal(customer.document.page2, undefined);
+});
+
+test('only super admin may build full PDFs, even with print and finance overrides', async () => {
+  const { readErpState } = await import('../db/repository');
+  const { buildSingleOrderPdf, buildBulkOrderPdf, PrintPermissionError } = await import('./print-v2-service');
+  const orderNo = readErpState().orders[0]!.orderNo;
+  for (const roleSlug of ['packaging_manager', 'marketing_manager', 'vendor'] as const) {
+    const staff = {
+      ...ctx, roleSlug,
+      customOverrides: { print_engine: { canRead: true }, finance: { canRead: true } },
+    };
+    await assert.rejects(buildSingleOrderPdf(staff, orderNo, 'full'), PrintPermissionError);
+    await assert.rejects(buildBulkOrderPdf(staff, { orderNos: [orderNo], copy: 'full', format: 'zip' }), PrintPermissionError);
+  }
 });

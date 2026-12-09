@@ -14,6 +14,7 @@ import { buildPbBatchName, buildPbDocumentName, type PrintDocumentCopy } from '.
  */
 
 export interface BulkOrderPrintInput {
+  separateOnly?: boolean;
   batchDate: string; // YYYYMMDD
   batchNumber?: number;
   copy?: PrintDocumentCopy;
@@ -97,9 +98,11 @@ export async function buildOrderPrintBulkPdf(
         courierLogoPng: order.courierLogoPng ?? input.courierLogoPng,
       });
       if (result.includedPage2) includedPage2 = true;
-      const source = await PDFDocument.load(result.bytes);
-      const pages = await merged.copyPages(source, source.getPageIndices());
-      for (const page of pages) merged.addPage(page);
+      if (!input.separateOnly) {
+        const source = await PDFDocument.load(result.bytes);
+        const pages = await merged.copyPages(source, source.getPageIndices());
+        for (const page of pages) merged.addPage(page);
+      }
       pdfFileNames.push(fileName);
       generated.push({ orderNo: order.orderNo, fileName, bytes: result.bytes });
       input.onOrderProgress?.({
@@ -120,6 +123,6 @@ export async function buildOrderPrintBulkPdf(
     }
   }
 
-  const pdfBytes = generated.length ? await merged.save() : new Uint8Array(0);
+  const pdfBytes = generated.length && !input.separateOnly ? await merged.save() : new Uint8Array(0);
   return { pdfBytes, pdfFileName, pdfFileNames, generated, failures, copy, includedPage2 };
 }

@@ -4274,11 +4274,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             locale={locale}
             isSuperAdmin={isSuperAdmin}
             isVendor={isVendor}
-            availableOrderNos={
-              selectedOrderNos.length > 0
-                ? selectedOrderNos
-                : orders.map((o) => o.orderNo!).filter(Boolean)
-            }
+            availableOrderNos={orders.map((o) => o.orderNo!).filter(Boolean)}
+            initialSelectedOrderNos={selectedOrderNos}
             initialPrintConfig={snapshot.printConfig}
             initialPrintDesign={snapshot.printConfigV2}
             initialCourierConfigs={snapshot.courierConfigs}

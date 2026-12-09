@@ -191,7 +191,7 @@ test('Manual courier parcel dispatch & delivery auto-syncs order, idempotent ven
   assert.equal(standaloneRes.parcel!.orderNo, null);
 });
 
-test('Manual courier remittance computes short payment, syncs order paymentStatus, and updates accounts summary', () => {
+test('Manual courier remittance retains partial status, records shortfall and updates accounts summary', () => {
   const admin = getActorSecurityContext('usr-super-admin')!;
   const beforeSummary = computeManualCourierAccountsSummary();
   const parcel = readPhase4BStore().manualCourierParcels!.find(
@@ -226,7 +226,7 @@ test('Manual courier remittance computes short payment, syncs order paymentStatu
   assert.equal(remRes.record!.adjustmentPoisha, adj);
 
   const syncedOrder = readErpState().orders.find((o) => o.orderNo === 'ORD-261106-0001')!;
-  assert.equal(syncedOrder.paymentStatus, 'remitted');
+  assert.notEqual(syncedOrder.paymentStatus, 'remitted');
 
   // Standalone courier remittance (e.g. Pathao batch settlement)
   const standRem = recordManualCourierRemittance(admin, {

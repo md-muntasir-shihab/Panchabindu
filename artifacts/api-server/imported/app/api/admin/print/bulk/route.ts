@@ -26,8 +26,7 @@ import {
 } from '@/src/lib/admin/print-v2-service';
 import { isFirstLoginGateCleared } from '@/src/types/permissions';
 
-// Bulk order PDF export: one PDF file for the whole batch. The internal Page 2 is only rendered
-// for a super admin (enforced in the mapper and the service, not by hiding a button).
+// Legacy PDF response is limited to a single order; multi-order combined PDFs are prohibited.
 
 const PDF_HEADERS = {
   'Cache-Control': 'private, no-store',
@@ -67,6 +66,9 @@ export const POST = backendRoute(async (request: NextRequest) => {
   }
 
   const orderNos = Array.from(new Set(input.orderNos));
+  if (orderNos.length > 1 || input.format === 'zip') {
+    return Response.json({ success: false, code: 'COMBINED_PDF_DISABLED' }, { status: 400, headers: PDF_HEADERS });
+  }
   const state = readErpState();
   const knownOrderNos = new Set(state.orders.map((order) => order.orderNo));
   if (orderNos.some((orderNo) => !knownOrderNos.has(orderNo))) {
