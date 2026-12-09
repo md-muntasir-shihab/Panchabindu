@@ -2,10 +2,11 @@
 
 import * as React from 'react';
 import {
-  BadgeCheck,
   Ban,
+  Check,
   CheckCheck,
   Clock3,
+  Copy,
   Eye,
   HelpCircle,
   Inbox,
@@ -22,7 +23,8 @@ import { adminFetch } from '@/lib/admin/admin-fetch';
 import type { CustomerInquiryRecord } from '@/lib/db/repository';
 import type { MessageDispatchLogRecord } from '@/lib/admin/phase4c-service';
 import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
-import { Badge, Button, Card, EmptyState } from '../ui/primitives';
+import { Badge, Button, EmptyState } from '../ui/primitives';
+import { MessageAvatar } from './message-avatar';
 
 type SmsStatus =
   | 'queued' | 'dispatching' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'cancelled' | 'unknown';
@@ -50,16 +52,16 @@ const SMS_STATUS_META: Record<SmsStatus, { bn: string; en: string; cls: string; 
   dispatching: { bn: 'পাঠানো হচ্ছে', en: 'Dispatching', cls: 'bg-sky-100 text-sky-800 border-sky-200', icon: Loader2 },
   accepted: { bn: 'গেটওয়ে গ্রহণ', en: 'Accepted', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200', icon: CheckCheck },
   sent: { bn: 'পাঠানো রেকর্ড', en: 'Sent', cls: 'bg-emerald-100 text-emerald-900 border-emerald-200', icon: CheckCheck },
-  delivered: { bn: 'ডেলিভারি সম্পন্ন', en: 'Delivered', cls: 'bg-emerald-600 text-white border-emerald-600', icon: BadgeCheck },
+  delivered: { bn: 'ডেলিভারি সম্পন্ন', en: 'Delivered', cls: 'bg-emerald-600 text-white border-emerald-600', icon: CheckCheck },
   failed: { bn: 'ব্যর্থ', en: 'Failed', cls: 'bg-red-100 text-red-800 border-red-200', icon: XCircle },
   cancelled: { bn: 'বাতিল', en: 'Cancelled', cls: 'bg-slate-100 text-slate-600 border-slate-200', icon: Ban },
   unknown: { bn: 'অনিশ্চিত', en: 'Unknown', cls: 'bg-amber-100 text-amber-900 border-amber-300', icon: HelpCircle },
 };
 
-const PREVIEW_STATUS_LABEL: Record<MessageDispatchLogRecord['status'], [string, string]> = {
-  ready_deep_link: ['প্রিভিউ (পাঠানো হয়নি)', 'Preview only'],
-  sent: ['পুরোনো রেকর্ড: পাঠানো', 'Legacy: sent'],
-  blocked_not_connected: ['সংযোগ নেই', 'Not connected'],
+const PREVIEW_STATUS_META: Record<MessageDispatchLogRecord['status'], { bn: string; en: string; badge: 'neutral' | 'success' | 'warning' | 'danger' | 'info' }> = {
+  ready_deep_link: { bn: 'প্রিভিউ (পাঠানো হয়নি)', en: 'Preview only', badge: 'info' },
+  sent: { bn: 'পুরোনো রেকর্ড: পাঠানো', en: 'Legacy: sent', badge: 'success' },
+  blocked_not_connected: { bn: 'সংযোগ নেই', en: 'Not connected', badge: 'warning' },
 };
 
 function normalizeBdPhone(raw: string): { local: string | null; e164: string | null } {
@@ -68,27 +70,13 @@ function normalizeBdPhone(raw: string): { local: string | null; e164: string | n
   const digits = ascii.replace(/\D/g, '');
   let local = digits;
   if (digits.startsWith('880') && digits.length === 13) local = `0${digits.slice(3)}`;
-  else if (digits.startsWith('880')) local = digits; // unexpected, keep digits
+  else if (digits.startsWith('880')) local = digits;
   else if (!digits.startsWith('0')) local = `0${digits}`;
   if (!/^01[3-9]\d{8}$/.test(local)) return { local: null, e164: null };
   return { local, e164: `+88${local}` };
 }
 
-function initialsOf(name: string | null | undefined): string {
-  const clean = (name ?? '').trim();
-  if (!clean) return '?';
-  const parts = clean.split(/\s+/).filter(Boolean);
-  const first = parts[0]?.[0] ?? '?';
-  const last = parts.length > 1 ? parts[parts.length - 1]?.[0] ?? '' : '';
-  return `${first}${last}`.toUpperCase();
-}
-
-interface ThreadItemPreview {
-  kind: 'preview';
-  at: string;
-  log: MessageDispatchLogRecord;
-}
-type ThreadItem = ThreadItemPreview;
+interface ThreadItem { at: string; log: MessageDispatchLogRecord }
 interface Thread {
   key: string;
   phoneLocal: string;
@@ -97,7 +85,7 @@ interface Thread {
   orderNos: string[];
   items: ThreadItem[];
   latestAt: string;
-  failedCount: number;
+  problemCount: number;
 }
 
 export function MessageHistoryPanel({
@@ -105,11 +93,14 @@ export function MessageHistoryPanel({
   isSuperAdmin,
   messageLogs,
   inquiries,
+  composeRequest = null,
 }: {
   locale: 'bn' | 'en';
   isSuperAdmin: boolean;
   messageLogs: MessageDispatchLogRecord[];
   inquiries: CustomerInquiryRecord[];
+  /** Pre-filled composer requested from elsewhere (e.g. the order message button). */
+  composeRequest?: { phone: string; text: string } | null;
 }) {
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
@@ -121,7 +112,9 @@ export function MessageHistoryPanel({
   const [filter, setFilter] = React.useState<Filter>('all');
   const [query, setQuery] = React.useState('');
   const [selection, setSelection] = React.useState<Selection | null>(null);
+  const [composePhone, setComposePhone] = React.useState('');
   const [draft, setDraft] = React.useState('');
+  const [copied, setCopied] = React.useState(false);
   const [sendBusy, setSendBusy] = React.useState(false);
   const [sendNotice, setSendNotice] = React.useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const requestKey = React.useRef<string | null>(null);
@@ -162,6 +155,15 @@ export function MessageHistoryPanel({
     void loadGateway();
   }, [loadGateway]);
 
+  // A compose request from the order screens pre-fills the composer.
+  React.useEffect(() => {
+    if (!composeRequest) return;
+    setComposePhone(composeRequest.phone);
+    setDraft(composeRequest.text);
+    setSendNotice(null);
+    setCopied(false);
+  }, [composeRequest]);
+
   const nameByPhone = React.useMemo(() => {
     const map = new Map<string, string>();
     for (const inq of inquiries) {
@@ -177,12 +179,12 @@ export function MessageHistoryPanel({
       const { local, e164 } = normalizeBdPhone(log.recipientPhone);
       if (!local || !e164) continue;
       const existing = map.get(local);
-      const entry: ThreadItem = { kind: 'preview', at: log.createdAt, log };
+      const entry: ThreadItem = { at: log.createdAt, log };
       if (existing) {
         existing.items.push(entry);
         if (!existing.orderNos.includes(log.orderNo)) existing.orderNos.push(log.orderNo);
         existing.latestAt = existing.latestAt < log.createdAt ? log.createdAt : existing.latestAt;
-        existing.failedCount += log.status === 'blocked_not_connected' ? 1 : 0;
+        existing.problemCount += log.status === 'blocked_not_connected' ? 1 : 0;
       } else {
         map.set(local, {
           key: local,
@@ -192,7 +194,7 @@ export function MessageHistoryPanel({
           orderNos: [log.orderNo],
           items: [entry],
           latestAt: log.createdAt,
-          failedCount: log.status === 'blocked_not_connected' ? 1 : 0,
+          problemCount: log.status === 'blocked_not_connected' ? 1 : 0,
         });
       }
     }
@@ -215,7 +217,7 @@ export function MessageHistoryPanel({
         thread.phoneE164,
         thread.displayName ?? '',
         ...thread.orderNos,
-        ...thread.items.map((item) => (item.kind === 'preview' ? item.log.renderedMessage : '')),
+        ...thread.items.map((item) => item.log.renderedMessage),
       ].join(' ').toLowerCase();
       return haystack.includes(q);
     });
@@ -239,11 +241,11 @@ export function MessageHistoryPanel({
       : null);
 
   const activeThread = activeSelection?.kind === 'thread'
-    ? filteredThreads.find((thread) => thread.key === activeSelection.key) ?? threads.find((thread) => thread.key === activeSelection.key) ?? null
+    ? threads.find((thread) => thread.key === activeSelection.key) ?? null
     : null;
 
   const activeSimItem = activeSelection?.kind === 'sim'
-    ? filteredSim.find((item) => item.id === activeSelection.id) ?? outbox.find((item) => item.id === activeSelection.id) ?? null
+    ? outbox.find((item) => item.id === activeSelection.id) ?? null
     : null;
 
   const stats = React.useMemo(() => {
@@ -252,14 +254,52 @@ export function MessageHistoryPanel({
     return {
       preview: messageLogs.length,
       simQueued: (byStatus.get('queued') ?? 0) + (byStatus.get('dispatching') ?? 0),
-      simDelivered: (byStatus.get('delivered') ?? 0) + (byStatus.get('sent') ?? 0) + (byStatus.get('accepted') ?? 0),
+      simServed: (byStatus.get('delivered') ?? 0) + (byStatus.get('sent') ?? 0) + (byStatus.get('accepted') ?? 0),
       simProblem: (byStatus.get('failed') ?? 0) + (byStatus.get('unknown') ?? 0),
       simTotal: outbox.length,
     };
   }, [messageLogs, outbox]);
 
+  const composeTarget = normalizeBdPhone(composePhone);
+
+  const openWhatsApp = () => {
+    const text = draft.trim();
+    if (!composeTarget.local || !composeTarget.e164) {
+      setSendNotice({ tone: 'error', text: t('সঠিক বাংলাদেশি নম্বর দিন (01XXXXXXXXX)।', 'Enter a valid Bangladeshi number (01XXXXXXXXX).') });
+      return;
+    }
+    window.open(`https://wa.me/88${composeTarget.local}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+    setSendNotice({ tone: 'success', text: t('WhatsApp অ্যাপ খোলা হচ্ছে; সেখানে পাঠানো নিশ্চিত করুন।', 'Opening WhatsApp; confirm sending there.') });
+  };
+
+  const openSmsApp = () => {
+    const text = draft.trim();
+    if (!composeTarget.local) {
+      setSendNotice({ tone: 'error', text: t('সঠিক বাংলাদেশি নম্বর দিন (01XXXXXXXXX)।', 'Enter a valid Bangladeshi number (01XXXXXXXXX).') });
+      return;
+    }
+    window.location.href = `sms:${composeTarget.local}?body=${encodeURIComponent(text)}`;
+    setSendNotice({ tone: 'success', text: t('SMS অ্যাপ খোলা হচ্ছে; সেখানে পাঠানো নিশ্চিত করুন।', 'Opening the SMS app; confirm sending there.') });
+  };
+
+  const copyDraft = async () => {
+    const text = draft.trim();
+    if (!text) {
+      setSendNotice({ tone: 'error', text: t('প্রথমে মেসেজ লিখুন।', 'Type a message first.') });
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 3000);
+      setSendNotice({ tone: 'success', text: t('মেসেজ কপি হয়েছে; পাঠানো হয়নি।', 'Message copied; it has not been sent.') });
+    } catch {
+      setSendNotice({ tone: 'error', text: t('কপি করা যায়নি; লেখা নির্বাচন করে কপি করুন।', 'Copy failed; select and copy the text manually.') });
+    }
+  };
+
   const handleSend = async () => {
-    if (!isSuperAdmin || !activeThread) return;
+    if (!isSuperAdmin) return;
     const text = draft.trim();
     if (!text) {
       setSendNotice({ tone: 'error', text: t('মেসেজ লিখে নিন।', 'Type a message first.') });
@@ -269,9 +309,13 @@ export function MessageHistoryPanel({
       setSendNotice({ tone: 'error', text: t('মেসেজ ১২০০ অক্ষরের বেশি হতে পারবে না।', 'Message must be at most 1200 characters.') });
       return;
     }
+    if (!composeTarget.e164) {
+      setSendNotice({ tone: 'error', text: t('সঠিক বাংলাদেশি নম্বর দিন (01XXXXXXXXX)।', 'Enter a valid Bangladeshi number (01XXXXXXXXX).') });
+      return;
+    }
     if (!window.confirm(t(
-      `এই মেসেজটি ${activeThread.phoneLocal} নম্বরে Android SIM থেকে পাঠাবেন?`,
-      `Send this message to ${activeThread.phoneLocal} from the connected Android SIM?`
+      `এই মেসেজটি ${composeTarget.local} নম্বরে Android SIM থেকে পাঠাবেন?`,
+      `Send this message to ${composeTarget.local} from the connected Android SIM?`
     ))) return;
     setSendBusy(true);
     setSendNotice(null);
@@ -283,7 +327,7 @@ export function MessageHistoryPanel({
         body: JSON.stringify({
           action: 'queue',
           idempotencyKey: requestKey.current,
-          phone: activeThread.phoneE164,
+          phone: composeTarget.e164,
           text,
           consentConfirmed: true,
           consentEvidence: 'Messaging Hub-এর মেসেজ হিস্টোরি প্যানেল থেকে Super Admin-এর সরাসরি নির্দেশ (অপারেটর কর্তৃক অনুমোদিত)',
@@ -328,6 +372,11 @@ export function MessageHistoryPanel({
     }
   };
 
+  const selectThread = (thread: Thread) => {
+    setSelection({ kind: 'thread', key: thread.key });
+    setComposePhone(thread.phoneE164 ?? thread.phoneLocal);
+  };
+
   const renderSimRow = (item: SmsOutboxItem) => {
     const meta = SMS_STATUS_META[item.status];
     const Icon = meta.icon;
@@ -341,7 +390,7 @@ export function MessageHistoryPanel({
           activeRow ? 'bg-bg ring-1 ring-inset ring-ink/30' : 'hover:bg-bg/60'
         }`}
       >
-        <span className={`w-9 h-9 shrink-0 rounded-full border flex items-center justify-center ${meta.cls}`}>
+        <span className={`w-9 h-9 shrink-0 rounded-[var(--radius-md)] border flex items-center justify-center ${meta.cls}`}>
           <Icon className="w-4 h-4" aria-hidden="true" />
         </span>
         <span className="min-w-0 flex-1">
@@ -365,14 +414,12 @@ export function MessageHistoryPanel({
       <button
         key={thread.key}
         type="button"
-        onClick={() => setSelection({ kind: 'thread', key: thread.key })}
+        onClick={() => selectThread(thread)}
         className={`w-full text-left px-3 py-2.5 flex items-center gap-3 transition-colors cursor-pointer ${
           active ? 'bg-bg ring-1 ring-inset ring-ink/30' : 'hover:bg-bg/60'
         }`}
       >
-        <span className="w-10 h-10 shrink-0 rounded-full bg-emerald-900/90 text-emerald-50 text-sm font-bold flex items-center justify-center">
-          {initialsOf(thread.displayName ?? thread.phoneLocal.slice(-3))}
-        </span>
+        <MessageAvatar label={thread.displayName ?? thread.phoneLocal.slice(-3)} size="sm" />
         <span className="min-w-0 flex-1">
           <span className="block text-xs font-semibold text-ink truncate">
             {thread.displayName ?? <span className="font-mono">{thread.phoneLocal}</span>}
@@ -384,27 +431,35 @@ export function MessageHistoryPanel({
         </span>
         <span className="flex flex-col items-end gap-1 shrink-0">
           <span className="text-[10px] text-muted tabular-nums">{formatLocaleDateTime(thread.latestAt, locale).split(',')[0]}</span>
-          {thread.failedCount > 0 && <Badge status="warning">{thread.failedCount}</Badge>}
+          {thread.problemCount > 0 && <Badge status="warning">{thread.problemCount}</Badge>}
         </span>
       </button>
     );
   };
 
+  const composerStatus = gateway === null
+    ? t('গেটওয়ে অবস্থা লোড হচ্ছে…', 'Checking gateway state…')
+    : !gateway.configured
+      ? t('Messaging Hub-এ Cloud credentials আগে সংরক্ষণ করুন।', 'Save Cloud credentials in Messaging Hub first.')
+      : gateway.stopped
+        ? t('কিল সুইচ/ইমার্জেন্সি স্টপ চালু — পাঠানো বন্ধ।', 'Kill switch/emergency stop active — sending is blocked.')
+        : t('Android SIM থেকে পাঠানো হবে — গ্রহণ মানে ডেলিভারি নয়।', 'Sent from the Android SIM — acceptance is not delivery.');
+
   return (
     <div className="space-y-4">
       {/* Stats strip */}
       <div className="flex flex-wrap items-center gap-2 text-[11px]">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-ink">
+        <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-surface px-3 py-1.5 text-ink">
           <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
           {t('Android SIM', 'Android SIM')}: <b className="tabular-nums">{formatLocaleNumber(stats.simTotal, locale)}</b>
-          <span className="text-muted">({t('অপেক্ষা', 'pending')} {stats.simQueued} · {t('সম্পন্ন', 'served')} {stats.simDelivered}{stats.simProblem > 0 ? ` · ${t('সমস্যা', 'issues')} ${stats.simProblem}` : ''})</span>
+          <span className="text-muted">({t('অপেক্ষা', 'pending')} {stats.simQueued} · {t('সম্পন্ন', 'served')} {stats.simServed}{stats.simProblem > 0 ? ` · ${t('সমস্যা', 'issues')} ${stats.simProblem}` : ''})</span>
         </span>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-ink">
+        <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-surface px-3 py-1.5 text-ink">
           <Eye className="w-3.5 h-3.5" aria-hidden="true" />
           {t('প্রিভিউ লগ', 'Preview logs')}: <b className="tabular-nums">{formatLocaleNumber(stats.preview, locale)}</b>
         </span>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-muted">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
+        <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-surface px-3 py-1.5 text-muted">
+          <span className="w-2 h-2 rounded-full bg-success inline-block" />
           {t('গ্রহণ মানে ডেলিভারি নয়', 'Acceptance is not delivery')}
         </span>
         {isSuperAdmin && (
@@ -412,7 +467,7 @@ export function MessageHistoryPanel({
             type="button"
             onClick={() => void loadGateway()}
             disabled={outboxLoading}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-bg px-3 py-1.5 text-ink hover:bg-surface disabled:opacity-60 min-h-[36px]"
+            className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-bg px-3 py-1.5 text-ink hover:bg-surface disabled:opacity-60 min-h-[36px]"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${outboxLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
             {t('রিফ্রেশ', 'Refresh')}
@@ -421,7 +476,7 @@ export function MessageHistoryPanel({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        {/* Left rail: search + filter + thread list */}
+        {/* Left rail: search + filter + history list */}
         <div className="lg:col-span-4 flex flex-col border border-border rounded-[var(--radius-md)] bg-surface overflow-hidden min-h-[420px]">
           <div className="p-3 border-b border-border space-y-2.5 bg-bg/40">
             <div className="relative">
@@ -448,7 +503,7 @@ export function MessageHistoryPanel({
                   role="tab"
                   aria-selected={filter === k}
                   onClick={() => setFilter(k)}
-                  className={`min-h-[36px] px-3 rounded-full text-[11px] border transition-colors ${
+                  className={`min-h-[36px] px-3 rounded-[var(--radius-md)] text-[11px] border transition-colors ${
                     filter === k ? 'bg-ink text-bg border-ink font-medium' : 'bg-surface text-muted border-border hover:text-ink'
                   }`}
                 >
@@ -518,171 +573,181 @@ export function MessageHistoryPanel({
           </div>
         </div>
 
-        {/* Right pane: chat / detail view */}
-        <div className="lg:col-span-8 flex flex-col border border-border rounded-[var(--radius-md)] overflow-hidden min-h-[420px] bg-[#efe7d8] dark:bg-[#0b141a]">
+        {/* Right pane: detail + composer */}
+        <div className="lg:col-span-8 flex flex-col border border-border rounded-[var(--radius-md)] overflow-hidden min-h-[420px] bg-surface">
           {activeThread ? (
             <>
-              {/* Chat header */}
-              <div className="flex items-center gap-3 px-4 py-3 bg-[#f0f2f5] dark:bg-[#1f2c34] border-b border-black/10 dark:border-white/5">
-                <span className="w-10 h-10 rounded-full bg-emerald-900/90 text-emerald-50 text-sm font-bold flex items-center justify-center shrink-0">
-                  {initialsOf(activeThread.displayName ?? activeThread.phoneLocal.slice(-3))}
-                </span>
+              {/* Detail header */}
+              <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-bg/50">
+                <MessageAvatar label={activeThread.displayName ?? activeThread.phoneLocal.slice(-3)} />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                  <p className="text-sm font-bold text-ink truncate">
                     {activeThread.displayName ?? activeThread.phoneLocal}
                   </p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums truncate">
+                  <p className="text-[11px] text-muted font-mono tabular-nums truncate">
                     {activeThread.phoneLocal} · {t('অর্ডার', 'Orders')} {activeThread.orderNos.join(', ')}
                   </p>
                 </div>
                 <a
                   href={`tel:${activeThread.phoneLocal}`}
-                  className="min-h-[40px] min-w-[40px] rounded-full p-2.5 text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-                  aria-label={t('কল করুন', 'Call')}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink hover:bg-bg"
                 >
-                  <Phone className="w-5 h-5" aria-hidden="true" />
+                  <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                  {t('কল করুন', 'Call')}
                 </a>
               </div>
 
-              {/* Bubbles */}
-              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2.5 max-h-[440px]">
-                {activeThread.items.map((item) => {
-                  if (item.kind !== 'preview') return null;
-                  const log = item.log;
-                  const [statusBn, statusEn] = PREVIEW_STATUS_LABEL[log.status];
-                  const isBlocked = log.status === 'blocked_not_connected';
-                  const isSent = log.status === 'sent';
-                  const bubble = isBlocked
-                    ? 'bg-amber-100 dark:bg-amber-950/60 border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-100'
-                    : isSent
-                      ? 'bg-emerald-100 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-950 dark:text-emerald-100'
-                      : 'bg-white dark:bg-[#202c33] border-black/10 dark:border-white/10 text-slate-900 dark:text-slate-100';
-                  return (
-                    <div key={log.id} className="flex justify-end">
-                      <div className={`max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-tr-md border px-3.5 py-2 shadow-sm ${bubble}`}>
-                        <p className="text-[10px] font-semibold uppercase tracking-wide opacity-70 flex items-center gap-1.5">
-                          <MessageSquare className="w-3 h-3" aria-hidden="true" />
-                          {log.channel} · {log.orderNo}
-                        </p>
-                        <p className="whitespace-pre-wrap break-words text-[13px] leading-snug mt-1">{log.renderedMessage}</p>
-                        <p className="mt-1.5 flex items-center justify-end gap-1.5 text-[10px] opacity-75 tabular-nums">
-                          <span>{isBlocked ? (bn ? statusBn : statusEn) : isSent ? (bn ? statusBn : statusEn) : (bn ? statusBn : statusEn)}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{formatLocaleDateTime(log.createdAt, locale)}</span>
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })}
+              {/* Message timeline */}
+              <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 max-h-[400px]">
+                <ol className="relative border-l border-border ml-1.5 space-y-3">
+                  {activeThread.items.map((item) => {
+                    const log = item.log;
+                    const meta = PREVIEW_STATUS_META[log.status];
+                    return (
+                      <li key={log.id} className="relative pl-5">
+                        <span className="absolute -left-[5px] top-3.5 w-2.5 h-2.5 rounded-full bg-muted" aria-hidden="true" />
+                        <div className="border border-border rounded-[var(--radius-md)] bg-bg p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] text-muted">
+                              <MessageSquare className="w-3 h-3" aria-hidden="true" />
+                              <span>{log.channel}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono">{log.orderNo}</span>
+                            </span>
+                            <Badge status={meta.badge}>{bn ? meta.bn : meta.en}</Badge>
+                          </div>
+                          <p className="mt-2 whitespace-pre-wrap break-words text-[13px] leading-snug text-ink">{log.renderedMessage}</p>
+                          <p className="mt-1.5 text-[10px] text-muted tabular-nums text-right">{formatLocaleDateTime(log.createdAt, locale)}</p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
               </div>
-
-              {/* Composer */}
-              {isSuperAdmin ? (
-                <div className="border-t border-black/10 dark:border-white/10 bg-[#f0f2f5] dark:bg-[#1f2c34] px-3 py-2.5 space-y-1.5">
-                  <div className="flex items-end gap-2">
-                    <label className="sr-only" htmlFor="history-composer">{t('মেসেজ লিখুন', 'Type a message')}</label>
-                    <textarea
-                      id="history-composer"
-                      value={draft}
-                      onChange={(e) => setDraft(e.target.value)}
-                      rows={1}
-                      maxLength={1200}
-                      placeholder={t('মেসেজ লিখুন…', 'Type a message…')}
-                      className="flex-1 resize-none min-h-[44px] max-h-32 rounded-2xl border border-black/10 dark:border-white/10 bg-white dark:bg-[#2a3942] px-4 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none"
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault();
-                          void handleSend();
-                        }
-                      }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => void handleSend()}
-                      disabled={sendBusy || !draft.trim() || (gateway !== null && (!gateway.configured || gateway.stopped))}
-                      aria-label={t('Android SIM দিয়ে পাঠান', 'Send via Android SIM')}
-                      className="w-11 h-11 shrink-0 rounded-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white flex items-center justify-center transition-colors"
-                    >
-                      {sendBusy
-                        ? <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
-                        : <Send className="w-5 h-5" aria-hidden="true" />}
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 px-1">
-                    <p className="text-[10px] text-slate-600 dark:text-slate-400">
-                      {gateway === null && t('গেটওয়ে অবস্থা লোড হচ্ছে…', 'Checking gateway state…')}
-                      {gateway && !gateway.configured && t('Messaging Hub-এ Cloud credentials আগে সংরক্ষণ করুন।', 'Save Cloud credentials in Messaging Hub first.')}
-                      {gateway?.stopped && t('কিল সুইচ/ইমার্জেন্সি স্টপ চালু — পাঠানো বন্ধ।', 'Kill switch/emergency stop active — sending is blocked.')}
-                      {gateway?.configured && !gateway.stopped && t('Android SIM থেকে পাঠানো হবে — গ্রহণ মানে ডেলিভারি নয়।', 'Sent from the Android SIM — acceptance is not delivery.')}
-                    </p>
-                    <span className="text-[10px] text-slate-500 dark:text-slate-500 tabular-nums">{formatLocaleNumber(draft.length, locale)}/1200</span>
-                  </div>
-                  {sendNotice && (
-                    <p role="status" className={`px-1 text-[11px] font-medium ${sendNotice.tone === 'success' ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}`}>
-                      {sendNotice.text}
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <p className="border-t border-black/10 dark:border-white/10 bg-[#f0f2f5] dark:bg-[#1f2c34] px-4 py-3 text-[11px] text-slate-600 dark:text-slate-400">
-                  {t('মেসেজ পাঠানো শুধু Super Admin করতে পারেন।', 'Only a Super Admin can send messages.')}
-                </p>
-              )}
             </>
           ) : activeSimItem ? (
             <>
-              {/* SIM outbox detail view */}
-              <div className="flex items-center gap-3 px-4 py-3 bg-[#f0f2f5] dark:bg-[#1f2c34] border-b border-black/10 dark:border-white/10">
-                <span className="w-10 h-10 rounded-full bg-sky-900/80 text-sky-50 flex items-center justify-center shrink-0">
+              {/* Android SIM outbox detail */}
+              <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-bg/50">
+                <span className="w-10 h-10 shrink-0 rounded-[var(--radius-md)] border border-border bg-surface text-ink flex items-center justify-center">
                   <Smartphone className="w-5 h-5" aria-hidden="true" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-slate-900 dark:text-slate-100">Android SIM</p>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400 font-mono truncate">{activeSimItem.id}</p>
+                  <p className="text-sm font-bold text-ink">Android SIM</p>
+                  <p className="text-[11px] text-muted font-mono truncate">{activeSimItem.id}</p>
                 </div>
                 <Badge status={activeSimItem.status === 'delivered' || activeSimItem.status === 'sent' ? 'success' : activeSimItem.status === 'failed' ? 'danger' : activeSimItem.status === 'unknown' ? 'warning' : 'neutral'}>
                   {bn ? SMS_STATUS_META[activeSimItem.status].bn : SMS_STATUS_META[activeSimItem.status].en}
                 </Badge>
               </div>
-              <div className="flex-1 overflow-y-auto px-5 py-4 max-h-[480px]">
+              <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 max-h-[400px]">
                 {activeSimItem.status === 'unknown' && (
                   <div role="alert" className="mb-3 rounded-[var(--radius-md)] border border-amber-300 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-[11px] px-3 py-2 flex items-start gap-2">
                     <HelpCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
                     <span>{t('ফলাফল অনিশ্চিত (timeout/409/5xx)। স্বয়ংক্রিয় পুনঃপ্রচেষ্টা নেই; Messaging Hub থেকে বাস্তব অবস্থা যাচাই করুন।', 'Outcome unknown (timeout/409/5xx). There is no automatic retry; verify the real state in Messaging Hub.')}</span>
                   </div>
                 )}
-                <ol className="relative border-l-2 border-slate-300 dark:border-slate-600 pl-5 space-y-4">
+                <ol className="relative border-l border-border ml-1.5 pl-5 space-y-4">
                   {activeSimItem.history.map((entry, idx) => {
                     const meta = SMS_STATUS_META[entry.status] ?? SMS_STATUS_META.unknown;
                     const Icon = meta.icon;
                     return (
                       <li key={`${entry.at}-${idx}`} className="relative">
-                        <span className="absolute -left-[27px] top-0.5 w-5 h-5 rounded-full bg-white dark:bg-[#1f2c34] border border-slate-400 dark:border-slate-500 flex items-center justify-center">
-                          <Icon className="w-3 h-3 text-slate-700 dark:text-slate-200" aria-hidden="true" />
+                        <span className="absolute -left-[27px] top-0.5 w-5 h-5 rounded-full bg-surface border border-border flex items-center justify-center">
+                          <Icon className="w-3 h-3 text-ink" aria-hidden="true" />
                         </span>
-                        <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">{bn ? meta.bn : meta.en}</p>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">{formatLocaleDateTime(entry.at, locale)}{entry.reason ? ` · ${entry.reason}` : ''}</p>
+                        <p className="text-xs font-semibold text-ink">{bn ? meta.bn : meta.en}</p>
+                        <p className="text-[10px] text-muted tabular-nums">{formatLocaleDateTime(entry.at, locale)}{entry.reason ? ` · ${entry.reason}` : ''}</p>
                       </li>
                     );
                   })}
                 </ol>
-                <p className="mt-4 text-[10px] text-slate-500 dark:text-slate-500">
+                <p className="mt-4 text-[10px] text-muted">
                   {t('গোপনীয়তা: ফোন নম্বর ও মেসেজের লেখা কখনো সংরক্ষিত হয় না — শুধু অবস্থা ও সময় লগ থাকে।', 'Privacy: phone number and message text are never persisted — only status and timestamps are logged.')}
                 </p>
               </div>
             </>
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-              <Inbox className="w-10 h-10 text-slate-400 dark:text-slate-600 mb-3" aria-hidden="true" />
-              <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">{t('কথোপকথন বেছে নিন', 'Pick a conversation')}</p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 max-w-xs">{t('বাম পাশের তালিকা থেকে প্রিভিউ বা Android SIM এন্ট্রি সিলেক্ট করুন।', 'Select a preview conversation or Android SIM entry from the left list.')}</p>
+              <Inbox className="w-10 h-10 text-muted mb-3" aria-hidden="true" />
+              <p className="text-sm font-semibold text-ink">{t('কথোপকথন বেছে নিন', 'Pick a conversation')}</p>
+              <p className="text-[11px] text-muted mt-1 max-w-xs">{t('বাম পাশের তালিকা থেকে প্রিভিউ বা Android SIM এন্ট্রি সিলেক্ট করুন।', 'Select a preview conversation or Android SIM entry from the left list.')}</p>
             </div>
           )}
+
+          {/* Composer — the one place to compose and send a custom message */}
+          <div className="border-t border-border bg-bg/40 px-4 py-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="history-compose-phone" className="text-[11px] font-semibold text-ink">
+                {t('যে নম্বরে পাঠাবেন', 'Send to number')}
+              </label>
+              <span className="text-[10px] text-muted tabular-nums">{formatLocaleNumber(draft.length, locale)}/1200</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-2">
+              <input
+                id="history-compose-phone"
+                type="tel"
+                inputMode="numeric"
+                value={composePhone}
+                onChange={(e) => setComposePhone(e.target.value)}
+                placeholder="01XXXXXXXXX"
+                className="min-h-[44px] px-3 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-sm text-ink font-mono tabular-nums focus:outline-none focus:border-ink"
+              />
+              <label className="sr-only" htmlFor="history-composer">{t('মেসেজ লিখুন', 'Type a message')}</label>
+              <textarea
+                id="history-composer"
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                rows={2}
+                maxLength={1200}
+                placeholder={t('মেসেজ লিখুন…', 'Type a message…')}
+                className="min-h-[44px] px-3 py-2.5 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-sm text-ink focus:outline-none focus:border-ink resize-y"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[10px] text-muted max-w-md">{composerStatus}</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button type="button" size="sm" variant="outline" onClick={openWhatsApp}>
+                  <MessageSquare className="w-4 h-4" aria-hidden="true" />
+                  WhatsApp
+                </Button>
+                <Button type="button" size="sm" variant="outline" onClick={openSmsApp}>
+                  <Smartphone className="w-4 h-4" aria-hidden="true" />
+                  {t('SMS অ্যাপ', 'SMS app')}
+                </Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => void copyDraft()}>
+                  {copied ? <Check className="w-4 h-4 text-success" aria-hidden="true" /> : <Copy className="w-4 h-4" aria-hidden="true" />}
+                  {copied ? t('কপি হয়েছে', 'Copied') : t('কপি', 'Copy')}
+                </Button>
+                {isSuperAdmin ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    onClick={() => void handleSend()}
+                    isLoading={sendBusy}
+                    disabled={sendBusy || !draft.trim() || (gateway !== null && (!gateway.configured || gateway.stopped))}
+                    aria-label={t('Android SIM দিয়ে পাঠান', 'Send via Android SIM')}
+                  >
+                    {!sendBusy && <Send className="w-4 h-4" aria-hidden="true" />}
+                    {t('SIM দিয়ে পাঠান', 'Send via SIM')}
+                  </Button>
+                ) : (
+                  <span className="text-[10px] text-muted">{t('মেসেজ পাঠানো শুধু Super Admin করতে পারেন।', 'Sending is Super Admin only.')}</span>
+                )}
+              </div>
+            </div>
+            {sendNotice && (
+              <p role="status" className={`text-[11px] font-medium ${sendNotice.tone === 'success' ? 'text-success' : 'text-danger'}`}>
+                {sendNotice.text}
+              </p>
+            )}
+          </div>
         </div>
       </div>
       {!isSuperAdmin && (
         <p className="text-[10px] text-muted">
-          {t('Android SIM আউটবক্স ও পাঠানো শুধু Super Admin দেখতে/করতে পারেন।', 'The Android SIM outbox and sending are Super Admin only.')}
+          {t('Android SIM আউটবক্স দেখা ও SIM দিয়ে পাঠানো শুধু Super Admin-এর জন্য।', 'The Android SIM outbox and SIM sending are Super Admin only.')}
         </p>
       )}
     </div>

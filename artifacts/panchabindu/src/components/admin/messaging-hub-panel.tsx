@@ -20,6 +20,7 @@ import {
 import { adminFetch } from '@/lib/admin/admin-fetch';
 import { SmsGatewayPanel } from './sms-gateway-panel';
 import { MessageHistoryPanel } from './message-history-panel';
+import { MessageAvatar } from './message-avatar';
 import type { CustomerInquiryRecord } from '@/lib/db/repository';
 import type { SanitizedAdminUserDTO } from '@/lib/admin/phase4a-service';
 import type {
@@ -88,6 +89,8 @@ export interface MessagingHubPanelProps {
   isSuperAdmin: boolean;
   initialSubTab?: MessagingHubSubTab;
   initialInquiryId?: string | null;
+  /** Compose pre-fill requested from the order screens (order → message flows here). */
+  logsCompose?: { phone: string; text: string } | null;
   inquiries: CustomerInquiryRecord[];
   users: SanitizedAdminUserDTO[];
   vendors: VendorLookupItem[];
@@ -183,7 +186,10 @@ function CustomerInquiryDetail({
     <Card surface="bg" padding="md" className="space-y-4 min-w-0">
       <div className="border-b border-border pb-3 space-y-1.5">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <h2 className="text-base font-bold text-ink break-words">{inquiry.subject}</h2>
+          <div className="flex items-center gap-3 min-w-0">
+            <MessageAvatar label={inquiry.name} />
+            <h2 className="text-base font-bold text-ink break-words">{inquiry.subject}</h2>
+          </div>
           <Badge status={inquiry.status === 'resolved' ? 'success' : inquiry.status === 'unread' ? 'warning' : 'info'}>
             {INQUIRY_STATUS_LABELS[inquiry.status][bn ? 0 : 1]}
           </Badge>
@@ -332,6 +338,7 @@ export function MessagingHubPanel({
   isSuperAdmin,
   initialSubTab = 'customer',
   initialInquiryId = null,
+  logsCompose = null,
   inquiries,
   users,
   vendors,
@@ -839,13 +846,14 @@ export function MessagingHubPanel({
         </div>
       </div>
 
-      {/* TAB: Logs & History (chat-style) */}
+      {/* TAB: Logs & History (unified inbox + composer) */}
       {subTab === 'logs' && (
         <MessageHistoryPanel
           locale={locale}
           isSuperAdmin={isSuperAdmin}
           messageLogs={messageLogs}
           inquiries={inquiries}
+          composeRequest={logsCompose}
         />
       )}
 
@@ -917,13 +925,20 @@ export function MessagingHubPanel({
                       key={inq.id}
                       type="button"
                       onClick={() => setSelectedInquiryId(inq.id)}
-                      className={`w-full min-h-[64px] text-left p-3.5 transition-colors space-y-1 cursor-pointer ${
+                      className={`w-full min-h-[64px] text-left p-3 transition-colors cursor-pointer ${
                         selected ? 'bg-bg ring-1 ring-inset ring-ink/30' : 'hover:bg-bg/60'
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-xs font-semibold text-ink line-clamp-1">
-                          {inq.subject}
+                      <div className="flex items-center gap-3">
+                        <MessageAvatar label={inq.name} size="sm" />
+                        <span className="min-w-0 flex-1 space-y-0.5">
+                          <span className="block text-xs font-semibold text-ink truncate">
+                            {inq.name} · <span className="font-mono font-normal">{inq.phone}</span>
+                          </span>
+                          <span className="block text-xs text-muted line-clamp-1">{inq.subject} — {inq.message}</span>
+                          <span className="block font-mono text-[10px] text-muted tabular-nums">
+                            {formatLocaleDateTime(inq.createdAt, locale)}
+                          </span>
                         </span>
                         <span
                           className={`shrink-0 text-[11px] font-semibold ${
@@ -937,10 +952,6 @@ export function MessagingHubPanel({
                           {INQUIRY_STATUS_LABELS[inq.status][bn ? 0 : 1]}
                         </span>
                       </div>
-                      <p className="text-xs text-muted line-clamp-1">{inq.message}</p>
-                      <p className="font-mono text-[11px] text-muted tabular-nums">
-                        {inq.name} · {inq.phone} · {formatLocaleDateTime(inq.createdAt, locale)}
-                      </p>
                     </button>
                   );
                 })}
@@ -1072,13 +1083,31 @@ export function MessagingHubPanel({
                         setSelectedTicketId(tkt.ticketId);
                         setConfirmCloseTicketId(null);
                       }}
-                      className={`w-full min-h-[64px] text-left p-3.5 transition-colors space-y-1 cursor-pointer ${
+                      className={`w-full min-h-[64px] text-left p-3 transition-colors cursor-pointer ${
                         selected ? 'bg-bg ring-1 ring-inset ring-ink/30' : 'hover:bg-bg/60'
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-xs font-semibold text-ink line-clamp-1">
-                          {tkt.subject}
+                      <div className="flex items-center gap-3">
+                        <MessageAvatar
+                          label={
+                            vendorInfo
+                              ? bn
+                                ? vendorInfo.businessNameBn
+                                : vendorInfo.businessNameEn || vendorInfo.businessNameBn
+                              : 'Vendor'
+                          }
+                          size="sm"
+                        />
+                        <span className="min-w-0 flex-1 space-y-0.5">
+                          <span className="block text-xs font-semibold text-ink line-clamp-1">
+                            {tkt.subject}
+                          </span>
+                          <span className="block text-xs text-muted line-clamp-1">{lastMsg?.text || '—'}</span>
+                          <span className="block font-mono text-[10px] text-muted tabular-nums truncate">
+                            {vendorInfo
+                              ? `${bn ? vendorInfo.businessNameBn : vendorInfo.businessNameEn || vendorInfo.businessNameBn} · ${vendorInfo.vendorCode}`
+                              : tkt.vendorId?.slice(0, 8) || 'Vendor'} · {formatLocaleNumber(tkt.messages.length, locale)} {t('বার্তা', 'msgs')} · {formatLocaleDateTime(tkt.updatedAt, locale)}
+                          </span>
                         </span>
                         <span
                           className={`shrink-0 text-[11px] font-semibold ${
@@ -1096,16 +1125,6 @@ export function MessagingHubPanel({
                               : t('খোলা', 'Open')}
                         </span>
                       </div>
-                      <p className="text-xs text-muted line-clamp-1">
-                        {lastMsg?.text || '—'}
-                      </p>
-                      <p className="font-mono text-[11px] text-muted tabular-nums">
-                        {vendorInfo
-                          ? `${bn ? vendorInfo.businessNameBn : vendorInfo.businessNameEn || vendorInfo.businessNameBn} · ${vendorInfo.vendorCode}`
-                          : tkt.vendorId?.slice(0, 8) || 'Vendor'}{' '}
-                        · {formatLocaleNumber(tkt.messages.length, locale)} {t('বার্তা', 'msgs')} ·{' '}
-                        {formatLocaleDateTime(tkt.updatedAt, locale)}
-                      </p>
                     </button>
                   );
                 })}
@@ -1115,10 +1134,23 @@ export function MessagingHubPanel({
               {activeVendorTicket && (
                 <Card surface="bg" padding="md" className="lg:col-span-7 space-y-4 min-w-0">
                   <div className="border-b border-border pb-3 flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h2 className="text-base font-bold text-ink break-words">
-                        {activeVendorTicket.subject}
-                      </h2>
+                    <div className="min-w-0 flex items-center gap-3">
+                      <MessageAvatar
+                        label={(() => {
+                          const v = activeVendorTicket.vendorId
+                            ? vendorMap.get(activeVendorTicket.vendorId)
+                            : undefined;
+                          return v
+                            ? bn
+                              ? v.businessNameBn
+                              : v.businessNameEn || v.businessNameBn
+                            : 'Vendor';
+                        })()}
+                      />
+                      <div className="min-w-0">
+                        <h2 className="text-base font-bold text-ink break-words">
+                          {activeVendorTicket.subject}
+                        </h2>
                       <p className="text-xs text-muted mt-0.5 tabular-nums">
                         {(() => {
                           const v = activeVendorTicket.vendorId
@@ -1131,6 +1163,7 @@ export function MessagingHubPanel({
                         · {formatLocaleNumber(activeVendorTicket.messages.length, locale)}{' '}
                         {t('টি বার্তা', 'messages')}
                       </p>
+                      </div>
                     </div>
                     <Badge status={activeVendorTicket.status === 'open' ? 'info' : 'neutral'}>
                       {activeVendorTicket.status === 'open' ? t('খোলা', 'Open') : t('বন্ধ', 'Closed')}
