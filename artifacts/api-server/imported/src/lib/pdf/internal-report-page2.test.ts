@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PDFDocument } from 'pdf-lib';
 import { buildInternalReportPage2Pdf } from './internal-report-page2';
+import { DEFAULT_PDF_DESIGN } from './design';
 
 test('buildInternalReportPage2Pdf produces a valid A4 PDF', async () => {
   const result = await buildInternalReportPage2Pdf({
@@ -121,4 +122,77 @@ test('long private fields wrap over continuation pages without dropping text or 
   assert.ok(events.every((e) => e.y >= 54 && e.y <= 808), 'all observed baselines fit inside page margins');
   const addressPages = new Set(events.filter((e) => e.kind === 'value' && e.label === 'পূর্ণ ঠিকানা').map((e) => e.page));
   assert.ok(addressPages.size > 1, 'long address must continue on later pages');
+});
+
+test('admin labels, custom fields and the VAT formula reach the rendered page', async () => {
+  const events: import('./internal-report-page2').InternalReportLayoutEvent[] = [];
+  const design = {
+    ...DEFAULT_PDF_DESIGN,
+    labels: {
+      ...DEFAULT_PDF_DESIGN.labels,
+      page2Accounting: 'কাস্টম হিসাব শিরোনাম',
+      page2CustomFieldsTitle: 'কাস্টম তথ্য',
+      page2Signoffs: 'স্বাক্ষর অংশ',
+    },
+    customFields: [
+      { key: 'gift', label: 'উপহার', value: 'হ্যাঁ', showOnPage1: false, showOnPage2: true },
+    ],
+    sectionGapPt: 18,
+    financial: { vatOnMarginBps: 1000 },
+  };
+  await buildInternalReportPage2Pdf(
+    {
+      orderNo: 'PB-TEST-900',
+      createdAtIso: '2026-12-09T10:15:00+06:00',
+      printCount: 0,
+      isReprintWarning: false,
+      escrowHoldDays: 7,
+      estimatedMaturityDaysLabelBn: '',
+      branding: { brandNameBn: 'PB' },
+      checklistItemsBn: ['একটি'],
+      lines: [
+        {
+          lineNo: 1,
+          vendorCode: 'VND-1',
+          vendorBusinessName: 'ভেন্ডর',
+          internalVendorSku: 'INT-1',
+          publicSku: 'PUB-1',
+          productNameBn: 'পণ্য',
+          variantTitleBn: 'ভ্যারিয়েন্ট',
+          quantity: 1,
+          snapSupplierCostPoisha: 1000,
+        },
+      ],
+      accountingSummary: {
+        grossMerchandiseSubtotalPoisha: 200000,
+        promoDiscountPoisha: 0,
+        customerDeliveryChargePoisha: 0,
+        estimatedActualCourierCostPoisha: 0,
+        deliverySubsidyPoisha: 0,
+        packagingMaterialCostPoisha: 0,
+        totalCustomerPayablePoisha: 200000,
+        advancePaidPoisha: 0,
+        codCollectablePoisha: 200000,
+        totalSupplierCostPoisha: 100000,
+        totalSupplierProfitPoisha: 0,
+        totalSupplierPayableEscrowPoisha: 100000,
+        grossPlatformMarginPoisha: 60000,
+        estimatedVatOnMarginPoisha: 2250,
+        netPlatformRetainedProfitPoisha: 43250,
+      },
+    },
+    { design, observeLine: (event) => events.push(event) },
+  );
+  const labels = events.filter((event) => event.kind === 'label').map((event) => event.label);
+  assert.ok(labels.includes('কাস্টম হিসাব শিরোনাম'), 'admin label must replace the section title');
+  assert.ok(labels.includes('কাস্টম তথ্য'), 'custom field heading must print');
+  assert.ok(labels.includes('স্বাক্ষর অংশ'), 'renamed sign-off section must print');
+  assert.ok(
+    labels.includes('উপহার'),
+    'custom field label is printed with its value',
+  );
+  assert.ok(
+    labels.some((label) => label?.includes('ট্যাক্স প্রিভিউ (১০.০০%)')),
+    'VAT preview label must show the configured rate',
+  );
 });

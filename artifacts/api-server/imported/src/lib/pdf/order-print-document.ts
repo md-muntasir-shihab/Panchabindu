@@ -20,6 +20,7 @@ export interface OrderPrintDocumentOptions {
   copy?: PrintDocumentCopy;
   design?: PdfDesignSettings;
   logoPng?: Uint8Array;
+  courierLogoPng?: Uint8Array;
 }
 
 export interface OrderPrintDocumentResult {
@@ -39,6 +40,7 @@ export async function buildOrderPrintDocumentPdf(
   const page1Result = await buildInvoicePage1Pdf(input.page1, {
     design: options?.design,
     logoPng: options?.logoPng,
+    courierLogoPng: options?.courierLogoPng,
   });
   const merged = await PDFDocument.load(page1Result.bytes);
 

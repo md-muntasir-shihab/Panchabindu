@@ -42,3 +42,47 @@ test('customer-only rendering never reads extra internal or financial properties
   const result = await buildOrderPrintDocumentPdf({ page1 });
   assert.ok(result.bytes.length > 1000);
 });
+
+test('a worst-case order is exactly two pages: one customer page and one internal page', async () => {
+  const page1 = invoice();
+  page1.customer.name = 'মোঃ আব্দুল্লাহ আল-মামুন হোসেন চৌধুরী (অত্যন্ত দীর্ঘ গ্রাহক নাম পরীক্ষা)';
+  page1.address = {
+    districtNameBn: 'ঢাকা',
+    upazilaNameBn: 'ধানমন্ডি',
+    streetAddress: 'ফ্ল্যাট ৭-বি, ১২/এ রোড নম্বর ২৭, বাড়ি ৯৮, ব্লক-সি, ধানমন্ডি আবাসিক এলাকা',
+    landmark: 'বড় মসজিদের পাশে, সবুজ রঙের গেট, তৃতীয় তলা, লিফটের ডান পাশে',
+  };
+  page1.notesBn = 'বিকেল ৫টার পরে ডেলিভারি দিবেন। কল করে আসবেন। '.repeat(4);
+  page1.footerNoteBn = 'ধন্যবাদ — পঞ্চবিন্দুতে কেনাকাটার জন্য। প্রোডাক্ট সমস্যায় ৭ দিনের মধ্যে রিটার্ন করুন। '.repeat(2);
+  page1.totals = {
+    subtotalPoisha: 2000000,
+    productDiscountPoisha: 100000,
+    couponDiscountPoisha: 50000,
+    deliveryChargePoisha: 80000,
+    additionalChargePoisha: 20000,
+    totalPayablePoisha: 1950000,
+    advancePaidPoisha: 500000,
+    codCollectablePoisha: 1450000,
+    promoCode: 'EID10',
+  };
+  page1.items = Array.from({ length: 8 }, (_, index) => ({
+    nameBn: `অর্ডার আইটেম ${index + 1}: প্রিমিয়াম হ্যান্ডমেড সুতি পাঞ্জাবি (দীর্ঘ নাম পরীক্ষা)`,
+    variantBn: `রঙ: গাঢ় নীল, সাইজ: XL (${index + 1})`,
+    publicSku: `PB-WORST-${index + 1}`,
+    quantity: 2,
+    unitPricePoisha: 250000,
+    lineTotalPoisha: 500000,
+  }));
+
+  // Reprint after a previous print, so the internal page carries the reprint warning.
+  const reprintInternal = { ...internal('PB-1'), printCount: 3, isReprintWarning: true };
+
+  const customer = await buildOrderPrintDocumentPdf({ page1, copy: 'customer' });
+  assert.equal(customer.pageCount, 1, 'a customer copy is exactly one page');
+  assert.equal(customer.includedPage2, false);
+
+  const full = await buildOrderPrintDocumentPdf({ page1, page2: reprintInternal, copy: 'full' });
+  assert.equal(full.pageCount, 2, 'a full copy is exactly two pages');
+  assert.equal(full.includedPage2, true);
+  assert.equal((await PDFDocument.load(full.bytes)).getPageCount(), 2);
+});

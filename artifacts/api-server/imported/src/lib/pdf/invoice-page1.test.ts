@@ -88,18 +88,16 @@ const baseInput = () => ({
   footerNoteBn: 'ধন্যবাদ — পঞ্চবিন্দুতে কেনাকাটার জন্য। প্রোডাক্ট সমস্যায় ৭ দিনের মধ্যে রিটার্ন করুন।',
 });
 
-test('buildInvoicePage1Pdf produces a valid multi-page A4 PDF', async () => {
+test('buildInvoicePage1Pdf fits the invoice and the sticker on one A4 page', async () => {
   const input = baseInput();
   const result = await buildInvoicePage1Pdf(input);
   const doc = await PDFDocument.load(result.bytes);
   assert.ok(result.bytes.length > 2000);
-  assert.ok(doc.getPageCount() >= 2, `expected at least 2 pages, got ${doc.getPageCount()}`);
-  for (let i = 0; i < doc.getPageCount(); i += 1) {
-    const page = doc.getPage(i);
-    const size = page.getSize();
-    assert.ok(Math.abs(size.width - 595.28) < 1, `width ${size.width}`);
-    assert.ok(Math.abs(size.height - 841.89) < 1, `height ${size.height}`);
-  }
+  assert.equal(result.pageCount, 1);
+  assert.equal(doc.getPageCount(), 1);
+  const size = doc.getPage(0).getSize();
+  assert.ok(Math.abs(size.width - 595.28) < 1, `width ${size.width}`);
+  assert.ok(Math.abs(size.height - 841.89) < 1, `height ${size.height}`);
   assert.equal(result.warnings.length, 0, JSON.stringify(result.warnings));
 });
 
@@ -208,7 +206,7 @@ test('oversized checklist and footer are laid out on continuation pages', async 
   input.footerNoteBn = 'ফুটার নির্দেশনা '.repeat(500);
   const result = await buildInvoicePage1Pdf(input);
   const doc = await PDFDocument.load(result.bytes);
-  assert.ok(result.pageCount > 4);
+  assert.ok(result.pageCount >= 3, `expected continuation pages, got ${result.pageCount}`);
   assert.equal(doc.getPageCount(), result.pageCount);
   // Continuation pages must have drawing commands, not just empty allocated pages.
   for (const page of doc.getPages()) {
@@ -220,4 +218,49 @@ test('oversized checklist and footer are laid out on continuation pages', async 
     }, 0);
     assert.ok(length > 1000);
   }
+});
+
+test('a worst-case order still fits one customer page without losing any item', async () => {
+  const input = baseInput();
+  // Long customer strings, long notes and footer, every financial row, eight long line items.
+  input.customer.name = 'মোঃ আব্দুল্লাহ আল-মামুন হোসেন চৌধুরী (অত্যন্ত দীর্ঘ গ্রাহক নাম পরীক্ষা)';
+  input.address.streetAddress = 'ফ্ল্যাট ৭-বি, ১২/এ রোড নম্বর ২৭, বাড়ি ৯৮, ব্লক-সি, ধানমন্ডি আবাসিক এলাকা';
+  input.address.landmark = 'বড় মসজিদের পাশে, সবুজ রঙের গেট, তৃতীয় তলা, লিফটের ডান পাশে';
+  input.notesBn = 'বিকেল ৫টার পরে ডেলিভারি দিবেন। কল করে আসবেন। '.repeat(4);
+  input.footerNoteBn = 'ধন্যবাদ — পঞ্চবিন্দুতে কেনাকাটার জন্য। প্রোডাক্ট সমস্যায় ৭ দিনের মধ্যে রিটার্ন করুন। '.repeat(2);
+  input.items = Array.from({ length: 8 }, (_, index) => ({
+    nameBn: `অর্ডার আইটেম ${index + 1}: প্রিমিয়াম হ্যান্ডমেড সুতি পাঞ্জাবি (দীর্ঘ নাম পরীক্ষা)`,
+    variantBn: `রঙ: গাঢ় নীল, সাইজ: XL (${index + 1})`,
+    publicSku: `PB-WORST-${index + 1}`,
+    quantity: 2,
+    unitPricePoisha: 125000,
+    lineTotalPoisha: 250000,
+  }));
+
+  const result = await buildInvoicePage1Pdf(input);
+  const doc = await PDFDocument.load(result.bytes);
+  assert.equal(result.pageCount, 1, 'a worst-case order must not spill a stray page');
+  assert.equal(doc.getPageCount(), 1);
+  assert.equal(result.warnings.length, 0, JSON.stringify(result.warnings));
+
+  const page = doc.getPage(0);
+  const contents = page.node.Contents();
+  const refs = contents instanceof PDFArray
+    ? Array.from({ length: contents.size() }, (_, index) => contents.get(index))
+    : [contents];
+  const stream = refs
+    .map((ref) => {
+      const value = doc.context.lookup(ref);
+      return value instanceof PDFRawStream ? Buffer.from(decodePDFRawStream(value).decode()).toString('latin1') : '';
+    })
+    .join('\n');
+
+  // Every item line is drawn exactly once: none is clipped away to save space.
+  for (let index = 1; index <= 8; index += 1) {
+    const encoded = `<${Buffer.from(`PB-WORST-${index}`).toString('hex').toUpperCase()}>`;
+    const hits = stream.split(encoded).length - 1;
+    assert.equal(hits, 1, `PB-WORST-${index} must be drawn exactly once`);
+  }
+  // Barcode and tracking QR are still on the single page.
+  assert.ok(stream.includes('/Image'), 'sticker images must stay on the page');
 });

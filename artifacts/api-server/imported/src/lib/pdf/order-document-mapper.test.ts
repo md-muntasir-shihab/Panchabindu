@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { CustomerSafeSlipPartDTO, InternalSlipPart3DTO } from '../admin/phase4b-service';
 import { DEFAULT_PDF_DESIGN } from './design';
+import { buildCourierTrackingQr } from './invoice-page1';
 import {
   Page2RequiresSuperAdminError,
   courierProviderLabelBn,
@@ -244,4 +245,41 @@ test('page 2 maps supplier lines and keeps estimated and actual profit apart', (
   assert.equal(input.accountingSummary?.netPlatformRetainedProfitPoisha, 59250);
   assert.equal(input.accountingSummary?.actualNetProfitPoisha, null);
   assert.equal(input.accountingSummary?.estimatedActualCourierCostPoisha, 11000);
+});
+
+test('page 2 carries activity, transaction, settlement and sign-off facts', () => {
+  const input = mapSlipToPage2Input(internal(), {
+    roleSlug: 'super_admin',
+    checklistItemsBn: [],
+    packagingStatusBn: 'প্যাকড',
+    holdingPolicyBn: '৭ দিনের রিটার্ন-যাচাই হোল্ড',
+    activityLog: [
+      {
+        actionCode: 'ORDER_SLIP_PRINTED',
+        summaryBn: 'প্রিন্ট অনুরোধ',
+        actorUsername: 'admin',
+        createdAt: '2026-12-08T10:20:00.000Z',
+      },
+    ],
+    transactionInfo: { trxId: 'TRX-1', gateway: 'bkash_manual', verifiedBy: 'admin' },
+    courierSettlement: { expectedCodPoisha: 145000, remittedPoisha: 136000, shortPaymentPoisha: 0 },
+    qcSignoffs: { packingOfficer: 'packer1', qcReviewer: 'qc1', financialReviewer: 'fin1' },
+  });
+  assert.equal(input.packagingStatusBn, 'প্যাকড');
+  assert.equal(input.activityLog?.length, 1);
+  assert.equal(input.transactionInfo?.trxId, 'TRX-1');
+  assert.equal(input.courierSettlement?.remittedPoisha, 136000);
+  assert.equal(input.qcSignoffs?.financialReviewer, 'fin1');
+  assert.equal(input.holdingPolicyBn, '৭ দিনের রিটার্ন-যাচাই হোল্ড');
+});
+
+test('courier tracking QR uses the admin template and rejects unsafe input', () => {
+  assert.equal(
+    buildCourierTrackingQr('https://track.example.com/?id={tracking}', 'TRK-123'),
+    'https://track.example.com/?id=TRK-123',
+  );
+  assert.equal(buildCourierTrackingQr('http://track.example.com/?id={tracking}', 'TRK-123'), null);
+  assert.equal(buildCourierTrackingQr('https://track.example.com/?id={tracking}', 'bad code'), null);
+  assert.equal(buildCourierTrackingQr('https://track.example.com/no-placeholder', 'TRK-1'), null);
+  assert.equal(buildCourierTrackingQr(undefined, 'TRK-1'), null);
 });
