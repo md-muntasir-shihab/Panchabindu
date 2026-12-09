@@ -157,7 +157,7 @@ test('page 1 honours hidden optional fields but never drops the phone', () => {
   assert.equal(input.customer.alternatePhone, undefined);
   assert.equal(input.customer.email, undefined);
   assert.equal(input.customer.phone, '01712345678');
-  assert.equal(input.notesBn, undefined);
+  assert.equal(input.notesBn, 'কল করে ডেলিভারি দিন');
   assert.equal(input.items[0]?.publicSku, 'PB-HONEY-500');
 });
 
@@ -282,4 +282,10 @@ test('courier tracking QR uses the admin template and rejects unsafe input', () 
   assert.equal(buildCourierTrackingQr('https://track.example.com/?id={tracking}', 'bad code'), null);
   assert.equal(buildCourierTrackingQr('https://track.example.com/no-placeholder', 'TRK-1'), null);
   assert.equal(buildCourierTrackingQr(undefined, 'TRK-1'), null);
+});
+
+test('customer instructions remain on the invoice even when optional notes are hidden', () => {
+  const design = { ...DEFAULT_PDF_DESIGN, showSection: { ...DEFAULT_PDF_DESIGN.showSection, notes: false } };
+  const mapped = mapSlipToPage1Input(slip(), { design, packagingChecklistBn: [], footerNoteBn: '', trustedTrackingOrigin: '' });
+  assert.equal(mapped.notesBn, 'কল করে ডেলিভারি দিন');
 });

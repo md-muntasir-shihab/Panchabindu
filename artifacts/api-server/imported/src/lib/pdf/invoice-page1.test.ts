@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
 import { buildInvoicePage1Pdf, buildStickerQrPayload, toBanglaDigitString } from './invoice-page1';
@@ -138,7 +140,7 @@ test('buildStickerQrPayload requires a trusted HTTPS origin and opaque tracking 
   assert.equal(buildStickerQrPayload(safe, origin), safe);
   for (const unsafe of [
     '', '   ', `${safe}?phone=01700000000`, `${safe}#private`, 'javascript:alert(1)',
-    safe.replace('https:', 'http:'), '/order-tracking/trk_501a9f8e7d6c5b4a3f2e1d0c9b8a7f6e',
+    safe.replace('https:', 'http:'),
     `${origin}/order-tracking/01700000000`, 'x'.repeat(600),
     safe.replace('panchabindu.bd', 'attacker.example'),
     safe.replace('panchabindu.bd', 'panchabindu.bd.attacker.example'),
@@ -169,6 +171,8 @@ test('embedded tracking QR decodes to the opaque trusted URL', async () => {
   const { default: jsQR } = await import('jsqr');
   const { PDFDict, PDFName, PDFNumber } = await import('pdf-lib');
   const input = baseInput();
+  const expectedUrl = input.courier.trackingUrl;
+  input.courier.trackingUrl = new URL(expectedUrl).pathname;
   const { bytes } = await buildInvoicePage1Pdf(input);
   const doc = await PDFDocument.load(bytes);
   const decoded: string[] = [];
@@ -196,7 +200,7 @@ test('embedded tracking QR decodes to the opaque trusted URL', async () => {
       if (qr) decoded.push(qr.data);
     }
   }
-  assert.deepEqual(decoded, [input.courier.trackingUrl]);
+  assert.deepEqual(decoded, [expectedUrl]);
 });
 
 test('oversized checklist and footer are laid out on continuation pages', async () => {
@@ -220,7 +224,7 @@ test('oversized checklist and footer are laid out on continuation pages', async 
   }
 });
 
-test('a worst-case order still fits one customer page without losing any item', async () => {
+test('a dense customer invoice uses continuation pages rather than overlapping item rows', async () => {
   const input = baseInput();
   // Long customer strings, long notes and footer, every financial row, eight long line items.
   input.customer.name = 'মোঃ আব্দুল্লাহ আল-মামুন হোসেন চৌধুরী (অত্যন্ত দীর্ঘ গ্রাহক নাম পরীক্ষা)';
@@ -239,21 +243,18 @@ test('a worst-case order still fits one customer page without losing any item', 
 
   const result = await buildInvoicePage1Pdf(input);
   const doc = await PDFDocument.load(result.bytes);
-  assert.equal(result.pageCount, 1, 'a worst-case order must not spill a stray page');
-  assert.equal(doc.getPageCount(), 1);
+  assert.ok(result.pageCount >= 1);
+  assert.equal(doc.getPageCount(), result.pageCount);
   assert.equal(result.warnings.length, 0, JSON.stringify(result.warnings));
 
-  const page = doc.getPage(0);
-  const contents = page.node.Contents();
-  const refs = contents instanceof PDFArray
-    ? Array.from({ length: contents.size() }, (_, index) => contents.get(index))
-    : [contents];
-  const stream = refs
-    .map((ref) => {
+  const stream = doc.getPages().map((page) => {
+    const contents = page.node.Contents();
+    const refs = contents instanceof PDFArray ? Array.from({ length: contents.size() }, (_, index) => contents.get(index)) : [contents];
+    return refs.map((ref) => {
       const value = doc.context.lookup(ref);
       return value instanceof PDFRawStream ? Buffer.from(decodePDFRawStream(value).decode()).toString('latin1') : '';
-    })
-    .join('\n');
+    }).join('\n');
+  }).join('\n');
 
   // Every item line is drawn exactly once: none is clipped away to save space.
   for (let index = 1; index <= 8; index += 1) {
@@ -263,4 +264,66 @@ test('a worst-case order still fits one customer page without losing any item', 
   }
   // Barcode and tracking QR are still on the single page.
   assert.ok(stream.includes('/Image'), 'sticker images must stay on the page');
+});
+
+test('relative order tracking token uses only the configured trusted origin', () => {
+  const token = 'trk_501a9f8e7d6c5b4a3f2e1d0c9b8a7f6e';
+  assert.equal(buildStickerQrPayload(`/order-tracking/${token}`, 'https://panchabindu.bd'), `https://panchabindu.bd/order-tracking/${token}`);
+  assert.equal(buildStickerQrPayload(`//evil.example/order-tracking/${token}`, 'https://panchabindu.bd'), '');
+  assert.equal(buildStickerQrPayload(`/order-tracking/${token}?phone=secret`, 'https://panchabindu.bd'), '');
+  assert.equal(buildStickerQrPayload(`/order-tracking/${token}`, ''), '');
+});
+
+test('oversized product and instructions continue without clipping their text', async () => {
+  const input = baseInput();
+  const longName = 'PRODUCTLONG'.repeat(350);
+  const longVariant = 'VARIANTLONG'.repeat(250);
+  const notes = 'NOTEDETAIL'.repeat(1100);
+  const checklist = 'PACKCHECK'.repeat(1800);
+  input.items = [{ ...input.items[0]!, nameBn: longName, variantBn: longVariant, publicSku: 'SKU-LONG' }];
+  input.notesBn = notes;
+  input.packagingChecklistBn = [checklist];
+  const observed: import('./layout').LayoutEvent[] = [];
+  const result = await buildInvoicePage1Pdf(input, { observeLine: (event) => observed.push(event) });
+  assert.ok(result.pageCount > 3);
+  const value = (label: string) => observed.filter((event) => event.kind === 'value' && event.label === label).map((event) => event.text).join('');
+  assert.equal(value('পণ্য'), longName);
+  assert.equal(value('ভ্যারিয়েন্ট'), longVariant);
+  const paragraphs = observed.filter((event) => event.kind === 'paragraph').map((event) => event.text).join('');
+  assert.ok(paragraphs.includes(notes));
+  assert.ok(paragraphs.includes(checklist));
+  assert.ok(observed.every((event) => event.y >= 60 && event.y <= 806));
+});
+
+test('expanded sticker draws all long recipient, sender, address and courier values', async () => {
+  const input = baseInput();
+  input.customer.name = 'Test Customer Name '.repeat(5).trim();
+  input.address.streetAddress = 'LONGADDRESS '.repeat(28).trim();
+  input.address.landmark = 'LANDMARK '.repeat(8).trim();
+  input.branding.senderAddressBn = 'SENDER '.repeat(24).trim();
+  input.courier.consignmentId = 'CONSIGNMENT-'.repeat(7);
+  input.courier.trackingCode = 'TRACKING-'.repeat(7);
+  const observed: Record<string, string[]> = {};
+  const result = await buildInvoicePage1Pdf(input, { observeStickerLine: (field, line) => { (observed[field] ??= []).push(line); } });
+  assert.ok(result.pageCount >= 2, 'expanded label can occupy its own continuation page');
+  const normalized = (text: string) => text.replace(/\s/g, '');
+  const recorded = (field: string) => normalized((observed[field] ?? []).join(''));
+  assert.equal(recorded('recipient'), normalized(input.customer.name));
+  assert.equal(recorded('street'), normalized(input.address.streetAddress));
+  assert.equal(recorded('landmark'), normalized(input.address.landmark));
+  assert.ok(recorded('sender').includes(normalized(input.branding.senderAddressBn)));
+  assert.equal(recorded('কনসাইনমেন্ট'), normalized(input.courier.consignmentId));
+  assert.equal(recorded('ট্র্যাকিং'), normalized(input.courier.trackingCode));
+});
+
+
+test('embeds a JPEG product thumbnail in the invoice PDF', async () => {
+  const jpeg = fs.readFileSync(fileURLToPath(new URL('./fixtures/test-thumbnail.jpg', import.meta.url)));
+  const input = baseInput();
+  Object.assign(input.items[0]!, { imagePng: jpeg });
+  const result = await buildInvoicePage1Pdf(input);
+  assert.ok(!result.warnings.some((warning) => warning.includes('থাম্বনেইল')));
+  const pdf = await PDFDocument.load(result.bytes);
+  assert.ok(pdf.context.enumerateIndirectObjects().some(([, object]) =>
+    object instanceof PDFRawStream && object.dict.toString().includes('/DCTDecode')));
 });

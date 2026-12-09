@@ -24,6 +24,7 @@ import * as tracking from '../../imported/app/api/orders/track/[secureToken]/rou
 import * as payments from '../../imported/app/api/payments/manual-bkash/submissions/route';
 import * as print from '../../imported/app/api/print/[orderNo]/route';
 import * as bulkPrint from '../../imported/app/api/admin/print/bulk/route';
+import * as printHistory from '../../imported/app/api/admin/print/history/route';
 import * as bulkPrintStream from '../../imported/app/api/admin/print/bulk/stream/route';
 import * as promo from '../../imported/app/api/promo/validate/route';
 import * as reviews from '../../imported/app/api/reviews/route';
@@ -214,6 +215,7 @@ const routes: Array<[string, Record<string, unknown>]> = [
   ['/api/orders/cancellation-request', cancellation], ['/api/orders/return-request', returns],
   ['/api/orders/track/:secureToken', tracking], ['/api/orders', orders],
   ['/api/payments/manual-bkash/submissions', payments], ['/api/print/:orderNo', print],
+  ['/api/admin/print/history', printHistory],
   ['/api/admin/print/bulk/stream', bulkPrintStream],
   ['/api/admin/print/bulk', bulkPrint],
   ['/api/promo/validate', promo], ['/api/reviews', reviews],

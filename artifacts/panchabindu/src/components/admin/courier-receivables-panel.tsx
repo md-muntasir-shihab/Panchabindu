@@ -254,14 +254,18 @@ export function CourierReceivablesPanel({
         ? params.courierProvider
         : 'steadfast';
     const expected = params.expectedCodPoisha ?? 0;
-    const fee = params.feePoisha ?? 6000;
-    const net = Math.max(0, expected - fee);
+    // Never prefill a second transfer with the original full amount or fee.
+    const hasPrevious = ledger.some((row) => !row.isStandalone && row.courierProvider === prov &&
+      ((params.orderNo && row.orderNo?.trim().toUpperCase() === params.orderNo.trim().toUpperCase()) ||
+       (params.parcelId && row.parcelId === params.parcelId)));
+    const fee = hasPrevious ? 0 : (params.feePoisha ?? 0);
+    const net = hasPrevious ? 0 : Math.max(0, expected - fee);
     setRemitStandalone(!params.parcelId && !params.orderNo);
     setRemitProvider(prov);
     setRemitParcelId(params.parcelId ?? '');
     setRemitOrderNo(params.orderNo ?? '');
     setRemitConsignmentId(params.consignmentId ?? '');
-    setRemitExpectedCodTaka(String(expected / 100));
+    setRemitExpectedCodTaka(String((hasPrevious ? 0 : expected) / 100));
     setRemitFeeTaka(String(fee / 100));
     setRemitAdjTaka('0');
     setRemitReceivedTaka(String(net / 100));
@@ -1150,7 +1154,7 @@ export function CourierReceivablesPanel({
             {/* Live Short-Payment Preview */}
             <div className="p-2.5 rounded-[var(--radius-sm)] border border-border bg-bg flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
               <span>
-                {t('নিট প্রাপ্য:', 'Net Expected:')}{' '}
+                {t('এই এন্ট্রির নিট প্রাপ্য:', 'Net expected on this entry:')}{' '}
                 <strong className="text-ink">{formatPoishaToBdt(remitNetExpectedPoisha, locale)}</strong>
               </span>
               <span>
@@ -1160,11 +1164,11 @@ export function CourierReceivablesPanel({
               <span>
                 {remitShortPoisha > 0 ? (
                   <strong className="text-danger">
-                    {t('ঘাটতি (Short Payment):', 'Short Payment:')}{' '}
+                    {t('এই এন্ট্রির ঘাটতি:', 'Shortfall on this entry:')}{' '}
                     {formatPoishaToBdt(remitShortPoisha, locale)}
                   </strong>
                 ) : (
-                  <strong className="text-success">{t('✓ হিসাব সম্পূর্ণ মিল আছে', '✓ Balanced / Settled')}</strong>
+                  <strong className="text-success">{t('এই এন্ট্রিতে ঘাটতি দেখাচ্ছে না; সম্পূর্ণ নিষ্পত্তি নিশ্চিত নয়', 'No shortfall shown for this entry; full settlement is not confirmed')}</strong>
                 )}
               </span>
             </div>
@@ -1544,7 +1548,7 @@ export function CourierReceivablesPanel({
                       <strong className="text-success">{money(r.remittedAmountPoisha)}</strong>
                       {r.shortPaymentPoisha > 0 && (
                         <span className="block text-[11px] text-danger">
-                          {t('ঘাটতি:', 'Short:')} {money(r.shortPaymentPoisha)}
+                          {t('এই রেকর্ডে ঘাটতি:', 'Short on this record:')} {money(r.shortPaymentPoisha)}
                         </span>
                       )}
                     </td>

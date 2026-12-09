@@ -10,6 +10,7 @@ import { getDivisionForDistrict } from '../geo/bd-address-directory';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store';
+import { hasDurableRuntimeContext, requirePrintArchive } from '../db/runtime-persistence';
 import { cryptoRandomInt } from '../security/secure-id';
 import type {
   CourierProvider,
@@ -391,6 +392,28 @@ export interface CourierRemittanceLedgerRecord {
   noteBn?: string;
 }
 
+/** Only individually linked remittances can be attributed to an order. Standalone/batch
+ * settlements may cover several parcels even if a legacy record carries an order number. */
+export function orderLinkedRemittances(orderNo: string, records: CourierRemittanceLedgerRecord[]): CourierRemittanceLedgerRecord[] {
+  const key = orderNo.trim().toUpperCase();
+  return records.filter((record) => !record.isStandalone && (record.orderNo ?? '').trim().toUpperCase() === key);
+}
+
+/** Conservative order-level reconciliation, not evidence of customer collection. */
+export function isOrderRemittanceFullyReconciled(
+  expectedCodPoisha: number,
+  provider: CourierProvider,
+  records: CourierRemittanceLedgerRecord[],
+): boolean {
+  if (!Number.isSafeInteger(expectedCodPoisha) || expectedCodPoisha <= 0 || records.length === 0) return false;
+  if (records.some((r) => r.isStandalone || r.courierProvider !== provider ||
+    !r.settlementRef?.trim() || (r.expectedCodPoisha !== 0 && r.expectedCodPoisha !== expectedCodPoisha) || [r.expectedCodPoisha, r.remittedAmountPoisha, r.courierFeeDeductedPoisha, r.adjustmentPoisha ?? 0].some((n) => !Number.isSafeInteger(n) || n < 0))) return false;
+  const refs = records.map((r) => r.settlementRef.trim().toUpperCase());
+  if (new Set(refs).size !== refs.length || !records.some((r) => r.expectedCodPoisha === expectedCodPoisha)) return false;
+  const covered = records.reduce((sum, r) => sum + r.remittedAmountPoisha + r.courierFeeDeductedPoisha + (r.adjustmentPoisha ?? 0), 0);
+  return Number.isSafeInteger(covered) && covered === expectedCodPoisha;
+}
+
 export interface CourierClaimRecord {
   claimId: string;
   orderNo: string;
@@ -611,6 +634,7 @@ interface Phase4BPersistentStore {
   vendorRequests?: VendorRequestEntry[] | Record<string, VendorRequestEntry>;
   orderPackagingRecords?: OrderPackagingRecord[];
   printSnapshots?: PrintSnapshotRecord[];
+  printSnapshotVersions?: Record<string, number>;
   courierConfigs?: CourierConfigRecord[];
   printConfigV2?: OrderPrintConfig;
 }
@@ -984,7 +1008,7 @@ export function readPhase4BStore(): Phase4BPersistentStore {
   const parsed = readLocalJsonStore<Phase4BPersistentStore>(PHASE4B_DATA_FILE, {
     arrays: ['pickupBatches', 'courierRemittanceLedger', 'courierClaims', 'vendors', 'vendorLedger', 'payoutRequests', 'returnResolutions'],
     objects: ['printConfig', 'districtRateOverrides'],
-    optionalObjects: ['printCountsByOrderNo', 'printConfigV2'],
+    optionalObjects: ['printCountsByOrderNo', 'printConfigV2', 'printSnapshotVersions'],
     optionalArrays: ['kycDocuments', 'supportTickets', 'manualCourierParcels', 'orderPackagingRecords', 'printSnapshots', 'courierConfigs'],
     optionalArraysAndObjects: ['vendorControls', 'vendorRequests'],
   });
@@ -997,6 +1021,7 @@ export function readPhase4BStore(): Phase4BPersistentStore {
       vendorRequests: (parsed.vendorRequests as VendorRequestEntry[]) ?? [],
       orderPackagingRecords: parsed.orderPackagingRecords ?? [],
       printSnapshots: parsed.printSnapshots ?? [],
+      printSnapshotVersions: parsed.printSnapshotVersions ?? {},
       courierConfigs: parsed.courierConfigs ?? [],
       ...(parsed.printConfigV2 !== undefined ? { printConfigV2: parsed.printConfigV2 } : {}),
     };
@@ -1406,26 +1431,14 @@ export function generateOrderPrintSlips(
           ? districtRates.bdPostPerKgPoisha * billableKg
           : districtRates.base1KgPoisha + (billableKg - 1) * districtRates.extraPerKgPoisha;
 
-      // Actual courier fee from manual courier parcels/remittances for this order, when present.
-      const manualParcels = (p4bStore.manualCourierParcels ?? []).filter(
-        (p) => (p.orderNo ?? '').trim().toUpperCase() === ord.orderNo.trim().toUpperCase()
-      );
-      const manualRemittances = p4bStore.courierRemittanceLedger.filter(
-        (r) => (r.orderNo ?? '').trim().toUpperCase() === ord.orderNo.trim().toUpperCase()
-      );
-      let actualCourierFeePoisha: number | null = null;
-      let codReceivedPoisha = 0;
-      if (manualParcels.length > 0 || manualRemittances.length > 0) {
-        const { effectiveFeesPoisha } = computeCourierProviderFees({
-          parcels: manualParcels,
-          remittances: manualRemittances,
-        });
-        const hasSettlement =
-          manualRemittances.length > 0 ||
-          manualParcels.some((p) => p.status === 'delivered' || p.status === 'settled');
-        actualCourierFeePoisha = hasSettlement ? effectiveFeesPoisha : null;
-        codReceivedPoisha = manualRemittances.reduce((s, r) => s + r.expectedCodPoisha, 0);
-      }
+      // A courier's net transfer is not the gross COD collected from the customer.
+      // Only recorded, order-linked remittance fees are used here; parcel charges are
+      // accruals/estimates and standalone batch remittances cannot be allocated safely.
+      const manualRemittances = orderLinkedRemittances(ord.orderNo, p4bStore.courierRemittanceLedger);
+      const actualCourierFeePoisha = manualRemittances.length
+        ? manualRemittances.reduce((sum, record) => sum + record.courierFeeDeductedPoisha, 0)
+        : null;
+      const netRemittedPoisha = manualRemittances.reduce((sum, record) => sum + record.remittedAmountPoisha, 0);
 
       const productDiscountPoisha =
         ord.productDiscountPoisha !== undefined ? ord.productDiscountPoisha : ord.discountPoisha;
@@ -1461,8 +1474,8 @@ export function generateOrderPrintSlips(
           actualFeePoisha: actualCourierFeePoisha,
           returnChargePoisha: 0,
           additionalChargePoisha: 0,
-          codReceivedPoisha,
-          codSettledPoisha: manualRemittances.length > 0 ? codReceivedPoisha : 0,
+          codReceivedPoisha: null, // No verified gross customer COD collection source here.
+          codSettledPoisha: netRemittedPoisha,
         },
         packagingCostPoisha: erpState.siteSettings.defaultPackagingCostPoisha,
         taxProvisionBp: 500,
@@ -2910,6 +2923,15 @@ export function upsertManualCourierParcel(
     : -1;
   const existing = existingIdx >= 0 ? p4bStore.manualCourierParcels[existingIdx] : undefined;
 
+  if (input.status === 'settled' && linkedOrder && (linkedOrder.status === 'returned' || linkedOrder.paymentStatus === 'refunded')) {
+    return { success: false, errorBn: 'ফেরত বা রিফান্ড হওয়া অর্ডারকে নিষ্পত্তিকৃত পার্সেল হিসেবে পরিবর্তন করা যাবে না।' };
+  }
+  if (input.status === 'settled' && existing?.status !== 'settled' && linkedOrder &&
+      !isOrderRemittanceFullyReconciled(linkedOrder.codCollectablePoisha, input.courierProvider,
+        orderLinkedRemittances(linkedOrder.orderNo, p4bStore.courierRemittanceLedger))) {
+    return { success: false, errorBn: 'অর্ডারের সম্পূর্ণ কুরিয়ার নিষ্পত্তির প্রমাণ নেই; প্রথমে লেজার মিলিয়ে নিন।' };
+  }
+
   const distObj = input.districtId
     ? BD_DISTRICTS.find((d) => d.id === input.districtId)
     : linkedOrder?.districtId
@@ -3194,6 +3216,28 @@ export function recordManualCourierRemittance(
       )
     : undefined;
 
+  if (input.parcelId && !linkedParcel) {
+    return { success: false, errorBn: 'নির্বাচিত পার্সেল পাওয়া যায়নি।' };
+  }
+  if (input.isStandalone && (input.parcelId || trimmedOrderNo)) {
+    return { success: false, errorBn: 'স্বতন্ত্র রেমিট্যান্সে অর্ডার বা পার্সেল যুক্ত করা যাবে না।' };
+  }
+  if (linkedParcel && (linkedParcel.courierProvider !== input.courierProvider ||
+      (linkedOrder && (linkedParcel.orderNo ?? '').trim().toUpperCase() !== linkedOrder.orderNo.trim().toUpperCase()))) {
+    return { success: false, errorBn: 'পার্সেল, অর্ডার ও কুরিয়ার মিলছে না।' };
+  }
+  if (linkedOrder && linkedOrder.courierProvider !== input.courierProvider) {
+    return { success: false, errorBn: 'অর্ডার ও রেমিট্যান্সের কুরিয়ার মিলছে না।' };
+  }
+  const ref = input.settlementRef.trim();
+  if (!ref) return { success: false, errorBn: 'সেটেলমেন্ট রেফারেন্স প্রয়োজন।' };
+  if (p4bStore.courierRemittanceLedger.some((r) => r.courierProvider === input.courierProvider &&
+      r.settlementRef.trim().toUpperCase() === ref.toUpperCase() &&
+      (linkedOrder ? !r.isStandalone && (r.orderNo ?? '').trim().toUpperCase() === linkedOrder.orderNo.trim().toUpperCase()
+        : linkedParcel ? r.parcelId === linkedParcel.parcelId : r.isStandalone && !r.parcelId))) {
+    return { success: false, errorBn: 'এই রেফারেন্সে ইতোমধ্যে রেমিট্যান্স রয়েছে।' };
+  }
+
   const netExpected = Math.max(
     0,
     input.expectedCodPoisha - input.courierFeeDeductedPoisha - adjustmentPoisha
@@ -3231,32 +3275,31 @@ export function recordManualCourierRemittance(
 
   p4bStore.courierRemittanceLedger.unshift(record);
 
-  if (linkedParcel) {
-    linkedParcel.status = 'settled';
+  const fullyReconciled = Boolean(linkedOrder && linkedOrder.status !== 'returned' && linkedOrder.paymentStatus !== 'refunded' &&
+    (!linkedParcel || linkedParcel.status !== 'returned') &&
+    isOrderRemittanceFullyReconciled(linkedOrder.codCollectablePoisha, input.courierProvider,
+      orderLinkedRemittances(linkedOrder.orderNo, p4bStore.courierRemittanceLedger)));
+
+  if (linkedOrder && linkedOrder.status !== 'returned' && linkedOrder.paymentStatus !== 'refunded' && linkedParcel && linkedParcel.status !== 'returned') {
+    // Do not mark partial, ambiguous or standalone settlements as complete.
+    if (fullyReconciled) linkedParcel.status = 'settled';
+    else if (linkedParcel.status !== 'settled') linkedParcel.status = 'delivered';
     linkedParcel.deliveredAt = linkedParcel.deliveredAt ?? settledIso;
     linkedParcel.updatedAt = nowIso;
   }
 
-  if (linkedOrder) {
-    linkedOrder.paymentStatus = 'remitted';
-    if (linkedOrder.status !== 'delivered' && linkedOrder.status !== 'returned') {
-      linkedOrder.status = 'delivered';
-    }
+  if (linkedOrder && linkedOrder.status !== 'returned' && linkedOrder.paymentStatus !== 'refunded') {
+    if (fullyReconciled) linkedOrder.paymentStatus = 'remitted';
+    if (linkedOrder.status !== 'delivered') linkedOrder.status = 'delivered';
     linkedOrder.nextBestAction = deriveNextBestAction(linkedOrder);
 
     syncLinkedOrderVendorEscrow({
-      ctx,
-      erpState,
-      p4bStore,
-      orderNo: linkedOrder.orderNo,
-      targetStage: 'settled',
+      ctx, erpState, p4bStore, orderNo: linkedOrder.orderNo,
+      targetStage: fullyReconciled ? 'settled' : 'delivered',
       eventIso: linkedParcel?.deliveredAt ?? settledIso,
-      proofRef: record.settlementRef,
-      proofUrl: record.proofUrl,
-      deliveryMethodBn: record.paymentChannelBn,
-      noteBn: record.noteBn,
-      parcelId: linkedParcel?.parcelId,
-      courierProvider: record.courierProvider,
+      proofRef: record.settlementRef, proofUrl: record.proofUrl,
+      deliveryMethodBn: record.paymentChannelBn, noteBn: record.noteBn,
+      parcelId: linkedParcel?.parcelId, courierProvider: record.courierProvider,
       trackingCode: linkedOrder.trackingCode ?? undefined,
     });
   }
@@ -4222,8 +4265,11 @@ export function recordPrintSnapshots(ctx: ActorSecurityContext, entries: PrintSn
   const p4bStore = readPhase4BStore();
   const snapshots = p4bStore.printSnapshots ?? [];
   const now = new Date().toISOString();
+  const versions = { ...(p4bStore.printSnapshotVersions ?? {}) };
+  for (const record of snapshots) versions[record.orderNo] = Math.max(versions[record.orderNo] ?? 0, record.version);
   for (const entry of entries) {
-    const version = snapshots.filter((s) => s.orderNo === entry.orderNo).length + 1;
+    const version = (versions[entry.orderNo] ?? 0) + 1;
+    versions[entry.orderNo] = version;
     snapshots.push({
       snapshotId: `snap-${crypto.randomBytes(8).toString('hex')}`,
       orderNo: entry.orderNo,
@@ -4237,7 +4283,9 @@ export function recordPrintSnapshots(ctx: ActorSecurityContext, entries: PrintSn
       ...(entry.auditLogId ? { auditLogId: entry.auditLogId } : {}),
     });
   }
-  p4bStore.printSnapshots = snapshots.slice(-MAX_PRINT_SNAPSHOTS);
+  p4bStore.printSnapshotVersions = versions;
+  p4bStore.printSnapshots = hasDurableRuntimeContext() ? snapshots.slice(-MAX_PRINT_SNAPSHOTS) : snapshots;
+  requirePrintArchive();
   writePhase4BStore(p4bStore);
 }
 
@@ -4250,25 +4298,7 @@ export function recordPrintSnapshot(
   snapshot: unknown,
   auditLogId?: string
 ): void {
-  const p4bStore = readPhase4BStore();
-  const snapshots = p4bStore.printSnapshots ?? [];
-  const existingForOrder = snapshots.filter((s) => s.orderNo === orderNo);
-  const version = existingForOrder.length + 1;
-  snapshots.push({
-    snapshotId: `snap-${crypto.randomBytes(8).toString('hex')}`,
-    orderNo,
-    version,
-    copyType: copy,
-    fileName,
-    sha256,
-    snapshotJson: snapshot,
-    createdByUsername: ctx.username,
-    createdAt: new Date().toISOString(),
-    ...(auditLogId ? { auditLogId } : {}),
-  });
-  // Keep the store bounded; the newest entries are the ones an audit needs.
-  p4bStore.printSnapshots = snapshots.slice(-MAX_PRINT_SNAPSHOTS);
-  writePhase4BStore(p4bStore);
+  recordPrintSnapshots(ctx, [{ orderNo, copyType: copy, fileName, sha256, snapshot, auditLogId }]);
 }
 
 export function listPrintSnapshots(orderNo?: string): PrintSnapshotRecord[] {

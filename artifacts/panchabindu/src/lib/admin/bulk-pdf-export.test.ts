@@ -1,0 +1,64 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import JSZip from 'jszip';
+import { exportOrderPdfs } from './bulk-pdf-export';
+
+async function success(orderNos: string[], failures: Array<{orderNo: string; error: string}> = []) {
+  const zip = new JSZip();
+  for (const orderNo of orderNos) zip.file(`PB_20261209_ORDER-${orderNo}_FULL.pdf`, 'pdf');
+  const zipBase64 = await zip.generateAsync({ type: 'base64' });
+  return new Response(JSON.stringify({ type: 'done', generated: orderNos, failures, zipBase64 }) + '\n');
+}
+const run = (orderNos: string[], request: (url: string, init: RequestInit) => Promise<Response>) => exportOrderPdfs({ orderNos, request, reprintReason: '', bn: false });
+
+test('partial batch failure continues and produces separate PDFs', async () => {
+  const orders = Array.from({length: 51}, (_, i) => `O${i}`);
+  let calls = 0;
+  const result = await run(orders, async (_url, init) => {
+    const batch = JSON.parse(String(init.body)).orderNos as string[];
+    calls++;
+    return calls === 1 ? success(batch.slice(1), [{orderNo: batch[0]!, error: 'failed'}]) : success(batch);
+  });
+  assert.equal(calls, 2); assert.equal(result.generated.length, 50);
+  assert.deepEqual(result.failures, [{orderNo: 'O0', error: 'failed', kind: 'failed'}]);
+  assert.equal(result.files.length, 50);
+  assert.ok(result.files.every((file) => file.name.endsWith('.pdf') && file.blob.type === 'application/pdf'));
+  assert.deepEqual(result.files.map((file) => file.orderNo), result.generated);
+});
+
+test('lost response is uncertain and subsequent orders are not attempted', async () => {
+  const orders = Array.from({length: 101}, (_, i) => `O${i}`);
+  let calls = 0;
+  const result = await run(orders, async (_url, init) => {
+    if (++calls === 2) throw new Error('network');
+    return success(JSON.parse(String(init.body)).orderNos);
+  });
+  assert.equal(calls, 2); assert.equal(result.generated.length, 50);
+  assert.equal(result.failures.filter((f) => f.kind === 'uncertain').length, 50);
+  assert.equal(result.failures.filter((f) => f.kind === 'not_attempted').length, 1);
+});
+
+test('rate limit and malformed committed response are distinguished', async () => {
+  const limited = await run(['O1'], async () => new Response(JSON.stringify({code: 'RATE_LIMITED'}), { status: 429, headers: {'Retry-After': '12'} }));
+  assert.equal(limited.failures[0]?.kind, 'not_attempted'); assert.match(limited.failures[0]!.error, /12 seconds/);
+  const invalid = await run(['O1'], async () => new Response('{"type":"done"}'));
+  assert.equal(invalid.failures[0]?.kind, 'uncertain');
+});
+
+test('does not accept a ZIP entry belonging to another order', async () => {
+  const response = await success(['O2']);
+  const event = await response.json(); event.generated = ['O1'];
+  const result = await run(['O1'], async () => new Response(JSON.stringify(event)));
+  assert.equal(result.failures[0]?.kind, 'uncertain'); assert.equal(result.files.length, 0);
+});
+
+test('all failed batch does not prevent next batch', async () => {
+  const orders = Array.from({length: 51}, (_, i) => `O${i}`);
+  let calls = 0;
+  const result = await run(orders, async (_url, init) => {
+    const batch = JSON.parse(String(init.body)).orderNos as string[];
+    if (++calls === 1) return new Response(JSON.stringify({type:'error', code:'NO_DOCUMENT_GENERATED', failures: batch.map(orderNo => ({orderNo, error:'ORDER_NOT_FOUND'}))}));
+    return success(batch);
+  });
+  assert.equal(result.failures.length, 50); assert.equal(result.generated.length, 1);
+});

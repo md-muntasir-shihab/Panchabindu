@@ -108,3 +108,18 @@ test('bulk rejects invalid date, batch and oversized requests', async () => {
   await assert.rejects(buildOrderPrintBulkPdf({ batchDate: '20261208', batchNumber: 0, orders: [] }));
   await assert.rejects(buildOrderPrintBulkPdf({ batchDate: '20261208', orders: Array(51).fill({}) }));
 });
+
+test('an oversized sticker fails only that order rather than printing overlapping data', async () => {
+  const result = await buildOrderPrintBulkPdf({
+    batchDate: '20261208', separateOnly: true,
+    orders: [
+      { orderNo: 'PB-1', document: { page1: { ...tinyPage1, address: { ...tinyPage1.address, streetAddress: 'LONGADDRESS'.repeat(300) } }, page2: page2('PB-1') } },
+      { orderNo: 'PB-2', document: { page1: { ...tinyPage1, orderNo: 'PB-2' }, page2: page2('PB-2') } },
+    ],
+  });
+  assert.deepEqual(result.generated.map((entry) => entry.orderNo), ['PB-2']);
+  assert.equal(result.failures.length, 1);
+  assert.equal(result.failures[0]?.orderNo, 'PB-1');
+  assert.match(result.failures[0]!.error, /sticker fields are too long/i);
+  assert.equal(result.pdfBytes.length, 0);
+});
