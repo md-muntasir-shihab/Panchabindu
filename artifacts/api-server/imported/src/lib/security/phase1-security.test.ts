@@ -20,6 +20,7 @@ import {
   generateTotpCode,
   generateUniqueTotpSecret,
   hashPassword,
+  isAuthBypassEnabled,
   requestCustomerPhoneOtp,
   resetRateLimitsForTest,
   revokeAdminSession,
@@ -52,6 +53,38 @@ import {
   hasModulePermission,
   WEBHOOK_SERVICE_CONTEXT,
 } from '../../types/permissions';
+
+test('auth bypass is fail-closed and requires an exact non-production opt-in', () => {
+  const env = process.env as Record<string, string | undefined>;
+  const previousNodeEnv = env.NODE_ENV;
+  const previousBypass = env.PANCHABINDU_BYPASS_AUTH;
+  const previousIsolatedPreview = env.PANCHABINDU_ISOLATED_PREVIEW;
+  try {
+    env.NODE_ENV = 'development';
+    delete env.PANCHABINDU_ISOLATED_PREVIEW;
+    delete env.PANCHABINDU_BYPASS_AUTH;
+    assert.equal(isAuthBypassEnabled(), false);
+    env.PANCHABINDU_BYPASS_AUTH = '0';
+    assert.equal(isAuthBypassEnabled(), false);
+    env.PANCHABINDU_BYPASS_AUTH = 'true';
+    assert.equal(isAuthBypassEnabled(), false);
+    env.PANCHABINDU_BYPASS_AUTH = '1';
+    assert.equal(isAuthBypassEnabled(), false);
+    env.PANCHABINDU_ISOLATED_PREVIEW = '1';
+    assert.equal(isAuthBypassEnabled(), true);
+    env.NODE_ENV = 'test';
+    assert.equal(isAuthBypassEnabled(), false);
+    env.NODE_ENV = 'production';
+    assert.equal(isAuthBypassEnabled(), false);
+  } finally {
+    if (previousNodeEnv === undefined) delete env.NODE_ENV;
+    else env.NODE_ENV = previousNodeEnv;
+    if (previousBypass === undefined) delete env.PANCHABINDU_BYPASS_AUTH;
+    else env.PANCHABINDU_BYPASS_AUTH = previousBypass;
+    if (previousIsolatedPreview === undefined) delete env.PANCHABINDU_ISOLATED_PREVIEW;
+    else env.PANCHABINDU_ISOLATED_PREVIEW = previousIsolatedPreview;
+  }
+});
 
 test('authenticated admin mutations require the session CSRF token', () => {
   const session = createAdminSession({

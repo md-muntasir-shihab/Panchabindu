@@ -12,7 +12,7 @@
 | Backend API | Express 5 + adapted route handlers + Pino logger | Express `5.3.0` (`artifacts/api-server`) |
 | Persistence | Dual-mode runtime store: local JSON fixture in sandbox/dev preview (`scripts/src/sandbox-fixture-app.mjs`) or PostgreSQL/Supabase (`DATABASE_URL`) in production | `artifacts/api-server/imported/src/lib/db/*` |
 | Shared Packages | `@workspace/api-server`, `@workspace/panchabindu`, `@workspace/scripts`, `lib/*` | pnpm workspaces + `pnpm-lock.yaml` |
-| Dev Preview Server | `node scripts/src/preview.mjs` (proxies SPA + Express API) | Strict auth by default (`PANCHABINDU_BYPASS_AUTH` defaults to `'0'`; bypass disabled outright on the shared preview port 3000); exits if `NODE_ENV=production` or `VERCEL` |
+| Dev Preview Server | `node scripts/src/preview.mjs` (proxies SPA + Express API) | Strict auth by default; bypass requires both isolated-preview context and exact `PANCHABINDU_BYPASS_AUTH='1'` on a non-3000 disposable preview, is disabled outright on shared port 3000, and is always disabled by direct/root start paths; exits if `NODE_ENV=production` or `VERCEL` |
 | Language & Currency | Bilingual `BN` (default) / `EN`, currency `BDT` stored in integer `poisha` (`100 poisha = 1 BDT`) | `artifacts/panchabindu/src/lib/storefront/*` |
 
 ## 1.1 Environment Capability Report & .env Safety Gate (2026-12-01)

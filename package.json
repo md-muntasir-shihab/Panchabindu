@@ -30,6 +30,8 @@
     "audit:osv": "osv-scanner --lockfile=pnpm-lock.yaml",
     "audit:lhci": "lhci collect",
     "test:home:api": "node --test scripts/src/home-audit-api.test.mjs",
+    "test:preview": "pnpm --filter @workspace/scripts run test:preview",
+    "test:start-auth": "node --test scripts/src/start-server-auth.test.mjs",
     "test:hero": "node --test scripts/src/hero-banner-stability.test.mjs",
     "test:home:browser": "node scripts/src/home-audit-browser.mjs",
     "test:orders:api": "node --test scripts/src/admin-orders-audit-api.test.mjs scripts/src/crm-blacklist-enforcement.test.mjs",

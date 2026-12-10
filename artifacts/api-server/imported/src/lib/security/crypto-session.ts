@@ -343,7 +343,8 @@ export function isAuthBypassEnabled(): boolean {
   return (
     process.env.NODE_ENV !== 'production' &&
     process.env.NODE_ENV !== 'test' &&
-    process.env.PANCHABINDU_BYPASS_AUTH !== '0'
+    process.env.PANCHABINDU_ISOLATED_PREVIEW === '1' &&
+    process.env.PANCHABINDU_BYPASS_AUTH === '1'
   );
 }
 

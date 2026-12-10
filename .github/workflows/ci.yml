@@ -40,6 +40,12 @@ jobs:
       - name: Lint artifacts (ESLint)
         run: pnpm run lint
 
+      - name: Install Chromium for preview regression
+        run: pnpm --filter @workspace/scripts exec playwright install --with-deps chromium
+
+      - name: Strict-auth disposable preview regression
+        run: pnpm run test:preview
+
       - name: Build the API bundle
         run: pnpm run build --workspace=@workspace/api-server
 
@@ -122,6 +128,9 @@ jobs:
 
       - name: Build the storefront bundle
         run: pnpm run build --workspace=@workspace/panchabindu
+
+      - name: Root start server strict-auth regression
+        run: pnpm run test:start-auth
 
   secrets:
     name: Secret scan

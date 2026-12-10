@@ -1,5 +1,9 @@
 # Audit Ledger
 
+## P1 auth-bypass regression fix (2026-12-10)
+
+`PANCHABINDU_BYPASS_AUTH` fail-open regression: the earlier fix `db9d4b1` was reverted by the `cab448f` merge, so the disposable preview (`scripts/src/preview.mjs`) and root `server.ts` again defaulted bypass to enabled, and the shared `isAuthBypassEnabled` helper (`crypto-session.ts`) treated an unset flag as enabled. Resolved on `audit/preview-auth-default-2026-12-10` with a strict three-layer contract: (1) new `scripts/src/auth-bypass-policy.mjs` (`resolveAuthBypassPolicy`) — strict by default, opt-in only on the exact value `1`, hard-blocked on shared port 3000; (2) `isAuthBypassEnabled` is fail-closed and additionally requires the isolated-preview marker `PANCHABINDU_ISOLATED_PREVIEW=1`, so the flag alone never enables bypass; (3) root `server.ts` seeds random 256-bit admin/vendor bootstrap passwords and ignores any bypass flag. Regressions covered by `test:preview` (policy matrix + 401 on admin/workspace), `test:start-auth` (root-launcher 401 + stderr), extended `phase1-security` env matrix, and `unit-test-isolation` env cleanup list. Docs: `README.md` + `00-system-map.md` strict-auth contract.
+
 ## Admin ERP full test-and-fix (2026-12-10)
 
 `/admin` — all 14 consolidated tabs and the 40 sub-tabs inside them: **TESTED & FIXED** on `audit/admin-full-test-fix-2026-12-10` (baseline commit `e6a7c3a`); nothing deployed or pushed. Twelve defects fixed (AD-01…AD-12, two of them P1: the bulk-import tab could never import, and saving e-mail settings silently re-enabled muted events). `test:orders:browser`, `test:print:browser`, `test:catalog:browser`, `test:vendors:browser` and the new `test:admin:panel` sweep are green; `test:admin:contracts` + `test:admin:api` (22 tests) are new. Full evidence: `pages/admin-full-test-fix-2026-12-10.md`.

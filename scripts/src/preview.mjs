@@ -7,6 +7,7 @@ import { fork } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { resolveAuthBypassPolicy } from './auth-bypass-policy.mjs';
 
 if (process.env.NODE_ENV === 'production' || process.env.VERCEL || process.env.VERCEL_ENV) {
   console.error('The disposable preview cannot run as a production or Vercel server.');
@@ -18,7 +19,16 @@ if (!/^\d+$/.test(rawPort) || Number(rawPort) > 65535) {
   process.exit(1);
 }
 const requestedBypass = process.env.PANCHABINDU_BYPASS_AUTH;
-const bypassAuth = requestedBypass ?? '1';
+const bypassPolicy = resolveAuthBypassPolicy({
+  requestedValue: requestedBypass,
+  port: rawPort,
+  allowExplicitOptIn: true,
+});
+if (bypassPolicy.blockedReason === 'shared-preview-port') {
+  console.error(
+    'PANCHABINDU_BYPASS_AUTH ignored on port 3000: auth bypass is disabled on the shared preview surface.',
+  );
+}
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(import.meta.url);
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'panchabindu-preview-'));
@@ -44,7 +54,9 @@ const child = fork(path.join(root, 'scripts/src/sandbox-fixture-app.mjs'), [], {
     PANCHABINDU_PERSISTENCE: 'json',
     PANCHABINDU_ENABLE_SANDBOX_AUTH: '1',
     PANCHABINDU_SANDBOX_DISABLE_2FA: '1',
-    PANCHABINDU_BYPASS_AUTH: bypassAuth,
+    // Strict-auth unless an isolated preview on a non-shared port explicitly
+    // opts in with PANCHABINDU_BYPASS_AUTH=1.
+    PANCHABINDU_BYPASS_AUTH: bypassPolicy.value,
     PANCHABINDU_SANDBOX_ADMIN_USERNAME: 'preview_admin',
     PANCHABINDU_SANDBOX_ADMIN_PASSWORD: secret(),
     PANCHABINDU_SANDBOX_VENDOR_PASSWORD: secret(),
