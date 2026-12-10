@@ -30,6 +30,10 @@ export default [
       'security/detect-object-injection': 'off',
       '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
       '@typescript-eslint/no-explicit-any': 'warn',
+      // A scrollable table/code region must be keyboard-focusable (axe
+      // `scrollable-region-focusable`); `role="region"` + `tabIndex={0}` is the
+      // WAI-ARIA pattern for it, so allow that role next to the default `tabpanel`.
+      'jsx-a11y/no-noninteractive-tabindex': ['error', { roles: ['tabpanel', 'region'] }],
     },
   },
 ];

@@ -682,7 +682,7 @@ export function CourierBulkCsvPanel({
           )}
         </div>
 
-        <div className="overflow-x-auto">
+        <div tabIndex={0} role="region" className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-border bg-bg text-[11px] font-bold text-ink">

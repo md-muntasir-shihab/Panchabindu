@@ -198,7 +198,7 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
           <div className="border-b border-border px-3 py-2">
             <h4 className="text-xs font-bold text-ink">{t('ভেন্ডর অনুযায়ী রোল-আপ', 'Per-vendor roll-up')}</h4>
           </div>
-          <div className="overflow-x-auto">
+          <div tabIndex={0} role="region" className="overflow-x-auto">
             <table className="w-full min-w-[820px] text-left text-xs">
               <thead className="text-muted">
                 <tr>
@@ -371,7 +371,7 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
             }
           />
         ) : (
-          <div className="overflow-x-auto">
+          <div tabIndex={0} role="region" className="overflow-x-auto">
             <table className="w-full min-w-[1180px] text-left text-xs">
               <thead className="bg-surface text-muted">
                 <tr>

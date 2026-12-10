@@ -272,8 +272,24 @@ function attachIframePrintSpy(page, forceNoZoomSupport = false) {
   }, forceNoZoomSupport);
 }
 
-async function main() {
-  const externalBase = process.env.TEST_BASE_URL || '';
+// The queue's native-print trigger reads "Print A4 (n)" / "A4 প্রিন্ট (n)" and
+// stays disabled until at least one slip is selected. Thermal/A4 layout switches
+// were retired, so there is no layout select to drive any more.
+const PRINT_A4_TRIGGER = /^(?:Print A4|A4 প্রিন্ট) \([^)]*\)$/;
+const SELECT_ALL_TRIGGER = /^(?:Select all|সব সিলেক্ট) \([^)]*\)$/;
+
+async function triggerQueuePrint(page) {
+  const printBtn = page.locator('button', { hasText: PRINT_A4_TRIGGER }).first();
+  await printBtn.waitFor({ state: 'visible', timeout: 10_000 });
+  if (!(await printBtn.isEnabled())) {
+    await page.locator('button', { hasText: SELECT_ALL_TRIGGER }).first().click();
+    await page.waitForTimeout(150);
+  }
+  assert.equal(await printBtn.isEnabled(), true, 'Print A4 must be enabled once a slip is selected');
+  await printBtn.click();
+}
+
+async function main() {  const externalBase = process.env.TEST_BASE_URL || '';
   const server = externalBase ? null : await startDisposableServer();
   const baseUrl = externalBase || server.baseUrl;
   const adminPassword = externalBase ? ADMIN_PASS : await prepareAdminCredentials(baseUrl);
@@ -321,10 +337,26 @@ async function main() {
                 const rect = el.getBoundingClientRect();
                 if (rect.width === 0 || rect.height === 0) return;
                 if (rect.height < 43.5) {
+                  // A bare tag + height is not enough to locate the owning component
+                  // in a panel with dozens of buttons — record a short structural path.
+                  const describe = (node) =>
+                    node.tagName.toLowerCase() +
+                    (node.id ? `#${node.id}` : '') +
+                    (node.getAttribute('data-testid') ? `[data-testid=${node.getAttribute('data-testid')}]` : '');
+                  const path = [];
+                  for (let node = el, i = 0; node && i < 4; node = node.parentElement, i += 1) {
+                    path.unshift(describe(node));
+                  }
                   smallTargets.push({
                     tag: el.tagName,
+                    type: el.getAttribute('type') || '',
                     h: Math.round(rect.height),
-                    label: (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 35),
+                    w: Math.round(rect.width),
+                    label:
+                      (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40) ||
+                      el.getAttribute('aria-label') ||
+                      '',
+                    path: path.join(' > '),
                   });
                 }
               });
@@ -337,7 +369,10 @@ async function main() {
         if (metrics.smallTargets.length > 0) failures.push(`${vp.name}: touch targets < 44px: ${JSON.stringify(metrics.smallTargets)}`);
         if (errors.length > 0) failures.push(`${vp.name}: runtime errors: ${errors.join(' | ')}`);
         console.log(
-          `  [${metrics.overflowPx === 0 && metrics.smallInputs.length === 0 && metrics.smallTargets.length === 0 && errors.length === 0 ? 'PASS' : 'FAIL'}] ${vp.name}: overflow=${metrics.overflowPx}px, smallInputs=${metrics.smallInputs.length}, smallTargets=${metrics.smallTargets.length}, errors=${errors.length}`
+          `  [${metrics.overflowPx === 0 && metrics.smallInputs.length === 0 && metrics.smallTargets.length === 0 && errors.length === 0 ? 'PASS' : 'FAIL'}] ${vp.name}: overflow=${metrics.overflowPx}px, smallInputs=${metrics.smallInputs.length}, smallTargets=${metrics.smallTargets.length}, errors=${errors.length}` +
+            (metrics.smallInputs.length ? ` ${JSON.stringify(metrics.smallInputs)}` : '') +
+            (metrics.smallTargets.length ? ` ${JSON.stringify(metrics.smallTargets)}` : '') +
+            (errors.length ? ` ${JSON.stringify(errors)}` : '')
         );
         await context.close();
       }
@@ -397,8 +432,7 @@ async function main() {
       }
 
       // Trigger native Print with transform fallback enabled
-      const printBtn = page.locator('button', { hasText: /Print A4 Slips|Print 4×6 Thermal|A4 ইনভয়েস প্রিন্ট/i }).first();
-      await printBtn.click();
+      await triggerQueuePrint(page);
       await page.waitForTimeout(1500);
       const printedFallbackCount = await page.evaluate(() => window.__printedFrames);
       if (printedFallbackCount < 1) {
@@ -407,12 +441,21 @@ async function main() {
         console.log(`  [PASS] executeNativeSlipPrint transform fallback invoked print() (${printedFallbackCount}x)`);
       }
 
-      // Switch to 4x6 Thermal & run Axe
-      const layoutSelect = page.locator('select[id$="-queue-layout"]');
-      await layoutSelect.selectOption('thermal_4x6');
+      // The queue is A4-only since the thermal layouts were retired: exercise the sort
+      // and courier filters instead, then re-run Axe on the filtered queue.
+      assert.equal(
+        await page.locator('select[id$="-queue-layout"]').count(),
+        0,
+        'Print queue must not expose a retired thermal/A4 layout switch'
+      );
+      const sortSelect = page.locator('select[id$="-queue-sort"]');
+      await sortSelect.selectOption('cod_desc');
+      const courierSelect = page.locator('select[id$="-queue-courier"]');
+      await courierSelect.selectOption('manual');
       await page.waitForTimeout(300);
-      await runAxe(page, 'print-queue-thermal-4x6');
-      await layoutSelect.selectOption('a4_3part');
+      await runAxe(page, 'print-queue-filtered');
+      await courierSelect.selectOption('ALL');
+      await sortSelect.selectOption('newest');
       await page.waitForTimeout(250);
 
       // Search XSS probe + Clear filters recovery
@@ -463,7 +506,7 @@ async function main() {
         await reprintBtn.click();
         await page.waitForTimeout(300);
         const searchValAfterReprint = await page.locator('input[id$="-queue-search"]').inputValue();
-        const isPrintEnabled = await page.locator('button', { hasText: /Print A4 Slips|A4 ইনভয়েস প্রিন্ট/i }).first().isEnabled();
+        const isPrintEnabled = await page.locator('button', { hasText: PRINT_A4_TRIGGER }).first().isEnabled();
         if (searchValAfterReprint !== '' || !isPrintEnabled) {
           failures.push('Print History Reprint button did not clear search filter or enable print');
         } else {
@@ -513,8 +556,7 @@ async function main() {
         await attachIframePrintSpy(page, false);
         await navigateToPrintEngine(page, baseUrl, adminPassword, false);
         await runAxe(page, `${name}-print-queue`);
-        const pBtn = page.locator('button', { hasText: /Print A4 Slips|Print 4×6 Thermal|A4 ইনভয়েস প্রিন্ট/i }).first();
-        await pBtn.click();
+        await triggerQueuePrint(page);
         await page.waitForTimeout(1800);
         const count = await page.evaluate(() => window.__printedFrames);
         if (count < 1) {

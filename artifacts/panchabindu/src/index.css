@@ -19,6 +19,8 @@
   --color-warning: var(--color-warning);
   --color-danger: var(--color-danger);
   --color-info: var(--color-info);
+  --color-success-ink: var(--color-success-ink);
+  --color-warning-ink: var(--color-warning-ink);
   --color-accent: var(--store-accent);
   --color-accent-soft: var(--store-accent-soft);
 

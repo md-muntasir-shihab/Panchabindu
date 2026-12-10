@@ -24,6 +24,15 @@
   --color-danger: #B91C1C;
   --color-info: #1D4ED8; /* WCAG AA >= 4.5:1 on bg-bg, bg-surface, and bg-info/10 */
 
+  /* 2a. Status "ink" tokens — small text on the /10 tinted chip of the same tone.
+     The base status colors are tuned for solid fills and icons; as text on a
+     status/10 tint they fall below AA (success 4.4:1, warning 3.5:1 on white).
+     Ink values clear 4.5:1 both on bg-bg and on their own tint:
+       success-ink 7.1:1 on bg-bg, 6.2:1 on bg-success/10
+       warning-ink 9.1:1 on bg-bg, 7.9:1 on bg-warning/10 */
+  --color-success-ink: #166534;
+  --color-warning-ink: #78350F;
+
   /* 2b. Botanical Editorial — Storefront Design Tokens (Variation 2) */
   --store-bg: #FDFCF8;
   --store-surface: #F9F8F3;
@@ -108,6 +117,9 @@
   --color-border: #27272A;
   --color-ink: #FAFAFA;
   --color-muted: #A1A1AA;
+  /* The light ink values are too dark to read on a dark surface. */
+  --color-success-ink: #4ADE80;
+  --color-warning-ink: #FCD34D;
   --store-bg: var(--color-bg);
   --store-surface: var(--color-surface);
   --store-text: var(--color-ink);

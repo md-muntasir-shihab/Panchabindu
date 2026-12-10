@@ -34,7 +34,12 @@ const server = http.createServer((req, res) => {
 });
 await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
 process.env.RESEND_API_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-after(() => server.close());
+after(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  // Leave the fixture before deleting it — Windows refuses to remove a live cwd.
+  process.chdir(os.tmpdir());
+  fs.rmSync(fixture, { recursive: true, force: true });
+});
 
 const { getMaskedCredentialsList, readIntegrationSecret, saveOrRevokeEncryptedCredential } = await import(
   '../admin/phase4c-service'
@@ -152,6 +157,40 @@ test('an order status change emails the owner and honours the per-event toggle',
   const beforeToggle = received.length;
   await sendOrderStatusEmail({ orderNo, previousStatus: 'packed', actorUsername: 'admin' });
   assert.equal(received.length, beforeToggle, 'a disabled event sends nothing');
+});
+
+test('omitting events keeps the stored toggles and a partial patch only touches named keys', () => {
+  // State left by the previous test: ORDER_SHIPPED is off, every other event is on.
+  const sender = {
+    enabled: true,
+    adminEmail: 'owner@example.com',
+    fromEmail: 'orders@example.com',
+  };
+
+  // 1. A save that only changes the sender must not re-enable a muted event.
+  const kept = updateNotificationEmailSettings(superAdmin, { ...sender });
+  assert.equal(kept.success, true);
+  assert.equal(kept.settings.events.ORDER_SHIPPED, false, 'omitted events keep the stored toggles');
+  assert.equal(kept.settings.events.ORDER_CONFIRMED, true);
+  assert.equal(getNotificationEmailSettings().events.ORDER_SHIPPED, false, 'toggles survive the read path');
+
+  // 2. A partial patch flips only the keys it names.
+  const patched = updateNotificationEmailSettings(superAdmin, {
+    ...sender,
+    events: { ORDER_CANCELLED: false },
+  });
+  assert.equal(patched.success, true);
+  assert.equal(patched.settings.events.ORDER_CANCELLED, false);
+  assert.equal(patched.settings.events.ORDER_SHIPPED, false, 'unnamed toggles keep their stored value');
+  assert.equal(patched.settings.events.ORDER_CONFIRMED, true);
+
+  // 3. Naming a key explicitly still turns it back on.
+  const restored = updateNotificationEmailSettings(superAdmin, {
+    ...sender,
+    events: { ORDER_SHIPPED: true, ORDER_CANCELLED: true },
+  });
+  assert.equal(restored.settings.events.ORDER_SHIPPED, true);
+  assert.equal(restored.settings.events.ORDER_CANCELLED, true);
 });
 
 test('a provider rejection is recorded in the delivery log instead of throwing', async () => {

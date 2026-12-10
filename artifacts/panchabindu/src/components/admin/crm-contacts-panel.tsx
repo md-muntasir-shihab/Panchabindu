@@ -830,7 +830,7 @@ export function CrmContactsPanel({
           role="status"
           className={`rounded-[var(--radius-md)] border px-3.5 py-2.5 text-xs font-medium ${
             feedback.tone === 'success'
-              ? 'border-success/40 bg-success/10 text-success'
+              ? 'border-success/40 bg-success/10 text-success-ink'
               : 'border-danger/40 bg-danger/10 text-danger'
           }`}
         >
@@ -877,7 +877,7 @@ export function CrmContactsPanel({
                     key={key}
                     type="button"
                     onClick={() => setSegment(key)}
-                    className={`min-h-[40px] px-3 rounded-[var(--radius-md)] border transition-colors whitespace-nowrap shrink-0 ${
+                    className={`min-h-[44px] lg:min-h-[40px] px-3 rounded-[var(--radius-md)] border transition-colors whitespace-nowrap shrink-0 ${
                       segment === key
                         ? 'border-ink bg-ink text-bg font-medium'
                         : 'border-border bg-surface text-muted hover:text-ink'
@@ -893,7 +893,7 @@ export function CrmContactsPanel({
                 <select
                   value={districtFilter}
                   onChange={(e) => setDistrictFilter(e.target.value)}
-                  className="min-h-[40px] px-3 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-xs text-ink focus:outline-none focus:border-ink"
+                  className="min-h-[44px] lg:min-h-[40px] px-3 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-xs text-ink focus:outline-none focus:border-ink"
                 >
                   <option value="all">{t('সব জেলা', 'All Districts')}</option>
                   {districtOptions.map((dist) => (
@@ -909,7 +909,7 @@ export function CrmContactsPanel({
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as SortOption)}
-                  className="min-h-[40px] px-3 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-xs text-ink focus:outline-none focus:border-ink"
+                  className="min-h-[44px] lg:min-h-[40px] px-3 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-xs text-ink focus:outline-none focus:border-ink"
                 >
                   <option value="recent">{t('সর্বশেষ অ্যাক্টিভিটি', 'Recent Activity')}</option>
                   <option value="spend_desc">{t('সর্বোচ্চ ক্রয় (LTV)', 'Highest Spend')}</option>
@@ -922,7 +922,7 @@ export function CrmContactsPanel({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="min-h-[40px]"
+                className="min-h-[44px] lg:min-h-[40px]"
                 disabled={filteredContacts.length === 0}
                 onClick={() =>
                   downloadCsv('crm-contacts.csv', [
@@ -1020,7 +1020,7 @@ export function CrmContactsPanel({
               </div>
 
               {/* Desktop Table (>= sm) */}
-              <div className="hidden sm:block border border-border rounded-[var(--radius-md)] bg-surface overflow-x-auto">
+              <div tabIndex={0} role="region" className="hidden sm:block border border-border rounded-[var(--radius-md)] bg-surface overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-border text-muted bg-bg/60">
@@ -1198,7 +1198,7 @@ export function CrmContactsPanel({
                   key={key}
                   type="button"
                   onClick={() => setCartFilter(key)}
-                  className={`min-h-[40px] px-3 rounded-[var(--radius-md)] border transition-colors ${
+                  className={`min-h-[44px] lg:min-h-[40px] px-3 rounded-[var(--radius-md)] border transition-colors ${
                     cartFilter === key
                       ? 'border-ink bg-ink text-bg font-medium'
                       : 'border-border bg-surface text-muted hover:text-ink'
@@ -1291,7 +1291,7 @@ export function CrmContactsPanel({
                           target="_blank"
                           rel="noopener noreferrer"
                           onClick={() => void handleRecordCartReminder(cart, 'wa_me')}
-                          className="inline-flex min-h-[40px] items-center gap-1 px-3 rounded-[var(--radius-md)] border border-border bg-bg text-xs font-medium text-ink hover:bg-surface whitespace-nowrap"
+                          className="inline-flex min-h-[44px] lg:min-h-[40px] items-center gap-1 px-3 rounded-[var(--radius-md)] border border-border bg-bg text-xs font-medium text-ink hover:bg-surface whitespace-nowrap"
                         >
                           WhatsApp
                           <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -1299,7 +1299,7 @@ export function CrmContactsPanel({
                         <a
                           href={cart.smsRecoveryLink}
                           onClick={() => void handleRecordCartReminder(cart, 'sms')}
-                          className="inline-flex min-h-[40px] items-center gap-1 px-3 rounded-[var(--radius-md)] border border-border bg-bg text-xs font-medium text-ink hover:bg-surface whitespace-nowrap"
+                          className="inline-flex min-h-[44px] lg:min-h-[40px] items-center gap-1 px-3 rounded-[var(--radius-md)] border border-border bg-bg text-xs font-medium text-ink hover:bg-surface whitespace-nowrap"
                         >
                           SMS
                         </a>
@@ -1307,7 +1307,7 @@ export function CrmContactsPanel({
                           type="button"
                           size="sm"
                           variant="primary"
-                          className="min-h-[40px] whitespace-nowrap"
+                          className="min-h-[44px] lg:min-h-[40px] whitespace-nowrap"
                           disabled={busyKey === `rec:${cart.cartId}` || isCartBlacklisted}
                           title={
                             isCartBlacklisted
@@ -1361,7 +1361,7 @@ export function CrmContactsPanel({
                   value={blacklistSearch}
                   onChange={(e) => setBlacklistSearch(e.target.value)}
                   placeholder={t('নম্বর বা কারণ খুঁজুন...', 'Search phone or reason...')}
-                  className="w-full min-h-[40px] pl-9 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-base md:text-xs text-ink focus:outline-none focus:border-ink"
+                  className="w-full min-h-[44px] lg:min-h-[40px] pl-9 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-base md:text-xs text-ink focus:outline-none focus:border-ink"
                 />
               </div>
             )}
@@ -1459,7 +1459,7 @@ export function CrmContactsPanel({
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="min-h-[40px]"
+                        className="min-h-[44px] lg:min-h-[40px]"
                         onClick={() => openCustomerProfile(norm)}
                       >
                         {t('৩৬০ প্রোফাইল', 'View 360')}
@@ -1469,7 +1469,7 @@ export function CrmContactsPanel({
                           type="button"
                           size="sm"
                           variant="outline"
-                          className="min-h-[40px]"
+                          className="min-h-[44px] lg:min-h-[40px]"
                           disabled={busyKey === `bl:${norm}`}
                           onClick={() => void handleBlacklistMutation(phone, 'remove')}
                         >

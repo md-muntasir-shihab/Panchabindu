@@ -727,7 +727,7 @@ export function MessageHistoryPanel({
                     onClick={() => void handleSend()}
                     isLoading={sendBusy}
                     disabled={sendBusy || !draft.trim() || (gateway !== null && (!gateway.configured || gateway.stopped))}
-                    aria-label={t('Android SIM দিয়ে পাঠান', 'Send via Android SIM')}
+                    aria-label={t('SIM দিয়ে পাঠান (Android)', 'Send via SIM (Android)')}
                   >
                     {!sendBusy && <Send className="w-4 h-4" aria-hidden="true" />}
                     {t('SIM দিয়ে পাঠান', 'Send via SIM')}

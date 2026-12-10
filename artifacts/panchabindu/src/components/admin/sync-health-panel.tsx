@@ -788,7 +788,7 @@ export function SyncHealthPanel({
                         key={key}
                         type="button"
                         onClick={() => setCategoryFilter(key)}
-                        className={`min-h-[40px] px-3 py-1 rounded-[var(--radius-sm)] border text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                        className={`min-h-[44px] lg:min-h-[40px] px-3 py-1 rounded-[var(--radius-sm)] border text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                           categoryFilter === key
                             ? 'bg-ink text-bg border-ink font-semibold'
                             : 'bg-bg text-ink border-border hover:border-ink'
@@ -812,7 +812,7 @@ export function SyncHealthPanel({
                           key={st}
                           type="button"
                           onClick={() => setStatusFilter(st)}
-                          className={`min-h-[36px] px-2.5 rounded-[var(--radius-sm)] whitespace-nowrap shrink-0 cursor-pointer font-medium transition-colors ${
+                          className={`min-h-[44px] lg:min-h-[36px] px-2.5 rounded-[var(--radius-sm)] whitespace-nowrap shrink-0 cursor-pointer font-medium transition-colors ${
                             statusFilter === st ? 'bg-ink text-bg' : 'text-muted hover:text-ink'
                           }`}
                         >
@@ -832,7 +832,7 @@ export function SyncHealthPanel({
                         placeholder={t('চেক খুঁজুন...', 'Search checks...')}
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full min-h-[40px] pl-8 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
+                        className="w-full min-h-[44px] lg:min-h-[40px] pl-8 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-ink text-base md:text-xs"
                       />
                     </div>
                   </div>
@@ -1101,7 +1101,7 @@ export function SyncHealthPanel({
                           )}
                         </Button>
                       </div>
-                      <pre className="p-3 text-[11px] font-mono overflow-x-auto text-ink leading-relaxed">
+                      <pre tabIndex={0} role="region" className="p-3 text-[11px] font-mono overflow-x-auto text-ink leading-relaxed">
                         {APPS_SCRIPT_CODE_GS}
                       </pre>
                     </div>

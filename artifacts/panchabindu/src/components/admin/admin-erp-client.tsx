@@ -2834,7 +2834,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 setProfileSheetOpen(true);
               }}
               title={locale === 'bn' ? 'প্রোফাইল, পাসওয়ার্ড ও 2FA সেটিংস' : 'Profile, Password & 2FA Settings'}
-              aria-label={locale === 'bn' ? 'প্রোফাইল ও 2FA সেটিংস খুলুন' : 'Open Profile & 2FA Settings'}
+              // Deliberately no aria-label: it replaced the visible name/handle as the
+              // accessible name (WCAG 2.5.3 label-in-name). The sr-only suffix below
+              // adds the action while the visible text stays part of the name.
               className={`w-full text-left flex items-center gap-2.5 rounded-xl border border-emerald-500/25 bg-surface/90 px-3 py-2.5 shadow-xs transition-colors hover:border-emerald-500/60 hover:bg-surface cursor-pointer ${
                 isSidebarCollapsed ? 'justify-center px-1.5' : ''
               }`}
@@ -2863,6 +2865,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   </div>
                 </div>
               )}
+              <span className="sr-only">
+                {locale === 'bn'
+                  ? ' — প্রোফাইল, পাসওয়ার্ড ও 2FA সেটিংস খুলুন'
+                  : ' — open profile, password & 2FA settings'}
+              </span>
             </button>
           </div>
         </div>
@@ -4796,7 +4803,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                               n.severity === 'danger'
                                 ? 'bg-danger/10 text-danger border border-danger/20'
                                 : n.severity === 'warning'
-                                ? 'bg-warning/10 text-warning border border-warning/20'
+                                ? 'bg-warning/10 text-warning-ink border border-warning/20'
                                 : 'bg-info/10 text-info border border-info/20'
                             }`}
                           >

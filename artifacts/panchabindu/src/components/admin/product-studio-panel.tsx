@@ -1254,7 +1254,7 @@ export function ProductManagementStudioPanel({
           {/* Product Table — one row per product, one sub-row per variant so
               "কোন ভ্যারিয়েন্টের কত পিস আছে" is answered on sight instead of
               behind an aggregate number. */}
-          <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-border bg-surface shadow-[var(--shadow-sm)]">
+          <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-lg)] border border-border bg-surface shadow-[var(--shadow-sm)]">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-border text-muted">
@@ -1305,8 +1305,8 @@ export function ProductManagementStudioPanel({
                       rollup.state === 'out'
                         ? 'bg-danger/10 text-danger border-danger/35'
                         : rollup.state === 'low'
-                        ? 'bg-warning/10 text-warning border-warning/35'
-                        : 'bg-success/10 text-success border-success/35';
+                        ? 'bg-warning/10 text-warning-ink border-warning/35'
+                        : 'bg-success/10 text-success-ink border-success/35';
 
                     return (
                       <tr key={p.productId} className="align-top transition-colors">
@@ -1337,9 +1337,9 @@ export function ProductManagementStudioPanel({
                                   data-testid={`product-status-${visibility.key}`}
                                   className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
                                     visibility.key === 'visible'
-                                      ? 'border-success/35 bg-success/10 text-success'
+                                      ? 'border-success/35 bg-success/10 text-success-ink'
                                       : visibility.key === 'draft'
-                                      ? 'border-warning/35 bg-warning/10 text-warning'
+                                      ? 'border-warning/35 bg-warning/10 text-warning-ink'
                                       : 'border-border bg-bg text-muted'
                                   }`}
                                 >
@@ -1412,8 +1412,8 @@ export function ProductManagementStudioPanel({
                                       stock.state === 'out'
                                         ? 'border-danger/35 bg-danger/10 text-danger'
                                         : stock.state === 'low'
-                                        ? 'border-warning/35 bg-warning/10 text-warning'
-                                        : 'border-success/35 bg-success/10 text-success'
+                                        ? 'border-warning/35 bg-warning/10 text-warning-ink'
+                                        : 'border-success/35 bg-success/10 text-success-ink'
                                     }`}
                                   >
                                     {formatLocaleNumber(stock.available, locale)}{' '}
@@ -2792,7 +2792,7 @@ export function ProductManagementStudioPanel({
                     className={`${INPUT_CLASS} font-mono`}
                   />
                   {editingProduct.images.length > 0 && (
-                    <div className="flex gap-2 overflow-x-auto py-1">
+                    <div tabIndex={0} role="region" className="flex gap-2 overflow-x-auto py-1">
                       {editingProduct.images.map((img, i) => (
                         <img
                           key={`${img}-${i}`}

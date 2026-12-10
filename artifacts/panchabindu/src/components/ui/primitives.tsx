@@ -149,8 +149,8 @@ export function Badge({
 }: BadgeProps) {
   const statusStyles: Record<BadgeStatus, string> = {
     neutral: 'bg-surface text-ink border-border',
-    success: 'bg-success/10 text-success border-success/35',
-    warning: 'bg-warning/10 text-warning border-warning/35',
+    success: 'bg-success/10 text-success-ink border-success/35',
+    warning: 'bg-warning/10 text-warning-ink border-warning/35',
     danger: 'bg-danger/10 text-danger border-danger/35',
     info: 'bg-info/10 text-info border-info/35',
   };
@@ -1086,7 +1086,9 @@ export function InfoTooltip({
           e.stopPropagation();
           setOpen((prev) => !prev);
         }}
-        className="inline-flex items-center justify-center w-9 h-9 -m-1.5 rounded-full text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-ink transition-colors cursor-pointer shrink-0"
+        // 44x44 hit area on touch-sized screens (the -m-2.5 keeps the 24px layout
+        // footprint identical); 36x36 is kept for desktop pointers.
+        className="inline-flex items-center justify-center w-11 h-11 -m-2.5 lg:w-9 lg:h-9 lg:-m-1.5 rounded-full text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-ink transition-colors cursor-pointer shrink-0"
       >
         <span
           className={cn(

@@ -203,7 +203,7 @@ export function OrdersGridMinimal({
     const expanded = dayOpen[date] ?? index === 0;
     return <div className="flex items-center gap-3 px-3 py-2 bg-surface text-xs font-semibold">
       {!isVendor && <input type="checkbox" aria-label={bn ? `${date || 'তারিখ নেই'} দিনের সব অর্ডার নির্বাচন` : `Select orders for ${date || 'unknown date'}`} checked={rows.every((r) => Boolean(r.orderNo && selectedOrderNos.includes(r.orderNo)))} onChange={() => selectDay(rows)} />}
-      <button type="button" aria-expanded={expanded} onClick={() => setDayOpen((previous) => ({ ...previous, [date]: !expanded }))} className="flex-1 text-left min-h-[36px]">{expanded ? '▾' : '▸'} {date || (bn ? 'তারিখ নেই' : 'Unknown date')} · {formatLocaleNumber(count, locale)} {bn ? 'টি অর্ডার' : 'orders'}</button>
+      <button type="button" aria-expanded={expanded} onClick={() => setDayOpen((previous) => ({ ...previous, [date]: !expanded }))} className="flex-1 text-left min-h-[44px] lg:min-h-[36px]">{expanded ? '▾' : '▸'} {date || (bn ? 'তারিখ নেই' : 'Unknown date')} · {formatLocaleNumber(count, locale)} {bn ? 'টি অর্ডার' : 'orders'}</button>
     </div>;
   };
 
@@ -442,7 +442,8 @@ export function OrdersGridMinimal({
       >
         <RiskIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
         <span>{bn ? risk.labelBn : risk.labelEn}</span>
-        <span className="font-mono text-[10px] opacity-85">
+        {/* No reduced opacity: 85% drops emerald-700 to ~4.3:1 (axe color-contrast). */}
+        <span className="font-mono text-[10px]">
           ({formatLocaleNumber(risk.score, locale)})
         </span>
       </span>
@@ -986,7 +987,7 @@ export function OrdersGridMinimal({
 
           {/* Desktop Streamlined 5-Column Table */}
           <div className="hidden lg:block border border-border rounded-[var(--radius-md)] bg-bg">
-            <div className="overflow-x-auto">
+            <div tabIndex={0} role="region" className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-border bg-surface text-[11px] font-semibold text-muted">

@@ -268,7 +268,7 @@ export function StorefrontContentPanel({
                 </span>
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1 text-rose-700 dark:text-rose-400 hover:underline font-medium cursor-pointer"
+                  className="inline-flex items-center gap-1 min-h-[44px] text-rose-700 dark:text-rose-400 hover:underline font-medium cursor-pointer"
                   onClick={() =>
                     change(
                       path,
@@ -285,7 +285,7 @@ export function StorefrontContentPanel({
           ))}
           <button
             type="button"
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-bg hover:border-ink px-3 py-1.5 text-xs font-semibold text-ink cursor-pointer transition-colors"
+            className="min-h-[44px] lg:min-h-[40px] inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-bg hover:border-ink px-3 py-1.5 text-xs font-semibold text-ink cursor-pointer transition-colors"
             onClick={() => change(path, [...value, makeItem(key)])}
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -307,7 +307,7 @@ export function StorefrontContentPanel({
               {renderField(page, [...path, slug])}
               <button
                 type="button"
-                className="inline-flex items-center gap-1 text-rose-700 dark:text-rose-400 hover:underline text-xs font-medium cursor-pointer"
+                className="inline-flex items-center gap-1 min-h-[44px] text-rose-700 dark:text-rose-400 hover:underline text-xs font-medium cursor-pointer"
                 onClick={() =>
                   change(
                     path,
@@ -395,7 +395,7 @@ export function StorefrontContentPanel({
             {typeof value === 'string' && value && (
               <ImagePreview key={value} src={value} label={label(key)} bn={bn} />
             )}
-            <label className="min-h-[36px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg hover:border-ink text-xs font-medium text-ink inline-flex items-center gap-1.5 cursor-pointer">
+            <label className="min-h-[44px] lg:min-h-[36px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg hover:border-ink text-xs font-medium text-ink inline-flex items-center gap-1.5 cursor-pointer">
               <Upload className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
               <span>{bn ? 'ছবি আপলোড করুন' : 'Upload image'}</span>
               <input
@@ -489,7 +489,7 @@ export function StorefrontContentPanel({
           href="/"
           target="_blank"
           rel="noopener"
-          className="min-h-[40px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg hover:border-ink text-xs font-semibold text-ink inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          className="min-h-[44px] lg:min-h-[40px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg hover:border-ink text-xs font-semibold text-ink inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
         >
           <span>{bn ? 'স্টোর প্রিভিউ দেখুন' : 'Open storefront'}</span>
           <ExternalLink className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
@@ -524,7 +524,7 @@ export function StorefrontContentPanel({
                 key={key}
                 className="rounded-[var(--radius-md)] border border-border bg-bg p-4"
               >
-                <summary className="cursor-pointer min-h-[36px] flex items-center justify-between gap-2 font-semibold text-sm text-ink">
+                <summary className="cursor-pointer min-h-[44px] lg:min-h-[36px] flex items-center justify-between gap-2 font-semibold text-sm text-ink">
                   <span>{label(key)}</span>
                   {count !== null && (
                     <span className="font-mono text-[11px] px-2 py-0.5 rounded-[var(--radius-sm)] border border-border bg-surface text-muted tabular-nums">

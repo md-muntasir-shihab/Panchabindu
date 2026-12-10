@@ -1,5 +1,9 @@
 # Audit Ledger
 
+## Admin ERP full test-and-fix (2026-12-10)
+
+`/admin` — all 14 consolidated tabs and the 40 sub-tabs inside them: **TESTED & FIXED** on `audit/admin-full-test-fix-2026-12-10` (baseline commit `e6a7c3a`); nothing deployed or pushed. Twelve defects fixed (AD-01…AD-12, two of them P1: the bulk-import tab could never import, and saving e-mail settings silently re-enabled muted events). `test:orders:browser`, `test:print:browser`, `test:catalog:browser`, `test:vendors:browser` and the new `test:admin:panel` sweep are green; `test:admin:contracts` + `test:admin:api` (22 tests) are new. Full evidence: `pages/admin-full-test-fix-2026-12-10.md`.
+
 ## Latest Print Engine audit (2026-12-09)
 
 `/admin` print engine and customer invoice: **IN PROGRESS / NOT RELEASE-READY** on `arena/8df9a2f8-panchabindu`; the historical DONE rows below refer to earlier audits, not current release readiness. See `pages/print-engine-report.md`. Shared CI workflow changed only to run the new customer-invoice access regression; no shared business or persistence module was modified.
@@ -10,6 +14,7 @@
 
 | Page | Route | Role | Status | Audit Branch | Date |
 | --- | --- | --- | --- | --- | --- |
+| Admin ERP — Full panel test-and-fix (all 14 tabs + 40 sub-tabs, HTTP contracts) | `/admin` | Super Admin + RBAC staff | **DONE (2026-12-10)** — AD-01…AD-12 fixed; 5 browser audits + new contract/API suites green (`pages/admin-full-test-fix-2026-12-10.md`) | `audit/admin-full-test-fix-2026-12-10` | 2026-12-10 |
 | Homepage | `/` | Public Storefront Customer | **DONE** | `audit/home-2026-11-21` | 2026-11-21 |
 | Shop / Search Catalog | `/shop`, `/search` | Public Storefront Customer | PENDING (smoke-checked as consumer) | — | — |
 | Category Detail | `/category/:slug` | Public Storefront Customer | PENDING (smoke-checked as consumer) | — | — |

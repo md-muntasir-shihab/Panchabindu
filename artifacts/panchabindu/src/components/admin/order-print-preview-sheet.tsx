@@ -308,7 +308,7 @@ export function OrderPrintPreviewSheet({
 
         {/* Unified Live Preview & Printable Source — 100% identical to PrintEnginePanel */}
         {slip && (
-          <div className="overflow-x-auto pb-1">
+          <div tabIndex={0} role="region" className="overflow-x-auto pb-1">
             <PrintableSlipsDocument
               slips={[slip]}
               visibleParts={effectiveVisibleParts}

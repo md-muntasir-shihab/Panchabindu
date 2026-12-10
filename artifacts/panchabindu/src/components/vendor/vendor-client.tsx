@@ -449,7 +449,7 @@ export function VendorClient() {
                       type="button"
                       onClick={() => setShowNewPassword((v) => !v)}
                       aria-label={showNewPassword ? t('লুকান', 'Hide') : t('দেখুন', 'Show')}
-                      className="absolute right-2 bottom-1.5 w-9 h-9 flex items-center justify-center text-muted hover:text-ink cursor-pointer"
+                      className="absolute right-1 bottom-0.5 w-11 h-11 flex items-center justify-center text-muted hover:text-ink cursor-pointer"
                     >
                       {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>

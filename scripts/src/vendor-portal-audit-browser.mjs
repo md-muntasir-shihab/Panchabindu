@@ -134,7 +134,40 @@ async function loginVendor(page, baseUrl) {
   await page.waitForTimeout(400);
 }
 
+// Let entrance animations finish before measuring contrast: axe multiplies an
+// element's effective opacity into the ratio, so a row that is still fading in
+// reports false color-contrast failures. Bounded so infinite animations cannot hang.
+async function settleAnimations(page) {
+  await page.evaluate(
+    () =>
+      Promise.race([
+        Promise.all(
+          document.getAnimations().map((animation) => animation.finished.catch(() => undefined))
+        ),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
+      ])
+  );
+}
+
+// axe-core preloads cross-origin stylesheets with an XHR to read their rules. The app's
+// CSP (correctly) does not allow connect-src to fonts.googleapis.com, so every axe run
+// logs one blocked fetch from axe's own injected script — a tooling artifact that is
+// reported separately instead of being counted as an app console error.
+const AXE_CSSOM_PRELOAD_CSP =
+  /Connecting to 'https:\/\/fonts\.googleapis\.com\/[^']*' violates the following Content Security Policy directive: "connect-src/;
+const axePages = new WeakSet();
+let axePreloadNotices = 0;
+const isAppConsoleError = (page, text) => {
+  if (axePages.has(page) && AXE_CSSOM_PRELOAD_CSP.test(text)) {
+    axePreloadNotices += 1;
+    return false;
+  }
+  return true;
+};
+
 async function runAxe(page, label) {
+  axePages.add(page);
+  await settleAnimations(page);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
@@ -175,6 +208,49 @@ async function inspectLayout(page, isMobileWidth) {
   }, isMobileWidth);
 }
 
+// Vendor portal information architecture: five header tabs, and the "Earnings" tab
+// hosts three in-page sections (role="tab"). "Orders & Returns" and "Commission
+// History" were standalone header tabs before the segmented switcher replaced the
+// duplicate standalone tabs, so a header-nav lookup for them can never resolve.
+const HEADER_TABS = ['Dashboard', 'Products & History', 'Earnings', 'Support', 'Profile'];
+const EARNINGS_SECTIONS = ['Escrow & Payouts', 'Orders & Returns', 'Commission History'];
+const tab = (name) => ({ kind: 'tab', name });
+const section = (name) => ({ kind: 'section', name });
+const DESKTOP_DESTINATIONS = [
+  tab('Dashboard'),
+  tab('Products & History'),
+  ...EARNINGS_SECTIONS.map(section),
+  tab('Support'),
+  tab('Profile'),
+];
+const RESPONSIVE_DESTINATIONS = [
+  tab('Dashboard'),
+  ...EARNINGS_SECTIONS.map(section),
+  tab('Support'),
+  tab('Profile'),
+];
+
+function destinationLabel(dest) {
+  return dest.kind === 'tab' ? `Tab:${dest.name}` : `Earnings > Section:${dest.name}`;
+}
+
+async function openDestination(page, dest, settleMs = 450) {
+  if (dest.kind === 'section') {
+    await openDestination(page, tab('Earnings'), settleMs);
+    const sectionTab = page
+      .locator('[role="tablist"] [role="tab"]')
+      .filter({ hasText: dest.name })
+      .first();
+    await sectionTab.waitFor({ state: 'visible', timeout: 10_000 });
+    await sectionTab.click();
+  } else {
+    const btn = page.locator('header nav button').filter({ hasText: dest.name }).first();
+    await btn.waitFor({ state: 'visible', timeout: 10_000 });
+    await btn.click();
+  }
+  await page.waitForTimeout(settleMs);
+}
+
 async function main() {
   const server = await startDisposableServer();
   console.log(`Server ready at ${server.baseUrl}`);
@@ -189,7 +265,7 @@ async function main() {
     {
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       const page = await ctx.newPage();
-      page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`[login] ${m.text()}`); });
+      page.on('console', (m) => { if (m.type() === 'error' && isAppConsoleError(page, m.text())) consoleErrors.push(`[login] ${m.text()}`); });
       page.on('pageerror', (e) => pageErrors.push(`[login] ${e.message}`));
       await page.goto(`${server.baseUrl}/vendor`, { waitUntil: 'domcontentloaded', timeout: 45_000 });
       await page.locator('input[autocomplete="username"]').waitFor({ state: 'visible', timeout: 45_000 });
@@ -205,11 +281,12 @@ async function main() {
       await ctx.close();
     }
 
-    // 2. All 7 tabs + Request Payout drawer on 1440x900 desktop (Axe + interactive functional checks)
+    // 2. All 5 header tabs + the 3 Earnings sections + Request Payout drawer on 1440x900 desktop
+    //    (Axe + interactive functional checks)
     {
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const page = await ctx.newPage();
-      page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`[desktop] ${m.text()}`); });
+      page.on('console', (m) => { if (m.type() === 'error' && isAppConsoleError(page, m.text())) consoleErrors.push(`[desktop] ${m.text()}`); });
       page.on('pageerror', (e) => pageErrors.push(`[desktop] ${e.message}`));
       let loggedIn = false;
       page.on('response', (r) => {
@@ -221,11 +298,17 @@ async function main() {
 
       await loginVendor(page, server.baseUrl);
       loggedIn = true;
-      const tabNames = ['Dashboard', 'Products & History', 'Orders & Returns', 'Earnings & Escrow', 'Commission History', 'Support', 'Profile'];
-      for (const tabName of tabNames) {
-        const btn = page.locator('header nav button').filter({ hasText: tabName }).first();
-        await btn.click();
-        await page.waitForTimeout(450);
+      // Fail loudly on navigation drift instead of timing out on a locator later.
+      for (const name of HEADER_TABS) {
+        assert.equal(
+          (await page.locator('header nav button').filter({ hasText: name }).count()) > 0,
+          true,
+          `header tab "${name}" is missing — update HEADER_TABS/EARNINGS_SECTIONS to the current portal IA`
+        );
+      }
+      for (const dest of DESKTOP_DESTINATIONS) {
+        await openDestination(page, dest);
+        const tabName = dest.name;
         if (tabName === 'Support') {
           await page.locator('h2').filter({ hasText: /Vendor support/i }).waitFor({ state: 'visible', timeout: 5_000 });
           await page.waitForTimeout(400);
@@ -244,10 +327,10 @@ async function main() {
           assert.equal(/Payment:\s*[a-z]/.test(mainText || ''), false, 'Payment status must not render raw lowercase enum in EN mode');
         }
         const layout = await inspectLayout(page, false);
-        const axe = await runAxe(page, `Tab:${tabName}`);
+        const axe = await runAxe(page, destinationLabel(dest));
         if (axe.violations.length || layout.overflowX > 1 || layout.smallTargets.length) {
           findings.push({
-            area: `Desktop 1440 ${tabName}`,
+            area: `Desktop 1440 ${destinationLabel(dest)}`,
             axe: axe.violations,
             overflowX: layout.overflowX,
             smallTargets: layout.smallTargets,
@@ -279,13 +362,12 @@ async function main() {
       const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, hasTouch: vp.touch });
       const page = await ctx.newPage();
       await loginVendor(page, server.baseUrl);
-      for (const tabName of ['Dashboard', 'Orders & Returns', 'Earnings & Escrow', 'Commission History', 'Support', 'Profile']) {
-        await page.locator('header nav button').filter({ hasText: tabName }).first().click();
-        await page.waitForTimeout(250);
+      for (const dest of RESPONSIVE_DESTINATIONS) {
+        await openDestination(page, dest, 250);
         const layout = await inspectLayout(page, vp.width <= 900);
         if (layout.overflowX > 1 || layout.smallInputs.length || layout.smallTargets.length) {
           findings.push({
-            area: `VP:${vp.name} Tab:${tabName}`,
+            area: `VP:${vp.name} ${destinationLabel(dest)}`,
             overflowX: layout.overflowX,
             smallInputs: layout.smallInputs,
             smallTargets: layout.smallTargets,
@@ -314,7 +396,9 @@ async function main() {
     }
 
     console.log('\n=== VENDOR PORTAL AUDIT SUMMARY ===');
-    console.log('consoleErrors (non-401-probe):', consoleErrors.filter(e => !e.includes('401 (Unauthorized)')).length);
+    const relevantConsoleErrors = consoleErrors.filter((e) => !e.includes('401 (Unauthorized)'));
+    console.log('consoleErrors (non-401-probe):', relevantConsoleErrors.length, relevantConsoleErrors);
+    console.log('axe stylesheet-preload CSP notices ignored (tooling artifact):', axePreloadNotices);
     console.log('pageErrors:', pageErrors.length, pageErrors);
     console.log('failedResponses:', failedResponses.length, failedResponses);
     console.log('findingsCount:', findings.length);

@@ -1022,6 +1022,7 @@ export function MessagingHubPanel({
                 variant="outline"
                 onClick={() => void loadVendorTickets()}
                 disabled={vendorLoading}
+                aria-label={t('ভেন্ডর টিকিট রিলোড', 'Reload vendor tickets')}
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${vendorLoading ? 'animate-spin' : ''}`}
@@ -1045,7 +1046,7 @@ export function MessagingHubPanel({
               role="status"
               className={`rounded-[var(--radius-md)] border px-3.5 py-2.5 text-xs font-medium ${
                 vendorNotice.tone === 'success'
-                  ? 'border-success/40 bg-success/10 text-success'
+                  ? 'border-success/40 bg-success/10 text-success-ink'
                   : 'border-danger/40 bg-danger/10 text-danger'
               }`}
             >
@@ -1312,7 +1313,7 @@ export function MessagingHubPanel({
               role="status"
               className={`rounded-[var(--radius-md)] border px-3.5 py-2.5 text-xs font-medium ${
                 templateNotice.tone === 'success'
-                  ? 'border-success/40 bg-success/10 text-success'
+                  ? 'border-success/40 bg-success/10 text-success-ink'
                   : 'border-danger/40 bg-danger/10 text-danger'
               }`}
             >

@@ -1909,7 +1909,7 @@ export function FinanceProduct360AndExpensesPanel({
                     </div>
 
                     {/* Desktop Table */}
-                    <div className="hidden sm:block overflow-x-auto">
+                    <div tabIndex={0} role="region" className="hidden sm:block overflow-x-auto">
                       <table className="w-full border-collapse text-left text-xs">
                         <thead>
                           <tr className="border-b border-border text-muted">

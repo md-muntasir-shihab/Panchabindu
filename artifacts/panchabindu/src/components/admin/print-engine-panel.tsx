@@ -405,6 +405,47 @@ function sanitizePrintableClone(root: HTMLElement): void {
   }
 }
 
+/**
+ * Numeric input that keeps an empty box empty while the operator is typing.
+ * `Number('')` is 0, so binding a number state straight to `value` snaps a cleared
+ * field back to "0" before a new number can be typed. The draft string is committed
+ * on every keystroke; blur restores the committed value if the box was left empty.
+ */
+function DraftNumberInput({
+  value,
+  onCommit,
+  className,
+  ...rest
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> & {
+  value: number;
+  onCommit: (next: number) => void;
+}) {
+  const [draft, setDraft] = React.useState(String(value));
+  React.useEffect(() => {
+    // Follow external changes (load, reset) without fighting the operator's typing.
+    setDraft((current) => (current.trim() === '' || Number(current) === value ? current : String(value)));
+  }, [value]);
+  const commit = (raw: string) => {
+    const parsed = Number(raw);
+    if (raw.trim() !== '' && Number.isFinite(parsed)) onCommit(parsed);
+  };
+  return (
+    <input
+      {...rest}
+      type="number"
+      className={className}
+      value={draft}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        commit(e.target.value);
+      }}
+      onBlur={() => {
+        if (draft.trim() === '' || !Number.isFinite(Number(draft))) setDraft(String(value));
+      }}
+    />
+  );
+}
+
 export async function executeNativeSlipPrint({
   printableEl,
   locale,
@@ -969,7 +1010,7 @@ export function PrintableSlipsDocument({
               </div>
 
               {/* Exhaustive Line-Item Product, Supplier & Financial Breakdown Table */}
-              <div className="overflow-x-auto">
+              <div tabIndex={0} role="region" className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-[8.5px] leading-tight tabular-nums">
                   <thead>
                     <tr className="border-b border-ink/40 bg-bg text-ink font-bold">
@@ -2766,16 +2807,13 @@ export function PrintEnginePanel({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <label className="block text-sm font-medium text-ink">
                     {bn ? 'বর্ডার মোটা (pt)' : 'Border width (pt)'}
-                    <input
-                      type="number"
+                    <DraftNumberInput
                       min={0}
                       max={1.5}
                       step={0.1}
                       className="mt-1 min-h-[44px] lg:min-h-[38px] w-full text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
                       value={pdfDesign.tableBorderWidthPt}
-                      onChange={(e) =>
-                        setPdfDesign((d) => ({ ...d, tableBorderWidthPt: Number(e.target.value) }))
-                      }
+                      onCommit={(next) => setPdfDesign((d) => ({ ...d, tableBorderWidthPt: next }))}
                     />
                   </label>
                   <label className="block text-sm font-medium text-ink">
@@ -2790,30 +2828,24 @@ export function PrintEnginePanel({
                   </label>
                   <label className="block text-sm font-medium text-ink">
                     {bn ? 'সারির প্যাডিং (pt)' : 'Row padding (pt)'}
-                    <input
-                      type="number"
+                    <DraftNumberInput
                       min={3}
                       max={10}
                       step={1}
                       className="mt-1 min-h-[44px] lg:min-h-[38px] w-full text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
                       value={pdfDesign.rowPaddingPt}
-                      onChange={(e) =>
-                        setPdfDesign((d) => ({ ...d, rowPaddingPt: Number(e.target.value) }))
-                      }
+                      onCommit={(next) => setPdfDesign((d) => ({ ...d, rowPaddingPt: next }))}
                     />
                   </label>
                   <label className="block text-sm font-medium text-ink">
                     {bn ? 'সেকশন গ্যাপ (pt)' : 'Section gap (pt)'}
-                    <input
-                      type="number"
+                    <DraftNumberInput
                       min={8}
                       max={20}
                       step={1}
                       className="mt-1 min-h-[44px] lg:min-h-[38px] w-full text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
                       value={pdfDesign.sectionGapPt}
-                      onChange={(e) =>
-                        setPdfDesign((d) => ({ ...d, sectionGapPt: Number(e.target.value) }))
-                      }
+                      onCommit={(next) => setPdfDesign((d) => ({ ...d, sectionGapPt: next }))}
                     />
                   </label>
                 </div>
@@ -2829,18 +2861,14 @@ export function PrintEnginePanel({
                 </p>
                 <label className="block text-sm font-medium text-ink max-w-xs">
                   {bn ? 'মার্জিনে VAT (%)' : 'VAT on margin (%)'}
-                  <input
-                    type="number"
+                  <DraftNumberInput
                     min={0}
                     max={25}
                     step={0.5}
                     className="mt-1 min-h-[44px] lg:min-h-[38px] w-full text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
                     value={pdfDesign.vatOnMarginBps / 100}
-                    onChange={(e) =>
-                      setPdfDesign((d) => ({
-                        ...d,
-                        vatOnMarginBps: Math.round(Number(e.target.value) * 100),
-                      }))
+                    onCommit={(next) =>
+                      setPdfDesign((d) => ({ ...d, vatOnMarginBps: Math.round(next * 100) }))
                     }
                   />
                 </label>

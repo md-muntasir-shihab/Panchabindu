@@ -1,3 +1,6 @@
+// Keep this first: zod reads its JIT setting while a schema is being constructed, and
+// the modules imported below build theirs at load time — configuring later is a no-op.
+import '@/lib/zod-runtime-config';
 import { createRoot } from 'react-dom/client';
 import { injectSpeedInsights } from '@vercel/speed-insights';
 

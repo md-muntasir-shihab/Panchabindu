@@ -1501,7 +1501,7 @@ export function CourierReceivablesPanel({
         {filteredHistory.length === 0 ? (
           <p className="text-sm text-muted">{t('কোনো রেমিট্যান্স রেকর্ড পাওয়া যায়নি।', 'No remittance records found.')}</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div tabIndex={0} role="region" className="overflow-x-auto">
             <table className="w-full text-left text-xs min-w-[780px]">
               <thead>
                 <tr className="border-b border-border text-muted">
@@ -1562,7 +1562,7 @@ export function CourierReceivablesPanel({
 
       {/* Collapsible Historical Claims & Batches */}
       <details className="border border-border rounded-[var(--radius-md)] p-4 text-sm space-y-3">
-        <summary className="font-bold cursor-pointer">
+        <summary className="font-bold cursor-pointer min-h-[44px]">
           {t('পুরোনো ক্লেইম ও পিকআপ ব্যাচ (আর্কাইভ)', 'Historical Claims & Pickup Batches (Archive)')}
         </summary>
         <h4 className="font-semibold text-xs pt-2">{t('ক্লেইম', 'Claims')}</h4>

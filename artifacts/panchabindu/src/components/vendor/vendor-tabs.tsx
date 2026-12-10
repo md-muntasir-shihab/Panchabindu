@@ -2062,11 +2062,11 @@ export function ProfileTab({
               {num(profile.onboardingAnsweredCount)} / {num(profile.onboardingTotalQuestions)} {t('সম্পন্ন', 'answered')}
             </span>
             {profile.onboardingApprovedAt ? (
-              <span className="rounded-full border border-success/35 bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success">
+              <span className="rounded-full border border-success/35 bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success-ink">
                 {t('আপনি অনুমোদন করেছেন', 'You approved')}
               </span>
             ) : (
-              <span className="rounded-full border border-warning/35 bg-warning/10 px-2 py-0.5 text-[11px] font-semibold text-warning">
+              <span className="rounded-full border border-warning/35 bg-warning/10 px-2 py-0.5 text-[11px] font-semibold text-warning-ink">
                 {t('অনুমোদন বাকি', 'Approval pending')}
               </span>
             )}

@@ -1,5 +1,9 @@
 # Audit Progress
 
+## Current handoff — Admin full test-and-fix (2026-12-10)
+
+Branch `audit/admin-full-test-fix-2026-12-10`. `/admin` was exercised end to end (14 tabs + 40 sub-tabs, every admin HTTP route) and every confirmed defect was fixed: 12 app defects (AD-01…AD-12) plus the four browser audits, which had drifted away from the UI and were hiding them. Final state: typecheck 0 errors, lint 0 errors / 188 pre-existing warnings, unit/contract/API/isolated suites all exit 0, `test:orders:browser`, `test:print:browser`, `test:catalog:browser`, `test:vendors:browser`, `test:admin:panel` PASS, new `test:admin:contracts` + `test:admin:api` PASS. Report and limitations: `pages/admin-full-test-fix-2026-12-10.md`. Not done / out of scope: storefront `test:home:browser` (already red), CI run on Node 22.x, dark-mode contrast.
+
 ## Current handoff — Print Engine (2026-12-09)
 
 Active branch `arena/8df9a2f8-panchabindu`. P0 invoice phone-claim and P1 missing durable transaction context fixed and covered by isolated tests. Current verification and blockers: `pages/print-engine-report.md`; inventory and threats are in the adjacent `print-engine-inventory.md` and `print-engine-threats.md`. Browser binary, physical scanning, staging migration and durable jobs remain outstanding. No production change or deployment was performed. Older branch/status references below are historical.

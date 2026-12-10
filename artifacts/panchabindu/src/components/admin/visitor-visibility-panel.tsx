@@ -572,7 +572,7 @@ export function VisitorVisibilityPanel({
             {liveRows.length === 0 ? (
               <p className="text-xs text-muted py-6 text-center">{t('empty')}</p>
             ) : (
-              <div className="overflow-x-auto">
+              <div tabIndex={0} role="region" className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="text-[11px] text-muted text-start">
@@ -667,7 +667,7 @@ export function VisitorVisibilityPanel({
             {data.products.length === 0 ? (
               <p className="text-xs text-muted py-6 text-center">{t('empty')}</p>
             ) : (
-              <div className="overflow-x-auto">
+              <div tabIndex={0} role="region" className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="text-[11px] text-muted">
@@ -861,7 +861,7 @@ export function VisitorVisibilityPanel({
             {journeyRows.length === 0 ? (
               <p className="text-xs text-muted py-6 text-center">{t('empty')}</p>
             ) : (
-              <div className="overflow-x-auto">
+              <div tabIndex={0} role="region" className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="text-[11px] text-muted">
@@ -973,7 +973,7 @@ export function VisitorVisibilityPanel({
                   {bn ? 'কোনো ব্যর্থ API কল নেই — সংযোগ সুস্থ।' : 'No failing API calls — connectivity is healthy.'}
                 </p>
               ) : (
-                <div className="overflow-x-auto">
+                <div tabIndex={0} role="region" className="overflow-x-auto">
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="text-[11px] text-muted">

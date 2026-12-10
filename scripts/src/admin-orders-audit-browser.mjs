@@ -66,6 +66,16 @@ async function navigateToOrdersGrid(page) {
   await page.waitForTimeout(300);
 }
 
+// Older order-date groups start collapsed, so their row actions are not in the DOM
+// until the group is opened. Which group counts as "today" depends on the fixture's
+// data, so open every collapsed group before looking for row-level buttons.
+async function expandDateGroups(page) {
+  for (const toggle of await page.locator('table tbody button[aria-expanded="false"]').all()) {
+    if (/orders?\s*$/.test((await toggle.textContent()) || '')) await toggle.click();
+  }
+  await page.waitForTimeout(250);
+}
+
 async function checkSheetGeometryAndBanner(page, sheetLabel) {
   const drawer = page.locator('[data-vaul-drawer], [role="dialog"]').last();
   await drawer.waitFor({ state: 'visible', timeout: 8000 });
@@ -115,7 +125,17 @@ async function closeActiveSheet(page) {
   await page.waitForTimeout(300);
 }
 
+// axe-core preloads cross-origin stylesheets with an XHR to read their rules. The app's
+// CSP (correctly) does not allow connect-src to fonts.googleapis.com, so every axe run
+// logs one blocked fetch from axe's own injected script. That is a tooling artifact, not
+// an app error: it is ignored only for pages axe has actually run on, and counted.
+const AXE_CSSOM_PRELOAD_CSP =
+  /Connecting to 'https:\/\/fonts\.googleapis\.com\/[^']*' violates the following Content Security Policy directive: "connect-src/;
+const axePages = new WeakSet();
+let axePreloadNotices = 0;
+
 async function runAxeAudit(page, surfaceName) {
+  axePages.add(page);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
@@ -202,11 +222,17 @@ async function main() {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const page = await context.newPage();
       page.on('console', (msg) => {
-        if (msg.type() === 'error') consoleErrors.push(`[desktop-e2e] ${msg.text()}`);
+        if (msg.type() !== 'error') return;
+        if (axePages.has(page) && AXE_CSSOM_PRELOAD_CSP.test(msg.text())) {
+          axePreloadNotices += 1;
+          return;
+        }
+        consoleErrors.push(`[desktop-e2e] ${msg.text()}`);
       });
       page.on('pageerror', (err) => pageErrors.push(`[desktop-e2e] ${err.message}`));
 
       await navigateToOrdersGrid(page);
+      await expandDateGroups(page);
 
       // Surface 1: Orders Grid Axe + Search/XSS + Filters
       await runAxeAudit(page, 'Orders Grid (1440x900)');
@@ -255,7 +281,7 @@ async function main() {
       await closeActiveSheet(page);
 
       // Surface 4: Courier Bulk CSV Export & Auto-Sync Studio
-      await page.locator('button').filter({ hasText: /Courier CSV|কুরিয়ার CSV/i }).first().click();
+      await page.locator('button').filter({ hasText: /Courier import CSV|কুরিয়ার ইমপোর্ট CSV/i }).first().click();
       await checkSheetGeometryAndBanner(page, 'Courier Bulk CSV Studio (1440x900)');
       // Verify blocked couriers removed from dropdown
       const courierOptions = await page.evaluate(() => {
@@ -280,10 +306,13 @@ async function main() {
       await checkSheetGeometryAndBanner(page, 'Order Print Preview (1440x900)');
       await page.locator('.print-slips').first().waitFor({ state: 'visible', timeout: 10000 });
       await runAxeAudit(page, 'Order Print Preview A4 (1440x900)');
-      await page.locator('button').filter({ hasText: /Thermal|থার্মাল/i }).first().click();
-      await page.waitForTimeout(250);
-      await runAxeAudit(page, 'Order Print Preview 4x6 Thermal (1440x900)');
-      console.log('PASS Banner + Axe (A4 + 4x6 Thermal): Order Print Preview');
+      // The sheet is A4-only since the thermal layouts were retired.
+      const thermalControls = page
+        .locator('[data-vaul-drawer] button, [role="dialog"] button')
+        .filter({ hasText: /Thermal|থার্মাল/i });
+      assert.equal(await thermalControls.count(), 0, 'Order Print Preview must not offer a retired thermal layout');
+      await runAxeAudit(page, 'Order Print Preview A4 (1440x900)');
+      console.log('PASS Banner + Axe (A4 only): Order Print Preview');
       await closeActiveSheet(page);
 
       await context.close();
@@ -306,7 +335,7 @@ async function main() {
       await closeActiveSheet(page);
 
       // Open Courier CSV Sheet on mobile
-      await page.locator('button').filter({ hasText: /Courier CSV|কুরিয়ার CSV/i }).first().click();
+      await page.locator('button').filter({ hasText: /Courier import CSV|কুরিয়ার ইমপোর্ট CSV/i }).first().click();
       await checkSheetGeometryAndBanner(page, 'Courier Bulk CSV (mobile-390)');
       await closeActiveSheet(page);
 
@@ -314,6 +343,7 @@ async function main() {
       await context.close();
     }
 
+    console.log(`INFO ignored ${axePreloadNotices} axe stylesheet-preload CSP notice(s) (tooling artifact)`);
     assert.deepEqual(consoleErrors, [], `Unexpected console errors:\n${consoleErrors.join('\n')}`);
     assert.deepEqual(pageErrors, [], `Unexpected page errors:\n${pageErrors.join('\n')}`);
     assert.deepEqual(failedRequests, [], `Unexpected failed network requests:\n${failedRequests.join('\n')}`);

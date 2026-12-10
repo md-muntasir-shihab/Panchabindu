@@ -882,7 +882,7 @@ export function VendorsHubPanel({
               onAction={isSuperAdmin ? () => setShowNewVendorSheet(true) : undefined}
             />
           ) : (
-            <div className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+            <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
               <table className="w-full min-w-[900px] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-border bg-surface/70 text-[11px] font-semibold text-muted">
@@ -1536,7 +1536,7 @@ export function VendorsHubPanel({
                 )}
               />
             ) : (
-              <div className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+              <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
                 <table className="w-full min-w-[740px] border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-border bg-surface/70 text-[11px] font-semibold text-muted">
@@ -3031,7 +3031,7 @@ export function Vendor360ProfileBody({
                         className={cn(
                           'inline-flex min-h-[36px] min-w-[68px] shrink-0 items-center justify-center gap-1 rounded-[var(--radius-sm)] border px-2.5 text-[11px] font-semibold cursor-pointer transition-colors',
                           enabled
-                            ? 'border-success/60 bg-success/5 text-success'
+                            ? 'border-success/60 bg-success/5 text-success-ink'
                             : 'border-danger/60 bg-danger/5 text-danger'
                         )}
                       >
@@ -3151,7 +3151,7 @@ export function Vendor360ProfileBody({
                             className={cn(
                               'inline-flex min-h-[36px] min-w-[68px] shrink-0 items-center justify-center gap-1 rounded-[var(--radius-sm)] border px-2.5 text-[11px] font-semibold cursor-pointer transition-colors',
                               enabled
-                                ? 'border-success/60 bg-success/5 text-success'
+                                ? 'border-success/60 bg-success/5 text-success-ink'
                                 : 'border-danger/60 bg-danger/5 text-danger'
                             )}
                           >
@@ -3263,7 +3263,7 @@ export function Vendor360ProfileBody({
                 )}
               />
             ) : (
-              <div className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+              <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
                 <table className="w-full min-w-[560px] border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-border bg-surface/60 text-[11px] font-semibold text-muted">
@@ -3637,8 +3637,8 @@ function VendorContractEditor({
           className={cn(
             'rounded-full border px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums',
             complete
-              ? 'border-success/35 bg-success/10 text-success'
-              : 'border-warning/35 bg-warning/10 text-warning'
+              ? 'border-success/35 bg-success/10 text-success-ink'
+              : 'border-warning/35 bg-warning/10 text-warning-ink'
           )}
         >
           {answered}/{total}
@@ -4505,8 +4505,8 @@ export function NewVendorForm({
             className={cn(
               'rounded-full border px-2 py-0.5 font-mono text-[11px] tabular-nums',
               allAnswered
-                ? 'border-success/35 bg-success/10 text-success'
-                : 'border-warning/35 bg-warning/10 text-warning'
+                ? 'border-success/35 bg-success/10 text-success-ink'
+                : 'border-warning/35 bg-warning/10 text-warning-ink'
             )}
           >
             {answeredCount}/{ONBOARDING_15Q.length}

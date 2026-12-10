@@ -225,11 +225,13 @@ export function VendorsBulkSlaTab({
       const res = await fetch('/api/admin/vendors', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        // `content` is the key the server schema requires (POST /api/admin/vendors,
+        // operation "bulk_import"); it rejected a `rawPayload` body with a 400.
         body: JSON.stringify({
           operation: 'bulk_import',
           dataset,
           format,
-          rawPayload,
+          content: rawPayload,
           dryRun,
         }),
       });
@@ -638,7 +640,7 @@ export function VendorsBulkSlaTab({
                 )}
               />
             ) : (
-              <div className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+              <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
                 <table className="w-full min-w-[740px] border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-border bg-surface/70 text-[11px] font-semibold text-muted">

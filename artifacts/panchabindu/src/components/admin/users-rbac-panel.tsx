@@ -885,7 +885,7 @@ export function UsersRbacPanel({
                       setNewInitialPassword(suggestStrongPassword(16));
                       setShowNewPassword(true);
                     }}
-                    className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-surface text-[11px] font-medium text-ink hover:border-ink cursor-pointer"
+                    className="inline-flex items-center gap-1 min-h-[44px] lg:min-h-[32px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-surface text-[11px] font-medium text-ink hover:border-ink cursor-pointer"
                   >
                     <KeyRound className="w-3 h-3" aria-hidden="true" />
                     <span>{t('শক্তিশালী পাসওয়ার্ড', 'Suggest Strong')}</span>
@@ -905,7 +905,7 @@ export function UsersRbacPanel({
                     type="button"
                     onClick={() => setShowNewPassword((v) => !v)}
                     aria-label={showNewPassword ? t('পাসওয়ার্ড লুকান', 'Hide password') : t('পাসওয়ার্ড দেখুন', 'Show password')}
-                    className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center text-muted hover:text-ink cursor-pointer"
+                    className="absolute right-0.5 top-1/2 -translate-y-1/2 w-11 h-11 lg:right-1 lg:w-10 lg:h-10 flex items-center justify-center text-muted hover:text-ink cursor-pointer"
                   >
                     {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -1140,7 +1140,7 @@ export function UsersRbacPanel({
               </div>
 
               {/* 18-Module Granular CRUD Permission Table */}
-              <div className="border border-border rounded-[var(--radius-md)] overflow-x-auto bg-bg max-h-[340px] overflow-y-auto">
+              <div tabIndex={0} role="region" className="border border-border rounded-[var(--radius-md)] overflow-x-auto bg-bg max-h-[340px] overflow-y-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-surface border-b border-border text-[11px] font-semibold text-muted">
                     <tr>
@@ -1277,7 +1277,7 @@ export function UsersRbacPanel({
           </div>
         </div>
 
-        <div className="border border-border rounded-[var(--radius-md)] overflow-x-auto bg-bg">
+        <div tabIndex={0} role="region" className="border border-border rounded-[var(--radius-md)] overflow-x-auto bg-bg">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-border bg-surface text-[11px] font-semibold text-muted">
@@ -1456,7 +1456,7 @@ export function UsersRbacPanel({
             )}
           />
         ) : (
-          <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-surface text-xs max-h-[420px] overflow-y-auto">
+          <div tabIndex={0} role="region" className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-surface text-xs max-h-[420px] overflow-y-auto">
             {filteredAuditLogs.map((log) => (
               <div
                 key={log.id}
@@ -1673,7 +1673,7 @@ export function UsersRbacPanel({
                       type="button"
                       onClick={() => setShowEditPassword((v) => !v)}
                       aria-label={showEditPassword ? t('লুকান', 'Hide') : t('দেখুন', 'Show')}
-                      className="absolute right-1 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center text-muted hover:text-ink cursor-pointer"
+                      className="absolute right-0.5 top-1/2 -translate-y-1/2 w-11 h-11 lg:right-1 lg:w-10 lg:h-10 flex items-center justify-center text-muted hover:text-ink cursor-pointer"
                     >
                       {showEditPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
