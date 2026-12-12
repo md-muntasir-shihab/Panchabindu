@@ -195,7 +195,7 @@ export function HeroCarousel({
           <span className="sr-only" aria-live={autoplay ? 'off' : 'polite'}>{slideTitle}</span>
         </div>
 
-        {/* Photos are contained within the fixed canvas, including legacy uploads. */}
+        {/* Photos fill the fixed canvas on desktop; compact layouts preserve the full artwork. */}
         <div className="hero-carousel-media absolute inset-y-0 end-0 w-5/12 sm:w-1/2 overflow-hidden bg-[#ad001a]">
           <AnimatePresence initial={false} mode="sync">
             <motion.div
