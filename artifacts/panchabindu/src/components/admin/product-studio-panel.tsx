@@ -21,6 +21,7 @@ import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
 import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
 import { CatalogImportPanel } from './catalog-import-panel';
 import { CatalogIntakePanel } from '@/components/shared/catalog-intake-panel';
+import { WeightUnitInput } from '@/components/shared/weight-unit-input';
 import {
   buildSaveFeedback,
   describeStorefrontVisibility,
@@ -2451,24 +2452,25 @@ export function ProductManagementStudioPanel({
 
                           <div className="space-y-1">
                             <label htmlFor={`${vPrefix}-weight`} className="block text-[11px] font-semibold text-ink">
-                              {isBn ? 'ওজন (গ্রাম) *' : 'Weight (grams) *'}
+                              {isBn ? 'ওজন *' : 'Weight *'}
                             </label>
-                            <input
+                            <WeightUnitInput
                               id={`${vPrefix}-weight`}
-                              type="number"
                               required
-                              min={100}
-                              max={100000}
-                              value={variant.weightGrams}
-                              onChange={(e) => {
+                              grams={variant.weightGrams}
+                              onGramsChange={(grams) => {
                                 const copy = editingProduct.variants.map((item, idx) =>
                                   idx === vIdx
-                                    ? { ...item, weightGrams: Number(e.target.value) }
+                                    ? { ...item, weightGrams: grams }
                                     : item
                                 );
                                 setEditingProduct({ ...editingProduct, variants: copy });
                               }}
-                              className={`${VARIANT_INPUT_CLASS} font-mono`}
+                              locale={isBn ? 'bn' : 'en'}
+                              minGrams={100}
+                              maxGrams={100000}
+                              inputClassName={`${VARIANT_INPUT_CLASS} font-mono`}
+                              selectClassName="shrink-0 cursor-pointer rounded-[var(--radius-md)] border border-border bg-bg px-1.5 py-1.5 text-base text-ink focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/15 lg:text-xs"
                             />
                           </div>
                         </div>
