@@ -180,7 +180,8 @@
 .hero-carousel { contain: layout; container-type: inline-size; container-name: hero; }
 .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 7; width: 100%; }
 @container hero (min-width: 1024px) {
-  .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 6.6; }
+  /* Desktop hero uploads are validated as 1600 × 900, so use the same 16:9 canvas. */
+  .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 9; }
 }
 @container hero (min-width: 640px) and (max-width: 1023.98px) {
   .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 13; }
@@ -192,7 +193,11 @@
   .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 23; }
 }
 .hero-carousel .hero-slide-frame { overflow: hidden; }
-.hero-carousel .hero-carousel-media img { object-fit: contain; }
+.hero-carousel .hero-carousel-media img { object-fit: cover; object-position: center; }
+@container hero (max-width: 1023.98px) {
+  /* Preserve the full artwork in the taller tablet and mobile layouts. */
+  .hero-carousel .hero-carousel-media img { object-fit: contain; }
+}
 .hero-carousel-text-fallback { display: flex; height: 100%; align-items: center; justify-content: center; }
 
 /* ==========================================================================
