@@ -22,9 +22,7 @@ import {
   ShoppingBag,
   Heart,
   Star,
-  Truck,
   ShieldCheck,
-  RotateCcw,
   Check,
   Minus,
   Plus,
@@ -496,7 +494,7 @@ export function ProductDetailClient({
                 </button>
               </div>
 
-<div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+<div className="product-purchase-actions grid grid-cols-2 gap-2.5 sm:gap-3">
                   <button
                     type="button"
                     disabled={isOutOfStock}
@@ -868,40 +866,6 @@ export function ProductDetailClient({
           </Button>
         </form>
       </ResponsiveSheet>
-
-      {/* Single Mobile Sticky Purchase Bar (< 768px, flush above 5-tab bar) */}
-      {!isOutOfStock && (
-        <div className="storefront-action-bar md:hidden fixed bottom-[calc(3.5rem+var(--safe-bottom))] left-0 right-0 z-30 py-2.5 bg-bg/95 border-t border-border flex items-center justify-between gap-2.5 shadow-[var(--store-shadow-chrome-up)]">
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-medium text-muted truncate">{displayName}</p>
-            <p className="text-sm font-bold text-ink tabular-nums leading-tight">
-              {formatPoishaToBdt(selectedVariant.salePricePoisha, locale)}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => handleAddToCart(false)}
-              className="min-h-[44px] px-3 py-2 rounded-lg border border-accent bg-bg text-accent text-xs font-semibold cursor-pointer whitespace-nowrap"
-            >
-              {justAdded
-                ? locale === 'bn'
-                  ? 'যুক্ত'
-                  : 'Added'
-                : locale === 'bn'
-                ? 'কার্টে যোগ'
-                : 'Add to Cart'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleAddToCart(true)}
-              className="min-h-[44px] px-3.5 py-2 rounded-lg bg-[var(--store-accent)] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-            >
-              {dict.common.buyNow}
-            </button>
-          </div>
-        </div>
-      )}
     </StorefrontShell>
   );
 }
