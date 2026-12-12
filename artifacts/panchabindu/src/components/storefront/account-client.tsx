@@ -12,6 +12,7 @@ import { analyticsEnabled, getAnalyticsVisitorId, getConsent } from '@/lib/analy
 //   - Tabbed Navigation: Order Tracking, Account Orders, Saved Addresses, Wishlist
 //   - 1-Click Reorder, Address Management, & Live Order Status Lookup
 
+import { localizedField } from '@/lib/i18n/ui-text';
 import * as React from 'react';
 import { Link, useLocation, useSearch } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
@@ -33,6 +34,14 @@ import {
   EyeOff,
   ContactRound,
   ShieldCheck,
+  Download,
+  Loader2,
+  Package,
+  Truck,
+  Clock,
+  XCircle,
+  Search,
+  FileText,
 } from 'lucide-react';
 import { AccountSecurity } from '@/components/security/account-security';
 import type {
@@ -41,6 +50,7 @@ import type {
   PublicSafeSiteSettingsDTO,
 } from '@/lib/db/repository';
 import type { StorefrontProductDTO } from '@/types/domain';
+import type { OrderStatus } from '@/types/database.types';
 import {
   getDistrictById,
   getUpazilaById,
@@ -55,7 +65,8 @@ import {
   resolveDirectoryDefaultsForGeo,
 } from '@/lib/geo/bd-address-directory';
 import { formatPoishaToBdt } from '@/lib/money';
-import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
+import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
+import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
 import { useLocaleStore } from '@/store/use-locale-store';
 import { ForgotPasswordForm } from '@/components/auth/forgot-password';
 import { useCartStore } from '@/store/use-cart-store';
@@ -64,6 +75,60 @@ import { EmptyState } from '../ui/primitives';
 import { BangladeshAddressPicker } from '../geo/bangladesh-address-picker';
 import { ProductCard } from './product-card';
 import { StorefrontShell } from './storefront-shell';
+
+type CustomerAccountOrder = PublicOrderTrackingDTO & {
+  reviewProducts?: Array<{ slug: string; name: string }>;
+  streetAddress?: string;
+  landmark?: string | null;
+};
+
+function getAccountOrderStatusMeta(
+  status: OrderStatus,
+  locale: 'bn' | 'en',
+): {
+  label: string;
+  toneClass: string;
+  Icon: typeof Clock;
+} {
+  const bnMap: Record<string, string> = {
+    pending_confirmation: 'নিশ্চিতকরণ বাকি',
+    confirmed: 'নিশ্চিত',
+    packed: 'প্যাকিং সম্পন্ন',
+    shipped: 'প্রেরিত',
+    out_for_delivery: 'ডেলিভারির পথে',
+    delivered: 'ডেলিভারি সম্পন্ন',
+    cancelled: 'বাতিল',
+    return_initiated: 'রিটার্ন প্রক্রিয়াধীন',
+    returned: 'ফেরত',
+  };
+  const enMap: Record<string, string> = {
+    pending_confirmation: 'Pending confirmation',
+    confirmed: 'Confirmed',
+    packed: 'Packed',
+    shipped: 'Dispatched',
+    out_for_delivery: 'Out for delivery',
+    delivered: 'Delivered',
+    cancelled: 'Cancelled',
+    return_initiated: 'Return in progress',
+    returned: 'Returned',
+  };
+
+  const label = (locale === 'bn' ? bnMap[status] : enMap[status]) ?? status.replaceAll('_', ' ');
+
+  if (status === 'delivered' || status === 'confirmed') {
+    return { label, toneClass: 'text-[#15803D]', Icon: CheckCircle2 };
+  }
+  if (status === 'cancelled' || status === 'return_initiated' || status === 'returned') {
+    return { label, toneClass: 'text-[#B91C1C]', Icon: XCircle };
+  }
+  if (status === 'shipped' || status === 'out_for_delivery') {
+    return { label, toneClass: 'text-[var(--store-terracotta)]', Icon: Truck };
+  }
+  if (status === 'packed') {
+    return { label, toneClass: 'text-ink', Icon: Package };
+  }
+  return { label, toneClass: 'text-[#B45309]', Icon: Clock };
+}
 
 export interface SavedCustomerAddress {
   id: string;
@@ -173,7 +238,12 @@ export function AccountClient({
   const [totpEnabled, setTotpEnabled] = React.useState(false);
   const [mfaChallengeToken, setMfaChallengeToken] = React.useState<string | null>(null);
   const [mfaCode, setMfaCode] = React.useState('');
-  const [customerOrders, setCustomerOrders] = React.useState<Array<PublicOrderTrackingDTO & { reviewProducts?: Array<{ slug: string; name: string }> }>>([]);
+  const [customerOrders, setCustomerOrders] = React.useState<CustomerAccountOrder[]>([]);
+  const [orderFilter, setOrderFilter] = React.useState<'all' | 'active' | 'delivered' | 'closed'>('all');
+  const [orderSearchQuery, setOrderSearchQuery] = React.useState('');
+  const [downloadingInvoiceOrderNo, setDownloadingInvoiceOrderNo] = React.useState<string | null>(null);
+  const [invoiceError, setInvoiceError] = React.useState<{ orderNo: string; message: string } | null>(null);
+  const [reorderNotice, setReorderNotice] = React.useState<string | null>(null);
   const [authLoading, setAuthLoading] = React.useState(false);
   const [sessionLoading, setSessionLoading] = React.useState(true);
   const [sessionRetry, setSessionRetry] = React.useState(0);
@@ -529,7 +599,72 @@ export function AccountClient({
     }
   };
 
+  const handleDownloadInvoice = async (orderNo: string) => {
+    if (downloadingInvoiceOrderNo) return;
+    setInvoiceError(null);
+    setDownloadingInvoiceOrderNo(orderNo);
+    try {
+      const response = await globalThis.fetch(
+        `/api/account/orders/${encodeURIComponent(orderNo)}/invoice`,
+        {
+          method: 'GET',
+          credentials: 'include',
+          cache: 'no-store',
+          headers: { 'Accept-Language': locale },
+        },
+      );
+      if (!response.ok) {
+        let message =
+          locale === 'bn'
+            ? 'ইনভয়েস ডাউনলোড করা যায়নি। পরে আবার চেষ্টা করুন।'
+            : 'Could not download invoice. Please try again.';
+        try {
+          const payload = (await response.json()) as { errorBn?: string; errorEn?: string };
+          message = (locale === 'bn' ? payload.errorBn : payload.errorEn) || payload.errorBn || payload.errorEn || message;
+        } catch {
+          // Keep localized fallback message when body is non-JSON.
+        }
+        setInvoiceError({ orderNo, message });
+        return;
+      }
+
+      const blob = await response.blob();
+      if (blob.size === 0) {
+        setInvoiceError({
+          orderNo,
+          message: locale === 'bn' ? 'ইনভয়েস ফাইলটি খালি পাওয়া গেছে।' : 'Invoice file was empty.',
+        });
+        return;
+      }
+
+      const disposition = response.headers.get('content-disposition') ?? '';
+      const matchedName = disposition.match(/filename="([^"]+)"/i)?.[1];
+      const fileName = matchedName || `invoice-${orderNo}.pdf`;
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = fileName;
+      anchor.rel = 'noopener';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 15_000);
+    } catch {
+      setInvoiceError({
+        orderNo,
+        message:
+          locale === 'bn'
+            ? 'নেটওয়ার্ক ত্রুটির কারণে ইনভয়েস ডাউনলোড হয়নি। আবার চেষ্টা করুন।'
+            : 'Network error while downloading invoice. Please try again.',
+      });
+    } finally {
+      setDownloadingInvoiceOrderNo(null);
+    }
+  };
+
   const handleReorder = (order: PublicOrderTrackingDTO) => {
+    setReorderNotice(null);
+    let addedCount = 0;
     for (const line of order.items) {
       for (const prod of products) {
         const variant = prod.variants.find((v) => v.publicSku === line.publicSku);
@@ -553,10 +688,19 @@ export function AccountClient({
             },
             Math.min(line.quantity, variant.stockAvailable)
           );
+          addedCount += 1;
         }
       }
     }
-    setCartOpen(true);
+    if (addedCount > 0) {
+      setCartOpen(true);
+    } else {
+      setReorderNotice(
+        locale === 'bn'
+          ? 'এই অর্ডারের পণ্যগুলো বর্তমানে স্টকে নেই।'
+          : 'Items from this order are currently out of stock.',
+      );
+    }
   };
 
   const handleSavePersonalProfile = async (e: React.FormEvent) => {
@@ -1390,206 +1534,575 @@ export function AccountClient({
                     </div>
                   )}
 
-                  {verifiedPhone && (
-                    <div className="space-y-4">
-                      {customerOrders.length === 0 ? (
-                        <div className="p-8 rounded-xl border border-border bg-surface text-center space-y-2">
-                          <p className="text-sm text-ink/75">
-                            {locale === 'bn'
-                              ? 'আপনার অ্যাকাউন্টে কোনো অর্ডার পাওয়া যায়নি।'
-                              : 'No orders found in this account.'}
-                          </p>
-                        </div>
-                      ) : (
-                        <div className="divide-y divide-border rounded-xl border border-border overflow-hidden">
-                          {customerOrders.map((ord) => (
-                            <div
-                              key={ord.orderNo}
-                              className="p-4 sm:p-6 bg-surface/60 hover:bg-surface transition-colors flex flex-wrap items-center justify-between gap-3.5 sm:gap-4"
+                  {verifiedPhone && (() => {
+                    const activeStatuses = new Set<OrderStatus>([
+                      'pending_confirmation',
+                      'confirmed',
+                      'packed',
+                      'shipped',
+                      'out_for_delivery',
+                    ]);
+                    const closedStatuses = new Set<OrderStatus>([
+                      'cancelled',
+                      'return_initiated',
+                      'returned',
+                    ]);
+                    const activeOrdersCount = customerOrders.filter((o) => activeStatuses.has(o.status)).length;
+                    const deliveredOrdersCount = customerOrders.filter((o) => o.status === 'delivered').length;
+                    const closedOrdersCount = customerOrders.filter((o) => closedStatuses.has(o.status)).length;
+                    const totalSpentPoisha = customerOrders
+                      .filter((o) => !closedStatuses.has(o.status))
+                      .reduce((sum, o) => sum + o.totalPayablePoisha, 0);
+
+                    const queryLower = orderSearchQuery.trim().toLowerCase();
+                    const visibleOrders = customerOrders.filter((ord) => {
+                      if (orderFilter === 'active' && !activeStatuses.has(ord.status)) return false;
+                      if (orderFilter === 'delivered' && ord.status !== 'delivered') return false;
+                      if (orderFilter === 'closed' && !closedStatuses.has(ord.status)) return false;
+                      if (!queryLower) return true;
+                      return (
+                        ord.orderNo.toLowerCase().includes(queryLower) ||
+                        (ord.trackingCode ?? '').toLowerCase().includes(queryLower) ||
+                        ord.items.some(
+                          (item) =>
+                            item.productNameBn.toLowerCase().includes(queryLower) ||
+                            (item.productNameEn ?? '').toLowerCase().includes(queryLower) ||
+                            item.publicSku.toLowerCase().includes(queryLower),
+                        )
+                      );
+                    });
+
+                    const catalogBySku = new Map<string, { slug: string; imageUrl: string | null }>();
+                    for (const prod of products) {
+                      for (const variant of prod.variants) {
+                        catalogBySku.set(variant.publicSku, {
+                          slug: prod.slug,
+                          imageUrl: variant.imageUrl ?? prod.images[0] ?? null,
+                        });
+                      }
+                    }
+
+                    return (
+                      <div className="space-y-5">
+                        {customerOrders.length === 0 ? (
+                          <div className="p-8 rounded-xl border border-border bg-surface/60 text-center space-y-3">
+                            <Package className="w-8 h-8 text-muted mx-auto" aria-hidden="true" />
+                            <p className="text-sm font-medium text-ink">
+                              {locale === 'bn'
+                                ? 'আপনার অ্যাকাউন্টে এখনও কোনো অর্ডার পাওয়া যায়নি।'
+                                : 'No orders found in this account yet.'}
+                            </p>
+                            <Link
+                              href="/shop"
+                              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-accent px-5 text-xs font-mono uppercase tracking-[0.1em] text-white hover:opacity-90"
                             >
-                              <div className="space-y-1.5 min-w-0 break-words">
-                                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                                  <Link
-                                    href={`/order-tracking/${encodeURIComponent(
-                                      ord.secureTrackingToken || ord.orderNo
-                                    )}`}
-                                    className="font-mono text-sm font-bold text-ink hover:underline underline-offset-4 break-all"
-                                  >
-                                    {ord.orderNo}
-                                  </Link>
-                                  <span className="text-ink/30" aria-hidden="true">·</span>
-                                  <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--store-terracotta)]">
-                                    {ord.status.replaceAll('_', ' ')}
-                                  </span>
-                                </div>
-                                <p className="text-xs text-ink/75">
-                                  {ord.items
-                                    .map((i) => `${i.productNameBn} × ${i.quantity}`)
-                                    .join(', ')}
-                                </p>
-                                <p className="font-display text-lg font-bold text-ink tabular-nums">
-                                  {formatPoishaToBdt(ord.totalPayablePoisha, locale)}
-                                </p>
+                              <span>{dict.common.continueShopping}</span>
+                              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                            </Link>
+                          </div>
+                        ) : (
+                          <>
+                            {/* Order History Summary Strip */}
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                              <div className="rounded-xl border border-border bg-surface/60 px-4 py-3.5">
+                                <span className="block font-mono text-[10px] uppercase tracking-[0.12em] text-muted">
+                                  {locale === 'bn' ? 'মোট অর্ডার' : 'Total Orders'}
+                                </span>
+                                <span className="mt-1 block font-display text-2xl font-bold text-ink tabular-nums">
+                                  {formatPaddedStat(customerOrders.length)}
+                                </span>
                               </div>
-
-                              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                                <a href={`/api/account/orders/${encodeURIComponent(ord.orderNo)}/invoice`} className="inline-flex min-h-[44px] items-center justify-center px-4 rounded-lg border border-accent text-ink hover:bg-accent hover:text-white">
-                                  {locale === 'bn' ? 'ইনভয়েস ডাউনলোড' : 'Download invoice'}
-                                </a>
-                                {ord.status === 'delivered' && ord.reviewProducts?.map((product) => (
-                                  <Link key={product.slug} href={`/product/${encodeURIComponent(product.slug)}#reviews`} className="inline-flex min-h-[44px] items-center px-4 rounded-lg border border-accent text-ink">
-                                    {locale === 'bn' ? `${product.name} — রিভিউ দিন` : `Review ${product.name}`}
-                                  </Link>
-                                ))}
-                                <Link
-                                  href={`/order-tracking/${encodeURIComponent(
-                                    ord.secureTrackingToken || ord.orderNo
-                                  )}`}
-                                  className="inline-flex min-h-[44px] items-center justify-center px-3.5 sm:px-4 rounded-lg border border-accent/35 text-ink hover:border-accent hover:bg-accent hover:text-white font-mono text-[11px] uppercase tracking-[0.1em] transition-colors"
-                                >
-                                  {locale === 'bn' ? 'বিস্তারিত' : 'Details'}
-                                </Link>
-
-                                {ord.status === 'delivered' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setReturnTargetOrderNo(
-                                        returnTargetOrderNo === ord.orderNo ? null : ord.orderNo
-                                      );
-                                      setReturnFeedback(null);
-                                    }}
-                                    className="inline-flex min-h-[44px] items-center justify-center px-3.5 sm:px-4 rounded-lg border border-[var(--store-terracotta)] text-[var(--store-terracotta)] hover:bg-[var(--store-terracotta)] hover:text-white font-mono text-[11px] uppercase tracking-[0.1em] transition-colors cursor-pointer"
-                                  >
-                                    {locale === 'bn' ? 'রিটার্ন অনুরোধ' : 'Return'}
-                                  </button>
-                                )}
-
-                                <button
-                                  type="button"
-                                  onClick={() => handleReorder(ord)}
-                                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-3.5 sm:px-4 rounded-lg bg-accent text-white hover:opacity-90 font-mono text-[11px] uppercase tracking-[0.1em] transition-colors cursor-pointer"
-                                >
-                                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>{locale === 'bn' ? 'পুনরায় অর্ডার' : 'Reorder'}</span>
-                                </button>
+                              <div className="rounded-xl border border-border bg-surface/60 px-4 py-3.5">
+                                <span className="block font-mono text-[10px] uppercase tracking-[0.12em] text-muted">
+                                  {locale === 'bn' ? 'চলমান' : 'In Progress'}
+                                </span>
+                                <span className="mt-1 block font-display text-2xl font-bold text-[var(--store-terracotta)] tabular-nums">
+                                  {formatPaddedStat(activeOrdersCount)}
+                                </span>
                               </div>
-
-                              {returnTargetOrderNo === ord.orderNo && (
-                                <div className="w-full pt-5 mt-3 border-t border-border space-y-4">
-                                  <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink">
-                                    {locale === 'bn'
-                                      ? `${ord.orderNo}-এর জন্য রিটার্ন অনুরোধ ফর্ম`
-                                      : `Return Request for ${ord.orderNo}`}
-                                  </p>
-                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                    <div className="space-y-1.5">
-                                      <label
-                                        htmlFor={`ret-reason-${ord.orderNo}`}
-                                        className={editorialFieldLabel}
-                                      >
-                                        {locale === 'bn' ? 'রিটার্নের কারণ *' : 'Reason *'}
-                                      </label>
-                                      <select
-                                        id={`ret-reason-${ord.orderNo}`}
-                                        value={returnReasonCode}
-                                        onChange={(e) =>
-                                          setReturnReasonCode(
-                                            e.target.value as typeof returnReasonCode
-                                          )
-                                        }
-                                        className={editorialSelectClass}
-                                      >
-                                        <option value="quality_defect">
-                                          {locale === 'bn'
-                                            ? 'পণ্যের মান বা বুননে ত্রুটি (Quality Defect)'
-                                            : 'Quality Defect'}
-                                        </option>
-                                        <option value="damaged_in_transit">
-                                          {locale === 'bn'
-                                            ? 'পরিবহনে ক্ষতিগ্রস্ত (Damaged in Transit)'
-                                            : 'Damaged in Transit'}
-                                        </option>
-                                        <option value="wrong_item_sent">
-                                          {locale === 'bn'
-                                            ? 'ভুল পণ্য বা ভ্যারিয়েন্ট এসেছে (Wrong Item)'
-                                            : 'Wrong Item Sent'}
-                                        </option>
-                                        <option value="size_or_variant_mismatch">
-                                          {locale === 'bn'
-                                            ? 'মাপ বা সাইজ অমিল (Size Mismatch)'
-                                            : 'Size Mismatch'}
-                                        </option>
-                                      </select>
-                                    </div>
-                                    <div className="space-y-1.5">
-                                      <label
-                                        htmlFor={`ret-details-${ord.orderNo}`}
-                                        className={editorialFieldLabel}
-                                      >
-                                        {locale === 'bn'
-                                          ? 'বিস্তারিত বিবরণ (কমপক্ষে ৫ অক্ষর) *'
-                                          : 'Details (Min 5 chars) *'}
-                                      </label>
-                                      <input
-                                        id={`ret-details-${ord.orderNo}`}
-                                        type="text"
-                                        value={returnDetailsBn}
-                                        onChange={(e) => setReturnDetailsBn(e.target.value)}
-                                        placeholder={
-                                          locale === 'bn'
-                                            ? 'যেমন: শাড়ির পাড়ে সামান্য সুতা ছেঁড়া রয়েছে...'
-                                            : 'Describe the issue...'
-                                        }
-                                        className={editorialInputClass}
-                                      />
-                                    </div>
-                                  </div>
-                                  <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => setReturnTargetOrderNo(null)}
-                                      className="min-h-[44px] px-4 rounded-lg border border-border text-ink font-mono text-[11px] uppercase tracking-[0.1em] hover:border-accent cursor-pointer"
-                                    >
-                                      {locale === 'bn' ? 'বাতিল' : 'Cancel'}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={
-                                        returnSubmitting || returnDetailsBn.trim().length < 5
-                                      }
-                                      onClick={() => handleSubmitReturnRequest(ord)}
-                                      className="min-h-[44px] px-4 rounded-lg bg-accent text-white font-mono text-[11px] uppercase tracking-[0.1em] hover:opacity-90 disabled:opacity-50 cursor-pointer"
-                                    >
-                                      {returnSubmitting
-                                        ? locale === 'bn'
-                                          ? 'জমা হচ্ছে...'
-                                          : 'Submitting...'
-                                        : locale === 'bn'
-                                        ? 'রিটার্ন জমা দিন'
-                                        : 'Submit Return'}
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
+                              <div className="rounded-xl border border-border bg-surface/60 px-4 py-3.5">
+                                <span className="block font-mono text-[10px] uppercase tracking-[0.12em] text-muted">
+                                  {locale === 'bn' ? 'ডেলিভারি সম্পন্ন' : 'Delivered'}
+                                </span>
+                                <span className="mt-1 block font-display text-2xl font-bold text-[#15803D] tabular-nums">
+                                  {formatPaddedStat(deliveredOrdersCount)}
+                                </span>
+                              </div>
+                              <div className="rounded-xl border border-border bg-surface/60 px-4 py-3.5">
+                                <span className="block font-mono text-[10px] uppercase tracking-[0.12em] text-muted">
+                                  {locale === 'bn' ? 'মোট খরচ' : 'Total Spent'}
+                                </span>
+                                <span className="mt-1 block font-display text-xl sm:text-2xl font-bold text-ink tabular-nums">
+                                  {formatPoishaToBdt(totalSpentPoisha, locale)}
+                                </span>
+                              </div>
                             </div>
-                          ))}
-                        </div>
-                      )}
 
-                      {returnFeedback && (
-                        <p
-                          className={`text-xs font-medium p-3.5 rounded-lg border ${
-                            returnFeedback.type === 'success'
-                              ? 'text-success border-success/35 bg-surface'
-                              : 'text-danger border-danger/35 bg-surface'
-                          }`}
-                        >
-                          {returnFeedback.text}
-                        </p>
-                      )}
-                    </div>
-                  )}
+                            {/* Filter Tabs & Quick Search */}
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
+                              <div
+                                role="tablist"
+                                aria-label={locale === 'bn' ? 'অর্ডার ফিল্টার' : 'Order filters'}
+                                className="flex items-center gap-1.5 overflow-x-auto scrollbar-none border-b border-border sm:border-b-0 pb-1 sm:pb-0"
+                              >
+                                {[
+                                  {
+                                    key: 'all' as const,
+                                    labelBn: 'সব',
+                                    labelEn: 'All',
+                                    count: customerOrders.length,
+                                  },
+                                  {
+                                    key: 'active' as const,
+                                    labelBn: 'চলমান',
+                                    labelEn: 'Active',
+                                    count: activeOrdersCount,
+                                  },
+                                  {
+                                    key: 'delivered' as const,
+                                    labelBn: 'সম্পন্ন',
+                                    labelEn: 'Delivered',
+                                    count: deliveredOrdersCount,
+                                  },
+                                  {
+                                    key: 'closed' as const,
+                                    labelBn: 'বাতিল / রিটার্ন',
+                                    labelEn: 'Closed',
+                                    count: closedOrdersCount,
+                                  },
+                                ].map((f) => {
+                                  const selected = orderFilter === f.key;
+                                  return (
+                                    <button
+                                      key={f.key}
+                                      type="button"
+                                      role="tab"
+                                      aria-selected={selected}
+                                      onClick={() => setOrderFilter(f.key)}
+                                      className={`inline-flex min-h-[44px] items-center gap-1.5 px-3.5 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                                        selected
+                                          ? 'border-accent bg-accent text-white'
+                                          : 'border-border bg-white text-ink/80 hover:border-accent/50 hover:text-ink'
+                                      }`}
+                                    >
+                                      <span>{locale === 'bn' ? f.labelBn : f.labelEn}</span>
+                                      <span
+                                        className={`font-mono text-[11px] tabular-nums ${
+                                          selected ? 'text-white/85' : 'text-muted'
+                                        }`}
+                                      >
+                                        ({formatLocaleNumber(f.count, locale)})
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              <div className="relative min-w-0 sm:w-64">
+                                <Search
+                                  className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                                  aria-hidden="true"
+                                />
+                                <input
+                                  type="search"
+                                  value={orderSearchQuery}
+                                  onChange={(e) => setOrderSearchQuery(e.target.value)}
+                                  placeholder={
+                                    locale === 'bn'
+                                      ? 'অর্ডার নম্বর বা পণ্য খুঁজুন…'
+                                      : 'Search order ID or item…'
+                                  }
+                                  aria-label={
+                                    locale === 'bn'
+                                      ? 'অর্ডার হিস্টোরি অনুসন্ধান'
+                                      : 'Search order history'
+                                  }
+                                  className="w-full min-h-[44px] rounded-lg border border-border bg-white pl-9 pr-3 text-base sm:text-xs text-ink placeholder:text-muted/70 focus:border-accent focus:outline-none"
+                                />
+                              </div>
+                            </div>
+
+                            {reorderNotice && (
+                              <p
+                                role="status"
+                                className="text-xs font-medium text-[#B45309] p-3.5 rounded-lg border border-[#B45309]/30 bg-surface"
+                              >
+                                {reorderNotice}
+                              </p>
+                            )}
+
+                            {visibleOrders.length === 0 ? (
+                              <div className="p-8 rounded-xl border border-border bg-surface/50 text-center space-y-2">
+                                <p className="text-sm text-ink/75">
+                                  {locale === 'bn'
+                                    ? 'এই ফিল্টারের সাথে মেলে এমন কোনো অর্ডার নেই।'
+                                    : 'No orders match this filter or search.'}
+                                </p>
+                              </div>
+                            ) : (
+                              <div className="space-y-4">
+                                {visibleOrders.map((ord) => {
+                                  const statusMeta = getAccountOrderStatusMeta(ord.status, locale);
+                                  const StatusIcon = statusMeta.Icon;
+                                  const isDownloading = downloadingInvoiceOrderNo === ord.orderNo;
+                                  const cardInvoiceError =
+                                    invoiceError?.orderNo === ord.orderNo ? invoiceError.message : null;
+                                  const paymentLabel =
+                                    ord.paymentMethod === 'bkash_manual'
+                                      ? locale === 'bn'
+                                        ? 'বিকাশ পেমেন্ট'
+                                        : 'bKash Payment'
+                                      : locale === 'bn'
+                                        ? 'ক্যাশ অন ডেলিভারি'
+                                        : 'Cash on Delivery';
+
+                                  return (
+                                    <article
+                                      key={ord.orderNo}
+                                      className="rounded-xl border border-border bg-white overflow-hidden shadow-[0_4px_16px_rgba(27,67,50,0.03)]"
+                                    >
+                                      {/* Card Header */}
+                                      <div className="px-4 sm:px-6 py-4 bg-surface/70 border-b border-border flex flex-wrap items-start justify-between gap-3">
+                                        <div className="space-y-1 min-w-0">
+                                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                                            <Link
+                                              href={`/order-tracking/${encodeURIComponent(
+                                                ord.secureTrackingToken || ord.orderNo
+                                              )}`}
+                                              className="font-mono text-sm sm:text-base font-bold text-ink hover:text-accent hover:underline underline-offset-4 break-all"
+                                            >
+                                              {ord.orderNo}
+                                            </Link>
+                                            <span className="text-ink/25" aria-hidden="true">·</span>
+                                            <span
+                                              className={`inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold ${statusMeta.toneClass}`}
+                                            >
+                                              <StatusIcon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                              <span>{statusMeta.label}</span>
+                                            </span>
+                                          </div>
+                                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                                            <span>{formatLocaleDateTime(ord.createdAt, locale)}</span>
+                                            <span className="text-ink/25" aria-hidden="true">·</span>
+                                            <span>{paymentLabel}</span>
+                                            {ord.trackingCode && (
+                                              <>
+                                                <span className="text-ink/25" aria-hidden="true">·</span>
+                                                <span className="font-mono text-ink/80">
+                                                  {locale === 'bn' ? 'ট্র্যাকিং:' : 'Tracking:'} {ord.trackingCode}
+                                                </span>
+                                              </>
+                                            )}
+                                          </div>
+                                        </div>
+
+                                        <div className="text-left sm:text-right shrink-0">
+                                          <span className="block font-mono text-[10px] uppercase tracking-[0.1em] text-muted">
+                                            {locale === 'bn' ? 'মোট বিল' : 'Order Total'}
+                                          </span>
+                                          <span className="font-display text-xl sm:text-2xl font-bold text-ink tabular-nums">
+                                            {formatPoishaToBdt(ord.totalPayablePoisha, locale)}
+                                          </span>
+                                        </div>
+                                      </div>
+
+                                      {/* Itemized Lines */}
+                                      <div className="divide-y divide-border/60 px-4 sm:px-6">
+                                        {ord.items.map((item, idx) => {
+                                          const catalogHit = catalogBySku.get(item.publicSku);
+                                          const itemName = localizedField(item, 'productNameBn', locale);
+                                          const variantName = localizedField(item, 'variantTitleBn', locale);
+
+                                          return (
+                                            <div
+                                              key={`${ord.orderNo}-${item.publicSku}-${idx}`}
+                                              className="py-3.5 flex items-center justify-between gap-3"
+                                            >
+                                              <div className="flex items-center gap-3 min-w-0">
+                                                <div className="w-11 h-11 shrink-0 rounded-lg border border-border bg-surface overflow-hidden flex items-center justify-center">
+                                                  {catalogHit?.imageUrl ? (
+                                                    <img
+                                                      src={productImageUrl(catalogHit.imageUrl)}
+                                                      onError={productImageFallback}
+                                                      alt={itemName}
+                                                      referrerPolicy="no-referrer"
+                                                      loading="lazy"
+                                                      className="w-full h-full object-cover"
+                                                    />
+                                                  ) : (
+                                                    <Package className="w-4 h-4 text-muted" aria-hidden="true" />
+                                                  )}
+                                                </div>
+
+                                                <div className="min-w-0 space-y-0.5">
+                                                  {catalogHit?.slug ? (
+                                                    <Link
+                                                      href={`/product/${encodeURIComponent(catalogHit.slug)}`}
+                                                      className="block text-sm font-semibold text-ink hover:text-accent hover:underline truncate"
+                                                    >
+                                                      {itemName}
+                                                    </Link>
+                                                  ) : (
+                                                    <p className="text-sm font-semibold text-ink truncate">
+                                                      {itemName}
+                                                    </p>
+                                                  )}
+                                                  <p className="text-xs text-muted truncate">
+                                                    {variantName} ·{' '}
+                                                    <span className="tabular-nums">
+                                                      {formatLocaleNumber(item.quantity, locale)} ×{' '}
+                                                      {formatPoishaToBdt(item.unitSalePricePoisha, locale)}
+                                                    </span>
+                                                  </p>
+                                                </div>
+                                              </div>
+
+                                              <span className="font-display text-base font-semibold text-ink tabular-nums shrink-0">
+                                                {formatPoishaToBdt(item.lineSubtotalPoisha, locale)}
+                                              </span>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+
+                                      {/* Quiet Financial & Delivery Strip */}
+                                      <div className="px-4 sm:px-6 py-2.5 bg-surface/35 border-t border-border/70 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted">
+                                        <span className="inline-flex items-center gap-1.5 min-w-0">
+                                          <MapPin className="w-3.5 h-3.5 shrink-0 text-accent" aria-hidden="true" />
+                                          <span className="truncate">
+                                            {ord.upazilaNameBn}, {ord.districtNameBn}
+                                          </span>
+                                        </span>
+                                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+                                          <span>
+                                            {locale === 'bn' ? 'ডেলিভারি:' : 'Delivery:'}{' '}
+                                            {ord.deliveryChargePoisha === 0
+                                              ? dict.common.freeDelivery
+                                              : formatPoishaToBdt(ord.deliveryChargePoisha, locale)}
+                                          </span>
+                                          {ord.discountPoisha > 0 && (
+                                            <span className="text-[#15803D]">
+                                              {locale === 'bn' ? 'ছাড়:' : 'Discount:'} -
+                                              {formatPoishaToBdt(ord.discountPoisha, locale)}
+                                            </span>
+                                          )}
+                                          {ord.advancePaidPoisha > 0 && (
+                                            <span className="text-[#15803D]">
+                                              {locale === 'bn' ? 'অগ্রিম:' : 'Advance:'}{' '}
+                                              {formatPoishaToBdt(ord.advancePaidPoisha, locale)}
+                                            </span>
+                                          )}
+                                          {ord.codCollectablePoisha > 0 && (
+                                            <span className="font-medium text-ink">
+                                              {locale === 'bn' ? 'বাকি (COD):' : 'COD due:'}{' '}
+                                              {formatPoishaToBdt(ord.codCollectablePoisha, locale)}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+
+                                      {/* Action Bar */}
+                                      <div className="px-4 sm:px-6 py-3.5 border-t border-border bg-surface/50 space-y-3">
+                                        {cardInvoiceError && (
+                                          <p
+                                            role="alert"
+                                            className="text-xs font-medium text-danger p-3 rounded-lg border border-danger/30 bg-white"
+                                          >
+                                            {cardInvoiceError}
+                                          </p>
+                                        )}
+
+                                        <div className="flex flex-wrap items-center justify-between gap-2.5">
+                                          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                                            <button
+                                              type="button"
+                                              disabled={isDownloading}
+                                              onClick={() => void handleDownloadInvoice(ord.orderNo)}
+                                              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 rounded-lg border border-accent/40 bg-white text-ink hover:border-accent hover:bg-accent hover:text-white text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer transition-colors"
+                                            >
+                                              {isDownloading ? (
+                                                <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                                              ) : (
+                                                <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                              )}
+                                              <span>
+                                                {isDownloading
+                                                  ? locale === 'bn'
+                                                    ? 'ইনভয়েস তৈরি হচ্ছে…'
+                                                    : 'Preparing invoice…'
+                                                  : locale === 'bn'
+                                                    ? 'ইনভয়েস ডাউনলোড'
+                                                    : 'Download invoice'}
+                                              </span>
+                                            </button>
+
+                                            <Link
+                                              href={`/order-tracking/${encodeURIComponent(
+                                                ord.secureTrackingToken || ord.orderNo
+                                              )}`}
+                                              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 rounded-lg border border-border bg-white text-ink hover:border-accent hover:text-accent text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                                            >
+                                              <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                              <span>{locale === 'bn' ? 'ট্র্যাক ও বিস্তারিত' : 'Track & Details'}</span>
+                                            </Link>
+
+                                            {ord.status === 'delivered' &&
+                                              ord.reviewProducts?.map((product) => (
+                                                <Link
+                                                  key={product.slug}
+                                                  href={`/product/${encodeURIComponent(product.slug)}#reviews`}
+                                                  className="inline-flex min-h-[44px] items-center justify-center px-3.5 rounded-lg border border-border bg-white text-ink hover:border-accent hover:text-accent text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                                                >
+                                                  {locale === 'bn' ? `${product.name} — রিভিউ দিন` : `Review ${product.name}`}
+                                                </Link>
+                                              ))}
+
+                                            {ord.status === 'delivered' && (
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setReturnTargetOrderNo(
+                                                    returnTargetOrderNo === ord.orderNo ? null : ord.orderNo
+                                                  );
+                                                  setReturnFeedback(null);
+                                                }}
+                                                className="inline-flex min-h-[44px] items-center justify-center px-3.5 rounded-lg border border-[var(--store-terracotta)]/60 bg-white text-[var(--store-terracotta)] hover:bg-[var(--store-terracotta)] hover:text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                                              >
+                                                {locale === 'bn' ? 'রিটার্ন অনুরোধ' : 'Return'}
+                                              </button>
+                                            )}
+                                          </div>
+
+                                          <button
+                                            type="button"
+                                            onClick={() => handleReorder(ord)}
+                                            className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 px-4 rounded-lg bg-accent text-white hover:opacity-90 text-xs font-semibold whitespace-nowrap shrink-0 transition-opacity cursor-pointer"
+                                          >
+                                            <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                            <span>{locale === 'bn' ? 'পুনরায় অর্ডার' : 'Reorder'}</span>
+                                          </button>
+                                        </div>
+
+                                        {returnTargetOrderNo === ord.orderNo && (
+                                          <div className="w-full pt-4 mt-2 border-t border-border space-y-4">
+                                            <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink">
+                                              {locale === 'bn'
+                                                ? `${ord.orderNo}-এর জন্য রিটার্ন অনুরোধ ফর্ম`
+                                                : `Return Request for ${ord.orderNo}`}
+                                            </p>
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                              <div className="space-y-1.5">
+                                                <label
+                                                  htmlFor={`ret-reason-${ord.orderNo}`}
+                                                  className={editorialFieldLabel}
+                                                >
+                                                  {locale === 'bn' ? 'রিটার্নের কারণ *' : 'Reason *'}
+                                                </label>
+                                                <select
+                                                  id={`ret-reason-${ord.orderNo}`}
+                                                  value={returnReasonCode}
+                                                  onChange={(e) =>
+                                                    setReturnReasonCode(
+                                                      e.target.value as typeof returnReasonCode
+                                                    )
+                                                  }
+                                                  className={editorialSelectClass}
+                                                >
+                                                  <option value="quality_defect">
+                                                    {locale === 'bn'
+                                                      ? 'পণ্যের মান বা বুননে ত্রুটি (Quality Defect)'
+                                                      : 'Quality Defect'}
+                                                  </option>
+                                                  <option value="damaged_in_transit">
+                                                    {locale === 'bn'
+                                                      ? 'পরিবহনে ক্ষতিগ্রস্ত (Damaged in Transit)'
+                                                      : 'Damaged in Transit'}
+                                                  </option>
+                                                  <option value="wrong_item_sent">
+                                                    {locale === 'bn'
+                                                      ? 'ভুল পণ্য বা ভ্যারিয়েন্ট এসেছে (Wrong Item)'
+                                                      : 'Wrong Item Sent'}
+                                                  </option>
+                                                  <option value="size_or_variant_mismatch">
+                                                    {locale === 'bn'
+                                                      ? 'মাপ বা সাইজ অমিল (Size Mismatch)'
+                                                      : 'Size Mismatch'}
+                                                  </option>
+                                                </select>
+                                              </div>
+                                              <div className="space-y-1.5">
+                                                <label
+                                                  htmlFor={`ret-details-${ord.orderNo}`}
+                                                  className={editorialFieldLabel}
+                                                >
+                                                  {locale === 'bn'
+                                                    ? 'বিস্তারিত বিবরণ (কমপক্ষে ৫ অক্ষর) *'
+                                                    : 'Details (Min 5 chars) *'}
+                                                </label>
+                                                <input
+                                                  id={`ret-details-${ord.orderNo}`}
+                                                  type="text"
+                                                  value={returnDetailsBn}
+                                                  onChange={(e) => setReturnDetailsBn(e.target.value)}
+                                                  placeholder={
+                                                    locale === 'bn'
+                                                      ? 'যেমন: শাড়ির পাড়ে সামান্য সুতা ছেঁড়া রয়েছে...'
+                                                      : 'Describe the issue...'
+                                                  }
+                                                  className={editorialInputClass}
+                                                />
+                                              </div>
+                                            </div>
+                                            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+                                              <button
+                                                type="button"
+                                                onClick={() => setReturnTargetOrderNo(null)}
+                                                className="min-h-[44px] px-4 rounded-lg border border-border text-ink font-mono text-[11px] uppercase tracking-[0.1em] hover:border-accent cursor-pointer"
+                                              >
+                                                {locale === 'bn' ? 'বাতিল' : 'Cancel'}
+                                              </button>
+                                              <button
+                                                type="button"
+                                                disabled={
+                                                  returnSubmitting || returnDetailsBn.trim().length < 5
+                                                }
+                                                onClick={() => handleSubmitReturnRequest(ord)}
+                                                className="min-h-[44px] px-4 rounded-lg bg-accent text-white font-mono text-[11px] uppercase tracking-[0.1em] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                                              >
+                                                {returnSubmitting
+                                                  ? locale === 'bn'
+                                                    ? 'জমা হচ্ছে...'
+                                                    : 'Submitting...'
+                                                  : locale === 'bn'
+                                                  ? 'রিটার্ন জমা দিন'
+                                                  : 'Submit Return'}
+                                              </button>
+                                            </div>
+                                          </div>
+                                        )}
+                                      </div>
+                                    </article>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </>
+                        )}
+
+                        {returnFeedback && (
+                          <p
+                            className={`text-xs font-medium p-3.5 rounded-lg border ${
+                              returnFeedback.type === 'success'
+                                ? 'text-success border-success/35 bg-surface'
+                                : 'text-danger border-danger/35 bg-surface'
+                            }`}
+                          >
+                            {returnFeedback.text}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </section>
 
               </div>

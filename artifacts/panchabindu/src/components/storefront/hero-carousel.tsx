@@ -164,7 +164,7 @@ export function HeroCarousel({
       className="hero-carousel group/carousel relative overflow-hidden rounded-[18px] sm:rounded-[24px] border border-white/20 bg-[#a00016] text-white shadow-[var(--store-shadow-card)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
     >
       <div className="hero-carousel-body relative w-full">
-        <div className="hero-carousel-copy absolute inset-y-0 start-0 z-[1] flex min-w-0 flex-col">
+        <div className="hero-carousel-copy z-[1] flex min-w-0 flex-col">
           <div className="hero-copy-text min-h-0">
             <div className="hero-kicker inline-flex items-center gap-2 font-mono uppercase tracking-[0.12em] font-semibold text-white/90">
               <span aria-hidden="true" className="h-px w-4 sm:w-7 bg-white/70 shrink-0" />
@@ -195,8 +195,8 @@ export function HeroCarousel({
           <span className="sr-only" aria-live={autoplay ? 'off' : 'polite'}>{slideTitle}</span>
         </div>
 
-        {/* Photos fill the fixed canvas on desktop; compact layouts preserve the full artwork. */}
-        <div className="hero-carousel-media absolute inset-y-0 end-0 w-5/12 sm:w-1/2 overflow-hidden bg-[#ad001a]">
+        {/* Photos keep an exact 16:9 frame across every device with zero top/bottom cropping. */}
+        <div className="hero-carousel-media overflow-hidden">
           <AnimatePresence initial={false} mode="sync">
             <motion.div
               key={active.id}

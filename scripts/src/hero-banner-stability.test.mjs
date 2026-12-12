@@ -40,27 +40,21 @@ function jpegSize(file) {
   return null;
 }
 
-test('the row height is owned by a ratio box, not by either column', () => {
-  // The body is the only in-flow child; its height comes from its fixed ratio.
+test('the row height is owned by fixed ratios and fixed copy slots, not by slide content', () => {
   assert.match(carousel, /className="hero-carousel-body relative w-full"/);
-  assert.match(styles, /\.hero-carousel \.hero-carousel-body \{[^}]*aspect-ratio:/);
-  // Both columns are absolutely positioned inside it, so neither can push it taller.
-  const copy = carousel.match(/className="hero-carousel-copy[^"]*"/)?.[0] ?? '';
-  const media = carousel.match(/className="hero-carousel-media[^"]*"/)?.[0] ?? '';
-  assert.match(copy, /absolute/);
-  assert.match(media, /absolute/);
+  assert.match(styles, /@container hero \(min-width: 1024px\) \{[\s\S]*?aspect-ratio: 16 \/ 9;/);
+  assert.match(styles, /@container hero \(max-width: 1023\.98px\) \{[\s\S]*?aspect-ratio: 16 \/ 9;/);
+  assert.match(styles, /\.hero-carousel \.hero-carousel-copy \{[^}]*position: absolute;/);
+  assert.match(styles, /\.hero-carousel \.hero-carousel-copy \{ height: 232px;/);
+  assert.match(styles, /@container hero \(max-width: 639\.98px\)[\s\S]*?\.hero-carousel \.hero-carousel-copy \{[\s\S]*?height: auto;/);
+  assert.match(styles, /@container hero \(max-width: 359\.98px\)[\s\S]*?\.hero-carousel \.hero-carousel-body \{ aspect-ratio: 16 \/ 11;/);
 });
 
-test('the previous responsive sizes are based on the carousel width', () => {
-  for (const [query, ratio] of [
-    ['min-width: 1024px', '6.6'],
-    ['min-width: 640px) and (max-width: 1023.98px', '13'],
-    ['max-width: 639.98px', '19'],
-    ['max-width: 359.98px', '23'],
-  ]) {
-    const block = styles.split(`@container hero (${query})`)[1]?.split('}')[0] ?? '';
-    assert.ok(block.includes(`aspect-ratio: 16 / ${ratio};`), `${query}: ${ratio}`);
-  }
+test('mobile hero keeps copy over the image while tablet artwork remains fully visible', () => {
+  assert.match(styles, /\.hero-carousel \.hero-carousel-media img \{ object-fit: contain; object-position: center; \}/);
+  assert.match(styles, /@container hero \(max-width: 639\.98px\)[\s\S]*?\.hero-carousel \.hero-carousel-body \{ position: relative; display: block; aspect-ratio: 16 \/ 10; \}/);
+  assert.match(styles, /@container hero \(max-width: 639\.98px\)[\s\S]*?\.hero-carousel \.hero-carousel-media img \{ object-fit: cover; object-position: center; \}/);
+  assert.match(styles, /@container hero \(max-width: 639\.98px\)[\s\S]*?\.hero-carousel \.hero-carousel-copy \{[\s\S]*?position: absolute;/);
   const homepage = fs.readFileSync(path.join(root, 'artifacts/panchabindu/src/components/storefront/homepage-client.tsx'), 'utf8');
   assert.doesNotMatch(homepage, /hero-full-bleed/);
 });
@@ -72,7 +66,7 @@ test('no viewport min-height can reintroduce a content-driven banner height', ()
   assert.doesNotMatch(media, /min-h-\[/);
 });
 
-test('the whole slide photo fits inside the fixed frame instead of sizing it', () => {
+test('the slide image is framed independently so late loading never resizes the hero', () => {
   // Absolutely positioned: a late-decoding image paints into the frame, never resizes it.
   assert.match(carousel, /className="absolute inset-0 h-full w-full object-contain"/);
   // Attached to the <img> element itself, not to some ancestor.
@@ -112,13 +106,13 @@ test('autoplay continues on mouse hover and the navigation chrome is absent', ()
   assert.match(carousel, /tabIndex=\{0\}/);
 });
 
-test('the action has a fixed separate slot and the admin validates the upload', () => {
+test('the action has a fixed separate slot and the admin validates landscape upload', () => {
   const admin = fs.readFileSync(path.join(root, 'artifacts/panchabindu/src/components/admin/storefront-content-panel.tsx'), 'utf8');
   const route = fs.readFileSync(path.join(root, 'artifacts/api-server/imported/app/api/admin/brand-media/route.ts'), 'utf8');
   assert.match(styles, /\.hero-carousel \.hero-cta \{ flex: none; margin-top: auto;/);
-  assert.match(admin, /dimensions.width !== 1600 \|\| dimensions.height !== 900/);
-  assert.match(admin, /form.set\('purpose', 'hero'\)/);
-  assert.match(admin, /ব্যানারের মাপ ডিভাইসভেদে আলাদা/);
-  assert.match(admin, /Images added directly by URL are not size-checked/);
+  assert.match(admin, /dimensions\.width < 800 \|\| dimensions\.height < 300 \|\| dimensions\.width < dimensions\.height/);
+  assert.match(admin, /form\.set\('purpose', 'hero'\)/);
+  assert.match(admin, /১৬:৯ ফ্রেমে সাজানো হয়/);
+  assert.match(admin, /Direct URLs are not size-checked/);
   assert.match(route, /processHeroImage/);
 });

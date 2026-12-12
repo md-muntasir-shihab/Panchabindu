@@ -91,4 +91,34 @@ test('customer invoice enters durable runtime context before verifying a product
   }
 });
 
+test('customer invoice in isolated preview bypass mode downloads preview-visible orders', async () => {
+  const state = readErpState();
+  const order = state.orders[0]!;
+  order.customerId = null;
+  writeErpState(state);
+
+  const prev = {
+    nodeEnv: process.env.NODE_ENV,
+    isolated: process.env.PANCHABINDU_ISOLATED_PREVIEW,
+    bypass: process.env.PANCHABINDU_BYPASS_AUTH,
+  };
+  try {
+    process.env.NODE_ENV = 'development';
+    process.env.PANCHABINDU_ISOLATED_PREVIEW = '1';
+    process.env.PANCHABINDU_BYPASS_AUTH = '1';
+    const response = await request(order.orderNo);
+    assert.equal(response.status, 200, await response.clone().text().catch(() => ''));
+    assert.equal(Buffer.from(await response.arrayBuffer()).subarray(0, 4).toString(), '%PDF');
+  } finally {
+    for (const [key, value] of Object.entries({
+      NODE_ENV: prev.nodeEnv,
+      PANCHABINDU_ISOLATED_PREVIEW: prev.isolated,
+      PANCHABINDU_BYPASS_AUTH: prev.bypass,
+    })) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test.after(() => fs.rmSync(fixture, { recursive: true, force: true }));

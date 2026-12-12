@@ -8,10 +8,11 @@ export async function getStoreMetadata(pageTitle?: string, privatePage = false):
   const config = getStorefrontConfig(siteSettings);
   const title = pageTitle ? `${pageTitle} | ${siteSettings.brandNameBn}` : config.seoTitleBn || `${siteSettings.brandNameBn} — ${siteSettings.brandNameEn}`;
   const description = config.seoDescriptionBn || siteSettings.taglineBn;
+  const customIcon = (config.faviconUrl || config.logoUrl).trim();
   return {
     title, description,
-    icons: config.faviconUrl
-      ? { icon: config.faviconUrl, shortcut: config.faviconUrl, apple: config.faviconUrl }
+    icons: customIcon
+      ? { icon: customIcon, shortcut: customIcon, apple: customIcon }
       : {
           icon: [
             { url: '/favicon-32x32.png', sizes: '32x32', type: 'image/png' },
