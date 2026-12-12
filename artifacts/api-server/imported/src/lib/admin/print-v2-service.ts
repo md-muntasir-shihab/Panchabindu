@@ -202,8 +202,12 @@ function buildPageInputs(
   return { page1, page2 };
 }
 
-async function fetchBundle(ctx: ActorSecurityContext, orderNo: string): Promise<OrderPrintSlipBundle> {
-  const result = generateOrderPrintSlips(ctx, { orderNos: [orderNo], recordPrint: false });
+async function fetchBundle(
+  ctx: ActorSecurityContext,
+  orderNo: string,
+  customerCopyOnly = false,
+): Promise<OrderPrintSlipBundle> {
+  const result = generateOrderPrintSlips(ctx, { orderNos: [orderNo], recordPrint: false, customerCopyOnly });
   if (!result.success) throw new PrintBuildError(result.errorBn ?? 'Print data is not available');
   const bundle = result.slips.find((slip) => slip.orderNo === orderNo);
   if (!bundle) throw new PrintBuildError('Order not found');
@@ -371,7 +375,7 @@ export async function buildCustomerInvoicePdf(
 ): Promise<{ bytes: Uint8Array; fileName: string; sha256: string }> {
   const config = readPrintDesignSettings();
   const design = resolvePdfDesign(config);
-  const bundle = await fetchBundle(CUSTOMER_SELF_ACTOR, orderNo);
+  const bundle = await fetchBundle(CUSTOMER_SELF_ACTOR, orderNo, true);
   const document = buildPageInputs(
     CUSTOMER_SELF_ACTOR,
     bundle,

@@ -201,8 +201,8 @@ export function StorefrontContentPanel({
           image.onerror = () => { URL.revokeObjectURL(url); reject(new Error(bn ? 'বৈধ ছবি নির্বাচন করুন।' : 'Choose a valid image.')); };
           image.src = url;
         });
-        if (dimensions.width !== 1600 || dimensions.height !== 900) {
-          throw new Error(bn ? `ছবির সাইজ ১৬০০ × ৯০০ পিক্সেল হতে হবে। নির্বাচিত ছবি: ${dimensions.width} × ${dimensions.height}।` : `Image must be 1600 × 900 pixels. Selected: ${dimensions.width} × ${dimensions.height}.`);
+        if (dimensions.width < 800 || dimensions.height < 300 || dimensions.width < dimensions.height) {
+          throw new Error(bn ? `হিরো ছবিটি অবশ্যই আড়াআড়ি (landscape) ও কমপক্ষে ৮০০ × ৩০০ পিক্সেল হতে হবে। নির্বাচিত ছবি: ${dimensions.width} × ${dimensions.height}।` : `Hero image must be landscape and at least 800 × 300 pixels. Selected: ${dimensions.width} × ${dimensions.height}.`);
         }
       }
       const form = new FormData();
@@ -413,7 +413,7 @@ export function StorefrontContentPanel({
         {isHeroImage && (
           <div className="flex items-start gap-1.5 text-xs text-muted leading-relaxed">
             <CircleAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>{bn ? 'আপলোডের জন্য ছবির মাপ অবশ্যই ১৬০০ × ৯০০ পিক্সেল (১৬:৯), JPG, PNG বা WebP এবং সর্বোচ্চ ৫ MB হতে হবে। পুরো ছবি না কেটে দেখানো হয়; ব্যানারের মাপ ডিভাইসভেদে আলাদা হওয়ায় ছবির পাশে বা উপরে-নিচে ফাঁকা জায়গা থাকতে পারে। সরাসরি URL দিয়ে যোগ করা ছবির মাপ যাচাই করা হয় না।' : 'Uploads must be exactly 1600 × 900 pixels (16:9), JPG, PNG or WebP, and no larger than 5 MB. The whole image is shown without cropping; because the banner shape varies by device, space may appear beside or above and below the image. Images added directly by URL are not size-checked.'}</span>
+            <span>{bn ? 'আড়াআড়ি (landscape) ছবি দিন — কমপক্ষে ৮০০ × ৩০০ পিক্সেল (১৬০০ × ৯০০ বা ১৬:৯ সবচেয়ে ভালো), JPG, PNG বা WebP এবং সর্বোচ্চ ৫ MB। আপলোডের সময় ছবি না কেটেই ১৬:৯ ফ্রেমে সাজানো হয় যাতে মোবাইল, ট্যাবলেট ও ডেস্কটপ—সব ডিভাইসে পুরো ছবি দেখা যায়। সরাসরি URL দিলে মাপ যাচাই করা হয় না।' : 'Choose a landscape image at least 800 × 300 pixels (1600 × 900 / 16:9 recommended), JPG, PNG or WebP, max 5 MB. Uploads are fitted into a 16:9 frame without cropping so the full artwork shows on mobile, tablet and desktop. Direct URLs are not size-checked.'}</span>
           </div>
         )}
         {isHeroImage && heroUploadError?.path === path.join('.') && (

@@ -69,6 +69,7 @@ export interface StorefrontShellProps {
   onSearchChange?: (query: string) => void;
   activeCategorySlug?: string | null;
   onSelectCategory?: (slug: string | null) => void;
+  hideInstallPrompt?: boolean;
   children: React.ReactNode;
 }
 
@@ -79,6 +80,7 @@ export function StorefrontShell({
   searchQuery: controlledQuery = '',
   onSearchChange: controlledSearchChange,
   onSelectCategory,
+  hideInstallPrompt = false,
   children,
 }: StorefrontShellProps) {
   const [pathname, navigate] = useLocation();
@@ -1036,7 +1038,7 @@ export function StorefrontShell({
         </div>
       </header>
 
-      <AppInstallPrompt locale={locale} />
+      {!hideInstallPrompt && <AppInstallPrompt locale={locale} siteSettings={siteSettings} />}
 
       {/* 3. Main Content */}
       <main className={`storefront-main flex-1 min-w-0 ${pathname === '/' ? 'storefront-home' : pathname === '/account' ? 'storefront-account' : 'storefront-inner'}`}>{children}</main>

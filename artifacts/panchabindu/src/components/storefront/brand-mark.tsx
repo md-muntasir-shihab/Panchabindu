@@ -1,5 +1,6 @@
 'use client';
 
+import * as React from 'react';
 import { useLocaleStore } from '@/store/use-locale-store';
 import { getStorefrontConfig } from '@/lib/storefront/storefront-config';
 import type { PublicSafeSiteSettingsDTO } from '@/lib/db/repository';
@@ -10,14 +11,22 @@ export function BrandMark({ settings, compact = false }: { settings: PublicSafeS
   const name = locale === 'bn' ? settings.brandNameBn : settings.brandNameEn;
   const tagline = locale === 'bn' ? settings.taglineBn : settings.taglineEn;
   const emblemSize = compact ? 'h-9 w-9' : 'h-9 w-9 sm:h-10 sm:w-10';
+  const [logoError, setLogoError] = React.useState(false);
+
+  React.useEffect(() => {
+    setLogoError(false);
+  }, [config.logoUrl]);
+
   return (
     <span className="inline-flex items-center gap-2.5 sm:gap-3 min-w-0">
-      {config.logoUrl ? (
+      {config.logoUrl && !logoError ? (
         <img
           src={config.logoUrl}
           alt={name}
           width={config.logoWidth}
           height={48}
+          referrerPolicy="no-referrer"
+          onError={() => setLogoError(true)}
           className="max-h-12 max-w-[min(35vw,120px)] sm:max-w-[200px] shrink-0 object-contain"
           style={{ width: config.logoWidth, height: 'auto', objectFit: 'contain' }}
           loading="lazy"

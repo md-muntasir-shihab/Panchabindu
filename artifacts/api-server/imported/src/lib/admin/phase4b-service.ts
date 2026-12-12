@@ -1053,6 +1053,7 @@ export function generateOrderPrintSlips(
     orderNos: string[];
     sortBy?: 'order_no' | 'vendor' | 'courier' | 'district' | 'sku';
     recordPrint?: boolean;
+    customerCopyOnly?: boolean;
   }
 ): {
   success: boolean;
@@ -1106,8 +1107,9 @@ export function generateOrderPrintSlips(
   }
 
   const isSuperAdmin = ctx.roleSlug === 'super_admin';
+  const customerCopyOnly = Boolean(input.customerCopyOnly) && !input.recordPrint;
   const erpState = readErpState();
-  const adminStore = readAdminStore();
+  const adminStore = customerCopyOnly ? null : readAdminStore();
   const requestedSet = new Set(normalizedOrderNos);
 
   const matchedOrders = erpState.orders.filter((o) =>
@@ -1144,7 +1146,7 @@ export function generateOrderPrintSlips(
       p4bStore.printCountsByOrderNo[ord.orderNo] = printCount;
     }
 
-    const meta = adminStore.orderMeta[ord.orderNo];
+    const meta = adminStore?.orderMeta[ord.orderNo];
     const trackingCode = ord.trackingCode ?? '';
     const consignmentId = ord.consignmentId ?? '';
 
@@ -1367,7 +1369,7 @@ export function generateOrderPrintSlips(
 
     // Build Order-Level Accounting Summary & Multi-Vendor Split exclusively for Super Admin
     let accountingSummary: InternalSlipPart3AccountingSummaryDTO | undefined;
-    if (ctx.roleSlug === 'super_admin') {
+    if (ctx.roleSlug === 'super_admin' && !customerCopyOnly) {
       let totalSupplierCostPoisha = 0;
       let totalSupplierProfitPoisha = 0;
       let totalSupplierPayableEscrowPoisha = 0;
@@ -1510,7 +1512,7 @@ export function generateOrderPrintSlips(
 
     const isReprintWarning = input.recordPrint ? prevPrintCount > 0 : printCount > 0;
     let internalPart3: InternalSlipPart3DTO | null = null;
-    if (isSuperAdmin) {
+    if (isSuperAdmin && !customerCopyOnly) {
       const holdDays = erpState.siteSettings.globalEscrowHoldDays;
       internalPart3 = {
         orderNo: ord.orderNo,
@@ -1557,7 +1559,7 @@ export function generateOrderPrintSlips(
       };
     }
 
-    if (input.recordPrint) {
+    if (input.recordPrint && adminStore) {
       appendImmutableAuditLog(adminStore, {
         actorUserId: ctx.userId,
         actorUsername: ctx.username,
@@ -1590,28 +1592,30 @@ export function generateOrderPrintSlips(
             'PRINT_PACKAGING',
           ]
     );
-    const printEvents: PrintAuditEventDTO[] = adminStore.auditLogs
-      .filter(
-        (log) =>
-          log.targetId === ord.orderNo && allowedAuditCodes.has(log.actionCode)
-      )
-      .slice(0, 10)
-      .map((log) => ({
-        actionCode: log.actionCode,
-        actorUsername: log.actorUsername,
-        actorRole: log.actorRole,
-        createdAt: log.createdAt,
-        printCount:
-          typeof log.metadata?.printCount === 'number'
-            ? log.metadata.printCount
-            : undefined,
-        copy:
-          typeof log.metadata?.copy === 'string' ? log.metadata.copy : null,
-        reprintReason:
-          typeof log.metadata?.reprintReason === 'string'
-            ? log.metadata.reprintReason
-            : null,
-      }));
+    const printEvents: PrintAuditEventDTO[] = adminStore
+      ? adminStore.auditLogs
+          .filter(
+            (log) =>
+              log.targetId === ord.orderNo && allowedAuditCodes.has(log.actionCode)
+          )
+          .slice(0, 10)
+          .map((log) => ({
+            actionCode: log.actionCode,
+            actorUsername: log.actorUsername,
+            actorRole: log.actorRole,
+            createdAt: log.createdAt,
+            printCount:
+              typeof log.metadata?.printCount === 'number'
+                ? log.metadata.printCount
+                : undefined,
+            copy:
+              typeof log.metadata?.copy === 'string' ? log.metadata.copy : null,
+            reprintReason:
+              typeof log.metadata?.reprintReason === 'string'
+                ? log.metadata.reprintReason
+                : null,
+          }))
+      : [];
     const latestEvent = printEvents[0] ?? null;
 
     bundles.push({
@@ -1654,7 +1658,7 @@ export function generateOrderPrintSlips(
     return a.bundle.orderNo.localeCompare(b.bundle.orderNo);
   });
 
-  if (input.recordPrint) {
+  if (input.recordPrint && adminStore) {
     writeErpState(erpState);
     writePhase4BStore(p4bStore);
     writeAdminStore(adminStore);

@@ -14,6 +14,31 @@ export async function processProductImage(bytes: Uint8Array, name: string, mime:
   return { bytes: data, width: info.width, height: info.height, mime: 'image/webp' as const };
 }
 
+/** Hero uploads use safe decoding and fit landscape banners cleanly into a 1600 × 900 (16:9) frame without cropping. */
+export async function processHeroImage(bytes: Uint8Array, name: string, mime: string) {
+  const precheck = precheckProductImage({ filename: name, declaredMime: mime, sizeBytes: bytes.byteLength, header: bytes.subarray(0, 16) });
+  if (!precheck.ok) throw new Error('INVALID_IMAGE');
+  const image = sharp(bytes, { limitInputPixels: 16_000_000, failOn: 'warning' });
+  const metadata = await image.metadata();
+  const swapped = (metadata.orientation ?? 1) >= 5 && (metadata.orientation ?? 1) <= 8;
+  const width = swapped ? metadata.height : metadata.width;
+  const height = swapped ? metadata.width : metadata.height;
+  if (!width || !height || width < 800 || height < 300 || width < height || (metadata.pages ?? 1) !== 1) {
+    throw new Error('INVALID_HERO_DIMENSIONS');
+  }
+  const { data, info } = await image
+    .rotate()
+    .resize({
+      width: 1600,
+      height: 900,
+      fit: 'contain',
+      background: { r: 0, g: 0, b: 0, alpha: 0 },
+    })
+    .webp({ quality: 88, alphaQuality: 100 })
+    .toBuffer({ resolveWithObject: true });
+  return { bytes: data, width: info.width, height: info.height, mime: 'image/webp' as const };
+}
+
 export async function boundedFormData(request: Request, limit = 6 * 1024 * 1024): Promise<FormData> {
   const declared = Number(request.headers.get('content-length') ?? 0);
   if (declared > limit) throw new Error('UPLOAD_TOO_LARGE');
