@@ -30,7 +30,7 @@ export const storefrontConfigSchema = z.object({
   metaPixelId: z.string().trim().refine(v => v === '' || /^\d{8,20}$/.test(v), 'Meta Pixel ID must be 8–20 digits').default(''),
   ga4MeasurementId: z.string().trim().transform(v => v.toUpperCase()).refine(v => v === '' || /^G-[A-Z0-9]{6,16}$/.test(v), 'GA4 Measurement ID must look like G-XXXXXXXXXX').default(''),
   // How long each homepage hero banner stays before the next one fades in.
-  heroRotateSeconds: z.number().int().min(2).max(15).default(3),
+  heroRotateSeconds: z.number().int().min(2).max(15).default(5),
   navigation: z.array(link).max(8).refine(uniqueIds, 'Link IDs must be unique'),
   footerLinks: z.array(link).max(12).refine(uniqueIds, 'Link IDs must be unique'),
   socialLinks: z.array(link).max(8).refine(uniqueIds, 'Link IDs must be unique'),
@@ -48,7 +48,7 @@ export function getStorefrontConfig(settings: { storefront?: StorefrontConfig; t
     collectionSubtitleBn: 'আপনার পছন্দের পণ্য খুঁজে নিন।', collectionSubtitleEn: 'Discover something worth bringing home.',
     seoTitleBn: '', seoTitleEn: '', seoDescriptionBn: settings.taglineBn ?? '', seoDescriptionEn: settings.taglineEn ?? '', socialImageUrl: '',
     metaPixelId: '', ga4MeasurementId: '',
-    heroRotateSeconds: 3,
+    heroRotateSeconds: 5,
     navigation: [
       { id: 'home', labelBn: 'হোম', labelEn: 'Home', href: '/', enabled: true },
       { id: 'shop', labelBn: 'কেনাকাটা', labelEn: 'Shop', href: '/shop', enabled: true },

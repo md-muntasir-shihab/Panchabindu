@@ -374,7 +374,7 @@ export function StorefrontShell({
             }`}
           >
             {/* Left: Brand Identity & Tablet Menu Trigger */}
-            <div className="flex items-center gap-2.5 min-w-0 shrink-0 xl:pr-5 xl:border-r xl:border-border/80">
+            <div className="flex items-center gap-2.5 min-w-0 shrink xl:pr-5 xl:border-r xl:border-border/80">
               <button
                 type="button"
                 onClick={() => setIsMenuOpen(true)}

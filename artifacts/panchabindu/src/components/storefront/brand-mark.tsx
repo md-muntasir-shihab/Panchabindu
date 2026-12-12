@@ -18,8 +18,8 @@ export function BrandMark({ settings, compact = false }: { settings: PublicSafeS
           alt={name}
           width={config.logoWidth}
           height={48}
-          className="max-h-12 max-w-[120px] sm:max-w-[200px] shrink-0 rounded-lg object-contain"
-          style={{ width: config.logoWidth, height: 'auto' }}
+          className="max-h-12 max-w-[min(35vw,120px)] sm:max-w-[200px] shrink-0 object-contain"
+          style={{ width: config.logoWidth, height: 'auto', objectFit: 'contain' }}
           loading="lazy"
           decoding="async"
         />
@@ -59,8 +59,8 @@ export function BrandMark({ settings, compact = false }: { settings: PublicSafeS
         <span className="flex min-w-0 flex-col">
           <span
             className={`font-display ${
-              compact ? 'text-2xl' : 'text-2xl sm:text-[1.9rem]'
-            } font-bold leading-none tracking-tight text-ink whitespace-nowrap truncate`}
+              compact ? 'text-xl' : 'text-[clamp(1rem,5vw,1.5rem)] sm:text-[1.9rem]'
+            } font-bold leading-[1.35] tracking-normal text-ink whitespace-nowrap`}
           >
             {name}
           </span>

@@ -5,6 +5,7 @@ import { Link } from 'wouter';
 import {
   CheckCircle2,
   ExternalLink,
+  CircleAlert,
   Palette,
   Plus,
   RotateCcw,
@@ -164,6 +165,7 @@ export function StorefrontContentPanel({
   const [feedback, setFeedback] = React.useState('');
   const [newSlug, setNewSlug] = React.useState('');
   const [dirty, setDirty] = React.useState(false);
+  const [heroUploadError, setHeroUploadError] = React.useState<{ path: string; message: string } | null>(null);
 
   const label = (key: string) => {
     if (labels[key]) return labels[key][bn ? 0 : 1];
@@ -188,8 +190,23 @@ export function StorefrontContentPanel({
   const upload = async (file: File, path: string[]) => {
     setBusy(true);
     setFeedback('');
+    const isHero = path[0] === 'heroBanners' && path.at(-1) === 'imageUrl';
+    setHeroUploadError(null);
     try {
+      if (isHero) {
+        const dimensions = await new Promise<{ width: number; height: number }>((resolve, reject) => {
+          const url = URL.createObjectURL(file);
+          const image = new Image();
+          image.onload = () => { URL.revokeObjectURL(url); resolve({ width: image.naturalWidth, height: image.naturalHeight }); };
+          image.onerror = () => { URL.revokeObjectURL(url); reject(new Error(bn ? 'বৈধ ছবি নির্বাচন করুন।' : 'Choose a valid image.')); };
+          image.src = url;
+        });
+        if (dimensions.width !== 1600 || dimensions.height !== 900) {
+          throw new Error(bn ? `ছবির সাইজ ১৬০০ × ৯০০ পিক্সেল হতে হবে। নির্বাচিত ছবি: ${dimensions.width} × ${dimensions.height}।` : `Image must be 1600 × 900 pixels. Selected: ${dimensions.width} × ${dimensions.height}.`);
+        }
+      }
       const form = new FormData();
+      if (isHero) form.set('purpose', 'hero');
       form.set('file', file);
       const response = await adminFetch('/api/admin/brand-media', {
         method: 'POST',
@@ -206,7 +223,9 @@ export function StorefrontContentPanel({
           : 'Image uploaded. Save below to publish the change.'
       );
     } catch (error) {
-      setFeedback(error instanceof Error ? error.message : 'Upload failed');
+      const message = error instanceof Error ? error.message : 'Upload failed';
+      if (isHero) setHeroUploadError({ path: path.join('.'), message });
+      else setFeedback(message);
     } finally {
       setBusy(false);
     }
@@ -252,8 +271,8 @@ export function StorefrontContentPanel({
           {key === 'heroBanners' && (
             <p className="text-xs leading-relaxed text-muted">
               {bn
-                ? 'এখানে যত ব্যানার যোগ করবেন, সেগুলো হোমপেজে পরপর নিজে থেকেই বদলাবে। কত সেকেন্ড পর বদলাবে তা নিচের “লোগো, ডিজাইন, মেনু ও SEO” অংশে সেট করা যায় (ডিফল্ট ৩ সেকেন্ড)। যে ক্রমে সাজানো, সেই ক্রমেই দেখাবে — প্রতিটিতে আলাদা ছবি, লেখা, বাটনের লিংক ও ছবিতে ক্লিকের লিংক দিতে পারবেন।'
-                : 'Every banner you add here rotates automatically on the homepage, in this order. Set how many seconds each one stays in the “Logo, design, menus & SEO” section below (default 3 seconds). Each banner can have its own image, copy, button link and image-click link.'}
+                ? 'এখানে যত ব্যানার যোগ করবেন, সেগুলো হোমপেজে পরপর নিজে থেকেই বদলাবে। কত সেকেন্ড পর বদলাবে তা নিচের “লোগো, ডিজাইন, মেনু ও SEO” অংশে সেট করা যায় (ডিফল্ট ৫ সেকেন্ড)। যে ক্রমে সাজানো, সেই ক্রমেই দেখাবে — প্রতিটিতে আলাদা ছবি, লেখা, বাটনের লিংক ও ছবিতে ক্লিকের লিংক দিতে পারবেন।'
+                : 'Every banner you add here rotates automatically on the homepage, in this order. Set how many seconds each one stays in the “Logo, design, menus & SEO” section below (default 5 seconds). Each banner can have its own image, copy, button link and image-click link.'}
             </p>
           )}
           {value.map((item, index) => (
@@ -335,6 +354,7 @@ export function StorefrontContentPanel({
     }
 
     const isImage = ['logoUrl', 'faviconUrl', 'socialImageUrl', 'imageUrl'].includes(key);
+    const isHeroImage = path[0] === 'heroBanners' && key === 'imageUrl';
     return (
       <div
         key={inputId}
@@ -389,6 +409,15 @@ export function StorefrontContentPanel({
               )
             }
           />
+        )}
+        {isHeroImage && (
+          <div className="flex items-start gap-1.5 text-xs text-muted leading-relaxed">
+            <CircleAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{bn ? 'অবশ্যই ১৬০০ × ৯০০ পিক্সেল (১৬:৯), JPG, PNG বা WebP, সর্বোচ্চ ৫ MB। এই মাপেই পুরো ছবি সব ডিভাইসে দেখা যাবে। URL দিয়ে যোগ করা পুরোনো ছবির মাপ যাচাই করা হয় না।' : 'Exactly 1600 × 900 pixels (16:9), JPG, PNG or WebP, up to 5 MB. This keeps the whole image visible on every device. Existing images added by URL are not size-checked.'}</span>
+          </div>
+        )}
+        {isHeroImage && heroUploadError?.path === path.join('.') && (
+          <p role="alert" className="text-xs text-red-700">{heroUploadError.message}</p>
         )}
         {isImage && (
           <div className="flex flex-wrap items-center gap-3 pt-1">

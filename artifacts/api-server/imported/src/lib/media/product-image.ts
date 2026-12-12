@@ -14,6 +14,13 @@ export async function processProductImage(bytes: Uint8Array, name: string, mime:
   return { bytes: data, width: info.width, height: info.height, mime: 'image/webp' as const };
 }
 
+/** Brand hero uploads use the same safe decoding pipeline, with a fixed display canvas. */
+export async function processHeroImage(bytes: Uint8Array, name: string, mime: string) {
+  const processed = await processProductImage(bytes, name, mime);
+  if (processed.width !== 1600 || processed.height !== 900) throw new Error('INVALID_HERO_DIMENSIONS');
+  return processed;
+}
+
 export async function boundedFormData(request: Request, limit = 6 * 1024 * 1024): Promise<FormData> {
   const declared = Number(request.headers.get('content-length') ?? 0);
   if (declared > limit) throw new Error('UPLOAD_TOO_LARGE');
