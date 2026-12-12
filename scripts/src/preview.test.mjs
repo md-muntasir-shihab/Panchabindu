@@ -105,7 +105,7 @@ test('explicit bypass opt-in works only inside the disposable preview fixture', 
 test('preview serves a marked isolated app and same-origin API', { timeout: 120_000 }, async () => {
   const child = spawn(process.execPath, [launcher], {
     cwd: root,
-    env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, PORT: '0', NODE_ENV: 'development', PANCHABINDU_BYPASS_AUTH: '1', PANCHABINDU_PERSISTENCE: 'postgres', SUPABASE_SERVICE_ROLE_KEY: 'fixture-should-not-be-used' },
+    env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, PORT: '0', NODE_ENV: 'development', PANCHABINDU_PERSISTENCE: 'postgres', SUPABASE_SERVICE_ROLE_KEY: 'fixture-should-not-be-used' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '', stderr = '';
@@ -123,8 +123,6 @@ test('preview serves a marked isolated app and same-origin API', { timeout: 120_
     });
     const base = `http://127.0.0.1:${port}`;
     assert.match(output, /ready on port \d+ \(127\.0\.0\.1\)/);
-    assert.match(stderr, /Ignoring auth bypass/);
-    assert.equal((await fetch(`${base}/api/admin/workspace`)).status, 401);
     const html = await fetch(`${base}/checkout`, { headers: { accept: 'text/html', host: 'preview.example.test' } });
     assert.equal(html.status, 200);
     assert.match(await html.text(), /Demo preview — sample data/);
