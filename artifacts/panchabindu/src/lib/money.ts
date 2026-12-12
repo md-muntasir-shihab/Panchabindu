@@ -106,23 +106,16 @@ export function applyBasisPointsHalfUp(amountPoisha: Poisha, rateBp: BasisPoints
 
 /**
  * Resolves Commission Priority:
- *   Product-level override > Vendor default > Global default
+ *   Product-level rate > global default (vendor defaults are historical only).
  */
 export function resolveCommissionPriority(params: {
   productOverrideBp: number | null | undefined;
-  vendorDefaultBp: number | null | undefined;
   globalDefaultBp: number;
 }): { commissionBp: BasisPoints; source: CommissionSource } {
   if (params.productOverrideBp !== null && params.productOverrideBp !== undefined) {
     return {
       commissionBp: assertBasisPoints(params.productOverrideBp, 'productOverrideBp'),
       source: 'PRODUCT_OVERRIDE',
-    };
-  }
-  if (params.vendorDefaultBp !== null && params.vendorDefaultBp !== undefined) {
-    return {
-      commissionBp: assertBasisPoints(params.vendorDefaultBp, 'vendorDefaultBp'),
-      source: 'VENDOR_DEFAULT',
     };
   }
   return {
@@ -166,7 +159,6 @@ export function buildOrderItemPricingSnapshot(params: {
   unitPlatformMarginPoisha?: Poisha;
   quantity: number;
   productCommissionOverrideBp?: number | null;
-  vendorDefaultCommissionBp?: number | null;
   globalDefaultCommissionBp: number;
   vendorHoldDaysOverride?: number | null;
   globalHoldDays: number;
@@ -182,7 +174,6 @@ export function buildOrderItemPricingSnapshot(params: {
 
   const resolvedComm = resolveCommissionPriority({
     productOverrideBp: params.productCommissionOverrideBp,
-    vendorDefaultBp: params.vendorDefaultCommissionBp,
     globalDefaultBp: params.globalDefaultCommissionBp,
   });
 

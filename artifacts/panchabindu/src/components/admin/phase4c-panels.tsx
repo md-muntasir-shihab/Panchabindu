@@ -11,6 +11,7 @@ import { LocalizedText } from '@/components/ui/localized-text';
 //   2. SuperAdminControlCenterPanel (Module L & R: Dynamic Branding, Maintenance Mode, Masked Credentials Vault, Scheduled Cron Jobs & Backup Export)
 
 import * as React from 'react';
+import { SmsGatewayPanel } from './sms-gateway-panel';
 import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
 import {
   KeyRound,
@@ -1208,7 +1209,8 @@ export function SuperAdminControlCenterPanel({
 
       {/* SUB-TAB 3: MASKED CREDENTIALS VAULT */}
       {controlSubTab === 'vault' && (
-        <Card surface="surface" padding="md" className="space-y-4">
+        <div className="space-y-4">
+          <Card surface="surface" padding="md" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
             <div>
               <h2 className="text-sm font-bold text-ink flex items-center gap-2">
@@ -1315,7 +1317,9 @@ export function SuperAdminControlCenterPanel({
               </div>
             ))}
           </div>
-        </Card>
+          </Card>
+          <SmsGatewayPanel locale={locale} mode="credentials" />
+        </div>
       )}
 
       {/* SUB-TAB 4: SCHEDULED CRON JOBS & SHA-256 BACKUPS */}
@@ -1337,6 +1341,7 @@ export function SuperAdminControlCenterPanel({
                 {scheduledJobs.length} {t('ক্রন জবস', 'Cron Jobs')}
               </Badge>
             </div>
+            <p className="text-xs text-muted">{t('এই তালিকার সময়সূচি সবগুলো সার্ভারে সক্রিয় আছে বোঝায় না। লাইভ ট্রিগার: Vercel analytics-maintenance ও SMS gateway; GitHub uptime ও শর্তাধীন encrypted backup। অন্য জবগুলি সংযুক্ত না থাকলে Run Now ব্যর্থ দেখাবে।', 'Listed schedules are not proof of an active scheduler. Deployed triggers: Vercel analytics-maintenance and SMS gateway; GitHub uptime and conditional encrypted backup. Unwired jobs fail closed on Run Now.')}</p>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
               {scheduledJobs.map((job) => (
                 <div
@@ -1346,13 +1351,12 @@ export function SuperAdminControlCenterPanel({
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <p className="font-bold text-ink">{localizedField(job, 'nameBn', locale)}</p>
-                      <Badge status={job.lastStatus === 'success' ? 'success' : 'info'}>
-                        {job.scheduleCron}
-                      </Badge>
+                      <Badge status="info">{t('শিডিউলার অনিশ্চিত', 'Scheduler unverified')}</Badge>
                     </div>
                     <p className="text-muted text-[11px] leading-relaxed">
                       {localizedField(job, 'lastOutputBn', locale)}
                     </p>
+                    <span className="text-[10px] font-mono text-muted">{job.scheduleCron} UTC · {t('নির্ধারিত (সংযোগ নিশ্চিত নয়)', 'Listed only (not verified)')}</span>
                   </div>
                   <div className="flex items-center justify-between pt-2.5 border-t border-border">
                     <span className="font-mono text-[11px] text-muted tabular-nums">
@@ -1364,10 +1368,11 @@ export function SuperAdminControlCenterPanel({
                       type="button"
                       variant="outline"
                       size="sm"
+                      disabled
                       onClick={() => void handleRunCronJobNow(job.jobKey)}
                       leftIcon={<Play className="w-3.5 h-3.5" aria-hidden="true" />}
                     >
-                      {t('এখনই চালান', 'Run Now')}
+                      {t('সংযুক্ত নয়', 'Not wired')}
                     </Button>
                   </div>
                 </div>

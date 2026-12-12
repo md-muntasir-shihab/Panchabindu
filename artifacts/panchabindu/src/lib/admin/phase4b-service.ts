@@ -369,7 +369,6 @@ export interface VendorProfileRecord {
   businessNameEn: string;
   ownerNameBn: string;
   contactPhone: string;
-  defaultCommissionBp: number | null; // null -> use global default
   escrowHoldDaysOverride: number | null; // null -> use global hold days
   payoutMethodBn: string;
   payoutAccountNo: string;
@@ -508,7 +507,6 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
       businessNameEn: 'Rupganj Weavers',
       ownerNameBn: 'মুনতাসির শিহাব',
       contactPhone: '01711901901',
-      defaultCommissionBp: 1500, // 15%
       escrowHoldDaysOverride: 7,
       payoutMethodBn: 'বিকাশ মার্চেন্ট',
       payoutAccountNo: '01711901901',
@@ -525,7 +523,6 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
       businessNameEn: 'Hazaribagh Leather Craft',
       ownerNameBn: 'মুনতাসির শিহাব',
       contactPhone: '01811902902',
-      defaultCommissionBp: 1800, // 18%
       escrowHoldDaysOverride: 5,
       payoutMethodBn: 'নগদ পার্সোনাল',
       payoutAccountNo: '01811902902',
@@ -542,7 +539,6 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
       businessNameEn: 'Sundarban Organics',
       ownerNameBn: 'মুনতাসির শিহাব',
       contactPhone: '01911903903',
-      defaultCommissionBp: 1200, // 12%
       escrowHoldDaysOverride: 7,
       payoutMethodBn: 'সিটি ব্যাংক পিএলসি',
       payoutAccountNo: '14029384756',
@@ -2398,7 +2394,6 @@ export function submitVendorOnboarding15Q(
     businessNameEn?: string;
     ownerNameBn: string;
     contactPhone: string;
-    defaultCommissionBp: number;
     escrowHoldDaysOverride: number;
     payoutMethodBn: string;
     payoutAccountNo: string;
@@ -2441,7 +2436,6 @@ export function submitVendorOnboarding15Q(
       input.businessNameEn?.trim() || input.businessNameBn.trim(),
     ownerNameBn: input.ownerNameBn.trim(),
     contactPhone: input.contactPhone.trim(),
-    defaultCommissionBp: input.defaultCommissionBp,
     escrowHoldDaysOverride: input.escrowHoldDaysOverride,
     payoutMethodBn: input.payoutMethodBn.trim(),
     payoutAccountNo: input.payoutAccountNo.trim(),

@@ -91,13 +91,17 @@ export async function startDisposableServer({ label = 'admin-suite', vendorPassw
   const stop = async () => {
     if (stopped) return;
     stopped = true;
+    const exited = child.exitCode !== null || child.signalCode !== null
+      ? Promise.resolve()
+      : new Promise((resolve) => child.once('exit', resolve));
     try {
       child.kill('SIGTERM');
     } catch {
       // already gone
     }
-    await new Promise((r) => setTimeout(r, 300));
-    fs.rmSync(fixture, { recursive: true, force: true });
+    await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 5000))]);
+    // Windows can hold Vite's cache briefly even after the child exits.
+    fs.rmSync(fixture, { recursive: true, force: true, maxRetries: 12, retryDelay: 200 });
   };
 
   return { baseUrl: `http://127.0.0.1:${startedPort}`, fixture, stop };

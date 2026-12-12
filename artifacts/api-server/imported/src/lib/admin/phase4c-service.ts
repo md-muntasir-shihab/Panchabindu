@@ -502,25 +502,25 @@ function createInitialPhase4CStore(): Phase4CPersistentStore {
         jobKey: 'escrow_maturity_promoter',
         nameBn: 'ভেন্ডর এসক্রো ম্যাচুরিটি প্রমোটার (Locked → Available)',
         scheduleCron: '0 */1 * * *',
-        lastRunAt: '2026-11-06T09:00:00.000Z',
+        lastRunAt: null,
         nextRunAt: '2026-11-06T12:00:00.000Z',
-        lastStatus: 'success',
-        lastOutputBn: 'সকল ডেলিভারড অর্ডারের হোল্ড পিরিয়ড যাচাই সম্পন্ন (রিয়েল-টাইম রিড সক্রিয়)।',
+        lastStatus: 'idle',
+        lastOutputBn: 'ভেন্ডর পাওনা রিয়েল-টাইমে গণনা হয়; আলাদা শিডিউলার সংযুক্ত নয়।',
       },
       {
         jobKey: 'daily_sales_summary_push',
         nameBn: 'ডেইলি সেলস, সিওডি ও নেট প্রফিট সামারি পুশ',
         scheduleCron: '0 22 * * *',
-        lastRunAt: '2026-11-05T22:00:00.000Z',
+        lastRunAt: null,
         nextRunAt: '2026-11-06T22:00:00.000Z',
-        lastStatus: 'success',
-        lastOutputBn: 'মোট অর্ডার, ডেলিভারড ও বকেয়া সিওডি সামারি জেনারেট হয়েছে।',
+        lastStatus: 'idle',
+        lastOutputBn: 'অ্যাডমিনে সামারি দেখা যায়; স্বয়ংক্রিয় পুশ সংযুক্ত নয়।',
       },
       {
         jobKey: 'courier_status_poller',
         nameBn: 'কুরিয়ার ট্র্যাকিং পোলিং ফলব্যাক (Steadfast / Pathao / RedX)',
         scheduleCron: '*/30 * * * *',
-        lastRunAt: '2026-11-06T10:30:00.000Z',
+        lastRunAt: null,
         nextRunAt: '2026-11-06T11:30:00.000Z',
         lastStatus: 'warning',
         lastOutputBn: 'API Key সংযুক্ত নেই — ম্যানুয়াল/CSV ফলব্যাক মোডে স্ট্যাটাস সংরক্ষিত।',
@@ -538,10 +538,10 @@ function createInitialPhase4CStore(): Phase4CPersistentStore {
         jobKey: 'supabase_keep_alive_ping',
         nameBn: 'ফ্রি-টিয়ার ডাটাবেস কিপ-অ্যালাইভ ও ব্যাকআপ চেক',
         scheduleCron: '0 */6 * * *',
-        lastRunAt: '2026-11-06T06:00:00.000Z',
+        lastRunAt: null,
         nextRunAt: '2026-11-06T12:00:00.000Z',
-        lastStatus: 'success',
-        lastOutputBn: 'ডাটাবেস কানেকশন ও অডিট লগ ইন্টিগ্রিটি ১০০% সচল।',
+        lastStatus: 'idle',
+        lastOutputBn: 'GitHub uptime workflow দিয়ে স্বাস্থ্য পরীক্ষা করা হয়; এখানে কোনো স্বয়ংক্রিয় ব্যাকআপ হয় না।',
       },
     ],
   };
@@ -2130,29 +2130,15 @@ export function runScheduledJobNow(
     };
   }
 
-  const p4cStore = readPhase4CStore();
-  const adminStore = readAdminStore();
-
-  const job = p4cStore.scheduledJobs.find((j) => j.jobKey === jobKey);
+  const job = readPhase4CStore().scheduledJobs.find((j) => j.jobKey === jobKey);
   if (!job) {
     return { success: false, errorBn: 'শিডিউলড জব পাওয়া যায়নি।' };
   }
 
-  job.lastRunAt = new Date().toISOString();
-  job.lastStatus = 'success';
-  job.lastOutputBn = `ম্যানুয়াল ট্রিগার (@${ctx.username}): জব সফলভাবে সম্পন্ন হয়েছে (${new Date().toLocaleTimeString('bn-BD')})।`;
-
-  appendImmutableAuditLog(adminStore, {
-    actorUserId: ctx.userId,
-    actorUsername: ctx.username,
-    actorRole: ctx.roleSlug,
-    actionCode: 'SCHEDULED_JOB_EXECUTED_NOW',
-    targetType: 'system',
-    targetId: job.jobKey,
-    summaryBn: `শিডিউলড জব "${job.nameBn}" ম্যানুয়ালি রান করা হয়েছে।`,
-    metadata: { jobKey: job.jobKey },
-  });
-
-  writePhase4CStore(p4cStore);
-  return { success: true, job };
+  // These records describe proposed schedules, not executable jobs. Do not
+  // mutate lastRunAt or emit a success audit entry for a read-only probe.
+  return {
+    success: false,
+    errorBn: 'এই তালিকার জবগুলো Run Now-এর সঙ্গে সংযুক্ত নয়। বাস্তবে চলা Vercel cron এবং SMS gateway আলাদা scheduler দিয়ে পরিচালিত হয়; সফল চালনার প্রমাণ ছাড়া success দেখানো যাবে না।',
+  };
 }

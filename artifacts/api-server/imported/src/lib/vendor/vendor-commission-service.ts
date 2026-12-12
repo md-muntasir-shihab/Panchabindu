@@ -24,8 +24,6 @@ export interface AdminVendorCommissionRowDTO {
   vendorCode: string;
   businessNameBn: string;
   status: string;
-  /** The rate this vendor is on today (override, else the global default). */
-  commissionBp: number;
   entries: number;
   units: number;
   netSalePoisha: number;
@@ -50,7 +48,6 @@ interface CommissionData {
     vendorCode: string;
     businessNameBn: string;
     status: string;
-    commissionBp: number;
   }>;
   globalDefaultCommissionBp: number;
 }
@@ -123,7 +120,6 @@ function loadCommissionData(): CommissionData {
     vendorCode: profile.vendorCode,
     businessNameBn: profile.businessNameBn,
     status: profile.status,
-    commissionBp: profile.defaultCommissionBp ?? globalDefaultCommissionBp,
   }));
 
   return { source, vendors, globalDefaultCommissionBp };
@@ -178,7 +174,6 @@ export function getAdminVendorCommissionHistory(
         vendorCode: vendor.vendorCode,
         businessNameBn: vendor.businessNameBn,
         status: vendor.status,
-        commissionBp: vendor.commissionBp,
         entries: perVendor.totals.entries,
         units: perVendor.totals.units,
         netSalePoisha: perVendor.totals.netSalePoisha,

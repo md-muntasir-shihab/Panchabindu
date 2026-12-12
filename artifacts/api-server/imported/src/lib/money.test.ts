@@ -35,10 +35,9 @@ test('Golden Case 1: Exact Poisha & Half-Up Rounding (Zero Floating-Point Drift)
   assert.equal(applyBasisPointsHalfUp(110, 500), 6);
 });
 
-test('Golden Case 2: Commission Priority (Product Override > Vendor Default > Global Default)', () => {
+test('Golden Case 2: product rate overrides the global fallback; vendor defaults are ignored', () => {
   const p1 = resolveCommissionPriority({
     productOverrideBp: 1200,
-    vendorDefaultBp: 1500,
     globalDefaultBp: 2000,
   });
   assert.equal(p1.commissionBp, 1200);
@@ -46,19 +45,20 @@ test('Golden Case 2: Commission Priority (Product Override > Vendor Default > Gl
 
   const p2 = resolveCommissionPriority({
     productOverrideBp: null,
-    vendorDefaultBp: 1500,
     globalDefaultBp: 2000,
   });
-  assert.equal(p2.commissionBp, 1500);
-  assert.equal(p2.source, 'VENDOR_DEFAULT');
+  assert.equal(p2.commissionBp, 2000);
+  assert.equal(p2.source, 'GLOBAL_DEFAULT');
 
   const p3 = resolveCommissionPriority({
     productOverrideBp: undefined,
-    vendorDefaultBp: null,
     globalDefaultBp: 2000,
   });
   assert.equal(p3.commissionBp, 2000);
   assert.equal(p3.source, 'GLOBAL_DEFAULT');
+  const zero = resolveCommissionPriority({ productOverrideBp: 0, globalDefaultBp: 2000 });
+  assert.equal(zero.commissionBp, 0);
+  assert.equal(zero.source, 'PRODUCT_OVERRIDE');
 });
 
 test('Golden Case 3: Three-Tier Consignment Pricing & Line Snapshot', () => {
@@ -71,7 +71,6 @@ test('Golden Case 3: Three-Tier Consignment Pricing & Line Snapshot', () => {
     unitPlatformMarginPoisha: 25000,
     quantity: 3,
     productCommissionOverrideBp: null,
-    vendorDefaultCommissionBp: 2500,
     globalDefaultCommissionBp: 1500,
     vendorHoldDaysOverride: 5,
     globalHoldDays: 7,
@@ -83,6 +82,8 @@ test('Golden Case 3: Three-Tier Consignment Pricing & Line Snapshot', () => {
   assert.equal(snap.linePlatformMarginPoisha, 75000);
   assert.equal(snap.lineSubtotalPoisha, 375000);
   assert.equal(snap.escrowHoldDaysSnapshot, 5);
+  assert.equal(snap.commissionBp, 1500);
+  assert.equal(snap.commissionSource, 'GLOBAL_DEFAULT');
 });
 
 test('Golden Case 4: Promo Discount Deducts Strictly from Platform Margin (Supplier Payable Untouched)', () => {

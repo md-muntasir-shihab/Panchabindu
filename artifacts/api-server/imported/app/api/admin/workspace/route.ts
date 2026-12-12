@@ -1988,12 +1988,6 @@ async function handlePOST(req: NextRequest) {
 
     if (payload.operation === 'run_scheduled_job_now') {
       const res = runScheduledJobNow(ctx, payload.jobKey);
-      if (payload.jobKey === 'courier_status_poller') {
-        const syncRes = syncAllCourierTrackingStatuses(ctx);
-        if (res.job) {
-          res.job.lastOutputBn = `${res.job.lastOutputBn} · ${syncRes.messageBn}`;
-        }
-      }
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }
 

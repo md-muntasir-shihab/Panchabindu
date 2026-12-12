@@ -174,6 +174,87 @@ test('bulk import: JSON records work and malformed input fails cleanly', async (
   assert.equal(oversized.json.success, false);
 });
 
+test('bulk payouts dry-run and commit refuse a fee larger than the payout without writing a settlement', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const before = await readDirectory(session);
+  const vendorCode = before.vendors[0]?.vendorCode;
+  assert.ok(vendorCode);
+  const content = JSON.stringify([{
+    vendorCode, requestedAmountPoisha: 50000, feePoisha: 50001,
+    paymentTrxId: 'TRX-BULK-EXCESS-FEE-1', creditAndSettleIfInsufficient: true,
+  }]);
+  const body = { operation: 'bulk_import', dataset: 'payouts', format: 'json', content };
+  const dryRun = await adminRequest(server.baseUrl, session, 'POST', VENDORS, { ...body, dryRun: true });
+  assert.equal(dryRun.status, 200, dryRun.text);
+  assert.equal(dryRun.json.errorCount, 1);
+  assert.equal(dryRun.json.validCount, 0);
+  const commit = await adminRequest(server.baseUrl, session, 'POST', VENDORS, { ...body, dryRun: false });
+  assert.equal(commit.status, 400, commit.text);
+  assert.equal(commit.json.committedCount, 0);
+  assert.equal((await readDirectory(session)).overviewTotals.totalPaidPoisha, before.overviewTotals.totalPaidPoisha);
+});
+
+test('bulk payout import cannot partially settle two individually affordable rows exceeding combined balance', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const vendor = (await readDirectory(session)).vendors[0];
+  assert.ok(vendor?.vendorId);
+  const balance = vendor.balance.withdrawablePoisha;
+  const amount = Math.max(50000, Math.floor(balance / 2) + 1);
+  // Ensure each row separately fits the initial balance, but the pair does not.
+  if (balance < amount) {
+    const credit = await adminRequest(server.baseUrl, session, 'POST', '/api/admin/workspace', {
+      operation: 'record_manual_vendor_ledger', vendorId: vendor.vendorId, escrowBucket: 'available',
+      direction: 'credit', amountPoisha: 100000, descriptionBn: 'Fixture bulk payout funding',
+    });
+    assert.equal(credit.status, 201, credit.text);
+  }
+  const funded = (await readDirectory(session)).vendors.find((v) => v.vendorId === vendor.vendorId);
+  const fundedBalance = funded.balance.withdrawablePoisha;
+  const rowAmount = Math.floor(fundedBalance / 2) + 1;
+  assert.ok(rowAmount >= 100 && rowAmount <= fundedBalance);
+  const content = JSON.stringify([1, 2].map((n) => ({
+    vendorCode: vendor.vendorCode, requestedAmountPoisha: rowAmount, feePoisha: 0,
+    paymentTrxId: `TRX-BULK-OVERDRAW-${n}`,
+  })));
+  const before = await readDirectory(session);
+  const res = await adminRequest(server.baseUrl, session, 'POST', VENDORS, {
+    operation: 'bulk_import', dataset: 'payouts', format: 'json', content, dryRun: false,
+  });
+  assert.equal(res.status, 400, res.text);
+  assert.equal(res.json.committedCount, 0, 'the entire import must roll back');
+  const after = await readDirectory(session);
+  assert.equal(after.overviewTotals.totalPaidPoisha, before.overviewTotals.totalPaidPoisha);
+  assert.equal(after.vendors.find((v) => v.vendorId === vendor.vendorId).balance.withdrawablePoisha, fundedBalance);
+});
+
+test('bulk payout import still settles two funded rows and a repeat skips their references', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const vendor = (await readDirectory(session)).vendors[0];
+  const credit = await adminRequest(server.baseUrl, session, 'POST', '/api/admin/workspace', {
+    operation: 'record_manual_vendor_ledger', vendorId: vendor.vendorId,
+    escrowBucket: 'available', direction: 'credit', amountPoisha: 120000,
+    descriptionBn: 'Fixture funded bulk settlement',
+  });
+  assert.equal(credit.status, 201, credit.text);
+  const before = await readDirectory(session);
+  const content = JSON.stringify([1, 2].map((n) => ({
+    vendorCode: vendor.vendorCode, requestedAmountPoisha: 50000, feePoisha: 925,
+    paymentTrxId: `TRX-BULK-FUNDED-${n}`,
+  })));
+  const body = { operation: 'bulk_import', dataset: 'payouts', format: 'json', content };
+  const committed = await adminRequest(server.baseUrl, session, 'POST', VENDORS, { ...body, dryRun: false });
+  assert.equal(committed.status, 200, committed.text);
+  assert.equal(committed.json.committedCount, 2);
+  const after = await readDirectory(session);
+  assert.equal(after.overviewTotals.totalPaidPoisha, before.overviewTotals.totalPaidPoisha + 100000);
+  assert.equal(after.vendors.find((v) => v.vendorId === vendor.vendorId).balance.withdrawablePoisha,
+    before.vendors.find((v) => v.vendorId === vendor.vendorId).balance.withdrawablePoisha - 100000);
+  const repeated = await adminRequest(server.baseUrl, session, 'POST', VENDORS, { ...body, dryRun: false });
+  assert.equal(repeated.status, 200, repeated.text);
+  assert.equal(repeated.json.duplicateSkippedCount, 2);
+  assert.equal(repeated.json.committedCount, 0);
+});
+
 test('bulk export: csv/json for every dataset downloads with safe headers; bad params are rejected', async () => {
   const session = await loginAdmin(server.baseUrl);
   for (const dataset of ['profiles', 'payouts', 'ledger']) {

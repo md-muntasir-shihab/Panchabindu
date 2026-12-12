@@ -6,7 +6,6 @@
 //   - Module A & N: Smart Order Entry + Orders Grid One-Click & Bulk Action System + Immutable Audit Log
 
 import crypto from 'node:crypto';
-import { cryptoRandomBase36 } from '../security/secure-id';
 import { reconcileOrderReservationRecords, executeOrderStateTransition } from '../inventory/phase3-inventory-order-engine';
 import type {
   CourierProvider,
@@ -19,20 +18,17 @@ import type {
   BdPostServiceType,
   CourierReadinessDTO,
   CustomerDefaultProfileRecord,
-  NextBestActionCode,
   OrderGridRowDTO,
   PathaoItemType,
   Poisha,
 } from '../../types/domain';
 import {
   APPROVED_SYSTEM_ROLES,
-  DEFAULT_ROLE_MODULE_PERMISSIONS,
   assertVendorOwnershipOr404,
   hasModulePermission,
   isFirstLoginGateCleared,
   sanitizeRecordForRole,
   type ActorSecurityContext,
-  type ModulePermissionRule,
   type PermissionModuleKey,
   type SystemRoleSlug,
 } from '../../types/permissions';
@@ -63,10 +59,8 @@ import {
   buildTotpSetupUri,
   checkRateLimit,
   decryptSecretAtRest,
-  deriveSeededUserTotpSecret,
   encryptSecretAtRest,
   generateRecoveryBackupCodes,
-  generateTotpCode,
   generateUniqueTotpSecret,
   hashPassword,
   isAuthBypassEnabled,
@@ -2330,12 +2324,6 @@ export function updateFullOrderDetails(
 
   ord.nextBestAction = deriveNextBestAction(ord);
   adminStore.orderMeta[ord.orderNo] = meta;
-  queueOrderStatusSmsIfEnabled({
-    orderNo: ord.orderNo,
-    previousStatus: orderStatusBeforeFullDetailsEdit,
-    nextStatus: ord.status,
-    eventId: newOrderStatusEventId('full-details'),
-  });
 
   // 6. Immutable Audit Log
   appendImmutableAuditLog(adminStore, {
@@ -2366,6 +2354,12 @@ export function updateFullOrderDetails(
   });
 
   writeErpState(erpState);
+  queueOrderStatusSmsIfEnabled({
+    orderNo: ord.orderNo,
+    previousStatus: orderStatusBeforeFullDetailsEdit,
+    nextStatus: ord.status,
+    eventId: newOrderStatusEventId('full-details'),
+  });
   if (isPreShipStage) {
     reconcileOrderReservationRecords(ord.orderNo, ctx.username, previousLines);
   }

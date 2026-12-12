@@ -77,7 +77,6 @@ export interface VendorProfileDTO {
   payoutMethodBn: string;
   payoutAccountMasked: string;
   status: VendorStatus;
-  defaultCommissionBp: number | null;
   escrowHoldDaysOverride: number | null;
   joinedAt: string;
   onboardingAnsweredCount: number;
@@ -775,7 +774,6 @@ export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspace
       payoutMethodBn: profile.payoutMethodBn,
       payoutAccountMasked: maskPayoutAccount(profile.payoutAccountNo),
       status: profile.status,
-      defaultCommissionBp: profile.defaultCommissionBp,
       escrowHoldDaysOverride: profile.escrowHoldDaysOverride,
       joinedAt: profile.createdAt,
       onboardingAnsweredCount: answered,

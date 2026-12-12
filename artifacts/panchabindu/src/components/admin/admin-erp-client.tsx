@@ -1,5 +1,6 @@
 'use client';
 import { renderQuickOrderTemplate } from './order-message-template';
+import { messageAppLinks } from './message-app-links';
 import { ForgotPasswordForm } from '@/components/auth/forgot-password';
 import { AccountSecurity } from '@/components/security/account-security';
 import { localizedField } from '@/lib/i18n/ui-text';
@@ -26,7 +27,7 @@ import {
   validateStrongPassword,
 } from '@/lib/security/password-policy';
 import { Link } from 'wouter';
-import { adminApiRequest, adminFetch, type AdminFetchOptions } from '@/lib/admin/admin-fetch';
+import { adminApiRequest, type AdminFetchOptions } from '@/lib/admin/admin-fetch';
 import { lazyWithRetry } from '@/lib/lazy-with-retry';
 import { cryptoRandomBase36 } from '@/lib/security/secure-id';
 import { resolveWorkspaceLoadOutcome } from '@/lib/admin/workspace-load-state';
@@ -58,8 +59,6 @@ import {
   AlertCircle,
   MessageSquare,
   Truck,
-  Check,
-  Copy,
   RefreshCw,
   KeyRound,
   LayoutDashboard,
@@ -72,7 +71,6 @@ import {
   ChevronRight,
   ChevronDown,
   Menu,
-  Send,
   Bell,
   CheckCheck,
   Filter,
@@ -82,6 +80,7 @@ import {
   Eye,
   EyeOff,
   Unlock,
+  X,
 } from 'lucide-react';
 import type {
   CourierProvider,
@@ -575,8 +574,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const siteSettings = snapshot?.siteSettings ?? publicSettings;
 
   // Login Form State
-  const [loginUsername, setLoginUsername] = React.useState('panchabindu_owner');
+  const [loginUsername, setLoginUsername] = React.useState('');
   const [loginPassword, setLoginPassword] = React.useState('');
+  const [showLoginPassword, setShowLoginPassword] = React.useState(false);
   const [loginTotp, setLoginTotp] = React.useState('');
   const [loginTotpEnabled, setLoginTotpEnabled] = React.useState(false);
   const [loginLoading, setLoginLoading] = React.useState(false);
@@ -1291,12 +1291,13 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
   // Compose requests handed off to the Messaging Hub (Logs & History tab) — the one place to compose and send a custom message.
   const [logsCompose, setLogsCompose] = React.useState<{ phone: string; text: string } | null>(null);
+  const [orderMessageChoice, setOrderMessageChoice] = React.useState<EnrichedOrderRow | null>(null);
 
   // Live Courier Tracking Sync State
   const [isSyncingTracking, setIsSyncingTracking] = React.useState(false);
   // Tracks whether sync_courier_tracking is actually allowed, so the grid can
   // hide/disable the control instead of failing on every click.
-  const [trackingSyncAvailable, setTrackingSyncAvailable] = React.useState(true);
+  const [trackingSyncAvailable, setTrackingSyncAvailable] = React.useState(false);
   const [emergencyConfirmOpen, setEmergencyConfirmOpen] = React.useState(false);
   const [emergencyReason, setEmergencyReason] = React.useState('');
   const [emergencySubmitting, setEmergencySubmitting] = React.useState(false);
@@ -1833,7 +1834,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           type: 'error',
           text:
             data.errorBn ||
-            'কুরিয়ার ট্র্যাকিং সিঙ্ক এই মুহূর্তে চালু নেই। স্ট্যাটাস ম্যানুয়ালি বা কুরিয়ার ওয়েবহুক দিয়ে আপডেট হবে।',
+            'কুরিয়ার ট্র্যাকিং সিঙ্ক ও ওয়েবহুক সংযোগ যাচাই না হওয়া পর্যন্ত বন্ধ। ম্যানুয়াল পার্সেল স্ট্যাটাস ব্যবহার করুন।',
         });
       }
     } catch {
@@ -1891,6 +1892,13 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     setMessagingSubTab('logs');
     setActiveTab('messaging_hub');
   };
+
+  const openOrderMessageChoice = (ord: EnrichedOrderRow) => setOrderMessageChoice(ord);
+  const choiceText = orderMessageChoice ? buildOrderMessageText(orderMessageChoice,
+    orderMessageChoice.status === 'delivered' ? 'delivered' : orderMessageChoice.trackingCode ? 'tracking_link' : 'order_confirmed') : '';
+  const choicePhone = normalizeBdPhone(orderMessageChoice?.customerPhone ?? '');
+  const choiceLinks = choicePhone ? messageAppLinks(choicePhone, choiceText,
+    typeof navigator !== 'undefined' && /iPhone|iPad|iPod/.test(navigator.userAgent)) : null;
 
   const handleOpenMfsModal = (ord: EnrichedOrderRow) => {
     openOrderDetailsSheet(ord, 'payment');
@@ -2173,8 +2181,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   // ============================================================================
   if (!snapshot || !snapshot.authorized || !snapshot.currentUser) {
     return (
-      <div className="min-h-screen bg-bg text-ink flex flex-col justify-center py-10 px-4">
-        <div className="max-w-4xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="min-h-screen bg-bg text-ink flex flex-col justify-center py-12 px-4 sm:px-6">
+        <div className="max-w-4xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
           {workspaceLoadFailed && (
             <div
               role="alert"
@@ -2199,7 +2207,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           <Card
             surface="surface"
             padding="lg"
-            className="lg:col-span-6 space-y-6"
+            className="lg:col-span-6 space-y-6 border-ink/15 shadow-[0_18px_54px_-32px_rgba(20,40,31,0.42)]"
           >
             <div className="flex items-center justify-between border-b border-border pb-4">
               <div>
@@ -2208,6 +2216,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 <h1 className="text-xl font-bold text-ink mt-0.5">
                   {brandName} — {locale === 'bn' ? 'অ্যাডমিন লগইন' : 'Admin Login'}
                 </h1>
+                <p className="mt-1.5 text-xs text-muted">{locale === 'bn' ? 'অনুমোদিত টিম সদস্যদের নিরাপদ প্রবেশপথ' : 'Secure access for authorized team members'}</p>
               </div>
               <Lock className="w-5 h-5 text-ink" aria-hidden="true" />
             </div>
@@ -2221,16 +2230,25 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 }
                 value={loginUsername}
                 onChange={(e) => setLoginUsername(e.target.value)}
-                placeholder="admin"
+                placeholder={locale === 'bn' ? 'আপনার ইউজারনেম' : 'Your username'}
+                autoComplete="username"
                 required
               />
-              <Input
-                label={locale === 'bn' ? 'পাসওয়ার্ড (Password) *' : 'Password *'}
-                type="password"
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                required
-              />
+              <div className="relative">
+                <Input
+                  label={locale === 'bn' ? 'পাসওয়ার্ড (Password) *' : 'Password *'}
+                  type={showLoginPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  required
+                />
+                <button type="button" onClick={() => setShowLoginPassword((value) => !value)}
+                  aria-label={showLoginPassword ? (locale === 'bn' ? 'পাসওয়ার্ড লুকান' : 'Hide password') : (locale === 'bn' ? 'পাসওয়ার্ড দেখুন' : 'Show password')}
+                  className="absolute bottom-0 right-1 flex h-11 w-11 items-center justify-center rounded-md text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+                  {showLoginPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                </button>
+              </div>
               {loginTotpEnabled && <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-ink">
@@ -2306,8 +2324,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               </p>
             </div>
 
-            <div className="space-y-2.5">
-              <p className="text-xs text-muted">{locale === 'bn' ? 'প্রথম লগইনে পাসওয়ার্ড পরিবর্তন প্রয়োজন হতে পারে। Production identity সংযুক্ত না থাকলে প্রবেশ বন্ধ থাকবে।' : 'First login may require a password change. Production access stays disabled until an identity adapter is integrated.'}</p>
+            <div className="space-y-3">
+              <div className="flex items-start gap-3 rounded-[var(--radius-md)] border border-border bg-surface p-4">
+                <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden="true" />
+                <p className="text-xs leading-relaxed text-muted">{locale === 'bn' ? 'প্রথম প্রবেশে পাসওয়ার্ড পরিবর্তন ও অ্যাকাউন্টে চালু থাকলে 2FA যাচাই সম্পন্ন করুন। আপনার লগইন তথ্য কারও সঙ্গে শেয়ার করবেন না।' : 'Complete password rotation on first access and 2FA when enabled for your account. Never share your credentials.'}</p>
+              </div>
+              <p className="text-xs text-muted">{locale === 'bn' ? 'প্রবেশে সমস্যা হলে অনুমোদিত অ্যাডমিনের সঙ্গে যোগাযোগ করুন।' : 'If access fails, contact your authorized administrator.'}</p>
             </div>
           </Card>
         </div>
@@ -3522,7 +3544,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             }
             onOpenDispatch={(ord, mode) => openDispatchSheet(ord, mode)}
             onOpenMfs={(ord) => handleOpenMfsModal(ord)}
-            onOpenMessage={(ord) => handleOpenMessageLogs(ord)}
+            onOpenMessage={(ord) => openOrderMessageChoice(ord)}
             onOpenPrint={(orderNo) => setPrintPreviewOrderNo(orderNo)}
             onOpenDetails={(ord) => openOrderDetailsSheet(ord, 'top')}
             onOpenCustomerProfile={(ord) => { if (ord.orderNo && !isVendor) setCrmOrderNo(ord.orderNo); }}
@@ -4568,6 +4590,25 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         </div>
       </nav>
 
+      {orderMessageChoice && (
+        <div role="presentation" className="fixed inset-0 z-[90] flex items-center justify-center bg-black/55 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setOrderMessageChoice(null); }}>
+          <div role="dialog" aria-modal="true" aria-label={locale === 'bn' ? 'মেসেজ পাঠানোর মাধ্যম' : 'Choose message channel'} className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-bg p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div><p className="text-[11px] font-semibold uppercase tracking-widest text-muted">{orderMessageChoice.orderNo}</p><h2 className="text-lg font-bold text-ink">{locale === 'bn' ? 'কোন মাধ্যমে পাঠাবেন?' : 'Choose a channel'}</h2><p className="text-xs text-muted">{locale === 'bn' ? 'চ্যানেল বেছে নিয়ে পাঠানোর আগে মেসেজ দেখে নিন।' : 'Review the message before handing it off.'}</p></div>
+              <button type="button" aria-label={locale === 'bn' ? 'বন্ধ করুন' : 'Close'} onClick={() => setOrderMessageChoice(null)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-surface"><X className="h-5 w-5" /></button>
+            </div>
+            <div className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-xl border border-border bg-surface p-3 text-xs text-ink">{choiceText || (locale === 'bn' ? 'এই ইভেন্টের কোনো টেমপ্লেট নেই।' : 'No template for this event.')}</div>
+            {!choiceLinks && <p role="alert" className="text-sm text-danger">{locale === 'bn' ? 'বৈধ ফোন নম্বর ও টেমপ্লেট ছাড়া পাঠানো যাবে না।' : 'A valid phone number and template are required.'}</p>}
+            <div className="grid gap-2 sm:grid-cols-2">
+              {choiceLinks && <a href={choiceLinks.whatsapp} target="_blank" rel="noopener noreferrer" onClick={() => setOrderMessageChoice(null)} className="flex min-h-11 items-center justify-center rounded-xl border border-border bg-surface px-3 text-sm font-semibold text-ink hover:border-ink">WhatsApp · {locale === 'bn' ? 'অ্যাপে খুলুন' : 'Open app'}</a>}
+              {choiceLinks && <a href={choiceLinks.sms} onClick={() => setOrderMessageChoice(null)} className="flex min-h-11 items-center justify-center rounded-xl border border-border bg-surface px-3 text-sm font-semibold text-ink hover:border-ink">SMS · {locale === 'bn' ? 'অ্যাপে খুলুন' : 'Open app'}</a>}
+              <button type="button" onClick={() => { handleOpenMessageLogs(orderMessageChoice); setOrderMessageChoice(null); }} className="flex min-h-11 items-center justify-center rounded-xl bg-ink px-3 text-sm font-semibold text-bg sm:col-span-2">{locale === 'bn' ? 'মেসেজিং হাবে যান · SIM গেটওয়ে' : 'Messaging Hub · SIM gateway'}</button>
+            </div>
+            <p className="text-[11px] text-muted">{locale === 'bn' ? 'অ্যাপে খোলা মানেই পাঠানো হয়েছে নয়। স্বয়ংক্রিয় প্রেরণ শুধু সংযুক্ত গেটওয়ে ও অনুমতি থাকলে কার্যকর।' : 'Opening an app does not prove delivery. Automatic sending requires a connected, authorized gateway.'}</p>
+          </div>
+        </div>
+      )}
+
       {/* =====================================================================
           1. UNIFIED ORDER DETAILS, PAYMENT/ADVANCE & COURIER MASTER SHEET
          ===================================================================== */}
@@ -4591,7 +4632,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             actionType: 'log_call_attempt',
           })
         }
-        onOpenMessage={(ord) => handleOpenMessageLogs(ord)}
+        onOpenMessage={(ord) => openOrderMessageChoice(ord)}
         onOpenPrint={(orderNo) => setPrintPreviewOrderNo(orderNo)}
         onFeedback={(fb) => setActionFeedback(fb)}
       />

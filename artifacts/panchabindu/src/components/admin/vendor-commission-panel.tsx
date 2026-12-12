@@ -203,7 +203,6 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
               <thead className="text-muted">
                 <tr>
                   <th className="p-2.5 font-semibold">{t('ভেন্ডর', 'Vendor')}</th>
-                  <th className="p-2.5 text-right font-semibold">{t('বর্তমান হার', 'Rate')}</th>
                   <th className="p-2.5 text-right font-semibold">{t('লাইন', 'Lines')}</th>
                   <th className="p-2.5 text-right font-semibold">{t('নিট বিক্রয়', 'Net sale')}</th>
                   <th className="p-2.5 text-right font-semibold">{t('কমিশন', 'Commission')}</th>
@@ -232,7 +231,6 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
                       </button>
                       <span className="ml-1 font-mono text-[11px] text-muted">{row.vendorCode}</span>
                     </td>
-                    <td className="p-2.5 text-right tabular-nums">{formatBp(row.commissionBp, bn ? 'bn' : 'en')}</td>
                     <td className="p-2.5 text-right tabular-nums">{row.entries}</td>
                     <td className="p-2.5 text-right tabular-nums">{money(row.netSalePoisha)}</td>
                     <td className="p-2.5 text-right font-semibold tabular-nums">{money(row.commissionPoisha)}</td>

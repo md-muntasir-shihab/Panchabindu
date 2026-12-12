@@ -7,7 +7,6 @@ import {
   validateProductVendorLink,
   syncAllProductsWithVendors,
   recordVendorProductOrderAccrual,
-  GLOBAL_DEFAULT_COMMISSION_BP,
 } from './product-sync';
 import { readErpState, type InternalProductRecord } from './repository';
 import { readPhase4BStore } from '@/src/lib/admin/phase4b-service';
@@ -49,26 +48,31 @@ test('ProductSync Case 2: calculateAutomatedMargin computes exact 3-tier prices 
   assert.equal(autoMargin.commissionBp, 1500);
   assert.equal(autoMargin.commissionSource, 'GLOBAL_DEFAULT');
 
-  // Scenario B: Vendor default commission override (e.g. 1000 bp = 10%)
+  // Scenario B: with no product rate, the global default (1500 bp) prices the product.
   const vendorMargin = calculateAutomatedMargin({
     supplierCostPoisha: 100000,
     supplierProfitPoisha: 20000,
-    vendorDefaultCommissionBp: 1000,
   });
-  assert.equal(vendorMargin.platformMarginPoisha, 12000); // 120,000 * 0.10
-  assert.equal(vendorMargin.salePricePoisha, 132000);
-  assert.equal(vendorMargin.commissionSource, 'VENDOR_DEFAULT');
+  assert.equal(vendorMargin.platformMarginPoisha, 18000);
+  assert.equal(vendorMargin.salePricePoisha, 138000);
+  assert.equal(vendorMargin.commissionSource, 'GLOBAL_DEFAULT');
 
   // Scenario C: Product commission override (e.g. 2000 bp = 20%) takes highest priority
   const productMargin = calculateAutomatedMargin({
     supplierCostPoisha: 100000,
     supplierProfitPoisha: 20000,
-    vendorDefaultCommissionBp: 1000,
     productCommissionOverrideBp: 2000,
   });
   assert.equal(productMargin.platformMarginPoisha, 24000); // 120,000 * 0.20
   assert.equal(productMargin.salePricePoisha, 144000);
   assert.equal(productMargin.commissionSource, 'PRODUCT_OVERRIDE');
+  assert.equal(productMargin.commissionBp, 2000);
+  const zeroRate = calculateAutomatedMargin({ supplierCostPoisha: 100000, productCommissionOverrideBp: 0 });
+  assert.equal(zeroRate.platformMarginPoisha, 0);
+  assert.equal(zeroRate.commissionBp, 0);
+  assert.equal(zeroRate.commissionSource, 'PRODUCT_OVERRIDE');
+  const zeroRateExplicit = calculateAutomatedMargin({ supplierCostPoisha: 100000, productCommissionOverrideBp: 0, explicitSalePricePoisha: 100000 });
+  assert.equal(zeroRateExplicit.platformMarginPoisha, 0);
 
   // Scenario D: Explicit sale price provided (e.g. 150,000 Poisha)
   const explicitMargin = calculateAutomatedMargin({
@@ -194,4 +198,23 @@ test('ProductSync Case 6: recordVendorProductOrderAccrual connects order line to
   const ledgerRecord = p4b.vendorLedger.find((e) => e.orderNo === 'ORD-TEST-9901');
   assert.ok(ledgerRecord);
   assert.equal(ledgerRecord.amountPoisha, 360000);
+});
+
+test('order accrual snapshots the product rate rather than the legacy vendor default', () => {
+  const product = readErpState().products.find((row) => row.commissionOverrideBp !== null);
+  assert.ok(product);
+  const variant = product.variants[0];
+  assert.ok(variant);
+  const result = recordVendorProductOrderAccrual({
+    orderNo: 'ORD-PRODUCT-RATE-TEST',
+    orderItemId: 'item-product-rate-test',
+    productId: product.productId,
+    variantId: variant.variantId,
+    quantity: 1,
+  });
+  assert.equal(result.success, true);
+  assert.equal(result.pricingSnapshot?.commissionBp, product.commissionOverrideBp);
+  assert.equal(result.pricingSnapshot?.commissionSource, 'PRODUCT_OVERRIDE');
+  assert.equal(result.pricingSnapshot?.unitPlatformMarginPoisha, variant.platformMarginPoisha);
+  assert.equal(result.ledgerEntry?.amountPoisha, variant.supplierPayablePoisha);
 });

@@ -370,3 +370,106 @@ test('payout requests outside the allowed range are refused', async () => {
     assert.equal(below.json.success, false);
   }
 });
+
+test('direct settlement refuses an excessive fee and a reused vendor transaction reference without moving money', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const vendor = pickVendor((await readRegister(session)).json);
+  await fundVendor(session, vendor.vendorId, 200000);
+  const base = {
+    operation: 'direct_payout', vendorId: vendor.vendorId, requestedAmountPoisha: 50000,
+    feePoisha: 50001, payoutMethodBn: 'bkash', payoutAccountNo: '01700000000',
+    paymentTrxId: 'TRX-FEE-GUARD-1',
+  };
+  const before = (await readRegister(session)).json;
+  const excessive = await post(session, base);
+  assert.equal(excessive.status, 400, excessive.text);
+  assert.equal((await readRegister(session)).json.rows.length, before.rows.length);
+
+  const first = await post(session, { ...base, feePoisha: 925 });
+  assert.equal(first.status, 201, first.text);
+  const balanceAfter = rollupOf((await readRegister(session)).json, vendor.vendorId).balance.withdrawablePoisha;
+  const duplicate = await post(session, { ...base, feePoisha: 925, paymentTrxId: ' trx-fee-guard-1 ' });
+  assert.equal(duplicate.status, 400, duplicate.text);
+  const after = (await readRegister(session)).json;
+  assert.equal(after.rows.filter((row) => row.paymentTrxId?.toUpperCase() === 'TRX-FEE-GUARD-1').length, 1);
+  assert.equal(rollupOf(after, vendor.vendorId).balance.withdrawablePoisha, balanceAfter);
+});
+
+test('approved payout cannot reuse a settled TrxID or charge more than the amount held', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const vendor = pickVendor((await readRegister(session)).json);
+  await fundVendor(session, vendor.vendorId, 200000);
+  const first = await post(session, {
+    operation: 'direct_payout', vendorId: vendor.vendorId, requestedAmountPoisha: 50000,
+    payoutMethodBn: 'bkash', payoutAccountNo: '01700000000', paymentTrxId: 'TRX-LIFE-GUARD-1',
+  });
+  assert.equal(first.status, 201, first.text);
+  const created = await post(session, {
+    operation: 'create_payout', vendorId: vendor.vendorId, requestedAmountPoisha: 50000,
+    payoutMethodBn: 'bkash', payoutAccountNo: '01700000000',
+  });
+  assert.equal(created.status, 201, created.text);
+  const payoutId = created.json.payout.payoutId;
+  const approved = await post(session, {
+    operation: 'resolve_payout', payoutId, decision: 'approve',
+    selfApprovalOverrideReasonBn: 'Fixture maker checker override',
+  });
+  assert.equal(approved.status, 200, approved.text);
+  const before = (await readRegister(session)).json;
+  const body = {
+    operation: 'resolve_payout', payoutId, decision: 'mark_paid',
+    selfApprovalOverrideReasonBn: 'Fixture maker checker override',
+    paymentTrxId: 'TRX-LIFE-GUARD-1', feePoisha: 925,
+  };
+  assert.equal((await post(session, body)).status, 400);
+  assert.equal((await post(session, { ...body, paymentTrxId: 'TRX-LIFE-NEW-1', feePoisha: 50001 })).status, 400);
+  const after = (await readRegister(session)).json;
+  assert.equal(after.rows.find((row) => row.payoutId === payoutId).status, 'approved');
+  assert.deepEqual(after.totals, before.totals);
+});
+
+test('legacy workspace payout endpoint cannot approve or settle an already rejected request', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const vendor = pickVendor((await readRegister(session)).json);
+  await fundVendor(session, vendor.vendorId, 100000);
+  const created = await post(session, {
+    operation: 'create_payout', vendorId: vendor.vendorId, requestedAmountPoisha: 50000,
+  });
+  assert.equal(created.status, 201, created.text);
+  const payoutId = created.json.payout.payoutId;
+  const rejected = await post(session, {
+    operation: 'resolve_payout', payoutId, decision: 'reject', rejectionReasonBn: 'Fixture cancellation',
+  });
+  assert.equal(rejected.status, 200, rejected.text);
+  const before = (await readRegister(session)).json;
+  for (const action of [
+    { decision: 'approve' },
+    { decision: 'mark_paid', paymentTrxId: 'TRX-LEGACY-REJECTED-1' },
+    { decision: 'reject', rejectionReasonBn: 'Again cancelled' },
+  ]) {
+    const res = await adminRequest(server.baseUrl, session, 'POST', WORKSPACE, {
+      operation: 'resolve_vendor_payout', payoutId, ...action,
+    });
+    assert.equal(res.status, 400, `${action.decision} -> ${res.status} ${res.text}`);
+  }
+  const after = (await readRegister(session)).json;
+  assert.equal(after.rows.find((row) => row.payoutId === payoutId).status, 'rejected');
+  assert.deepEqual(after.totals, before.totals);
+  assert.equal(rollupOf(after, vendor.vendorId).balance.withdrawablePoisha,
+    rollupOf(before, vendor.vendorId).balance.withdrawablePoisha);
+});
+
+test('concurrent requests cannot reserve the same funds twice', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const vendor = pickVendor((await readRegister(session)).json);
+  await fundVendor(session, vendor.vendorId, 100000);
+  const before = rollupOf((await readRegister(session)).json, vendor.vendorId).balance.withdrawablePoisha;
+  const amount = Math.floor(before / 2) + 1;
+  const body = { operation: 'create_payout', vendorId: vendor.vendorId, requestedAmountPoisha: amount };
+  const [a, b] = await Promise.all([post(session, body), post(session, body)]);
+  assert.deepEqual([a.status, b.status].sort(), [201, 400]);
+  const accepted = a.status === 201 ? a.json.payout : b.json.payout;
+  const after = (await readRegister(session)).json;
+  assert.equal(rollupOf(after, vendor.vendorId).balance.withdrawablePoisha, before - amount);
+  assert.equal(after.rows.filter((row) => row.payoutId === accepted.payoutId).length, 1);
+});

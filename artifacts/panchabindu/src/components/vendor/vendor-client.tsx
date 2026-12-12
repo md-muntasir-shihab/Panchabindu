@@ -98,6 +98,7 @@ export function VendorClient() {
   // Login form state
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [totp, setTotp] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -387,19 +388,20 @@ export function VendorClient() {
 
   if (!workspace) {
     return (
-      <main lang={bn ? 'bn' : 'en'} className="min-h-[100dvh] bg-bg px-4 py-10 text-ink">
-        <div className="mx-auto max-w-md space-y-5">
-          <div className="flex items-center justify-between gap-3">
+      <main lang={bn ? 'bn' : 'en'} className="flex min-h-[100dvh] items-center bg-bg px-4 py-12 text-ink sm:px-6">
+        <div className="mx-auto w-full max-w-md space-y-6">
+          <div className="flex items-start justify-between gap-3 border-b border-border pb-5">
             <div>
-              <h1 className="text-xl font-bold">{t('পঞ্চবিন্দু · ভেন্ডর প্যানেল', 'Panchabindu · Vendor Panel')}</h1>
-              <p className="text-xs text-muted">{t('কনসাইনমেন্ট সাপ্লায়ার লগইন', 'Consignment supplier login')}</p>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">PANCHABINDU / VENDOR</p>
+              <h1 className="text-2xl font-bold">{t('ভেন্ডর পোর্টাল', 'Vendor Portal')}</h1>
+              <p className="mt-1 text-xs text-muted">{t('আপনার কনসাইনমেন্ট অ্যাকাউন্টে নিরাপদে প্রবেশ করুন', 'Secure access to your consignment workspace')}</p>
             </div>
             <Button variant="outline" size="sm" onClick={toggleLocale}>
               {bn ? 'English' : 'বাংলা'}
             </Button>
           </div>
 
-          <Card surface="surface" padding="md" className="space-y-4">
+          <Card surface="surface" padding="md" className="space-y-5 border-ink/15 shadow-[0_18px_54px_-32px_rgba(20,40,31,0.42)]">
             <h2 className="flex items-center gap-2 text-sm font-bold">
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
               {enrollment
@@ -417,14 +419,21 @@ export function VendorClient() {
                   required
                 />
               )}
-              <Input
-                type="password"
-                label={enrollment ? t('বর্তমান পাসওয়ার্ড', 'Current password') : t('পাসওয়ার্ড', 'Password')}
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
+              <div className="relative">
+                <Input
+                  type={showLoginPassword ? 'text' : 'password'}
+                  label={enrollment ? t('বর্তমান পাসওয়ার্ড', 'Current password') : t('পাসওয়ার্ড', 'Password')}
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+                <button type="button" onClick={() => setShowLoginPassword((value) => !value)}
+                  aria-label={showLoginPassword ? t('পাসওয়ার্ড লুকান', 'Hide password') : t('পাসওয়ার্ড দেখুন', 'Show password')}
+                  className="absolute bottom-0 right-1 flex h-11 w-11 items-center justify-center rounded-md text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+                  {showLoginPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                </button>
+              </div>
               <TwoFactorSetup
                 open={Boolean(enrollment && enrollment.require2fa && enrollment.uri)}
                 setupUri={enrollment?.uri ?? ''}
@@ -487,7 +496,7 @@ export function VendorClient() {
                 <ForgotPasswordForm scope="staff" hintRole="vendor" locale={bn ? 'bn' : 'en'} />
               )}
             </form>
-            <p className="text-[11px] text-muted">
+            <p className="border-t border-border pt-4 text-[11px] leading-relaxed text-muted">
               {t(
                 'ভেন্ডর অ্যাকাউন্ট শুধুমাত্র এই প্যানেলে প্রবেশ করতে পারে; অ্যাডমিন ওয়ার্কস্পেস নয়।',
                 'Vendor accounts can only reach this panel, never the admin workspace.'
@@ -532,11 +541,6 @@ export function VendorClient() {
             </div>
             <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted tabular-nums">
               <span className="font-mono">{profile.vendorCode}</span>
-              <span aria-hidden="true">·</span>
-              <span>
-                {t('কমিশন', 'Commission')}:{' '}
-                {profile.defaultCommissionBp === null ? t('গ্লোবাল', 'Global') : `${profile.defaultCommissionBp / 100}%`}
-              </span>
               <span aria-hidden="true">·</span>
               <span>
                 {t('হোল্ড পিরিয়ড', 'Escrow hold')}: {num(holdDays)} {t('দিন', 'days')}

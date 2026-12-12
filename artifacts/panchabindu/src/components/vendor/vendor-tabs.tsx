@@ -1906,14 +1906,6 @@ export function ProfileTab({
             </p>
           </div>
           <div>
-            <p className="text-[11px] text-muted">{t('কমিশন হার', 'Commission Rate')}</p>
-            <p className="mt-0.5 font-mono font-semibold tabular-nums text-ink">
-              {profile.defaultCommissionBp === null
-                ? t(`গ্লোবাল (${rules.globalDefaultCommissionBp / 100}%)`, `Global (${rules.globalDefaultCommissionBp / 100}%)`)
-                : `${profile.defaultCommissionBp / 100}%`}
-            </p>
-          </div>
-          <div>
             <p className="text-[11px] text-muted">{t('এসক্রো হোল্ড পিরিয়ড', 'Escrow Hold Period')}</p>
             <p className="mt-0.5 font-mono font-semibold tabular-nums text-ink">{num(holdDays)} {t('দিন', 'days')}</p>
           </div>

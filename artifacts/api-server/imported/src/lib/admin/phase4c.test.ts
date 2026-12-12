@@ -17,12 +17,26 @@ import {
   getMaskedCredentialsList,
   receiveConsignmentStockWithQc,
   renderOrderMessagePreview,
+  readPhase4CStore,
+  runScheduledJobNow,
   saveOrRevokeEncryptedCredential,
   toggleAutomationRuleOrKillSwitch,
   triggerGoogleSheetsOneWaySync,
   updateSiteBrandingAndThresholds,
   upsertCustomerBlacklist,
 } from './phase4c-service';
+
+test('Run Now does not claim a scheduled job ran when no executor is wired', () => {
+  const actor = getActorSecurityContext('usr-super-admin')!;
+  const keys = readPhase4CStore().scheduledJobs.map((job) => job.jobKey);
+  for (const key of keys) {
+    const before = readPhase4CStore().scheduledJobs.find((job) => job.jobKey === key);
+    const result = runScheduledJobNow(actor, key);
+    const after = readPhase4CStore().scheduledJobs.find((job) => job.jobKey === key);
+    assert.equal(result.success, false, key);
+    assert.deepEqual(after, before, key);
+  }
+});
 
 test('Phase 4C Case 1: Product 360 Role Sanitization & Consignment Stock QC Receipt', () => {
   const superCtx = getActorSecurityContext('usr-super-admin')!;

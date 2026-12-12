@@ -436,7 +436,6 @@ export interface VendorProfileRecord {
   businessNameEn: string;
   ownerNameBn: string;
   contactPhone: string;
-  defaultCommissionBp: number | null; // null -> use global default
   escrowHoldDaysOverride: number | null; // null -> use global hold days
   payoutMethodBn: string;
   payoutAccountNo: string;
@@ -851,7 +850,6 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
       businessNameEn: 'Rupganj Weavers',
       ownerNameBn: 'মুনতাসির শিহাব',
       contactPhone: '01711901901',
-      defaultCommissionBp: 1500, // 15%
       escrowHoldDaysOverride: 7,
       payoutMethodBn: 'বিকাশ মার্চেন্ট',
       payoutAccountNo: '01711901901',
@@ -868,7 +866,6 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
       businessNameEn: 'Hazaribagh Leather Craft',
       ownerNameBn: 'মুনতাসির শিহাব',
       contactPhone: '01811902902',
-      defaultCommissionBp: 1800, // 18%
       escrowHoldDaysOverride: 5,
       payoutMethodBn: 'নগদ পার্সোনাল',
       payoutAccountNo: '01811902902',
@@ -885,7 +882,6 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
       businessNameEn: 'Sundarban Organics',
       ownerNameBn: 'মুনতাসির শিহাব',
       contactPhone: '01911903903',
-      defaultCommissionBp: 1200, // 12%
       escrowHoldDaysOverride: 7,
       payoutMethodBn: 'সিটি ব্যাংক পিএলসি',
       payoutAccountNo: '14029384756',
@@ -2291,6 +2287,21 @@ export function requestVendorPayout(
   return { success: true, payout };
 }
 
+/** Prevent recording two vendor disbursements against the same provider reference. */
+function vendorPayoutTrxAlreadyPaid(
+  payouts: readonly VendorPayoutRequestRecord[],
+  vendorId: string,
+  paymentTrxId: string
+): boolean {
+  const reference = paymentTrxId.trim().toUpperCase();
+  return payouts.some(
+    (payout) =>
+      payout.vendorId === vendorId &&
+      payout.status === 'paid' &&
+      payout.paymentTrxId?.trim().toUpperCase() === reference
+  );
+}
+
 /**
  * Module E: Super Admin Approves, Rejects (releases hold), or Marks Paid (with TrxID + proof)
  */
@@ -2335,6 +2346,18 @@ export function resolveVendorPayoutRequest(
   );
   if (!payout) {
     return { success: false, errorBn: 'পেআউট রিকোয়েস্ট পাওয়া যায়নি।' };
+  }
+
+  // This service is also called directly by the legacy admin workspace route.
+  // Rejecting twice would release the same hold twice; settling a rejected payout
+  // would likewise corrupt escrow. Keep the transition guard at the money boundary.
+  const allowedStatuses: Record<typeof input.decision, VendorPayoutRequestRecord['status'][]> = {
+    approve: ['requested'],
+    reject: ['requested', 'approved'],
+    mark_paid: ['approved'],
+  };
+  if (!allowedStatuses[input.decision].includes(payout.status)) {
+    return { success: false, errorBn: 'এই অবস্থায় পেআউট অনুরোধে এই সিদ্ধান্ত নেওয়া যাবে না।' };
   }
 
   if (input.decision === 'approve' || input.decision === 'mark_paid') {
@@ -2395,6 +2418,12 @@ export function resolveVendorPayoutRequest(
       input.feePoisha !== undefined && Number.isSafeInteger(input.feePoisha) && input.feePoisha >= 0
         ? input.feePoisha
         : Math.round((payout.requestedAmountPoisha * 185) / 10000);
+    if (feePoisha > payout.requestedAmountPoisha) {
+      return { success: false, errorBn: 'পেআউট চার্জ অনুরোধের পরিমাণের বেশি হতে পারবে না।' };
+    }
+    if (vendorPayoutTrxAlreadyPaid(p4bStore.payoutRequests, payout.vendorId, input.paymentTrxId)) {
+      return { success: false, errorBn: 'এই ভেন্ডরের জন্য TrxID ইতিমধ্যে পরিশোধিত পেআউটে ব্যবহৃত হয়েছে।' };
+    }
     const paidIso =
       input.paidAt && Number.isFinite(Date.parse(input.paidAt))
         ? new Date(input.paidAt).toISOString()
@@ -2469,7 +2498,6 @@ export function submitVendorOnboarding15Q(
     businessNameEn?: string;
     ownerNameBn: string;
     contactPhone: string;
-    defaultCommissionBp: number;
     escrowHoldDaysOverride: number;
     payoutMethodBn: string;
     payoutAccountNo: string;
@@ -2514,7 +2542,6 @@ export function submitVendorOnboarding15Q(
       input.businessNameEn?.trim() || input.businessNameBn.trim(),
     ownerNameBn: input.ownerNameBn.trim(),
     contactPhone: input.contactPhone.trim(),
-    defaultCommissionBp: input.defaultCommissionBp,
     escrowHoldDaysOverride: input.escrowHoldDaysOverride,
     payoutMethodBn: input.payoutMethodBn.trim(),
     payoutAccountNo: input.payoutAccountNo.trim(),
@@ -3754,6 +3781,9 @@ export function adminDirectVendorSettlement(
       errorBn: 'লেনদেন চার্জ ঋণাত্মক হতে পারবে না।',
     };
   }
+  if (feePoisha > input.requestedAmountPoisha) {
+    return { success: false, errorBn: 'পেআউট চার্জ পরিশোধের পরিমাণের বেশি হতে পারবে না।' };
+  }
   if (!input.paymentTrxId || input.paymentTrxId.trim().length < 3) {
     return {
       success: false,
@@ -3763,6 +3793,9 @@ export function adminDirectVendorSettlement(
 
   const p4bStore = readPhase4BStore();
   const adminStore = readAdminStore();
+  if (vendorPayoutTrxAlreadyPaid(p4bStore.payoutRequests, input.vendorId, input.paymentTrxId)) {
+    return { success: false, errorBn: 'এই ভেন্ডরের জন্য TrxID ইতিমধ্যে পরিশোধিত পেআউটে ব্যবহৃত হয়েছে।' };
+  }
   const vendor = p4bStore.vendors.find((v) => v.vendorId === input.vendorId);
   if (!vendor) {
     return { success: false, errorBn: 'ভেন্ডর খুঁজে পাওয়া যায়নি।' };

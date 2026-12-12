@@ -1567,7 +1567,6 @@ export function VendorsUnifiedPanel({
       >
         <NewVendorForm
           locale={locale}
-          defaultCommissionBp={controlSnapshot?.globalRules.globalDefaultCommissionBp ?? 1500}
           defaultHoldDays={controlSnapshot?.globalRules.globalEscrowHoldDays ?? 7}
           busy={busyAction === 'create-vendor' || busyAction === 'create-vendor-login'}
           onCreateVendor={async ({ vendor, login }) => {

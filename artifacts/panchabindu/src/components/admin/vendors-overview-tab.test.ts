@@ -36,7 +36,6 @@ const vendorSummary = {
     ownerNameBn: 'মালিক',
     contactPhone: '01700000000',
     status: 'active',
-    defaultCommissionBp: 1500,
     escrowHoldDaysOverride: null,
     payoutMethodBn: 'বিকাশ',
     payoutAccountNo: '01700000000',

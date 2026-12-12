@@ -62,8 +62,8 @@ export interface VendorsBulkSlaTabProps {
 const SAMPLE_TEMPLATES: Record<AdminVendorBulkDataset, Record<AdminVendorBulkFormat, string>> = {
   profiles: {
     csv: [
-      'businessNameBn,businessNameEn,ownerNameBn,contactPhone,payoutMethodBn,payoutAccountNo,defaultCommissionBp,escrowHoldDaysOverride,status',
-      'ঢাকা ক্র্যাফটস,Dhaka Crafts,করিম আহমেদ,01711223344,বিকাশ মার্চেন্ট,01711223344,1500,7,pending_onboarding',
+      'businessNameBn,businessNameEn,ownerNameBn,contactPhone,payoutMethodBn,payoutAccountNo,escrowHoldDaysOverride,status',
+      'ঢাকা ক্র্যাফটস,Dhaka Crafts,করিম আহমেদ,01711223344,বিকাশ মার্চেন্ট,01711223344,7,pending_onboarding',
     ].join('\n'),
     json: JSON.stringify(
       [
@@ -74,7 +74,6 @@ const SAMPLE_TEMPLATES: Record<AdminVendorBulkDataset, Record<AdminVendorBulkFor
           contactPhone: '01711223344',
           payoutMethodBn: 'বিকাশ মার্চেন্ট',
           payoutAccountNo: '01711223344',
-          defaultCommissionBp: 1500,
           escrowHoldDaysOverride: 7,
           status: 'pending_onboarding',
         },
@@ -280,8 +279,8 @@ export function VendorsBulkSlaTab({
       key: 'profiles',
       labelBn: 'ভেন্ডর প্রোফাইল ও শর্ত',
       labelEn: 'Vendor Profiles & Terms',
-      hintBn: 'নাম, কোড, মালিক, ফোন, পেআউট মাধ্যম, কমিশন (%) ও হোল্ড দিন',
-      hintEn: 'Business, owner, phone, payout channel, commission bp, hold days',
+      hintBn: 'নাম, কোড, মালিক, ফোন, পেআউট মাধ্যম ও হোল্ড দিন',
+      hintEn: 'Business, owner, phone, payout channel, hold days',
     },
     {
       key: 'payouts',
