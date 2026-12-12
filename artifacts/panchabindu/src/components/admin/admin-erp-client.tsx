@@ -568,6 +568,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   // Strict Authentication & First-Login Gate State
   const [isCheckingSession, setIsCheckingSession] = React.useState(true);
   const [workspaceLoadFailed, setWorkspaceLoadFailed] = React.useState(false);
+  // HTTP status behind the failure banner (0 = the request never reached the service).
+  // Kept so the notice can name the real cause instead of a generic apology.
+  const [workspaceLoadStatus, setWorkspaceLoadStatus] = React.useState<number | null>(null);
   const [snapshot, setSnapshot] =
     React.useState<WorkspaceSnapshotResponse | null>(null);
   const [snapshotLoadedAt, setSnapshotLoadedAt] = React.useState<Date | null>(null);
@@ -1413,30 +1416,43 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       const res = await fetch('/api/admin/workspace', {
         cache: 'no-store',
       });
-      const data = (await res.json()) as WorkspaceSnapshotResponse;
+      // Edge layers (WAF challenge pages, proxies) can answer HTML where the API
+      // promises JSON. Parse defensively so an HTML 401 still resolves to the
+      // signed-out gate instead of crashing into the "service unavailable" banner.
+      let data: WorkspaceSnapshotResponse | null = null;
+      try {
+        data = (await res.json()) as WorkspaceSnapshotResponse;
+      } catch {
+        data = null;
+      }
       if (isCancelled?.()) return;
       // The resolver already requires a payload for `snapshot` and a `currentUser` for the gate, so
       // these branches switch on the outcome alone instead of re-testing the same fields.
-      const outcome = resolveWorkspaceLoadOutcome(res.ok, res.status, data);
-      if (outcome === 'snapshot') {
+      const outcome =
+        res.ok && !data ? 'failed' : resolveWorkspaceLoadOutcome(res.ok, res.status, data);
+      if (outcome === 'snapshot' && data) {
         if (data.csrfToken) window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
         setSnapshot(data);
         setSnapshotLoadedAt(new Date());
         setGateUser(null);
         setWorkspaceLoadFailed(false);
+        setWorkspaceLoadStatus(null);
         void syncAuthState(isCancelled);
       } else if (outcome === 'first_login_gate') {
-        setGateUser(data.currentUser ?? null);
+        setGateUser(data?.currentUser ?? null);
         setSnapshot(null);
         setWorkspaceLoadFailed(false);
+        setWorkspaceLoadStatus(null);
       } else {
         setSnapshot(null);
         setWorkspaceLoadFailed(outcome === 'failed');
+        setWorkspaceLoadStatus(outcome === 'failed' ? res.status : null);
       }
     } catch {
       if (isCancelled?.()) return;
       setSnapshot(null);
       setWorkspaceLoadFailed(true);
+      setWorkspaceLoadStatus(0);
     }
     setIsCheckingSession(false);
   }, [syncAuthState]);
@@ -2023,7 +2039,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   // ============================================================================
   if (isCheckingSession) {
     return (
-      <div className="min-h-screen bg-bg text-ink flex items-center justify-center p-6">
+      <div className="auth-portal min-h-screen flex items-center justify-center p-6">
+        <div className="auth-tint auth-tint-a" aria-hidden="true" />
+        <div className="auth-tint auth-tint-b" aria-hidden="true" />
         <div className="max-w-sm w-full border border-border rounded-[var(--radius-lg)] p-6 bg-surface text-center space-y-2">
           <p className="text-sm font-bold text-ink">
             {locale === 'bn'
@@ -2041,8 +2059,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   // ============================================================================
   if (gateUser) {
     return (
-      <div className="min-h-screen bg-bg text-ink flex items-center justify-center p-4">
-        <Card surface="surface" padding="lg" className="max-w-lg w-full space-y-6">
+      <div className="auth-portal min-h-screen flex items-center justify-center p-4">
+        <div className="auth-tint auth-tint-a" aria-hidden="true" />
+        <div className="auth-tint auth-tint-b" aria-hidden="true" />
+        <div data-auth-rise="1" className="max-w-lg w-full">
+          <Card surface="surface" padding="lg" className="auth-card space-y-6">
           <div className="flex items-center justify-between border-b border-border pb-4">
             <div className="space-y-1">
               <Badge status="warning">
@@ -2171,7 +2192,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               </Button>
             </div>
           </form>
-        </Card>
+          </Card>
+        </div>
       </div>
     );
   }
@@ -2181,17 +2203,33 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   // ============================================================================
   if (!snapshot || !snapshot.authorized || !snapshot.currentUser) {
     return (
-      <div className="min-h-screen bg-bg text-ink flex flex-col justify-center py-12 px-4 sm:px-6">
-        <div className="max-w-4xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+      <div className="auth-portal min-h-screen flex flex-col justify-center py-12 px-4 sm:px-6">
+        <div className="auth-tint auth-tint-a" aria-hidden="true" />
+        <div className="auth-tint auth-tint-b" aria-hidden="true" />
+        <div className="relative max-w-4xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
           {workspaceLoadFailed && (
             <div
+              data-auth-alert
               role="alert"
-              className="lg:col-span-12 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-[var(--radius-md)] border border-warning bg-warning/10 p-4 text-sm text-ink"
+              className="lg:col-span-12 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-[#b45309]/30 bg-[#fffbeb] p-4 text-sm text-ink"
             >
-              <span>
+              <span className="flex items-start gap-2">
+                <AlertCircle
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[#b45309]"
+                  aria-hidden="true"
+                />
+                <span>
                 {locale === 'bn'
                   ? 'অ্যাডমিন সার্ভার এখন সাড়া দিচ্ছে না। লগইন করার আগে সংযোগ আবার চেষ্টা করুন।'
                   : 'The admin service is unavailable. Please retry the connection before signing in.'}
+                  {workspaceLoadStatus !== null && (
+                    <span className="ml-1.5 font-mono text-[11px] text-muted">
+                      {workspaceLoadStatus === 0
+                        ? '(network)'
+                        : `(HTTP ${workspaceLoadStatus})`}
+                    </span>
+                  )}
+                </span>
               </span>
               <Button
                 type="button"
@@ -2204,16 +2242,16 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             </div>
           )}
           {/* Left: Strict Username + Password + TOTP 2FA Login Card */}
-          <Card
-            surface="surface"
-            padding="lg"
-            className="lg:col-span-6 space-y-6 border-ink/15 shadow-[0_18px_54px_-32px_rgba(20,40,31,0.42)]"
-          >
+          <div data-auth-rise="2" className="lg:col-span-6">
+            <Card surface="surface" padding="lg" className="auth-card space-y-6">
             <div className="flex items-center justify-between border-b border-border pb-4">
               <div>
+                <span className="panchabindu-loader mb-2" aria-hidden="true">
+                  <span /><span /><span /><span /><span />
+                </span>
                 <p className="text-xs font-mono uppercase text-muted">
                   <LocalizedText source={"CONSIGNMENT ERP AUTH GATE"} area="admin" />{" "}</p>
-                <h1 className="text-xl font-bold text-ink mt-0.5">
+                <h1 className="auth-display text-2xl font-bold text-ink mt-0.5">
                   {brandName} — {locale === 'bn' ? 'অ্যাডমিন লগইন' : 'Admin Login'}
                 </h1>
                 <p className="mt-1.5 text-xs text-muted">{locale === 'bn' ? 'অনুমোদিত টিম সদস্যদের নিরাপদ প্রবেশপথ' : 'Secure access for authorized team members'}</p>
@@ -2309,12 +2347,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 {locale === 'bn' ? 'স্টোরফ্রন্টে ফিরুন' : 'Back to Storefront'}
               </Link>
             </div>
-          </Card>
+            </Card>
+          </div>
 
           {/* Same layout; no published credentials or TOTP previews. */}
-          <Card surface="bg" padding="lg" className="lg:col-span-6 space-y-4">
+          <div data-auth-rise="3" className="lg:col-span-6">
+            <Card surface="bg" padding="lg" className="auth-card space-y-4">
             <div className="border-b border-border pb-3">
-              <h2 className="text-base font-bold text-ink">
+              <h2 className="auth-display text-base font-bold text-ink">
                 {locale === 'bn'
                   ? 'নিরাপদ অ্যাকাউন্ট প্রবেশ'
                   : 'Secure Account Access'}
@@ -2331,7 +2371,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               </div>
               <p className="text-xs text-muted">{locale === 'bn' ? 'প্রবেশে সমস্যা হলে অনুমোদিত অ্যাডমিনের সঙ্গে যোগাযোগ করুন।' : 'If access fails, contact your authorized administrator.'}</p>
             </div>
-          </Card>
+            </Card>
+          </div>
         </div>
       </div>
     );

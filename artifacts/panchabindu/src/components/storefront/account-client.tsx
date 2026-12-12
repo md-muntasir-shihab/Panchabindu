@@ -164,7 +164,6 @@ export function AccountClient({
   const [loginPhone, setLoginPhone] = React.useState('');
   const [registerPhone, setRegisterPhone] = React.useState('');
   const [password, setPassword] = React.useState('');
-  const [newPassword, setNewPassword] = React.useState('');
   const [registering, setRegistering] = React.useState(false);
   const [showPassword, setShowPassword] = React.useState(false);
   const [verifiedPhone, setVerifiedPhone] = React.useState<string | null>(null);
@@ -478,16 +477,6 @@ export function AccountClient({
     } catch (error) { setAuthError(isTimeoutError(error)
       ? 'সার্ভার সময়মতো সাড়া দেয়নি। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।'
       : locale === 'bn' ? 'নেটওয়ার্ক ত্রুটি। আবার চেষ্টা করুন।' : 'Network error. Please try again.'); }
-    finally { setAuthLoading(false); }
-  };
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault(); setAuthLoading(true); setAuthError(null); setAuthNotice(null);
-    try {
-      const res = await fetch('/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'change_password', currentPassword: password, newPassword }) });
-      const data = await res.json() as { success: boolean; errorBn?: string; errorEn?: string };
-      if (!res.ok || !data.success) setAuthError((locale === 'bn' ? data.errorBn : data.errorEn) ?? 'Password change failed.');
-      else { setVerifiedPhone(null); setIsAuthenticated(false); setTotpEnabled(false); setMfaChallengeToken(null); setMfaCode(''); setCustomerOrders([]); setDeliveryProfile(null); setPassword(''); setNewPassword(''); setAuthNotice(locale === 'bn' ? 'পাসওয়ার্ড পরিবর্তিত হয়েছে। আবার লগইন করুন।' : 'Password changed. Please sign in again.'); }
-    } catch { setAuthError(locale === 'bn' ? 'নেটওয়ার্ক ত্রুটি।' : 'Network error.'); }
     finally { setAuthLoading(false); }
   };
 
@@ -943,7 +932,7 @@ export function AccountClient({
                   <div className="flex items-center justify-between gap-2 pt-1">
                     <span className="inline-flex items-center gap-1.5 text-ink/60 shrink-0">
                       <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>{locale === 'bn' ? '2FA নিরাপত্তা' : '2FA Security'}</span>
+                      <span>{locale === 'bn' ? 'পাসওয়ার্ড ও 2FA সেটিংস' : 'Password & 2FA Settings'}</span>
                     </span>
                     <button
                       type="button"
@@ -1603,80 +1592,6 @@ export function AccountClient({
                   )}
                 </section>
 
-                {/* Customer 2FA Security Card inside History tab */}
-                {verifiedPhone && (
-                  <section className="bg-white p-4 sm:p-8 rounded-xl border border-border shadow-[0_8px_24px_rgba(27,67,50,0.03)] space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="font-display text-xl sm:text-2xl font-semibold text-ink">
-                        {locale === 'bn' ? 'অ্যাকাউন্ট নিরাপত্তা (ফ্রি 2FA)' : 'Account Security (Free 2FA)'}
-                      </h3>
-                      <span className={`font-mono text-xs font-semibold ${totpEnabled ? 'text-success' : 'text-[var(--store-terracotta)]'}`}>
-                        {totpEnabled ? (locale === 'bn' ? '2FA চালু' : '2FA Active') : (locale === 'bn' ? '2FA চালু নেই' : '2FA Inactive')}
-                      </span>
-                    </div>
-                    <AccountSecurity
-                      locale={locale}
-                      mode="customer"
-                      embedded
-                      defaultOpen
-                      showProfileNameForm={false}
-                      showPasswordChange={false}
-                      accountLabel={verifiedPhone}
-                      initialTotpActive={totpEnabled}
-                      isBypassSession={authBypassed}
-                      onSecurityChanged={({ totpActive }) => {
-                        if (typeof totpActive === 'boolean') setTotpEnabled(totpActive);
-                      }}
-                    />
-                  </section>
-                )}
-
-                {/* Change Password Section */}
-                {verifiedPhone && !authBypassed && (
-                  <section className="bg-white p-4 sm:p-8 rounded-xl border border-border shadow-[0_8px_24px_rgba(27,67,50,0.03)] space-y-4 sm:space-y-5">
-                    <h3 className="font-display text-xl sm:text-2xl font-semibold text-ink">
-                      {locale === 'bn' ? 'পাসওয়ার্ড পরিবর্তন' : 'Change Password'}
-                    </h3>
-                    <form
-                      onSubmit={handleChangePassword}
-                      className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end"
-                    >
-                      <div className="space-y-1.5">
-                        <label htmlFor="account-current-pw" className={editorialFieldLabel}>
-                          {locale === 'bn' ? 'বর্তমান পাসওয়ার্ড' : 'Current Password'}
-                        </label>
-                        <input
-                          id="account-current-pw"
-                          type="password"
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          autoComplete="current-password"
-                          required
-                          className={editorialInputClass}
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <label htmlFor="account-new-pw" className={editorialFieldLabel}>
-                          {locale === 'bn' ? 'নতুন পাসওয়ার্ড' : 'New Password'}
-                        </label>
-                        <input
-                          id="account-new-pw"
-                          type="password"
-                          value={newPassword}
-                          onChange={(e) => setNewPassword(e.target.value)}
-                          minLength={10}
-                          maxLength={128}
-                          autoComplete="new-password"
-                          required
-                          className={editorialInputClass}
-                        />
-                      </div>
-                      <button type="submit" disabled={authLoading} className={outlineEditorialBtn}>
-                        {locale === 'bn' ? 'পাসওয়ার্ড পরিবর্তন' : 'Update Password'}
-                      </button>
-                    </form>
-                  </section>
-                )}
               </div>
             )}
 
@@ -1794,7 +1709,9 @@ export function AccountClient({
                       </form>
                     </section>
 
-                    {/* 5A-2. Two-Factor Authentication (Free Open-Source TOTP) Card */}
+                    {/* 5A-2. Merged security panel — password reset/change + two-factor settings.
+                        This is the ONLY 2FA render in the account section: the History-tab card,
+                        the standalone Change Password form and the profile duplicate were removed. */}
                     <section id="customer-2fa-section" className="bg-white p-4 sm:p-8 rounded-xl border border-border shadow-[0_8px_24px_rgba(27,67,50,0.03)] space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
                         <div className="flex items-center gap-3 min-w-0">
@@ -1803,12 +1720,12 @@ export function AccountClient({
                           </span>
                           <div>
                             <h2 className="font-display text-2xl sm:text-[1.65rem] font-semibold text-ink">
-                              {locale === 'bn' ? 'টু-ফ্যাক্টর নিরাপত্তা (2FA)' : 'Two-Factor Security (2FA)'}
+                              {locale === 'bn' ? 'পাসওয়ার্ড রিসেট ও টু-ফ্যাক্টর সেটিংস (2FA)' : 'Password Reset & Two-Factor Settings (2FA)'}
                             </h2>
                             <p className="text-xs text-ink/65 mt-0.5">
                               {locale === 'bn'
-                                ? 'যেকোনো ফ্রি ওপেন-সোর্স অথেনটিকেটর অ্যাপ দিয়ে অ্যাকাউন্ট সুরক্ষিত করুন।'
-                                : 'Protect your account with any free open-source TOTP authenticator app.'}
+                                ? 'এক প্যানেলে পাসওয়ার্ড পরিবর্তন করুন এবং যেকোনো ফ্রি ওপেন-সোর্স অথেনটিকেটর অ্যাপ দিয়ে 2FA চালু রেখে অ্যাকাউন্ট সুরক্ষিত করুন।'
+                                : 'Change your password and protect your account with any free open-source TOTP authenticator app — both in one panel.'}
                             </p>
                           </div>
                         </div>
@@ -2208,33 +2125,6 @@ export function AccountClient({
                   )}
                 </section>
 
-                {/* 5C. Customer 2FA Security & Password Change directly inside Personal Profile */}
-                {verifiedPhone && (
-                  <section className="bg-white p-4 sm:p-8 rounded-xl border border-border shadow-[0_8px_24px_rgba(27,67,50,0.03)] space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-                      <h3 className="font-display text-xl sm:text-2xl font-semibold text-ink">
-                        {locale === 'bn' ? 'অ্যাকাউন্ট নিরাপত্তা ও 2FA' : 'Account Security & 2FA'}
-                      </h3>
-                      <span className={`font-mono text-xs font-semibold ${totpEnabled ? 'text-success' : 'text-[var(--store-terracotta)]'}`}>
-                        {totpEnabled ? (locale === 'bn' ? '2FA চালু' : '2FA Active') : (locale === 'bn' ? '2FA চালু নেই' : '2FA Inactive')}
-                      </span>
-                    </div>
-                    <AccountSecurity
-                      locale={locale}
-                      mode="customer"
-                      embedded
-                      defaultOpen
-                      showProfileNameForm={false}
-                      showPasswordChange={!authBypassed}
-                      accountLabel={verifiedPhone}
-                      initialTotpActive={totpEnabled}
-                      isBypassSession={authBypassed}
-                      onSecurityChanged={({ totpActive }) => {
-                        if (typeof totpActive === 'boolean') setTotpEnabled(totpActive);
-                      }}
-                    />
-                  </section>
-                )}
               </div>
             )}
 
