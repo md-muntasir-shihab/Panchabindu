@@ -45,14 +45,16 @@ test('the row height is owned by fixed ratios and fixed copy slots, not by slide
   assert.match(styles, /@container hero \(min-width: 1024px\) \{[\s\S]*?aspect-ratio: 16 \/ 9;/);
   assert.match(styles, /@container hero \(max-width: 1023\.98px\) \{[\s\S]*?aspect-ratio: 16 \/ 9;/);
   assert.match(styles, /\.hero-carousel \.hero-carousel-copy \{[^}]*position: absolute;/);
-  assert.match(styles, /\.hero-carousel \.hero-carousel-copy \{[^}]*height: 232px;/);
-  assert.match(styles, /\.hero-carousel \.hero-carousel-copy \{[^}]*height: 184px;/);
-  assert.match(styles, /\.hero-carousel \.hero-carousel-copy \{[^}]*height: 176px;/);
+  assert.match(styles, /\.hero-carousel \.hero-carousel-copy \{ height: 232px;/);
+  assert.match(styles, /@container hero \(max-width: 639\.98px\)[\s\S]*?\.hero-carousel \.hero-carousel-copy \{[\s\S]*?height: auto;/);
+  assert.match(styles, /@container hero \(max-width: 359\.98px\)[\s\S]*?\.hero-carousel \.hero-carousel-body \{ aspect-ratio: 16 \/ 11;/);
 });
 
-test('responsive sizes stay container-based and never crop top/bottom with object-fit cover', () => {
+test('mobile hero keeps copy over the image while tablet artwork remains fully visible', () => {
   assert.match(styles, /\.hero-carousel \.hero-carousel-media img \{ object-fit: contain; object-position: center; \}/);
-  assert.doesNotMatch(styles, /\.hero-carousel[\s\S]*object-fit:\s*cover/);
+  assert.match(styles, /@container hero \(max-width: 639\.98px\)[\s\S]*?\.hero-carousel \.hero-carousel-body \{ position: relative; display: block; aspect-ratio: 16 \/ 10; \}/);
+  assert.match(styles, /@container hero \(max-width: 639\.98px\)[\s\S]*?\.hero-carousel \.hero-carousel-media img \{ object-fit: cover; object-position: center; \}/);
+  assert.match(styles, /@container hero \(max-width: 639\.98px\)[\s\S]*?\.hero-carousel \.hero-carousel-copy \{[\s\S]*?position: absolute;/);
   const homepage = fs.readFileSync(path.join(root, 'artifacts/panchabindu/src/components/storefront/homepage-client.tsx'), 'utf8');
   assert.doesNotMatch(homepage, /hero-full-bleed/);
 });
@@ -64,7 +66,7 @@ test('no viewport min-height can reintroduce a content-driven banner height', ()
   assert.doesNotMatch(media, /min-h-\[/);
 });
 
-test('the whole slide photo fits inside the fixed frame instead of sizing it', () => {
+test('the slide image is framed independently so late loading never resizes the hero', () => {
   // Absolutely positioned: a late-decoding image paints into the frame, never resizes it.
   assert.match(carousel, /className="absolute inset-0 h-full w-full object-contain"/);
   // Attached to the <img> element itself, not to some ancestor.

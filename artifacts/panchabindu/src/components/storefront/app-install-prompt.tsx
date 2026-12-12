@@ -50,7 +50,8 @@ export function AppInstallPrompt({
     const sync = () => setReady(Boolean(getInstallPrompt()) && !isInstalledApp());
     sync();
     const unsubscribe = subscribeInstallPrompt(sync);
-    setIos(/iPhone|iPad|iPod/i.test(navigator.userAgent));
+    const userAgent = navigator.userAgent;
+    setIos(/iPhone|iPad|iPod/i.test(userAgent) || (/Macintosh/i.test(userAgent) && navigator.maxTouchPoints > 1));
     if (!afterOrder) {
       try {
         if (window.sessionStorage.getItem(SESSION_DISMISSED_KEY) === '1') {
@@ -73,12 +74,11 @@ export function AppInstallPrompt({
     }
   })();
 
-  const visible =
-    mounted &&
-    !isInstalledApp() &&
-    !dismissed &&
-    !hasPendingAfterOrder &&
-    (afterOrder || ready || (mobile && ios));
+  const canShowInstallUi = mounted && !isInstalledApp() && !dismissed && !hasPendingAfterOrder;
+  const visible = canShowInstallUi && (afterOrder || ready || (mobile && ios));
+  // Android browsers sometimes withhold beforeinstallprompt until their own engagement criteria pass.
+  // Keep a small manual-install entry point available during that period.
+  const showFallbackBanner = canShowInstallUi && mobile && !ready && !ios && !afterOrder;
 
   const dismiss = React.useCallback(() => {
     try {
@@ -99,8 +99,6 @@ export function AppInstallPrompt({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [dismiss, visible]);
 
-  if (!visible) return null;
-
   const bn = locale === 'bn';
   const brandName = siteSettings
     ? bn
@@ -118,6 +116,25 @@ export function AppInstallPrompt({
       setShowInstructions(true);
     }
   };
+
+  if (!visible && !showFallbackBanner) return null;
+
+  if (showFallbackBanner) {
+    return (
+      <div role="region" aria-label={bn ? 'অ্যাপ ইনস্টল' : 'Install app'} className="border-b border-[var(--store-border)] bg-[var(--store-surface)] px-4 py-3">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3">
+          <img src={logoFailed ? '/favicon-192x192.png' : logoSrc} onError={() => setLogoFailed(true)} width="40" height="40" alt="" className="h-10 w-10 rounded-xl object-contain" />
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold text-ink">{bn ? `ফোনে ${brandName} রাখুন` : `Take ${brandName} with you`}</p>
+            <p className="text-xs text-muted">{bn ? 'দ্রুত খুলতে হোম স্ক্রিনে যোগ করুন।' : 'Add it to your home screen for quick access.'}</p>
+            {showInstructions && <p role="status" className="mt-2 text-xs text-ink">{bn ? 'ব্রাউজারের মেনু (⋮) থেকে Install app বা Add to Home Screen বেছে নিন।' : 'Open your browser menu (⋮) and choose Install app or Add to Home Screen.'}</p>}
+          </div>
+          <button type="button" onClick={() => void install()} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--store-accent)] px-4 text-sm font-semibold text-white"><Download className="h-4 w-4" aria-hidden="true" />{bn ? 'অ্যাপ ইনস্টল করুন' : 'Install app'}</button>
+          <button type="button" onClick={dismiss} aria-label={bn ? 'বন্ধ করুন' : 'Dismiss'} className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-black/5"><X className="h-5 w-5" aria-hidden="true" /></button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
