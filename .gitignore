@@ -76,3 +76,6 @@ Thumbs.db
 .lighthouseci/
 .venv/
 
+# Local agent workspace: git worktrees, plans and machine-specific config
+.kilo/
+
