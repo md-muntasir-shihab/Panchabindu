@@ -95,9 +95,9 @@ export function StorefrontShell({
     viewport.content = 'width=device-width, initial-scale=1, viewport-fit=cover';
     return () => { viewport.content = original; };
   }, []);
-  const hasMobileStickyActionBar =
+  const hideMobileFloatingContact =
     pathname === '/checkout' || pathname.startsWith('/product/');
-  const floatingContactPosition = hasMobileStickyActionBar
+  const floatingContactPosition = hideMobileFloatingContact
     ? 'hidden md:inline-flex md:bottom-[calc(6rem+var(--safe-bottom))] lg:bottom-[calc(1.5rem+var(--safe-bottom))]'
     : 'inline-flex bottom-[calc(4.5rem+var(--safe-bottom))] md:bottom-[calc(1.5rem+var(--safe-bottom))]';
   const [localQuery, setLocalQuery] = React.useState('');
@@ -358,7 +358,7 @@ export function StorefrontShell({
   }
 
   return (
-    <div style={{ '--store-accent': config.accentColor } as React.CSSProperties} className={`min-h-[100dvh] flex flex-col min-w-0 storefront-theme storefront-shell bg-bg text-ink ${pathname === '/checkout' ? 'pb-[calc(8.75rem+var(--safe-bottom))] md:pb-24 lg:pb-0' : pathname.startsWith('/product/') ? 'pb-[calc(8.75rem+var(--safe-bottom))] md:pb-0' : 'pb-[calc(4rem+var(--safe-bottom))] md:pb-0'}`}>
+    <div style={{ '--store-accent': config.accentColor } as React.CSSProperties} className={`min-h-[100dvh] flex flex-col min-w-0 storefront-theme storefront-shell bg-bg text-ink ${pathname === '/checkout' ? 'pb-[calc(8.75rem+var(--safe-bottom))] md:pb-24 lg:pb-0' : 'pb-[calc(4rem+var(--safe-bottom))] md:pb-0'}`}>
       {/* 1. Sticky Editorial Header (Compact single row on mobile) */}
       <header
         className={`storefront-header sticky top-0 z-40 border-b transition-[box-shadow,border-color,background-color] duration-300 ${
