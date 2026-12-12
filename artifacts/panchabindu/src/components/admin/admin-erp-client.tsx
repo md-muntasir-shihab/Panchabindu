@@ -1292,7 +1292,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   } | null>(null);
   const [printPreviewOrderNo, setPrintPreviewOrderNo] = React.useState<string | null>(null);
 
-  // Compose requests handed off to the Messaging Hub (Logs & History tab) — the one place to compose and send a custom message.
+  // Compose requests handed off to the Messaging Hub (Message History tab) — the one place to compose and send a custom message.
   const [logsCompose, setLogsCompose] = React.useState<{ phone: string; text: string } | null>(null);
   const [orderMessageChoice, setOrderMessageChoice] = React.useState<EnrichedOrderRow | null>(null);
 
@@ -1905,7 +1905,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     const text = buildOrderMessageText(ord, tType);
     const phone = normalizeBdPhone(ord.customerPhone ?? '');
     setLogsCompose({ phone: phone ? `+88${phone}` : '', text });
-    setMessagingSubTab('logs');
+    setMessagingSubTab('history');
     setActiveTab('messaging_hub');
   };
 

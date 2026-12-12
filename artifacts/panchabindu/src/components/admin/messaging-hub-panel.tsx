@@ -20,6 +20,7 @@ import {
 import { adminFetch } from '@/lib/admin/admin-fetch';
 import { SmsGatewayPanel } from './sms-gateway-panel';
 import { MessageHistoryPanel } from './message-history-panel';
+import { MessageLogsPanel } from './message-logs-panel';
 import { MessageAvatar } from './message-avatar';
 import type { CustomerInquiryRecord } from '@/lib/db/repository';
 import type { SanitizedAdminUserDTO } from '@/lib/admin/phase4a-service';
@@ -48,7 +49,7 @@ import {
   type MessageTemplateIssue,
 } from './messaging-template';
 
-export type MessagingHubSubTab = 'customer' | 'vendor' | 'logs' | 'templates';
+export type MessagingHubSubTab = 'customer' | 'vendor' | 'history' | 'logs' | 'templates';
 
 type InquiryStatus = CustomerInquiryRecord['status'];
 type InquiryPriority = NonNullable<CustomerInquiryRecord['priority']>;
@@ -828,6 +829,24 @@ export function MessagingHubPanel({
           <button
             type="button"
             role="tab"
+            aria-selected={subTab === 'history'}
+            onClick={() => setSubTab('history')}
+            className={`min-h-[44px] px-3.5 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors ${
+              subTab === 'history'
+                ? 'bg-ink text-bg border-ink'
+                : 'bg-surface text-ink border-border hover:bg-bg'
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+            {t('মেসেজ হিস্টোরি', 'Message History')}
+            <span className="tabular-nums opacity-80">
+              ({formatLocaleNumber(messageLogs.length, locale)})
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
             aria-selected={subTab === 'logs'}
             onClick={() => setSubTab('logs')}
             className={`min-h-[44px] px-3.5 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors ${
@@ -837,7 +856,7 @@ export function MessagingHubPanel({
             }`}
           >
             <History className="w-3.5 h-3.5" aria-hidden="true" />
-            {t('লগ ও হিস্টোরি', 'Logs & History')}
+            {t('লগস', 'Logs')}
           </button>
 
           <button
@@ -857,14 +876,26 @@ export function MessagingHubPanel({
         </div>
       </div>
 
-      {/* TAB: Logs & History (unified inbox + composer) */}
-      {subTab === 'logs' && (
+      {/* TAB: Message History (per-number threads + the one send composer) */}
+      {subTab === 'history' && (
         <MessageHistoryPanel
           locale={locale}
           isSuperAdmin={isSuperAdmin}
           messageLogs={messageLogs}
           inquiries={inquiries}
           composeRequest={customerComposeRequest ?? logsCompose}
+        />
+      )}
+
+      {/* TAB: Logs (dispatch audit, Android SIM lifecycle, automation runs) */}
+      {subTab === 'logs' && (
+        <MessageLogsPanel
+          locale={locale}
+          isSuperAdmin={isSuperAdmin}
+          messageLogs={messageLogs}
+          inquiries={inquiries}
+          automationLogs={automationLogs}
+          onRefreshWorkspace={onRefreshWorkspace}
         />
       )}
 
@@ -975,7 +1006,7 @@ export function MessagingHubPanel({
                     users={users}
                     locale={locale}
                     onRefresh={onRefreshWorkspace}
-                    onCompose={(phone) => { setSubTab('logs'); setCustomerComposePhone(phone); }}
+                    onCompose={(phone) => { setSubTab('history'); setCustomerComposePhone(phone); }}
                   />
                 )}
               </div>

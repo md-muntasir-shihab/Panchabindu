@@ -26,6 +26,7 @@ import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionarie
 import { Badge, Button, EmptyState } from '../ui/primitives';
 import { MessageAvatar } from './message-avatar';
 import { messageAppLinks } from './message-app-links';
+import { normalizeBdPhone } from './messaging-phone';
 
 type SmsStatus =
   | 'queued' | 'dispatching' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'cancelled' | 'unknown';
@@ -64,18 +65,6 @@ const PREVIEW_STATUS_META: Record<MessageDispatchLogRecord['status'], { bn: stri
   sent: { bn: 'পুরোনো রেকর্ড: পাঠানো', en: 'Legacy: sent', badge: 'success' },
   blocked_not_connected: { bn: 'সংযোগ নেই', en: 'Not connected', badge: 'warning' },
 };
-
-function normalizeBdPhone(raw: string): { local: string | null; e164: string | null } {
-  const banglaDigits = '০১২৩৪৫৬৭৮৯';
-  const ascii = raw.replace(/[০-৯]/g, (d) => String(banglaDigits.indexOf(d)));
-  const digits = ascii.replace(/\D/g, '');
-  let local = digits;
-  if (digits.startsWith('880') && digits.length === 13) local = `0${digits.slice(3)}`;
-  else if (digits.startsWith('880')) local = digits;
-  else if (!digits.startsWith('0')) local = `0${digits}`;
-  if (!/^01[3-9]\d{8}$/.test(local)) return { local: null, e164: null };
-  return { local, e164: `+88${local}` };
-}
 
 interface ThreadItem { at: string; log: MessageDispatchLogRecord }
 interface Thread {
@@ -442,6 +431,9 @@ export function MessageHistoryPanel({
             {thread.displayName ?? <span className="font-mono">{thread.phoneLocal}</span>}
             {thread.displayName && <span className="text-muted font-normal"> · <span className="font-mono">{thread.phoneLocal}</span></span>}
           </span>
+          <span className="block text-[11px] text-ink/80 truncate">
+            {thread.items[thread.items.length - 1]?.log.renderedMessage || '—'}
+          </span>
           <span className="block text-[10px] text-muted truncate">
             {t('অর্ডার', 'Orders')} {thread.orderNos.slice(0, 2).join(', ')}{thread.orderNos.length > 2 ? '…' : ''} · {formatLocaleNumber(thread.items.length, locale)} {t('মেসেজ', 'msgs')}
           </span>
@@ -464,6 +456,22 @@ export function MessageHistoryPanel({
 
   return (
     <div className="space-y-4">
+      {/* Section header — History answers "which number, what message, when". */}
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="text-sm font-bold text-ink flex items-center gap-1.5">
+            <MessageSquare className="w-4 h-4" aria-hidden="true" />
+            {t('প্রতি নম্বরের মেসেজ হিস্টোরি', 'Message history by number')}
+          </h2>
+          <p className="text-xs text-muted mt-0.5">
+            {t(
+              'কোন নম্বরে, কী মেসেজ, কখন তৈরি হয়েছে — কথোপকথন বেছে নিয়ে বিস্তারিত দেখুন ও নতুন মেসেজ লিখুন।',
+              'Which number, what message, when — pick a conversation for the full thread, or write a new message.'
+            )}
+          </p>
+        </div>
+      </div>
+
       {/* Stats strip */}
       <div className="flex flex-wrap items-center gap-2 text-[11px]">
         <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-surface px-3 py-1.5 text-ink">
@@ -557,6 +565,12 @@ export function MessageHistoryPanel({
                 <>
                   <p className="px-3 pt-2.5 text-[10px] uppercase tracking-wide text-muted font-semibold border-t border-border">
                     {t('Android SIM আউটবক্স', 'Android SIM outbox')} ({formatLocaleNumber(filteredSim.length, locale)})
+                  </p>
+                  <p className="px-3 pb-2 text-[10px] text-muted">
+                    {t(
+                      'গোপনীয়তার জন্য নম্বর ও মেসেজের লেখা সংরক্ষিত হয় না — শুধু অবস্থা ও সময় থাকে।',
+                      'For privacy, the number and message text are never stored — only status and time.'
+                    )}
                   </p>
                   {filteredSim.map(renderSimRow)}
                 </>
