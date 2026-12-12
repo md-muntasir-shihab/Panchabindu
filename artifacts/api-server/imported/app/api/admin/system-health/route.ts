@@ -13,7 +13,7 @@ import {
 import { usesPostgresPersistence } from '@/src/lib/db/runtime-persistence';
 import { readPhase4CStore } from '@/src/lib/admin/phase4c-service';
 
-export type HealthCheckStatus = 'healthy' | 'warning' | 'degraded' | 'not_configured';
+export type HealthCheckStatus = 'healthy' | 'unverified' | 'warning' | 'degraded' | 'not_configured';
 
 export interface SystemHealthCheckItem {
   key: string;
@@ -40,6 +40,7 @@ export interface SystemHealthResponse {
   };
   summary: {
     healthy: number;
+    unverified: number;
     warning: number;
     degraded: number;
     notConfigured: number;
@@ -124,11 +125,11 @@ export const GET = backendRoute(async (req: ApiRequest) => {
           status: 'healthy',
           latencyMs,
           detailBn: postgresActive
-            ? `লাইভ Postgres পার্সিস্টেন্স সচল (রিভিশন: ${String(rev).slice(0, 12)})।`
-            : `Supabase RPC সচল (রিভিশন: ${String(rev).slice(0, 12)}), তবে লোকাল JSON মোডে চলছে।`,
+            ? `Postgres মোডে erp_read_runtime_state RPC উত্তর দিয়েছে (রিভিশন: ${String(rev).slice(0, 12)})। সব ডাটাবেজ কার্যক্রম যাচাই নয়।`
+            : `Supabase RPC উত্তর দিয়েছে (রিভিশন: ${String(rev).slice(0, 12)}), তবে লোকাল JSON মোডে চলছে।`,
           detailEn: postgresActive
-            ? `Live Postgres persistence active (revision: ${String(rev).slice(0, 12)}).`
-            : `Supabase RPC reachable (revision: ${String(rev).slice(0, 12)}), currently in local JSON mode.`,
+            ? `erp_read_runtime_state RPC responded in Postgres mode (revision: ${String(rev).slice(0, 12)}); other database operations were not tested.`
+            : `Supabase RPC responded (revision: ${String(rev).slice(0, 12)}), currently in local JSON mode.`,
         });
       }
     } catch (err) {
@@ -169,17 +170,16 @@ export const GET = backendRoute(async (req: ApiRequest) => {
   // 2. Vercel Deployment & API Gateway
   checks.push({
     key: 'vercel_runtime',
-    labelBn: 'Vercel রানটাইম ও API গেটওয়ে',
-    labelEn: 'Vercel Runtime & API Gateway',
+    labelBn: 'API রানটাইম',
+    labelEn: 'API Runtime',
     category: 'infrastructure',
     status: 'healthy',
-    latencyMs: 0,
     detailBn: isVercel
-      ? `Vercel (${vercelEnv || 'production'}${vercelRegion ? ` · ${vercelRegion}` : ''}) গেটওয়ে সচল।`
-      : `লোকাল Express API সার্ভার (${nodeEnv}) সচল; vercel.json রিরাইট প্রস্তুত।`,
+      ? `Vercel (${vercelEnv || '—'}) এই অনুরোধের উত্তর দিয়েছে।`
+      : `Express API (${nodeEnv}) এই অনুরোধের উত্তর দিয়েছে।`,
     detailEn: isVercel
-      ? `Vercel (${vercelEnv || 'production'}${vercelRegion ? ` · ${vercelRegion}` : ''}) gateway active.`
-      : `Local Express API server (${nodeEnv}) active; vercel.json rewrites configured.`,
+      ? `The Vercel runtime (${vercelEnv || 'unknown'}) answered this request.`
+      : `The Express API (${nodeEnv}) answered this request.`,
   });
 
   // 3. Media Storage (Supabase Storage vs Local)
@@ -190,13 +190,13 @@ export const GET = backendRoute(async (req: ApiRequest) => {
     labelBn: 'মিডিয়া ও KYC প্রাইভেট স্টোরেজ',
     labelEn: 'Media & KYC Private Storage',
     category: 'infrastructure',
-    status: supabaseConfigured ? 'healthy' : 'warning',
+    status: supabaseConfigured ? 'unverified' : 'not_configured',
     detailBn: supabaseConfigured
-      ? `Supabase Storage প্রস্তুত (পাবলিক: ${publicBucket}, প্রাইভেট KYC: ${privateBucket})।`
-      : 'Supabase সংযুক্ত নয় — ডেভেলপমেন্টে লোকাল ফাইল স্টোরেজ ব্যবহৃত হচ্ছে।',
+      ? `বাকেটের নাম: ${publicBucket}, ${privateBucket}। অস্তিত্ব বা অ্যাক্সেস পরীক্ষা করা হয়নি।`
+      : 'Supabase স্টোরেজের সার্ভার কনফিগারেশন নেই।',
     detailEn: supabaseConfigured
-      ? `Supabase Storage ready (public: ${publicBucket}, private KYC: ${privateBucket}).`
-      : 'Supabase not connected — using local development file storage.',
+      ? `Bucket names: ${publicBucket}, ${privateBucket}. Existence and access were not tested.`
+      : 'Supabase server configuration is absent.',
     actionHintBn: supabaseConfigured
       ? undefined
       : 'প্রাইভেট KYC নথির জন্য Supabase Storage বাকেট কনফিগার করুন।',
@@ -222,17 +222,17 @@ export const GET = backendRoute(async (req: ApiRequest) => {
     labelBn: 'Google Sheets ওয়ান-ওয়ে মিরর',
     labelEn: 'Google Sheets One-Way Mirror',
     category: 'integrations',
-    status: sheetsEnvReady ? (sheetsSecretReady ? 'healthy' : 'warning') : 'not_configured',
+    status: sheetsEnvReady ? (sheetsSecretReady ? 'unverified' : 'warning') : 'not_configured',
     detailBn: sheetsEnvReady
       ? sheetsSecretReady
-        ? 'Apps Script Web App URL ও Shared Secret সার্ভার Env-এ সেট করা আছে।'
+        ? 'URL ও সিক্রেট সেট আছে; এই চেকে শিটে কোনো পুশ করা হয়নি।'
         : 'Apps Script Web App URL সেট করা আছে, তবে GOOGLE_SHEETS_SHARED_SECRET ফাঁকা।'
       : sheetsVaultSaved
         ? 'ভল্টে মাস্কড প্রিভিউ আছে, কিন্তু লাইভ পুশের জন্য সার্ভার Env (GOOGLE_SHEETS_APPS_SCRIPT_URL) প্রয়োজন।'
         : 'GOOGLE_SHEETS_APPS_SCRIPT_URL সেট করা নেই। ডাউনলোডযোগ্য ৮-ট্যাব মিরর ফাইল ব্যবহার করতে পারবেন।',
     detailEn: sheetsEnvReady
       ? sheetsSecretReady
-        ? 'Apps Script Web App URL and Shared Secret are configured in server env.'
+        ? 'URL and secret are present; this check did not push to Sheets.'
         : 'Apps Script Web App URL is set, but GOOGLE_SHEETS_SHARED_SECRET is not set.'
       : sheetsVaultSaved
         ? 'Masked preview exists in vault, but live HTTP push requires GOOGLE_SHEETS_APPS_SCRIPT_URL in server env.'
@@ -266,14 +266,14 @@ export const GET = backendRoute(async (req: ApiRequest) => {
     labelBn: 'কুরিয়ার API ইন্টিগ্রেশন (Steadfast / Pathao / RedX)',
     labelEn: 'Courier API Integrations (Steadfast / Pathao / RedX)',
     category: 'integrations',
-    status: activeCouriers.length > 0 ? 'healthy' : 'not_configured',
+    status: activeCouriers.length > 0 ? 'unverified' : 'not_configured',
     detailBn:
       activeCouriers.length > 0
-        ? `সক্রিয় কুরিয়ার কী: ${activeCouriers.join(', ')}।`
+        ? `কী পাওয়া গেছে: ${activeCouriers.join(', ')}। সব প্রয়োজনীয় কী বা সংযোগ যাচাই হয়নি।`
         : 'কোনো লাইভ কুরিয়ার API কী সেট নেই — ম্যানুয়াল পার্সেল ও CSV ডিসপ্যাচ মোড সচল।',
     detailEn:
       activeCouriers.length > 0
-        ? `Configured courier keys: ${activeCouriers.join(', ')}.`
+        ? `Credential entries found: ${activeCouriers.join(', ')}. Completeness and connectivity not tested.`
         : 'No live courier API keys configured — Manual parcel & CSV dispatch mode active.',
     actionHintBn:
       activeCouriers.length > 0
@@ -303,14 +303,14 @@ export const GET = backendRoute(async (req: ApiRequest) => {
     labelBn: 'মেসেজিং গেটওয়ে (Email / SMS / Free Deep-Link)',
     labelEn: 'Messaging Gateways (Email / SMS / Free Deep-Link)',
     category: 'integrations',
-    status: activeMsg.length > 0 ? 'healthy' : 'warning',
+    status: activeMsg.length > 0 ? 'unverified' : 'not_configured',
     detailBn:
       activeMsg.length > 0
-        ? `ফ্রি wa.me/sms: ডিপ-লিংক + ${activeMsg.join(', ')} কনফিগার করা আছে।`
+        ? `কনফিগারেশন পাওয়া গেছে: ${activeMsg.join(', ')}। মেসেজ ডেলিভারি পরীক্ষা করা হয়নি।`
         : 'ফ্রি wa.me ও sms: ডিপ-লিংক সচল। পেইড/অটোমেটেড ইমেইল বা SMS গেটওয়ে এখনো যুক্ত নয়।',
     detailEn:
       activeMsg.length > 0
-        ? `Free wa.me/sms: deep-links + ${activeMsg.join(', ')} configured.`
+        ? `Configuration entries found: ${activeMsg.join(', ')}. Delivery not tested.`
         : 'Free wa.me & sms: deep-links active. Automated email/SMS gateways not configured yet.',
   });
 
@@ -322,7 +322,7 @@ export const GET = backendRoute(async (req: ApiRequest) => {
     labelBn: 'Vercel Cron ও সিকিউরিটি সিক্রেটস',
     labelEn: 'Vercel Cron & Security Secrets',
     category: 'automation',
-    status: cronSecretReady && encKeyReady ? 'healthy' : 'warning',
+    status: cronSecretReady && encKeyReady ? 'unverified' : 'warning',
     detailBn: `CRON_SECRET: ${cronSecretReady ? 'সেট আছে' : 'সেট নেই'} · CREDENTIALS_ENCRYPTION_KEY: ${encKeyReady ? 'সেট আছে' : 'সেট নেই'}।`,
     detailEn: `CRON_SECRET: ${cronSecretReady ? 'set' : 'missing'} · CREDENTIALS_ENCRYPTION_KEY: ${encKeyReady ? 'set' : 'missing'}.`,
     actionHintBn:
@@ -337,6 +337,7 @@ export const GET = backendRoute(async (req: ApiRequest) => {
 
   const summary = {
     healthy: checks.filter((c) => c.status === 'healthy').length,
+    unverified: checks.filter((c) => c.status === 'unverified').length,
     warning: checks.filter((c) => c.status === 'warning').length,
     degraded: checks.filter((c) => c.status === 'degraded').length,
     notConfigured: checks.filter((c) => c.status === 'not_configured').length,

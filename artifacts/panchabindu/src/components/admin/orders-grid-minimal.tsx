@@ -393,7 +393,7 @@ export function OrdersGridMinimal({
       >
         <RiskIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
         <span>{bn ? risk.labelBn : risk.labelEn}</span>
-        <span className="font-mono text-[10px] opacity-85">
+        <span className="font-mono text-[10px] text-ink">
           ({formatLocaleNumber(risk.score, locale)})
         </span>
       </span>

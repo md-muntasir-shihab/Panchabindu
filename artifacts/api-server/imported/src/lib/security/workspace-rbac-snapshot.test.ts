@@ -23,6 +23,15 @@ test('every workspace operation matches the committed seven-principal RBAC snaps
   ] as const;
   for (const [name, actor] of actors.slice(2)) assert.ok(actor, `${name} fixture is required`);
   assert.equal(actors[1][1], null);
+  // Independently reviewed against the print workflow spec and default role matrix.
+  // Keep these assertions ahead of snapshot generation, including in update mode.
+  for (const [name, actor] of actors) {
+    const orderEditor = name === 'marketing' || name === 'packaging' || name === 'super_admin';
+    assert.equal(canExecuteWorkspaceAction(actor, 'update_order_packaging'), orderEditor, `${name}: order packaging`);
+    for (const op of ['update_print_design', 'upsert_courier_config']) {
+      assert.equal(canExecuteWorkspaceAction(actor, op), name === 'super_admin', `${name}: ${op}`);
+    }
+  }
   const markdown = [
     '# Workspace RBAC allow/deny snapshot',
     '',

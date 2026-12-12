@@ -1,5 +1,11 @@
 # Audit Ledger
 
+## Current connected Print/Courier round — 2026-12-12
+
+**[EXECUTED]** Both owner-selected modules implemented and tested on `audit/print-courier-2026-12-12`: shareable/full PDF separation, scoped selection/export, private-note redaction, server-enforced remittance-only settlement, A4 handover manifest, admin A–Z overview, weight plumbing, rates and accessibility. Typecheck/build/API/domain/PDF/UI/browser checks pass. No production/provider/deployment/physical-printer validation; no commit. Historical entries below retain their original dates and do not supersede this limited local evidence.
+
+Full evidence and limitations: `f:\CODE\Panchagarh\docs\audit\pages\print-courier-2026-12-12.md`.
+
 > Maintained across every page audit. Updated: 2026-12-01 (Milestone M1 baseline on `audit/4-screens-2026-12-01`; prior update: 2026-11-24 / 2026-11-30 / 2026-12-01 § 5).
 
 ## 1. Pages Status

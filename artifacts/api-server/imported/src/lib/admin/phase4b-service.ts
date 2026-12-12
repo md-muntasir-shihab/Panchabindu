@@ -2869,14 +2869,13 @@ export function upsertManualCourierParcel(
     input.dispatchedAt && Number.isFinite(Date.parse(input.dispatchedAt))
       ? new Date(input.dispatchedAt).toISOString()
       : nowIso;
-  const deliveredIso =
-    input.deliveredAt && Number.isFinite(Date.parse(input.deliveredAt))
+  const deliveredIso = input.status === 'delivered' || input.status === 'settled'
+    ? input.deliveredAt && Number.isFinite(Date.parse(input.deliveredAt))
       ? new Date(input.deliveredAt).toISOString()
-      : input.status === 'delivered' || input.status === 'settled'
-      ? nowIso
-      : null;
+      : nowIso
+    : null;
   const returnedIso =
-    input.returnedAt && Number.isFinite(Date.parse(input.returnedAt))
+    input.status !== 'returned' ? null : input.returnedAt && Number.isFinite(Date.parse(input.returnedAt))
       ? new Date(input.returnedAt).toISOString()
       : input.status === 'returned'
       ? nowIso
@@ -2909,6 +2908,12 @@ export function upsertManualCourierParcel(
       )
     : -1;
   const existing = existingIdx >= 0 ? p4bStore.manualCourierParcels[existingIdx] : undefined;
+
+  // A hidden select option is not authorization. Only the audited remittance
+  // workflow can move a parcel into settled; direct POSTs must fail too.
+  if (input.status === 'settled' && existing?.status !== 'settled') {
+    return { success: false, errorBn: 'হিসাব নিষ্পন্ন করতে রেমিট্যান্স নথিভুক্ত করুন; পার্সেল এন্ট্রি দিয়ে settled করা যাবে না।' };
+  }
 
   const distObj = input.districtId
     ? BD_DISTRICTS.find((d) => d.id === input.districtId)

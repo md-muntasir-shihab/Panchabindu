@@ -42,6 +42,8 @@ import type { PublicSafeSiteSettingsDTO } from '@/lib/db/repository';
 import { safeStoreUrl } from '@/lib/storefront/storefront-config';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { Badge, Button, Card, FunctionInfoBadge, Input } from '../ui/primitives';
+import { MAX_PDF_BATCH_ORDERS, pdfBatchOrderNos, selectedVisibleOrders } from './print-queue';
+import { OrderOperationsSummary } from './order-operations-summary';
 
 // Two-page PDF design settings (super admin). Mirrors OrderPrintConfig on the server.
 type PdfLogoPosition = 'left' | 'center' | 'right' | 'hidden';
@@ -1072,7 +1074,9 @@ export function PrintableSlipsDocument({
               </div>
 
               {/* Exhaustive Line-Item Product, Supplier & Financial Breakdown Table */}
-              <div className="overflow-x-auto">
+              {/* Keyboard focus is required to scroll this wide read-only table (WAI ACT 0ssw9k). */}
+              {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+              <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={locale === 'bn' ? 'অভ্যন্তরীণ পণ্যের হিসাব' : 'Internal item accounting'}>
                 <table className="w-full text-left border-collapse text-[8.5px] leading-tight tabular-nums">
                   <thead>
                     <tr className="border-b border-ink/40 bg-bg text-ink font-bold">
@@ -1374,6 +1378,7 @@ export interface PrintEnginePanelProps {
   initialPackagingRecords?: PackagingRecordUI[];
   siteSettings: PublicSafeSiteSettingsDTO;
   onRefreshWorkspace: () => Promise<void>;
+  onOpenOrder?: (orderNo: string) => void;
   /** Starting tab; the app leaves this out and lands on the queue. */
   initialSubTab?: PrintSubTab;
 }
@@ -1431,6 +1436,7 @@ export function PrintEnginePanel({
   initialPackagingRecords,
   siteSettings,
   onRefreshWorkspace,
+  onOpenOrder,
   initialSubTab,
 }: PrintEnginePanelProps) {
   const bn = locale === 'bn';
@@ -1479,6 +1485,7 @@ export function PrintEnginePanel({
   const [savingCourier, setSavingCourier] = React.useState(false);
   const [reprintReason, setReprintReason] = React.useState('');
   const [downloadingPdf, setDownloadingPdf] = React.useState(false);
+  const [pdfCopy, setPdfCopy] = React.useState<'customer' | 'full'>('customer');
   const [pdfFailures, setPdfFailures] = React.useState<Array<{ orderNo: string; error: string }>>([]);
   const [pdfProgress, setPdfProgress] = React.useState<
     Array<{ orderNo: string; status: 'queued' | 'rendering' | 'done' | 'failed'; error?: string }>
@@ -1569,12 +1576,12 @@ export function PrintEnginePanel({
     };
   }, [orderKey]);
 
-  const loadSlips = async () => {
+  const loadSlips = async (clearFeedback = true) => {
     const orders = (JSON.parse(orderKey) as string[]).slice(0, 100);
     if (!orders.length) return;
     const id = ++requestId.current;
     setLoadingSlips(true);
-    setFeedback(null);
+    if (clearFeedback) setFeedback(null);
     try {
       const res = await fetch('/api/admin/workspace', {
         method: 'POST',
@@ -1826,11 +1833,38 @@ export function PrintEnginePanel({
     }
   };
 
-  // Bulk export: one PDF per order inside one PDF, generated on the server.
+  // The same visible, sorted selection drives every output and the packing target.
+  const filteredAndSortedSlips = React.useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return slips.filter((slip) => {
+      const p = slip.customerAndCourierPart;
+      return (courierFilter === 'ALL' || p.courierProvider === courierFilter) &&
+        (!query || [p.orderNo, p.customerName, p.customerPhone, p.districtNameBn,
+          p.upazilaNameBn, p.trackingCode, p.consignmentId].some((value) => value?.toLowerCase().includes(query)));
+    }).sort((a, b) => {
+      const pA = a.customerAndCourierPart;
+      const pB = b.customerAndCourierPart;
+      if (sortOption === 'newest') return Date.parse(pB.createdAt) - Date.parse(pA.createdAt);
+      if (sortOption === 'oldest') return Date.parse(pA.createdAt) - Date.parse(pB.createdAt);
+      if (sortOption === 'cod_desc') return pB.codCollectablePoisha - pA.codCollectablePoisha;
+      if (sortOption === 'district') return pA.districtNameBn.localeCompare(pB.districtNameBn, 'bn');
+      return pA.orderNo.localeCompare(pB.orderNo);
+    });
+  }, [slips, searchQuery, courierFilter, sortOption]);
+  const activeSlipsToPrint = React.useMemo(
+    () => selectedVisibleOrders(filteredAndSortedSlips, selectedOrderNos),
+    [filteredAndSortedSlips, selectedOrderNos],
+  );
+
+  // Bulk export: each selected order starts on a fresh page inside one PDF.
   // The stream route reports each order's progress; the PDF arrives in the final event.
   const handleBulkPdfDownload = async () => {
     if (downloadingPdf) return;
-    const orderNos = selectedOrderNos.slice(0, 50);
+    if (loadingSlips || activeSlipsToPrint.length > MAX_PDF_BATCH_ORDERS) {
+      setFeedback({ type: 'error', message: bn ? 'একবারে সর্বোচ্চ ৫০টি দৃশ্যমান অর্ডার বাছুন।' : 'Select at most 50 visible orders per batch.' });
+      return;
+    }
+    const orderNos = pdfBatchOrderNos(activeSlipsToPrint);
     if (!orderNos.length) {
       setFeedback({
         type: 'error',
@@ -1848,7 +1882,7 @@ export function PrintEnginePanel({
         headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
         body: JSON.stringify({
           orderNos,
-          copy: 'full',
+          copy: isSuperAdmin ? pdfCopy : 'customer',
           ...(reprintReason.trim() ? { reprintReason: reprintReason.trim() } : {}),
         }),
       });
@@ -1945,6 +1979,8 @@ export function PrintEnginePanel({
       if (!finished) {
         throw new Error(bn ? 'স্ট্রিম অসম্পূর্ণ থেকে গেছে।' : 'The progress stream ended early.');
       }
+      await loadSlips(false);
+      void onRefreshWorkspace();
     } catch (error) {
       setFeedback({
         type: 'error',
@@ -1956,7 +1992,7 @@ export function PrintEnginePanel({
   };
 
   // Packaging checklist for the first selected order (packaging staff use this too).
-  const packagingTarget = selectedOrderNos[0] ?? '';
+  const packagingTarget = activeSlipsToPrint[0]?.orderNo ?? '';
   const storedPackaging =
     packagingDrafts[packagingTarget] ??
     initialPackagingRecords?.find((record) => record.orderNo === packagingTarget);
@@ -2029,56 +2065,6 @@ export function PrintEnginePanel({
     }
   };
 
-  // Filtered & Sorted Slips for Display
-  const filteredAndSortedSlips = React.useMemo(() => {
-    let result = [...slips];
-
-    // Search filter
-    if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      result = result.filter((s) => {
-        const p = s.customerAndCourierPart;
-        return (
-          (p.orderNo || '').toLowerCase().includes(q) ||
-          (p.customerName || '').toLowerCase().includes(q) ||
-          (p.customerPhone || '').includes(q) ||
-          (p.districtNameBn || '').toLowerCase().includes(q) ||
-          (p.upazilaNameBn || '').toLowerCase().includes(q) ||
-          (p.trackingCode || '').toLowerCase().includes(q) ||
-          (p.consignmentId || '').toLowerCase().includes(q)
-        );
-      });
-    }
-
-    // Courier filter
-    if (courierFilter !== 'ALL') {
-      result = result.filter(
-        (s) => s.customerAndCourierPart.courierProvider === courierFilter
-      );
-    }
-
-    // Sort
-    result.sort((a, b) => {
-      const pA = a.customerAndCourierPart;
-      const pB = b.customerAndCourierPart;
-      if (sortOption === 'newest') {
-        return new Date(pB.createdAt).getTime() - new Date(pA.createdAt).getTime();
-      }
-      if (sortOption === 'oldest') {
-        return new Date(pA.createdAt).getTime() - new Date(pB.createdAt).getTime();
-      }
-      if (sortOption === 'cod_desc') {
-        return pB.codCollectablePoisha - pA.codCollectablePoisha;
-      }
-      if (sortOption === 'district') {
-        return pA.districtNameBn.localeCompare(pB.districtNameBn, 'bn');
-      }
-      return pA.orderNo.localeCompare(pB.orderNo);
-    });
-
-    return result;
-  }, [slips, searchQuery, courierFilter, sortOption]);
-
   const handleSelectAll = () => {
     const allFilteredNos = filteredAndSortedSlips.map((s) => s.orderNo);
     setSelectedOrderNos(allFilteredNos);
@@ -2093,12 +2079,6 @@ export function PrintEnginePanel({
       prev.includes(orderNo) ? prev.filter((x) => x !== orderNo) : [...prev, orderNo]
     );
   };
-
-  const activeSlipsToPrint = React.useMemo(() => {
-    return filteredAndSortedSlips.filter((s) =>
-      selectedOrderNos.includes(s.orderNo)
-    );
-  }, [filteredAndSortedSlips, selectedOrderNos]);
 
   const printedHistorySlips = React.useMemo(() => {
     return slips
@@ -2201,7 +2181,7 @@ export function PrintEnginePanel({
       <div className="print:hidden space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
           <div>
-            <h1 className="text-lg sm:text-xl font-bold text-ink flex items-center gap-2">
+            <h1 className="text-lg sm:text-xl font-bold text-ink flex items-center gap-2 [&_button]:min-h-[44px] [&_button]:min-w-[44px]">
               <Printer className="w-5 h-5 text-ink shrink-0" aria-hidden="true" />
               <span>
                 {bn
@@ -2388,18 +2368,30 @@ export function PrintEnginePanel({
               <div>
                 <h2 className="text-sm font-bold text-ink flex items-center gap-2">
                   <FileText className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
-                  {bn ? 'দুই-পৃষ্ঠা A4 PDF (এক ফাইল)' : 'Two-page A4 PDF (one file)'}
+                  {bn ? 'অর্ডার PDF স্টুডিও · এক ফাইলে বাল্ক ডাউনলোড' : 'Order PDF studio · One-file batch download'}
                 </h2>
                 <p className="mt-1 text-xs text-muted">
                   {bn
-                    ? 'সব অর্ডার একটি PDF ফাইলে থাকে: পৃষ্ঠা ১ গ্রাহক ইনভয়েস ও কুরিয়ার স্টিকার, পৃষ্ঠা ২ শুধু সুপার অ্যাডমিনের অভ্যন্তরীণ রিপোর্ট। সর্বোচ্চ ৫০টি অর্ডার।'
-                    : 'One PDF file holds every order: page 1 is the customer invoice and courier sticker, page 2 is the super-admin-only internal report. Maximum 50 orders.'}
+                    ? 'শুধু দৃশ্যমান নির্বাচিত অর্ডার, প্রিভিউর ক্রমে। গ্রাহক কপিতে অভ্যন্তরীণ তথ্য নেই; পূর্ণ কপি শুধু সুপার অ্যাডমিনের জন্য। বেশি তথ্য হলে অতিরিক্ত পৃষ্ঠা হবে, তথ্য কাটা হবে না। সর্বোচ্চ ৫০টি অর্ডার।'
+                    : 'Visible selected orders only, in preview order. Customer copies exclude internal data; full copies are super-admin only. Long orders continue onto extra pages without clipping. Maximum 50 orders.'}
                 </p>
               </div>
               <Badge status="info">
-                {formatLocaleNumber(selectedOrderNos.length, locale)}/{formatLocaleNumber(50, locale)}
+                {formatLocaleNumber(activeSlipsToPrint.length, locale)}/{formatLocaleNumber(50, locale)}
               </Badge>
             </div>
+            <fieldset className="flex flex-wrap gap-3 text-xs text-ink">
+              <legend className="mb-1 font-semibold">{bn ? 'PDF কপির ধরন' : 'PDF copy type'}</legend>
+              <label className="inline-flex min-h-[44px] items-center gap-2">
+                <input type="radio" name={`${idPrefix}-pdf-copy`} checked={!isSuperAdmin || pdfCopy === 'customer'} onChange={() => setPdfCopy('customer')} />
+                {bn ? 'গ্রাহক / কুরিয়ার কপি — শেয়ারযোগ্য' : 'Customer / courier copy — shareable'}
+              </label>
+              {isSuperAdmin && <label className="inline-flex min-h-[44px] items-center gap-2">
+                <input type="radio" name={`${idPrefix}-pdf-copy`} checked={pdfCopy === 'full'} onChange={() => setPdfCopy('full')} />
+                {bn ? 'পূর্ণ কপি — গোপন অভ্যন্তরীণ রিপোর্টসহ' : 'Full copy — confidential internal report included'}
+              </label>}
+            </fieldset>
+            {activeSlipsToPrint.length > MAX_PDF_BATCH_ORDERS && <p role="alert" className="text-xs font-semibold text-ink">{bn ? '৫০টির বেশি অর্ডার নির্বাচিত। কম অর্ডার বাছুন; কোনো অর্ডার নীরবে বাদ দেওয়া হবে না।' : 'More than 50 orders selected. Reduce the selection; no orders will be silently omitted.'}</p>}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div className="sm:col-span-2">
                 <Input
@@ -2415,7 +2407,7 @@ export function PrintEnginePanel({
                   variant="primary"
                   size="md"
                   onClick={handleBulkPdfDownload}
-                  disabled={downloadingPdf || selectedOrderNos.length === 0}
+                  disabled={downloadingPdf || loadingSlips || activeSlipsToPrint.length === 0 || activeSlipsToPrint.length > MAX_PDF_BATCH_ORDERS}
                   className="w-full min-h-[44px] lg:min-h-[38px]"
                 >
                   {downloadingPdf
@@ -2478,6 +2470,8 @@ export function PrintEnginePanel({
               </ul>
             )}
           </Card>
+
+          {activeSlipsToPrint[0] && <OrderOperationsSummary slip={activeSlipsToPrint[0]} locale={locale} isSuperAdmin={isSuperAdmin} onOpenOrder={onOpenOrder} />}
 
           {packagingTarget && (
             <Card surface="bg" padding="md" className="space-y-3 print:hidden">

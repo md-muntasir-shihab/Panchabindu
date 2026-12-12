@@ -40,7 +40,7 @@ describe('Phase 5 — Pre-Launch Readiness, Security Audit & E2E Lifecycle Verif
     );
 
     const vendorDto = simulateRoleFieldSanitization('vendor');
-    assert.equal(vendorDto.canAccessAdminErp, true);
+    assert.equal(vendorDto.canAccessAdminErp, false);
     assert.equal(vendorDto.piiMasked, true);
     assert.equal(vendorDto.crossVendorBlocked, true);
     assert.ok(vendorDto.customerPhoneSample.includes('****'));

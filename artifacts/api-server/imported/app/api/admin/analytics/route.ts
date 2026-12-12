@@ -125,7 +125,7 @@ export const GET = backendRoute(async (req: ApiRequest) => {
   const events: AnalyticsEventRecord[] = readAnalyticsEvents();
   const now = Date.now();
   const rangeStart = now - rangeDays * 24 * 3_600_000;
-  const inRange = events.filter((e) => e.ts >= rangeStart);
+  const inRange = events.filter((e) => e.ts >= rangeStart && e.ts <= now);
 
   const uniqueVisitors = new Set<string>();
   const sessions = new Set<string>();
@@ -178,9 +178,9 @@ export const GET = backendRoute(async (req: ApiRequest) => {
         if (e.locale) locales.set(e.locale, (locales.get(e.locale) ?? 0) + 1);
         const source = e.utm_source || e.ref || 'direct';
         sources.set(source, (sources.get(source) ?? 0) + 1);
-        if (e.new_visitor) newVisitors.add(e.vid ?? '');
+        if (e.new_visitor && e.vid) newVisitors.add(e.vid);
       }
-      if (e.type === 'heartbeat') liveWindow.add(e.sid);
+      if (e.type === 'heartbeat' && e.ts >= now - 5 * 60_000) liveWindow.add(e.sid);
     }
     if (e.type === 'page_view') {
       views += 1;
@@ -252,7 +252,7 @@ export const GET = backendRoute(async (req: ApiRequest) => {
     uniqueVisitors: uniqueVisitors.size,
     sessions: sessions.size,
     newVisitors: newVisitors.size,
-    returningVisitors: Math.max(0, sessions.size - newVisitors.size),
+    returningVisitors: Math.max(0, uniqueVisitors.size - newVisitors.size),
     liveNow: liveWindow.size,
     addToCarts,
     jsErrors,

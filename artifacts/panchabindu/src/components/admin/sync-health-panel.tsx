@@ -55,6 +55,7 @@ interface SystemHealthPayload {
   };
   summary: {
     healthy: number;
+    unverified: number;
     warning: number;
     degraded: number;
     notConfigured: number;
@@ -96,7 +97,7 @@ const CATEGORY_META: Record<
 const APPS_SCRIPT_CODE_GS = `function doPost(e) {
   var payload = JSON.parse(e.postData.contents || '{}');
   var expectedSecret = PropertiesService.getScriptProperties().getProperty('PANCHABINDU_SHARED_SECRET');
-  if (expectedSecret && payload.sharedSecret !== expectedSecret) {
+  if (!expectedSecret || !expectedSecret.trim() || payload.sharedSecret !== expectedSecret) {
     return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'unauthorized' }))
       .setMimeType(ContentService.MimeType.JSON);
   }
@@ -141,6 +142,7 @@ export function SyncHealthPanel({
   const [clientBridgeOk, setClientBridgeOk] = React.useState<boolean | null>(null);
 
   const [analyticsDays, setAnalyticsDays] = React.useState<number>(7);
+  const analyticsRequest = React.useRef(0);
   const [analyticsData, setAnalyticsData] = React.useState<AnalyticsOverviewDTO | null>(null);
   const [analyticsState, setAnalyticsState] = React.useState<'loading' | 'ready' | 'error'>(
     'loading',
@@ -155,6 +157,8 @@ export function SyncHealthPanel({
   const [copiedCodeGs, setCopiedCodeGs] = React.useState(false);
 
   const loadAnalytics = React.useCallback(async () => {
+    const id = ++analyticsRequest.current;
+    setAnalyticsData(null);
     if (!isSuperAdmin) {
       setAnalyticsState('error');
       return;
@@ -167,10 +171,11 @@ export function SyncHealthPanel({
       if (!res.ok) throw new Error(String(res.status));
       const payload = (await res.json()) as AnalyticsOverviewDTO;
       if (!payload.success) throw new Error('failed');
+      if (id !== analyticsRequest.current) return;
       setAnalyticsData(payload);
       setAnalyticsState('ready');
     } catch {
-      setAnalyticsState('error');
+      if (id === analyticsRequest.current) setAnalyticsState('error');
     }
   }, [analyticsDays, isSuperAdmin]);
 
@@ -306,6 +311,8 @@ export function SyncHealthPanel({
 
   const statusBadge = (status: HealthStatus) => {
     switch (status) {
+      case 'unverified':
+        return <Badge status="info">{t('কনফিগারেশন আছে · যাচাই হয়নি', 'Configuration present · unverified')}</Badge>;
       case 'healthy':
         return <Badge status="success">{t('সচল', 'Healthy')}</Badge>;
       case 'warning':
@@ -325,7 +332,7 @@ export function SyncHealthPanel({
   }> = [
     {
       id: 'health',
-      label: t('লাইভ কানেক্টিভিটি হেলথ', 'Live Connectivity Health'),
+      label: t('সংযোগ ও কনফিগারেশন', 'Connectivity & Configuration'),
       icon: Activity,
       count: readiness.totalChecks > 0 ? health?.summary.healthy ?? 0 : null,
     },
@@ -381,16 +388,16 @@ export function SyncHealthPanel({
                 locale={locale}
                 titleBn="লাইভ সিস্টেম হেলথ, Google Sheets মিরর ও ভিজিটর অ্যানালিটিক্স"
                 titleEn="Live System Health, Google Sheets Mirror & Visitor Analytics"
-                descriptionBn="ডাটাবেজ ও কুরিয়ার API সংযোগ সচল আছে কি না তা পরীক্ষা করা, এক ক্লিকে ৮-ট্যাবের Google Sheets ব্যাকআপ সিঙ্ক চালানো এবং ওয়েবসাইটে কতজন ভিজিটর কোন পণ্য দেখছে তা বিশ্লেষণ করার মডিউল।"
-                descriptionEn="Monitors live database and courier API connectivity, triggers 8-tab one-way Google Sheets mirror syncs, and analyzes storefront visitor and product traffic."
-                whereItWorksBn="১. লাইভ কানেক্টিভিটি হেলথ: ফ্রন্টএন্ড ব্রিজ, ডাটাবেজ, কুরিয়ার ও অটোমেশন সার্ভিসের স্ট্যাটাস দেখায়। ২. Google Sheets ওয়ান-ওয়ে মিরর: অর্ডার, ইনভেন্টরি, লেজার ও পেআউট ডেটা গুগল শিটে পুশ করে বা JSON ডাউনলোড দেয়। ৩. ভিজিটর ও পণ্য অ্যানালিটিক্স: ৭/৩০ দিনের পেজ ভিউ, রূপান্তর হার (Conversion) ও স্টোরেজ বাজেট দেখায়।"
-                whereItWorksEn="1. Live Connectivity Health: checks API bridge, database, courier, and automation status. 2. Google Sheets Mirror: pushes 8-tab ERP snapshots to Google Sheets or exports JSON. 3. Visitor & Product Analytics: shows 7/30-day traffic, conversion funnel, and storage budget."
-                onOffBehaviorBn="• 'সব রিফ্রেশ করুন' চাপলে তাৎক্ষণিক লাইভ হেলথ টেস্ট ও অ্যানালিটিক্স রিলোড হয়। • Google Sheets ট্যাবে 'Incremental Sync' চাপলে শুধু নতুন পরিবর্তন সিঙ্ক হয়, আর 'Full Resync' চাপলে পুরো ৮টি ট্যাব নতুন করে রিরাইট হয়।"
-                onOffBehaviorEn="• Clicking 'Refresh All' runs live health probes and reloads analytics. • In Google Sheets tab, 'Incremental Sync' pushes recent changes while 'Full Resync' rebuilds all 8 sheet tabs."
+                descriptionBn="API ও ডাটাবেজের সংযোগ পরীক্ষা করে। কুরিয়ার, মেসেজিং, স্টোরেজ ও Sheets-এর জন্য শুধু কনফিগারেশন দেখায়।"
+                descriptionEn="Checks API and database reachability. Courier, messaging, storage and Sheets entries show configuration, not tested connectivity."
+                whereItWorksBn="১. সংযোগ ও কনফিগারেশন: API ও নির্বাচিত ডাটাবেজ RPC-এর উত্তর পরীক্ষা করে; কুরিয়ার ও অটোমেশনের তথ্য লাইভ প্রোব নয়। ২. Google Sheets ওয়ান-ওয়ে মিরর: কনফিগার থাকলে ৮-ট্যাব স্ন্যাপশট পুশ করে অথবা JSON ডাউনলোড দেয়। ৩. ভিজিটর ও পণ্য অ্যানালিটিক্স: ৭/৩০ দিনের পেজ ভিউ, রূপান্তর হার ও স্টোরেজ বাজেট দেখায়।"
+                whereItWorksEn="1. Connectivity & Configuration: checks API reachability and the configured database RPC; courier and automation entries are not live probes. 2. Google Sheets Mirror: pushes 8-tab ERP snapshots when configured or exports JSON. 3. Visitor & Product Analytics: shows 7/30-day traffic, conversion funnel, and storage budget."
+                onOffBehaviorBn="• 'সব রিফ্রেশ করুন' চাপলে হেলথ তথ্য ও অ্যানালিটিক্স রিলোড হয়। • উভয় সিঙ্ক মোডে বর্তমানে ৮টি ট্যাবের সম্পূর্ণ স্ন্যাপশট পাঠানো হয় এবং ট্যাবের কনটেন্ট পুনর্লিখিত হয়।"
+                onOffBehaviorEn="• Refresh All reloads health information and analytics. • Both sync modes currently send a full snapshot and rewrite the contents of all 8 tabs."
                 impactBn="সিস্টেমের ডাউনটাইম শনাক্তকরণ, অফলাইন হিসাব সংরক্ষণ এবং মার্কেটিং সিদ্ধান্তে সরাসরি সহায়তা করে।"
                 impactEn="Supports downtime detection, external spreadsheet auditing, and data-driven marketing decisions."
               />
-              {health && (
+              {health && readiness.totalChecks > 0 && (
                 <Badge
                   status={
                     readiness.overallState === 'degraded'
@@ -403,15 +410,15 @@ export function SyncHealthPanel({
                   {readiness.overallState === 'degraded'
                     ? t('মনোযোগ প্রয়োজন', 'Action Needed')
                     : readiness.overallState === 'warning'
-                      ? t('সতর্কতা সক্রিয়', 'Warnings Active')
-                      : t('সব সিস্টেম সচল', 'All Operational')}
+                      ? t('যাচাই বাকি', 'Review needed')
+                      : t('প্রদর্শিত চেক পাস', 'Displayed checks passed')}
                 </Badge>
               )}
             </div>
             <p className="text-xs text-muted max-w-2xl">
               {t(
-                'Supabase ডাটাবেজ, হোস্টিং রানটাইম, ইভেন্ট স্টোরেজ ও কুরিয়ার সংযোগ ডায়াগনস্টিকস, ৮-ট্যাব Google Sheets মিরর এবং সম্মতিভিত্তিক ভিজিটর ও পণ্য অ্যানালিটিক্স।',
-                'Live Supabase/runtime/courier diagnostics, event storage budget, 8-tab Google Sheets mirror, and consent-first visitor & product analytics.',
+                'API ও ডাটাবেজের সংযোগ, প্রোভাইডারের কনফিগারেশন, ৮-ট্যাব Sheets মিরর এবং সম্মতিভিত্তিক ভিজিটর অ্যানালিটিক্স।',
+                'API and database reachability, provider configuration, an 8-tab Sheets mirror, and consent-based visitor analytics.',
               )}
             </p>
           </div>
@@ -481,7 +488,7 @@ export function SyncHealthPanel({
                 : '—'}
             </p>
             <p className="text-[11px] text-muted">
-              {health?.runtime.persistenceMode === 'postgres_supabase'
+              {!health ? '—' : health.runtime.persistenceMode === 'postgres_supabase'
                 ? t('প্রোডাকশন ট্রানজ্যাকশনাল স্টোরেজ', 'Production transactional store')
                 : t('ডেভেলপমেন্ট ফাইল-বেজড স্টোরেজ', 'Development file-backed store')}
             </p>
@@ -495,7 +502,7 @@ export function SyncHealthPanel({
             <p className="text-base font-bold text-ink">
               {health
                 ? health.runtime.isVercel
-                  ? `Vercel (${health.runtime.vercelEnv ?? 'prod'})`
+                  ? `Vercel (${health.runtime.vercelEnv ?? '—'})`
                   : `Node (${health.runtime.nodeEnv})`
                 : '—'}
             </p>
@@ -508,7 +515,7 @@ export function SyncHealthPanel({
 
           <div className="rounded-[var(--radius-md)] border border-border bg-bg p-3.5 space-y-1.5">
             <div className="flex items-center justify-between text-xs text-muted">
-              <span>{t('সিস্টেম প্রস্তুতি হার', 'System Readiness')}</span>
+              <span>{t('যাচাইকৃত চেকের হার', 'Verified checks / total')}</span>
               <Clock3 className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
             </div>
             <div className="flex items-baseline justify-between gap-2">
@@ -621,7 +628,7 @@ export function SyncHealthPanel({
               <Card surface="surface" padding="md" className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
                   <h2 className="text-sm font-bold text-ink">
-                    {t('লাইভ সংযোগ টপোলজি (Live Topology)', 'Live Connection Topology')}
+                    {t('সংযোগ ও কনফিগারেশন চিত্র', 'Connectivity & Configuration Overview')}
                   </h2>
                   {health && (
                     <span className="text-[11px] font-mono text-muted tabular-nums">
@@ -643,7 +650,7 @@ export function SyncHealthPanel({
                             `API ব্রিজে রেসপন্স ${clientBridgeMs ?? 0}ms`,
                             `Responding via API bridge (${clientBridgeMs ?? 0}ms)`,
                           )
-                        : t('API সংযোগ পরীক্ষা চলছে', 'Checking API bridge reachability')}
+                        : clientBridgeOk === false ? t('API সংযোগ ব্যর্থ', 'API bridge unreachable') : t('API সংযোগ পরীক্ষা চলছে', 'Checking API bridge reachability')}
                     </p>
                     <ArrowRight
                       className="hidden md:block w-4 h-4 text-muted absolute -right-2.5 top-1/2 -translate-y-1/2 bg-surface rounded-full z-10"
@@ -659,7 +666,7 @@ export function SyncHealthPanel({
                     <p className="text-muted">
                       {health
                         ? health.runtime.persistenceMode === 'postgres_supabase'
-                          ? t('Supabase Postgres সক্রিয়', 'Supabase Postgres active')
+                          ? t('Supabase Postgres মোড নির্বাচিত', 'Supabase Postgres mode selected')
                           : t('লোকাল JSON ডেভ স্টোর সক্রিয়', 'Local JSON dev store active')
                         : '—'}
                     </p>
@@ -676,7 +683,7 @@ export function SyncHealthPanel({
                     </p>
                     <p className="font-mono text-[11px] tabular-nums text-muted">
                       {health
-                        ? `${health.summary.healthy} OK · ${health.summary.warning} Warn · ${health.summary.degraded} Err · ${health.summary.notConfigured} Unset`
+                        ? `${health.summary.healthy} OK · ${health.summary.unverified ?? 0} ${t('অযাচাইকৃত', 'unverified')} · ${health.summary.warning} Warn · ${health.summary.degraded} Err · ${health.summary.notConfigured} Unset`
                         : '—'}
                     </p>
                   </div>
@@ -695,7 +702,7 @@ export function SyncHealthPanel({
                       <Badge status={storageBudget.isNearCap ? 'warning' : 'success'}>
                         {storageBudget.isNearCap
                           ? t('৭০%+ পূর্ণ — আর্কাইভ বা পরিষ্কার বিবেচনা করুন', '70%+ Cap Warning')
-                          : t('স্বাভাবিক স্টোরেজ (৯০ দিনের রিটেনশন)', 'Healthy Storage (90d Retention)')}
+                        : t('ইভেন্ট সীমার নিচে (৯০ দিনের রিটেনশন)', 'Below event cap (90d retention)')}
                       </Badge>
                     </div>
 
@@ -738,7 +745,7 @@ export function SyncHealthPanel({
                       </span>
                     </div>
                     <div>
-                      <span className="text-muted block">{t('এখন সক্রিয় ভিজিটর', 'Live Visitors')}</span>
+                      <span className="text-muted block">{t('সক্রিয় সেশন (৫ মিনিট)', 'Active sessions (5 min)')}</span>
                       <span className="font-mono font-semibold text-success tabular-nums">
                         {formatLocaleNumber(analyticsData.liveNow, locale)}
                       </span>
@@ -992,6 +999,9 @@ export function SyncHealthPanel({
                 </div>
 
                 {/* Sync Trigger Bar */}
+                <p className="text-xs text-muted">
+                  {t('উভয় মোডেই বর্তমানে সম্পূর্ণ স্ন্যাপশট পাঠানো হয়; Apps Script ট্যাবের কনটেন্ট পুনর্লিখন করে।', 'Both modes currently send a full snapshot; the Apps Script rewrites tab contents.')}
+                </p>
                 <div className="flex flex-wrap items-center gap-2.5 pt-1">
                   <Button
                     type="button"
@@ -1058,8 +1068,8 @@ export function SyncHealthPanel({
                       </li>
                       <li>
                         {t(
-                          'Script Properties-এ PANCHABINDU_SHARED_SECRET সেট করুন (ঐচ্ছিক কিন্তু সুপারিশকৃত)।',
-                          'Set PANCHABINDU_SHARED_SECRET in Script Properties (optional, recommended).',
+                          'Script Properties-এ PANCHABINDU_SHARED_SECRET এবং সার্ভারে একই মান GOOGLE_SHEETS_SHARED_SECRET হিসেবে সেট করুন (আবশ্যক)।',
+                          'Set PANCHABINDU_SHARED_SECRET in Script Properties and the same value as GOOGLE_SHEETS_SHARED_SECRET on the server (required).',
                         )}
                       </li>
                       <li>

@@ -2880,7 +2880,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 setProfileSheetOpen(true);
               }}
               title={locale === 'bn' ? 'প্রোফাইল, পাসওয়ার্ড ও 2FA সেটিংস' : 'Profile, Password & 2FA Settings'}
-              aria-label={locale === 'bn' ? 'প্রোফাইল ও 2FA সেটিংস খুলুন' : 'Open Profile & 2FA Settings'}
+              aria-label={isSidebarCollapsed ? (locale === 'bn' ? 'প্রোফাইল ও 2FA সেটিংস খুলুন' : 'Open Profile & 2FA Settings') : undefined}
               className={`w-full text-left flex items-center gap-2.5 rounded-xl border border-emerald-500/25 bg-surface/90 px-3 py-2.5 shadow-xs transition-colors hover:border-emerald-500/60 hover:bg-surface cursor-pointer ${
                 isSidebarCollapsed ? 'justify-center px-1.5' : ''
               }`}
@@ -4285,6 +4285,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             initialPackagingRecords={snapshot.orderPackagingRecords}
             siteSettings={siteSettings}
             onRefreshWorkspace={fetchWorkspace}
+            onOpenOrder={(orderNo) => setDetailsSheetState({ orderNo, initialFocus: 'top' })}
           />
           </React.Suspense>
         )}
@@ -4307,6 +4308,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               courierClaims={snapshot.courierClaims ?? []}
               districtRates={snapshot.districtRates ?? []}
               orders={orders}
+              onOpenOrder={(orderNo) => setDetailsSheetState({ orderNo, initialFocus: 'courier' })}
+              products={products.flatMap((product) => product.productId ? [{ productId: product.productId, variants: (product.variants ?? []).map((variant) => ({ variantId: variant.variantId, weightGrams: variant.weightGrams })) }] : [])}
               siteSettings={siteSettings}
               onRefreshWorkspace={fetchWorkspace}
             />
@@ -4682,6 +4685,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
         <CourierBulkCsvPanel
           orders={orders}
+          products={products.flatMap((product) => product.productId ? [{ productId: product.productId, variants: (product.variants ?? []).map((variant) => ({ variantId: variant.variantId, weightGrams: variant.weightGrams })) }] : [])}
           siteSettings={siteSettings}
           onOpenOrderEditor={(orderNo) => {
             setShowBulkCsvModal(false);
@@ -4694,7 +4698,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               body: JSON.stringify(payload),
             });
             const data = await res.json();
-            if (data.success) {
+            if (res.ok && data.success) {
               setActionFeedback({
                 type: 'success',
                 text:
@@ -4707,6 +4711,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 type: 'error',
                 text: data.errorBn || 'আপডেট ব্যর্থ হয়েছে।',
               });
+              throw new Error(data.errorBn || 'আপডেট ব্যর্থ হয়েছে।');
             }
           }}
         />

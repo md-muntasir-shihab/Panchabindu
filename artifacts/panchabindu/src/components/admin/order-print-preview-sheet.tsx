@@ -76,6 +76,7 @@ export function OrderPrintPreviewSheet({
   const fetchSlip = React.useCallback(
     async (targetOrderNo: string) => {
       const seq = ++requestSeq.current;
+      setSlip(null);
       setLoading(true);
       setError(null);
       setFeedback(null);
@@ -127,10 +128,11 @@ export function OrderPrintPreviewSheet({
       return;
     }
     void fetchSlip(orderNo);
+    return () => { requestSeq.current++; };
   }, [orderNo, fetchSlip]);
 
   const handlePrint = async () => {
-    if (!orderNo || !slip || !printableRef.current) return;
+    if (!orderNo || !slip || slip.orderNo !== orderNo || loading || printing || !printableRef.current) return;
     if (layoutMode === 'a4_3part' && !effectiveVisibleParts.some(Boolean)) {
       setError(
         bn
@@ -255,7 +257,7 @@ export function OrderPrintPreviewSheet({
               disabled={
                 loading ||
                 printing ||
-                !slip ||
+                !slip || slip.orderNo !== orderNo ||
                 (layoutMode === 'a4_3part' && !effectiveVisibleParts.some(Boolean))
               }
               onClick={() => void handlePrint()}
@@ -400,7 +402,7 @@ export function OrderPrintPreviewSheet({
         )}
 
         {/* Unified Live Preview & Printable Source — 100% identical to PrintEnginePanel */}
-        {slip && (
+        {slip && slip.orderNo === orderNo && (
           <div className="overflow-x-auto pb-1">
             <PrintableSlipsDocument
               slips={[slip]}

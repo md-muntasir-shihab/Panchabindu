@@ -97,12 +97,11 @@ test('stored label overrides, table values and custom fields reach the rendered 
   assert.match(html, /value="7\.5"/);
 });
 
-test('queue tab renders the packaging checklist and the progress-ready batch PDF card', () => {
+test('queue waits for role-safe loaded slips before exposing packaging actions', () => {
   const html = renderPanel('queue');
-  assert.match(html, /প্যাকেজিং ওয়ার্কফ্লো/);
-  assert.match(html, /ORD-TEST-0001/);
-  assert.match(html, /প্যাকেজিং সেভ করুন/);
-  assert.match(html, /পণ্য সংগ্রহ/);
+  assert.doesNotMatch(html, /প্যাকেজিং সেভ করুন/);
+  assert.match(html, /PDF কপির ধরন/);
+  assert.match(html, /গ্রাহক \/ কুরিয়ার কপি — শেয়ারযোগ্য/);
   assert.match(html, /PDF ডাউনলোড করুন/);
   // Progress rows only exist while a download runs; the aria-live region is conditional.
   assert.doesNotMatch(html, /অর্ডারভিত্তিক অগ্রগতি/);

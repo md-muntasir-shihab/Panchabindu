@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -35,7 +35,7 @@ before(async () => {
   fs.mkdirSync(path.join(fixture, '.data'));
   child = fork(fileURLToPath(new URL('./sandbox-fixture-app.mjs', import.meta.url)), [], {
     cwd: fixture,
-    execArgv: ['--import', require.resolve('tsx/esm')],
+    execArgv: ['--import', pathToFileURL(require.resolve('tsx/esm')).href],
     env: {
       PATH: process.env.PATH,
       NODE_ENV: 'development',
@@ -94,10 +94,12 @@ test('fixture admin and vendor sign in and complete first login without TOTP', {
     try {
       const settings = await client.get('/api/admin/auth');
       assert.equal(settings.status(), 200);
-      assert.deepEqual(await settings.json(), {
-        twoFactorLoginEnabled: true,
-        defaultAdminUsername: username,
-      });
+      const authSettings = await settings.json();
+      assert.equal(authSettings.twoFactorLoginEnabled, true);
+      assert.equal(authSettings.defaultAdminUsername, username);
+      assert.equal(authSettings.authenticated, false);
+      assert.equal(authSettings.isBypassSession, false);
+      assert.equal(authSettings.user, null);
       const response = await client.post('/api/admin/auth', {
         data: { action: 'login', username: account, password },
       });
@@ -108,7 +110,7 @@ test('fixture admin and vendor sign in and complete first login without TOTP', {
       assert.equal(body.user?.require2fa, false);
       assert.equal(body.requiresFirstLoginGate, true);
       assert.equal(body.totpSetupUri, undefined);
-      const changedPassword = randomBytes(24).toString('hex');
+      const changedPassword = `Aa1!${randomBytes(24).toString('hex')}`;
       fixturePasswords.set(account, changedPassword);
       const completion = await client.post('/api/admin/auth', {
         headers: { 'x-csrf-token': body.csrfToken },
@@ -146,6 +148,89 @@ test('only the temporary registry has local 2FA disabled', () => {
   assert.ok(store.users.some((user) => user.username === username));
   assert.ok(store.users.every((user) => user.require2fa === false));
   assert.ok(store.roles.length > 0 && store.roles.every((role) => role.require2fa === false));
+});
+
+test('admin settings panels distinguish failed checks and ignore a late role response', { timeout: 210_000 }, async () => {
+  // This browser case must work even when --test-name-pattern skips the earlier
+  // first-login test. Use only the disposable fixture account and its API.
+  if (!fixturePasswords.has(username)) {
+    const client = await request.newContext({ baseURL: base, extraHTTPHeaders: { origin: base } });
+    try {
+      const login = await client.post('/api/admin/auth', { data: { action: 'login', username, password } });
+      assert.equal(login.status(), 200);
+      const session = await login.json();
+      assert.equal(session.requiresFirstLoginGate, true);
+      const changedPassword = `Aa1!${randomBytes(24).toString('hex')}`;
+      const completion = await client.post('/api/admin/auth', {
+        headers: { 'x-csrf-token': session.csrfToken },
+        data: { action: 'complete_first_login', userId: session.user.userId, currentPassword: password, newPassword: changedPassword, totpCode: '' },
+      });
+      assert.equal(completion.status(), 200);
+      const completed = await completion.json();
+      const logout = await client.post('/api/admin/auth', {
+        headers: { 'x-csrf-token': completed.csrfToken }, data: { action: 'logout' },
+      });
+      assert.equal(logout.status(), 200);
+      fixturePasswords.set(username, changedPassword);
+    } finally { await client.dispose(); }
+  }
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', err => errors.push(err.message));
+    await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+    await page.goto(`${base}/admin`, { waitUntil: 'commit' });
+    await page.getByLabel(/Username/).waitFor({ timeout: 105_000 });
+    await page.getByLabel(/Username/).fill(username);
+    await page.getByLabel(/Password/).fill(fixturePasswords.get(username) ?? password);
+    await page.locator('form button[type=submit]').click();
+    const settings = page.locator('button[aria-controls="admin-nav-settings"]').first();
+    await settings.waitFor();
+    if (await settings.getAttribute('aria-expanded') !== 'true') await settings.click();
+    const nav = page.locator('#admin-nav-settings');
+    await nav.getByTitle('Users & Roles', { exact: true }).click();
+    await page.getByRole('heading', { name: /Users & RBAC Security Matrix/ }).waitFor();
+    await nav.getByTitle('Audit Reports', { exact: true }).click();
+    await page.getByText('Production readiness unverified', { exact: true }).waitFor();
+    const ws = `${base}/api/admin/workspace`;
+    let late;
+    await page.route(ws, async route => {
+      const op = route.request().method() === 'POST' && route.request().postDataJSON();
+      if (op?.operation === 'run_phase5_audit') return route.fulfill({ status: 503, json: { success: false } });
+      if (op?.operation === 'inspect_role_sanitization' && op.roleSlug === 'vendor') {
+        late = route;
+        return;
+      }
+      return route.continue();
+    });
+    await page.getByRole('button', { name: 'Re-run audit' }).click();
+    await page.getByRole('alert').filter({ hasText: /Audit failed/ }).waitFor();
+    await page.getByRole('tab', { name: /Role & DTO Inspector/ }).click();
+    await page.getByRole('button', { name: /Consignment Vendor/ }).click();
+    await page.getByRole('button', { name: /Packaging Manager/ }).click();
+    const displayed = page.getByRole('heading', { name: /packaging_manager\)/ }).first();
+    await displayed.waitFor();
+    assert.ok(late, 'the earlier request must be pending');
+    const completed = page.waitForEvent('requestfinished', req => req === late.request());
+    await late.fulfill({ response: await late.fetch({ maxRedirects: 0 }) });
+    await completed;
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    assert.equal(await displayed.isVisible(), true);
+    assert.equal(await page.getByRole('heading', { name: /vendor\)/ }).count(), 0);
+    await page.route(`${base}/api/admin/system-health`, route => route.fulfill({ status: 503, json: { success: false } }), { times: 1 });
+    await nav.getByTitle('Sync, Health & Analytics', { exact: true }).click();
+    const alert = page.getByRole('alert').filter({ hasText: /Could not load system health/ });
+    await alert.getByRole('button', { name: 'Retry' }).click();
+    await page.getByLabel('Search diagnostics').waitFor();
+    assert.equal(await alert.count(), 0);
+    await page.locator('#sync-tab-sheets').click();
+    await page.locator('#sync-panel-sheets').waitFor();
+    await page.locator('#sync-tab-analytics').click();
+    await page.getByText('Active sessions (5 min)', { exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
 });
 
 test('isolated admin and vendor screens make authenticator codes optional', { timeout: 90_000 }, async () => {

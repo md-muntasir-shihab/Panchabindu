@@ -17,8 +17,14 @@ if (!/^\d+$/.test(rawPort) || Number(rawPort) > 65535) {
   console.error('PORT must be a number between 0 and 65535.');
   process.exit(1);
 }
-const requestedBypass = process.env.PANCHABINDU_BYPASS_AUTH;
-const bypassAuth = requestedBypass ?? '1';
+const host = process.env.PANCHABINDU_PREVIEW_HOST ?? '127.0.0.1';
+if (!['127.0.0.1', '0.0.0.0'].includes(host)) {
+  console.error('PANCHABINDU_PREVIEW_HOST must be 127.0.0.1 or 0.0.0.0.');
+  process.exit(1);
+}
+if (process.env.PANCHABINDU_BYPASS_AUTH === '1') {
+  console.warn('Ignoring auth bypass: the disposable preview always requires sign-in.');
+}
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(import.meta.url);
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'panchabindu-preview-'));
@@ -41,10 +47,11 @@ const child = fork(path.join(root, 'scripts/src/sandbox-fixture-app.mjs'), [], {
     PANCHABINDU_SANDBOX_FIXTURE: fixture,
     PANCHABINDU_ISOLATED_PREVIEW: '1',
     PANCHABINDU_PREVIEW_PORT: rawPort,
+    PANCHABINDU_PREVIEW_HOST: host,
     PANCHABINDU_PERSISTENCE: 'json',
     PANCHABINDU_ENABLE_SANDBOX_AUTH: '1',
     PANCHABINDU_SANDBOX_DISABLE_2FA: '1',
-    PANCHABINDU_BYPASS_AUTH: bypassAuth,
+    PANCHABINDU_BYPASS_AUTH: '0',
     PANCHABINDU_SANDBOX_ADMIN_USERNAME: 'preview_admin',
     PANCHABINDU_SANDBOX_ADMIN_PASSWORD: secret(),
     PANCHABINDU_SANDBOX_VENDOR_PASSWORD: secret(),
@@ -57,7 +64,7 @@ let ready = false;
 child.on('message', message => {
   if (message?.type !== 'ready') return;
   ready = true;
-  console.log(`DEMO PREVIEW ready on port ${message.port}. Sample data only; changes reset when stopped.`);
+  console.log(`DEMO PREVIEW ready on port ${message.port} (${message.address}). Sample data only; changes reset when stopped.`);
 });
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));
 child.on('error', error => { console.error(`Preview failed: ${error.message}`); });

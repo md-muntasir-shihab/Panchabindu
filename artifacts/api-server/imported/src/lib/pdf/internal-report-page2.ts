@@ -6,7 +6,6 @@ import {
   INK,
   MUTED,
   RULE,
-  WHITE,
   sanitizeText,
   PageWriter,
   type PdfPalette,
@@ -208,7 +207,9 @@ function drawHeader(writer: PageWriter, input: InternalReportPage2Input): void {
     height: 56,
     color: palette.brand,
   });
-  const softOnBrand = palette.onBrand === WHITE ? rgb(0.88, 0.93, 1) : rgb(0.2, 0.24, 0.3);
+  // RGB objects are distinct references; comparing against WHITE selected dark
+  // subtitle text even on a dark accent. Use the same contrast decision as the palette.
+  const softOnBrand = palette.onBrand;
   drawBanglaText(page, font, 'অভ্যন্তরীণ রিপোর্ট — পেজ ২', {
     x: M,
     y: A4.height - 26,

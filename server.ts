@@ -39,6 +39,9 @@ const hasSupabase =
   !supabaseKey.includes('your-supabase');
 
 if (!hasSupabase) {
+  if (process.env.NODE_ENV === 'production' || process.env.VERCEL || process.env.VERCEL_ENV) {
+    throw new Error('Production requires configured persistence; refusing the local demo fallback.');
+  }
   const runtimeDir = path.join(os.tmpdir(), 'panchabindu-runtime');
   fs.mkdirSync(path.join(runtimeDir, '.data'), { recursive: true, mode: 0o700 });
   process.chdir(runtimeDir);
@@ -47,7 +50,9 @@ if (!hasSupabase) {
   process.env.PANCHABINDU_PERSISTENCE = 'json';
   process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH = process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH || '1';
   process.env.PANCHABINDU_SANDBOX_DISABLE_2FA = process.env.PANCHABINDU_SANDBOX_DISABLE_2FA || '1';
-  process.env.PANCHABINDU_BYPASS_AUTH = process.env.PANCHABINDU_BYPASS_AUTH || '1';
+  process.env.PANCHABINDU_BYPASS_AUTH = '0';
+  process.env.PANCHABINDU_SANDBOX_ADMIN_PASSWORD ||= randomBytes(32).toString('hex');
+  process.env.PANCHABINDU_SANDBOX_VENDOR_PASSWORD ||= randomBytes(32).toString('hex');
   process.env.CREDENTIALS_ENCRYPTION_KEY =
     process.env.CREDENTIALS_ENCRYPTION_KEY || randomBytes(32).toString('hex');
   process.env.SESSION_SECRET =
@@ -153,8 +158,9 @@ app.use((req, res, next) => {
   sendStaticFile(res, indexHtmlPath, method, 'no-cache');
 });
 
-const server = app.listen(port, '0.0.0.0', () => {
-  console.log(`Server listening on http://0.0.0.0:${port}`);
+const host = hasSupabase ? '0.0.0.0' : '127.0.0.1';
+const server = app.listen(port, host, () => {
+  console.log(`Server listening on http://${host}:${port}`);
 });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

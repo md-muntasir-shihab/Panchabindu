@@ -1,7 +1,8 @@
 # Audit Progress
 
-- **Current Phase**: 4-Screen Re-Audit, Threat Research, Root-Cause Fix & Verification (`orders_grid`, `smart_order_entry`, `courier_360`, `print_engine`) on branch `audit/4-screens-2026-12-01` (building on 2026-11-30 Full Admin ERP audit).
-- **Active Branch**: `audit/4-screens-2026-12-01` (`main` untouched).
+- **Current Phase**: Owner-requested connected Print Engine + Courier 360 audit (2026-12-12), locally implemented and fixture-verified. No production/deployment verification or commit.
+- **Active Branch**: `audit/print-courier-2026-12-12` (`main` untouched; inherited dirty work preserved).
+- **Current evidence**: `f:\CODE\Panchagarh\docs\audit\pages\print-courier-2026-12-12.md`. Historical milestones below describe their original rounds. Courier was code-audited December 8 and has a December 12 isolated browser pass; old M4 QUEUED is superseded for this local scope only.
 
 ## 4-Screen Re-Audit Progress (2026-12-01 — `audit/4-screens-2026-12-01`)
 

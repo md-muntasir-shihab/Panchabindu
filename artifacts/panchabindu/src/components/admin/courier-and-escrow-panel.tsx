@@ -21,7 +21,7 @@ import type {
 import { Button, Card, FunctionInfoBadge, Input } from '../ui/primitives';
 import { CourierReceivablesPanel } from './courier-receivables-panel';
 import { CourierBulkCsvPanel } from './courier-bulk-csv-panel';
-import type { ExporterSiteSettingsInput } from '@/lib/courier/bulk-csv-exporter';
+import type { ExporterProductWeightLookup, ExporterSiteSettingsInput } from '@/lib/courier/bulk-csv-exporter';
 import { parseRateTakaToPoisha } from './courier-receivables';
 
 // ============================================================================
@@ -39,8 +39,10 @@ export interface Courier360AndRatesPanelProps {
   courierClaims: CourierClaimRecord[];
   districtRates: DistrictRateOverrideRecord[];
   orders?: Array<Partial<OrderGridRowDTO>>;
+  products?: ExporterProductWeightLookup[];
   siteSettings?: ExporterSiteSettingsInput;
   onRefreshWorkspace: () => Promise<void>;
+  onOpenOrder?: (orderNo: string) => void;
 }
 
 export function Courier360AndRatesPanel({
@@ -48,6 +50,7 @@ export function Courier360AndRatesPanel({
   isSuperAdmin,
   districtRates,
   orders = [],
+  products = [],
   siteSettings,
   remittanceLedger,
   courierClaims,
@@ -55,12 +58,15 @@ export function Courier360AndRatesPanel({
   manualCourierParcels = [],
   courierAccountsSummary = null,
   onRefreshWorkspace,
+  onOpenOrder,
 }: Courier360AndRatesPanelProps) {
   const [subTab, setSubTab] = React.useState<'overview' | 'bulk_csv' | 'district_rates'>('overview');
   const [feedback, setFeedback] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [savingRate, setSavingRate] = React.useState(false);
-  const [selectedDistrictId, setSelectedDistrictId] = React.useState<number>(47);
-  const selectedDistRecord = districtRates.find((d) => d.districtId === selectedDistrictId) ?? districtRates[0];
+  const [selectedDistrictId, setSelectedDistrictId] = React.useState<number>(() =>
+    districtRates.find((district) => district.districtId === 47)?.districtId ?? districtRates[0]?.districtId ?? 47,
+  );
+  const selectedDistRecord = districtRates.find((d) => d.districtId === selectedDistrictId);
   const [rateBase1KgTaka, setRateBase1KgTaka] = React.useState(String((selectedDistRecord?.base1KgPoisha ?? 6000) / 100));
   const [rateExtraKgTaka, setRateExtraKgTaka] = React.useState(String((selectedDistRecord?.extraPerKgPoisha ?? 2000) / 100));
   const [rateBdPostKgTaka, setRateBdPostKgTaka] = React.useState(String((selectedDistRecord?.bdPostPerKgPoisha ?? 1000) / 100));
@@ -79,7 +85,7 @@ export function Courier360AndRatesPanel({
 
   const handleSaveDistrictRate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (savingRate) return;
+    if (savingRate || !isSuperAdmin || !selectedDistRecord) return;
     const basePoisha = parseRateTakaToPoisha(rateBase1KgTaka);
     const extraPoisha = parseRateTakaToPoisha(rateExtraKgTaka);
     const bdPostPoisha = parseRateTakaToPoisha(rateBdPostKgTaka);
@@ -108,12 +114,12 @@ export function Courier360AndRatesPanel({
           isFreeDeliveryDistrict: rateFreeDist,
         }),
       });
-      const data = (await res.json()) as { success?: boolean; errorBn?: string };
+      const data = (await res.json()) as { success?: boolean; errorBn?: string; errorEn?: string };
       if (!res.ok || !data.success) {
         setFeedback({
           type: 'error',
           text:
-            data.errorBn ??
+            (locale === 'en' ? data.errorEn : data.errorBn) ??
             (locale === 'bn'
               ? 'জেলাভিত্তিক রেট সংরক্ষণ করা যায়নি।'
               : 'Could not save the district rate.'),
@@ -152,7 +158,7 @@ export function Courier360AndRatesPanel({
   }
 
   return (
-    <section className="space-y-5">
+    <section className="space-y-5 [&_h1_button]:min-h-[44px] [&_h1_button]:min-w-[44px] [&_input:not([type=checkbox])]:text-base [&_select]:text-base lg:[&_input:not([type=checkbox])]:text-sm lg:[&_select]:text-sm">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
         <div>
           <h1 className="text-xl font-bold flex items-center gap-2">
@@ -190,11 +196,12 @@ export function Courier360AndRatesPanel({
           {feedback.text}
         </div>
       )}
-      <div className="flex flex-wrap gap-2 border-b border-border pb-2">
+      <div role="group" aria-label={locale === 'bn' ? 'কুরিয়ার মডিউল' : 'Courier modules'} className="flex flex-wrap gap-2 border-b border-border pb-2">
         <Button
           variant={subTab === 'overview' ? 'primary' : 'outline'}
           size="sm"
           onClick={() => setSubTab('overview')}
+          aria-pressed={subTab === 'overview'}
         >
           {locale === 'bn' ? 'কুরিয়ারের হিসাব' : 'Courier accounts'}
         </Button>
@@ -202,6 +209,7 @@ export function Courier360AndRatesPanel({
           variant={subTab === 'bulk_csv' ? 'primary' : 'outline'}
           size="sm"
           onClick={() => setSubTab('bulk_csv')}
+          aria-pressed={subTab === 'bulk_csv'}
         >
           {locale === 'bn' ? 'Pathao / Steadfast / BD Post বাল্ক CSV' : 'Bulk Courier CSV Export'}
         </Button>
@@ -209,6 +217,7 @@ export function Courier360AndRatesPanel({
           variant={subTab === 'district_rates' ? 'primary' : 'outline'}
           size="sm"
           onClick={() => setSubTab('district_rates')}
+          aria-pressed={subTab === 'district_rates'}
         >
           {locale === 'bn' ? 'জেলাভিত্তিক রেট' : 'District rates'}
         </Button>
@@ -216,6 +225,8 @@ export function Courier360AndRatesPanel({
       {subTab === 'bulk_csv' && (
         <CourierBulkCsvPanel
           orders={orders}
+          products={products}
+          onOpenOrderEditor={onOpenOrder}
           siteSettings={siteSettings}
           onExecuteOperation={async (payload) => {
             const res = await fetch('/api/admin/workspace', {
@@ -224,17 +235,14 @@ export function Courier360AndRatesPanel({
               body: JSON.stringify(payload),
             });
             const data = await res.json();
-            if (data.success) {
+            if (res.ok && data.success) {
               setFeedback({
                 type: 'success',
                 text: data.messageBn || 'কুরিয়ার ও এরিয়া তথ্য সফলভাবে আপডেট হয়েছে।',
               });
               await onRefreshWorkspace();
             } else {
-              setFeedback({
-                type: 'error',
-                text: data.errorBn || 'আপডেট ব্যর্থ হয়েছে।',
-              });
+              throw new Error(data.errorBn || 'আপডেট ব্যর্থ হয়েছে।');
             }
           }}
         />
@@ -295,6 +303,7 @@ export function Courier360AndRatesPanel({
                 id="courier-rate-district-select"
                 aria-label={uiText('Select district to edit rate', locale)}
                 value={selectedDistrictId}
+                disabled={savingRate || !districtRates.length}
                 onChange={(e) => handleDistrictSelectionChange(Number(e.target.value))}
                 className="w-full min-h-[44px] px-3 py-1.5 bg-bg text-ink text-base md:text-xs border border-border rounded-[var(--radius-md)]"
               >
@@ -309,6 +318,9 @@ export function Courier360AndRatesPanel({
             <Input
               label="কুরিয়ার ১ কেজি রেট (৳)"
               type="number"
+              min="0"
+              step="0.01"
+              disabled={savingRate || !selectedDistRecord}
               value={rateBase1KgTaka}
               onChange={(e) => setRateBase1KgTaka(e.target.value)}
               required
@@ -317,6 +329,9 @@ export function Courier360AndRatesPanel({
             <Input
               label="অতিরিক্ত প্রতি কেজি (৳)"
               type="number"
+              min="0"
+              step="0.01"
+              disabled={savingRate || !selectedDistRecord}
               value={rateExtraKgTaka}
               onChange={(e) => setRateExtraKgTaka(e.target.value)}
               required
@@ -325,6 +340,9 @@ export function Courier360AndRatesPanel({
             <Input
               label="ডাক বিভাগ প্রতি কেজি (৳)"
               type="number"
+              min="0"
+              step="0.01"
+              disabled={savingRate || !selectedDistRecord}
               value={rateBdPostKgTaka}
               onChange={(e) => setRateBdPostKgTaka(e.target.value)}
               required
@@ -335,6 +353,7 @@ export function Courier360AndRatesPanel({
                 <input
                   type="checkbox"
                   checked={rateFreeDist}
+                  disabled={savingRate || !selectedDistRecord}
                   onChange={(e) => setRateFreeDist(e.target.checked)}
                   className="accent-ink"
                 />
@@ -342,7 +361,7 @@ export function Courier360AndRatesPanel({
                   <LocalizedText source={'এই জেলায় ফ্রি ডেলিভারি'} area="admin" />
                 </span>
               </label>
-              <Button type="submit" variant="primary" size="sm" isLoading={savingRate}>
+              <Button type="submit" variant="primary" size="sm" isLoading={savingRate} disabled={!selectedDistRecord}>
                 <LocalizedText source={'রেট সংরক্ষণ করুন'} area="admin" />{' '}
               </Button>
             </div>

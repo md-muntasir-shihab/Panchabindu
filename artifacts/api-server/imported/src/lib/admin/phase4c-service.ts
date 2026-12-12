@@ -1750,6 +1750,14 @@ export async function executeGoogleSheetsOneWaySync(
   }
 
   const sharedSecret = (process.env.GOOGLE_SHEETS_SHARED_SECRET || '').trim();
+  if (!sharedSecret) {
+    return {
+      success: false,
+      code: 'SHEETS_SECRET_NOT_CONFIGURED',
+      errorBn: 'Google Sheets shared secret কনফিগার করা নেই। সিঙ্ক বন্ধ রাখা হয়েছে।',
+      errorEn: 'Google Sheets shared secret is not configured. Sync was not sent.',
+    };
+  }
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10_000);
 
@@ -1775,6 +1783,22 @@ export async function executeGoogleSheetsOneWaySync(
         code: 'SHEETS_WEBHOOK_HTTP_ERROR',
         errorBn: `Google Apps Script ওয়েবহুক HTTP ${response.status} রিটার্ন করেছে। ওয়েব অ্যাপ ডিপ্লয়মেন্ট ও পারমিশন চেক করুন।`,
         errorEn: `Google Apps Script webhook returned HTTP ${response.status}. Check Web App deployment permissions.`,
+      };
+    }
+
+    let acknowledgement: unknown;
+    try {
+      acknowledgement = await response.json();
+    } catch {
+      acknowledgement = null;
+    }
+    if (!acknowledgement || typeof acknowledgement !== 'object' ||
+        (acknowledgement as { ok?: unknown }).ok !== true) {
+      return {
+        success: false,
+        code: 'SHEETS_WEBHOOK_NOT_ACKNOWLEDGED',
+        errorBn: 'Google Apps Script সিঙ্ক সফল হওয়ার নিশ্চিতকরণ দেয়নি। ডিপ্লয়মেন্ট ও shared secret পরীক্ষা করুন।',
+        errorEn: 'Google Apps Script did not confirm a successful sync. Check the deployment and shared secret.',
       };
     }
 

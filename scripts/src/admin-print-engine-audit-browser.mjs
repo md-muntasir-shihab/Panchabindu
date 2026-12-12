@@ -289,10 +289,15 @@ async function main() {
           viewport: { width: vp.width, height: vp.height },
           hasTouch: vp.touch,
         });
+        await context.route('**/*', (route) => new URL(route.request().url()).origin === baseUrl ? route.continue() : route.abort());
         const page = await context.newPage();
         const errors = [];
         page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
         page.on('console', (msg) => {
+          // External resources are deliberately blocked by this fixture. Their
+          // network errors are not application exceptions (images self-hide).
+          const resource = msg.location().url;
+          if (resource && new URL(resource, baseUrl).origin !== baseUrl && msg.text().includes('net::ERR_FAILED')) return;
           if (msg.type() === 'error' && !msg.text().includes('401 (Unauthorized)')) {
             errors.push(`console.error: ${msg.text()}`);
           }
@@ -345,6 +350,7 @@ async function main() {
       // 2. Desktop Functional + Bilingual + Template Editing + History Filter Reset + OrderPrintPreviewSheet + Axe
       console.log('2) Desktop 1440x900 Functional + Bilingual + Axe WCAG 2.1 AA checks...');
       const desktopCtx = await chromBrowser.newContext({ viewport: { width: 1440, height: 900 } });
+      await desktopCtx.route('**/*', (route) => new URL(route.request().url()).origin === baseUrl ? route.continue() : route.abort());
       const page = await desktopCtx.newPage();
       await attachIframePrintSpy(page, true); // Also exercises CSS transform fallback when CSS.supports('zoom') is false!
       await navigateToPrintEngine(page, baseUrl, adminPassword, false);
@@ -432,7 +438,7 @@ async function main() {
       await page.waitForTimeout(300);
       await runAxe(page, 'template-settings');
 
-      const heightInput = page.locator('form input[type="number"]').first();
+      const heightInput = page.getByLabel(/Part 1 (height|উচ্চতা)/);
       await heightInput.fill('');
       const emptyDraftVal = await heightInput.inputValue();
       if (emptyDraftVal !== '') {
@@ -509,6 +515,7 @@ async function main() {
       const b = await launcher.launch({ headless: true });
       try {
         const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } });
+        await ctx.route('**/*', (route) => new URL(route.request().url()).origin === baseUrl ? route.continue() : route.abort());
         const page = await ctx.newPage();
         await attachIframePrintSpy(page, false);
         await navigateToPrintEngine(page, baseUrl, adminPassword, false);

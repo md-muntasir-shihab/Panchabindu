@@ -68,11 +68,14 @@ Disabled operations remain DENY even for super_admin. This is an executable regr
 | update_message_template | DENY | DENY | DENY | DENY | ALLOW | DENY | ALLOW |
 | update_notification_email_settings | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | update_order_courier_meta | DENY | DENY | DENY | DENY | ALLOW | ALLOW | ALLOW |
+| update_order_packaging | DENY | DENY | DENY | DENY | ALLOW | ALLOW | ALLOW |
 | update_print_config | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
+| update_print_design | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | update_storefront_content | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | update_user_profile | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | upsert_blacklist | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | upsert_category | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
+| upsert_courier_config | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | upsert_district_rate | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | upsert_manual_courier_parcel | DENY | DENY | DENY | DENY | DENY | ALLOW | ALLOW |
 | upsert_product | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |

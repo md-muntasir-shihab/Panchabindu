@@ -1,4 +1,4 @@
-export type HealthStatus = 'healthy' | 'warning' | 'degraded' | 'not_configured';
+export type HealthStatus = 'healthy' | 'unverified' | 'warning' | 'degraded' | 'not_configured';
 export type HealthCategory = 'infrastructure' | 'integrations' | 'automation';
 export type HealthCategoryFilter = 'all' | HealthCategory;
 export type HealthStatusFilter = 'all' | 'healthy' | 'attention';
@@ -18,6 +18,7 @@ export interface SyncHealthCheckItem {
 
 export interface HealthSummaryCounts {
   healthy: number;
+  unverified?: number;
   warning: number;
   degraded: number;
   notConfigured: number;
@@ -40,7 +41,7 @@ export function computeHealthReadinessPercent(
     };
   }
   const totalChecks =
-    summary.healthy + summary.warning + summary.degraded + summary.notConfigured;
+    summary.healthy + (summary.unverified ?? 0) + summary.warning + summary.degraded + summary.notConfigured;
   if (totalChecks <= 0) {
     return {
       readinessPercent: 0,
@@ -50,11 +51,11 @@ export function computeHealthReadinessPercent(
     };
   }
   const readinessPercent = Math.round((summary.healthy / totalChecks) * 100);
-  const attentionCount = summary.warning + summary.degraded + summary.notConfigured;
+  const attentionCount = totalChecks - summary.healthy;
   const overallState: 'operational' | 'warning' | 'degraded' =
     summary.degraded > 0
       ? 'degraded'
-      : summary.warning > 0 || summary.notConfigured > 0
+      : attentionCount > 0
         ? 'warning'
         : 'operational';
 

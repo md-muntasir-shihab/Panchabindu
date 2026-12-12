@@ -387,7 +387,7 @@ export function runPhase5PreLaunchAudit(
     severity: 'critical',
     invariantRule:
       'supplier_cost + supplier_profit = supplier_payable && supplier_payable + platform_margin = sale_price',
-    verifiedDetailBn: `${allVariants.length}টি সক্রিয় ভ্যারিয়েন্টের সবকটিতে পয়সা সমীকরণ শতভাগ সঠিক এবং কোনো দশমিক (Float) সংখ্যা নেই।`,
+    verifiedDetailBn: `${allVariants.length}টি ভ্যারিয়েন্টে পূর্ণসংখ্যা পয়সা ও মূল্য সমীকরণ পরীক্ষা করা হয়েছে।`,
     sampleProof: allVariants[0]
       ? `${allVariants[0].publicSku}: Cost(${allVariants[0].supplierCostPoisha}) + Profit(${allVariants[0].supplierProfitPoisha}) = Payable(${allVariants[0].supplierPayablePoisha}) + Margin(${allVariants[0].platformMarginPoisha}) = Sale(${allVariants[0].salePricePoisha})`
       : 'No variants',
@@ -414,7 +414,7 @@ export function runPhase5PreLaunchAudit(
     invariantRule:
       'applied_discount <= platform_margin && vendor_payable_after_promo === vendor_payable_before_promo',
     verifiedDetailBn:
-      'অতিরিক্ত প্রোমো কোড বা ডিসকাউন্ট শুধুমাত্র প্ল্যাটফর্ম মার্জিন থেকে কর্তন হয়; সাপ্লায়ারের প্রাপ্য টাকা কখনোই ১ পয়সাও কমে না।',
+      'একটি নমুনা মার্জিনে ডিসকাউন্টের ঊর্ধ্বসীমা ও অবশিষ্ট মার্জিন পরীক্ষা করা হয়েছে।',
     sampleProof: `Margin(${sampleVariant?.platformMarginPoisha ?? 85000}) with 999999 discount -> Applied(${promoCheck.appliedDiscountPoisha}), Remaining Margin(${promoCheck.effectiveMarginPoisha})`,
   });
 
@@ -432,12 +432,12 @@ export function runPhase5PreLaunchAudit(
   checks.push({
     checkId: 'CHK-03',
     category: 'escrow_ledger',
-    titleBn: 'অ্যাপেন্ড-অনলি (Append-Only) ভেন্ডর ও এক্সপেন্স লেজার সুরক্ষা',
-    titleEn: 'Immutable Append-Only Ledger Integrity',
+    titleBn: 'ভেন্ডর লেজার এন্ট্রির প্রয়োজনীয় ফিল্ড',
+    titleEn: 'Required fields on vendor ledger entries',
     passed: ledgerValid,
     severity: 'critical',
-    invariantRule: 'NO UPDATE / NO DELETE on vendor_escrow_ledger & audit_logs',
-    verifiedDetailBn: `${p4b.vendorLedger.length}টি এসক্রো লেজার এন্ট্রি এবং ${adminStore.auditLogs.length}টি অডিট লগ অপরিবর্তনীয় (Immutable) হিসেবে সংরক্ষিত।`,
+    invariantRule: 'Nonempty ledger; each entry has an ID, vendor ID, timestamp and integer amount',
+    verifiedDetailBn: 'এন্ট্রির ফিল্ড পরীক্ষা করা হয়েছে; ডাটাবেজে পরিবর্তন বা মুছে ফেলা ঠেকানোর পরীক্ষা নয়।',
     sampleProof: `Ledger Entries: ${p4b.vendorLedger.length}, Audit Logs: ${adminStore.auditLogs.length}`,
   });
 
@@ -458,7 +458,7 @@ export function runPhase5PreLaunchAudit(
     '2100-01-01T00:00:00.000Z'
   );
   const maturityEngineWorks =
-    balFuture.withdrawablePoisha === balNow.withdrawablePoisha &&
+    vendorLedgerRows.length > 0 && balFuture.withdrawablePoisha === balNow.withdrawablePoisha &&
     balFuture.lockedPoisha === balNow.lockedPoisha;
 
   checks.push({
@@ -494,7 +494,7 @@ export function runPhase5PreLaunchAudit(
     invariantRule:
       'public_customer DTO NEVER contains supplierCostPoisha, supplierProfitPoisha, supplierPayablePoisha, platformMarginPoisha',
     verifiedDetailBn:
-      'গ্রাহকের স্টোরফ্রন্ট পেজ এবং এপিআই রেসপন্স থেকে সাপ্লায়ারের কেনা দাম, কমিশন ও প্ল্যাটফর্ম মার্জিন সম্পূর্ণরূপে স্ট্রিপ করা হয়েছে।',
+      'পাবলিক রোলের নমুনা ফিল্ড তালিকা পরীক্ষা করা হয়েছে; এটি স্টোরফ্রন্ট এন্ডপয়েন্ট পরীক্ষা নয়।',
     sampleProof: `Stripped: [${publicInspection.strippedProductFields.join(', ')}]`,
   });
 
@@ -525,14 +525,14 @@ export function runPhase5PreLaunchAudit(
     checkId: 'CHK-06',
     category: 'rbac_security',
     titleBn:
-      'স্টাফ রোল (মার্কেটিং ও প্যাকেজিং) থেকে কেনা দাম ও নেট প্রফিট গোপনকরণ',
-    titleEn: 'Staff Role Supplier Cost & Net Profit Hiding',
+      'মার্কেটিং ম্যানেজারের নমুনা রেকর্ডে কেনা দাম ও নিট লাভ',
+    titleEn: 'Cost and profit fields in a marketing workspace sample',
     passed: staffSafe,
     severity: 'critical',
     invariantRule:
-      'marketing_manager & packaging_manager cannot read supplierCostPoisha, platformMarginPoisha, estimatedNetProfitPoisha',
+      'Sample marketing variant omits cost and margin; sample order omits estimated net profit',
     verifiedDetailBn:
-      'মার্কেটিং ও প্যাকেজিং ম্যানেজার অর্ডার এন্ট্রি ও প্যাকিং করতে পারেন, কিন্তু সাপ্লায়ারের কেনা দাম বা প্ল্যাটফর্মের নিট লাভ দেখতে পান না।',
+      'মার্কেটিং রোলের একটি ভ্যারিয়েন্ট ও একটি অর্ডার পরীক্ষা করা হয়েছে।',
     sampleProof: `marketing_manager variant keys: [${Object.keys(firstMarketingVariant ?? {}).join(', ')}]`,
   });
 
@@ -561,13 +561,13 @@ export function runPhase5PreLaunchAudit(
     titleBn:
       'ভেন্ডর ক্রস-টেন্যান্ট আইসোলেশন ও গ্রাহক ফোন/ঠিকানা মাস্কিং (PII Guard)',
     titleEn: 'Vendor Tenant Isolation & Customer PII Masking',
-    passed: vendorProductsOnlyOwn && vendorPiiMasked,
+    passed: Boolean(vendorSnap.products?.length) && vendorProductsOnlyOwn && vendorPiiMasked,
     severity: 'critical',
     invariantRule:
       'vendor sees ONLY own vendorId records && customer phone masked as 017****678',
     verifiedDetailBn:
-      'ভেন্ডর শুধুমাত্র নিজের প্রোডাক্ট ও লেজার দেখতে পান এবং গ্রাহকের মোবাইল নম্বর (`017****678`) ও বিস্তারিত ঠিকানা মাস্কড অবস্থায় থাকে।',
-    sampleProof: `Vendor Phone View: ${vendorOrderSample?.customerPhone ?? 'N/A'}, Address: ${vendorOrderSample?.streetAddress ?? 'N/A'}`,
+      'স্ন্যাপশটের পণ্যের মালিকানা ও একটি অর্ডারের ফোন/ঠিকানার মাস্ক পরীক্ষা করা হয়েছে।',
+    sampleProof: `Products: ${vendorSnap.products?.length ?? 0}, sample PII masked: ${vendorPiiMasked}`,
   });
 
   // 8. CHK-08: Mandatory TOTP 2FA, 5-Attempt Lockout & First-Login Gate
@@ -584,14 +584,14 @@ export function runPhase5PreLaunchAudit(
     checkId: 'CHK-08',
     category: 'rbac_security',
     titleBn:
-      'বাধ্যতামূলক প্রথম লগইন পাসওয়ার্ড রোটেশন, TOTP 2FA ও ৫-অ্যাটেম্পট লকআউট',
-    titleEn: 'Mandatory First-Login Gate, TOTP 2FA & 5-Attempt Lockout',
+      'নমুনা অ্যাকাউন্টের প্রথম লগইন গেট',
+    titleEn: 'First-login gate on a sample workspace snapshot',
     passed: gateEnforced,
     severity: 'high',
     invariantRule:
       'mustChangePassword || !totpEnrolled blocks workspace API with requiresFirstLoginGate=true',
     verifiedDetailBn:
-      'নতুন স্টাফ বা রিসেটকৃত ইউজার টেম্পোরারি পাসওয়ার্ড পরিবর্তন ও Google Authenticator 2FA চালু না করা পর্যন্ত কোনো এপিআই ডেটা পান না।',
+      'নমুনা স্ন্যাপশটে প্রথম লগইন গেট পরীক্ষা করা হয়েছে; TOTP বা লকআউট চালিয়ে দেখা হয়নি।',
     sampleProof: `${newStaffUserId} authorized=${String(newStaffSnap.authorized)}, requiresFirstLoginGate=${String(newStaffSnap.requiresFirstLoginGate)}`,
   });
 
@@ -618,7 +618,7 @@ export function runPhase5PreLaunchAudit(
     invariantRule:
       'BD_DISTRICTS.length === 64 && all rates in exact integer Poisha',
     verifiedDetailBn:
-      'বাংলাদেশের ৬৪টি জেলার প্রতিটির জন্য প্রথম ১ কেজি, অতিরিক্ত প্রতি কেজি এবং ডাক বিভাগ (BD Post) রেট পয়সায় কনফিগার করা আছে।',
+      'বাংলাদেশের ৬৪টি জেলার প্রথম ১ কেজি ও অতিরিক্ত প্রতি কেজি রেট পয়সায় কনফিগার করা আছে; BD Post রেট আলাদাভাবে পরীক্ষা করা হয়নি।',
     sampleProof: `Districts: ${districtRates.length}/64, Dhaka(1): ${districtRates[0]?.base1KgPoisha}p, Chattogram(2): ${districtRates[1]?.base1KgPoisha}p`,
   });
 
@@ -680,7 +680,7 @@ export function runPhase5PreLaunchAudit(
     invariantRule:
       'CustomerSafeSlipPartDTO excludes supplierCostPoisha, platformMarginPoisha & vendorCode',
     verifiedDetailBn:
-      'কাস্টমার ইনভয়েস (Part 1) এবং কুরিয়ার স্টিকার (Part 2)-এ কখনোই সাপ্লায়ারের নাম, কেনা দাম বা মার্জিন প্রিন্ট হয় না।',
+      'একটি নমুনা স্লিপের কাস্টমার DTO পরীক্ষা করা হয়েছে; প্রিন্ট করা PDF পরীক্ষা নয়।',
     sampleProof: `Slip Order: ${firstSlip?.orderNo ?? 'N/A'}, Courier: ${firstSlip?.customerAndCourierPart?.courierProvider ?? 'N/A'}`,
   });
 
@@ -692,12 +692,12 @@ export function runPhase5PreLaunchAudit(
   checks.push({
     checkId: 'CHK-12',
     category: 'honesty_ops',
-    titleBn: 'অটোমেশন ইঞ্জিন গ্লোবাল কিল-সুইচ ও ড্রাই-রান সেফটি গার্ড',
-    titleEn: 'Automation Global Kill-Switch & Dry-Run Guard',
+    titleBn: 'অটোমেশন রুল ও কিল-সুইচের কনফিগারেশন',
+    titleEn: 'Automation rules and kill-switch configuration',
     passed: rulesValid,
     severity: 'medium',
     invariantRule:
-      'automationKillSwitchActive halts all automated mutations immediately',
+      'At least one rule exists and the kill-switch state is boolean; no automation executed',
     verifiedDetailBn: `${p4c.automationRules.length}টি অটোমেশন রুল এবং গ্লোবাল কিল-সুইচ (${
       p4c.automationKillSwitchActive ? 'ACTIVE' : 'STANDBY'
     }) প্রস্তুত রয়েছে।`,
@@ -720,13 +720,13 @@ export function runPhase5PreLaunchAudit(
     category: 'honesty_ops',
     titleBn:
       'এক্সটার্নাল এপিআই অনেস্টি চেক (No Fake Success State — Free Fallback Active)',
-    titleEn: 'External API Credential Honesty & Free Fallback Verification',
+    titleEn: 'Credential badges match stored configuration',
     passed: honestyValid,
     severity: 'critical',
     invariantRule:
       'Unconfigured APIs explicitly report "Not Connected — Setup Guide"',
     verifiedDetailBn:
-      'কুরিয়ার, এসএমএস ও শিটস ইন্টিগ্রেশনে কী (Key) না থাকলে কখনোই ভুয়া "Connected" দেখায় না; স্পষ্টভাবে "Not Connected — Setup Guide" স্ট্যাটাস দেখায়।',
+      'এই নমুনা ক্রেডেনশিয়াল তালিকায় কনফিগার না থাকলে "Not Connected — Setup Guide" দেখা যায়; প্রোভাইডার সংযোগ বা অন্য পেজের ব্যাজ পরীক্ষা নয়।',
     sampleProof: creds
       .slice(0, 3)
       .map((c) => `${c.keyName}: ${c.statusBadgeBn}`)
@@ -885,7 +885,7 @@ export function simulateRoleFieldSanitization(
     return {
       roleSlug,
       roleLabelBn: 'কনসাইনমেন্ট ভেন্ডর (Supplier Portal)',
-      canAccessAdminErp: true,
+      canAccessAdminErp: false,
       exposedProductFields: [
         'variantId',
         'publicSku',

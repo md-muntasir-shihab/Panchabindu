@@ -8,6 +8,7 @@ import {
   Download,
   Edit3,
   FileSpreadsheet,
+  Printer,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ import {
 } from '@/lib/admin/order-management';
 import {
   buildCourierBulkExportBundle,
+  escapeCsvCell,
   PATHAO_BULK_CSV_HEADERS,
   STEADFAST_BULK_CSV_HEADERS,
   BD_POST_BULK_CSV_HEADERS,
@@ -46,6 +48,8 @@ import {
   Input,
 } from '@/components/ui/primitives';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
+import { CourierManifestDocument } from './courier-manifest';
+import { executeNativeSlipPrint } from './print-engine-panel';
 
 export interface CourierBulkCsvPanelProps {
   orders: Array<Partial<OrderGridRowDTO>>;
@@ -84,12 +88,13 @@ export function CourierBulkCsvPanel({
     siteSettings?.pathaoDefaultStoreName || 'Panchabindu Store'
   );
   const [showOnlyFlagged, setShowOnlyFlagged] = useState<boolean>(false);
-  const [forceIncludeFlagged, setForceIncludeFlagged] = useState<boolean>(true);
+  const [forceIncludeFlagged, setForceIncludeFlagged] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [copiedNotice, setCopiedNotice] = useState<boolean>(false);
   const [busyOrderNo, setBusyOrderNo] = useState<string | null>(null);
   const [syncingAll, setSyncingAll] = useState<boolean>(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
 
   // Inline Fix Row Drawer state
   const [editingOrder, setEditingOrder] = useState<Partial<OrderGridRowDTO> | null>(null);
@@ -110,6 +115,8 @@ export function CourierBulkCsvPanel({
   const [editCourierProvider, setEditCourierProvider] = useState<CourierProvider>('pathao');
   const idPrefix = useId();
   const copiedTimerRef = useRef<number | null>(null);
+  const manifestRef = useRef<HTMLDivElement>(null);
+  const [printingManifest, setPrintingManifest] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -162,6 +169,25 @@ export function CourierBulkCsvPanel({
     });
   }, [preview.previewRows, showOnlyFlagged, searchQuery]);
 
+  // Search and warning filters are part of the export scope, not just decoration.
+  const outputRows = displayedRows.filter((row) => forceIncludeFlagged || row.isReady);
+  const csvContent = `\uFEFF${preview.headers.join(',')}\r\n${outputRows.map((row) =>
+    preview.headers.map((header) => escapeCsvCell(row.values[header])).join(','),
+  ).join('\r\n')}`;
+
+  const handlePrintManifest = async () => {
+    if (!manifestRef.current || !outputRows.length || printingManifest) return;
+    setPrintingManifest(true);
+    setSyncNotice(null);
+    try {
+      await executeNativeSlipPrint({ printableEl: manifestRef.current, layoutMode: 'a4_3part', locale: 'bn' });
+    } catch (error) {
+      setSyncNotice(error instanceof Error ? error.message : 'ম্যানিফেস্ট প্রিন্ট করা যায়নি।');
+    } finally {
+      setPrintingManifest(false);
+    }
+  };
+
   const toggleStatus = (status: OrderStatus) => {
     setSelectedStatuses((prev) =>
       prev.includes(status) ? prev.filter((s) => s !== status) : [...prev, status]
@@ -169,6 +195,7 @@ export function CourierBulkCsvPanel({
   };
 
   const openFixRowModal = (orderNo: string) => {
+    setEditError(null);
     const found = normalizedOrders.find((o) => o.orderNo === orderNo);
     if (!found) return;
     const geo = resolveCourierGeoForAddress({
@@ -199,10 +226,10 @@ export function CourierBulkCsvPanel({
         'Panchabindu Store'
     );
     setEditItemType(found.pathaoItemType || 'parcel');
-    setEditWeightGrams(found.totalWeightGrams || 500);
-    setEditSpecialInstruction(
-      found.specialInstruction || found.internalStaffNote || ''
-    );
+    const safeSeed = preview.previewRows.find((row) => row.orderNo === orderNo)?.editSeed;
+    setEditWeightGrams(safeSeed?.totalWeightGrams ?? found.totalWeightGrams ?? 500);
+    // Delivery-facing text must never be populated from private staff notes.
+    setEditSpecialInstruction(safeSeed?.specialInstruction ?? found.specialInstruction ?? found.customerNote ?? '');
     setEditBdPostServiceType(
       normalizeBdPostServiceType(
         found.bdPostServiceType,
@@ -261,7 +288,8 @@ export function CourierBulkCsvPanel({
   };
 
   const handleSaveFixedRow = async () => {
-    if (!editingOrder?.orderNo) return;
+    if (!editingOrder?.orderNo || busyOrderNo) return;
+    setEditError(null);
     setBusyOrderNo(editingOrder.orderNo);
     try {
       await onExecuteOperation({
@@ -284,13 +312,16 @@ export function CourierBulkCsvPanel({
         autoSyncGeo: false,
       });
       setEditingOrder(null);
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : 'সংশোধন সংরক্ষণ করা যায়নি।');
     } finally {
       setBusyOrderNo(null);
     }
   };
 
   const handleAutoSyncAllOrders = async () => {
-    const targetOrderNos = preview.previewRows.map((r: CourierPreviewRow) => r.orderNo);
+    if (syncingAll) return;
+    const targetOrderNos = displayedRows.map((r: CourierPreviewRow) => r.orderNo);
     if (targetOrderNos.length === 0) {
       // The server treats a missing list as "every order"; never escalate an empty
       // preview into a full-catalogue geo overwrite.
@@ -307,6 +338,8 @@ export function CourierBulkCsvPanel({
         orderNos: targetOrderNos,
         overwriteExisting: true,
       });
+    } catch (error) {
+      setSyncNotice(error instanceof Error ? error.message : 'কুরিয়ারের তথ্য সিঙ্ক করা যায়নি।');
     } finally {
       setSyncingAll(false);
     }
@@ -315,7 +348,7 @@ export function CourierBulkCsvPanel({
   const handleCopyCsv = async () => {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       try {
-        await navigator.clipboard.writeText(preview.csvContent);
+        await navigator.clipboard.writeText(csvContent);
         setCopiedNotice(true);
         if (copiedTimerRef.current !== null) {
           window.clearTimeout(copiedTimerRef.current);
@@ -325,14 +358,15 @@ export function CourierBulkCsvPanel({
           copiedTimerRef.current = null;
         }, 2500);
       } catch {
-        // Ignore clipboard denial
+        setSyncNotice('ক্লিপবোর্ডে কপি করা যায়নি। CSV ডাউনলোড করুন।');
       }
     }
   };
 
   const handleDownloadCsv = () => {
     if (typeof window === 'undefined') return;
-    const blob = new Blob([preview.csvContent], {
+    if (!outputRows.length) return;
+    const blob = new Blob([csvContent], {
       type: 'text/csv;charset=utf-8;',
     });
     const url = URL.createObjectURL(blob);
@@ -377,7 +411,7 @@ export function CourierBulkCsvPanel({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 [&_input:not([type=checkbox])]:text-base [&_select]:text-base lg:[&_input:not([type=checkbox])]:text-sm lg:[&_select]:text-sm [&_h3+span_button]:min-h-[44px] [&_h3+span_button]:min-w-[44px]">
       {/* Header & Format Selector */}
       <Card padding={compact ? 'sm' : 'md'} className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
@@ -400,7 +434,11 @@ export function CourierBulkCsvPanel({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => void handlePrintManifest()} disabled={printingManifest || !outputRows.length}>
+              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
+              {printingManifest ? 'প্রস্তুত হচ্ছে…' : `A4 ম্যানিফেস্ট প্রিন্ট (${outputRows.length})`}
+            </Button>
             <Button
               size="sm"
               variant="secondary"
@@ -410,18 +448,20 @@ export function CourierBulkCsvPanel({
               <Sparkles className="mr-1.5 h-3.5 w-3.5" />
               {syncingAll
                 ? 'সিঙ্ক হচ্ছে...'
-                : 'সব অর্ডারে জেলা/উপজেলা → পোস্টকোড ও Pathao Zone অটো-সিঙ্ক'}
+                : `দৃশ্যমান ${displayedRows.length}টি অর্ডারের এলাকা অটো-সিঙ্ক`}
             </Button>
-            <Button size="sm" variant="secondary" onClick={() => void handleCopyCsv()}>
+            <Button size="sm" variant="secondary" disabled={!outputRows.length} onClick={() => void handleCopyCsv()}>
               <Copy className="mr-1.5 h-3.5 w-3.5" />
               {copiedNotice ? 'CSV কপি হয়েছে ✓' : 'CSV টেক্সট কপি'}
             </Button>
-            <Button size="sm" variant="primary" onClick={handleDownloadCsv}>
+            <Button size="sm" variant="primary" disabled={!outputRows.length} className="max-w-full whitespace-normal break-all" onClick={handleDownloadCsv}>
               <Download className="mr-1.5 h-3.5 w-3.5" />
-              ডাউনলোড .CSV ({preview.filename})
+              ডাউনলোড .CSV ({outputRows.length} অর্ডার)
             </Button>
           </div>
         </div>
+
+        <p className="text-xs text-muted">শুধু দৃশ্যমান সারিগুলো ডাউনলোড ও ম্যানিফেস্টে থাকবে। অসম্পূর্ণ সারি ডিফল্টভাবে বাদ থাকে। অভ্যন্তরীণ নোট, সরবরাহ খরচ বা লাভ কুরিয়ারকে দেওয়া হবে না।</p>
 
         {syncNotice && (
           <p role="status" className="text-xs font-semibold text-danger">
@@ -431,11 +471,12 @@ export function CourierBulkCsvPanel({
 
         {/* Format Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-[var(--radius-sm)] border border-border bg-bg p-1">
+          <div role="group" aria-label="Courier CSV format" className="flex min-w-0 flex-wrap rounded-[var(--radius-sm)] border border-border bg-bg p-1">
             <button
               type="button"
               onClick={() => setFormat('pathao')}
-              className={`px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+              aria-pressed={format === 'pathao'}
+              className={`min-h-[44px] px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 format === 'pathao'
                   ? 'bg-ink text-bg'
                   : 'text-muted hover:text-ink'
@@ -446,7 +487,8 @@ export function CourierBulkCsvPanel({
             <button
               type="button"
               onClick={() => setFormat('steadfast')}
-              className={`px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+              aria-pressed={format === 'steadfast'}
+              className={`min-h-[44px] px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 format === 'steadfast'
                   ? 'bg-ink text-bg'
                   : 'text-muted hover:text-ink'
@@ -457,7 +499,8 @@ export function CourierBulkCsvPanel({
             <button
               type="button"
               onClick={() => setFormat('bd_post')}
-              className={`px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+              aria-pressed={format === 'bd_post'}
+              className={`min-h-[44px] px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 format === 'bd_post'
                   ? 'bg-ink text-bg'
                   : 'text-muted hover:text-ink'
@@ -577,7 +620,7 @@ export function CourierBulkCsvPanel({
                   type="button"
                   aria-label="অনুসন্ধান মুছুন"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[32px] min-w-[32px] inline-flex items-center justify-center text-xs text-muted hover:text-ink cursor-pointer"
+                  className="absolute right-0 top-1/2 -translate-y-1/2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-xs text-muted hover:text-ink cursor-pointer"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -613,14 +656,14 @@ export function CourierBulkCsvPanel({
               onClick={() =>
                 setSelectedStatuses(ALL_STATUSES.map((s) => s.value))
               }
-              className="text-[11px] underline text-muted hover:text-ink cursor-pointer"
+              className="min-h-[44px] px-2 text-[11px] underline text-muted hover:text-ink cursor-pointer"
             >
               সব সিলেক্ট
             </button>
             <button
               type="button"
               onClick={() => setSelectedStatuses(['confirmed', 'packed'])}
-              className="text-[11px] underline text-muted hover:text-ink cursor-pointer"
+              className="min-h-[44px] px-2 text-[11px] underline text-muted hover:text-ink cursor-pointer"
             >
               ডিফল্ট (Confirmed + Packed)
             </button>
@@ -744,7 +787,8 @@ export function CourierBulkCsvPanel({
                           <button
                             type="button"
                             onClick={() => openFixRowModal(row.orderNo)}
-                            className="inline-flex items-center gap-1 border border-border bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink hover:bg-ink hover:text-bg cursor-pointer"
+                              aria-label={`ঠিক করুন — কুরিয়ার তথ্য ${row.orderNo}`}
+                              className="inline-flex min-h-[44px] items-center gap-1 border border-border bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink hover:bg-ink hover:text-bg cursor-pointer"
                           >
                             <Edit3 className="h-3 w-3" />
                             ঠিক করুন
@@ -771,7 +815,6 @@ export function CourierBulkCsvPanel({
                         return (
                           <td
                             key={header}
-                            onClick={() => openFixRowModal(row.orderNo)}
                             className={`cursor-pointer border-r border-border px-3 py-2 font-mono text-xs transition ${
                               cellRed
                                 ? 'bg-danger/20 font-bold text-danger ring-1 ring-inset ring-danger'
@@ -783,6 +826,7 @@ export function CourierBulkCsvPanel({
                                 : val
                             }
                           >
+                            <button type="button" onClick={() => openFixRowModal(row.orderNo)} aria-label={`${header}: ${val || 'Missing'} — ${row.orderNo}`} className="min-h-[44px] w-full text-left">
                             {cellRed ? (
                               <div className="flex items-center justify-between gap-2">
                                 <span>{val || 'MISSING (*)'}</span>
@@ -793,6 +837,7 @@ export function CourierBulkCsvPanel({
                                 {val}
                               </span>
                             )}
+                            </button>
                           </td>
                         );
                       })}
@@ -804,6 +849,12 @@ export function CourierBulkCsvPanel({
           </table>
         </div>
       </Card>
+
+      <div hidden aria-hidden="true">
+        <div ref={manifestRef}>
+          <CourierManifestDocument rows={outputRows} locale="bn" brandName={siteSettings?.brandNameBn || siteSettings?.brandNameEn || 'Panchabindu'} format={format} />
+        </div>
+      </div>
 
       {/* Inline Fix Courier & Geo Sheet */}
       <ResponsiveSheet
@@ -819,6 +870,7 @@ export function CourierBulkCsvPanel({
       >
         {editingOrder && (
           <div className="space-y-4 text-xs">
+            {editError && <p role="alert" className="rounded-[var(--radius-md)] border border-danger/40 bg-danger/10 p-3 font-semibold text-ink">{editError}</p>}
             {editingOrder.courierReadiness &&
               !editingOrder.courierReadiness.isReady && (
                 <div className="border border-danger bg-danger/10 p-3 text-xs text-danger">
