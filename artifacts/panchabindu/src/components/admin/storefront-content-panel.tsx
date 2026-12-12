@@ -413,7 +413,7 @@ export function StorefrontContentPanel({
         {isHeroImage && (
           <div className="flex items-start gap-1.5 text-xs text-muted leading-relaxed">
             <CircleAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>{bn ? 'অবশ্যই ১৬০০ × ৯০০ পিক্সেল (১৬:৯), JPG, PNG বা WebP, সর্বোচ্চ ৫ MB। এই মাপেই পুরো ছবি সব ডিভাইসে দেখা যাবে। URL দিয়ে যোগ করা পুরোনো ছবির মাপ যাচাই করা হয় না।' : 'Exactly 1600 × 900 pixels (16:9), JPG, PNG or WebP, up to 5 MB. This keeps the whole image visible on every device. Existing images added by URL are not size-checked.'}</span>
+            <span>{bn ? 'আপলোডের জন্য ছবির মাপ অবশ্যই ১৬০০ × ৯০০ পিক্সেল (১৬:৯), JPG, PNG বা WebP এবং সর্বোচ্চ ৫ MB হতে হবে। পুরো ছবি না কেটে দেখানো হয়; ব্যানারের মাপ ডিভাইসভেদে আলাদা হওয়ায় ছবির পাশে বা উপরে-নিচে ফাঁকা জায়গা থাকতে পারে। সরাসরি URL দিয়ে যোগ করা ছবির মাপ যাচাই করা হয় না।' : 'Uploads must be exactly 1600 × 900 pixels (16:9), JPG, PNG or WebP, and no larger than 5 MB. The whole image is shown without cropping; because the banner shape varies by device, space may appear beside or above and below the image. Images added directly by URL are not size-checked.'}</span>
           </div>
         )}
         {isHeroImage && heroUploadError?.path === path.join('.') && (

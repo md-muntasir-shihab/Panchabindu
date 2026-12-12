@@ -51,9 +51,18 @@ test('the row height is owned by a ratio box, not by either column', () => {
   assert.match(media, /absolute/);
 });
 
-test('the same 16:9 canvas is used at every width', () => {
-  assert.match(styles, /\.hero-carousel \.hero-carousel-body \{ aspect-ratio: 16 \/ 9;/);
-  assert.equal((styles.match(/\.hero-carousel \.hero-carousel-body \{[^}]*aspect-ratio:/g) ?? []).length, 1);
+test('the previous responsive sizes are based on the carousel width', () => {
+  for (const [query, ratio] of [
+    ['min-width: 1024px', '6.6'],
+    ['min-width: 640px) and (max-width: 1023.98px', '13'],
+    ['max-width: 639.98px', '19'],
+    ['max-width: 359.98px', '23'],
+  ]) {
+    const block = styles.split(`@container hero (${query})`)[1]?.split('}')[0] ?? '';
+    assert.ok(block.includes(`aspect-ratio: 16 / ${ratio};`), `${query}: ${ratio}`);
+  }
+  const homepage = fs.readFileSync(path.join(root, 'artifacts/panchabindu/src/components/storefront/homepage-client.tsx'), 'utf8');
+  assert.doesNotMatch(homepage, /hero-full-bleed/);
 });
 
 test('no viewport min-height can reintroduce a content-driven banner height', () => {
@@ -109,5 +118,7 @@ test('the action has a fixed separate slot and the admin validates the upload', 
   assert.match(styles, /\.hero-carousel \.hero-cta \{ flex: none; margin-top: auto;/);
   assert.match(admin, /dimensions.width !== 1600 \|\| dimensions.height !== 900/);
   assert.match(admin, /form.set\('purpose', 'hero'\)/);
+  assert.match(admin, /ব্যানারের মাপ ডিভাইসভেদে আলাদা/);
+  assert.match(admin, /Images added directly by URL are not size-checked/);
   assert.match(route, /processHeroImage/);
 });
