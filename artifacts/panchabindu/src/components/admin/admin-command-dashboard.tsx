@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Clock3,
   Gauge,
+  ImagePlus,
   Inbox,
   LayoutDashboard,
   MessageSquare,
@@ -206,6 +207,8 @@ export interface AdminCommandDashboardProps {
   onOpenOrderStatus: (status: string) => void;
   onOpenOrderQueue: (action: string) => void;
   onOpenCustomerInbox?: () => void;
+  /** Jump straight to the homepage hero-banner upload section of the store editor. */
+  onOpenHeroBannerEditor?: () => void;
   onExecuteOrderAction?: (payload: {
     orderNos: string[];
     actionType: 'update_status' | 'log_call_attempt';
@@ -692,6 +695,7 @@ export function AdminCommandDashboard({
   nextActionLabels = {},
   onRefresh,
   onNavigate,
+  onOpenHeroBannerEditor,
   onOpenOrderStatus,
   onOpenOrderQueue,
   onOpenCustomerInbox,
@@ -1301,7 +1305,7 @@ export function AdminCommandDashboard({
 
           {/* Super Admin Executive Attention Bar + Governance Notices */}
           {isSuperAdmin && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
               <button
                 type="button"
                 onClick={() => (onOpenCustomerInbox ? onOpenCustomerInbox() : onNavigate('messaging_hub'))}
@@ -1353,13 +1357,25 @@ export function AdminCommandDashboard({
               <button
                 type="button"
                 onClick={() => onNavigate('crm_contacts')}
-                className="min-h-[68px] p-3 text-left border border-border rounded-[var(--radius-md)] bg-surface hover:border-ink transition-colors cursor-pointer flex items-center justify-between gap-2 col-span-2 sm:col-span-1"
+                className="min-h-[68px] p-3 text-left border border-border rounded-[var(--radius-md)] bg-surface hover:border-ink transition-colors cursor-pointer flex items-center justify-between gap-2"
               >
                 <div className="min-w-0">
                   <span className="block text-[11px] text-muted truncate">{bn ? 'পরিত্যক্ত কার্ট' : 'Abandoned Carts'}</span>
                   <span className="font-mono text-lg font-bold text-ink tabular-nums">{formatLocaleNumber(pendingAbandonedCartsCount, locale)}</span>
                 </div>
                 <ShoppingCart className="w-4 h-4 text-muted shrink-0" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => (onOpenHeroBannerEditor ? onOpenHeroBannerEditor() : onNavigate('control_center'))}
+                className="min-h-[68px] p-3 text-left border border-border rounded-[var(--radius-md)] bg-surface hover:border-ink transition-colors cursor-pointer flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <span className="block text-[11px] text-muted truncate">{bn ? 'হোমপেজ ব্যানার' : 'Homepage banner'}</span>
+                  <span className="block text-xs font-semibold text-ink">{bn ? 'ছবি আপলোড করুন' : 'Upload image'}</span>
+                </div>
+                <ImagePlus className="w-4 h-4 text-muted shrink-0" aria-hidden="true" />
               </button>
             </div>
           )}

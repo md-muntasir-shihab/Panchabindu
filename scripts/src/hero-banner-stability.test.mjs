@@ -122,3 +122,23 @@ test('the action has a fixed separate slot and the admin validates the upload', 
   assert.match(admin, /Images added directly by URL are not size-checked/);
   assert.match(route, /processHeroImage/);
 });
+
+test('the banner editor is one click from the dashboard and reachable by deep link', () => {
+  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+  const dashboard = read('artifacts/panchabindu/src/components/admin/admin-command-dashboard.tsx');
+  const client = read('artifacts/panchabindu/src/components/admin/admin-erp-client.tsx');
+  const control = read('artifacts/panchabindu/src/components/admin/phase4c-panels.tsx');
+  const admin = read('artifacts/panchabindu/src/components/admin/storefront-content-panel.tsx');
+
+  // Admins could not find the upload form: it sat in System → Control Center → Store design →
+  // a collapsed "Hero banners" section. A dashboard tile and a hash link now land on it.
+  assert.match(dashboard, /onOpenHeroBannerEditor/);
+  assert.match(dashboard, /হোমপেজ ব্যানার/);
+  assert.match(client, /#hero-banners/);
+  assert.match(client, /storefrontFocus/);
+  assert.match(control, /initialSection=\{storefrontFocus\}/);
+  // The requested section opens itself and scrolls into view instead of staying collapsed.
+  assert.match(admin, /store-section-\$\{initialSection\}/);
+  assert.match(admin, /open=\{openSections\[key\] \?\? false\}/);
+  assert.match(admin, /scrollIntoView\(\{ behavior: 'smooth', block: 'start' \}\)/);
+});

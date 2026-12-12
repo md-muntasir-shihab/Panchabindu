@@ -642,6 +642,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const [payoutsOpenCreateMode, setPayoutsOpenCreateMode] = React.useState<'request' | 'direct' | null>(null);
   const [messagingSubTab, setMessagingSubTab] = React.useState<MessagingHubSubTab>('customer');
   const [focusedInquiryId, setFocusedInquiryId] = React.useState<string | null>(null);
+  const [storefrontFocus, setStorefrontFocus] = React.useState<string | null>(null);
   const [openNavGroups, setOpenNavGroups] = React.useState<string[]>(['overview', 'settings']);
   React.useEffect(() => {
     const group = ADMIN_NAV_GROUPS.find((entry) => entry.keys.includes(activeTab));
@@ -2383,6 +2384,30 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   // ============================================================================
   const currentUser = snapshot.currentUser;
   const isSuperAdmin = currentUser.roleSlug === 'super_admin';
+
+  // Deep link: /admin#hero-banners opens the homepage banner editor instead of making admins
+  // hunt through System → Control Center → Store design → a collapsed "Hero banners" section.
+  React.useEffect(() => {
+    if (!isSuperAdmin || typeof window === 'undefined') return;
+    if (window.location.hash !== '#hero-banners') return;
+    setStorefrontFocus('heroBanners');
+    setActiveTab('control_center');
+  }, [isSuperAdmin]);
+
+  const openHeroBannerEditor = React.useCallback(() => {
+    setStorefrontFocus('heroBanners');
+    setActiveTab('control_center');
+    setOpenNavGroups((open) => (open.includes('settings') ? open : [...open, 'settings']));
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}#hero-banners`
+      );
+    }
+  }, []);
+
+  const clearStorefrontFocus = React.useCallback(() => setStorefrontFocus(null), []);
   const isVendor = currentUser.roleSlug === 'vendor';
   const orders = snapshot.orders ?? [];
   const activeDetailsOrder = detailsSheetState
@@ -3535,6 +3560,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               setMessagingSubTab('customer');
               setActiveTab('messaging_hub');
             }}
+            onOpenHeroBannerEditor={openHeroBannerEditor}
             onExecuteOrderAction={(payload) => executeGridAction(payload)}
             onOpenDispatchSheet={(orderNo) => {
               const target = orders.find((o) => o.orderNo === orderNo);
@@ -4540,6 +4566,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             backupSnapshots={snapshot.phase6Overview?.backupSnapshots ?? []}
             onRefreshWorkspace={fetchWorkspace}
             locale={locale}
+            initialTab={storefrontFocus ? 'storefront' : undefined}
+            storefrontFocus={storefrontFocus}
+            onStorefrontFocusHandled={clearStorefrontFocus}
           />
           </React.Suspense>
         )}

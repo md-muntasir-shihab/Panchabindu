@@ -154,9 +154,14 @@ function ImagePreview({ src, label, bn }: { src: string; label: string; bn: bool
 export function StorefrontContentPanel({
   siteSettings,
   onRefresh,
+  initialSection = null,
+  onSectionRequestHandled,
 }: {
   siteSettings: SiteSettingsRecord;
   onRefresh: () => Promise<void>;
+  /** Section to open and scroll to when the panel is reached from a shortcut (e.g. hero banners). */
+  initialSection?: string | null;
+  onSectionRequestHandled?: () => void;
 }) {
   const locale = useLocaleStore((s) => s.adminLocale);
   const bn = locale === 'bn';
@@ -166,6 +171,28 @@ export function StorefrontContentPanel({
   const [newSlug, setNewSlug] = React.useState('');
   const [dirty, setDirty] = React.useState(false);
   const [heroUploadError, setHeroUploadError] = React.useState<{ path: string; message: string } | null>(null);
+  // Hero banners stay open: that is the section admins open this page for. A shortcut may
+  // additionally request another section, which opens (and scrolls to) that one too.
+  const [openSections, setOpenSections] = React.useState<Record<string, boolean>>(() => ({
+    heroBanners: true,
+    ...(initialSection ? { [initialSection]: true } : {}),
+  }));
+  const sectionHandledRef = React.useRef(onSectionRequestHandled);
+  sectionHandledRef.current = onSectionRequestHandled;
+
+  // A shortcut (dashboard tile, /admin#hero-banners) opens the banner editor directly instead of
+  // dropping the user at the top of a long settings page with every section collapsed.
+  React.useEffect(() => {
+    if (!initialSection) return;
+    setOpenSections((current) => ({ ...current, [initialSection]: true }));
+    const timer = window.setTimeout(() => {
+      document
+        .getElementById(`store-section-${initialSection}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      sectionHandledRef.current?.();
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [initialSection]);
 
   const label = (key: string) => {
     if (labels[key]) return labels[key][bn ? 0 : 1];
@@ -486,6 +513,11 @@ export function StorefrontContentPanel({
   const entries = Object.entries(draft).filter(([key]) => !hiddenTopKeys.has(key));
   const scalarEntries = entries.filter(([, v]) => typeof v !== 'object' || v === null);
   const objectEntries = entries.filter(([, v]) => typeof v === 'object' && v !== null);
+  // Hero banners are the section admins come here for most often: keep them first, not buried.
+  const orderedObjectEntries = [
+    ...objectEntries.filter(([key]) => key === 'heroBanners'),
+    ...objectEntries.filter(([key]) => key !== 'heroBanners'),
+  ];
 
   return (
     <section className="rounded-[var(--radius-md)] border border-border bg-surface p-4 sm:p-6 space-y-5">
@@ -542,7 +574,7 @@ export function StorefrontContentPanel({
 
         {/* Collapsible Section Editors */}
         <div className="space-y-3">
-          {objectEntries.map(([key, value]) => {
+          {orderedObjectEntries.map(([key, value]) => {
             const count = Array.isArray(value)
               ? value.length
               : key === 'legalPages' && value && typeof value === 'object'
@@ -551,7 +583,15 @@ export function StorefrontContentPanel({
             return (
               <details
                 key={key}
-                className="rounded-[var(--radius-md)] border border-border bg-bg p-4"
+                id={`store-section-${key}`}
+                open={openSections[key] ?? false}
+                onToggle={(event) => {
+                  const isOpen = event.currentTarget.open;
+                  setOpenSections((current) =>
+                    current[key] === isOpen ? current : { ...current, [key]: isOpen }
+                  );
+                }}
+                className="rounded-[var(--radius-md)] border border-border bg-bg p-4 scroll-mt-24"
               >
                 <summary className="cursor-pointer min-h-[44px] lg:min-h-[36px] flex items-center justify-between gap-2 font-semibold text-sm text-ink">
                   <span>{label(key)}</span>
