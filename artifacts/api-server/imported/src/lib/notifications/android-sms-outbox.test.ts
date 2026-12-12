@@ -7,6 +7,7 @@ import type { ActorSecurityContext } from '../../types/permissions';
 
 // This process reads and writes a disposable local fixture only; it never calls the gateway.
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-sms-outbox-'));
+const originalCwd = process.cwd();
 process.chdir(fixture);
 process.env.NODE_ENV = 'test';
 process.env.PANCHABINDU_PERSISTENCE = 'json';
@@ -85,4 +86,4 @@ test('cancelling before claim prevents dispatch', async () => {
   await assert.rejects(tx(() => claimQueuedSms(actor, entry.id)), /SMS_NOT_QUEUED/);
 });
 
-test.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+test.after(() => { process.chdir(originalCwd); fs.rmSync(fixture, { recursive: true, force: true }); });

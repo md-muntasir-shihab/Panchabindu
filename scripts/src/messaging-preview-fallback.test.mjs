@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { loginAdmin, useServer } from './admin-test-helpers.mjs';
 
 // MSG-01 regression: preview_order_message must fail for an unknown orderNo
 // instead of silently falling back to erpState.orders[0] — which rendered a
@@ -7,26 +8,28 @@ import assert from 'node:assert/strict';
 // MSG-02 regression: template fallback — an invalid eventKey must be rejected
 // instead of rendering messageTemplates[0].
 
-const BASE = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000';
+const server = useServer({ label: 'messaging-preview' });
+let adminSession;
 
 async function getAdminContext() {
+  const BASE = server.baseUrl;
+  adminSession ??= loginAdmin(BASE);
+  const session = await adminSession;
   const res = await fetch(`${BASE}/api/admin/workspace`, {
-    headers: { Origin: BASE },
+    headers: { Origin: BASE, Cookie: session.cookie },
   });
   assert.equal(res.status, 200, `Expected 200 from GET /api/admin/workspace, got ${res.status}`);
   const data = await res.json();
   assert.equal(data.authorized, true, 'Admin workspace must be authorized in preview');
-  const setCookie = res.headers.get('set-cookie') || '';
-  const cookiePair = setCookie.split(';')[0] || '';
   return {
-    csrfToken: data.csrfToken || '',
-    cookie: cookiePair,
+    csrfToken: session.csrfToken,
+    cookie: session.cookie,
     orders: data.orders ?? [],
   };
 }
 
 function buildHeaders(ctx) {
-  const headers = { Origin: BASE, 'Content-Type': 'application/json' };
+  const headers = { Origin: server.baseUrl, 'Content-Type': 'application/json' };
   if (ctx.csrfToken) headers['x-csrf-token'] = ctx.csrfToken;
   if (ctx.cookie) headers['Cookie'] = ctx.cookie;
   return headers;
@@ -36,7 +39,7 @@ test('MSG-01: preview_order_message rejects an unknown orderNo instead of fallin
   const ctx = await getAdminContext();
   assert.ok(ctx.orders.length >= 1, 'Preview must seed at least one order');
 
-  const res = await fetch(`${BASE}/api/admin/workspace`, {
+  const res = await fetch(`${server.baseUrl}/api/admin/workspace`, {
     method: 'POST',
     headers: buildHeaders(ctx),
     body: JSON.stringify({
@@ -58,7 +61,7 @@ test('MSG-01 (guard parity): preview_order_message still renders for a real orde
   const orderNo = ctx.orders[0].orderNo;
   assert.ok(orderNo, 'Seeded order must have an orderNo');
 
-  const res = await fetch(`${BASE}/api/admin/workspace`, {
+  const res = await fetch(`${server.baseUrl}/api/admin/workspace`, {
     method: 'POST',
     headers: buildHeaders(ctx),
     body: JSON.stringify({
@@ -78,7 +81,7 @@ test('MSG-02: preview_order_message rejects an invalid eventKey instead of falli
   assert.ok(ctx.orders.length >= 1, 'Preview must seed at least one order');
   const orderNo = ctx.orders[0].orderNo;
 
-  const res = await fetch(`${BASE}/api/admin/workspace`, {
+  const res = await fetch(`${server.baseUrl}/api/admin/workspace`, {
     method: 'POST',
     headers: buildHeaders(ctx),
     body: JSON.stringify({

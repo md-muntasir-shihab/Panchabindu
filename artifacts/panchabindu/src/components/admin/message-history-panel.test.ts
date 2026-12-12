@@ -67,12 +67,14 @@ test('the custom-message composer is everyone; the Android SIM send is super-adm
   assert.match(staffView, /id="history-composer"/);
   assert.match(staffView, /id="history-compose-phone"/);
   assert.match(staffView, /WhatsApp/);
-  assert.doesNotMatch(staffView, /aria-label="Android SIM দিয়ে পাঠান"/);
+  assert.doesNotMatch(staffView, /aria-label="SIM দিয়ে পাঠান \(Android\)"/);
   assert.match(staffView, /মেসেজ পাঠানো শুধু Super Admin/);
 
   const adminView = await renderPanel({ isSuperAdmin: true });
   assert.match(adminView, /id="history-composer"/);
-  assert.match(adminView, /aria-label="Android SIM দিয়ে পাঠান"/);
+  assert.match(adminView, /aria-label="SIM দিয়ে পাঠান \(Android\)"/);
+  assert.match(adminView, /history-consent-evidence/);
+  assert.match(adminView, /aria-disabled="true"/);
 });
 
 test('empty preview logs show a designed empty state', async () => {

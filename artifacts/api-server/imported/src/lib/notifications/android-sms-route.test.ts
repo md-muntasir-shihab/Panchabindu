@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-sms-route-'));
+const originalCwd = process.cwd();
 process.chdir(fixture);
 process.env.NODE_ENV = 'test';
 process.env.PANCHABINDU_PERSISTENCE = 'json';
@@ -108,4 +109,4 @@ test('background worker is opt-in, authenticated, and claims only once', async (
   } finally { globalThis.fetch = previous; }
   assert.equal((await POST(req('POST', { action: 'set_background', enabled: false }, admin.token, admin.csrfToken))).status, 200);
 });
-test.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+test.after(() => { process.chdir(originalCwd); fs.rmSync(fixture, { recursive: true, force: true }); });

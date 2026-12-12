@@ -6,6 +6,7 @@ import test from 'node:test';
 
 // Disposable local fixture only; no real gateway call is ever made (global fetch is mocked).
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-sms-order-status-'));
+const originalCwd = process.cwd();
 process.chdir(fixture);
 process.env.NODE_ENV = 'test';
 process.env.PANCHABINDU_PERSISTENCE = 'json';
@@ -127,5 +128,6 @@ test('disabling automation queues and sends nothing', async () => {
 
 test.after(() => {
   globalThis.fetch = originalFetch;
+  process.chdir(originalCwd);
   fs.rmSync(fixture, { recursive: true, force: true });
 });

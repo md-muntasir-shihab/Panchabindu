@@ -108,11 +108,13 @@ function CustomerInquiryDetail({
   users,
   locale,
   onRefresh,
+  onCompose,
 }: {
   inquiry: CustomerInquiryRecord;
   users: SanitizedAdminUserDTO[];
   locale: 'bn' | 'en';
   onRefresh: () => Promise<void>;
+  onCompose: (phone: string) => void;
 }) {
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
@@ -224,6 +226,9 @@ function CustomerInquiryDetail({
             <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             WhatsApp
           </a>
+          <Button type="button" size="sm" variant="outline" onClick={() => onCompose(bdPhone)}>
+            {t('মেসেজ লিখুন', 'Compose message')}
+          </Button>
           <span className="text-[11px] text-muted">
             {t(
               'বাইরের অ্যাপে খুলবে; স্বয়ংক্রিয়ভাবে কোনো মেসেজ যায় না।',
@@ -354,6 +359,12 @@ export function MessagingHubPanel({
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
 
   const [subTab, setSubTab] = React.useState<MessagingHubSubTab>(initialSubTab);
+  const [customerComposePhone, setCustomerComposePhone] = React.useState<string | null>(null);
+  const customerComposeRequest = React.useMemo(
+    () => customerComposePhone ? { phone: customerComposePhone, text: '' } : null,
+    [customerComposePhone]
+  );
+  React.useEffect(() => { if (logsCompose) setCustomerComposePhone(null); }, [logsCompose]);
 
   // Customer inbox state
   const [customerSearch, setCustomerSearch] = React.useState('');
@@ -853,7 +864,7 @@ export function MessagingHubPanel({
           isSuperAdmin={isSuperAdmin}
           messageLogs={messageLogs}
           inquiries={inquiries}
-          composeRequest={logsCompose}
+          composeRequest={customerComposeRequest ?? logsCompose}
         />
       )}
 
@@ -964,6 +975,7 @@ export function MessagingHubPanel({
                     users={users}
                     locale={locale}
                     onRefresh={onRefreshWorkspace}
+                    onCompose={(phone) => { setSubTab('logs'); setCustomerComposePhone(phone); }}
                   />
                 )}
               </div>
@@ -1439,7 +1451,7 @@ export function MessagingHubPanel({
             )}
           </Card>
 
-          {isSuperAdmin && <SmsGatewayPanel locale={locale} />}
+          {isSuperAdmin && <SmsGatewayPanel locale={locale} mode="operations" />}
 
           {/* Editable message templates (super admin only) */}
           {isSuperAdmin && messageTemplates.length > 0 && (
@@ -1459,6 +1471,11 @@ export function MessagingHubPanel({
                   {MESSAGE_TEMPLATE_PLACEHOLDERS.join(' ')}
                 </p>
               </div>
+              <div className="rounded-xl border border-border bg-surface p-4 text-xs text-ink space-y-2">
+                <p className="font-bold">{t('টেমপ্লেট ব্যবহারের ধাপ', 'How templates work')}</p>
+                <p>{t('১. ইভেন্ট বাছুন → ২. বাংলা/ইংরেজি লেখা লিখুন → ৩. প্রিভিউ যাচাই করুন → ৪. সংরক্ষণ করুন। {order_id}, {customer_name} ইত্যাদি স্বয়ংক্রিয়ভাবে বসবে।', '1. Choose an event → 2. Write both languages → 3. Check the preview → 4. Save. Variables such as {order_id} and {customer_name} are filled in automatically.')}</p>
+                <p className="text-muted">{t('চ্যানেল টিক দেওয়া শুধু টেমপ্লেট পছন্দ সংরক্ষণ করে; WhatsApp Cloud/HTTP SMS/Email সরাসরি গ্রাহককে পাঠানোর সংযোগ যাচাই না হলে স্বয়ংক্রিয় প্রেরণ হবে না। Android SIM-এর সেটিংস নিচে; সকল গোপন কী Settings → Credential Vault-এ।', 'Channel checkboxes save template preferences only; they do not enable unverified WhatsApp Cloud, generic HTTP SMS or customer email dispatch. Configure the connected SIM below and keep secrets in Settings → Credential Vault.')}</p>
+              </div>
               <ul className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-surface">
                 {messageTemplates.map((tpl) => {
                   const editing = editingTemplateKey === tpl.eventKey;
@@ -1471,7 +1488,7 @@ export function MessagingHubPanel({
                             <span className="font-mono text-[11px] text-muted">{tpl.eventKey}</span>
                             {TEMPLATE_CHANNELS.filter((ch) => tpl[ch.key]).map((ch) => (
                               <Badge key={ch.key} status={ch.paid ? 'warning' : 'success'}>
-                                {ch.paid ? t('পেইড', 'Paid') : t('ফ্রি', 'Free')}
+                                {bn ? ch.bn : ch.en}{ch.paid ? ` · ${t('সংযোগ যাচাই বাকি', 'verify connection')}` : ''}
                               </Badge>
                             ))}
                             {tpl.delayMinutes > 0 && (
@@ -1572,8 +1589,8 @@ export function MessagingHubPanel({
                           </div>
                           <p className="text-[11px] text-muted">
                             {t(
-                              'পেইড চ্যানেল চালু করলে প্রকৃত খরচ যোগ হবে — ডিফল্টে বন্ধ।',
-                              'Paid channels add real cost when enabled — off by default.'
+                              'চ্যানেল নির্বাচন করলেই অটো মেসেজ যায় না; সংযোগ, সম্মতি, অনুমোদিত টেমপ্লেট এবং সক্রিয় প্রেরণব্যবস্থা আলাদা যাচাই করুন।',
+                              'Selecting a channel does not send a message; verify credentials, consent, approved templates and the dispatch integration separately.'
                             )}
                           </p>
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">

@@ -25,6 +25,7 @@ import type { MessageDispatchLogRecord } from '@/lib/admin/phase4c-service';
 import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { Badge, Button, EmptyState } from '../ui/primitives';
 import { MessageAvatar } from './message-avatar';
+import { messageAppLinks } from './message-app-links';
 
 type SmsStatus =
   | 'queued' | 'dispatching' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'cancelled' | 'unknown';
@@ -116,8 +117,16 @@ export function MessageHistoryPanel({
   const [draft, setDraft] = React.useState('');
   const [copied, setCopied] = React.useState(false);
   const [sendBusy, setSendBusy] = React.useState(false);
+  const [confirmSend, setConfirmSend] = React.useState(false);
+  const [outcomeUnknown, setOutcomeUnknown] = React.useState(false);
+  const unknownRequestKey = React.useRef<string | null>(null);
+  const [consentEvidence, setConsentEvidence] = React.useState('');
   const [sendNotice, setSendNotice] = React.useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const requestKey = React.useRef<string | null>(null);
+  const [isIos, setIsIos] = React.useState(false);
+  React.useEffect(() => {
+    setIsIos(/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+  }, []);
 
   const loadGateway = React.useCallback(async () => {
     if (!isSuperAdmin) return;
@@ -157,10 +166,12 @@ export function MessageHistoryPanel({
 
   // A compose request from the order screens pre-fills the composer.
   React.useEffect(() => {
-    if (!composeRequest) return;
+    if (!composeRequest || unknownRequestKey.current) return;
     setComposePhone(composeRequest.phone);
     setDraft(composeRequest.text);
+    requestKey.current = null;
     setSendNotice(null);
+    setConfirmSend(false);
     setCopied(false);
   }, [composeRequest]);
 
@@ -234,15 +245,21 @@ export function MessageHistoryPanel({
     );
   }, [outbox, query]);
 
-  const activeSelection: Selection | null = selection ?? (filteredThreads[0]
+  const visibleSelection = selection?.kind === 'thread'
+    ? filter !== 'sim' && filteredThreads.some((thread) => thread.key === selection.key)
+    : selection?.kind === 'sim' && filter !== 'preview' && filteredSim.some((item) => item.id === selection.id);
+  const activeSelection: Selection | null = (visibleSelection ? selection : null) ?? (filter !== 'sim' && filteredThreads[0]
     ? { kind: 'thread', key: filteredThreads[0].key }
-    : filteredSim[0]
+    : filter !== 'preview' && filteredSim[0]
       ? { kind: 'sim', id: filteredSim[0].id }
       : null);
 
   const activeThread = activeSelection?.kind === 'thread'
     ? threads.find((thread) => thread.key === activeSelection.key) ?? null
     : null;
+  React.useEffect(() => {
+    if (!composeRequest && !composePhone && activeThread) setComposePhone(activeThread.phoneLocal);
+  }, [activeThread, composePhone, composeRequest]);
 
   const activeSimItem = activeSelection?.kind === 'sim'
     ? outbox.find((item) => item.id === activeSelection.id) ?? null
@@ -261,26 +278,9 @@ export function MessageHistoryPanel({
   }, [messageLogs, outbox]);
 
   const composeTarget = normalizeBdPhone(composePhone);
-
-  const openWhatsApp = () => {
-    const text = draft.trim();
-    if (!composeTarget.local || !composeTarget.e164) {
-      setSendNotice({ tone: 'error', text: t('সঠিক বাংলাদেশি নম্বর দিন (01XXXXXXXXX)।', 'Enter a valid Bangladeshi number (01XXXXXXXXX).') });
-      return;
-    }
-    window.open(`https://wa.me/88${composeTarget.local}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
-    setSendNotice({ tone: 'success', text: t('WhatsApp অ্যাপ খোলা হচ্ছে; সেখানে পাঠানো নিশ্চিত করুন।', 'Opening WhatsApp; confirm sending there.') });
-  };
-
-  const openSmsApp = () => {
-    const text = draft.trim();
-    if (!composeTarget.local) {
-      setSendNotice({ tone: 'error', text: t('সঠিক বাংলাদেশি নম্বর দিন (01XXXXXXXXX)।', 'Enter a valid Bangladeshi number (01XXXXXXXXX).') });
-      return;
-    }
-    window.location.href = `sms:${composeTarget.local}?body=${encodeURIComponent(text)}`;
-    setSendNotice({ tone: 'success', text: t('SMS অ্যাপ খোলা হচ্ছে; সেখানে পাঠানো নিশ্চিত করুন।', 'Opening the SMS app; confirm sending there.') });
-  };
+  const appLinks = composeTarget.local ? messageAppLinks(composeTarget.local, draft, isIos) : null;
+  const changeDraft = (value: string) => { if (!outcomeUnknown) requestKey.current = null; setDraft(value); setSendNotice(null); setConfirmSend(false); };
+  const changePhone = (value: string) => { if (!outcomeUnknown) requestKey.current = null; setComposePhone(value); setSendNotice(null); setConfirmSend(false); };
 
   const copyDraft = async () => {
     const text = draft.trim();
@@ -313,10 +313,12 @@ export function MessageHistoryPanel({
       setSendNotice({ tone: 'error', text: t('সঠিক বাংলাদেশি নম্বর দিন (01XXXXXXXXX)।', 'Enter a valid Bangladeshi number (01XXXXXXXXX).') });
       return;
     }
-    if (!window.confirm(t(
-      `এই মেসেজটি ${composeTarget.local} নম্বরে Android SIM থেকে পাঠাবেন?`,
-      `Send this message to ${composeTarget.local} from the connected Android SIM?`
-    ))) return;
+    if (consentEvidence.trim().length < 5) {
+      setSendNotice({ tone: 'error', text: t('SIM থেকে পাঠানোর আগে সম্মতির উৎস লিখুন (কমপক্ষে ৫ অক্ষর)।', 'Record the source of recipient consent before sending via SIM (at least 5 characters).') });
+      return;
+    }
+    if (!confirmSend || outcomeUnknown || !gateway?.configured || gateway.stopped) return;
+    setConfirmSend(false);
     setSendBusy(true);
     setSendNotice(null);
     if (!requestKey.current) requestKey.current = crypto.randomUUID();
@@ -330,12 +332,13 @@ export function MessageHistoryPanel({
           phone: composeTarget.e164,
           text,
           consentConfirmed: true,
-          consentEvidence: 'Messaging Hub-এর মেসেজ হিস্টোরি প্যানেল থেকে Super Admin-এর সরাসরি নির্দেশ (অপারেটর কর্তৃক অনুমোদিত)',
+          consentEvidence: consentEvidence.trim(),
         }),
       });
       const queueData = (await queueRes.json()) as { success?: boolean; code?: string; message?: { id?: string } };
       if (!queueRes.ok || !queueData.success || !queueData.message?.id) {
         setSendNotice({ tone: 'error', text: t(`Queue হয়নি (${queueData.code ?? queueRes.status})।`, `Could not queue (${queueData.code ?? queueRes.status}).`) });
+        if (queueRes.status >= 500) { unknownRequestKey.current = requestKey.current; setOutcomeUnknown(true); }
         return;
       }
       const dispatchRes = await adminFetch('/api/admin/sms-gateway/dispatch', {
@@ -345,6 +348,8 @@ export function MessageHistoryPanel({
       });
       const dispatchData = (await dispatchRes.json()) as { success?: boolean; code?: string; message?: { status?: SmsStatus } };
       if (!dispatchRes.ok || !dispatchData.success) {
+        unknownRequestKey.current = requestKey.current;
+        setOutcomeUnknown(true);
         setSendNotice({
           tone: 'error',
           text: t(
@@ -357,6 +362,7 @@ export function MessageHistoryPanel({
       }
       requestKey.current = null;
       setDraft('');
+      setConsentEvidence('');
       setSendNotice({
         tone: 'success',
         text: t(
@@ -366,7 +372,9 @@ export function MessageHistoryPanel({
       });
       await loadGateway();
     } catch {
-      setSendNotice({ tone: 'error', text: t('নেটওয়ার্ক ত্রুটি। আবার চেষ্টা করুন।', 'Network error. Please retry.') });
+      unknownRequestKey.current = requestKey.current;
+      setOutcomeUnknown(true);
+      setSendNotice({ tone: 'error', text: t('ফলাফল অনিশ্চিত। আউটবক্সে অবস্থা যাচাই না করে আবার পাঠাবেন না।', 'Outcome unknown. Check the outbox before attempting another send.') });
     } finally {
       setSendBusy(false);
     }
@@ -374,7 +382,16 @@ export function MessageHistoryPanel({
 
   const selectThread = (thread: Thread) => {
     setSelection({ kind: 'thread', key: thread.key });
-    setComposePhone(thread.phoneE164 ?? thread.phoneLocal);
+    changePhone(thread.phoneE164 ?? thread.phoneLocal);
+  };
+
+  const acknowledgeUnknown = () => {
+    unknownRequestKey.current = null;
+    requestKey.current = null;
+    setOutcomeUnknown(false);
+    setDraft('');
+    setConsentEvidence('');
+    setSendNotice(null);
   };
 
   const renderSimRow = (item: SmsOutboxItem) => {
@@ -689,7 +706,7 @@ export function MessageHistoryPanel({
                 type="tel"
                 inputMode="numeric"
                 value={composePhone}
-                onChange={(e) => setComposePhone(e.target.value)}
+                onChange={(e) => changePhone(e.target.value)}
                 placeholder="01XXXXXXXXX"
                 className="min-h-[44px] px-3 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-sm text-ink font-mono tabular-nums focus:outline-none focus:border-ink"
               />
@@ -697,36 +714,53 @@ export function MessageHistoryPanel({
               <textarea
                 id="history-composer"
                 value={draft}
-                onChange={(e) => setDraft(e.target.value)}
+                onChange={(e) => changeDraft(e.target.value)}
                 rows={2}
                 maxLength={1200}
                 placeholder={t('মেসেজ লিখুন…', 'Type a message…')}
                 className="min-h-[44px] px-3 py-2.5 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-sm text-ink focus:outline-none focus:border-ink resize-y"
               />
             </div>
+            {isSuperAdmin && <label className="block text-xs text-ink" htmlFor="history-consent-evidence">
+              {t('SIM মেসেজের জন্য প্রাপকের সম্মতির উৎস', 'Recipient consent source for SIM sending')}
+              <input id="history-consent-evidence" type="text" value={consentEvidence} maxLength={300}
+                onChange={(event) => { if (!outcomeUnknown) requestKey.current = null; setConsentEvidence(event.target.value); setConfirmSend(false); }}
+                placeholder={t('যেমন: অর্ডার ফর্মে সম্মতি', 'For example: consent recorded on order form')}
+                className="w-full min-h-[44px] px-3 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-sm text-ink" />
+            </label>}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-[10px] text-muted max-w-md">{composerStatus}</p>
               <div className="flex flex-wrap items-center gap-1.5">
-                <Button type="button" size="sm" variant="outline" onClick={openWhatsApp}>
+                <a href={appLinks?.whatsapp} target="_blank" rel="noopener noreferrer" aria-disabled={!appLinks}
+                  onClick={(event) => { if (!appLinks) event.preventDefault(); }}
+                  className={`inline-flex min-h-[44px] items-center gap-2 px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink ${!appLinks ? 'opacity-50 cursor-not-allowed' : 'hover:bg-bg'}`}>
                   <MessageSquare className="w-4 h-4" aria-hidden="true" />
                   WhatsApp
-                </Button>
-                <Button type="button" size="sm" variant="outline" onClick={openSmsApp}>
+                </a>
+                <a href={appLinks?.sms} aria-disabled={!appLinks}
+                  onClick={(event) => { if (!appLinks) event.preventDefault(); }}
+                  className={`inline-flex min-h-[44px] items-center gap-2 px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink ${!appLinks ? 'opacity-50 cursor-not-allowed' : 'hover:bg-bg'}`}>
                   <Smartphone className="w-4 h-4" aria-hidden="true" />
                   {t('SMS অ্যাপ', 'SMS app')}
-                </Button>
+                </a>
                 <Button type="button" size="sm" variant="outline" onClick={() => void copyDraft()}>
                   {copied ? <Check className="w-4 h-4 text-success" aria-hidden="true" /> : <Copy className="w-4 h-4" aria-hidden="true" />}
                   {copied ? t('কপি হয়েছে', 'Copied') : t('কপি', 'Copy')}
                 </Button>
+                {outcomeUnknown && <Button type="button" size="sm" variant="outline" onClick={() => void loadGateway()}>
+                  {t('আউটবক্স যাচাই করুন', 'Check outbox')}
+                </Button>}
+                {outcomeUnknown && <Button type="button" size="sm" variant="outline" onClick={acknowledgeUnknown}>
+                  {t('যাচাই শেষে নতুন বার্তা শুরু', 'Start new message after verification')}
+                </Button>}
                 {isSuperAdmin ? (
                   <Button
                     type="button"
                     size="sm"
                     variant="primary"
-                    onClick={() => void handleSend()}
+                    onClick={() => setConfirmSend(true)}
                     isLoading={sendBusy}
-                    disabled={sendBusy || !draft.trim() || (gateway !== null && (!gateway.configured || gateway.stopped))}
+                    disabled={sendBusy || outcomeUnknown || !appLinks || !gateway?.configured || gateway.stopped || consentEvidence.trim().length < 5}
                     aria-label={t('SIM দিয়ে পাঠান (Android)', 'Send via SIM (Android)')}
                   >
                     {!sendBusy && <Send className="w-4 h-4" aria-hidden="true" />}
@@ -737,6 +771,16 @@ export function MessageHistoryPanel({
                 )}
               </div>
             </div>
+            {confirmSend && <div role="group" aria-label={t('SIM পাঠানোর নিশ্চয়তা', 'Confirm SIM send')} className="rounded-[var(--radius-md)] border border-warning bg-surface p-3 space-y-2 text-xs text-ink">
+              <p>{t(`এই বার্তাটি ${composeTarget.local} নম্বরে SIM দিয়ে পাঠানোর চেষ্টা করবেন?`, `Attempt to send this message to ${composeTarget.local} via SIM?`)}</p>
+              <p className="whitespace-pre-wrap break-words max-h-24 overflow-y-auto">{draft.trim()}</p>
+              <p>{t('সম্মতির উৎস:', 'Consent source:')} {consentEvidence.trim()}</p>
+              <div className="flex gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => setConfirmSend(false)}>{t('বাতিল', 'Cancel')}</Button>
+                <Button type="button" size="sm" variant="primary" disabled={sendBusy} onClick={() => void handleSend()}>{t('পাঠানোর চেষ্টা নিশ্চিত করুন', 'Confirm send attempt')}</Button>
+              </div>
+            </div>}
+            {isIos && <p className="text-[11px] text-muted">{t('iPhone-এ SMS অ্যাপ লেখাটি স্বয়ংক্রিয়ভাবে নিতে পারে না। আগে কপি করুন, তারপর SMS অ্যাপে পেস্ট করে পাঠান।', 'On iPhone, the SMS app cannot prefill the message. Copy it first, then paste and send in Messages.')}</p>}
             {sendNotice && (
               <p role="status" className={`text-[11px] font-medium ${sendNotice.tone === 'success' ? 'text-success' : 'text-danger'}`}>
                 {sendNotice.text}
