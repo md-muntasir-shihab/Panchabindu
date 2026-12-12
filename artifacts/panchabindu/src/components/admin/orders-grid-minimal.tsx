@@ -443,7 +443,7 @@ export function OrdersGridMinimal({
         <RiskIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
         <span>{bn ? risk.labelBn : risk.labelEn}</span>
         {/* No reduced opacity: 85% drops emerald-700 to ~4.3:1 (axe color-contrast). */}
-        <span className="font-mono text-[10px]">
+        <span className="font-mono text-[10px] text-ink">
           ({formatLocaleNumber(risk.score, locale)})
         </span>
       </span>

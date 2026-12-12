@@ -1,5 +1,8 @@
 # Audit Progress
 
+- **Current Phase**: Owner-requested connected Print Engine + Courier 360 audit (2026-12-12), locally implemented and fixture-verified. No production/deployment verification or commit.
+- **Active Branch**: `audit/print-courier-2026-12-12` (`main` untouched; inherited dirty work preserved).
+- **Current evidence**: `f:\CODE\Panchagarh\docs\audit\pages\print-courier-2026-12-12.md`. Historical milestones below describe their original rounds. Courier was code-audited December 8 and has a December 12 isolated browser pass; old M4 QUEUED is superseded for this local scope only.
 ## Messaging/courier/auth follow-up (2026-12-11)
 
 Mobile app handoff, explicit SIM recipient-consent evidence, customer-inbox compose navigation, post-persist full-order SMS enqueue and disabled-by-default courier-sync UI corrected in the local working tree. Authenticated disposable HTTP verifies vendor/staff password and role endpoints; live provider delivery and courier auto-sync remain **NOT INTEGRATED**. Historical payout-hold reconciliation still blocked on ledger/bank evidence. Details: `pages/messaging-courier-auth-recheck-2026-12-11.md`. No deployment or real SMS.

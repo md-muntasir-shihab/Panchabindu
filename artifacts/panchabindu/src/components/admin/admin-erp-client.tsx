@@ -4310,6 +4310,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             initialPackagingRecords={snapshot.orderPackagingRecords}
             siteSettings={siteSettings}
             onRefreshWorkspace={fetchWorkspace}
+            onOpenOrder={(orderNo) => setDetailsSheetState({ orderNo, initialFocus: 'top' })}
           />
           </React.Suspense>
         )}
@@ -4332,6 +4333,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               courierClaims={snapshot.courierClaims ?? []}
               districtRates={snapshot.districtRates ?? []}
               orders={orders}
+              onOpenOrder={(orderNo) => setDetailsSheetState({ orderNo, initialFocus: 'courier' })}
+              products={products.flatMap((product) => product.productId ? [{ productId: product.productId, variants: (product.variants ?? []).map((variant) => ({ variantId: variant.variantId, weightGrams: variant.weightGrams })) }] : [])}
               siteSettings={siteSettings}
               onRefreshWorkspace={fetchWorkspace}
             />
@@ -4764,6 +4767,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       >
         <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
         <CourierBulkCsvPanel
+          products={products.flatMap((product) => product.productId ? [{ productId: product.productId, variants: (product.variants ?? []).map((variant) => ({ variantId: variant.variantId, weightGrams: variant.weightGrams })) }] : [])}
           orders={selectedOrderNos.length ? filteredOrders.filter((order) => order.orderNo && selectedOrderNos.includes(order.orderNo)) : filteredOrders}
           siteSettings={siteSettings}
           onOpenOrderEditor={(orderNo) => {
@@ -4777,7 +4781,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               body: JSON.stringify(payload),
             });
             const data = await res.json();
-            if (data.success) {
+            if (res.ok && data.success) {
               setActionFeedback({
                 type: 'success',
                 text:

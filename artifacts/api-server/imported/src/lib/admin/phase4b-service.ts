@@ -2918,14 +2918,13 @@ export function upsertManualCourierParcel(
     input.dispatchedAt && Number.isFinite(Date.parse(input.dispatchedAt))
       ? new Date(input.dispatchedAt).toISOString()
       : nowIso;
-  const deliveredIso =
-    input.deliveredAt && Number.isFinite(Date.parse(input.deliveredAt))
+  const deliveredIso = input.status === 'delivered' || input.status === 'settled'
+    ? input.deliveredAt && Number.isFinite(Date.parse(input.deliveredAt))
       ? new Date(input.deliveredAt).toISOString()
-      : input.status === 'delivered' || input.status === 'settled'
-      ? nowIso
-      : null;
+      : nowIso
+    : null;
   const returnedIso =
-    input.returnedAt && Number.isFinite(Date.parse(input.returnedAt))
+    input.status !== 'returned' ? null : input.returnedAt && Number.isFinite(Date.parse(input.returnedAt))
       ? new Date(input.returnedAt).toISOString()
       : input.status === 'returned'
       ? nowIso
@@ -2960,15 +2959,6 @@ export function upsertManualCourierParcel(
       )
     : -1;
   const existing = existingIdx >= 0 ? p4bStore.manualCourierParcels[existingIdx] : undefined;
-
-  if (input.status === 'settled' && linkedOrder && (linkedOrder.status === 'returned' || linkedOrder.paymentStatus === 'refunded')) {
-    return { success: false, errorBn: 'ফেরত বা রিফান্ড হওয়া অর্ডারকে নিষ্পত্তিকৃত পার্সেল হিসেবে পরিবর্তন করা যাবে না।' };
-  }
-  if (input.status === 'settled' && existing?.status !== 'settled' && linkedOrder &&
-      !isOrderRemittanceFullyReconciled(linkedOrder.codCollectablePoisha, input.courierProvider,
-        orderLinkedRemittances(linkedOrder.orderNo, p4bStore.courierRemittanceLedger))) {
-    return { success: false, errorBn: 'অর্ডারের সম্পূর্ণ কুরিয়ার নিষ্পত্তির প্রমাণ নেই; প্রথমে লেজার মিলিয়ে নিন।' };
-  }
 
   const distObj = input.districtId
     ? BD_DISTRICTS.find((d) => d.id === input.districtId)

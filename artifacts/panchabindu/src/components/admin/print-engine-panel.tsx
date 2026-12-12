@@ -43,6 +43,8 @@ import type { PublicSafeSiteSettingsDTO } from '@/lib/db/repository';
 import { safeStoreUrl } from '@/lib/storefront/storefront-config';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { Badge, Button, Card, FunctionInfoBadge, Input } from '../ui/primitives';
+import { MAX_PDF_BATCH_ORDERS, pdfBatchOrderNos, selectedVisibleOrders } from './print-queue';
+import { OrderOperationsSummary } from './order-operations-summary';
 
 // Two-page PDF design settings (super admin). Mirrors OrderPrintConfig on the server.
 type PdfLogoPosition = 'left' | 'center' | 'right' | 'hidden';
@@ -1010,7 +1012,9 @@ export function PrintableSlipsDocument({
               </div>
 
               {/* Exhaustive Line-Item Product, Supplier & Financial Breakdown Table */}
-              <div tabIndex={0} role="region" className="overflow-x-auto">
+              {/* Keyboard focus is required to scroll this wide read-only table (WAI ACT 0ssw9k). */}
+              {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+              <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={locale === 'bn' ? 'অভ্যন্তরীণ পণ্যের হিসাব' : 'Internal item accounting'}>
                 <table className="w-full text-left border-collapse text-[8.5px] leading-tight tabular-nums">
                   <thead>
                     <tr className="border-b border-ink/40 bg-bg text-ink font-bold">
@@ -1318,6 +1322,7 @@ export interface PrintEnginePanelProps {
   initialPackagingRecords?: PackagingRecordUI[];
   siteSettings: PublicSafeSiteSettingsDTO;
   onRefreshWorkspace: () => Promise<void>;
+  onOpenOrder?: (orderNo: string) => void;
   /** Starting tab; the app leaves this out and lands on the queue. */
   initialSubTab?: PrintSubTab;
 }
@@ -1388,6 +1393,7 @@ export function PrintEnginePanel({
   initialPackagingRecords,
   siteSettings,
   onRefreshWorkspace,
+  onOpenOrder,
   initialSubTab,
 }: PrintEnginePanelProps) {
   const bn = locale === 'bn';
@@ -1772,6 +1778,32 @@ export function PrintEnginePanel({
     }
   };
 
+  // Search, courier filter, order date and sort decide which slips exist for this admin.
+  const filteredAndSortedSlips = React.useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return slips.filter((slip) => {
+      const p = slip.customerAndCourierPart;
+      return (courierFilter === 'ALL' || p.courierProvider === courierFilter) &&
+        (!orderDate || getDhakaOrderDate(p.createdAt) === orderDate) &&
+        (!query || [p.orderNo, p.customerName, p.customerPhone, p.districtNameBn,
+          p.upazilaNameBn, p.trackingCode, p.consignmentId].some((value) => value?.toLowerCase().includes(query)));
+    }).sort((a, b) => {
+      const pA = a.customerAndCourierPart;
+      const pB = b.customerAndCourierPart;
+      if (sortOption === 'newest') return Date.parse(pB.createdAt) - Date.parse(pA.createdAt);
+      if (sortOption === 'oldest') return Date.parse(pA.createdAt) - Date.parse(pB.createdAt);
+      if (sortOption === 'cod_desc') return pB.codCollectablePoisha - pA.codCollectablePoisha;
+      if (sortOption === 'district') return pA.districtNameBn.localeCompare(pB.districtNameBn, 'bn');
+      return pA.orderNo.localeCompare(pB.orderNo);
+    });
+  }, [slips, searchQuery, courierFilter, orderDate, sortOption]);
+
+  // Selection is always taken from what the admin can see, never from hidden rows.
+  const activeSlipsToPrint = React.useMemo(
+    () => selectedVisibleOrders(filteredAndSortedSlips, selectedOrderNos),
+    [filteredAndSortedSlips, selectedOrderNos],
+  );
+
   // The server commits a batch before responding; unknown outcomes require explicit retry.
   const handleBulkPdfDownload = async (retry = false) => {
     if (downloadingPdf || !isSuperAdmin) return;
@@ -1818,7 +1850,11 @@ export function PrintEnginePanel({
   };
 
   // Packaging checklist for the first selected order (packaging staff use this too).
-  const packagingTarget = selectedOrderNos[0] ?? '';
+  // Packaging work can start before the slower print-slip fetch finishes: any order the admin
+  // already selected and can see is a valid target, but a filtered-out order never is.
+  const packagingTarget =
+    activeSlipsToPrint[0]?.orderNo ??
+    (slips.length === 0 ? retainAvailablePrintSelection(selectedOrderNos, availableOrderNos)[0] ?? '' : '');
   const storedPackaging =
     packagingDrafts[packagingTarget] ??
     initialPackagingRecords?.find((record) => record.orderNo === packagingTarget);
@@ -1891,60 +1927,6 @@ export function PrintEnginePanel({
     }
   };
 
-  // Filtered & Sorted Slips for Display
-  const filteredAndSortedSlips = React.useMemo(() => {
-    let result = [...slips];
-
-    // Search filter
-    if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      result = result.filter((s) => {
-        const p = s.customerAndCourierPart;
-        return (
-          (p.orderNo || '').toLowerCase().includes(q) ||
-          (p.customerName || '').toLowerCase().includes(q) ||
-          (p.customerPhone || '').includes(q) ||
-          (p.districtNameBn || '').toLowerCase().includes(q) ||
-          (p.upazilaNameBn || '').toLowerCase().includes(q) ||
-          (p.trackingCode || '').toLowerCase().includes(q) ||
-          (p.consignmentId || '').toLowerCase().includes(q)
-        );
-      });
-    }
-
-    if (orderDate) {
-      result = result.filter((s) => getDhakaOrderDate(s.customerAndCourierPart.createdAt) === orderDate);
-    }
-
-    // Courier filter
-    if (courierFilter !== 'ALL') {
-      result = result.filter(
-        (s) => s.customerAndCourierPart.courierProvider === courierFilter
-      );
-    }
-
-    // Sort
-    result.sort((a, b) => {
-      const pA = a.customerAndCourierPart;
-      const pB = b.customerAndCourierPart;
-      if (sortOption === 'newest') {
-        return new Date(pB.createdAt).getTime() - new Date(pA.createdAt).getTime();
-      }
-      if (sortOption === 'oldest') {
-        return new Date(pA.createdAt).getTime() - new Date(pB.createdAt).getTime();
-      }
-      if (sortOption === 'cod_desc') {
-        return pB.codCollectablePoisha - pA.codCollectablePoisha;
-      }
-      if (sortOption === 'district') {
-        return pA.districtNameBn.localeCompare(pB.districtNameBn, 'bn');
-      }
-      return pA.orderNo.localeCompare(pB.orderNo);
-    });
-
-    return result;
-  }, [slips, searchQuery, courierFilter, sortOption, orderDate]);
-
   const handleSelectAll = () => {
     const allFilteredNos = filteredAndSortedSlips.map((s) => s.orderNo);
     setSelectedOrderNos(allFilteredNos);
@@ -1981,12 +1963,6 @@ export function PrintEnginePanel({
       prev.includes(orderNo) ? prev.filter((x) => x !== orderNo) : [...prev, orderNo]
     );
   };
-
-  const activeSlipsToPrint = React.useMemo(() => {
-    return filteredAndSortedSlips.filter((s) =>
-      selectedOrderNos.includes(s.orderNo)
-    );
-  }, [filteredAndSortedSlips, selectedOrderNos]);
 
   const printedHistorySlips = React.useMemo(() => {
     return slips
@@ -2072,7 +2048,7 @@ export function PrintEnginePanel({
       <div className="print:hidden space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
           <div>
-            <h1 className="text-lg sm:text-xl font-bold text-ink flex items-center gap-2">
+            <h1 className="text-lg sm:text-xl font-bold text-ink flex items-center gap-2 [&_button]:min-h-[44px] [&_button]:min-w-[44px]">
               <Printer className="w-5 h-5 text-ink shrink-0" aria-hidden="true" />
               <span>
                 {bn
@@ -2283,7 +2259,7 @@ export function PrintEnginePanel({
                   variant="primary"
                   size="md"
                   onClick={() => void handleBulkPdfDownload()}
-                  disabled={!isSuperAdmin || downloadingPdf || loadingSlips || activeSlipsToPrint.length === 0}
+                  disabled={downloadingPdf || loadingSlips || activeSlipsToPrint.length === 0 || activeSlipsToPrint.length > MAX_PDF_BATCH_ORDERS}
                   className="w-full min-h-[44px] lg:min-h-[38px]"
                 >
                   {downloadingPdf
@@ -2357,6 +2333,8 @@ export function PrintEnginePanel({
               </div>
             )}
           </Card>
+
+          {activeSlipsToPrint[0] && <OrderOperationsSummary slip={activeSlipsToPrint[0]} locale={locale} isSuperAdmin={isSuperAdmin} onOpenOrder={onOpenOrder} />}
 
           {packagingTarget && (
             <Card surface="bg" padding="md" className="space-y-3 print:hidden">

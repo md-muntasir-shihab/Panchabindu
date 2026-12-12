@@ -105,7 +105,7 @@ test('explicit bypass opt-in works only inside the disposable preview fixture', 
 test('preview serves a marked isolated app and same-origin API', { timeout: 120_000 }, async () => {
   const child = spawn(process.execPath, [launcher], {
     cwd: root,
-    env: { ...process.env, PORT: '0', NODE_ENV: 'development', PANCHABINDU_PERSISTENCE: 'postgres', SUPABASE_SERVICE_ROLE_KEY: 'fixture-should-not-be-used' },
+    env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, PORT: '0', NODE_ENV: 'development', PANCHABINDU_PERSISTENCE: 'postgres', SUPABASE_SERVICE_ROLE_KEY: 'fixture-should-not-be-used' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let output = '', stderr = '';
@@ -122,6 +122,7 @@ test('preview serves a marked isolated app and same-origin API', { timeout: 120_
       });
     });
     const base = `http://127.0.0.1:${port}`;
+    assert.match(output, /ready on port \d+ \(127\.0\.0\.1\)/);
     const html = await fetch(`${base}/checkout`, { headers: { accept: 'text/html', host: 'preview.example.test' } });
     assert.equal(html.status, 200);
     assert.match(await html.text(), /Demo preview — sample data/);
@@ -142,8 +143,8 @@ test('preview serves a marked isolated app and same-origin API', { timeout: 120_
     const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
-    await page.goto(base, { waitUntil: 'domcontentloaded' });
-    await page.locator('.storefront-shell').waitFor();
+    await page.goto(base, { waitUntil: 'commit' });
+    await page.locator('.storefront-shell').waitFor({ timeout: 100_000 });
     await page.getByText(/ডেমো প্রিভিউ/).waitFor();
     await page.getByRole('button', { name: /কার্টে যোগ( করুন)?|Add to Cart/ }).first().waitFor();
     assert.deepEqual(errors, []);

@@ -24,6 +24,8 @@ test('computeHealthReadinessPercent resolves overall readiness and status cleanl
   assert.equal(op.readinessPercent, 100);
   assert.equal(op.overallState, 'operational');
   assert.equal(op.attentionCount, 0);
+  const configOnly = computeHealthReadinessPercent({ healthy: 0, unverified: 3, warning: 0, degraded: 0, notConfigured: 0 });
+  assert.deepEqual(configOnly, { readinessPercent: 0, attentionCount: 3, totalChecks: 3, overallState: 'warning' });
 
   const degraded = computeHealthReadinessPercent({
     healthy: 6,
@@ -201,7 +203,7 @@ test('AnalyticsPanel and SyncHealthPanel render cleanly via SSR', () => {
     }),
   );
   assert.ok(syncHtml.includes('Sync, Connectivity Health &amp; Visitor Analytics'));
-  assert.ok(syncHtml.includes('Live Connectivity Health'));
+  assert.ok(syncHtml.includes('Connectivity &amp; Configuration'));
   assert.ok(syncHtml.includes('Google Sheets Mirror'));
   assert.ok(syncHtml.includes('Visitor &amp; Product Analytics'));
 });

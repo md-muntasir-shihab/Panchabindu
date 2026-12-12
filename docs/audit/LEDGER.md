@@ -1,5 +1,10 @@
 # Audit Ledger
 
+## Current connected Print/Courier round — 2026-12-12
+
+**[EXECUTED]** Both owner-selected modules implemented and tested on `audit/print-courier-2026-12-12`: shareable/full PDF separation, scoped selection/export, private-note redaction, server-enforced remittance-only settlement, A4 handover manifest, admin A–Z overview, weight plumbing, rates and accessibility. Typecheck/build/API/domain/PDF/UI/browser checks pass. No production/provider/deployment/physical-printer validation; no commit. Historical entries below retain their original dates and do not supersede this limited local evidence.
+
+Full evidence and limitations: `f:\CODE\Panchagarh\docs\audit\pages\print-courier-2026-12-12.md`.
 ## P1 auth-bypass regression fix (2026-12-10)
 
 `PANCHABINDU_BYPASS_AUTH` fail-open regression: the earlier fix `db9d4b1` was reverted by the `cab448f` merge, so the disposable preview (`scripts/src/preview.mjs`) and root `server.ts` again defaulted bypass to enabled, and the shared `isAuthBypassEnabled` helper (`crypto-session.ts`) treated an unset flag as enabled. Resolved on `audit/preview-auth-default-2026-12-10` with a strict three-layer contract: (1) new `scripts/src/auth-bypass-policy.mjs` (`resolveAuthBypassPolicy`) — strict by default, opt-in only on the exact value `1`, hard-blocked on shared port 3000; (2) `isAuthBypassEnabled` is fail-closed and additionally requires the isolated-preview marker `PANCHABINDU_ISOLATED_PREVIEW=1`, so the flag alone never enables bypass; (3) root `server.ts` seeds random 256-bit admin/vendor bootstrap passwords and ignores any bypass flag. Regressions covered by `test:preview` (policy matrix + 401 on admin/workspace), `test:start-auth` (root-launcher 401 + stderr), extended `phase1-security` env matrix, and `unit-test-isolation` env cleanup list. Docs: `README.md` + `00-system-map.md` strict-auth contract.

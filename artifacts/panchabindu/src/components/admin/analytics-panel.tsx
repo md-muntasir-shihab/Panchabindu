@@ -134,7 +134,7 @@ const T = {
     bn: 'প্রথম-পক্ষের কনসেন্ট-গেটেড ট্রাফিক, প্রোডাক্ট আগ্রহ ও ফানেল (অর্ডার সংখ্যা সার্ভার থেকে)',
     en: 'First-party consent-gated traffic, product interest & funnel (order counts from server truth)',
   },
-  liveNow: { bn: 'এখন সক্রিয়', en: 'Live now' },
+  liveNow: { bn: 'সক্রিয় সেশন (৫ মিনিট)', en: 'Active sessions (5 min)' },
   views: { bn: 'পেজ ভিউ', en: 'Page views' },
   visitors: { bn: 'অনন্য ভিজিটর', en: 'Unique visitors' },
   sessions: { bn: 'সেশন', en: 'Sessions' },

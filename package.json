@@ -85,9 +85,11 @@
     "test:print:media": "tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/pdf/safe-media.test.ts",
     "test:print:assets": "node --test scripts/src/pdf-bundle-assets.test.mjs",
     "test:print:p5p6": "tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/pdf/design.test.ts artifacts/api-server/imported/src/lib/pdf/naming.test.ts artifacts/api-server/imported/src/lib/pdf/order-document-mapper.test.ts artifacts/api-server/imported/src/lib/admin/print-snapshots.test.ts",
-    "test:print:ui": "tsx --tsconfig artifacts/panchabindu/tsconfig.json --test artifacts/panchabindu/src/components/admin/print-engine-panel.settings.test.ts",
+    "test:print:ui": "tsx --tsconfig artifacts/panchabindu/tsconfig.json --test artifacts/panchabindu/src/components/admin/print-engine-panel.settings.test.ts artifacts/panchabindu/src/components/admin/print-courier-workflow.test.ts",
     "test:print:export": "tsx --tsconfig artifacts/panchabindu/tsconfig.json --test artifacts/panchabindu/src/lib/admin/bulk-pdf-export.test.ts",
-    "test:courier:reconciliation": "tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/admin/courier-remittance-reconciliation.test.ts"
+    "test:courier:reconciliation": "tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/admin/courier-remittance-reconciliation.test.ts",
+    "test:print:courier": "node scripts/src/print-courier-domain-tests.mjs",
+    "test:print:courier:browser": "node scripts/src/print-courier-audit-browser.mjs"
   },
   "dependencies": {},
   "devDependencies": {

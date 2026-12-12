@@ -101,10 +101,11 @@ if (preview) {
 app.use(vite.middlewares);
 await new Promise((resolve, reject) => {
   server.once('error', reject);
-  server.listen(preview ? Number(process.env.PANCHABINDU_PREVIEW_PORT) : 0, preview ? '0.0.0.0' : '127.0.0.1', resolve);
+  const host = preview && process.env.PANCHABINDU_PREVIEW_HOST === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1';
+  server.listen(preview ? Number(process.env.PANCHABINDU_PREVIEW_PORT) : 0, host, resolve);
 });
 if (!preview) process.env.APP_URL = `http://127.0.0.1:${server.address().port}`;
-process.send({ type: 'ready', port: server.address().port });
+process.send({ type: 'ready', port: server.address().port, address: server.address().address });
 
 async function shutdown() {
   server.closeAllConnections();

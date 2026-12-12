@@ -106,8 +106,7 @@ export function applyBasisPointsHalfUp(amountPoisha: Poisha, rateBp: BasisPoints
 
 /**
  * Resolves Commission Priority:
- *   Product-level rate > Global default. Vendor rates are retained in old
- *   profiles for historical compatibility but never price new orders.
+ *   Product-level rate > global default (vendor defaults are historical only).
  */
 export function resolveCommissionPriority(params: {
   productOverrideBp: number | null | undefined;

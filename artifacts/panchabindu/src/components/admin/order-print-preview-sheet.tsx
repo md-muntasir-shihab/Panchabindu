@@ -55,6 +55,7 @@ export function OrderPrintPreviewSheet({
   const fetchSlip = React.useCallback(
     async (targetOrderNo: string) => {
       const seq = ++requestSeq.current;
+      setSlip(null);
       setLoading(true);
       setError(null);
       setFeedback(null);
@@ -106,10 +107,19 @@ export function OrderPrintPreviewSheet({
       return;
     }
     void fetchSlip(orderNo);
+    return () => { requestSeq.current++; };
   }, [orderNo, fetchSlip]);
 
   const handlePrint = async () => {
-    if (!orderNo || !slip || !printableRef.current) return;
+    if (!orderNo || !slip || slip.orderNo !== orderNo || loading || printing || !printableRef.current) return;
+    if (!effectiveVisibleParts.some(Boolean)) {
+      setError(
+        bn
+          ? 'অন্তত একটি অংশ নির্বাচন করুন।'
+          : 'Select at least one A4 section to print.'
+      );
+      return;
+    }
 
     setPrinting(true);
     setError(null);
@@ -225,7 +235,8 @@ export function OrderPrintPreviewSheet({
               disabled={
                 loading ||
                 printing ||
-                !slip
+                !slip || slip.orderNo !== orderNo ||
+                !effectiveVisibleParts.some(Boolean)
               }
               onClick={() => void handlePrint()}
               className="min-h-[44px] lg:min-h-[36px] px-4 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 font-semibold disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
@@ -307,7 +318,7 @@ export function OrderPrintPreviewSheet({
         )}
 
         {/* Unified Live Preview & Printable Source — 100% identical to PrintEnginePanel */}
-        {slip && (
+        {slip && slip.orderNo === orderNo && (
           <div tabIndex={0} role="region" className="overflow-x-auto pb-1">
             <PrintableSlipsDocument
               slips={[slip]}

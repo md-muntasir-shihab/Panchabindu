@@ -24,6 +24,7 @@ import {
 import { mapSlipToPage1Input, mapSlipToPage2Input } from '../pdf/order-document-mapper';
 import { buildOrderPrintDocumentPdf, type OrderPrintDocumentInput } from '../pdf/order-print-document';
 import { buildOrderPrintBulkPdf } from '../pdf/order-print-bulk';
+import { summarizePrintedCourierSettlement } from './print-courier-settlement';
 
 /**
  * Orchestration for the server-rendered PDF: read config, map role-safe DTOs, render, name.
@@ -138,6 +139,7 @@ function buildPage2Extras(orderNo: string, slip: InternalSlipPart3DTO) {
       createdAt: log.createdAt,
     }));
   const packaging = readOrderPackaging(orderNo);
+  const courierSettlement = summarizePrintedCourierSettlement(orderNo, readPhase4BStore().courierRemittanceLedger);
   const remittances = orderLinkedRemittances(orderNo, readPhase4BStore().courierRemittanceLedger);
   const refunds = (readPhase7Store().customerRefunds ?? []).filter((record) => record.orderNo === orderNo);
   return {
@@ -159,6 +161,7 @@ function buildPage2Extras(orderNo: string, slip: InternalSlipPart3DTO) {
       gateway: slip.paymentMethod ?? null,
       verifiedBy: slip.paymentVerifiedBy ?? null,
     },
+    ...(courierSettlement ? { courierSettlement } : {}),
     courierSettlements: remittances.map((record) => ({
       reference: record.settlementRef, provider: record.courierProvider,
       expectedCodPoisha: record.expectedCodPoisha, remittedPoisha: record.remittedAmountPoisha,

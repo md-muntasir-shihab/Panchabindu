@@ -600,10 +600,19 @@ async function drawItems(
     const variantLines = variant ? wrapText(font, variant, 7.5, textWidth) : [];
     // Admin row padding adds equally above and below the baseline block.
     const paddingExtra = Math.max(0, (design.table.rowPaddingPt - DEFAULT_PDF_DESIGN.table.rowPaddingPt) * 2);
+    // A short SKU shares the last text line. A long one gets its own line, so the two never overlap.
+    const lastLine = variantLines.length ? variantLines[variantLines.length - 1]! : nameLines[nameLines.length - 1];
+    const lastLineSize = variantLines.length ? 7.2 : 8.2;
     const skuFits = !sku || (/^[\x20-\x7e]+$/.test(sku) && writer.latin.widthOfTextAtSize(sku, 6.2) <= textWidth);
+    const skuInline = Boolean(
+      sku &&
+        skuFits &&
+        lastLine &&
+        measureLine(font, lastLine, lastLineSize) + 8 + measureLine(font, sku, 6.2) <= ITEM_TEXT_WIDTH,
+    );
     const rowHeight = Math.max(
       ITEM_MIN_ROW_HEIGHT + paddingExtra,
-      8 + paddingExtra + nameLines.length * 9.5 + variantLines.length * 8 + (sku ? 8 : 0),
+      8 + paddingExtra + nameLines.length * 9.5 + variantLines.length * 8 + (sku && !skuInline ? 7 : 0),
     );
     if (rowHeight + TABLE_HEADER_HEIGHT + 4 > A4.height - 2 * M - 54 || !skuFits) {
       // Break an exceptionally long item into field rows across pages; never truncate.
@@ -652,18 +661,24 @@ async function drawItems(
       }
     }
 
+    let lastBaseline = baseline;
+    let lastLineWidth = 0;
     for (const line of nameLines) {
+      lastBaseline = baseline;
+      lastLineWidth = measureLine(font, line, 8.2);
       drawBanglaText(page, font, line, { x: textX, y: baseline, fontSize: 8.2, color: INK });
       baseline -= 9.5;
     }
     for (const line of variantLines) {
+      lastBaseline = baseline;
+      lastLineWidth = measureLine(font, line, 7.2);
       drawBanglaText(page, font, line, { x: textX, y: baseline, fontSize: 7.2, color: MUTED });
       baseline -= 8;
     }
     if (sku) {
       page.drawText(sku, {
-        x: textX,
-        y: baseline,
+        x: skuInline ? textX + lastLineWidth + 8 : textX,
+        y: skuInline ? lastBaseline : baseline - 0.5,
         size: 6.2,
         font: writer.latin,
         color: MUTED,

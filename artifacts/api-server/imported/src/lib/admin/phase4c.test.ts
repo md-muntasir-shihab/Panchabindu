@@ -13,6 +13,7 @@ import {
   addExpenseOrAdSpendEntry,
   computeFinancialMoneyMapAndPnl,
   computeProduct360List,
+  executeGoogleSheetsOneWaySync,
   executeAutomationRuleSimulation,
   getMaskedCredentialsList,
   receiveConsignmentStockWithQc,
@@ -69,6 +70,46 @@ test('Phase 4C Case 1: Product 360 Role Sanitization & Consignment Stock QC Rece
   });
   assert.equal(validQc.success, true);
   assert.equal((validQc.newStockAvailable ?? 0) >= 5, true);
+});
+
+test('Sheets sync requires a secret and explicit webhook acknowledgement', async (t) => {
+  const superCtx = getActorSecurityContext('usr-super-admin')!;
+  const previousUrl = process.env.GOOGLE_SHEETS_APPS_SCRIPT_URL;
+  const previousSecret = process.env.GOOGLE_SHEETS_SHARED_SECRET;
+  const originalFetch = globalThis.fetch;
+  t.after(() => {
+    if (previousUrl === undefined) delete process.env.GOOGLE_SHEETS_APPS_SCRIPT_URL;
+    else process.env.GOOGLE_SHEETS_APPS_SCRIPT_URL = previousUrl;
+    if (previousSecret === undefined) delete process.env.GOOGLE_SHEETS_SHARED_SECRET;
+    else process.env.GOOGLE_SHEETS_SHARED_SECRET = previousSecret;
+    globalThis.fetch = originalFetch;
+  });
+  process.env.GOOGLE_SHEETS_APPS_SCRIPT_URL = 'http://127.0.0.1/mock';
+  delete process.env.GOOGLE_SHEETS_SHARED_SECRET;
+  let calls = 0;
+  let reply = '';
+  globalThis.fetch = async (_input, init) => {
+    calls++;
+    assert.equal(JSON.parse(String(init?.body)).sharedSecret, 'test-secret');
+    return new Response(reply, { status: 200 });
+  };
+  const before = readPhase4CStore().sheetsSyncHistory.length;
+  const missing = await executeGoogleSheetsOneWaySync(superCtx, 'full_resync');
+  assert.equal(missing.code, 'SHEETS_SECRET_NOT_CONFIGURED');
+  assert.equal(calls, 0);
+  process.env.GOOGLE_SHEETS_SHARED_SECRET = 'test-secret';
+  for (const body of ['{"ok":false}', '{}', '<html>login</html>']) {
+    reply = body;
+    const result = await executeGoogleSheetsOneWaySync(superCtx, 'incremental');
+    assert.equal(result.success, false);
+    assert.equal(result.code, 'SHEETS_WEBHOOK_NOT_ACKNOWLEDGED');
+    assert.equal(readPhase4CStore().sheetsSyncHistory.length, before);
+  }
+  reply = '{"ok":true}';
+  const success = await executeGoogleSheetsOneWaySync(superCtx, 'full_resync');
+  assert.equal(success.success, true);
+  assert.equal(success.job?.status, 'pushed_to_webhook');
+  assert.equal(readPhase4CStore().sheetsSyncHistory.length, before + 1);
 });
 
 test('Phase 4C Case 2: Financial Money Map, Ad Spend ROAS & Role-Restricted Auto Net Profit', () => {

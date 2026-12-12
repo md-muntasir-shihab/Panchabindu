@@ -100,7 +100,7 @@ test('stored label overrides, table values and custom fields reach the rendered 
   assert.match(html, /value="7\.5"/);
 });
 
-test('queue tab renders the packaging checklist and the progress-ready batch PDF card', () => {
+test('queue waits for role-safe loaded slips before exposing packaging actions', () => {
   const html = renderPanel('queue');
   assert.match(html, /প্যাকেজিং ওয়ার্কফ্লো/);
   assert.match(html, /ORD-TEST-0001/);

@@ -76,11 +76,14 @@ export function Phase5ReadinessPanel({
   const [isRunningAudit, setIsRunningAudit] = React.useState(false);
   const [isRunningSim, setIsRunningSim] = React.useState(false);
   const [feedback, setFeedback] = React.useState<string | null>(null);
+  const [requestError, setRequestError] = React.useState<string | null>(null);
   const autoLoadedRef = React.useRef(false);
+  const roleRequestRef = React.useRef(0);
 
   const handleRunLiveAudit = React.useCallback(async () => {
     setIsRunningAudit(true);
     setFeedback(null);
+    setRequestError(null);
     try {
       const res = await fetch('/api/admin/workspace', {
         method: 'POST',
@@ -91,15 +94,19 @@ export function Phase5ReadinessPanel({
         success: boolean;
         auditReport?: Phase5AuditReportDTO;
       };
-      if (data.success && data.auditReport) {
+      if (res.ok && data.success && data.auditReport) {
         setAuditReport(data.auditReport);
         setFeedback(
           bn
-            ? `১২-দফা প্রি-লঞ্চ সিকিউরিটি ও ফিন্যান্সিয়াল অডিট সফলভাবে সম্পন্ন হয়েছে (${data.auditReport.passedChecks}/${data.auditReport.totalChecks} পাস)।`
-            : `12-Point Pre-Launch Security & Financial Audit completed (${data.auditReport.passedChecks}/${data.auditReport.totalChecks} passed).`
+            ? `অডিট সম্পন্ন: ${data.auditReport.passedChecks}/${data.auditReport.totalChecks} চেক পাস।`
+            : `Audit completed: ${data.auditReport.passedChecks}/${data.auditReport.totalChecks} checks passed.`
         );
         await onRefreshWorkspace();
+      } else {
+        throw new Error('audit failed');
       }
+    } catch {
+      setRequestError(bn ? 'অডিট চালানো যায়নি। আবার চেষ্টা করুন; আগের ফলাফল থাকলে সেটি পুরোনো।' : 'Audit failed. Retry; any displayed result is from an earlier run.');
     } finally {
       setIsRunningAudit(false);
     }
@@ -108,28 +115,39 @@ export function Phase5ReadinessPanel({
   const handleInspectRole = React.useCallback(
     async (roleSlug: SystemRoleSlug | 'public_customer') => {
       setSelectedRoleSlug(roleSlug);
-      const res = await fetch('/api/admin/workspace', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          operation: 'inspect_role_sanitization',
-          roleSlug,
-        }),
-      });
-      const data = (await res.json()) as {
-        success: boolean;
-        inspection?: RoleSanitizationInspectionDTO;
-      };
-      if (data.success && data.inspection) {
-        setRoleInspection(data.inspection);
+      setRoleInspection(null);
+      setRequestError(null);
+      const requestId = ++roleRequestRef.current;
+      try {
+        const res = await fetch('/api/admin/workspace', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            operation: 'inspect_role_sanitization',
+            roleSlug,
+          }),
+        });
+        const data = (await res.json()) as {
+          success: boolean;
+          inspection?: RoleSanitizationInspectionDTO;
+        };
+        if (requestId !== roleRequestRef.current) return;
+        if (res.ok && data.success && data.inspection && data.inspection.roleSlug === roleSlug) {
+          setRoleInspection(data.inspection);
+        } else {
+          throw new Error('inspection failed');
+        }
+      } catch {
+        if (requestId === roleRequestRef.current) setRequestError(bn ? 'রোল পরিদর্শন ব্যর্থ হয়েছে। আবার চেষ্টা করুন।' : 'Role inspection failed. Please retry.');
       }
     },
-    []
+    [bn]
   );
 
   const handleRunLifecycleSimulator = React.useCallback(async () => {
     setIsRunningSim(true);
     setFeedback(null);
+    setRequestError(null);
     try {
       const promoDiscountPoisha = Math.max(
         0,
@@ -148,14 +166,18 @@ export function Phase5ReadinessPanel({
         success: boolean;
         simulation?: ConsignmentLifecycleDryRunDTO;
       };
-      if (data.success && data.simulation) {
+      if (res.ok && data.success && data.simulation) {
         setLifecycleSim(data.simulation);
         setFeedback(
           bn
-            ? `৯-ধাপের কনসাইনমেন্ট অর্ডার লাইফসাইকেল ড্রাই-রান (${data.simulation.simulationId}) সফলভাবে যাচাই হয়েছে!`
-            : `9-Stage Consignment Order Lifecycle Dry-Run (${data.simulation.simulationId}) verified successfully!`
+            ? `ড্রাই-রান সম্পন্ন (${data.simulation.simulationId}); এটি বাস্তব লেনদেন নয়।`
+            : `Dry run completed (${data.simulation.simulationId}); no real transaction was tested.`
         );
+      } else {
+        throw new Error('simulation failed');
       }
+    } catch {
+      setRequestError(bn ? 'সিমুলেশন ব্যর্থ হয়েছে। আগের ফলাফল থাকলে সেটি পুরোনো।' : 'Simulation failed. Any displayed result is from an earlier run.');
     } finally {
       setIsRunningSim(false);
     }
@@ -207,16 +229,16 @@ export function Phase5ReadinessPanel({
               </h1>
               <FunctionInfoBadge
                 locale={locale}
-                titleBn="১২-দফা সিকিউরিটি অডিট, ৫-রোল ফিল্ড স্যানিটাইজেশন ও ৯-ধাপ সিমুলেটর"
-                titleEn="12-Point Security Audit, 5-Role Field Sanitization & 9-Stage Simulator"
-                descriptionBn="ওয়েবসাইট ও ERP প্রোডাকশনে চালানোর আগে ১২টি নিরাপত্তা ও পয়সা হিসাবের অডিট, কোন রোল কোন গোপন ফিল্ড দেখতে পায় তার লাইভ পরীক্ষা এবং অর্ডার থেকে পেআউট পর্যন্ত ৯-ধাপের ড্রাই-রান সিমুলেটর।"
-                descriptionEn="Pre-launch verification center: runs 12 automated security & Poisha math checks, inspects server-side DTO field stripping across 5 roles, and simulates the 9-stage consignment order lifecycle."
-                whereItWorksBn="১. ১২-দফা অডিট ট্যাব: ডাটাবেজ, পয়সা সমীকরণ ও সিকিউরিটি রুল চেক করে। ২. রোল ও ডিটিও ইন্সপেক্টর: কাস্টমার, ভেন্ডর ও স্টাফ রোলে কেনা দাম ও লাভ লুকানো হচ্ছে কি না তা লাইভ দেখায়। ৩. ৯-ধাপ সিমুলেটর: আসল ডেটা পরিবর্তন না করেই অর্ডার থেকে ভেন্ডর পেআউট পর্যন্ত পুরো হিসাব যাচাই করে।"
-                whereItWorksEn="1. 12-Point Audit: verifies database, Poisha math, and security invariants. 2. Role & DTO Inspector: proves cost price and net profit are stripped for non-owner roles. 3. 9-Stage Simulator: dry-runs an order from placement to vendor payout without mutating live data."
-                onOffBehaviorBn="• '১২-দফা লাইভ অডিট চালান' বাটনে ক্লিক করলে সাথে সাথে সব সিকিউরিটি চেক নতুন করে রান হয়। • রোল ইন্সপেক্টরে যেকোনো রোল বাটনে ক্লিক করলে সার্ভার সেই রোলের জন্য কী ডেটা পাঠায় আর কী ব্লক করে তা দেখায়।"
-                onOffBehaviorEn="• Clicking 'Re-run 12-Point Live Audit' executes all verification checks immediately. • Clicking any role button in the Role Inspector shows exact exposed vs stripped DTO fields."
-                impactBn="আর্থিক হিসাবের নির্ভুলতা এবং গোপন ব্যবসায়িক ডেটা (কেনা দাম ও লাভ) ফাঁস না হওয়া ১০০% নিশ্চিত করে।"
-                impactEn="Guarantees 100% financial math accuracy and zero leakage of confidential cost/margin data."
+                titleBn="সিকিউরিটি অডিট, রোল পরিদর্শন ও সিমুলেটর"
+                titleEn="Security audit, role inspector and simulator"
+                descriptionBn="নির্বাচিত স্বয়ংক্রিয় চেক, নমুনা রোল স্যানিটাইজেশন ও লাইফসাইকেল সিমুলেশন দেখায়।"
+                descriptionEn="Runs selected automated checks, a sample role-sanitization inspection, and a lifecycle simulation."
+                whereItWorksBn="ইন্সপেক্টর নমুনা ডেটা ব্যবহার করে; এটি বাস্তব এন্ডপয়েন্টের অনুমতি বা ডাটাবেজ নীতি পরীক্ষা নয়।"
+                whereItWorksEn="The inspector uses sample data; it does not test real endpoint permissions or database policies."
+                onOffBehaviorBn="অডিট ও সিমুলেশন পুনরায় চালানো যায়; ফলাফলের সীমাবদ্ধতা বিবেচনা করুন।"
+                onOffBehaviorEn="Checks and simulations can be rerun; interpret their results within their limited scope."
+                impactBn="এটি প্রোডাকশন নিরাপত্তা বা নির্ভুলতার নিশ্চয়তা নয়; স্বাধীন যাচাই প্রয়োজন।"
+                impactEn="This does not guarantee production security or accuracy; independent verification is required."
               />
               <Badge
                 status={
@@ -230,14 +252,14 @@ export function Phase5ReadinessPanel({
                 {auditReport
                   ? auditReport.readyForProduction
                     ? `GO-LIVE READY (${auditReport.readinessScorePercent}%)`
-                    : `AUDIT PENDING (${auditReport.readinessScorePercent}%)`
-                  : t('অডিট চলছে...', 'LOADING AUDIT...')}
+                    : t('প্রোডাকশন প্রস্তুতি যাচাই হয়নি', 'Production readiness unverified')
+                  : isRunningAudit ? t('অডিট চলছে...', 'Loading audit…') : t('রিপোর্ট পাওয়া যায়নি', 'No audit report')}
               </Badge>
             </div>
             <p className="text-xs text-muted mt-1 max-w-2xl">
               {t(
-                '১২-দফা স্বয়ংক্রিয় সিকিউরিটি ও পয়সা সমীকরণ অডিট, ৫-রোল ডিটিও ফিল্ড স্যানিটাইজেশন ইন্সপেক্টর, ৯-ধাপ কনসাইনমেন্ট লাইফসাইকেল সিমুলেটর এবং ৭টি পোস্টগ্রেস আরএলএস মাইগ্রেশন।',
-                '12-point automated security & poisha math audit, 5-role DTO field sanitization inspector, 9-stage consignment lifecycle simulator, and 7 PostgreSQL RLS migrations.'
+                'স্বয়ংক্রিয় চেক, নমুনা রোল ও অর্ডার সিমুলেশন এবং মাইগ্রেশন ফাইলের তালিকা। এগুলো ডাটাবেজ বা প্রোভাইডারের লাইভ পরীক্ষা নয়।',
+                'Automated checks, role and order simulations, and a migration manifest. These are not live database or provider tests.'
               )}
             </p>
           </div>
@@ -259,7 +281,7 @@ export function Phase5ReadinessPanel({
           >
             {isRunningAudit
               ? t('অডিট চলছে...', 'Auditing...')
-              : t('১২-দফা লাইভ অডিট চালান', 'Re-run 12-Point Live Audit')}
+              : t('অডিট আবার চালান', 'Re-run audit')}
           </Button>
         </div>
       </div>
@@ -282,12 +304,17 @@ export function Phase5ReadinessPanel({
           </button>
         </div>
       )}
+      {requestError && (
+        <div role="alert" className="px-4 py-3 border border-danger rounded-[var(--radius-md)] text-xs font-semibold text-danger">
+          {requestError}
+        </div>
+      )}
 
       {/* 2. Executive KPI Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="p-4 border border-ink/50 bg-bg rounded-[var(--radius-md)] space-y-2">
           <div className="flex items-center justify-between text-xs font-semibold text-ink">
-            <span>{t('প্রি-লঞ্চ রেডিনেস স্কোর', 'Readiness Score')}</span>
+            <span>{t('স্বয়ংক্রিয় চেক পাস', 'Automated checks passed')}</span>
             <Badge status={auditReport?.readyForProduction ? 'success' : 'warning'}>
               {auditReport?.readyForProduction ? 'PASSED' : 'CHECK'}
             </Badge>
@@ -321,12 +348,12 @@ export function Phase5ReadinessPanel({
             </Badge>
           </div>
           <p className="text-xl font-bold font-mono text-ink">
-            <LocalizedText source="100% Stripped" area="admin" />
+            {t('নমুনা পরিদর্শন', 'Sample inspection')}
           </p>
           <p className="text-[11px] text-muted leading-snug">
             {t(
-              'কাস্টমার ও স্টাফ ভিউ থেকে কেনা দাম ও নেট প্রফিট লুকানো',
-              'Cost price & net profit hidden from customer & staff views'
+              'বাস্তব এন্ডপয়েন্টের অনুমতি আলাদাভাবে যাচাই করুন',
+              'Verify real endpoint permissions independently'
             )}
           </p>
         </div>
@@ -334,12 +361,12 @@ export function Phase5ReadinessPanel({
         <div className="p-4 border border-border bg-surface rounded-[var(--radius-md)] space-y-1.5">
           <div className="flex items-center justify-between text-xs font-semibold text-ink">
             <span>{t('লাইফসাইকেল সিমুলেটর', 'Lifecycle Simulator')}</span>
-            <Badge status="success">
-              <LocalizedText source="POISHA EXACT" area="admin" />
+            <Badge status="info">
+              {t('সিমুলেশন', 'SIMULATION')}
             </Badge>
           </div>
           <p className="text-xl font-bold font-mono text-ink">
-            <LocalizedText source="9 / 9 Stages Valid" area="admin" />
+            {lifecycleSim ? t('ফলাফল পাওয়া গেছে', 'Result available') : '—'}
           </p>
           <p className="text-[11px] text-muted leading-snug">
             <LocalizedText
@@ -352,7 +379,7 @@ export function Phase5ReadinessPanel({
         <div className="p-4 border border-border bg-surface rounded-[var(--radius-md)] space-y-1.5">
           <div className="flex items-center justify-between text-xs font-semibold text-ink">
             <span>{t('পোস্টগ্রেস আরএলএস', 'PostgreSQL RLS')}</span>
-            <Badge status="info">0001..0007</Badge>
+            <Badge status="info">{t('তালিকা', 'Manifest')}</Badge>
           </div>
           <p className="text-xl font-bold font-mono text-ink tabular-nums">
             {auditReport
@@ -362,8 +389,8 @@ export function Phase5ReadinessPanel({
           </p>
           <p className="text-[11px] text-muted leading-snug">
             {t(
-              '৩১টি টেবিল, আরএলএস পলিসি ও অ্যাপেন্ড-অনলি ট্রিগার প্রস্তুত',
-              '31 tables, RLS policies & append-only triggers ready'
+              'তালিকাভুক্ত ফাইল; ডাটাবেজে প্রয়োগ যাচাই নয়',
+              'Listed files; database deployment is not verified'
             )}
           </p>
         </div>
@@ -380,8 +407,8 @@ export function Phase5ReadinessPanel({
             {
               key: 'audit_12' as const,
               icon: ShieldCheck,
-              labelBn: `১. ১২-দফা সিকিউরিটি ও ফিন্যান্স অডিট (${auditReport ? formatLocaleNumber(auditReport.checks.length, locale) : '…'})`,
-              labelEn: `1. 12-Point Security & Finance Audit (${auditReport ? auditReport.checks.length : '…'})`,
+              labelBn: `১. সিকিউরিটি ও ফিন্যান্স অডিট (${auditReport ? formatLocaleNumber(auditReport.checks.length, locale) : '…'})`,
+              labelEn: `1. Security & Finance Audit (${auditReport ? auditReport.checks.length : '…'})`,
             },
             {
               key: 'role_inspector' as const,
@@ -425,7 +452,7 @@ export function Phase5ReadinessPanel({
         })}
       </div>
 
-      {/* SUB-TAB 1: 12-POINT LIVE SECURITY & FINANCIAL AUDIT */}
+      {/* SUB-TAB 1: AUTOMATED SAMPLE SECURITY & FINANCIAL CHECKS */}
       {activeSubTab === 'audit_12' && (
         <div className="space-y-4">
           {auditReport && auditCategories.length > 1 && (
@@ -486,7 +513,7 @@ export function Phase5ReadinessPanel({
                             {chk.checkId}
                           </span>
                           <Badge status={chk.passed ? 'success' : 'danger'}>
-                            {chk.passed ? 'VERIFIED PASS' : 'FAILED'}
+                            {chk.passed ? t('পাস', 'Passed') : t('ব্যর্থ', 'Failed')}
                           </Badge>
                           <span className="font-mono text-[10px] uppercase text-muted">
                             {chk.category} · {chk.severity}
@@ -507,7 +534,7 @@ export function Phase5ReadinessPanel({
                     </div>
 
                     <p className="text-muted leading-relaxed text-xs">
-                      {localizedField(chk, 'verifiedDetailBn', locale)}
+                      {chk.passed ? localizedField(chk, 'verifiedDetailBn', locale) : t('শর্ত মেলেনি বা প্রয়োজনীয় নমুনা পাওয়া যায়নি।', 'Condition not met or required sample unavailable.')}
                     </p>
                   </div>
 
@@ -517,7 +544,7 @@ export function Phase5ReadinessPanel({
                       <strong className="text-ink">{chk.invariantRule}</strong>
                     </div>
                     <div className="text-ink break-words">
-                      <LocalizedText source="Live Proof:" area="admin" />{' '}
+                      {t('পর্যবেক্ষণ:', 'Observation:')}{' '}
                       <span>{chk.sampleProof}</span>
                     </div>
                   </div>
@@ -544,8 +571,8 @@ export function Phase5ReadinessPanel({
               </h2>
               <p className="text-xs text-muted mt-1">
                 {t(
-                  'যেকোনো রোলে ক্লিক করে যাচাই করুন সার্ভার কোন ফিল্ডগুলো পাঠায় এবং কোন সংবেদনশীল ফিল্ডগুলো (কেনা দাম, কমিশন, নেট প্রফিট, কাস্টমার ফোন) স্ট্রিপ বা মাস্ক করে।',
-                  'Select any role to inspect which fields the server transmits and which sensitive fields (cost price, commission, net profit, phone) are stripped or masked.'
+                  'নমুনা ডেটায় রোলভিত্তিক ফিল্ড সিমুলেশন দেখুন; বাস্তব এন্ডপয়েন্ট আলাদাভাবে পরীক্ষা করুন।',
+                  'Inspect a role-based sample; test actual endpoints separately.'
                 )}
               </p>
             </div>
@@ -556,6 +583,7 @@ export function Phase5ReadinessPanel({
                   key={r.slug}
                   type="button"
                   onClick={() => handleInspectRole(r.slug)}
+                  aria-pressed={selectedRoleSlug === r.slug}
                   className={`min-h-[44px] lg:min-h-[38px] px-3 py-1.5 rounded-[var(--radius-sm)] border font-semibold cursor-pointer transition-colors ${
                     selectedRoleSlug === r.slug
                       ? 'bg-ink text-bg border-ink'
@@ -597,7 +625,7 @@ export function Phase5ReadinessPanel({
                       <dd className="font-semibold text-ink mt-0.5">
                         {roleInspection.canAccessAdminErp
                           ? t('অনুমোদিত', 'Allowed')
-                          : t('ব্লকড (৪০৩)', 'Blocked (403)')}
+                          : t('নমুনায় অনুমতি নেই', 'Denied in sample')}
                       </dd>
                     </div>
                     <div>
@@ -616,8 +644,8 @@ export function Phase5ReadinessPanel({
                       </dt>
                       <dd className="font-semibold text-ink mt-0.5">
                         {roleInspection.crossVendorBlocked
-                          ? t('৪০৪ আইসোলেটেড', '404 Isolated')
-                          : t('সব ভেন্ডর দৃশ্যমান', 'All Vendors Visible')}
+                          ? t('নমুনায় পৃথক', 'Isolated in sample')
+                          : t('নমুনায় পৃথক নয়', 'Not isolated in sample')}
                       </dd>
                     </div>
                     <div>
@@ -917,8 +945,8 @@ export function Phase5ReadinessPanel({
                 <Database className="w-4 h-4 text-muted" aria-hidden="true" />
                 <span>
                   {t(
-                    'পোস্টগ্রেস আরএলএস মাইগ্রেশন ম্যানিফেস্ট (0001..0007)',
-                    'PostgreSQL RLS Migrations Manifest (0001..0007)'
+                    'পোস্টগ্রেস মাইগ্রেশন তালিকা (প্রয়োগ যাচাই হয়নি)',
+                    'PostgreSQL migration manifest (deployment unverified)'
                   )}
                 </span>
               </h2>
@@ -931,14 +959,9 @@ export function Phase5ReadinessPanel({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono font-bold text-ink">{m.fileName}</span>
                     <div className="flex items-center gap-1.5">
-                      {m.rlsEnforced && (
-                        <Badge status="success">
-                          <LocalizedText source="RLS ENABLED" area="admin" />
-                        </Badge>
-                      )}
                       {m.appendOnlyTriggers && (
                         <Badge status="info">
-                          <LocalizedText source="APPEND-ONLY TRIGGER" area="admin" />
+                          {t('তালিকায় অ্যাপেন্ড-অনলি ট্রিগার', 'Append-only trigger listed')}
                         </Badge>
                       )}
                     </div>
@@ -968,9 +991,9 @@ export function Phase5ReadinessPanel({
                   titleBn: 'Database Migrations',
                   titleEn: 'Database Migrations',
                   descBn:
-                    'Supabase SQL Editor বা CLI-তে 0001 থেকে 0007 মাইগ্রেশন স্ক্রিপ্টগুলো ক্রমানুসারে রান করুন।',
+                    'ডিসপোজেবল স্টেজিং ডাটাবেজে মাইগ্রেশনের সম্পূর্ণ ক্রম ও কার্যকর RLS নীতি যাচাই করুন।',
                   descEn:
-                    'Run migration scripts 0001 through 0007 sequentially in Supabase SQL Editor or CLI.',
+                    'Verify the full migration sequence and effective RLS policies on a disposable staging database.',
                 },
                 {
                   step: '02',
@@ -1004,9 +1027,9 @@ export function Phase5ReadinessPanel({
                   titleBn: 'Pre-Launch Audit Gate',
                   titleEn: 'Pre-Launch Audit Gate',
                   descBn:
-                    'এই প্যানেলের ১২-দফা অডিট স্কোর ১০০% নিশ্চিত করে প্রোডাকশন ট্রাফিক উন্মুক্ত করুন।',
+                    'চেক পাস করলেও স্টেজিংয়ে রোল, ডাটাবেজ এবং প্রোভাইডার যাচাই করে আলাদা রিলিজ অনুমোদন নিন।',
                   descEn:
-                    'Ensure 100% pass score on this 12-point audit gate before opening production traffic.',
+                    'Even if all checks pass, verify roles, database policies and providers in staging before release approval.',
                 },
               ].map((item) => (
                 <li
