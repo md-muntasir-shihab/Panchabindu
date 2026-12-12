@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PDFDocument } from 'pdf-lib';
-import { buildInternalReportPage2Pdf } from './internal-report-page2';
+import { buildInternalReportPage2Pdf, type InternalReportLayoutEvent } from './internal-report-page2';
 import { DEFAULT_PDF_DESIGN } from './design';
 
 test('buildInternalReportPage2Pdf produces a valid A4 PDF', async () => {
@@ -119,7 +119,7 @@ test('long private fields wrap over continuation pages without dropping text or 
   const paras = events.filter((e) => e.kind === 'paragraph').map((e) => e.text).join('');
   assert.ok(paras.includes(note));
   assert.ok(paras.includes(checklist));
-  assert.ok(events.every((e) => e.y >= 54 && e.y <= 808), 'all observed baselines fit inside page margins');
+  assert.ok(events.every((e) => e.kind === 'identity' || (e.y >= 54 && e.y <= 808)), 'all observed baselines fit inside page margins');
   const addressPages = new Set(events.filter((e) => e.kind === 'value' && e.label === 'পূর্ণ ঠিকানা').map((e) => e.page));
   assert.ok(addressPages.size > 1, 'long address must continue on later pages');
 });
@@ -195,4 +195,63 @@ test('admin labels, custom fields and the VAT formula reach the rendered page', 
     labels.some((label) => label?.includes('ট্যাক্স প্রিভিউ (১০.০০%)')),
     'VAT preview label must show the configured rate',
   );
+});
+
+test('refunds and multiple settlements retain separate statuses and actual net amounts', async () => {
+  const events: InternalReportLayoutEvent[] = [];
+  await buildInternalReportPage2Pdf({
+    orderNo: 'ORD-TEST', createdAtIso: '2026-12-08T10:00:00Z', printCount: 0, isReprintWarning: false, escrowHoldDays: 7, estimatedMaturityDaysLabelBn: '', checklistItemsBn: [], lines: [], branding: { brandNameBn: 'PB' },
+    courierSettlements: [
+      { reference: 'SET-1', provider: 'pathao', expectedCodPoisha: 81000, remittedPoisha: 65000, feePoisha: 13000, shortPaymentPoisha: 3000, settledAt: '2026-12-08', recordedBy: 'staff' },
+      { reference: 'SET-2', provider: 'pathao', expectedCodPoisha: 0, remittedPoisha: 3000, feePoisha: 0, shortPaymentPoisha: 0, settledAt: '2026-12-09', recordedBy: 'staff' },
+    ],
+    refunds: [{ code: 'REF-1', amountPoisha: 20000, status: 'pending_approval', channel: 'bkash_manual', requestedBy: 'staff', createdAt: '2026-12-09' }],
+  }, { observeLine: (event) => events.push(event) });
+  assert.ok(events.some((event) => event.text.includes('SET-1')));
+  assert.ok(events.some((event) => event.text.includes('SET-2')));
+  assert.ok(events.some((event) => event.text.includes('pending_approval')));
+  assert.ok(events.some((event) => event.label === 'নথিভুক্ত নেট জমা' && event.text.includes('৬৫০')));
+  assert.equal(events.filter((event) => event.kind === 'label' && event.label === 'এই রেকর্ডের ঘাটতি').length, 2);
+});
+
+test('all activity entries beyond 40 render in order on continuation pages', async () => {
+  const observed: InternalReportLayoutEvent[] = [];
+  const activityLog = Array.from({ length: 65 }, (_, index) => ({
+    actionCode: `ACTION-${String(index).padStart(3, '0')}`,
+    summaryBn: `Unique activity summary ${String(index).padStart(3, '0')}`,
+    actorUsername: 'audit-user', createdAt: '2026-12-09T12:00:00Z',
+  }));
+  const result = await buildInternalReportPage2Pdf({
+    orderNo: 'ORD-HISTORY-TEST', createdAtIso: '2026-12-09T12:00:00Z',
+    printCount: 0, isReprintWarning: false, escrowHoldDays: 0,
+    estimatedMaturityDaysLabelBn: '', checklistItemsBn: [], lines: [],
+    branding: { brandNameBn: 'PB' }, activityLog,
+  }, { observeLine: (event) => observed.push(event) });
+  assert.ok(result.pageCount > 1);
+  const paragraphs = observed.filter((event) => event.kind === 'paragraph');
+  const actionLines = paragraphs.filter((event) => /ACTION-\d{3}/.test(event.text));
+  assert.equal(actionLines.length, 65);
+  assert.deepEqual(actionLines.map((event) => event.text.match(/ACTION-\d{3}/)?.[0]), activityLog.map((event) => event.actionCode));
+  for (const event of activityLog) assert.ok(paragraphs.some((line) => line.text.includes(event.summaryBn)));
+  assert.ok(new Set(actionLines.map((line) => line.page)).size > 1);
+  assert.ok(observed.every((line) => line.kind === 'identity' || (line.y >= 54 && line.y <= 808)));
+});
+
+test('internal report shows order identity on the first and continuation pages', async () => {
+  const events: InternalReportLayoutEvent[] = [];
+  const orderNo = 'ORD-IDENTITY-12345678901234567890123456789012345678901234567890';
+  const result = await buildInternalReportPage2Pdf({
+    orderNo, createdAtIso: '2026-12-08T20:30:00Z', printCount: 2, isReprintWarning: true,
+    escrowHoldDays: 0, estimatedMaturityDaysLabelBn: '', checklistItemsBn: [], lines: [], branding: { brandNameBn: 'PB' },
+    activityLog: Array.from({ length: 35 }, (_, i) => ({ actionCode: `EVENT-${i}`, summaryBn: 'Test activity', actorUsername: 'test', createdAt: '2026-12-09T00:00:00Z' })),
+  }, { observeLine: (event) => events.push(event) });
+  assert.ok(result.pageCount > 1);
+  const normalized = (text: string) => text.replace(/\s/g, '');
+  assert.equal(normalized(events.filter((e) => e.label === 'header-order').map((e) => e.text).join('')), orderNo);
+  assert.ok(events.some((e) => e.label === 'header-date' && e.text.includes('৯')));
+  for (let page = 2; page <= result.pageCount; page++) {
+    const header = events.filter((e) => e.page === page && e.label === 'running-identity').map((e) => e.text).join('');
+    assert.ok(normalized(header).includes(orderNo));
+    assert.ok(header.includes('৯'));
+  }
 });

@@ -10,6 +10,7 @@
 //                   Dynamic Branding, Maintenance Mode, Scheduled Cron Jobs Dashboard, & Backup Snapshot
 
 import path from 'node:path';
+import type { SmsOutboxEntry } from '../notifications/android-sms-outbox';
 import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store';
 import type { OrderSource } from '../../types/database.types';
 import type { Poisha } from '../../types/domain';
@@ -20,7 +21,7 @@ import {
   type SiteSettingsRecord,
 } from '../db/repository';
 import type { PromoRuleInput } from '../../types/domain';
-import { calculateAutoNetProfit } from '../money';
+import { calculateAutoNetProfit, formatPoishaToBdt } from '../money';
 import { normalizeBdPhone } from '../validators';
 import { decryptSecretAtRest, encryptSecretAtRest } from '../security/crypto-session';
 import {
@@ -118,12 +119,14 @@ export interface MoneyMapAndPnlDTO {
 
 export type MessageEventKey =
   | 'ORDER_CONFIRMED'
+  | 'ADVANCE_REMINDER'
   | 'ORDER_PACKED'
   | 'ORDER_SHIPPED'
   | 'OUT_FOR_DELIVERY'
   | 'ORDER_DELIVERED'
   | 'DELIVERY_DELAYED'
   | 'RETURN_INITIATED'
+  | 'ORDER_CANCELLED'
   | 'PAYOUT_APPROVED_PAID';
 
 export interface MessageTemplateRecord {
@@ -231,6 +234,12 @@ interface Phase4CPersistentStore {
   expenses: ExpenseLedgerRecord[];
   messageTemplates: MessageTemplateRecord[];
   messageLogs: MessageDispatchLogRecord[];
+  /** Encrypted SMS outbox; absent on older stores. */
+  smsGatewayOutbox?: SmsOutboxEntry[];
+  smsGatewayCredentials?: { encrypted: string; updatedAt: string };
+  smsBackgroundWorker?: { enabled: boolean; ownerUserId: string; updatedAt: string };
+  /** Operator-enabled order-status SMS; sends only BD phone numbers, not inferred consent. */
+  smsStatusAutoSms?: { enabled: boolean; ownerUserId: string; updatedAt: string };
   /** Admin inbox alerts for order events (Resend). */
   notificationEmailSettings?: {
     enabled: boolean;
@@ -493,25 +502,25 @@ function createInitialPhase4CStore(): Phase4CPersistentStore {
         jobKey: 'escrow_maturity_promoter',
         nameBn: 'ভেন্ডর এসক্রো ম্যাচুরিটি প্রমোটার (Locked → Available)',
         scheduleCron: '0 */1 * * *',
-        lastRunAt: '2026-11-06T09:00:00.000Z',
+        lastRunAt: null,
         nextRunAt: '2026-11-06T12:00:00.000Z',
-        lastStatus: 'success',
-        lastOutputBn: 'সকল ডেলিভারড অর্ডারের হোল্ড পিরিয়ড যাচাই সম্পন্ন (রিয়েল-টাইম রিড সক্রিয়)।',
+        lastStatus: 'idle',
+        lastOutputBn: 'ভেন্ডর পাওনা রিয়েল-টাইমে গণনা হয়; আলাদা শিডিউলার সংযুক্ত নয়।',
       },
       {
         jobKey: 'daily_sales_summary_push',
         nameBn: 'ডেইলি সেলস, সিওডি ও নেট প্রফিট সামারি পুশ',
         scheduleCron: '0 22 * * *',
-        lastRunAt: '2026-11-05T22:00:00.000Z',
+        lastRunAt: null,
         nextRunAt: '2026-11-06T22:00:00.000Z',
-        lastStatus: 'success',
-        lastOutputBn: 'মোট অর্ডার, ডেলিভারড ও বকেয়া সিওডি সামারি জেনারেট হয়েছে।',
+        lastStatus: 'idle',
+        lastOutputBn: 'অ্যাডমিনে সামারি দেখা যায়; স্বয়ংক্রিয় পুশ সংযুক্ত নয়।',
       },
       {
         jobKey: 'courier_status_poller',
         nameBn: 'কুরিয়ার ট্র্যাকিং পোলিং ফলব্যাক (Steadfast / Pathao / RedX)',
         scheduleCron: '*/30 * * * *',
-        lastRunAt: '2026-11-06T10:30:00.000Z',
+        lastRunAt: null,
         nextRunAt: '2026-11-06T11:30:00.000Z',
         lastStatus: 'warning',
         lastOutputBn: 'API Key সংযুক্ত নেই — ম্যানুয়াল/CSV ফলব্যাক মোডে স্ট্যাটাস সংরক্ষিত।',
@@ -529,28 +538,58 @@ function createInitialPhase4CStore(): Phase4CPersistentStore {
         jobKey: 'supabase_keep_alive_ping',
         nameBn: 'ফ্রি-টিয়ার ডাটাবেস কিপ-অ্যালাইভ ও ব্যাকআপ চেক',
         scheduleCron: '0 */6 * * *',
-        lastRunAt: '2026-11-06T06:00:00.000Z',
+        lastRunAt: null,
         nextRunAt: '2026-11-06T12:00:00.000Z',
-        lastStatus: 'success',
-        lastOutputBn: 'ডাটাবেস কানেকশন ও অডিট লগ ইন্টিগ্রিটি ১০০% সচল।',
+        lastStatus: 'idle',
+        lastOutputBn: 'GitHub uptime workflow দিয়ে স্বাস্থ্য পরীক্ষা করা হয়; এখানে কোনো স্বয়ংক্রিয় ব্যাকআপ হয় না।',
       },
     ],
   };
 }
 
+const ORDER_STATUS_AUTO_DEFAULT_TEMPLATES: MessageTemplateRecord[] = [
+  {
+    eventKey: 'ORDER_CANCELLED',
+    eventLabelBn: 'অর্ডার বাতিল (Cancelled)',
+    templateBn: 'প্রিয় {customer_name}, আপনার অর্ডার #{order_id} বাতিল করা হয়েছে। বিস্তারিত জানতে যোগাযোগ করুন: {support_phone}',
+    templateEn: 'Dear {customer_name}, your order #{order_id} has been cancelled. Contact: {support_phone}',
+    waMeFreeEnabled: true,
+    smsLinkFreeEnabled: true,
+    whatsappCloudPaidEnabled: false,
+    httpSmsGatewayEnabled: false,
+    emailResendEnabled: false,
+    delayMinutes: 0,
+  },
+];
+
+const ADVANCE_REMINDER_TEMPLATE: MessageTemplateRecord = {
+  eventKey: 'ADVANCE_REMINDER', eventLabelBn: 'অগ্রিম পেমেন্ট রিমাইন্ডার',
+  templateBn: 'প্রিয় {customer_name}, আপনার অর্ডার {order_id}-এর পেমেন্ট বিষয়ে আমাদের সঙ্গে যোগাযোগ করুন। {brand_name} — {support_phone}',
+  templateEn: 'Dear {customer_name}, please contact us about payment for order {order_id}. {brand_name} — {support_phone}',
+  waMeFreeEnabled: true, smsLinkFreeEnabled: true, whatsappCloudPaidEnabled: false,
+  httpSmsGatewayEnabled: false, emailResendEnabled: false, delayMinutes: 0,
+};
+
 export function readPhase4CStore(): Phase4CPersistentStore {
   const parsed = readLocalJsonStore<Phase4CPersistentStore>(PHASE4C_DATA_FILE, {
     arrays: ['expenses', 'messageTemplates', 'messageLogs', 'automationRules', 'automationLogs', 'sheetsSyncHistory', 'scheduledJobs'],
     objects: ['encryptedCredentialsVault'],
+    optionalArrays: ['smsGatewayOutbox'],
+    optionalObjects: ['smsGatewayCredentials', 'smsBackgroundWorker', 'smsStatusAutoSms'],
     booleans: ['automationKillSwitchActive'],
   });
   if (parsed) {
+    if (!parsed.messageTemplates.some((t) => t.eventKey === 'ADVANCE_REMINDER')) parsed.messageTemplates.push({ ...ADVANCE_REMINDER_TEMPLATE });
+    for (const template of ORDER_STATUS_AUTO_DEFAULT_TEMPLATES) {
+      if (!parsed.messageTemplates.some((t) => t.eventKey === template.eventKey)) parsed.messageTemplates.push({ ...template });
+    }
     parsed.notificationEmailLog = Array.isArray(parsed.notificationEmailLog)
       ? parsed.notificationEmailLog
       : [];
     return parsed;
   }
   const initial = createInitialPhase4CStore();
+  initial.messageTemplates.push({ ...ADVANCE_REMINDER_TEMPLATE }, ...ORDER_STATUS_AUTO_DEFAULT_TEMPLATES.map((template) => ({ ...template })));
   writePhase4CStore(initial);
   return initial;
 }
@@ -1270,21 +1309,12 @@ export function updateMessageTemplateAndTrigger(
   return { success: true, template: tpl };
 }
 
-export function renderOrderMessagePreview(
-  ctx: ActorSecurityContext,
-  input: {
-    orderNo: string;
-    eventKey: MessageEventKey;
-    locale: 'bn' | 'en';
-  }
-): {
-  success: boolean;
-  errorBn?: string;
-  renderedText?: string;
-  waMeUrl?: string;
-  smsUrl?: string;
-  logRecord?: MessageDispatchLogRecord;
-} {
+/** Renders a template without permission checks or dispatch logs; internal services use this inside an existing runtime transaction. */
+export function renderOrderMessageText(input: {
+  orderNo: string;
+  eventKey: MessageEventKey;
+  locale: 'bn' | 'en';
+}): { success: boolean; errorBn?: string; renderedText?: string } {
   const erpState = readErpState();
   const p4cStore = readPhase4CStore();
 
@@ -1307,20 +1337,54 @@ export function renderOrderMessagePreview(
       ? lines.map((l) => `${l.productNameBn} x${l.quantity}`).join(', ')
       : 'কনসাইনমেন্ট পার্সেল';
 
-  const renderedText = rawTemplate
-    .replaceAll('{customer_name}', ord.customerName)
-    .replaceAll('{order_id}', ord.orderNo)
-    .replaceAll('{items}', itemsText)
-    .replaceAll('{total}', `৳${Math.round(ord.totalPayablePoisha / 100)}`)
-    .replaceAll('{cod_amount}', `৳${Math.round(ord.codCollectablePoisha / 100)}`)
-    .replaceAll('{tracking_id}', ord.trackingCode ?? 'PENDING')
-    .replaceAll(
-      '{tracking_link}',
-      `https://bongoconsign.com/order-tracking/${ord.orderNo}`
-    )
-    .replaceAll('{brand_name}', erpState.siteSettings.brandNameBn)
-    .replaceAll('{support_phone}', erpState.siteSettings.supportPhone)
-    .replaceAll('{delivery_days}', '২-৩ কার্যদিবস');
+  // A bearer tracking token must never be replaced with a sequential order number.
+  let trackingLink = '—';
+  const token = ord.secureTrackingToken?.trim();
+  const expiry = ord.trackingTokenExpiresAt ? Date.parse(ord.trackingTokenExpiresAt) : NaN;
+  try {
+    const base = new URL(process.env.APP_URL ?? '');
+    if (base.protocol === 'https:' && !base.username && !base.password && token && /^trk_[a-zA-Z0-9]+$/.test(token) && Number.isFinite(expiry) && expiry > Date.now()) {
+      trackingLink = `${base.origin}/order-tracking/${encodeURIComponent(token)}`;
+    }
+  } catch { /* No trusted origin: show no link, not an invented one. */ }
+  const replacements: Record<string, string> = {
+    customer_name: ord.customerName, order_id: ord.orderNo, items: itemsText,
+    total: formatPoishaToBdt(ord.totalPayablePoisha, input.locale),
+    cod_amount: formatPoishaToBdt(ord.codCollectablePoisha, input.locale),
+    tracking_id: ord.trackingCode || '—', tracking_link: trackingLink,
+    brand_name: (input.locale === 'en' ? erpState.siteSettings.brandNameEn : erpState.siteSettings.brandNameBn) || '—',
+    support_phone: erpState.siteSettings.supportPhone || '—', delivery_days: '—',
+  };
+  const renderedText = rawTemplate.replace(/\{(customer_name|order_id|items|total|cod_amount|tracking_id|tracking_link|brand_name|support_phone|delivery_days)\}/g,
+    (_, key: string) => replacements[key] ?? '—');
+
+  return { success: true, renderedText };
+}
+
+export function renderOrderMessagePreview(
+  ctx: ActorSecurityContext,
+  input: {
+    orderNo: string;
+    eventKey: MessageEventKey;
+    locale: 'bn' | 'en';
+  }
+): {
+  success: boolean;
+  errorBn?: string;
+  renderedText?: string;
+  waMeUrl?: string;
+  smsUrl?: string;
+  logRecord?: MessageDispatchLogRecord;
+} {
+  const rendered = renderOrderMessageText(input);
+  if (!rendered.success || !rendered.renderedText) {
+    return { success: false, errorBn: rendered.errorBn };
+  }
+  const renderedText = rendered.renderedText;
+  const erpState = readErpState();
+  const p4cStore = readPhase4CStore();
+  const ord = erpState.orders.find((o) => o.orderNo === input.orderNo);
+  if (!ord) return { success: false, errorBn: 'অর্ডার পাওয়া যায়নি।' };
 
   const cleanPhone = ord.customerPhone.replace(/\D/g, '');
   const waPhone = cleanPhone.startsWith('88') ? cleanPhone : `88${cleanPhone}`;
@@ -1334,11 +1398,12 @@ export function renderOrderMessagePreview(
   const logRecord: MessageDispatchLogRecord = {
     id: `msg-${Date.now()}`,
     orderNo: ord.orderNo,
-    eventKey: tpl.eventKey,
+    eventKey: input.eventKey,
     channel: 'wa.me (Free)',
     recipientPhone: ord.customerPhone,
-    renderedMessage: renderedText,
-    deepLinkUrl: waMeUrl,
+    // Tracking URLs are bearer credentials: do not persist them in history.
+    renderedMessage: renderedText.replace(/https:\/\/[^\s]+\/order-tracking\/[^\s]+/g, '[tracking link redacted]'),
+    deepLinkUrl: '',
     status: 'ready_deep_link',
     createdAt: new Date().toISOString(),
   };
@@ -2089,29 +2154,15 @@ export function runScheduledJobNow(
     };
   }
 
-  const p4cStore = readPhase4CStore();
-  const adminStore = readAdminStore();
-
-  const job = p4cStore.scheduledJobs.find((j) => j.jobKey === jobKey);
+  const job = readPhase4CStore().scheduledJobs.find((j) => j.jobKey === jobKey);
   if (!job) {
     return { success: false, errorBn: 'শিডিউলড জব পাওয়া যায়নি।' };
   }
 
-  job.lastRunAt = new Date().toISOString();
-  job.lastStatus = 'success';
-  job.lastOutputBn = `ম্যানুয়াল ট্রিগার (@${ctx.username}): জব সফলভাবে সম্পন্ন হয়েছে (${new Date().toLocaleTimeString('bn-BD')})।`;
-
-  appendImmutableAuditLog(adminStore, {
-    actorUserId: ctx.userId,
-    actorUsername: ctx.username,
-    actorRole: ctx.roleSlug,
-    actionCode: 'SCHEDULED_JOB_EXECUTED_NOW',
-    targetType: 'system',
-    targetId: job.jobKey,
-    summaryBn: `শিডিউলড জব "${job.nameBn}" ম্যানুয়ালি রান করা হয়েছে।`,
-    metadata: { jobKey: job.jobKey },
-  });
-
-  writePhase4CStore(p4cStore);
-  return { success: true, job };
+  // These records describe proposed schedules, not executable jobs. Do not
+  // mutate lastRunAt or emit a success audit entry for a read-only probe.
+  return {
+    success: false,
+    errorBn: 'এই তালিকার জবগুলো Run Now-এর সঙ্গে সংযুক্ত নয়। বাস্তবে চলা Vercel cron এবং SMS gateway আলাদা scheduler দিয়ে পরিচালিত হয়; সফল চালনার প্রমাণ ছাড়া success দেখানো যাবে না।',
+  };
 }

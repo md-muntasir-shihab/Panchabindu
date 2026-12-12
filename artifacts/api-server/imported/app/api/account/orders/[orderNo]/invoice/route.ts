@@ -1,8 +1,10 @@
 import { ApiRequest as NextRequest, ApiResponse as NextResponse } from '@/src/lib/http';
 import { readErpState } from '@/src/lib/db/repository';
+import { backendRoute } from '@/src/lib/db/backend-route';
 import {
   CUSTOMER_SESSION_COOKIE_NAME,
   checkRateLimit,
+  isAuthBypassEnabled,
   verifyCustomerSessionToken,
 } from '@/src/lib/security/crypto-session';
 import { buildCustomerInvoicePdf } from '@/src/lib/admin/print-v2-service';
@@ -23,7 +25,7 @@ const PDF_HEADERS = {
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(
+async function handleGET(
   request: NextRequest,
   context: { params: Promise<{ orderNo: string }> },
 ): Promise<Response> {
@@ -32,7 +34,7 @@ export async function GET(
   );
   if (!session) {
     return NextResponse.json(
-      { success: false, errorBn: 'ইনভয়েস ডাউনলোড করতে অ্যাকাউন্টে লগইন করুন।' },
+      { success: false, errorBn: 'ইনভয়েস ডাউনলোড করতে অ্যাকাউন্টে লগইন করুন।', errorEn: 'Sign in to download your invoice.' },
       { status: 401, headers: PDF_HEADERS },
     );
   }
@@ -40,7 +42,7 @@ export async function GET(
   const limit = checkRateLimit(`customer-invoice:${session.sessionId}`, 10, 60_000);
   if (!limit.allowed) {
     return NextResponse.json(
-      { success: false, errorBn: 'অনেকবার অনুরোধ হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।' },
+      { success: false, errorBn: 'অনেকবার অনুরোধ হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।', errorEn: 'Too many requests. Please try again shortly.' },
       { status: 429, headers: { ...PDF_HEADERS, 'Retry-After': String(limit.retryAfterSeconds) } },
     );
   }
@@ -49,19 +51,25 @@ export async function GET(
   const orderNo = (rawOrderNo ?? '').trim().toUpperCase();
   if (!orderNo || orderNo.length > 64) {
     return NextResponse.json(
-      { success: false, errorBn: 'অর্ডারটি পাওয়া যায়নি।' },
+      { success: false, errorBn: 'অর্ডারটি পাওয়া যায়নি।', errorEn: 'Order not found.' },
       { status: 404, headers: PDF_HEADERS },
     );
   }
 
   const order = readErpState().orders.find((entry) => entry.orderNo.toUpperCase() === orderNo);
+  // A phone entered at registration is not proof of ownership. Guest orders and
+  // orders linked to another account cannot be claimed by matching the phone.
+  // In local isolated preview bypass mode, mirror getAuthenticatedCustomerOrders so every
+  // order shown in the preview account list remains downloadable.
+  const isBypass = isAuthBypassEnabled() && session.sessionId === 'bypass-customer-session';
   const owned =
     !!order &&
-    ((Boolean(session.customerId) && order.customerId === session.customerId) ||
-      order.customerPhone === session.phone);
+    (isBypass
+      ? order.customerId === session.customerId || order.customerPhone === session.phone || !order.customerId
+      : Boolean(session.customerId) && order.customerId === session.customerId);
   if (!order || !owned) {
     return NextResponse.json(
-      { success: false, errorBn: 'অর্ডারটি পাওয়া যায়নি।' },
+      { success: false, errorBn: 'অর্ডারটি পাওয়া যায়নি।', errorEn: 'Order not found.' },
       { status: 404, headers: PDF_HEADERS },
     );
   }
@@ -77,10 +85,13 @@ export async function GET(
         'X-PB-Sha256': built.sha256,
       },
     });
-  } catch {
+  } catch (error) {
+    console.error('[customer-invoice]', error instanceof Error ? error.message : 'PDF_BUILD_FAILED');
     return NextResponse.json(
-      { success: false, errorBn: 'ইনভয়েস তৈরি করা যায়নি। পরে আবার চেষ্টা করুন।' },
+      { success: false, errorBn: 'ইনভয়েস তৈরি করা যায়নি। পরে আবার চেষ্টা করুন।', errorEn: 'Could not generate invoice. Please try again shortly.' },
       { status: 500, headers: PDF_HEADERS },
     );
   }
 }
+
+export const GET = backendRoute(handleGET);

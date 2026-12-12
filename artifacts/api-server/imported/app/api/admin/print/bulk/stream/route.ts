@@ -1,3 +1,4 @@
+import JSZip from 'jszip';
 import { ApiRequest as NextRequest } from '@/src/lib/http';
 import { backendRoute } from '@/src/lib/db/backend-route';
 import { readErpState } from '@/src/lib/db/repository';
@@ -28,7 +29,7 @@ import { isFirstLoginGateCleared } from '@/src/types/permissions';
 
 /**
  * Single-PDF batch export, same checks as `/api/admin/print/bulk`, but the response is NDJSON so the UI can show
- * per-order progress while the PDF is built. Events:
+ * per-order results after the PDF and history have been committed. Events:
  *   {"type":"start","total":n,"copy":"full"}
  *   {"type":"progress","orderNo":"...","index":1,"total":n,"status":"queued|rendering|done|failed"}
  *   {"type":"done", ...headers-equivalent fields, "pdfBase64":"..."}
@@ -72,12 +73,22 @@ export const POST = backendRoute(async (request: NextRequest) => {
     );
   }
 
-  const orderNos = Array.from(new Set(input.orderNos));
+  if (input.format === 'zip' && actor.roleSlug !== 'super_admin') {
+    return Response.json({ success: false, code: 'FORBIDDEN' }, { status: 403, headers: NDJSON_HEADERS });
+  }
+
+  const requestedOrderNos = Array.from(new Set(input.orderNos));
+  if (requestedOrderNos.length > 1 && input.format !== 'zip') {
+    return Response.json({ success: false, code: 'COMBINED_PDF_DISABLED' }, { status: 400, headers: NDJSON_HEADERS });
+  }
   const state = readErpState();
   const knownOrderNos = new Set(state.orders.map((order) => order.orderNo));
-  if (orderNos.some((orderNo) => !knownOrderNos.has(orderNo))) {
+  const missing = requestedOrderNos.filter((orderNo) => !knownOrderNos.has(orderNo));
+  if (missing.length && input.format !== 'zip') {
     return Response.json({ success: false, code: 'ORDER_NOT_FOUND' }, { status: 404, headers: NDJSON_HEADERS });
   }
+  const orderNos = requestedOrderNos.filter((orderNo) => knownOrderNos.has(orderNo));
+  const missingFailures = missing.map((orderNo) => ({ orderNo, error: 'ORDER_NOT_FOUND' }));
 
   const hasPreviousPrint = orderNos.some(
     (orderNo) =>
@@ -98,28 +109,38 @@ export const POST = backendRoute(async (request: NextRequest) => {
   const reprintSeqByOrderNo: Record<string, number> = {};
   for (const orderNo of orderNos) {
     const printCount = state.orders.find((order) => order.orderNo === orderNo)?.printCount ?? 0;
-    if (printCount > 0) reprintSeqByOrderNo[orderNo] = printCount + 1;
+    const pdfCount = readAdminStore().auditLogs.filter((log) => log.targetType === 'order' && log.targetId === orderNo && (log.actionCode === 'PRINT_FULL' || log.actionCode === 'PRINT_CUSTOMER') && typeof log.metadata?.fileName === 'string').length;
+    const previousCount = Math.max(printCount, pdfCount);
+    if (previousCount > 0) reprintSeqByOrderNo[orderNo] = Math.min(previousCount + 1, 999);
   }
 
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const send = (event: unknown) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
-      send({ type: 'start', total: orderNos.length, copy: input.copy });
+  // Finish rendering and snapshot writes inside the runtime transaction. Returning a live
+  // stream before this work completes would commit early and lose the audit/history.
+  const events: unknown[] = [];
+  const send = (event: unknown) => events.push(event);
+  const render = async (): Promise<Response | null> => {
+      send({ type: 'start', total: requestedOrderNos.length, copy: input.copy });
+      if (!orderNos.length) {
+        send({ type: 'error', code: 'NO_DOCUMENT_GENERATED', failures: missingFailures });
+        return null;
+      }
       try {
         const built = await buildBulkOrderPdf(actor, {
           orderNos,
           copy: input.copy,
+          separateOnly: input.format === 'zip',
           ...(Object.keys(reprintSeqByOrderNo).length ? { reprintSeqByOrderNo } : {}),
           onProgress: (event) => send({ type: 'progress', ...event }),
         });
 
         if (!built.generated.length) {
-          send({ type: 'error', code: 'NO_DOCUMENT_GENERATED', failures: built.failures });
-          controller.close();
-          return;
+          send({ type: 'error', code: 'NO_DOCUMENT_GENERATED', failures: [...missingFailures, ...built.failures] });
+          return null;
         }
 
+        const zip = input.format === 'zip' ? new JSZip() : null;
+        if (zip) for (const entry of built.generated) zip.file(entry.fileName, entry.bytes);
+        const zipBytes = zip ? await zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' }) : null;
         const audit = readAdminStore();
         const auditIdByOrderNo = new Map<string, string>();
         for (const entry of built.generated) {
@@ -135,7 +156,7 @@ export const POST = backendRoute(async (request: NextRequest) => {
                 ? 'দুই-পৃষ্ঠা সম্পূর্ণ অর্ডার PDF তৈরি হয়েছে (বাল্ক, প্রগ্রেস স্ট্রিম)।'
                 : 'গ্রাহক কপি PDF তৈরি হয়েছে (বাল্ক, প্রগ্রেস স্ট্রিম)।',
             metadata: {
-              batchFile: built.pdfFileName,
+              batchFile: zipBytes ? built.pdfFileName.replace(/\.pdf$/, '.zip') : built.pdfFileName,
               fileName: entry.fileName,
               copy: input.copy,
               reprintReason: input.reprintReason ?? null,
@@ -159,25 +180,19 @@ export const POST = backendRoute(async (request: NextRequest) => {
 
         send({
           type: 'done',
-          pdfFileName: built.pdfFileName,
-          pdfBase64: Buffer.from(built.pdfBytes).toString('base64'),
+          ...(zipBytes ? { zipFileName: built.pdfFileName.replace(/\.pdf$/, '.zip'), zipBase64: zipBytes.toString('base64') } : { pdfFileName: built.pdfFileName, pdfBase64: Buffer.from(built.pdfBytes).toString('base64') }),
           generated: built.generated.map((entry) => entry.orderNo),
-          failures: built.failures,
+          failures: [...missingFailures, ...built.failures],
           includedPage2: built.includedPage2,
         });
       } catch (error) {
-        if (error instanceof PrintPermissionError) {
-          send({ type: 'error', code: 'FORBIDDEN' });
-        } else if (error instanceof PrintBuildError) {
-          send({ type: 'error', code: 'PRINT_BUILD_FAILED' });
-        } else {
-          send({ type: 'error', code: 'INTERNAL_ERROR' });
-        }
-      } finally {
-        controller.close();
+        if (error instanceof PrintPermissionError) return Response.json({ success: false, code: 'FORBIDDEN' }, { status: 403, headers: NDJSON_HEADERS });
+        if (error instanceof PrintBuildError) return Response.json({ success: false, code: 'PRINT_BUILD_FAILED' }, { status: 422, headers: NDJSON_HEADERS });
+        throw error; // Roll back audit, snapshot and other runtime mutations together.
       }
-    },
-  });
-
-  return new Response(stream, { status: 200, headers: NDJSON_HEADERS });
+      return null;
+  };
+  const errorResponse = await render();
+  if (errorResponse) return errorResponse;
+  return new Response(events.map((event) => `${JSON.stringify(event)}\n`).join(''), { status: 200, headers: NDJSON_HEADERS });
 });

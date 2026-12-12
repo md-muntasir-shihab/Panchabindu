@@ -111,7 +111,7 @@ export function mapSlipToPage1Input(
       recipientZone: slip.recipientZone,
       recipientArea: slip.recipientArea,
     },
-    notesBn: options.design.showSection.notes ? slip.specialInstruction : undefined,
+    notesBn: slip.specialInstruction,
     totals: {
       subtotalPoisha: slip.subtotalPoisha,
       productDiscountPoisha: slip.productDiscountPoisha,
@@ -126,6 +126,7 @@ export function mapSlipToPage1Input(
     payment: {
       methodBn: paymentMethodBn(slip.paymentMethod),
       statusBn: paymentStatusBn(slip.paymentStatus),
+      reference: slip.paymentReference,
     },
     items: slip.items.map((item, index) => ({
       nameBn: item.productNameBn,
@@ -154,8 +155,10 @@ export function mapSlipToPage1Input(
 
 export interface Page2MapOptions {
   roleSlug: string;
+  brandNameBn?: string;
   checklistItemsBn: string[];
   orderStatus?: string;
+  orderCreatedAt?: string;
   packagingStatusBn?: string;
   holdingPolicyBn?: string;
   activityLog?: Array<{ actionCode: string; summaryBn: string; actorUsername: string; createdAt: string }>;
@@ -174,6 +177,16 @@ export interface Page2MapOptions {
     feePoisha?: number;
     settledAt?: string | null;
   };
+  courierSettlements?: Array<{
+    reference: string; provider: string; expectedCodPoisha: number; remittedPoisha: number;
+    feePoisha: number; shortPaymentPoisha: number; adjustmentPoisha?: number;
+    settledAt: string; recordedBy: string; note?: string;
+  }>;
+  refunds?: Array<{
+    code: string; amountPoisha: number; status: string; channel: string;
+    reference?: string | null; requestedBy: string; approvedBy?: string | null;
+    createdAt: string; resolvedAt?: string | null;
+  }>;
   qcSignoffs?: {
     packingOfficer?: string | null;
     qcReviewer?: string | null;
@@ -222,7 +235,7 @@ export function mapSlipToPage2Input(
   const a = slip.accountingSummary;
   return {
     orderNo: slip.orderNo,
-    createdAtIso: slip.createdAt ?? new Date().toISOString(),
+    createdAtIso: slip.createdAt ?? options.orderCreatedAt ?? '',
     orderStatus: slip.orderStatus ?? options.orderStatus,
     orderSource: slip.orderSource,
     callStatus: slip.callStatus,
@@ -237,6 +250,7 @@ export function mapSlipToPage2Input(
     paymentMethod: slip.paymentMethod,
     paymentStatus: slip.paymentStatus,
     manualPaymentTrxId: slip.manualPaymentTrxId,
+    paymentSubmissions: slip.paymentSubmissions,
     customerName: slip.customerName,
     customerPhone: slip.customerPhone,
     customerFullAddressBn: slip.customerFullAddressBn,
@@ -256,6 +270,8 @@ export function mapSlipToPage2Input(
     activityLog: options.activityLog,
     transactionInfo: options.transactionInfo,
     courierSettlement: options.courierSettlement,
+    courierSettlements: options.courierSettlements,
+    refunds: options.refunds,
     qcSignoffs: options.qcSignoffs,
     checklistItemsBn: options.checklistItemsBn.length ? options.checklistItemsBn : slip.checklistItemsBn,
     ...(a
@@ -283,6 +299,6 @@ export function mapSlipToPage2Input(
         }
       : {}),
     lines,
-    branding: { brandNameBn: 'পঞ্চবিন্দু' },
+    branding: { brandNameBn: options.brandNameBn ?? '' },
   };
 }

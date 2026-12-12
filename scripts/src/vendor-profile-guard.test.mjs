@@ -1,31 +1,35 @@
 // Regression: vendor profile guard — VP-01 (payout account masked in request
 // DTOs) + VP-02 (onboarding answers accept only the 15 known question keys).
-// Run with the dev preview up:  npm run dev  →  npm run test:vendor-profile
+// Runs against a disposable strict-auth preview; never depends on port 3000.
 // Fails before the VP-01/VP-02 fixes land; must pass after.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { loginAdmin, useServer } from './admin-test-helpers.mjs';
 
-const BASE = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000';
+const VENDOR_PASSWORD = 'VendorProfileAudit#2026!Pass99';
+const server = useServer({ label: 'vendor-profile', vendorPassword: VENDOR_PASSWORD });
+let vendorSession;
 
 async function getVendorContext() {
+  const BASE = server.baseUrl;
+  vendorSession ??= loginAdmin(BASE, { username: 'rupganj_vendor', password: VENDOR_PASSWORD, rotatedPassword: 'VendorProfileRotated#2026!Pass99' });
+  const session = await vendorSession;
   const res = await fetch(`${BASE}/api/vendor/workspace`, {
-    headers: { Origin: BASE },
+    headers: { Origin: BASE, Cookie: session.cookie },
   });
-  if (res.status === 401 || res.status === 403) return null;
   assert.equal(res.status, 200, `Expected 200 from GET /api/vendor/workspace, got ${res.status}`);
   const data = await res.json();
   assert.equal(data.success, true, 'Vendor workspace must be authorized in preview');
-  const setCookie = res.headers.get('set-cookie') || '';
   return {
-    csrfToken: data.csrfToken || (setCookie.match(/bg_vendor_csrf_token=([^;]+)/)?.[1] ?? ''),
-    cookie: setCookie.split(';')[0] || '',
+    csrfToken: data.csrfToken || session.csrfToken,
+    cookie: session.cookie,
     workspace: data.workspace,
   };
 }
 
 function vendorHeaders(ctx) {
-  const headers = { Origin: BASE, 'Content-Type': 'application/json' };
+  const headers = { Origin: server.baseUrl, 'Content-Type': 'application/json' };
   if (ctx.csrfToken) headers['x-csrf-token'] = ctx.csrfToken;
   if (ctx.cookie) headers['Cookie'] = ctx.cookie;
   return headers;
@@ -33,10 +37,9 @@ function vendorHeaders(ctx) {
 
 test('VP-01: a pending profile-change request returns a MASKED payout account in the vendor workspace', async () => {
   const ctx = await getVendorContext();
-  if (!ctx) return; // preview session is admin-only in this environment
 
   // File a payout-account change request first.
-  const file = await fetch(`${BASE}/api/vendor/profile`, {
+  const file = await fetch(`${server.baseUrl}/api/vendor/profile`, {
     method: 'POST',
     headers: vendorHeaders(ctx),
     body: JSON.stringify({ payoutAccountNo: '01712345678' }),
@@ -44,7 +47,7 @@ test('VP-01: a pending profile-change request returns a MASKED payout account in
   // 201 = filed; 400 = one is already pending (also fine — reuse it below).
   assert.ok([201, 400].includes(file.status), `profile request failed: ${file.status}`);
 
-  const res = await fetch(`${BASE}/api/vendor/workspace`, { headers: { Origin: BASE, Cookie: ctx.cookie } });
+  const res = await fetch(`${server.baseUrl}/api/vendor/workspace`, { headers: { Origin: server.baseUrl, Cookie: ctx.cookie } });
   const data = await res.json();
   assert.equal(data.success, true);
 
@@ -68,9 +71,8 @@ test('VP-01: a pending profile-change request returns a MASKED payout account in
 
 test('VP-02: onboarding POST with an unknown answer key is rejected with 400', async () => {
   const ctx = await getVendorContext();
-  if (!ctx) return;
 
-  const res = await fetch(`${BASE}/api/vendor/onboarding`, {
+  const res = await fetch(`${server.baseUrl}/api/vendor/onboarding`, {
     method: 'POST',
     headers: vendorHeaders(ctx),
     body: JSON.stringify({ answers15: { __not_a_real_question__: 'x' } }),
@@ -82,14 +84,13 @@ test('VP-02: onboarding POST with an unknown answer key is rejected with 400', a
 
 test('VP-02 (guard parity): a known onboarding question key is still accepted', async () => {
   const ctx = await getVendorContext();
-  if (!ctx) return;
 
   // q1 is the first onboarding question key in every seed; if the preview
   // schema whitelists the 15 real keys this passes. Use the workspace-provided
   // question list when present so the test does not hardcode keys.
   const keys = (ctx.workspace.profile?.onboardingAnswers ?? []).map((a) => a.key);
   const firstKey = keys[0] ?? 'q1';
-  const res = await fetch(`${BASE}/api/vendor/onboarding`, {
+  const res = await fetch(`${server.baseUrl}/api/vendor/onboarding`, {
     method: 'POST',
     headers: vendorHeaders(ctx),
     body: JSON.stringify({ answers15: { [firstKey]: 'VP-02 প্যারিটি পরীক্ষা উত্তর' } }),

@@ -19,12 +19,25 @@ import {
   receiveConsignmentStockWithQc,
   renderOrderMessagePreview,
   readPhase4CStore,
+  runScheduledJobNow,
   saveOrRevokeEncryptedCredential,
   toggleAutomationRuleOrKillSwitch,
   triggerGoogleSheetsOneWaySync,
   updateSiteBrandingAndThresholds,
   upsertCustomerBlacklist,
 } from './phase4c-service';
+
+test('Run Now does not claim a scheduled job ran when no executor is wired', () => {
+  const actor = getActorSecurityContext('usr-super-admin')!;
+  const keys = readPhase4CStore().scheduledJobs.map((job) => job.jobKey);
+  for (const key of keys) {
+    const before = readPhase4CStore().scheduledJobs.find((job) => job.jobKey === key);
+    const result = runScheduledJobNow(actor, key);
+    const after = readPhase4CStore().scheduledJobs.find((job) => job.jobKey === key);
+    assert.equal(result.success, false, key);
+    assert.deepEqual(after, before, key);
+  }
+});
 
 test('Phase 4C Case 1: Product 360 Role Sanitization & Consignment Stock QC Receipt', () => {
   const superCtx = getActorSecurityContext('usr-super-admin')!;
@@ -150,6 +163,20 @@ test('Phase 4C Case 3: Bilingual Message Template Interpolation & Customer Black
   assert.equal(msgRes.renderedText?.includes('ORD-261106-0001'), true);
   assert.equal(msgRes.waMeUrl?.startsWith('https://wa.me/8801'), true);
   assert.equal(msgRes.smsUrl?.startsWith('sms:01'), true);
+  assert.doesNotMatch(msgRes.renderedText ?? '', /bongoconsign\.com|order-tracking\/ORD-/);
+  const priorAppUrl = process.env.APP_URL;
+  try {
+    process.env.APP_URL = 'https://shop.example.test';
+    const withLink = renderOrderMessagePreview(superCtx, { orderNo: 'ORD-261106-0001', eventKey: 'ORDER_CONFIRMED', locale: 'bn' });
+    assert.match(withLink.renderedText ?? '', /https:\/\/shop\.example\.test\/order-tracking\/trk_/);
+    assert.doesNotMatch(JSON.stringify(withLink.logRecord), /trk_/);
+    assert.equal(withLink.logRecord?.deepLinkUrl, '');
+    process.env.APP_URL = 'http://insecure.test';
+    const insecure = renderOrderMessagePreview(superCtx, { orderNo: 'ORD-261106-0001', eventKey: 'ORDER_CONFIRMED', locale: 'bn' });
+    assert.doesNotMatch(insecure.renderedText ?? '', /http:\/\//);
+  } finally {
+    if (priorAppUrl === undefined) delete process.env.APP_URL; else process.env.APP_URL = priorAppUrl;
+  }
 
   const blRes = upsertCustomerBlacklist(superCtx, {
     phone: '০১৭৯৯১১২২৩৩',

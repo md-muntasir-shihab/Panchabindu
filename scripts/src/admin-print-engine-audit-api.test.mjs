@@ -178,7 +178,7 @@ async function postWorkspace(ctx, body) {
     headers,
     body: JSON.stringify(body),
   });
-  let data = null;
+  let data;
   try {
     data = await res.json();
   } catch {
@@ -259,6 +259,7 @@ test('Print Engine API: update_print_config enforces strict bounds, .strict(), a
   const ctx = await ensureAdminCtx();
 
   const invalidPatches = [
+    { defaultMode: 'thermal_4x6' },
     { part1HeightMm: 59 },
     { part2HeightMm: 121 },
     { part3HeightMm: 95.5 },
@@ -495,6 +496,11 @@ test('Bulk print API: unknown orders and bad payloads are rejected', async () =>
     body: JSON.stringify({ orderNos: [ctx.orderNo], copy: 'everything' }),
   });
   assert.equal(bad.status, 400);
+  for (const path of ['/api/admin/print/bulk', '/api/admin/print/bulk/stream']) {
+    const combined = await fetch(`${BASE}${path}`, { method: 'POST', headers, body: JSON.stringify({ orderNos: [ctx.orderNo, 'OTHER-ORDER'], copy: 'full' }) });
+    assert.equal(combined.status, 400);
+    assert.equal((await combined.json()).code, 'COMBINED_PDF_DISABLED');
+  }
 });
 
 test('Workspace API: packaging checklist saves for an admin and rejects bad input', async () => {
@@ -561,7 +567,7 @@ async function registerCustomer(phone, tag) {
   return cookie;
 }
 
-test('Customer invoice API: owner downloads, outsider and anonymous callers are rejected', async () => {
+test('Customer invoice API: anonymous, outsider and unverified phone claim are rejected', async () => {
   const ctx = await ensureAdminCtx();
   const ws = await fetch(`${BASE}/api/admin/workspace`, {
     headers: { Origin: BASE, Cookie: ctx.cookie },
@@ -584,16 +590,11 @@ test('Customer invoice API: owner downloads, outsider and anonymous callers are 
   assert.match(outsider.headers.get('cache-control') || '', /no-store/i);
 
   const ownerCookie = await registerCustomer(ownerPhone, 'owner');
-  const owner = await fetch(`${BASE}/api/account/orders/${encodeURIComponent(ctx.orderNo)}/invoice`, {
+  const unverifiedPhoneClaim = await fetch(`${BASE}/api/account/orders/${encodeURIComponent(ctx.orderNo)}/invoice`, {
     headers: { Cookie: ownerCookie },
   });
-  assert.equal(owner.status, 200, `owner download failed: ${owner.status}`);
-  assert.match(owner.headers.get('content-type') || '', /application\/pdf/);
-  assert.match(owner.headers.get('content-disposition') || '', /attachment; filename="PB_.+_CUSTOMER\.pdf"/);
-  assert.match(owner.headers.get('cache-control') || '', /no-store/i);
-  const bytes = new Uint8Array(await owner.arrayBuffer());
-  assert.equal(String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]), '%PDF');
-  assert.ok(bytes.length > 2000);
+  assert.equal(unverifiedPhoneClaim.status, 404, 'phone match alone must not claim another account or guest order');
+  assert.match(unverifiedPhoneClaim.headers.get('cache-control') || '', /no-store/i);
 });
 
 test('Bulk print stream API: per-order progress then the PDF in the final event', async () => {
@@ -631,6 +632,49 @@ test('Bulk print stream API: per-order progress then the PDF in the final event'
   assert.equal(done.includedPage2, true);
   assert.deepEqual(done.generated, [ctx.orderNo]);
   assert.equal(Buffer.from(done.pdfBase64, 'base64').subarray(0, 4).toString('utf8'), '%PDF');
+});
+
+test('Bulk ZIP stream: separate order PDFs with matching names and pages', async () => {
+  const ctx = await ensureAdminCtx();
+  const ws = await fetch(`${BASE}/api/admin/workspace`, { headers: { Origin: BASE, Cookie: ctx.cookie } });
+  const state = await ws.json();
+  const orderNos = state.orders.map((order) => order.orderNo).slice(0, 2);
+  assert.equal(orderNos.length, 2);
+  const res = await fetch(`${BASE}/api/admin/print/bulk/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: BASE, Cookie: ctx.cookie, 'x-csrf-token': ctx.csrfToken },
+    body: JSON.stringify({ orderNos: [...orderNos, 'MISSING-ORDER-987654'], copy: 'full', format: 'zip', reprintReason: 'ZIP audit' }),
+  });
+  assert.equal(res.status, 200);
+  const events = (await res.text()).trim().split('\n').map((line) => JSON.parse(line));
+  const done = events.find((event) => event.type === 'done');
+  assert.ok(done, JSON.stringify(events));
+  assert.match(done.zipFileName, /^PB_ORDERS_\d{8}_BATCH-001\.zip$/);
+  assert.equal(done.pdfBase64, undefined);
+  assert.deepEqual(done.generated, orderNos);
+  assert.deepEqual(done.failures, [{ orderNo: 'MISSING-ORDER-987654', error: 'ORDER_NOT_FOUND' }]);
+  const unauth = await fetch(`${BASE}/api/admin/print/history?orderNo=${encodeURIComponent(orderNos[0])}`);
+  assert.equal(unauth.status, 401);
+  const history = await fetch(`${BASE}/api/admin/print/history?orderNo=${encodeURIComponent(orderNos[0])}`, { headers: { Origin: BASE, Cookie: ctx.cookie } });
+  assert.equal(history.status, 200);
+  assert.match(history.headers.get('cache-control') || '', /no-store/);
+  const historyData = await history.json();
+  assert.ok(historyData.entries.length > 0, 'ZIP completion must persist history before response');
+  assert.ok(historyData.entries.some((entry) => entry.orderNo === orderNos[0] && entry.copyType === 'full'));
+  assert.ok(historyData.entries.every((entry) => !('snapshotJson' in entry)), 'history metadata must not expose private snapshot');
+  const backendRequire = createRequire(path.join(root, 'artifacts/api-server/package.json'));
+  const JSZip = backendRequire('jszip');
+  const { PDFDocument } = backendRequire('pdf-lib');
+  const zip = await JSZip.loadAsync(Buffer.from(done.zipBase64, 'base64'));
+  const files = Object.keys(zip.files);
+  assert.equal(files.length, 2);
+  for (const orderNo of orderNos) {
+    const name = files.find((file) => file.includes(`_ORDER-${orderNo}_`));
+    assert.ok(name, `Missing PDF for ${orderNo}`);
+    assert.match(name, /^PB_\d{8}_ORDER-[A-Za-z0-9_-]+_(FULL|REPRINT-\d+)\.pdf$/);
+    const pdf = await PDFDocument.load(await zip.file(name).async('uint8array'));
+    assert.ok(pdf.getPageCount() >= 2);
+  }
 });
 
 test('Workspace API: label, custom field, table and VAT settings persist and reload', async () => {

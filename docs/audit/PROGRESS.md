@@ -3,6 +3,24 @@
 - **Current Phase**: Owner-requested connected Print Engine + Courier 360 audit (2026-12-12), locally implemented and fixture-verified. No production/deployment verification or commit.
 - **Active Branch**: `audit/print-courier-2026-12-12` (`main` untouched; inherited dirty work preserved).
 - **Current evidence**: `f:\CODE\Panchagarh\docs\audit\pages\print-courier-2026-12-12.md`. Historical milestones below describe their original rounds. Courier was code-audited December 8 and has a December 12 isolated browser pass; old M4 QUEUED is superseded for this local scope only.
+## Messaging/courier/auth follow-up (2026-12-11)
+
+Mobile app handoff, explicit SIM recipient-consent evidence, customer-inbox compose navigation, post-persist full-order SMS enqueue and disabled-by-default courier-sync UI corrected in the local working tree. Authenticated disposable HTTP verifies vendor/staff password and role endpoints; live provider delivery and courier auto-sync remain **NOT INTEGRATED**. Historical payout-hold reconciliation still blocked on ledger/bank evidence. Details: `pages/messaging-courier-auth-recheck-2026-12-11.md`. No deployment or real SMS.
+
+## বর্তমান handoff — Vendor/payout focused recheck (2026-12-11)
+
+Branch `audit/preview-auth-default-2026-12-10`-এ isolated JSON fixture-এ চারটি নিশ্চিত payout defect (fee>amount, duplicate TrxID, legacy rejected payout পুনঃreject, bulk partial commit) সংশোধন ও regression-test করা হয়েছে। Admin vendor/payout API, security ১৭/১৭ files, payments ৫/৫ files, vendor/browser ও authenticated Vendors-only desktop/mobile smoke PASS; production database/provider যাচাই হয়নি। Unreconciled payout-hold KPI এবং standalone preview-dependent test-এর `ECONNREFUSED` সহ বিস্তারিত: `pages/vendor-payout-focused-recheck-2026-12-11.md`। নিচের সব branch/date historical।
+
+## Current handoff — Admin full test-and-fix (2026-12-10)
+
+Branch `audit/admin-full-test-fix-2026-12-10`. `/admin` was exercised end to end (14 tabs + 40 sub-tabs, every admin HTTP route) and every confirmed defect was fixed: 12 app defects (AD-01…AD-12) plus the four browser audits, which had drifted away from the UI and were hiding them. Final state: typecheck 0 errors, lint 0 errors / 188 pre-existing warnings, unit/contract/API/isolated suites all exit 0, `test:orders:browser`, `test:print:browser`, `test:catalog:browser`, `test:vendors:browser`, `test:admin:panel` PASS, new `test:admin:contracts` + `test:admin:api` PASS. Report and limitations: `pages/admin-full-test-fix-2026-12-10.md`. Not done / out of scope: storefront `test:home:browser` (already red), CI run on Node 22.x, dark-mode contrast.
+
+## Current handoff — Print Engine (2026-12-09)
+
+Active branch `arena/8df9a2f8-panchabindu`. P0 invoice phone-claim and P1 missing durable transaction context fixed and covered by isolated tests. Current verification and blockers: `pages/print-engine-report.md`; inventory and threats are in the adjacent `print-engine-inventory.md` and `print-engine-threats.md`. Browser binary, physical scanning, staging migration and durable jobs remain outstanding. No production change or deployment was performed. Older branch/status references below are historical.
+
+- **Current Phase**: 4-Screen Re-Audit, Threat Research, Root-Cause Fix & Verification (`orders_grid`, `smart_order_entry`, `courier_360`, `print_engine`) on branch `audit/4-screens-2026-12-01` (building on 2026-11-30 Full Admin ERP audit).
+- **Active Branch**: `audit/4-screens-2026-12-01` (`main` untouched).
 
 ## 4-Screen Re-Audit Progress (2026-12-01 — `audit/4-screens-2026-12-01`)
 

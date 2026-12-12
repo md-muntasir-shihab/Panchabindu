@@ -137,20 +137,25 @@ export const pageData = backendRoute(async (request: ApiRequest) => {
 export const manifest = backendRoute(async () => {
   const { siteSettings } = getPublicStorefrontData();
   const config = getStorefrontConfig(siteSettings);
+  const customIcon = (config.faviconUrl || config.logoUrl).trim();
   return ApiResponse.json({
+    id: '/',
     name: `${siteSettings.brandNameBn} — ${siteSettings.brandNameEn}`,
-    short_name: siteSettings.brandNameEn, description: siteSettings.taglineBn,
-    start_url: '/', display: 'standalone', background_color: '#FDFCF8',
+    short_name: siteSettings.brandNameEn,
+    description: siteSettings.taglineBn,
+    start_url: '/',
+    scope: '/',
+    display: 'standalone',
+    background_color: '#FDFCF8',
     theme_color: config.accentColor,
-    icons: config.faviconUrl
-      ? [{ src: config.faviconUrl, sizes: 'any' }]
-      : [
-          { src: '/favicon-192x192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/favicon-512x512.png', sizes: '512x512', type: 'image/png' },
-          { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
-          { src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml' },
-        ],
-  }, { headers: { 'content-type': 'application/manifest+json' } });
+    // Keep explicit raster sizes even when the admin chooses a custom logo/favicon.
+    icons: [
+      { src: '/favicon-192x192.png', sizes: '192x192', type: 'image/png' },
+      { src: '/favicon-512x512.png', sizes: '512x512', type: 'image/png' },
+      { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
+      ...(customIcon ? [{ src: customIcon, sizes: 'any' }] : []),
+    ],
+  }, { headers: { 'content-type': 'application/manifest+json', 'Cache-Control': 'no-store' } });
 });
 
 export const sitemap = backendRoute(async (request: ApiRequest) => {

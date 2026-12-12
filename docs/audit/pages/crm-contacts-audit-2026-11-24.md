@@ -66,3 +66,6 @@ npm run test:crm:api        # to be added with CRM-01 regression tests
 npm run test:catalog:api ; npm run test:orders:api    # shared-file consumers (repository.ts!)
 npm run typecheck
 ```
+
+### Order grid profile handoff (2026-12-09)
+The grid opens the existing A–Z contact profile in a responsive sheet, using the same workspace data. Matching requires an exact order number and valid unmasked normalized phone; non-matches fail closed and vendors do not receive the action. Phone-based aggregation is an existing limitation for shared numbers, not proof of identity. Synthetic SSR tests cover matching and masked/missing inputs; no browser accessibility test was possible because Chromium is missing.

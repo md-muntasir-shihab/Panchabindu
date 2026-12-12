@@ -1,5 +1,6 @@
 import type { StorefrontConfig } from '../storefront/storefront-config';
 import { getStorefrontConfig } from '../storefront/storefront-config';
+import { queueOrderStatusSmsIfEnabled } from '../notifications/android-sms-order-status';
 // src/lib/db/repository.ts
 // Enforces:
 //   - Rule A1/A2: Server-side field hiding (Customer NEVER sees vendor_id, internal_vendor_sku, supplier_cost_poisha, or margin)
@@ -317,6 +318,7 @@ export interface PublicOrderTrackingDTO {
 }
 
 export interface AuthenticatedCustomerOrderDTO extends PublicOrderTrackingDTO {
+  reviewProducts?: Array<{ slug: string; name: string }>;
   streetAddress: string;
   landmark: string | null;
 }
@@ -2459,6 +2461,10 @@ export function getAuthenticatedCustomerOrders(sessionToken: string | undefined)
     )
     .map((o) => ({
       ...mapOrderRowToPublicTrackingDTO(o, state.orderLines.filter((l) => l.orderId === o.id)),
+      reviewProducts: o.status === 'delivered' ? Array.from(new Set(state.orderLines.filter((line) => line.orderId === o.id).map((line) => line.productId))).flatMap((productId) => {
+        const product = state.products.find((p) => p.productId === productId);
+        return product ? [{ slug: product.slug, name: product.nameBn }] : [];
+      }) : [],
       streetAddress: o.streetAddress,
       landmark: o.landmark || null,
     }));
@@ -2786,6 +2792,8 @@ export function upsertAdminProduct(input: {
     platformMarginPoisha?: Poisha;
     salePricePoisha: Poisha;
     compareAtPricePoisha?: Poisha | null;
+    /** The admin API's name for the compare-at (MRP / strike-through) price. */
+    mrpPricePoisha?: Poisha | null;
     weightGrams?: number;
     stockOnHand?: number;
   }>;
@@ -2916,6 +2924,22 @@ export function upsertAdminProduct(input: {
       return { success: false, errorBn: 'ভ্যারিয়েন্টের ওজন ১০০ থেকে ১০০,০০০ গ্রামের মধ্যে পূর্ণসংখ্যা হতে হবে।' };
     }
 
+    // Compare-at (the storefront strike-through / "MRP") price. `mrpPricePoisha` is the admin
+    // API's name for the same value: an MRP that is not above the sale price is no discount, so
+    // it clears the price. When neither key is sent, an edit keeps the stored price. Previously
+    // the MRP input was silently dropped and every edit wiped the stored compare-at price.
+    const storedCompareAtPoisha = previousVariant?.compareAtPricePoisha ?? null;
+    const compareAtPricePoisha =
+      v.compareAtPricePoisha !== undefined
+        ? v.compareAtPricePoisha
+          ? Math.round(v.compareAtPricePoisha)
+          : null
+        : v.mrpPricePoisha === undefined
+          ? storedCompareAtPoisha
+          : v.mrpPricePoisha !== null && v.mrpPricePoisha > salePoisha
+            ? Math.round(v.mrpPricePoisha)
+            : null;
+
     normalizedVariants.push({
       variantId,
       productId,
@@ -2930,7 +2954,7 @@ export function upsertAdminProduct(input: {
       supplierPayablePoisha: payablePoisha,
       platformMarginPoisha: marginPoisha,
       salePricePoisha: salePoisha,
-      compareAtPricePoisha: v.compareAtPricePoisha ? Math.round(v.compareAtPricePoisha) : null,
+      compareAtPricePoisha,
       weightGrams: v.weightGrams ?? 500,
       stockOnHand,
       stockReserved: previousVariant?.stockReserved ?? 0,
@@ -2976,12 +3000,16 @@ export function upsertAdminProduct(input: {
     variantAxes: Object.keys(normalizedVariants[0]?.attributes ?? { Version: 'Standard' }),
     images: input.images && input.images.length > 0 ? input.images : normalizedVariants[0]?.imageUrl ? [normalizedVariants[0].imageUrl] : [],
     isFeatured: input.isFeatured ?? existingProduct?.isFeatured ?? false,
-    isFreeDelivery: input.isFreeDelivery ?? false,
-    requiresAdvanceCourierCharge: input.requiresAdvanceCourierCharge ?? false,
-    customAdvanceDepositPoisha: input.customAdvanceDepositPoisha ?? 0,
-    lowStockThreshold: input.lowStockThreshold ?? 5,
-    leadTimeDays: input.leadTimeDays ?? 3,
-    commissionOverrideBp: input.commissionOverrideBp ?? null,
+    isFreeDelivery: input.isFreeDelivery ?? existingProduct?.isFreeDelivery ?? false,
+    requiresAdvanceCourierCharge: input.requiresAdvanceCourierCharge ?? existingProduct?.requiresAdvanceCourierCharge ?? false,
+    customAdvanceDepositPoisha: input.customAdvanceDepositPoisha ?? existingProduct?.customAdvanceDepositPoisha ?? 0,
+    lowStockThreshold: input.lowStockThreshold ?? existingProduct?.lowStockThreshold ?? 5,
+    leadTimeDays: input.leadTimeDays ?? existingProduct?.leadTimeDays ?? 3,
+    // `undefined` (field not sent) keeps the stored override; an explicit `null` clears it.
+    commissionOverrideBp:
+      input.commissionOverrideBp !== undefined
+        ? input.commissionOverrideBp
+        : (existingProduct?.commissionOverrideBp ?? null),
     totalSoldCount: existingProduct?.totalSoldCount ?? 0,
     totalReturnedCount: existingProduct?.totalReturnedCount ?? 0,
     ratingAvgBp: existingProduct?.ratingAvgBp ?? 500,
@@ -3652,6 +3680,7 @@ export function requestOrderCancellation(input: {
     };
   }
 
+  const targetOrderStatusBefore = targetOrder.status;
   // Release reserved stock if transitioning to cancelled
   if (targetOrder.status !== 'cancelled') {
     const orderLines = state.orderLines.filter(
@@ -3675,6 +3704,7 @@ export function requestOrderCancellation(input: {
   }
 
   writeErpState(state);
+  queueOrderStatusSmsIfEnabled({ orderNo: targetOrder.orderNo, previousStatus: targetOrderStatusBefore, nextStatus: targetOrder.status, eventId: `customer-cancel-${targetOrder.orderNo}` });
   const tracking = getPublicOrderTracking(targetOrder.orderNo);
   return {
     success: true,

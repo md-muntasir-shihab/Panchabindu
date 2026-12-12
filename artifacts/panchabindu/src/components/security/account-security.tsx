@@ -624,7 +624,7 @@ export function AccountSecurity({
                       type="button"
                       onClick={() => setShowPasswords((v) => !v)}
                       aria-label={showPasswords ? t('লুকান', 'Hide') : t('দেখুন', 'Show')}
-                      className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-muted hover:text-ink cursor-pointer"
+                      className="absolute right-0 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center text-muted hover:text-ink cursor-pointer"
                     >
                       {showPasswords ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>

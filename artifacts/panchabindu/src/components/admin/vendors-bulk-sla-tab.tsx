@@ -62,8 +62,8 @@ export interface VendorsBulkSlaTabProps {
 const SAMPLE_TEMPLATES: Record<AdminVendorBulkDataset, Record<AdminVendorBulkFormat, string>> = {
   profiles: {
     csv: [
-      'businessNameBn,businessNameEn,ownerNameBn,contactPhone,payoutMethodBn,payoutAccountNo,defaultCommissionBp,escrowHoldDaysOverride,status',
-      'ঢাকা ক্র্যাফটস,Dhaka Crafts,করিম আহমেদ,01711223344,বিকাশ মার্চেন্ট,01711223344,1500,7,pending_onboarding',
+      'businessNameBn,businessNameEn,ownerNameBn,contactPhone,payoutMethodBn,payoutAccountNo,escrowHoldDaysOverride,status',
+      'ঢাকা ক্র্যাফটস,Dhaka Crafts,করিম আহমেদ,01711223344,বিকাশ মার্চেন্ট,01711223344,7,pending_onboarding',
     ].join('\n'),
     json: JSON.stringify(
       [
@@ -74,7 +74,6 @@ const SAMPLE_TEMPLATES: Record<AdminVendorBulkDataset, Record<AdminVendorBulkFor
           contactPhone: '01711223344',
           payoutMethodBn: 'বিকাশ মার্চেন্ট',
           payoutAccountNo: '01711223344',
-          defaultCommissionBp: 1500,
           escrowHoldDaysOverride: 7,
           status: 'pending_onboarding',
         },
@@ -225,11 +224,13 @@ export function VendorsBulkSlaTab({
       const res = await fetch('/api/admin/vendors', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        // `content` is the key the server schema requires (POST /api/admin/vendors,
+        // operation "bulk_import"); it rejected a `rawPayload` body with a 400.
         body: JSON.stringify({
           operation: 'bulk_import',
           dataset,
           format,
-          rawPayload,
+          content: rawPayload,
           dryRun,
         }),
       });
@@ -278,8 +279,8 @@ export function VendorsBulkSlaTab({
       key: 'profiles',
       labelBn: 'ভেন্ডর প্রোফাইল ও শর্ত',
       labelEn: 'Vendor Profiles & Terms',
-      hintBn: 'নাম, কোড, মালিক, ফোন, পেআউট মাধ্যম, কমিশন (%) ও হোল্ড দিন',
-      hintEn: 'Business, owner, phone, payout channel, commission bp, hold days',
+      hintBn: 'নাম, কোড, মালিক, ফোন, পেআউট মাধ্যম ও হোল্ড দিন',
+      hintEn: 'Business, owner, phone, payout channel, hold days',
     },
     {
       key: 'payouts',
@@ -638,7 +639,7 @@ export function VendorsBulkSlaTab({
                 )}
               />
             ) : (
-              <div className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+              <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
                 <table className="w-full min-w-[740px] border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-border bg-surface/70 text-[11px] font-semibold text-muted">

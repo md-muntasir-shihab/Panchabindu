@@ -5,6 +5,7 @@ import { Link } from 'wouter';
 import {
   CheckCircle2,
   ExternalLink,
+  CircleAlert,
   Palette,
   Plus,
   RotateCcw,
@@ -164,6 +165,7 @@ export function StorefrontContentPanel({
   const [feedback, setFeedback] = React.useState('');
   const [newSlug, setNewSlug] = React.useState('');
   const [dirty, setDirty] = React.useState(false);
+  const [heroUploadError, setHeroUploadError] = React.useState<{ path: string; message: string } | null>(null);
 
   const label = (key: string) => {
     if (labels[key]) return labels[key][bn ? 0 : 1];
@@ -188,8 +190,23 @@ export function StorefrontContentPanel({
   const upload = async (file: File, path: string[]) => {
     setBusy(true);
     setFeedback('');
+    const isHero = path[0] === 'heroBanners' && path.at(-1) === 'imageUrl';
+    setHeroUploadError(null);
     try {
+      if (isHero) {
+        const dimensions = await new Promise<{ width: number; height: number }>((resolve, reject) => {
+          const url = URL.createObjectURL(file);
+          const image = new Image();
+          image.onload = () => { URL.revokeObjectURL(url); resolve({ width: image.naturalWidth, height: image.naturalHeight }); };
+          image.onerror = () => { URL.revokeObjectURL(url); reject(new Error(bn ? 'বৈধ ছবি নির্বাচন করুন।' : 'Choose a valid image.')); };
+          image.src = url;
+        });
+        if (dimensions.width < 800 || dimensions.height < 300 || dimensions.width < dimensions.height) {
+          throw new Error(bn ? `হিরো ছবিটি অবশ্যই আড়াআড়ি (landscape) ও কমপক্ষে ৮০০ × ৩০০ পিক্সেল হতে হবে। নির্বাচিত ছবি: ${dimensions.width} × ${dimensions.height}।` : `Hero image must be landscape and at least 800 × 300 pixels. Selected: ${dimensions.width} × ${dimensions.height}.`);
+        }
+      }
       const form = new FormData();
+      if (isHero) form.set('purpose', 'hero');
       form.set('file', file);
       const response = await adminFetch('/api/admin/brand-media', {
         method: 'POST',
@@ -206,7 +223,9 @@ export function StorefrontContentPanel({
           : 'Image uploaded. Save below to publish the change.'
       );
     } catch (error) {
-      setFeedback(error instanceof Error ? error.message : 'Upload failed');
+      const message = error instanceof Error ? error.message : 'Upload failed';
+      if (isHero) setHeroUploadError({ path: path.join('.'), message });
+      else setFeedback(message);
     } finally {
       setBusy(false);
     }
@@ -252,8 +271,8 @@ export function StorefrontContentPanel({
           {key === 'heroBanners' && (
             <p className="text-xs leading-relaxed text-muted">
               {bn
-                ? 'এখানে যত ব্যানার যোগ করবেন, সেগুলো হোমপেজে পরপর নিজে থেকেই বদলাবে। কত সেকেন্ড পর বদলাবে তা নিচের “লোগো, ডিজাইন, মেনু ও SEO” অংশে সেট করা যায় (ডিফল্ট ৩ সেকেন্ড)। যে ক্রমে সাজানো, সেই ক্রমেই দেখাবে — প্রতিটিতে আলাদা ছবি, লেখা, বাটনের লিংক ও ছবিতে ক্লিকের লিংক দিতে পারবেন।'
-                : 'Every banner you add here rotates automatically on the homepage, in this order. Set how many seconds each one stays in the “Logo, design, menus & SEO” section below (default 3 seconds). Each banner can have its own image, copy, button link and image-click link.'}
+                ? 'এখানে যত ব্যানার যোগ করবেন, সেগুলো হোমপেজে পরপর নিজে থেকেই বদলাবে। কত সেকেন্ড পর বদলাবে তা নিচের “লোগো, ডিজাইন, মেনু ও SEO” অংশে সেট করা যায় (ডিফল্ট ৫ সেকেন্ড)। যে ক্রমে সাজানো, সেই ক্রমেই দেখাবে — প্রতিটিতে আলাদা ছবি, লেখা, বাটনের লিংক ও ছবিতে ক্লিকের লিংক দিতে পারবেন।'
+                : 'Every banner you add here rotates automatically on the homepage, in this order. Set how many seconds each one stays in the “Logo, design, menus & SEO” section below (default 5 seconds). Each banner can have its own image, copy, button link and image-click link.'}
             </p>
           )}
           {value.map((item, index) => (
@@ -268,7 +287,7 @@ export function StorefrontContentPanel({
                 </span>
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1 text-rose-700 dark:text-rose-400 hover:underline font-medium cursor-pointer"
+                  className="inline-flex items-center gap-1 min-h-[44px] text-rose-700 dark:text-rose-400 hover:underline font-medium cursor-pointer"
                   onClick={() =>
                     change(
                       path,
@@ -285,7 +304,7 @@ export function StorefrontContentPanel({
           ))}
           <button
             type="button"
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-bg hover:border-ink px-3 py-1.5 text-xs font-semibold text-ink cursor-pointer transition-colors"
+            className="min-h-[44px] lg:min-h-[40px] inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-bg hover:border-ink px-3 py-1.5 text-xs font-semibold text-ink cursor-pointer transition-colors"
             onClick={() => change(path, [...value, makeItem(key)])}
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -307,7 +326,7 @@ export function StorefrontContentPanel({
               {renderField(page, [...path, slug])}
               <button
                 type="button"
-                className="inline-flex items-center gap-1 text-rose-700 dark:text-rose-400 hover:underline text-xs font-medium cursor-pointer"
+                className="inline-flex items-center gap-1 min-h-[44px] text-rose-700 dark:text-rose-400 hover:underline text-xs font-medium cursor-pointer"
                 onClick={() =>
                   change(
                     path,
@@ -335,6 +354,7 @@ export function StorefrontContentPanel({
     }
 
     const isImage = ['logoUrl', 'faviconUrl', 'socialImageUrl', 'imageUrl'].includes(key);
+    const isHeroImage = path[0] === 'heroBanners' && key === 'imageUrl';
     return (
       <div
         key={inputId}
@@ -390,12 +410,21 @@ export function StorefrontContentPanel({
             }
           />
         )}
+        {isHeroImage && (
+          <div className="flex items-start gap-1.5 text-xs text-muted leading-relaxed">
+            <CircleAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{bn ? 'আড়াআড়ি (landscape) ছবি দিন — কমপক্ষে ৮০০ × ৩০০ পিক্সেল (১৬০০ × ৯০০ বা ১৬:৯ সবচেয়ে ভালো), JPG, PNG বা WebP এবং সর্বোচ্চ ৫ MB। আপলোডের সময় ছবি না কেটেই ১৬:৯ ফ্রেমে সাজানো হয় যাতে মোবাইল, ট্যাবলেট ও ডেস্কটপ—সব ডিভাইসে পুরো ছবি দেখা যায়। সরাসরি URL দিলে মাপ যাচাই করা হয় না।' : 'Choose a landscape image at least 800 × 300 pixels (1600 × 900 / 16:9 recommended), JPG, PNG or WebP, max 5 MB. Uploads are fitted into a 16:9 frame without cropping so the full artwork shows on mobile, tablet and desktop. Direct URLs are not size-checked.'}</span>
+          </div>
+        )}
+        {isHeroImage && heroUploadError?.path === path.join('.') && (
+          <p role="alert" className="text-xs text-red-700">{heroUploadError.message}</p>
+        )}
         {isImage && (
           <div className="flex flex-wrap items-center gap-3 pt-1">
             {typeof value === 'string' && value && (
               <ImagePreview key={value} src={value} label={label(key)} bn={bn} />
             )}
-            <label className="min-h-[36px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg hover:border-ink text-xs font-medium text-ink inline-flex items-center gap-1.5 cursor-pointer">
+            <label className="min-h-[44px] lg:min-h-[36px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg hover:border-ink text-xs font-medium text-ink inline-flex items-center gap-1.5 cursor-pointer">
               <Upload className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
               <span>{bn ? 'ছবি আপলোড করুন' : 'Upload image'}</span>
               <input
@@ -489,7 +518,7 @@ export function StorefrontContentPanel({
           href="/"
           target="_blank"
           rel="noopener"
-          className="min-h-[40px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg hover:border-ink text-xs font-semibold text-ink inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          className="min-h-[44px] lg:min-h-[40px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg hover:border-ink text-xs font-semibold text-ink inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
         >
           <span>{bn ? 'স্টোর প্রিভিউ দেখুন' : 'Open storefront'}</span>
           <ExternalLink className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
@@ -524,7 +553,7 @@ export function StorefrontContentPanel({
                 key={key}
                 className="rounded-[var(--radius-md)] border border-border bg-bg p-4"
               >
-                <summary className="cursor-pointer min-h-[36px] flex items-center justify-between gap-2 font-semibold text-sm text-ink">
+                <summary className="cursor-pointer min-h-[44px] lg:min-h-[36px] flex items-center justify-between gap-2 font-semibold text-sm text-ink">
                   <span>{label(key)}</span>
                   {count !== null && (
                     <span className="font-mono text-[11px] px-2 py-0.5 rounded-[var(--radius-sm)] border border-border bg-surface text-muted tabular-nums">

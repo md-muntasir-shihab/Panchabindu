@@ -36,7 +36,6 @@ export interface VendorProfileDTO {
   payoutMethodBn: string;
   payoutAccountMasked: string;
   status: string;
-  defaultCommissionBp: number | null;
   escrowHoldDaysOverride: number | null;
   joinedAt: string;
   onboardingAnsweredCount: number;
@@ -317,7 +316,6 @@ export interface AdminVendorCommissionRowDTO {
   vendorCode: string;
   businessNameBn: string;
   status: string;
-  commissionBp: number;
   entries: number;
   units: number;
   netSalePoisha: number;
@@ -401,7 +399,6 @@ export interface AdminVendorRowDTO {
   ownerNameBn: string;
   contactPhone: string;
   status: string;
-  defaultCommissionBp: number | null;
   escrowHoldDaysOverride: number | null;
   payoutMethodBn: string;
   payoutAccountNo: string;

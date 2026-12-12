@@ -62,7 +62,6 @@ export interface AdminVendorRowDTO {
   ownerNameBn: string;
   contactPhone: string;
   status: VendorStatus;
-  defaultCommissionBp: number | null;
   escrowHoldDaysOverride: number | null;
   payoutMethodBn: string;
   payoutAccountNo: string;
@@ -272,7 +271,6 @@ export function getAdminVendorControlSnapshot(): AdminVendorControlSnapshot {
       ownerNameBn: vendor.ownerNameBn,
       contactPhone: vendor.contactPhone,
       status: vendor.status,
-      defaultCommissionBp: vendor.defaultCommissionBp,
       escrowHoldDaysOverride: vendor.escrowHoldDaysOverride,
       payoutMethodBn: vendor.payoutMethodBn,
       payoutAccountNo: vendor.payoutAccountNo,
@@ -485,7 +483,6 @@ export function adminUpdateVendorProfile(
     contactPhone?: string;
     payoutMethodBn?: string;
     payoutAccountNo?: string;
-    defaultCommissionBp?: number | null;
     escrowHoldDaysOverride?: number | null;
     status?: VendorStatus;
     activationReason?: string;
@@ -530,15 +527,6 @@ export function adminUpdateVendorProfile(
     return { success: false, errorBn: 'সঠিক বাংলাদেশি মোবাইল নম্বর দিন।' };
   }
   if (
-    input.defaultCommissionBp !== undefined &&
-    input.defaultCommissionBp !== null &&
-    (!Number.isInteger(input.defaultCommissionBp) ||
-      input.defaultCommissionBp < 0 ||
-      input.defaultCommissionBp > 5000)
-  ) {
-    return { success: false, errorBn: 'কমিশন ০–৫০% (০–৫০০০ bp) এর মধ্যে হতে হবে।' };
-  }
-  if (
     input.escrowHoldDaysOverride !== undefined &&
     input.escrowHoldDaysOverride !== null &&
     (!Number.isInteger(input.escrowHoldDaysOverride) ||
@@ -556,7 +544,6 @@ export function adminUpdateVendorProfile(
   if (input.contactPhone?.trim()) vendor.contactPhone = input.contactPhone.trim();
   if (input.payoutMethodBn?.trim()) vendor.payoutMethodBn = input.payoutMethodBn.trim();
   if (input.payoutAccountNo?.trim()) vendor.payoutAccountNo = input.payoutAccountNo.trim();
-  if (input.defaultCommissionBp !== undefined) vendor.defaultCommissionBp = input.defaultCommissionBp;
   if (input.escrowHoldDaysOverride !== undefined) vendor.escrowHoldDaysOverride = input.escrowHoldDaysOverride;
   if (input.status) vendor.status = input.status;
 
@@ -709,7 +696,6 @@ export function adminCreateVendor(
     businessNameEn?: string;
     ownerNameBn: string;
     contactPhone: string;
-    defaultCommissionBp: number;
     escrowHoldDaysOverride: number;
     payoutMethodBn: string;
     payoutAccountNo: string;
@@ -746,7 +732,6 @@ export function adminCreateVendor(
       businessNameEn: input.businessNameEn,
       ownerNameBn: input.ownerNameBn,
       contactPhone: input.contactPhone,
-      defaultCommissionBp: input.defaultCommissionBp,
       escrowHoldDaysOverride: input.escrowHoldDaysOverride,
       payoutMethodBn: input.payoutMethodBn,
       payoutAccountNo: input.payoutAccountNo,
@@ -791,7 +776,6 @@ export function adminExportVendorBulk(
       ownerNameBn: v.ownerNameBn,
       contactPhone: v.contactPhone,
       status: v.status,
-      defaultCommissionBp: v.defaultCommissionBp ?? snapshot.globalRules.globalDefaultCommissionBp,
       escrowHoldDaysOverride: v.escrowHoldDaysOverride ?? snapshot.globalRules.globalEscrowHoldDays,
       payoutMethodBn: v.payoutMethodBn,
       payoutAccountMasked: maskPayoutAccount(v.payoutAccountNo),
@@ -823,7 +807,6 @@ export function adminExportVendorBulk(
         'ownerNameBn',
         'contactPhone',
         'status',
-        'defaultCommissionBp',
         'escrowHoldDaysOverride',
         'payoutMethodBn',
         'payoutAccountMasked',
@@ -840,7 +823,6 @@ export function adminExportVendorBulk(
         r.ownerNameBn,
         r.contactPhone,
         r.status,
-        r.defaultCommissionBp,
         r.escrowHoldDaysOverride,
         r.payoutMethodBn,
         r.payoutAccountMasked,
@@ -1154,9 +1136,6 @@ export function adminBulkImportVendorData(
       const contactPhone = strField(raw, 'contactPhone', 'contact_phone');
       const payoutMethodBn = strField(raw, 'payoutMethodBn', 'payout_method_bn');
       const payoutAccountNo = strField(raw, 'payoutAccountNo', 'payout_account_no');
-      const defaultCommissionBp =
-        intField(raw, 'defaultCommissionBp', 'default_commission_bp') ??
-        erp.siteSettings.globalDefaultCommissionBp;
       const escrowHoldDaysOverride =
         intField(raw, 'escrowHoldDaysOverride', 'escrow_hold_days_override') ??
         erp.siteSettings.globalEscrowHoldDays;
@@ -1207,16 +1186,6 @@ export function adminBulkImportVendorData(
         });
         return;
       }
-      if (defaultCommissionBp < 0 || defaultCommissionBp > 5000) {
-        reports.push({
-          rowNumber,
-          identifier,
-          status: 'error',
-          summaryBn: 'কমিশন ০–৫০০০ bp (০–৫০%) এর মধ্যে হতে হবে।',
-          summaryEn: 'defaultCommissionBp must be between 0 and 5000.',
-        });
-        return;
-      }
       if (escrowHoldDaysOverride < 1 || escrowHoldDaysOverride > 30) {
         reports.push({
           rowNumber,
@@ -1249,7 +1218,6 @@ export function adminBulkImportVendorData(
         businessNameEn,
         ownerNameBn,
         contactPhone,
-        defaultCommissionBp,
         escrowHoldDaysOverride,
         payoutMethodBn,
         payoutAccountNo,
@@ -1307,6 +1275,10 @@ export function adminBulkImportVendorData(
   const vendorByCode = new Map(p4b.vendors.map((v) => [v.vendorCode.toUpperCase(), v]));
 
   if (input.dataset === 'payouts') {
+    // Reserve each valid row's funds during preflight, before writing any payout.
+    // Checking each row against the same initial ledger balance can report two
+    // individually affordable rows as valid, then silently commit only the first.
+    const remainingByVendor = new Map<string, number>();
     const existingPayoutIds = new Set(p4b.payoutRequests.map((p) => p.payoutId.toUpperCase()));
     const existingTrxKeys = new Set(
       p4b.payoutRequests
@@ -1381,13 +1353,13 @@ export function adminBulkImportVendorData(
         });
         return;
       }
-      if (feePoisha < 0) {
+      if (feePoisha < 0 || feePoisha > requestedAmountPoisha) {
         reports.push({
           rowNumber,
           identifier,
           status: 'error',
-          summaryBn: 'feePoisha ঋণাত্মক হতে পারবে না।',
-          summaryEn: 'feePoisha cannot be negative.',
+          summaryBn: 'feePoisha ০ থেকে requestedAmountPoisha-এর মধ্যে হতে হবে।',
+          summaryEn: 'feePoisha must be between zero and requestedAmountPoisha.',
         });
         return;
       }
@@ -1402,20 +1374,24 @@ export function adminBulkImportVendorData(
         return;
       }
 
-      if (!creditAuto) {
+      let remaining = remainingByVendor.get(vendor.vendorId);
+      if (remaining === undefined) {
         const entries = p4b.vendorLedger.filter((e) => e.vendorId === vendor.vendorId);
-        const bal = computeVendorEscrowBalance(vendor.vendorId, entries);
-        if (requestedAmountPoisha > bal.withdrawablePoisha) {
+        remaining = computeVendorEscrowBalance(vendor.vendorId, entries).withdrawablePoisha;
+      }
+      if (!creditAuto) {
+        if (requestedAmountPoisha > remaining) {
           reports.push({
             rowNumber,
             identifier,
             status: 'error',
-            summaryBn: `উত্তোলনযোগ্য ব্যালেন্স (৳${bal.withdrawablePoisha / 100}) পর্যাপ্ত নয়।`,
+            summaryBn: `উত্তোলনযোগ্য ব্যালেন্স (৳${remaining / 100}) পর্যাপ্ত নয়।`,
             summaryEn: 'Insufficient withdrawable balance (set creditAndSettleIfInsufficient=true to auto-credit).',
           });
           return;
         }
       }
+      remainingByVendor.set(vendor.vendorId, Math.max(0, remaining - requestedAmountPoisha));
 
       if (payoutId) seenIds.add(payoutId);
       if (trxKey) seenTrx.add(trxKey);
@@ -1449,7 +1425,24 @@ export function adminBulkImportVendorData(
     if (!input.dryRun && errorCount === 0 && toCommit.length > 0) {
       for (const item of toCommit) {
         const res = adminDirectVendorSettlement(actor, item);
-        if (res.success) committedCount += 1;
+        if (!res.success) {
+          // A concurrent or otherwise unexpected settlement failure must fail the
+          // whole runtime transaction, never report success with a partial batch.
+          return {
+            success: false,
+            errorBn: res.errorBn ?? 'বাল্ক পেআউট সম্পন্ন হয়নি; কোনো পেআউট সেভ হয়নি।',
+            dataset: input.dataset,
+            format: input.format,
+            dryRun: false,
+            totalRows: parsed.objects.length,
+            validCount,
+            duplicateSkippedCount,
+            errorCount: errorCount + 1,
+            committedCount: 0,
+            rows: reports,
+          };
+        }
+        committedCount += 1;
       }
       auditAdminVendorAction(
         actor,

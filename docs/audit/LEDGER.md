@@ -5,6 +5,17 @@
 **[EXECUTED]** Both owner-selected modules implemented and tested on `audit/print-courier-2026-12-12`: shareable/full PDF separation, scoped selection/export, private-note redaction, server-enforced remittance-only settlement, A4 handover manifest, admin A–Z overview, weight plumbing, rates and accessibility. Typecheck/build/API/domain/PDF/UI/browser checks pass. No production/provider/deployment/physical-printer validation; no commit. Historical entries below retain their original dates and do not supersede this limited local evidence.
 
 Full evidence and limitations: `f:\CODE\Panchagarh\docs\audit\pages\print-courier-2026-12-12.md`.
+## P1 auth-bypass regression fix (2026-12-10)
+
+`PANCHABINDU_BYPASS_AUTH` fail-open regression: the earlier fix `db9d4b1` was reverted by the `cab448f` merge, so the disposable preview (`scripts/src/preview.mjs`) and root `server.ts` again defaulted bypass to enabled, and the shared `isAuthBypassEnabled` helper (`crypto-session.ts`) treated an unset flag as enabled. Resolved on `audit/preview-auth-default-2026-12-10` with a strict three-layer contract: (1) new `scripts/src/auth-bypass-policy.mjs` (`resolveAuthBypassPolicy`) — strict by default, opt-in only on the exact value `1`, hard-blocked on shared port 3000; (2) `isAuthBypassEnabled` is fail-closed and additionally requires the isolated-preview marker `PANCHABINDU_ISOLATED_PREVIEW=1`, so the flag alone never enables bypass; (3) root `server.ts` seeds random 256-bit admin/vendor bootstrap passwords and ignores any bypass flag. Regressions covered by `test:preview` (policy matrix + 401 on admin/workspace), `test:start-auth` (root-launcher 401 + stderr), extended `phase1-security` env matrix, and `unit-test-isolation` env cleanup list. Docs: `README.md` + `00-system-map.md` strict-auth contract.
+
+## Admin ERP full test-and-fix (2026-12-10)
+
+`/admin` — all 14 consolidated tabs and the 40 sub-tabs inside them: **TESTED & FIXED** on `audit/admin-full-test-fix-2026-12-10` (baseline commit `e6a7c3a`); nothing deployed or pushed. Twelve defects fixed (AD-01…AD-12, two of them P1: the bulk-import tab could never import, and saving e-mail settings silently re-enabled muted events). `test:orders:browser`, `test:print:browser`, `test:catalog:browser`, `test:vendors:browser` and the new `test:admin:panel` sweep are green; `test:admin:contracts` + `test:admin:api` (22 tests) are new. Full evidence: `pages/admin-full-test-fix-2026-12-10.md`.
+
+## Latest Print Engine audit (2026-12-09)
+
+`/admin` print engine and customer invoice: **IN PROGRESS / NOT RELEASE-READY** on `arena/8df9a2f8-panchabindu`; the historical DONE rows below refer to earlier audits, not current release readiness. See `pages/print-engine-report.md`. Shared CI workflow changed only to run the new customer-invoice access regression; no shared business or persistence module was modified.
 
 > Maintained across every page audit. Updated: 2026-12-01 (Milestone M1 baseline on `audit/4-screens-2026-12-01`; prior update: 2026-11-24 / 2026-11-30 / 2026-12-01 § 5).
 
@@ -12,6 +23,7 @@ Full evidence and limitations: `f:\CODE\Panchagarh\docs\audit\pages\print-courie
 
 | Page | Route | Role | Status | Audit Branch | Date |
 | --- | --- | --- | --- | --- | --- |
+| Admin ERP — Full panel test-and-fix (all 14 tabs + 40 sub-tabs, HTTP contracts) | `/admin` | Super Admin + RBAC staff | **DONE (2026-12-10)** — AD-01…AD-12 fixed; 5 browser audits + new contract/API suites green (`pages/admin-full-test-fix-2026-12-10.md`) | `audit/admin-full-test-fix-2026-12-10` | 2026-12-10 |
 | Homepage | `/` | Public Storefront Customer | **DONE** | `audit/home-2026-11-21` | 2026-11-21 |
 | Shop / Search Catalog | `/shop`, `/search` | Public Storefront Customer | PENDING (smoke-checked as consumer) | — | — |
 | Category Detail | `/category/:slug` | Public Storefront Customer | PENDING (smoke-checked as consumer) | — | — |

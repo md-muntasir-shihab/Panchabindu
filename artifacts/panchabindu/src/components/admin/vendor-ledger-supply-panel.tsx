@@ -402,7 +402,7 @@ export function VendorLedgerSupplyPanel({
               description={t('ভেন্ডর অনবোর্ড করলে তাদের হিসাব এখানে দেখা যাবে।', 'Onboard a vendor and their ledger appears here.')}
             />
           ) : (
-            <div className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+            <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
               <table className="w-full min-w-[860px] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-border bg-surface/60 text-[11px] font-semibold text-muted">
@@ -573,7 +573,7 @@ export function VendorLedgerSupplyPanel({
           </p>
         ) : (
           <>
-            <div className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+            <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
               <table className="w-full min-w-[900px] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-border bg-surface/60 text-[11px] font-semibold text-muted">
@@ -641,7 +641,7 @@ export function VendorLedgerSupplyPanel({
                             <span
                               className={cn(
                                 'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-semibold',
-                                row.waitingDays > 3 ? 'bg-danger/10 text-danger' : 'bg-warning/10 text-warning',
+                                row.waitingDays > 3 ? 'bg-danger/10 text-danger' : 'bg-warning/10 text-warning-ink',
                               )}
                             >
                               {row.waitingDays > 3 ? <AlertTriangle className="h-3 w-3" aria-hidden="true" /> : <Clock3 className="h-3 w-3" aria-hidden="true" />}

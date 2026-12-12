@@ -514,6 +514,10 @@ export function CheckoutClient({
         orderNo: result.order.orderNo,
         valuePoisha: totalPayablePoisha,
       });
+      // A one-time, session-scoped install suggestion on the confirmed order page.
+      try {
+        window.sessionStorage.setItem('pb_install_after_order', JSON.stringify({ trackingRef, orderNo: result.order.orderNo }));
+      } catch { /* Private browsing may block storage; checkout must still succeed. */ }
       clearCart();
       navigate(`/order-tracking/${encodeURIComponent(trackingRef)}`);
     } catch (error) {

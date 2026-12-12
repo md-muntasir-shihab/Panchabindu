@@ -617,22 +617,27 @@ test('storefront safe-area layout keeps controls visible across mobile, landscap
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `horizontal overflow ${width}`);
       const header = await page.locator('.storefront-header > div').boundingBox();
       assert.ok(header.x >= inset && header.x + header.width <= width - inset + 1 && header.y >= inset - 1, `header safe ${width}`);
+      // The product page keeps its regular purchase controls, but no duplicate
+      // fixed purchase bar above the mobile navigation.
+      assert.equal(await page.locator('.storefront-action-bar').count(), 0, `no product purchase bar ${width}`);
+      const actions = page.locator('.product-purchase-actions');
+      assert.equal(await actions.count(), 1, `one product purchase section ${width}`);
+      const addToCart = actions.getByRole('button', { name: /Add to Cart|কার্টে যোগ করুন/i });
+      const buyNow = actions.getByRole('button', { name: /Buy Now|এখনই কিনুন/i });
+      assert.equal(await addToCart.count(), 1, `one add-to-cart control ${width}`);
+      assert.equal(await buyNow.count(), 1, `one buy-now control ${width}`);
       if (width < 768) {
         const nav = page.locator('.storefront-bottom-nav');
         await nav.waitFor();
-        const navBox = await nav.boundingBox();
         const navButton = await nav.locator('a,button').first().boundingBox();
         assert.ok(navButton.x >= inset - 1 && navButton.x + navButton.width <= width - inset + 1 && navButton.y + navButton.height <= height - inset + 1, `bottom nav safe ${width}`);
-        const action = page.locator('.storefront-action-bar');
-        const actionBox = await action.boundingBox();
-        assert.ok(actionBox.y + actionBox.height <= navBox.y + 1, `purchase bar not covered ${width}`);
-        for (const button of await action.locator('button').all()) {
-          const box = await button.boundingBox();
-          assert.ok(box.x >= inset && box.x + box.width <= width - inset + 1, `purchase controls safe ${width}`);
-        }
-        await action.locator('button').first().click();
-      } else await page.getByRole('button', { name: /Add to Cart|কার্টে যোগ করুন/i }).first().click();
-      await page.goto(`${base}/checkout`, { waitUntil: 'domcontentloaded' });
+      }
+      await addToCart.click();
+      const cartDialog = page.getByRole('dialog');
+      await cartDialog.waitFor();
+      await cartDialog.getByRole('button', { name: /Close panel|প্যানেল বন্ধ করুন/ }).click();
+      await buyNow.click();
+      await page.waitForURL('**/checkout');
       await page.locator('#checkout-district').waitFor();
       await page.evaluate(value => { for (const edge of ['top', 'right', 'bottom', 'left']) document.documentElement.style.setProperty(`--safe-${edge}`, `${value}px`); }, inset);
       if (width < 1024) {

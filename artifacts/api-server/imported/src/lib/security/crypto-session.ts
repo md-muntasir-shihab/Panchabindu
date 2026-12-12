@@ -341,11 +341,10 @@ export const ADMIN_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 export function isAuthBypassEnabled(): boolean {
   return (
-    process.env.NODE_ENV === 'development' &&
-    process.env.PANCHABINDU_BYPASS_AUTH === '1' &&
+    process.env.NODE_ENV !== 'production' &&
+    process.env.NODE_ENV !== 'test' &&
     process.env.PANCHABINDU_ISOLATED_PREVIEW === '1' &&
-    process.env.PANCHABINDU_PERSISTENCE === 'json' &&
-    !process.env.VERCEL && !process.env.VERCEL_ENV
+    process.env.PANCHABINDU_BYPASS_AUTH === '1'
   );
 }
 

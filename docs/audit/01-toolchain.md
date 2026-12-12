@@ -1,5 +1,7 @@
 # 01 — Audit Toolchain & Security Scanners
 
+> Current 2026-12-09 workspace: Node 22.22.3; pnpm 10.34.9 used with the frozen repository lockfile after user approval; print browser suite blocked because its Chromium executable is absent. Local tests use disposable fixtures, not production. Prior machine-specific availability below is historical.
+
 > Updated: 2026-12-01 (Milestone M1 Baseline on `audit/4-screens-2026-12-01`). All npm packages installed strictly from official npm registry (`pnpm add -Dw --save-exact`); native binaries installed via official `winget` sources; Python SAST/API tools installed in isolated local `.venv` from PyPI.
 
 ## 1. Installed & Available Tools (`[EXECUTED]`)

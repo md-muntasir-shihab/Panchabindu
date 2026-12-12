@@ -336,7 +336,7 @@ export function AdminNotificationCenter({
                               n.severity === 'danger'
                                 ? 'bg-danger/10 text-danger border-danger/20'
                                 : n.severity === 'warning'
-                                ? 'bg-warning/10 text-warning border-warning/20'
+                                ? 'bg-warning/10 text-warning-ink border-warning/20'
                                 : 'bg-info/10 text-info border-info/20'
                             }`}
                           >

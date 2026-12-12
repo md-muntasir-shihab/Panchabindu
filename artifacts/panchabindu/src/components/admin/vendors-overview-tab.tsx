@@ -522,7 +522,7 @@ export function VendorsOverviewTab({
           </span>
         </div>
 
-        <div className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+        <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
           <table className="w-full min-w-[920px] border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-border bg-surface/70 text-[11px] font-semibold text-muted">

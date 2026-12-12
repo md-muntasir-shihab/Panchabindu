@@ -17,8 +17,10 @@ import {
   submitManualBkashPayment,
   submitProductReview,
   validatePromoForCart,
+  upsertAdminProduct,
 } from './repository';
 import { CUSTOMER_FORBIDDEN_FIELDS } from '../../types/permissions';
+import { readPhase4BStore } from '../admin/phase4b-service';
 
 test('Repository Security Case 1: Storefront DTO strips all vendor and cost fields', () => {
   const data = getPublicStorefrontData();
@@ -227,3 +229,155 @@ test('Repository Case 6: submitManualBkashPayment prevents duplicate TrxID reuse
   assert.equal(cancelRes.order?.status, 'cancelled');
 });
 
+
+// Reported bug: editing a product silently reset every flag the edit form does not send.
+// `isFeatured`/`status` already fell back to the stored record, but `isFreeDelivery`,
+// `requiresAdvanceCourierCharge`, `customAdvanceDepositPoisha`, `lowStockThreshold`,
+// `leadTimeDays` and `commissionOverrideBp` went back to their defaults — wiping a product's
+// commission override on every save.
+test('Repository Case 7: upsertAdminProduct keeps stored flags on edit when the caller omits them', () => {
+  const productId = 'test-upsert-keep-001';
+  const stored = () => readErpState().products.find((p) => p.productId === productId);
+
+  const categoryId = readErpState().categories[0]?.id;
+  assert.ok(categoryId, 'Seed categories should exist');
+  const vendor = readPhase4BStore().vendors.find((entry) => entry.status === 'active');
+  assert.ok(vendor, 'An active seed vendor is required');
+
+  const variantInput = {
+    variantId: 'var-upsert-keep-01',
+    internalVendorSku: 'UPSERT-SKU-01',
+    publicSku: 'BG-UPSERT-KEEP-01',
+    titleBn: 'স্ট্যান্ডার্ড',
+    titleEn: 'Standard',
+    attributes: { Version: 'Standard' },
+    supplierCostPoisha: 100000,
+    supplierProfitPoisha: 20000,
+    platformMarginPoisha: 18000,
+    salePricePoisha: 138000,
+    weightGrams: 500,
+  };
+  const basePayload = {
+    productId,
+    vendorId: vendor.vendorId,
+    categoryId,
+    nameBn: 'টেস্ট এডিট রিটেনশন শাড়ি',
+    nameEn: 'Test Edit Retention Saree',
+    descriptionBn: 'টেস্ট বিবরণ',
+    variants: [variantInput],
+  };
+
+  // 1. First save with a non-default value for every flag.
+  const created = upsertAdminProduct({
+    ...basePayload,
+    variants: [{ ...variantInput, stockOnHand: 20 }],
+    isFeatured: true,
+    isFreeDelivery: true,
+    requiresAdvanceCourierCharge: true,
+    customAdvanceDepositPoisha: 5000,
+    lowStockThreshold: 12,
+    leadTimeDays: 4,
+    commissionOverrideBp: 2000,
+  });
+  assert.equal(created.success, true, created.errorBn);
+  assert.equal(stored()?.commissionOverrideBp, 2000);
+
+  // 2. An edit that sends none of them (exactly what Product Studio does): stored values survive.
+  const edited = upsertAdminProduct({ ...basePayload, nameEn: 'Test Edit Retention Saree (edited)' });
+  assert.equal(edited.success, true, edited.errorBn);
+  const afterEdit = stored();
+  assert.ok(afterEdit);
+  assert.equal(afterEdit.nameEn, 'Test Edit Retention Saree (edited)');
+  assert.equal(afterEdit.isFeatured, true);
+  assert.equal(afterEdit.isFreeDelivery, true);
+  assert.equal(afterEdit.requiresAdvanceCourierCharge, true);
+  assert.equal(afterEdit.customAdvanceDepositPoisha, 5000);
+  assert.equal(afterEdit.lowStockThreshold, 12);
+  assert.equal(afterEdit.leadTimeDays, 4);
+  assert.equal(afterEdit.commissionOverrideBp, 2000);
+  assert.equal(afterEdit.variants[0]?.stockOnHand, 20);
+
+  // 3. A value that is sent still wins, and an explicit `null` clears the override.
+  const updated = upsertAdminProduct({
+    ...basePayload,
+    isFreeDelivery: false,
+    commissionOverrideBp: null,
+  });
+  assert.equal(updated.success, true, updated.errorBn);
+  const afterUpdate = stored();
+  assert.ok(afterUpdate);
+  assert.equal(afterUpdate.isFreeDelivery, false);
+  assert.equal(afterUpdate.commissionOverrideBp, null);
+  assert.equal(afterUpdate.lowStockThreshold, 12);
+});
+
+// Reported bug: Product Studio (and the admin API schema) call the strike-through price
+// `mrpPricePoisha`, which upsertAdminProduct never read — the stored field is
+// `compareAtPricePoisha`. The MRP input was silently dropped and, because the key was never
+// sent, every edit wiped the stored compare-at price.
+test('Repository Case 8: upsertAdminProduct honours mrpPricePoisha as the compare-at price', () => {
+  const productId = 'test-upsert-mrp-001';
+  const storedCompareAt = () =>
+    readErpState().products.find((p) => p.productId === productId)?.variants[0]?.compareAtPricePoisha;
+
+  const categoryId = readErpState().categories[0]?.id;
+  assert.ok(categoryId, 'Seed categories should exist');
+  const vendor = readPhase4BStore().vendors.find((entry) => entry.status === 'active');
+  assert.ok(vendor, 'An active seed vendor is required');
+
+  const variantInput = {
+    variantId: 'var-upsert-mrp-01',
+    internalVendorSku: 'MRP-SKU-01',
+    publicSku: 'BG-UPSERT-MRP-01',
+    titleBn: 'স্ট্যান্ডার্ড',
+    titleEn: 'Standard',
+    supplierCostPoisha: 100000,
+    supplierProfitPoisha: 20000,
+    platformMarginPoisha: 18000,
+    salePricePoisha: 138000,
+    weightGrams: 500,
+  };
+  const basePayload = {
+    productId,
+    vendorId: vendor.vendorId,
+    categoryId,
+    nameBn: 'টেস্ট এমআরপি শাড়ি',
+    nameEn: 'Test MRP Saree',
+    descriptionBn: 'টেস্ট বিবরণ',
+  };
+  type VariantInput = Parameters<typeof upsertAdminProduct>[0]['variants'][number];
+  const save = (extra: Partial<VariantInput>) =>
+    upsertAdminProduct({ ...basePayload, variants: [{ ...variantInput, ...extra }] });
+
+  // 1. Product Studio shape: an MRP above the sale price is the compare-at (strike-through) price.
+  const created = save({ mrpPricePoisha: 150000 });
+  assert.equal(created.success, true, created.errorBn);
+  assert.equal(storedCompareAt(), 150000);
+
+  // 2. An edit that sends neither key keeps the stored price.
+  const kept = save({});
+  assert.equal(kept.success, true, kept.errorBn);
+  assert.equal(storedCompareAt(), 150000);
+
+  // 3. An MRP at or below the sale price is no discount, and an explicit `null` clears as well.
+  const noDiscount = save({ mrpPricePoisha: 138000 });
+  assert.equal(noDiscount.success, true, noDiscount.errorBn);
+  assert.equal(storedCompareAt(), null);
+
+  const raised = save({ mrpPricePoisha: 160000 });
+  assert.equal(raised.success, true, raised.errorBn);
+  assert.equal(storedCompareAt(), 160000);
+
+  const clearedByAlias = save({ mrpPricePoisha: null });
+  assert.equal(clearedByAlias.success, true, clearedByAlias.errorBn);
+  assert.equal(storedCompareAt(), null);
+
+  // 4. An explicit compareAtPricePoisha keeps its meaning and wins over the alias.
+  const explicit = save({ compareAtPricePoisha: 170000, mrpPricePoisha: 999999 });
+  assert.equal(explicit.success, true, explicit.errorBn);
+  assert.equal(storedCompareAt(), 170000);
+
+  const clearedExplicitly = save({ compareAtPricePoisha: null });
+  assert.equal(clearedExplicitly.success, true, clearedExplicitly.errorBn);
+  assert.equal(storedCompareAt(), null);
+});

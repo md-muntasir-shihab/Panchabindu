@@ -1,5 +1,6 @@
 'use client';
 
+import * as React from 'react';
 import { useLocaleStore } from '@/store/use-locale-store';
 import { getStorefrontConfig } from '@/lib/storefront/storefront-config';
 import type { PublicSafeSiteSettingsDTO } from '@/lib/db/repository';
@@ -10,16 +11,24 @@ export function BrandMark({ settings, compact = false }: { settings: PublicSafeS
   const name = locale === 'bn' ? settings.brandNameBn : settings.brandNameEn;
   const tagline = locale === 'bn' ? settings.taglineBn : settings.taglineEn;
   const emblemSize = compact ? 'h-9 w-9' : 'h-9 w-9 sm:h-10 sm:w-10';
+  const [logoError, setLogoError] = React.useState(false);
+
+  React.useEffect(() => {
+    setLogoError(false);
+  }, [config.logoUrl]);
+
   return (
     <span className="inline-flex items-center gap-2.5 sm:gap-3 min-w-0">
-      {config.logoUrl ? (
+      {config.logoUrl && !logoError ? (
         <img
           src={config.logoUrl}
           alt={name}
           width={config.logoWidth}
           height={48}
-          className="max-h-12 max-w-[120px] sm:max-w-[200px] shrink-0 rounded-lg object-contain"
-          style={{ width: config.logoWidth, height: 'auto' }}
+          referrerPolicy="no-referrer"
+          onError={() => setLogoError(true)}
+          className="max-h-12 max-w-[min(35vw,120px)] sm:max-w-[200px] shrink-0 object-contain"
+          style={{ width: config.logoWidth, height: 'auto', objectFit: 'contain' }}
           loading="lazy"
           decoding="async"
         />
@@ -59,8 +68,8 @@ export function BrandMark({ settings, compact = false }: { settings: PublicSafeS
         <span className="flex min-w-0 flex-col">
           <span
             className={`font-display ${
-              compact ? 'text-2xl' : 'text-2xl sm:text-[1.9rem]'
-            } font-bold leading-none tracking-tight text-ink whitespace-nowrap truncate`}
+              compact ? 'text-xl' : 'text-[clamp(1rem,5vw,1.5rem)] sm:text-[1.9rem]'
+            } font-bold leading-[1.35] tracking-normal text-ink whitespace-nowrap`}
           >
             {name}
           </span>

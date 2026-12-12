@@ -108,10 +108,13 @@ test('customer IDs, scoped idempotency and delivered-review proof resist phone, 
   assert.equal(replayOther.success, true);
   assert.notEqual(replayOther.order?.secureTrackingToken, first.order.secureTrackingToken);
   const review = { productId: input.items[0].productId, customerName: 'Synthetic Review', customerPhone: a.session.phone, rating: 5, comment: 'Synthetic delivered review' };
+  assert.deepEqual(getAuthenticatedCustomerOrders(a.token).find((o) => o.orderNo === first.order!.orderNo)?.reviewProducts, []);
   assert.equal(submitProductReview(review, a.token).review?.isVerifiedPurchase, false);
   const state = readErpState();
   state.orders.find((o) => o.orderNo === first.order!.orderNo)!.status = 'delivered';
   writeErpState(state);
+  assert.ok(getAuthenticatedCustomerOrders(a.token).find((o) => o.orderNo === first.order!.orderNo)?.reviewProducts?.length);
+  assert.equal(getAuthenticatedCustomerOrders(b.token).some((o) => o.orderNo === first.order!.orderNo), false);
   assert.equal(submitProductReview(review, a.token).review?.isVerifiedPurchase, true);
   assert.equal(submitProductReview(review, b.token).review?.isVerifiedPurchase, false);
   assert.equal(submitProductReview(review).review?.isVerifiedPurchase, false);

@@ -91,9 +91,10 @@ export const POST = backendRoute(async (request: NextRequest, context: { params:
       return Response.json({ success: false }, { status: 403, headers: PRINT_HEADERS });
     }
     try {
-      const printCount = order.printCount ?? 0;
+      const pdfCount = audit.auditLogs.filter((log) => log.targetType === 'order' && log.targetId === orderNo && (log.actionCode === 'PRINT_FULL' || log.actionCode === 'PRINT_CUSTOMER') && typeof log.metadata?.fileName === 'string').length;
+      const printCount = Math.max(order.printCount ?? 0, pdfCount);
       const built = await buildSingleOrderPdf(actor, orderNo, copy, {
-        ...(printCount > 0 ? { reprintSeq: printCount + 1 } : {}),
+        ...(printCount > 0 ? { reprintSeq: Math.min(printCount + 1, 999) } : {}),
       });
       const pdfAudit = readAdminStore();
       const log = appendImmutableAuditLog(pdfAudit, {

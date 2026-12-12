@@ -1,0 +1,475 @@
+// HTTP-contract suite for /api/admin/vendor-payouts — the vendor payout register:
+// direct settlement plus the maker-checker lifecycle (request -> approve -> mark paid),
+// with the money invariants an accountant reconciles against. Real authentication.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { adminRequest, createStaffSession, loginAdmin, readWorkspace, useServer } from './admin-test-helpers.mjs';
+
+const server = useServer({ label: 'admin-payouts-api' });
+const PAYOUTS = '/api/admin/vendor-payouts';
+const WORKSPACE = '/api/admin/workspace';
+
+const post = (session, body) => adminRequest(server.baseUrl, session, 'POST', PAYOUTS, body);
+
+const readRegister = async (session) => {
+  const res = await adminRequest(server.baseUrl, session, 'GET', PAYOUTS);
+  assert.equal(res.status, 200, res.text);
+  assert.equal(res.json.success, true);
+  return res;
+};
+
+const pickVendor = (register) => {
+  const vendor = register.vendorRollups[0];
+  assert.ok(vendor?.vendorId, 'the fixture must seed at least one vendor');
+  return vendor;
+};
+
+const rollupOf = (register, vendorId) =>
+  register.vendorRollups.find((vendor) => vendor.vendorId === vendorId);
+
+/** Credits a vendor's withdrawable balance through the manual ledger. */
+async function fundVendor(session, vendorId, amountPoisha) {
+  const credit = await adminRequest(server.baseUrl, session, 'POST', WORKSPACE, {
+    operation: 'record_manual_vendor_ledger',
+    vendorId,
+    escrowBucket: 'available',
+    direction: 'credit',
+    amountPoisha,
+    descriptionBn: 'Automated payout-contract test credit',
+  });
+  assert.ok([200, 201].includes(credit.status), `manual ledger credit -> ${credit.status} ${credit.text.slice(0, 200)}`);
+  assert.equal(credit.json.success, true, credit.text);
+}
+
+test('unauthenticated callers get 401; staff sessions get 403 on reads and writes', async () => {
+  assert.equal((await adminRequest(server.baseUrl, null, 'GET', PAYOUTS)).status, 401);
+  assert.equal(
+    (await post(null, { operation: 'create_payout', vendorId: 'vnd-x', requestedAmountPoisha: 50000 })).status,
+    401
+  );
+  const admin = await loginAdmin(server.baseUrl);
+  const staff = await createStaffSession(server.baseUrl, admin);
+  assert.equal((await adminRequest(server.baseUrl, staff, 'GET', PAYOUTS)).status, 403);
+  const denied = await post(staff, {
+    operation: 'direct_payout',
+    vendorId: pickVendor((await readRegister(admin)).json).vendorId,
+    requestedAmountPoisha: 50000,
+    payoutMethodBn: 'bkash',
+    payoutAccountNo: '01700000000',
+    paymentTrxId: 'TRX-STAFF-1',
+  });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.json.success, false);
+});
+
+test('the register is a consistent accounting snapshot', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const { json: register } = await readRegister(session);
+  assert.ok(Array.isArray(register.rows));
+  assert.ok(Array.isArray(register.vendorRollups));
+  assert.ok(Array.isArray(register.methodTotals));
+  assert.equal(typeof register.minPayoutRequestPoisha, 'number');
+
+  for (const key of [
+    'requestedCount',
+    'requestedPoisha',
+    'approvedCount',
+    'approvedPoisha',
+    'paidCount',
+    'paidPoisha',
+    'rejectedCount',
+    'rejectedPoisha',
+    'totalDisbursedPoisha',
+    'totalOutstandingPoisha',
+    'estimatedFeePoisha',
+    'escrowHeldPoisha',
+  ]) {
+    assert.ok(Number.isSafeInteger(register.totals[key]), `totals.${key} must be an integer poisha amount`);
+  }
+
+  const sum = (rows) => rows.reduce((total, row) => total + row.requestedAmountPoisha, 0);
+  const by = (status) => register.rows.filter((row) => row.status === status);
+  assert.equal(register.totals.requestedCount, by('requested').length);
+  assert.equal(register.totals.paidCount, by('paid').length);
+  assert.equal(register.totals.rejectedCount, by('rejected').length);
+  assert.equal(register.totals.paidPoisha, sum(by('paid')));
+  assert.equal(register.totals.totalDisbursedPoisha, sum(by('paid')));
+  assert.equal(register.totals.totalOutstandingPoisha, sum(by('requested')) + sum(by('approved')));
+
+  for (const row of register.rows) {
+    assert.ok(Number.isSafeInteger(row.requestedAmountPoisha), 'money is integer poisha');
+    assert.equal(row.netPayablePoisha, Math.max(0, row.requestedAmountPoisha - row.feePoisha));
+    assert.ok(Array.isArray(row.timeline));
+  }
+});
+
+test('direct payout settles immediately with TrxID + fee and moves every total', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const { json: before } = await readRegister(session);
+  const vendor = pickVendor(before);
+  const amount = 50000;
+  const fee = 925;
+
+  const res = await post(session, {
+    operation: 'direct_payout',
+    vendorId: vendor.vendorId,
+    requestedAmountPoisha: amount,
+    feePoisha: fee,
+    payoutMethodBn: 'bkash',
+    payoutAccountNo: '01700000000',
+    senderAccountNo: '01600000000',
+    paymentTrxId: 'TRX-AUDIT-DIRECT-1',
+    proofUrl: 'https://example.com/proof/direct-1',
+    noteBn: 'Contract-test settlement',
+  });
+  assert.equal(res.status, 201, res.text);
+  assert.equal(res.json.success, true);
+  assert.equal(res.json.payout.status, 'paid');
+  assert.equal(res.json.payout.paymentTrxId, 'TRX-AUDIT-DIRECT-1');
+
+  const afterResponse = await readRegister(session);
+  const after = afterResponse.json;
+  const row = after.rows.find((item) => item.payoutId === res.json.payout.payoutId);
+  assert.ok(row, 'the new payout must appear in the register');
+  assert.equal(row.status, 'paid');
+  assert.equal(row.entryType, 'direct_settlement');
+  assert.equal(row.feePoisha, fee);
+  assert.equal(row.netPayablePoisha, amount - fee);
+  assert.equal(row.paymentTrxId, 'TRX-AUDIT-DIRECT-1');
+  assert.equal(row.proofUrl, 'https://example.com/proof/direct-1');
+  assert.equal(row.paidByUsername, session.username);
+  assert.ok(!afterResponse.text.includes('01700000000'), 'the register must never serialize a full account number');
+
+  assert.equal(after.totals.paidCount, before.totals.paidCount + 1);
+  assert.equal(after.totals.paidPoisha, before.totals.paidPoisha + amount);
+  assert.equal(after.totals.totalDisbursedPoisha, before.totals.totalDisbursedPoisha + amount);
+  const beforeRollup = rollupOf(before, vendor.vendorId);
+  const afterRollup = rollupOf(after, vendor.vendorId);
+  assert.equal(afterRollup.paidCount, beforeRollup.paidCount + 1);
+  assert.equal(afterRollup.paidPoisha, beforeRollup.paidPoisha + amount);
+  assert.ok(after.methodTotals.some((entry) => entry.payoutMethodBn === 'bkash' && entry.paidPoisha >= amount));
+
+  // Ledger: an immutable PAYOUT_DISBURSED entry carries the amount and the TrxID.
+  const workspace = await readWorkspace(server.baseUrl, session);
+  const disbursed = workspace.vendorEscrow.ledgerEntries.find(
+    (entry) => entry.entryType === 'PAYOUT_DISBURSED' && entry.referenceNo === 'TRX-AUDIT-DIRECT-1'
+  );
+  assert.ok(disbursed, 'the ledger must record the disbursement');
+  assert.equal(disbursed.vendorId, vendor.vendorId);
+  assert.equal(disbursed.amountPoisha, -amount);
+  assert.equal(disbursed.proofUrl, 'https://example.com/proof/direct-1');
+});
+
+test('direct payout refuses malformed and unsafe input', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const vendor = pickVendor((await readRegister(session)).json);
+  const base = {
+    operation: 'direct_payout',
+    vendorId: vendor.vendorId,
+    requestedAmountPoisha: 50000,
+    payoutMethodBn: 'bkash',
+    payoutAccountNo: '01700000000',
+    paymentTrxId: 'TRX-AUDIT-BAD',
+  };
+  for (const [label, patch] of [
+    ['amount below the 1 taka minimum', { requestedAmountPoisha: 50 }],
+    ['fractional poisha', { requestedAmountPoisha: 500.5 }],
+    ['empty TrxID', { paymentTrxId: '' }],
+    ['javascript: proof link', { proofUrl: 'javascript:alert(1)' }],
+    ['unknown vendor', { vendorId: 'vnd-does-not-exist' }],
+  ]) {
+    const res = await post(session, { ...base, ...patch });
+    assert.equal(res.status, 400, `${label} -> ${res.status} ${res.text.slice(0, 160)}`);
+    assert.equal(res.json.success, false, label);
+  }
+  assert.equal((await post(session, { operation: 'settle_everything' })).status, 400);
+  // A settlement above the withdrawable balance needs the explicit auto-credit opt-in.
+  const unfunded = await post(session, { ...base, requestedAmountPoisha: 100_000_000 });
+  assert.equal(unfunded.status, 400, unfunded.text);
+  assert.equal(unfunded.json.success, false);
+});
+
+test('request -> approve -> mark paid honours maker-checker and the state machine', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const vendor = pickVendor((await readRegister(session)).json);
+  await fundVendor(session, vendor.vendorId, 300000);
+  const withdrawableBefore = rollupOf((await readRegister(session)).json, vendor.vendorId).balance
+    .withdrawablePoisha;
+
+  const requested = await post(session, {
+    operation: 'create_payout',
+    vendorId: vendor.vendorId,
+    requestedAmountPoisha: 100000,
+    payoutMethodBn: 'nagad',
+    payoutAccountNo: '01800000000',
+  });
+  assert.equal(requested.status, 201, requested.text);
+  const payoutId = requested.json.payout.payoutId;
+  assert.equal(requested.json.payout.status, 'requested');
+
+  let register = (await readRegister(session)).json;
+  let row = register.rows.find((item) => item.payoutId === payoutId);
+  assert.equal(row.status, 'requested');
+  assert.equal(row.requestedByUsername, session.username);
+  assert.equal(row.blocksCurrentUser, true, 'the register must flag a payout its own maker cannot approve');
+  // Funds are held the moment the request is raised.
+  assert.equal(rollupOf(register, vendor.vendorId).balance.withdrawablePoisha, withdrawableBefore - 100000);
+  const held = (await readWorkspace(server.baseUrl, session)).vendorEscrow.ledgerEntries.find(
+    (entry) =>
+      entry.entryType === 'PAYOUT_HOLD' &&
+      entry.vendorId === vendor.vendorId &&
+      entry.amountPoisha === -100000
+  );
+  assert.ok(held, 'the ledger must record the payout hold');
+
+  // State machine: "paid" requires an approval first.
+  const premature = await post(session, {
+    operation: 'resolve_payout',
+    payoutId,
+    decision: 'mark_paid',
+    paymentTrxId: 'TRX-EARLY',
+  });
+  assert.equal(premature.status, 400);
+  assert.equal(premature.json.success, false);
+  // Maker-checker: the admin who raised the payout may not approve it silently...
+  const selfApprove = await post(session, { operation: 'resolve_payout', payoutId, decision: 'approve' });
+  assert.equal(selfApprove.status, 400, selfApprove.text);
+  assert.equal(selfApprove.json.success, false);
+  // ...but may with an explicit, audited override reason.
+  const override = await post(session, {
+    operation: 'resolve_payout',
+    payoutId,
+    decision: 'approve',
+    selfApprovalOverrideReasonBn: 'Single operator in an automated contract test',
+  });
+  assert.equal(override.status, 200, override.text);
+  assert.equal(override.json.payout.status, 'approved');
+
+  // Marking paid needs a TrxID — and, for the maker, the audited override as well
+  // (maker-checker guards both approve and mark_paid; only rejection is exempt).
+  const noTrx = await post(session, {
+    operation: 'resolve_payout',
+    payoutId,
+    decision: 'mark_paid',
+    selfApprovalOverrideReasonBn: 'Single operator in an automated contract test',
+  });
+  assert.equal(noTrx.status, 400);
+  assert.equal(noTrx.json.success, false);
+  const selfPay = await post(session, {
+    operation: 'resolve_payout',
+    payoutId,
+    decision: 'mark_paid',
+    paymentTrxId: 'TRX-AUDIT-LIFE-1',
+  });
+  assert.equal(selfPay.status, 400, selfPay.text);
+  assert.equal(selfPay.json.success, false, 'the maker may not mark their own payout paid without an override');
+  const paid = await post(session, {
+    operation: 'resolve_payout',
+    payoutId,
+    decision: 'mark_paid',
+    paymentTrxId: 'TRX-AUDIT-LIFE-1',
+    proofUrl: 'https://example.com/proof/life-1',
+    selfApprovalOverrideReasonBn: 'Single operator in an automated contract test',
+  });
+  assert.equal(paid.status, 200, paid.text);
+  assert.equal(paid.json.payout.status, 'paid');
+
+  register = (await readRegister(session)).json;
+  row = register.rows.find((item) => item.payoutId === payoutId);
+  assert.equal(row.status, 'paid');
+  assert.equal(row.paymentTrxId, 'TRX-AUDIT-LIFE-1');
+  assert.equal(row.paidByUsername, session.username);
+  assert.equal(row.approvedByUsername, session.username);
+  assert.deepEqual(
+    [...row.timeline.map((event) => event.eventEn)].sort(),
+    ['Approved by super admin', 'Marked as paid', 'Payout requested, funds held']
+  );
+  // A settled payout cannot be approved again.
+  const again = await post(session, {
+    operation: 'resolve_payout',
+    payoutId,
+    decision: 'approve',
+    selfApprovalOverrideReasonBn: 'Trying twice in a row',
+  });
+  assert.equal(again.status, 400);
+  assert.equal(again.json.success, false);
+});
+
+test('rejecting a payout needs a reason and releases the hold', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const vendor = pickVendor((await readRegister(session)).json);
+  await fundVendor(session, vendor.vendorId, 200000);
+  const withdrawableBefore = rollupOf((await readRegister(session)).json, vendor.vendorId).balance
+    .withdrawablePoisha;
+
+  const created = await post(session, {
+    operation: 'create_payout',
+    vendorId: vendor.vendorId,
+    requestedAmountPoisha: 50000,
+    payoutMethodBn: 'bkash',
+    payoutAccountNo: '01700000001',
+  });
+  assert.equal(created.status, 201, created.text);
+  const payoutId = created.json.payout.payoutId;
+  assert.equal(
+    rollupOf((await readRegister(session)).json, vendor.vendorId).balance.withdrawablePoisha,
+    withdrawableBefore - 50000
+  );
+
+  const tooShort = await post(session, {
+    operation: 'resolve_payout',
+    payoutId,
+    decision: 'reject',
+    rejectionReasonBn: 'no',
+  });
+  assert.equal(tooShort.status, 400);
+  assert.equal(tooShort.json.success, false);
+  // Rejecting your own request is not a conflict of interest: no override is needed.
+  const rejected = await post(session, {
+    operation: 'resolve_payout',
+    payoutId,
+    decision: 'reject',
+    rejectionReasonBn: 'Out of stock for this batch',
+  });
+  assert.equal(rejected.status, 200, rejected.text);
+  assert.equal(rejected.json.payout.status, 'rejected');
+
+  const register = (await readRegister(session)).json;
+  const row = register.rows.find((item) => item.payoutId === payoutId);
+  assert.equal(row.status, 'rejected');
+  assert.equal(row.rejectionReasonBn, 'Out of stock for this batch');
+  assert.equal(
+    rollupOf(register, vendor.vendorId).balance.withdrawablePoisha,
+    withdrawableBefore,
+    'a rejection must release the hold'
+  );
+});
+
+test('payout requests outside the allowed range are refused', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const { json: register } = await readRegister(session);
+  const vendor = pickVendor(register);
+  const base = {
+    operation: 'create_payout',
+    vendorId: vendor.vendorId,
+    payoutMethodBn: 'bkash',
+    payoutAccountNo: '01700000002',
+  };
+  // Far above any seeded balance.
+  const above = await post(session, { ...base, requestedAmountPoisha: 99_000_000 });
+  assert.equal(above.status, 400, above.text);
+  assert.equal(above.json.success, false);
+  // Below the schema floor, and below the configured minimum when that is higher.
+  assert.equal((await post(session, { ...base, requestedAmountPoisha: 99 })).status, 400);
+  if (register.minPayoutRequestPoisha > 100) {
+    const below = await post(session, {
+      ...base,
+      requestedAmountPoisha: register.minPayoutRequestPoisha - 1,
+    });
+    assert.equal(below.status, 400, below.text);
+    assert.equal(below.json.success, false);
+  }
+});
+
+test('direct settlement refuses an excessive fee and a reused vendor transaction reference without moving money', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const vendor = pickVendor((await readRegister(session)).json);
+  await fundVendor(session, vendor.vendorId, 200000);
+  const base = {
+    operation: 'direct_payout', vendorId: vendor.vendorId, requestedAmountPoisha: 50000,
+    feePoisha: 50001, payoutMethodBn: 'bkash', payoutAccountNo: '01700000000',
+    paymentTrxId: 'TRX-FEE-GUARD-1',
+  };
+  const before = (await readRegister(session)).json;
+  const excessive = await post(session, base);
+  assert.equal(excessive.status, 400, excessive.text);
+  assert.equal((await readRegister(session)).json.rows.length, before.rows.length);
+
+  const first = await post(session, { ...base, feePoisha: 925 });
+  assert.equal(first.status, 201, first.text);
+  const balanceAfter = rollupOf((await readRegister(session)).json, vendor.vendorId).balance.withdrawablePoisha;
+  const duplicate = await post(session, { ...base, feePoisha: 925, paymentTrxId: ' trx-fee-guard-1 ' });
+  assert.equal(duplicate.status, 400, duplicate.text);
+  const after = (await readRegister(session)).json;
+  assert.equal(after.rows.filter((row) => row.paymentTrxId?.toUpperCase() === 'TRX-FEE-GUARD-1').length, 1);
+  assert.equal(rollupOf(after, vendor.vendorId).balance.withdrawablePoisha, balanceAfter);
+});
+
+test('approved payout cannot reuse a settled TrxID or charge more than the amount held', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const vendor = pickVendor((await readRegister(session)).json);
+  await fundVendor(session, vendor.vendorId, 200000);
+  const first = await post(session, {
+    operation: 'direct_payout', vendorId: vendor.vendorId, requestedAmountPoisha: 50000,
+    payoutMethodBn: 'bkash', payoutAccountNo: '01700000000', paymentTrxId: 'TRX-LIFE-GUARD-1',
+  });
+  assert.equal(first.status, 201, first.text);
+  const created = await post(session, {
+    operation: 'create_payout', vendorId: vendor.vendorId, requestedAmountPoisha: 50000,
+    payoutMethodBn: 'bkash', payoutAccountNo: '01700000000',
+  });
+  assert.equal(created.status, 201, created.text);
+  const payoutId = created.json.payout.payoutId;
+  const approved = await post(session, {
+    operation: 'resolve_payout', payoutId, decision: 'approve',
+    selfApprovalOverrideReasonBn: 'Fixture maker checker override',
+  });
+  assert.equal(approved.status, 200, approved.text);
+  const before = (await readRegister(session)).json;
+  const body = {
+    operation: 'resolve_payout', payoutId, decision: 'mark_paid',
+    selfApprovalOverrideReasonBn: 'Fixture maker checker override',
+    paymentTrxId: 'TRX-LIFE-GUARD-1', feePoisha: 925,
+  };
+  assert.equal((await post(session, body)).status, 400);
+  assert.equal((await post(session, { ...body, paymentTrxId: 'TRX-LIFE-NEW-1', feePoisha: 50001 })).status, 400);
+  const after = (await readRegister(session)).json;
+  assert.equal(after.rows.find((row) => row.payoutId === payoutId).status, 'approved');
+  assert.deepEqual(after.totals, before.totals);
+});
+
+test('legacy workspace payout endpoint cannot approve or settle an already rejected request', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const vendor = pickVendor((await readRegister(session)).json);
+  await fundVendor(session, vendor.vendorId, 100000);
+  const created = await post(session, {
+    operation: 'create_payout', vendorId: vendor.vendorId, requestedAmountPoisha: 50000,
+  });
+  assert.equal(created.status, 201, created.text);
+  const payoutId = created.json.payout.payoutId;
+  const rejected = await post(session, {
+    operation: 'resolve_payout', payoutId, decision: 'reject', rejectionReasonBn: 'Fixture cancellation',
+  });
+  assert.equal(rejected.status, 200, rejected.text);
+  const before = (await readRegister(session)).json;
+  for (const action of [
+    { decision: 'approve' },
+    { decision: 'mark_paid', paymentTrxId: 'TRX-LEGACY-REJECTED-1' },
+    { decision: 'reject', rejectionReasonBn: 'Again cancelled' },
+  ]) {
+    const res = await adminRequest(server.baseUrl, session, 'POST', WORKSPACE, {
+      operation: 'resolve_vendor_payout', payoutId, ...action,
+    });
+    assert.equal(res.status, 400, `${action.decision} -> ${res.status} ${res.text}`);
+  }
+  const after = (await readRegister(session)).json;
+  assert.equal(after.rows.find((row) => row.payoutId === payoutId).status, 'rejected');
+  assert.deepEqual(after.totals, before.totals);
+  assert.equal(rollupOf(after, vendor.vendorId).balance.withdrawablePoisha,
+    rollupOf(before, vendor.vendorId).balance.withdrawablePoisha);
+});
+
+test('concurrent requests cannot reserve the same funds twice', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const vendor = pickVendor((await readRegister(session)).json);
+  await fundVendor(session, vendor.vendorId, 100000);
+  const before = rollupOf((await readRegister(session)).json, vendor.vendorId).balance.withdrawablePoisha;
+  const amount = Math.floor(before / 2) + 1;
+  const body = { operation: 'create_payout', vendorId: vendor.vendorId, requestedAmountPoisha: amount };
+  const [a, b] = await Promise.all([post(session, body), post(session, body)]);
+  assert.deepEqual([a.status, b.status].sort(), [201, 400]);
+  const accepted = a.status === 201 ? a.json.payout : b.json.payout;
+  const after = (await readRegister(session)).json;
+  assert.equal(rollupOf(after, vendor.vendorId).balance.withdrawablePoisha, before - amount);
+  assert.equal(after.rows.filter((row) => row.payoutId === accepted.payoutId).length, 1);
+});

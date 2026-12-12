@@ -40,6 +40,12 @@ jobs:
       - name: Lint artifacts (ESLint)
         run: pnpm run lint
 
+      - name: Install Chromium for preview regression
+        run: pnpm --filter @workspace/scripts exec playwright install --with-deps chromium
+
+      - name: Strict-auth disposable preview regression
+        run: pnpm run test:preview
+
       - name: Build the API bundle
         run: pnpm run build --workspace=@workspace/api-server
 
@@ -100,7 +106,7 @@ jobs:
         run: pnpm run test:print:v2 && pnpm run test:order:financials
 
       - name: Order PDF design, naming and snapshot checks
-        run: pnpm run test:print:p5p6 && pnpm run test:print:bulk && pnpm run test:print:ui
+        run: pnpm run test:print:p5p6 && pnpm run test:print:bulk && pnpm run test:print:ui && pnpm exec tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/admin/customer-invoice-access.test.ts
 
       - name: Isolated security and RBAC snapshot suite
         run: pnpm run test:security
@@ -122,6 +128,9 @@ jobs:
 
       - name: Build the storefront bundle
         run: pnpm run build --workspace=@workspace/panchabindu
+
+      - name: Root start server strict-auth regression
+        run: pnpm run test:start-auth
 
   secrets:
     name: Secret scan

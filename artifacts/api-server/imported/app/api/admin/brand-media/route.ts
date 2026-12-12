@@ -6,7 +6,7 @@ import { createSupabaseAdminClient, isSupabaseAdminConfigured } from '@/src/lib/
 import { extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf, checkRateLimit } from '@/src/lib/security/crypto-session';
 import { getActorSecurityContext, appendImmutableAuditLog, readAdminStore, writeAdminStore } from '@/src/lib/admin/phase4a-service';
 import { isFirstLoginGateCleared } from '@/src/types/permissions';
-import { boundedFormData, processProductImage } from '@/src/lib/media/product-image';
+import { boundedFormData, processHeroImage, processProductImage } from '@/src/lib/media/product-image';
 
 export const runtime = 'nodejs';
 export const POST = backendRoute(async (request: NextRequest) => {
@@ -20,7 +20,10 @@ export const POST = backendRoute(async (request: NextRequest) => {
     const form = await boundedFormData(request);
     const file = form.get('file');
     if (!(file instanceof File)) return Response.json({ success: false }, { status: 400 });
-    const processed = await processProductImage(new Uint8Array(await file.arrayBuffer()), file.name, file.type);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const processed = form.get('purpose') === 'hero'
+      ? await processHeroImage(bytes, file.name, file.type)
+      : await processProductImage(bytes, file.name, file.type);
     const assetId = crypto.randomUUID();
     const path = `brand/${assetId}.webp`;
     const bucket = createSupabaseAdminClient().storage.from('public-catalog-media');
@@ -34,6 +37,7 @@ export const POST = backendRoute(async (request: NextRequest) => {
     writeAdminStore(audit);
     return Response.json({ success: true, url: bucket.getPublicUrl(path).data.publicUrl });
   } catch (error) {
+    if (error instanceof Error && error.message === 'INVALID_HERO_DIMENSIONS') return Response.json({ success: false, code: 'INVALID_HERO_DIMENSIONS', errorBn: 'হিরো ছবিটি অবশ্যই আড়াআড়ি (landscape) এবং কমপক্ষে ৮০০ × ৩০০ পিক্সেল হতে হবে।', errorEn: 'Hero images must be landscape and at least 800 × 300 pixels.' }, { status: 422 });
     if (error instanceof Error && error.message === 'STORAGE_UPLOAD_FAILED') return Response.json({ success: false, code: 'STORAGE_UPLOAD_FAILED', errorBn: 'স্টোরেজে ছবি সংরক্ষণ করা যায়নি। স্টোরেজ কনফিগারেশন যাচাই করুন।', errorEn: 'Could not save the image. Check storage configuration.' }, { status: 503 });
     return Response.json({ success: false, code: 'INVALID_IMAGE', errorBn: '৫ এমবির মধ্যে বৈধ JPG, PNG বা WebP ছবি দিন।', errorEn: 'Choose a valid JPG, PNG or WebP image under 5 MB.' }, { status: 422 });
   }

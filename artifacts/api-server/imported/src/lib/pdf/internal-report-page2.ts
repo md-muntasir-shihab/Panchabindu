@@ -1,12 +1,13 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { formatPoishaToBdt } from '../money';
-import { drawBanglaText, loadBanglaFont } from './bangla-typesetter';
+import { drawBanglaText, loadBanglaFont, wrapText } from './bangla-typesetter';
 import {
   A4,
   INK,
   MUTED,
   RULE,
   sanitizeText,
+  formatOrderDate,
   PageWriter,
   type PdfPalette,
 } from './layout';
@@ -135,6 +136,7 @@ export interface InternalReportPage2Input {
   paymentMethod?: string;
   paymentStatus?: string;
   manualPaymentTrxId?: string | null;
+  paymentSubmissions?: Array<{ trxId: string; provider?: string; amountPoisha: number; status: string; reviewNote?: string | null }>;
   customerName?: string;
   customerPhone?: string;
   customerFullAddressBn?: string;
@@ -170,6 +172,16 @@ export interface InternalReportPage2Input {
     feePoisha?: number;
     settledAt?: string | null;
   };
+  courierSettlements?: Array<{
+    reference: string; provider: string; expectedCodPoisha: number; remittedPoisha: number;
+    feePoisha: number; shortPaymentPoisha: number; adjustmentPoisha?: number;
+    settledAt: string; recordedBy: string; note?: string;
+  }>;
+  refunds?: Array<{
+    code: string; amountPoisha: number; status: string; channel: string;
+    reference?: string | null; requestedBy: string; approvedBy?: string | null;
+    createdAt: string; resolvedAt?: string | null;
+  }>;
   /** Who packed, checked and approved the money copy. */
   qcSignoffs?: {
     packingOfficer?: string | null;
@@ -190,7 +202,7 @@ export interface InternalReportPage2Result {
 
 /** Optional in-process layout diagnostics. Events contain private data and must not be logged. */
 export interface InternalReportLayoutEvent {
-  kind: 'label' | 'value' | 'paragraph';
+  kind: 'label' | 'value' | 'paragraph' | 'identity';
   label?: string;
   text: string;
   page: number;
@@ -199,12 +211,14 @@ export interface InternalReportLayoutEvent {
 }
 
 function drawHeader(writer: PageWriter, input: InternalReportPage2Input): void {
-  const { page, font, latinBold, palette } = writer;
+  const { page, font, palette } = writer;
+  const orderLines = wrapText(font, sanitizeText(input.orderNo), 9, 145);
+  const bandHeight = Math.max(64, 55 + orderLines.length * 11);
   page.drawRectangle({
     x: 0,
-    y: A4.height - 56,
+    y: A4.height - bandHeight,
     width: A4.width,
-    height: 56,
+    height: bandHeight,
     color: palette.brand,
   });
   // RGB objects are distinct references; comparing against WHITE selected dark
@@ -222,26 +236,22 @@ function drawHeader(writer: PageWriter, input: InternalReportPage2Input): void {
     fontSize: 8,
     color: softOnBrand,
   });
-  page.drawText(sanitizeText(input.orderNo), {
-    x: A4.width - M - 150,
-    y: A4.height - 30,
-    size: 11,
-    font: latinBold,
-    color: palette.onBrand,
+  drawBanglaText(page, font, sanitizeText(input.orderNo), {
+    x: A4.width - M - 150, y: A4.height - 23, fontSize: 9, color: palette.onBrand, maxWidth: 145,
+    onLine: (line) => writer.recordIdentity('header-order', line, A4.width - M - 150, A4.height - 23),
+  });
+  drawBanglaText(page, font, formatOrderDate(input.createdAtIso), {
+    x: A4.width - M - 150, y: A4.height - 24 - orderLines.length * 11, fontSize: 7.2, color: softOnBrand, maxWidth: 145,
+    onLine: (line) => writer.recordIdentity('header-date', line, A4.width - M - 150, A4.height - 24 - orderLines.length * 11),
   });
   drawBanglaText(page, font, `প্রিন্ট #${toBn(input.printCount)}${input.isReprintWarning ? ' (পুনর্মুদ্রণ)' : ''}`, {
-    x: A4.width - M - 150,
-    y: A4.height - 44,
-    fontSize: 7.5,
-    color: softOnBrand,
+    x: A4.width - M - 150, y: A4.height - 39 - orderLines.length * 11, fontSize: 7.5, color: softOnBrand, maxWidth: 145,
   });
-  writer.y = A4.height - 56 - 20;
+  writer.y = A4.height - bandHeight - 16;
 }
 
 function drawOrderInfo(writer: PageWriter, input: InternalReportPage2Input, design: PdfDesignSettings): void {
   writer.sectionTitle(design.labels.page2OrderInfo, writer.palette.brand, writer.palette.brandWash);
-  writer.keyValue('অর্ডার নম্বর', input.orderNo);
-  writer.keyValue('তারিখ', new Intl.DateTimeFormat('bn-BD', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Dhaka' }).format(new Date(input.createdAtIso)));
   writer.keyValue('স্ট্যাটাস', input.orderStatus ?? '—');
   writer.keyValue('সোর্স', input.orderSource ?? '—');
   writer.keyValue('কল স্ট্যাটাস', `${input.callStatus ?? '—'} (চেষ্টা ${input.callAttempts == null ? '—' : toBn(input.callAttempts)})`);
@@ -255,7 +265,6 @@ function drawOrderInfo(writer: PageWriter, input: InternalReportPage2Input, desi
   writer.keyValue('ওজন', input.totalWeightGrams ? `${toBn((input.totalWeightGrams / 1000).toFixed(2))} কেজি` : '—');
   writer.keyValue('কুরিয়ার স্ট্যাটাস', input.courierReadinessReady === true ? 'প্রস্তুত' : input.courierReadinessReady === false ? input.courierMissingSummaryBn || 'অসম্পূর্ণ' : '—');
   writer.keyValue('প্যাকেজিং স্ট্যাটাস', input.packagingStatusBn ?? '—');
-  writer.keyValue('শিপিং স্ট্যাটাস', input.orderStatus ?? '—');
   writer.keyValue('হোল্ড পলিসি', input.holdingPolicyBn ?? `${toBn(input.escrowHoldDays)} দিন`);
   writer.keyValue('হোল্ড / ম্যাচিউরিটি', `${toBn(input.escrowHoldDays)} দিন · ${input.estimatedMaturityDaysLabelBn}`);
 }
@@ -300,7 +309,8 @@ function drawAccounting(writer: PageWriter, input: InternalReportPage2Input, des
   writer.sectionTitle(design.labels.page2Accounting, writer.palette.brand, writer.palette.brandWash);
   // Printed VAT preview uses the admin formula; stored accounting figures are not modified.
   const vatBps = design.financial.vatOnMarginBps;
-  const vatPreview = Math.round((a.grossPlatformMarginPoisha * vatBps) / 10000);
+  const taxableMargin = Math.max(0, a.grossMerchandiseSubtotalPoisha - a.promoDiscountPoisha - a.totalSupplierPayableEscrowPoisha);
+  const vatPreview = Math.round((taxableMargin * vatBps) / 10000);
   const vatLabel = `ট্যাক্স প্রিভিউ (${toBn((vatBps / 100).toFixed(2))}%)`;
   const netPreview =
     a.netPlatformRetainedProfitPoisha - (vatPreview - a.estimatedVatOnMarginPoisha);
@@ -320,12 +330,12 @@ function drawAccounting(writer: PageWriter, input: InternalReportPage2Input, des
   ];
   if (a.actualCourierCostPoisha != null) {
     rows.splice(3, 0, { label: 'কুরিয়ার আনুমানিক খরচ', value: a.estimatedActualCourierCostPoisha });
-    rows.splice(4, 0, { label: 'কুরিয়ার প্রকৃত খরচ', value: a.actualCourierCostPoisha });
+    rows.splice(4, 0, { label: 'নথিভুক্ত কুরিয়ার ফি', value: a.actualCourierCostPoisha });
   } else {
     rows.splice(3, 0, { label: 'কুরিয়ার আনুমানিক খরচ', value: a.estimatedActualCourierCostPoisha });
   }
   if (a.actualNetProfitPoisha != null) {
-    rows.push({ label: 'প্রকৃত নেট লাভ', value: a.actualNetProfitPoisha, strong: true });
+    rows.push({ label: 'নথিভুক্ত ফি-ভিত্তিক আনুমানিক লাভ', value: a.actualNetProfitPoisha, strong: true });
   }
 
   for (const row of rows) {
@@ -368,7 +378,7 @@ function drawCourier(writer: PageWriter, input: InternalReportPage2Input, design
   if (input.accountingSummary) {
     writer.keyValue('আনুমানিক খরচ', money(input.accountingSummary.estimatedActualCourierCostPoisha));
     if (input.accountingSummary.actualCourierCostPoisha != null) {
-      writer.keyValue('প্রকৃত খরচ', money(input.accountingSummary.actualCourierCostPoisha));
+      writer.keyValue('নথিভুক্ত ফি', money(input.accountingSummary.actualCourierCostPoisha));
     }
     writer.keyValue('সাবসিডি', money(input.accountingSummary.deliverySubsidyPoisha));
   }
@@ -376,6 +386,12 @@ function drawCourier(writer: PageWriter, input: InternalReportPage2Input, design
 
 function drawTransactions(writer: PageWriter, input: InternalReportPage2Input, design: PdfDesignSettings): void {
   writer.sectionTitle(design.labels.page2Transactions, writer.palette.brand, writer.palette.brandWash);
+  for (const payment of input.paymentSubmissions ?? []) {
+    writer.keyValue('পেমেন্ট রেফারেন্স', payment.trxId);
+    writer.keyValue('পদ্ধতি / যাচাই', `${payment.provider ?? '—'} / ${payment.status}`);
+    writer.keyValue('জমা দেওয়া পরিমাণ', money(payment.amountPoisha));
+    if (payment.reviewNote) writer.keyValue('যাচাই নোট (অভ্যন্তরীণ)', payment.reviewNote);
+  }
   const t = input.transactionInfo;
   if (t) {
     if (t.trxId) writer.keyValue('ট্রানজ্যাকশন আইডি', t.trxId);
@@ -395,6 +411,23 @@ function drawTransactions(writer: PageWriter, input: InternalReportPage2Input, d
     }
     if (s.settledAt) writer.keyValue('সেটেলমেন্ট তারিখ', s.settledAt);
   }
+  for (const record of input.courierSettlements ?? []) {
+    writer.keyValue('সেটেলমেন্ট রেফারেন্স / কুরিয়ার', `${record.reference} · ${record.provider}`);
+    writer.keyValue('COD প্রত্যাশিত', money(record.expectedCodPoisha));
+    writer.keyValue('নথিভুক্ত নেট জমা', money(record.remittedPoisha));
+    writer.keyValue('কাটা ফি', money(record.feePoisha));
+    if (record.adjustmentPoisha != null) writer.keyValue('সমন্বয়', money(record.adjustmentPoisha));
+    writer.keyValue('এই রেকর্ডের ঘাটতি', money(record.shortPaymentPoisha));
+    writer.keyValue('তারিখ / নথিভুক্তকারী', `${record.settledAt} · ${record.recordedBy}`);
+    if (record.note) writer.keyValue('কুরিয়ার মন্তব্য', record.note);
+  }
+  for (const refund of input.refunds ?? []) {
+    writer.keyValue('রিফান্ড / অবস্থা', `${refund.code} · ${refund.status}`);
+    writer.keyValue('রিফান্ড পরিমাণ', money(refund.amountPoisha));
+    writer.keyValue('মাধ্যম / রেফারেন্স', `${refund.channel} · ${refund.reference || '—'}`);
+    writer.keyValue('অনুরোধ / অনুমোদন', `${refund.requestedBy} · ${refund.approvedBy || '—'}`);
+    writer.keyValue('তারিখ', `${refund.createdAt}${refund.resolvedAt ? ` · ${refund.resolvedAt}` : ''}`);
+  }
   if (input.internalStaffNote) {
     writer.paragraph(input.internalStaffNote, { fontSize: 8.5 });
   } else {
@@ -409,7 +442,7 @@ function drawActivity(writer: PageWriter, input: InternalReportPage2Input, desig
     writer.paragraph('কোনো অ্যাক্টিভিটি রেকর্ড নেই', { fontSize: 8, color: MUTED });
     return;
   }
-  for (const event of activity.slice(0, 40)) {
+  for (const event of activity) {
     writer.ensure(16);
     const when = (() => {
       const parsed = new Date(event.createdAt);
@@ -488,6 +521,7 @@ export async function buildInternalReportPage2Pdf(
 
   const writer = new PageWriter(doc, font, latin, latinBold, input.orderNo, {
     margin: M,
+    orderCreatedAt: input.createdAtIso,
     observeLine: options?.observeLine,
     palette: buildPalette(design.accentHex),
     fontScale: design.fontScale,

@@ -1,6 +1,6 @@
 // src/lib/admin/phase4b-service.ts
 // Server-Side Admin ERP Service (Phase 4B):
-//   - Module B & O: Native CSS A4 3-Part Portrait + 4x6 Thermal Print Engine, Batch Sort, Reprint Counter, & Editable Template
+//   - Module B & O: Native CSS A4 order print engine, Batch Sort, Reprint Counter, & Editable Template
 //   - Module C, D & M: District Delivery Rate Table, Courier Adapter (No Fake Success), Pickup Batch + Handover Manifest,
 //                      Courier 360 Aging Buckets (0-3/4-7/8-14/15+d), Short-Payment Detector, & Courier Claim Tracker
 //   - Module E: Append-Only Vendor Escrow Ledger (Pending -> Locked -> Available), 4-Way Return/Damage Engine,
@@ -98,6 +98,7 @@ export interface CustomerSafeSlipPartDTO {
   trackingUrl: string;
   paymentMethod: string;
   paymentStatus: string;
+  paymentReference?: string | null;
   subtotalPoisha: Poisha;
   discountPoisha: Poisha;
   deliveryChargePoisha: Poisha;
@@ -163,6 +164,7 @@ export interface InternalSlipPart3DTO {
   paymentMethod?: string;
   paymentStatus?: string;
   manualPaymentTrxId?: string | null;
+  paymentSubmissions?: Array<{ trxId: string; provider?: string; amountPoisha: number; status: string; reviewNote?: string | null }>;
   customerName?: string;
   customerPhone?: string;
   customerFullAddressBn?: string;
@@ -367,7 +369,6 @@ export interface VendorProfileRecord {
   businessNameEn: string;
   ownerNameBn: string;
   contactPhone: string;
-  defaultCommissionBp: number | null; // null -> use global default
   escrowHoldDaysOverride: number | null; // null -> use global hold days
   payoutMethodBn: string;
   payoutAccountNo: string;
@@ -506,7 +507,6 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
       businessNameEn: 'Rupganj Weavers',
       ownerNameBn: 'মুনতাসির শিহাব',
       contactPhone: '01711901901',
-      defaultCommissionBp: 1500, // 15%
       escrowHoldDaysOverride: 7,
       payoutMethodBn: 'বিকাশ মার্চেন্ট',
       payoutAccountNo: '01711901901',
@@ -523,7 +523,6 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
       businessNameEn: 'Hazaribagh Leather Craft',
       ownerNameBn: 'মুনতাসির শিহাব',
       contactPhone: '01811902902',
-      defaultCommissionBp: 1800, // 18%
       escrowHoldDaysOverride: 5,
       payoutMethodBn: 'নগদ পার্সোনাল',
       payoutAccountNo: '01811902902',
@@ -540,7 +539,6 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
       businessNameEn: 'Sundarban Organics',
       ownerNameBn: 'মুনতাসির শিহাব',
       contactPhone: '01911903903',
-      defaultCommissionBp: 1200, // 12%
       escrowHoldDaysOverride: 7,
       payoutMethodBn: 'সিটি ব্যাংক পিএলসি',
       payoutAccountNo: '14029384756',
@@ -680,7 +678,7 @@ export function writePhase4BStore(store: Phase4BPersistentStore): void {
 }
 
 // ============================================================================
-// 2. MODULE B & O: A4 3-PART PORTRAIT & 4X6 THERMAL PRINT ENGINE
+// 2. MODULE B & O: A4 ORDER PRINT ENGINE
 // ============================================================================
 
 /**
@@ -803,6 +801,7 @@ export function generateOrderPrintSlips(
       trackingUrl: `https://bongoconsign.bd/order-tracking/${ord.secureTrackingToken ?? ord.orderNo}`,
       paymentMethod: ord.paymentMethod,
       paymentStatus: ord.paymentStatus,
+      paymentReference: ctx.roleSlug === 'vendor' ? null : ord.manualPaymentTrxId ?? null,
       subtotalPoisha: ord.subtotalPoisha,
       discountPoisha: ord.discountPoisha,
       deliveryChargePoisha: ord.deliveryChargePoisha,
@@ -1010,6 +1009,7 @@ export function generateOrderPrintSlips(
       paymentMethod: ord.paymentMethod,
       paymentStatus: ord.paymentStatus,
       manualPaymentTrxId: ord.manualPaymentTrxId,
+      paymentSubmissions: (erpState.manualBkashSubmissions ?? []).filter((submission) => submission.orderNo === ord.orderNo).map((submission) => ({ trxId: submission.trxId, provider: submission.provider, amountPoisha: submission.submittedAmountPoisha, status: submission.status, reviewNote: submission.reviewNoteBn })),
       customerName: ord.customerName,
       customerPhone:
         ctx.roleSlug === 'vendor' && ctx.maskCustomerPiiForVendor
@@ -2394,7 +2394,6 @@ export function submitVendorOnboarding15Q(
     businessNameEn?: string;
     ownerNameBn: string;
     contactPhone: string;
-    defaultCommissionBp: number;
     escrowHoldDaysOverride: number;
     payoutMethodBn: string;
     payoutAccountNo: string;
@@ -2437,7 +2436,6 @@ export function submitVendorOnboarding15Q(
       input.businessNameEn?.trim() || input.businessNameBn.trim(),
     ownerNameBn: input.ownerNameBn.trim(),
     contactPhone: input.contactPhone.trim(),
-    defaultCommissionBp: input.defaultCommissionBp,
     escrowHoldDaysOverride: input.escrowHoldDaysOverride,
     payoutMethodBn: input.payoutMethodBn.trim(),
     payoutAccountNo: input.payoutAccountNo.trim(),

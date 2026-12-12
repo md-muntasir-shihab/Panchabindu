@@ -226,7 +226,12 @@ test('Phase 4B Case 5: Payout Hold Protection, Approval/Paid Flow, 15Q Onboardin
   const afterHoldAvail = afterHoldEscrow.vendors[0]!.balance.withdrawablePoisha;
   assert.equal(afterHoldAvail, beforeAvail - 100000);
 
-  // 2. Super Admin marks payout as paid with TrxID
+  // 2. Super Admin first approves, then marks the payout paid with TrxID.
+  const approvedRes = resolveVendorPayoutRequest(adminCtx, {
+    payoutId: reqRes.payout.payoutId,
+    decision: 'approve',
+  });
+  assert.equal(approvedRes.success, true);
   const paidRes = resolveVendorPayoutRequest(adminCtx, {
     payoutId: reqRes.payout.payoutId,
     decision: 'mark_paid',
@@ -251,7 +256,6 @@ test('Phase 4B Case 5: Payout Hold Protection, Approval/Paid Flow, 15Q Onboardin
     businessNameBn: 'সিলেট কেইন ক্রাফটস',
     ownerNameBn: 'তাহমিদ চৌধুরী',
     contactPhone: '01799001122',
-    defaultCommissionBp: 1500,
     escrowHoldDaysOverride: 7,
     payoutMethodBn: 'বিকাশ মার্চেন্ট',
     payoutAccountNo: '01799001122',

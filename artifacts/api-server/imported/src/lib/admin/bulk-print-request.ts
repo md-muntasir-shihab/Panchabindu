@@ -16,6 +16,7 @@ export const bulkBodySchema = z
   .object({
     orderNos: z.array(z.string().trim().min(1).max(64)).min(1).max(MAX_BULK_ORDERS),
     copy: z.enum(['full', 'customer']),
+    format: z.enum(['pdf', 'zip']).optional(),
     reprintReason: z
       .string()
       .trim()

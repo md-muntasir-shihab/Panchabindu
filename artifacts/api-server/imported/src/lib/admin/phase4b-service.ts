@@ -1,7 +1,7 @@
 import { getDivisionForDistrict } from '../geo/bd-address-directory';
 // src/lib/admin/phase4b-service.ts
 // Server-Side Admin ERP Service (Phase 4B):
-//   - Module B & O: Native CSS A4 3-Part Portrait + 4x6 Thermal Print Engine, Batch Sort, Reprint Counter, & Editable Template
+//   - Module B & O: Native CSS A4 order print engine, Batch Sort, Reprint Counter, & Editable Template
 //   - Module C, D & M: District Delivery Rate Table, Courier Adapter (No Fake Success), Pickup Batch + Handover Manifest,
 //                      Courier 360 Aging Buckets (0-3/4-7/8-14/15+d), Short-Payment Detector, & Courier Claim Tracker
 //   - Module E: Append-Only Vendor Escrow Ledger (Pending -> Locked -> Available), 4-Way Return/Damage Engine,
@@ -10,6 +10,7 @@ import { getDivisionForDistrict } from '../geo/bd-address-directory';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store';
+import { hasDurableRuntimeContext, requirePrintArchive } from '../db/runtime-persistence';
 import { cryptoRandomInt } from '../security/secure-id';
 import type {
   CourierProvider,
@@ -60,6 +61,7 @@ import {
   writeAdminStore,
 } from './admin-store';
 import { deriveNextBestAction } from './order-next-action';
+import { queueOrderStatusSmsIfEnabled } from '../notifications/android-sms-order-status';
 import { computeOrderFinancials } from './order-financials';
 import {
   PDF_LABEL_DEFAULTS,
@@ -134,6 +136,7 @@ export interface CustomerSafeSlipPartDTO {
   trackingUrl: string;
   paymentMethod: string;
   paymentStatus: string;
+  paymentReference?: string | null;
   subtotalPoisha: Poisha;
   discountPoisha: Poisha;
   deliveryChargePoisha: Poisha;
@@ -206,6 +209,7 @@ export interface InternalSlipPart3DTO {
   paymentMethod?: string;
   paymentStatus?: string;
   manualPaymentTrxId?: string | null;
+  paymentSubmissions?: Array<{ trxId: string; provider?: string; amountPoisha: number; status: string; reviewNote?: string | null }>;
   customerName?: string;
   customerPhone?: string;
   customerFullAddressBn?: string;
@@ -391,6 +395,28 @@ export interface CourierRemittanceLedgerRecord {
   noteBn?: string;
 }
 
+/** Only individually linked remittances can be attributed to an order. Standalone/batch
+ * settlements may cover several parcels even if a legacy record carries an order number. */
+export function orderLinkedRemittances(orderNo: string, records: CourierRemittanceLedgerRecord[]): CourierRemittanceLedgerRecord[] {
+  const key = orderNo.trim().toUpperCase();
+  return records.filter((record) => !record.isStandalone && (record.orderNo ?? '').trim().toUpperCase() === key);
+}
+
+/** Conservative order-level reconciliation, not evidence of customer collection. */
+export function isOrderRemittanceFullyReconciled(
+  expectedCodPoisha: number,
+  provider: CourierProvider,
+  records: CourierRemittanceLedgerRecord[],
+): boolean {
+  if (!Number.isSafeInteger(expectedCodPoisha) || expectedCodPoisha <= 0 || records.length === 0) return false;
+  if (records.some((r) => r.isStandalone || r.courierProvider !== provider ||
+    !r.settlementRef?.trim() || (r.expectedCodPoisha !== 0 && r.expectedCodPoisha !== expectedCodPoisha) || [r.expectedCodPoisha, r.remittedAmountPoisha, r.courierFeeDeductedPoisha, r.adjustmentPoisha ?? 0].some((n) => !Number.isSafeInteger(n) || n < 0))) return false;
+  const refs = records.map((r) => r.settlementRef.trim().toUpperCase());
+  if (new Set(refs).size !== refs.length || !records.some((r) => r.expectedCodPoisha === expectedCodPoisha)) return false;
+  const covered = records.reduce((sum, r) => sum + r.remittedAmountPoisha + r.courierFeeDeductedPoisha + (r.adjustmentPoisha ?? 0), 0);
+  return Number.isSafeInteger(covered) && covered === expectedCodPoisha;
+}
+
 export interface CourierClaimRecord {
   claimId: string;
   orderNo: string;
@@ -410,7 +436,6 @@ export interface VendorProfileRecord {
   businessNameEn: string;
   ownerNameBn: string;
   contactPhone: string;
-  defaultCommissionBp: number | null; // null -> use global default
   escrowHoldDaysOverride: number | null; // null -> use global hold days
   payoutMethodBn: string;
   payoutAccountNo: string;
@@ -611,6 +636,7 @@ interface Phase4BPersistentStore {
   vendorRequests?: VendorRequestEntry[] | Record<string, VendorRequestEntry>;
   orderPackagingRecords?: OrderPackagingRecord[];
   printSnapshots?: PrintSnapshotRecord[];
+  printSnapshotVersions?: Record<string, number>;
   courierConfigs?: CourierConfigRecord[];
   printConfigV2?: OrderPrintConfig;
 }
@@ -824,7 +850,6 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
       businessNameEn: 'Rupganj Weavers',
       ownerNameBn: 'মুনতাসির শিহাব',
       contactPhone: '01711901901',
-      defaultCommissionBp: 1500, // 15%
       escrowHoldDaysOverride: 7,
       payoutMethodBn: 'বিকাশ মার্চেন্ট',
       payoutAccountNo: '01711901901',
@@ -841,7 +866,6 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
       businessNameEn: 'Hazaribagh Leather Craft',
       ownerNameBn: 'মুনতাসির শিহাব',
       contactPhone: '01811902902',
-      defaultCommissionBp: 1800, // 18%
       escrowHoldDaysOverride: 5,
       payoutMethodBn: 'নগদ পার্সোনাল',
       payoutAccountNo: '01811902902',
@@ -858,7 +882,6 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
       businessNameEn: 'Sundarban Organics',
       ownerNameBn: 'মুনতাসির শিহাব',
       contactPhone: '01911903903',
-      defaultCommissionBp: 1200, // 12%
       escrowHoldDaysOverride: 7,
       payoutMethodBn: 'সিটি ব্যাংক পিএলসি',
       payoutAccountNo: '14029384756',
@@ -984,7 +1007,7 @@ export function readPhase4BStore(): Phase4BPersistentStore {
   const parsed = readLocalJsonStore<Phase4BPersistentStore>(PHASE4B_DATA_FILE, {
     arrays: ['pickupBatches', 'courierRemittanceLedger', 'courierClaims', 'vendors', 'vendorLedger', 'payoutRequests', 'returnResolutions'],
     objects: ['printConfig', 'districtRateOverrides'],
-    optionalObjects: ['printCountsByOrderNo', 'printConfigV2'],
+    optionalObjects: ['printCountsByOrderNo', 'printConfigV2', 'printSnapshotVersions'],
     optionalArrays: ['kycDocuments', 'supportTickets', 'manualCourierParcels', 'orderPackagingRecords', 'printSnapshots', 'courierConfigs'],
     optionalArraysAndObjects: ['vendorControls', 'vendorRequests'],
   });
@@ -997,6 +1020,7 @@ export function readPhase4BStore(): Phase4BPersistentStore {
       vendorRequests: (parsed.vendorRequests as VendorRequestEntry[]) ?? [],
       orderPackagingRecords: parsed.orderPackagingRecords ?? [],
       printSnapshots: parsed.printSnapshots ?? [],
+      printSnapshotVersions: parsed.printSnapshotVersions ?? {},
       courierConfigs: parsed.courierConfigs ?? [],
       ...(parsed.printConfigV2 !== undefined ? { printConfigV2: parsed.printConfigV2 } : {}),
     };
@@ -1012,7 +1036,7 @@ export function writePhase4BStore(store: Phase4BPersistentStore): void {
 }
 
 // ============================================================================
-// 2. MODULE B & O: A4 3-PART PORTRAIT & 4X6 THERMAL PRINT ENGINE
+// 2. MODULE B & O: A4 ORDER PRINT ENGINE
 // ============================================================================
 
 /**
@@ -1029,6 +1053,7 @@ export function generateOrderPrintSlips(
     orderNos: string[];
     sortBy?: 'order_no' | 'vendor' | 'courier' | 'district' | 'sku';
     recordPrint?: boolean;
+    customerCopyOnly?: boolean;
   }
 ): {
   success: boolean;
@@ -1082,8 +1107,9 @@ export function generateOrderPrintSlips(
   }
 
   const isSuperAdmin = ctx.roleSlug === 'super_admin';
+  const customerCopyOnly = Boolean(input.customerCopyOnly) && !input.recordPrint;
   const erpState = readErpState();
-  const adminStore = readAdminStore();
+  const adminStore = customerCopyOnly ? null : readAdminStore();
   const requestedSet = new Set(normalizedOrderNos);
 
   const matchedOrders = erpState.orders.filter((o) =>
@@ -1120,7 +1146,7 @@ export function generateOrderPrintSlips(
       p4bStore.printCountsByOrderNo[ord.orderNo] = printCount;
     }
 
-    const meta = adminStore.orderMeta[ord.orderNo];
+    const meta = adminStore?.orderMeta[ord.orderNo];
     const trackingCode = ord.trackingCode ?? '';
     const consignmentId = ord.consignmentId ?? '';
 
@@ -1254,6 +1280,7 @@ export function generateOrderPrintSlips(
       trackingUrl: ord.secureTrackingToken ? `/order-tracking/${encodeURIComponent(ord.secureTrackingToken)}` : '',
       paymentMethod: ord.paymentMethod,
       paymentStatus: ord.paymentStatus,
+      paymentReference: ctx.roleSlug === 'vendor' ? null : ord.manualPaymentTrxId ?? null,
       subtotalPoisha: ord.subtotalPoisha,
       discountPoisha: ord.discountPoisha,
       productDiscountPoisha:
@@ -1342,7 +1369,7 @@ export function generateOrderPrintSlips(
 
     // Build Order-Level Accounting Summary & Multi-Vendor Split exclusively for Super Admin
     let accountingSummary: InternalSlipPart3AccountingSummaryDTO | undefined;
-    if (ctx.roleSlug === 'super_admin') {
+    if (ctx.roleSlug === 'super_admin' && !customerCopyOnly) {
       let totalSupplierCostPoisha = 0;
       let totalSupplierProfitPoisha = 0;
       let totalSupplierPayableEscrowPoisha = 0;
@@ -1406,26 +1433,14 @@ export function generateOrderPrintSlips(
           ? districtRates.bdPostPerKgPoisha * billableKg
           : districtRates.base1KgPoisha + (billableKg - 1) * districtRates.extraPerKgPoisha;
 
-      // Actual courier fee from manual courier parcels/remittances for this order, when present.
-      const manualParcels = (p4bStore.manualCourierParcels ?? []).filter(
-        (p) => (p.orderNo ?? '').trim().toUpperCase() === ord.orderNo.trim().toUpperCase()
-      );
-      const manualRemittances = p4bStore.courierRemittanceLedger.filter(
-        (r) => (r.orderNo ?? '').trim().toUpperCase() === ord.orderNo.trim().toUpperCase()
-      );
-      let actualCourierFeePoisha: number | null = null;
-      let codReceivedPoisha = 0;
-      if (manualParcels.length > 0 || manualRemittances.length > 0) {
-        const { effectiveFeesPoisha } = computeCourierProviderFees({
-          parcels: manualParcels,
-          remittances: manualRemittances,
-        });
-        const hasSettlement =
-          manualRemittances.length > 0 ||
-          manualParcels.some((p) => p.status === 'delivered' || p.status === 'settled');
-        actualCourierFeePoisha = hasSettlement ? effectiveFeesPoisha : null;
-        codReceivedPoisha = manualRemittances.reduce((s, r) => s + r.expectedCodPoisha, 0);
-      }
+      // A courier's net transfer is not the gross COD collected from the customer.
+      // Only recorded, order-linked remittance fees are used here; parcel charges are
+      // accruals/estimates and standalone batch remittances cannot be allocated safely.
+      const manualRemittances = orderLinkedRemittances(ord.orderNo, p4bStore.courierRemittanceLedger);
+      const actualCourierFeePoisha = manualRemittances.length
+        ? manualRemittances.reduce((sum, record) => sum + record.courierFeeDeductedPoisha, 0)
+        : null;
+      const netRemittedPoisha = manualRemittances.reduce((sum, record) => sum + record.remittedAmountPoisha, 0);
 
       const productDiscountPoisha =
         ord.productDiscountPoisha !== undefined ? ord.productDiscountPoisha : ord.discountPoisha;
@@ -1461,8 +1476,8 @@ export function generateOrderPrintSlips(
           actualFeePoisha: actualCourierFeePoisha,
           returnChargePoisha: 0,
           additionalChargePoisha: 0,
-          codReceivedPoisha,
-          codSettledPoisha: manualRemittances.length > 0 ? codReceivedPoisha : 0,
+          codReceivedPoisha: null, // No verified gross customer COD collection source here.
+          codSettledPoisha: netRemittedPoisha,
         },
         packagingCostPoisha: erpState.siteSettings.defaultPackagingCostPoisha,
         taxProvisionBp: 500,
@@ -1497,7 +1512,7 @@ export function generateOrderPrintSlips(
 
     const isReprintWarning = input.recordPrint ? prevPrintCount > 0 : printCount > 0;
     let internalPart3: InternalSlipPart3DTO | null = null;
-    if (isSuperAdmin) {
+    if (isSuperAdmin && !customerCopyOnly) {
       const holdDays = erpState.siteSettings.globalEscrowHoldDays;
       internalPart3 = {
         orderNo: ord.orderNo,
@@ -1521,6 +1536,7 @@ export function generateOrderPrintSlips(
         paymentMethod: ord.paymentMethod,
         paymentStatus: ord.paymentStatus,
         manualPaymentTrxId: ord.manualPaymentTrxId,
+        paymentSubmissions: (erpState.manualBkashSubmissions ?? []).filter((submission) => submission.orderNo === ord.orderNo).map((submission) => ({ trxId: submission.trxId, provider: submission.provider, amountPoisha: submission.submittedAmountPoisha, status: submission.status, reviewNote: submission.reviewNoteBn })),
         customerName: ord.customerName,
         customerPhone: ord.customerPhone,
         customerFullAddressBn: `${ord.upazilaNameBn}, ${ord.districtNameBn} — ${ord.streetAddress}${ord.landmark ? ` (${ord.landmark})` : ''}`,
@@ -1543,7 +1559,7 @@ export function generateOrderPrintSlips(
       };
     }
 
-    if (input.recordPrint) {
+    if (input.recordPrint && adminStore) {
       appendImmutableAuditLog(adminStore, {
         actorUserId: ctx.userId,
         actorUsername: ctx.username,
@@ -1576,28 +1592,30 @@ export function generateOrderPrintSlips(
             'PRINT_PACKAGING',
           ]
     );
-    const printEvents: PrintAuditEventDTO[] = adminStore.auditLogs
-      .filter(
-        (log) =>
-          log.targetId === ord.orderNo && allowedAuditCodes.has(log.actionCode)
-      )
-      .slice(0, 10)
-      .map((log) => ({
-        actionCode: log.actionCode,
-        actorUsername: log.actorUsername,
-        actorRole: log.actorRole,
-        createdAt: log.createdAt,
-        printCount:
-          typeof log.metadata?.printCount === 'number'
-            ? log.metadata.printCount
-            : undefined,
-        copy:
-          typeof log.metadata?.copy === 'string' ? log.metadata.copy : null,
-        reprintReason:
-          typeof log.metadata?.reprintReason === 'string'
-            ? log.metadata.reprintReason
-            : null,
-      }));
+    const printEvents: PrintAuditEventDTO[] = adminStore
+      ? adminStore.auditLogs
+          .filter(
+            (log) =>
+              log.targetId === ord.orderNo && allowedAuditCodes.has(log.actionCode)
+          )
+          .slice(0, 10)
+          .map((log) => ({
+            actionCode: log.actionCode,
+            actorUsername: log.actorUsername,
+            actorRole: log.actorRole,
+            createdAt: log.createdAt,
+            printCount:
+              typeof log.metadata?.printCount === 'number'
+                ? log.metadata.printCount
+                : undefined,
+            copy:
+              typeof log.metadata?.copy === 'string' ? log.metadata.copy : null,
+            reprintReason:
+              typeof log.metadata?.reprintReason === 'string'
+                ? log.metadata.reprintReason
+                : null,
+          }))
+      : [];
     const latestEvent = printEvents[0] ?? null;
 
     bundles.push({
@@ -1640,7 +1658,7 @@ export function generateOrderPrintSlips(
     return a.bundle.orderNo.localeCompare(b.bundle.orderNo);
   });
 
-  if (input.recordPrint) {
+  if (input.recordPrint && adminStore) {
     writeErpState(erpState);
     writePhase4BStore(p4bStore);
     writeAdminStore(adminStore);
@@ -1680,7 +1698,7 @@ export function updatePrintTemplateConfig(
   const next: PrintTemplateConfig = { ...p4bStore.printConfig };
 
   if (patch.defaultMode !== undefined) {
-    if (patch.defaultMode !== 'a4_3part' && patch.defaultMode !== 'thermal_4x6') {
+    if (patch.defaultMode !== 'a4_3part') {
       return { success: false, errorBn: 'অবৈধ পেপার মোড।' };
     }
     next.defaultMode = patch.defaultMode;
@@ -2273,6 +2291,21 @@ export function requestVendorPayout(
   return { success: true, payout };
 }
 
+/** Prevent recording two vendor disbursements against the same provider reference. */
+function vendorPayoutTrxAlreadyPaid(
+  payouts: readonly VendorPayoutRequestRecord[],
+  vendorId: string,
+  paymentTrxId: string
+): boolean {
+  const reference = paymentTrxId.trim().toUpperCase();
+  return payouts.some(
+    (payout) =>
+      payout.vendorId === vendorId &&
+      payout.status === 'paid' &&
+      payout.paymentTrxId?.trim().toUpperCase() === reference
+  );
+}
+
 /**
  * Module E: Super Admin Approves, Rejects (releases hold), or Marks Paid (with TrxID + proof)
  */
@@ -2317,6 +2350,18 @@ export function resolveVendorPayoutRequest(
   );
   if (!payout) {
     return { success: false, errorBn: 'পেআউট রিকোয়েস্ট পাওয়া যায়নি।' };
+  }
+
+  // This service is also called directly by the legacy admin workspace route.
+  // Rejecting twice would release the same hold twice; settling a rejected payout
+  // would likewise corrupt escrow. Keep the transition guard at the money boundary.
+  const allowedStatuses: Record<typeof input.decision, VendorPayoutRequestRecord['status'][]> = {
+    approve: ['requested'],
+    reject: ['requested', 'approved'],
+    mark_paid: ['approved'],
+  };
+  if (!allowedStatuses[input.decision].includes(payout.status)) {
+    return { success: false, errorBn: 'এই অবস্থায় পেআউট অনুরোধে এই সিদ্ধান্ত নেওয়া যাবে না।' };
   }
 
   if (input.decision === 'approve' || input.decision === 'mark_paid') {
@@ -2377,6 +2422,12 @@ export function resolveVendorPayoutRequest(
       input.feePoisha !== undefined && Number.isSafeInteger(input.feePoisha) && input.feePoisha >= 0
         ? input.feePoisha
         : Math.round((payout.requestedAmountPoisha * 185) / 10000);
+    if (feePoisha > payout.requestedAmountPoisha) {
+      return { success: false, errorBn: 'পেআউট চার্জ অনুরোধের পরিমাণের বেশি হতে পারবে না।' };
+    }
+    if (vendorPayoutTrxAlreadyPaid(p4bStore.payoutRequests, payout.vendorId, input.paymentTrxId)) {
+      return { success: false, errorBn: 'এই ভেন্ডরের জন্য TrxID ইতিমধ্যে পরিশোধিত পেআউটে ব্যবহৃত হয়েছে।' };
+    }
     const paidIso =
       input.paidAt && Number.isFinite(Date.parse(input.paidAt))
         ? new Date(input.paidAt).toISOString()
@@ -2451,7 +2502,6 @@ export function submitVendorOnboarding15Q(
     businessNameEn?: string;
     ownerNameBn: string;
     contactPhone: string;
-    defaultCommissionBp: number;
     escrowHoldDaysOverride: number;
     payoutMethodBn: string;
     payoutAccountNo: string;
@@ -2496,7 +2546,6 @@ export function submitVendorOnboarding15Q(
       input.businessNameEn?.trim() || input.businessNameBn.trim(),
     ownerNameBn: input.ownerNameBn.trim(),
     contactPhone: input.contactPhone.trim(),
-    defaultCommissionBp: input.defaultCommissionBp,
     escrowHoldDaysOverride: input.escrowHoldDaysOverride,
     payoutMethodBn: input.payoutMethodBn.trim(),
     payoutAccountNo: input.payoutAccountNo.trim(),
@@ -2886,12 +2935,14 @@ export function upsertManualCourierParcel(
   const adminStore = readAdminStore();
   p4bStore.manualCourierParcels = p4bStore.manualCourierParcels ?? [];
 
+  let linkedOrderStatusBefore: string | null = null;
   let linkedOrder: (typeof erpState.orders)[number] | undefined;
   const trimmedOrderNo = input.orderNo?.trim() || null;
   if (!input.isStandalone && trimmedOrderNo) {
     linkedOrder = erpState.orders.find(
       (o) => o.orderNo.toUpperCase() === trimmedOrderNo.toUpperCase()
     );
+    linkedOrderStatusBefore = linkedOrder?.status ?? null;
     if (!linkedOrder) {
       return {
         success: false,
@@ -2908,12 +2959,6 @@ export function upsertManualCourierParcel(
       )
     : -1;
   const existing = existingIdx >= 0 ? p4bStore.manualCourierParcels[existingIdx] : undefined;
-
-  // A hidden select option is not authorization. Only the audited remittance
-  // workflow can move a parcel into settled; direct POSTs must fail too.
-  if (input.status === 'settled' && existing?.status !== 'settled') {
-    return { success: false, errorBn: 'হিসাব নিষ্পন্ন করতে রেমিট্যান্স নথিভুক্ত করুন; পার্সেল এন্ট্রি দিয়ে settled করা যাবে না।' };
-  }
 
   const distObj = input.districtId
     ? BD_DISTRICTS.find((d) => d.id === input.districtId)
@@ -3098,6 +3143,14 @@ export function upsertManualCourierParcel(
   });
 
   writeErpState(erpState);
+  if (linkedOrder && linkedOrderStatusBefore !== null) {
+    queueOrderStatusSmsIfEnabled({
+      orderNo: linkedOrder.orderNo,
+      previousStatus: linkedOrderStatusBefore,
+      nextStatus: linkedOrder.status,
+      eventId: `manual-courier-${record.parcelId}-${linkedOrderStatusBefore}-${linkedOrder.status}`,
+    });
+  }
   writePhase4BStore(p4bStore);
   writeAdminStore(adminStore);
   return { success: true, parcel: record };
@@ -3183,6 +3236,7 @@ export function recordManualCourierRemittance(
           (o) => o.orderNo.toUpperCase() === trimmedOrderNo.toUpperCase()
         )
       : undefined;
+  const remittanceLinkedOrderStatusBefore = linkedOrder?.status ?? null;
 
   if (!input.isStandalone && trimmedOrderNo && !linkedOrder && !input.parcelId) {
     return {
@@ -3198,6 +3252,28 @@ export function recordManualCourierRemittance(
         (p) => p.orderNo?.toUpperCase() === linkedOrder.orderNo.toUpperCase()
       )
     : undefined;
+
+  if (input.parcelId && !linkedParcel) {
+    return { success: false, errorBn: 'নির্বাচিত পার্সেল পাওয়া যায়নি।' };
+  }
+  if (input.isStandalone && (input.parcelId || trimmedOrderNo)) {
+    return { success: false, errorBn: 'স্বতন্ত্র রেমিট্যান্সে অর্ডার বা পার্সেল যুক্ত করা যাবে না।' };
+  }
+  if (linkedParcel && (linkedParcel.courierProvider !== input.courierProvider ||
+      (linkedOrder && (linkedParcel.orderNo ?? '').trim().toUpperCase() !== linkedOrder.orderNo.trim().toUpperCase()))) {
+    return { success: false, errorBn: 'পার্সেল, অর্ডার ও কুরিয়ার মিলছে না।' };
+  }
+  if (linkedOrder && linkedOrder.courierProvider !== input.courierProvider) {
+    return { success: false, errorBn: 'অর্ডার ও রেমিট্যান্সের কুরিয়ার মিলছে না।' };
+  }
+  const ref = input.settlementRef.trim();
+  if (!ref) return { success: false, errorBn: 'সেটেলমেন্ট রেফারেন্স প্রয়োজন।' };
+  if (p4bStore.courierRemittanceLedger.some((r) => r.courierProvider === input.courierProvider &&
+      r.settlementRef.trim().toUpperCase() === ref.toUpperCase() &&
+      (linkedOrder ? !r.isStandalone && (r.orderNo ?? '').trim().toUpperCase() === linkedOrder.orderNo.trim().toUpperCase()
+        : linkedParcel ? r.parcelId === linkedParcel.parcelId : r.isStandalone && !r.parcelId))) {
+    return { success: false, errorBn: 'এই রেফারেন্সে ইতোমধ্যে রেমিট্যান্স রয়েছে।' };
+  }
 
   const netExpected = Math.max(
     0,
@@ -3236,32 +3312,31 @@ export function recordManualCourierRemittance(
 
   p4bStore.courierRemittanceLedger.unshift(record);
 
-  if (linkedParcel) {
-    linkedParcel.status = 'settled';
+  const fullyReconciled = Boolean(linkedOrder && linkedOrder.status !== 'returned' && linkedOrder.paymentStatus !== 'refunded' &&
+    (!linkedParcel || linkedParcel.status !== 'returned') &&
+    isOrderRemittanceFullyReconciled(linkedOrder.codCollectablePoisha, input.courierProvider,
+      orderLinkedRemittances(linkedOrder.orderNo, p4bStore.courierRemittanceLedger)));
+
+  if (linkedOrder && linkedOrder.status !== 'returned' && linkedOrder.paymentStatus !== 'refunded' && linkedParcel && linkedParcel.status !== 'returned') {
+    // Do not mark partial, ambiguous or standalone settlements as complete.
+    if (fullyReconciled) linkedParcel.status = 'settled';
+    else if (linkedParcel.status !== 'settled') linkedParcel.status = 'delivered';
     linkedParcel.deliveredAt = linkedParcel.deliveredAt ?? settledIso;
     linkedParcel.updatedAt = nowIso;
   }
 
-  if (linkedOrder) {
-    linkedOrder.paymentStatus = 'remitted';
-    if (linkedOrder.status !== 'delivered' && linkedOrder.status !== 'returned') {
-      linkedOrder.status = 'delivered';
-    }
+  if (linkedOrder && linkedOrder.status !== 'returned' && linkedOrder.paymentStatus !== 'refunded') {
+    if (fullyReconciled) linkedOrder.paymentStatus = 'remitted';
+    if (linkedOrder.status !== 'delivered') linkedOrder.status = 'delivered';
     linkedOrder.nextBestAction = deriveNextBestAction(linkedOrder);
 
     syncLinkedOrderVendorEscrow({
-      ctx,
-      erpState,
-      p4bStore,
-      orderNo: linkedOrder.orderNo,
-      targetStage: 'settled',
+      ctx, erpState, p4bStore, orderNo: linkedOrder.orderNo,
+      targetStage: fullyReconciled ? 'settled' : 'delivered',
       eventIso: linkedParcel?.deliveredAt ?? settledIso,
-      proofRef: record.settlementRef,
-      proofUrl: record.proofUrl,
-      deliveryMethodBn: record.paymentChannelBn,
-      noteBn: record.noteBn,
-      parcelId: linkedParcel?.parcelId,
-      courierProvider: record.courierProvider,
+      proofRef: record.settlementRef, proofUrl: record.proofUrl,
+      deliveryMethodBn: record.paymentChannelBn, noteBn: record.noteBn,
+      parcelId: linkedParcel?.parcelId, courierProvider: record.courierProvider,
       trackingCode: linkedOrder.trackingCode ?? undefined,
     });
   }
@@ -3288,6 +3363,14 @@ export function recordManualCourierRemittance(
   });
 
   writeErpState(erpState);
+  if (linkedOrder && remittanceLinkedOrderStatusBefore !== null) {
+    queueOrderStatusSmsIfEnabled({
+      orderNo: linkedOrder.orderNo,
+      previousStatus: remittanceLinkedOrderStatusBefore,
+      nextStatus: linkedOrder.status,
+      eventId: `manual-remittance-${record.id}-${remittanceLinkedOrderStatusBefore}-${linkedOrder.status}`,
+    });
+  }
   writePhase4BStore(p4bStore);
   writeAdminStore(adminStore);
   return { success: true, record };
@@ -3692,6 +3775,9 @@ export function adminDirectVendorSettlement(
       errorBn: 'লেনদেন চার্জ ঋণাত্মক হতে পারবে না।',
     };
   }
+  if (feePoisha > input.requestedAmountPoisha) {
+    return { success: false, errorBn: 'পেআউট চার্জ পরিশোধের পরিমাণের বেশি হতে পারবে না।' };
+  }
   if (!input.paymentTrxId || input.paymentTrxId.trim().length < 3) {
     return {
       success: false,
@@ -3701,6 +3787,9 @@ export function adminDirectVendorSettlement(
 
   const p4bStore = readPhase4BStore();
   const adminStore = readAdminStore();
+  if (vendorPayoutTrxAlreadyPaid(p4bStore.payoutRequests, input.vendorId, input.paymentTrxId)) {
+    return { success: false, errorBn: 'এই ভেন্ডরের জন্য TrxID ইতিমধ্যে পরিশোধিত পেআউটে ব্যবহৃত হয়েছে।' };
+  }
   const vendor = p4bStore.vendors.find((v) => v.vendorId === input.vendorId);
   if (!vendor) {
     return { success: false, errorBn: 'ভেন্ডর খুঁজে পাওয়া যায়নি।' };
@@ -4227,8 +4316,11 @@ export function recordPrintSnapshots(ctx: ActorSecurityContext, entries: PrintSn
   const p4bStore = readPhase4BStore();
   const snapshots = p4bStore.printSnapshots ?? [];
   const now = new Date().toISOString();
+  const versions = { ...(p4bStore.printSnapshotVersions ?? {}) };
+  for (const record of snapshots) versions[record.orderNo] = Math.max(versions[record.orderNo] ?? 0, record.version);
   for (const entry of entries) {
-    const version = snapshots.filter((s) => s.orderNo === entry.orderNo).length + 1;
+    const version = (versions[entry.orderNo] ?? 0) + 1;
+    versions[entry.orderNo] = version;
     snapshots.push({
       snapshotId: `snap-${crypto.randomBytes(8).toString('hex')}`,
       orderNo: entry.orderNo,
@@ -4242,7 +4334,9 @@ export function recordPrintSnapshots(ctx: ActorSecurityContext, entries: PrintSn
       ...(entry.auditLogId ? { auditLogId: entry.auditLogId } : {}),
     });
   }
-  p4bStore.printSnapshots = snapshots.slice(-MAX_PRINT_SNAPSHOTS);
+  p4bStore.printSnapshotVersions = versions;
+  p4bStore.printSnapshots = hasDurableRuntimeContext() ? snapshots.slice(-MAX_PRINT_SNAPSHOTS) : snapshots;
+  requirePrintArchive();
   writePhase4BStore(p4bStore);
 }
 
@@ -4255,25 +4349,7 @@ export function recordPrintSnapshot(
   snapshot: unknown,
   auditLogId?: string
 ): void {
-  const p4bStore = readPhase4BStore();
-  const snapshots = p4bStore.printSnapshots ?? [];
-  const existingForOrder = snapshots.filter((s) => s.orderNo === orderNo);
-  const version = existingForOrder.length + 1;
-  snapshots.push({
-    snapshotId: `snap-${crypto.randomBytes(8).toString('hex')}`,
-    orderNo,
-    version,
-    copyType: copy,
-    fileName,
-    sha256,
-    snapshotJson: snapshot,
-    createdByUsername: ctx.username,
-    createdAt: new Date().toISOString(),
-    ...(auditLogId ? { auditLogId } : {}),
-  });
-  // Keep the store bounded; the newest entries are the ones an audit needs.
-  p4bStore.printSnapshots = snapshots.slice(-MAX_PRINT_SNAPSHOTS);
-  writePhase4BStore(p4bStore);
+  recordPrintSnapshots(ctx, [{ orderNo, copyType: copy, fileName, sha256, snapshot, auditLogId }]);
 }
 
 export function listPrintSnapshots(orderNo?: string): PrintSnapshotRecord[] {

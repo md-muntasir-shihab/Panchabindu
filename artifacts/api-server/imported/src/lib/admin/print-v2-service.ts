@@ -1,10 +1,12 @@
 import crypto from 'node:crypto';
 import { readErpState } from '../db/repository';
+import { readPhase7Store } from './phase7-service';
 import { hasModulePermission, type ActorSecurityContext } from '../../types/permissions';
 import { readAdminStore } from './phase4a-service';
 import {
   generateOrderPrintSlips,
   readOrderPackaging,
+  orderLinkedRemittances,
   readPhase4BStore,
   readPrintDesignSettings,
   type CustomerSafeSlipPartDTO,
@@ -13,6 +15,7 @@ import {
   type OrderPrintSlipBundle,
 } from './phase4b-service';
 import { resolvePdfDesign, type PdfDesignSettings } from '../pdf/design';
+import { fetchApprovedPng, fetchApprovedProductImage, isSafePng, loadProductImages } from '../pdf/safe-media';
 import {
   buildPbDocumentName,
   dhakaBatchDate,
@@ -36,76 +39,26 @@ const MAX_LOGO_BYTES = 512 * 1024;
 const MAX_IMAGE_BYTES = 150 * 1024;
 const MAX_IMAGES_PER_ORDER = 8;
 
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-
-function isPng(bytes: Uint8Array): boolean {
-  if (bytes.length < PNG_SIGNATURE.length) return false;
-  return PNG_SIGNATURE.every((value, index) => bytes[index] === value);
-}
-
-function isFetchableHttpsUrl(raw: string | undefined | null): string | null {
-  if (!raw) return null;
-  try {
-    const url = new URL(raw);
-    if (url.protocol !== 'https:' || url.username || url.password) return null;
-    return url.href;
-  } catch {
-    return null;
-  }
-}
-
-/** Product images may be stored as a relative media path; resolve it against the public origin. */
-function resolveMediaUrl(raw: string | undefined | null): string | null {
-  if (!raw) return null;
-  const base = (process.env.PDF_PUBLIC_BASE_URL ?? '').trim().replace(/\/$/, '');
-  const candidate = raw.startsWith('/') && base ? `${base}${raw}` : raw;
-  return isFetchableHttpsUrl(candidate);
-}
-
-async function fetchPng(url: string, maxBytes: number, timeoutMs: number): Promise<Uint8Array | null> {
-  try {
-    const response = await fetch(url, {
-      redirect: 'error',
-      signal: AbortSignal.timeout(timeoutMs),
-      headers: { accept: 'image/png,image/*;q=0.8' },
-    });
-    if (!response.ok) return null;
-    const length = Number(response.headers.get('content-length') ?? '0');
-    if (length > maxBytes) return null;
-    const buffer = new Uint8Array(await response.arrayBuffer());
-    if (buffer.byteLength > maxBytes || !isPng(buffer)) return null;
-    return buffer;
-  } catch {
-    return null;
-  }
-}
-
-/** Brand logo from the storefront settings. A relative URL or a failure simply means "no logo". */
+/** Brand and product URLs must be approved by operator configuration and public DNS. */
 export async function loadBrandLogoPng(): Promise<Uint8Array | null> {
-  const url = isFetchableHttpsUrl(readErpState().siteSettings.storefront?.logoUrl);
-  if (!url) return null;
-  return fetchPng(url, MAX_LOGO_BYTES, LOGO_TIMEOUT_MS);
+  return fetchApprovedPng(readErpState().siteSettings.storefront?.logoUrl, MAX_LOGO_BYTES, LOGO_TIMEOUT_MS);
 }
 
 /** Courier logo from the admin config (PNG data URL). Invalid data is ignored. */
 function loadCourierLogoPng(config: OrderPrintConfig, provider: string): Uint8Array | undefined {
   const dataUrl = config.courier?.[provider]?.logoDataUrl;
-  if (!dataUrl || !dataUrl.startsWith('data:image/png;base64,')) return undefined;
+  if (!dataUrl || !dataUrl.startsWith('data:image/png;base64,') || dataUrl.length > Math.ceil(MAX_LOGO_BYTES * 4 / 3) + 32) return undefined;
   try {
     const bytes = new Uint8Array(Buffer.from(dataUrl.slice('data:image/png;base64,'.length), 'base64'));
-    return isPng(bytes) ? bytes : undefined;
+    return bytes.length <= MAX_LOGO_BYTES && isSafePng(bytes) ? bytes : undefined;
   } catch {
     return undefined;
   }
 }
 
 async function loadItemImages(slip: CustomerSafeSlipPartDTO): Promise<Array<Uint8Array | undefined>> {
-  const slots = slip.items.map((item) => resolveMediaUrl(item.imageUrl));
-  const budget = slots.slice(0, MAX_IMAGES_PER_ORDER);
-  const fetched = await Promise.all(
-    budget.map((url) => (url ? fetchPng(url, MAX_IMAGE_BYTES, IMAGE_TIMEOUT_MS) : Promise.resolve(null))),
-  );
-  return fetched.map((image) => image ?? undefined);
+  return loadProductImages(slip.items.map((item) => item.imageUrl), MAX_IMAGES_PER_ORDER,
+    (url) => fetchApprovedProductImage(url, MAX_IMAGE_BYTES, IMAGE_TIMEOUT_MS));
 }
 
 export class PrintPermissionError extends Error {
@@ -179,7 +132,6 @@ const PACKAGING_STATUS_LABELS_BN: Record<string, string> = {
 function buildPage2Extras(orderNo: string, slip: InternalSlipPart3DTO) {
   const activityLog = readAdminStore()
     .auditLogs.filter((log) => log.targetType === 'order' && log.targetId === orderNo)
-    .slice(0, 40)
     .map((log) => ({
       actionCode: log.actionCode,
       summaryBn: log.summaryBn,
@@ -188,6 +140,8 @@ function buildPage2Extras(orderNo: string, slip: InternalSlipPart3DTO) {
     }));
   const packaging = readOrderPackaging(orderNo);
   const courierSettlement = summarizePrintedCourierSettlement(orderNo, readPhase4BStore().courierRemittanceLedger);
+  const remittances = orderLinkedRemittances(orderNo, readPhase4BStore().courierRemittanceLedger);
+  const refunds = (readPhase7Store().customerRefunds ?? []).filter((record) => record.orderNo === orderNo);
   return {
     ...(packaging
       ? {
@@ -200,7 +154,7 @@ function buildPage2Extras(orderNo: string, slip: InternalSlipPart3DTO) {
           },
         }
       : {}),
-    holdingPolicyBn: `${slip.escrowHoldDays} দিনের রিটার্ন-যাচাই হোল্ড`,
+    holdingPolicyBn: slip.estimatedMaturityDaysLabelBn,
     activityLog,
     transactionInfo: {
       trxId: slip.manualPaymentTrxId ?? null,
@@ -208,6 +162,19 @@ function buildPage2Extras(orderNo: string, slip: InternalSlipPart3DTO) {
       verifiedBy: slip.paymentVerifiedBy ?? null,
     },
     ...(courierSettlement ? { courierSettlement } : {}),
+    courierSettlements: remittances.map((record) => ({
+      reference: record.settlementRef, provider: record.courierProvider,
+      expectedCodPoisha: record.expectedCodPoisha, remittedPoisha: record.remittedAmountPoisha,
+      feePoisha: record.courierFeeDeductedPoisha, shortPaymentPoisha: record.shortPaymentPoisha,
+      adjustmentPoisha: record.adjustmentPoisha, settledAt: record.settledAt ?? record.createdAt,
+      recordedBy: record.recordedByUsername, note: record.noteBn,
+    })),
+    refunds: refunds.map((record) => ({
+      code: record.refundCode, amountPoisha: record.refundAmountPoisha, status: record.status,
+      channel: record.refundChannel, reference: record.refundTrxId,
+      requestedBy: record.requestedByUsername, approvedBy: record.approvedByUsername,
+      createdAt: record.createdAt, resolvedAt: record.resolvedAt,
+    })),
   };
 }
 
@@ -230,14 +197,20 @@ function buildPageInputs(
   if (copy === 'customer') return { page1 };
   const page2 = mapSlipToPage2Input(bundle.internalPart3, {
     roleSlug: ctx.roleSlug,
+    brandNameBn: bundle.customerAndCourierPart.senderBrandNameBn,
+    orderCreatedAt: bundle.customerAndCourierPart.createdAt,
     checklistItemsBn: config.packaging.checklistItemsBn,
     ...(bundle.internalPart3 ? buildPage2Extras(bundle.customerAndCourierPart.orderNo, bundle.internalPart3) : {}),
   });
   return { page1, page2 };
 }
 
-async function fetchBundle(ctx: ActorSecurityContext, orderNo: string): Promise<OrderPrintSlipBundle> {
-  const result = generateOrderPrintSlips(ctx, { orderNos: [orderNo], recordPrint: false });
+async function fetchBundle(
+  ctx: ActorSecurityContext,
+  orderNo: string,
+  customerCopyOnly = false,
+): Promise<OrderPrintSlipBundle> {
+  const result = generateOrderPrintSlips(ctx, { orderNos: [orderNo], recordPrint: false, customerCopyOnly });
   if (!result.success) throw new PrintBuildError(result.errorBn ?? 'Print data is not available');
   const bundle = result.slips.find((slip) => slip.orderNo === orderNo);
   if (!bundle) throw new PrintBuildError('Order not found');
@@ -287,6 +260,7 @@ export interface BulkPdfInput {
   copy: PrintDocumentCopy;
   batchDate?: string;
   batchNumber?: number;
+  separateOnly?: boolean;
   reprintSeqByOrderNo?: Record<string, number>;
   /** Per-order progress, forwarded to the caller as each order starts and finishes. */
   onProgress?: (event: BulkPdfProgressEvent) => void;
@@ -306,7 +280,7 @@ export interface BulkPdfResult {
   pdfFileNames: string[];
   failures: Array<{ orderNo: string; error: string }>;
   /** One entry per generated file, for the snapshot writer. */
-  generated: Array<{ orderNo: string; fileName: string; sha256: string; document: OrderPrintDocumentInput }>;
+  generated: Array<{ orderNo: string; fileName: string; bytes: Uint8Array; sha256: string; document: OrderPrintDocumentInput }>;
   includedPage2: boolean;
 }
 
@@ -340,7 +314,7 @@ export async function buildBulkOrderPdf(
     courierLogoPng?: Uint8Array;
   }> = [];
 
-  for (const orderNo of orderNos) {
+  for (const [index, orderNo] of orderNos.entries()) {
     try {
       const bundle = (await fetchBundle(ctx, orderNo));
       const itemImages = await loadItemImages(bundle.customerAndCourierPart);
@@ -350,7 +324,9 @@ export async function buildBulkOrderPdf(
         courierLogoPng: loadCourierLogoPng(config, bundle.customerAndCourierPart.courierProvider),
       });
     } catch (error) {
-      failures.push({ orderNo, error: (error as Error).message });
+      const message = (error as Error).message;
+      failures.push({ orderNo, error: message });
+      input.onProgress?.({ orderNo, index: index + 1, total: orderNos.length, status: 'failed', error: message });
     }
   }
   orders.push(...prepared);
@@ -358,6 +334,7 @@ export async function buildBulkOrderPdf(
   const pdf = await buildOrderPrintBulkPdf({
     batchDate,
     batchNumber: input.batchNumber ?? 1,
+    separateOnly: input.separateOnly,
     copy: input.copy,
     reprintSeqByOrderNo: input.reprintSeqByOrderNo,
     design,
@@ -376,6 +353,7 @@ export async function buildBulkOrderPdf(
     generated.push({
       orderNo: entry.orderNo,
       fileName: entry.fileName,
+      bytes: entry.bytes,
       sha256: crypto.createHash('sha256').update(entry.bytes).digest('hex'),
       document,
     });
@@ -400,7 +378,7 @@ export async function buildCustomerInvoicePdf(
 ): Promise<{ bytes: Uint8Array; fileName: string; sha256: string }> {
   const config = readPrintDesignSettings();
   const design = resolvePdfDesign(config);
-  const bundle = await fetchBundle(CUSTOMER_SELF_ACTOR, orderNo);
+  const bundle = await fetchBundle(CUSTOMER_SELF_ACTOR, orderNo, true);
   const document = buildPageInputs(
     CUSTOMER_SELF_ACTOR,
     bundle,

@@ -68,6 +68,11 @@ const ALL_STATUSES: Array<{ value: OrderStatus; labelBn: string }> = [
   { value: 'delivered', labelBn: 'ডেলিভারড (Delivered)' },
 ];
 
+/** Customer-visible courier instructions must never inherit a private staff note. */
+export function courierInstructionDraft(order: Pick<OrderGridRowDTO, 'specialInstruction'>): string {
+  return order.specialInstruction || '';
+}
+
 export function CourierBulkCsvPanel({
   orders,
   products = [],
@@ -79,13 +84,10 @@ export function CourierBulkCsvPanel({
   const [format, setFormat] = useState<CourierBulkExportFormat>('pathao');
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
-  const [selectedStatuses, setSelectedStatuses] = useState<OrderStatus[]>([
-    'confirmed',
-    'packed',
-  ]);
+  const [selectedStatuses, setSelectedStatuses] = useState<OrderStatus[]>(['confirmed', 'packed']);
   const [providerFilter, setProviderFilter] = useState<CourierProvider | 'all'>('all');
   const [storeNameOverride, setStoreNameOverride] = useState<string>(
-    siteSettings?.pathaoDefaultStoreName || 'Panchabindu Store'
+    siteSettings?.pathaoDefaultStoreName || ''
   );
   const [showOnlyFlagged, setShowOnlyFlagged] = useState<boolean>(false);
   const [forceIncludeFlagged, setForceIncludeFlagged] = useState<boolean>(false);
@@ -180,7 +182,7 @@ export function CourierBulkCsvPanel({
     setPrintingManifest(true);
     setSyncNotice(null);
     try {
-      await executeNativeSlipPrint({ printableEl: manifestRef.current, layoutMode: 'a4_3part', locale: 'bn' });
+      await executeNativeSlipPrint({ printableEl: manifestRef.current, locale: 'bn' });
     } catch (error) {
       setSyncNotice(error instanceof Error ? error.message : 'ম্যানিফেস্ট প্রিন্ট করা যায়নি।');
     } finally {
@@ -223,13 +225,13 @@ export function CourierBulkCsvPanel({
       found.pathaoStoreName ||
         storeNameOverride ||
         siteSettings?.pathaoDefaultStoreName ||
-        'Panchabindu Store'
+        ''
     );
     setEditItemType(found.pathaoItemType || 'parcel');
     const safeSeed = preview.previewRows.find((row) => row.orderNo === orderNo)?.editSeed;
     setEditWeightGrams(safeSeed?.totalWeightGrams ?? found.totalWeightGrams ?? 500);
     // Delivery-facing text must never be populated from private staff notes.
-    setEditSpecialInstruction(safeSeed?.specialInstruction ?? found.specialInstruction ?? found.customerNote ?? '');
+    setEditSpecialInstruction(courierInstructionDraft(found));
     setEditBdPostServiceType(
       normalizeBdPostServiceType(
         found.bdPostServiceType,
@@ -312,6 +314,7 @@ export function CourierBulkCsvPanel({
         autoSyncGeo: false,
       });
       setEditingOrder(null);
+      setSyncNotice(null);
     } catch (error) {
       setEditError(error instanceof Error ? error.message : 'সংশোধন সংরক্ষণ করা যায়নি।');
     } finally {
@@ -339,7 +342,7 @@ export function CourierBulkCsvPanel({
         overwriteExisting: true,
       });
     } catch (error) {
-      setSyncNotice(error instanceof Error ? error.message : 'কুরিয়ারের তথ্য সিঙ্ক করা যায়নি।');
+      setSyncNotice(error instanceof Error ? error.message : 'কুরিয়ার তথ্য সিঙ্ক করা যায়নি।');
     } finally {
       setSyncingAll(false);
     }
@@ -632,7 +635,7 @@ export function CourierBulkCsvPanel({
         {/* Status Checkboxes & Red Flag Toggles */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold text-muted">স্ট্যাটাস ফিল্টার:</span>
+            <span className="font-semibold text-muted">স্ট্যাটাস ফিল্টার (ডিফল্ট: Confirmed ও Packed):</span>
             {ALL_STATUSES.map((st) => {
               const active = selectedStatuses.includes(st.value);
               return (
@@ -720,7 +723,7 @@ export function CourierBulkCsvPanel({
           )}
         </div>
 
-        <div className="overflow-x-auto">
+        <div tabIndex={0} role="region" className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-border bg-bg text-[11px] font-bold text-ink">

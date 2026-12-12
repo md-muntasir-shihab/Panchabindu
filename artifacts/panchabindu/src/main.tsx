@@ -1,3 +1,6 @@
+// Keep this first: zod reads its JIT setting while a schema is being constructed, and
+// the modules imported below build theirs at load time — configuring later is a no-op.
+import '@/lib/zod-runtime-config';
 import { createRoot } from 'react-dom/client';
 import { injectSpeedInsights } from '@vercel/speed-insights';
 
@@ -14,6 +17,10 @@ void initClientObservability();
 // First-party analytics lifecycle (idle/visibility/beacon/error hooks). Consent-gated
 // internally; registering listeners is passive and sends nothing by itself.
 installLifecycle();
+
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname))) {
+  window.addEventListener('load', () => { void navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+}
 
 // Vercel Speed Insights: tracks Core Web Vitals and performance metrics.
 injectSpeedInsights();

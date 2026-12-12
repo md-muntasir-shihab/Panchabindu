@@ -9,7 +9,7 @@ npx --yes pnpm@10.34.9 install --frozen-lockfile
 npm run dev
 ```
 
-The preview always requires sign-in for the admin workspace and ignores requests to bypass authentication. It binds to `127.0.0.1` on `PORT` (default `3000`). The frontend and API share that port. Only if a hosted preview needs port forwarding, explicitly set `PANCHABINDU_PREVIEW_HOST=0.0.0.0` on a trusted network; this exposes the development server. For authenticated browser checks, use a disposable test fixture with test-only credentials.
+The preview is strict-auth by default and refuses an auth bypass unless the isolated disposable preview explicitly opts in. It binds to `127.0.0.1` on `PORT` (default `3000`); the frontend and API share that port, so the browser uses same-origin `/api` requests. Only a hosted preview that needs port forwarding should set `PANCHABINDU_PREVIEW_HOST=0.0.0.0` on a trusted network, because this exposes the development server. `PANCHABINDU_BYPASS_AUTH=1` is honoured only inside this isolated preview on a port other than the shared `3000`; the shared port, direct API launches and the root `start` server stay strict-auth. For authenticated browser checks, use a disposable test fixture with test-only credentials.
 
 **This is an isolated, disposable demo:** it uses temporary sample data, blocks server-side outbound integrations and database access, and discards changes when stopped. It does not read `.env` or real `.data` and does not connect to Supabase. Do not use it for real customer orders, payments, production data, deployment, or admin setup. Admin passwords are random and are not provided by this preview.
 

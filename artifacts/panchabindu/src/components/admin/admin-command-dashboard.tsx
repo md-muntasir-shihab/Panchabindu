@@ -290,7 +290,7 @@ function DeltaChip({ current, previous, locale }: { current: number; previous: n
   const Icon = up ? ArrowUpRight : ArrowDownRight;
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${up ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger'}`}
+      className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${up ? 'bg-success/10 text-success-ink' : 'bg-danger/10 text-danger'}`}
     >
       <Icon className="w-3 h-3" aria-hidden="true" />
       {numberFormat(locale).format(Math.abs(Math.round(change)))}%
@@ -337,8 +337,8 @@ function KpiCard({
   };
   const toneIcon: Record<string, string> = {
     neutral: 'bg-surface text-ink',
-    success: 'bg-success/10 text-success',
-    warning: 'bg-warning/10 text-warning',
+    success: 'bg-success/10 text-success-ink',
+    warning: 'bg-warning/10 text-warning-ink',
     danger: 'bg-danger/10 text-danger',
     info: 'bg-info/10 text-info',
   };
@@ -562,7 +562,7 @@ function TrendChart({
   const hovered = hover !== null ? points[hover] : null;
 
   const toggleClass = (active: boolean) =>
-    `min-h-[30px] rounded-full px-2.5 text-[11px] font-semibold transition-colors cursor-pointer ${active ? 'bg-ink text-white' : 'text-muted hover:text-ink'}`;
+    `min-h-[44px] lg:min-h-[30px] rounded-full px-2.5 text-[11px] font-semibold transition-colors cursor-pointer ${active ? 'bg-ink text-white' : 'text-muted hover:text-ink'}`;
 
   return (
     <div className="space-y-3">
@@ -1115,7 +1115,7 @@ export function AdminCommandDashboard({
                   type="button"
                   onClick={() => setAutoRefresh((value) => !value)}
                   aria-pressed={autoRefresh}
-                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition-colors cursor-pointer ${autoRefresh ? 'border-emerald-300/50 bg-emerald-400/15 text-emerald-100' : 'border-white/25 text-white/70 hover:border-white/50'}`}
+                  className={`inline-flex min-h-[44px] lg:min-h-[36px] items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition-colors cursor-pointer ${autoRefresh ? 'border-emerald-300/50 bg-emerald-400/15 text-emerald-100' : 'border-white/25 text-white/70 hover:border-white/50'}`}
                 >
                   <span className={`h-1.5 w-1.5 rounded-full ${autoRefresh ? 'animate-pulse bg-emerald-300' : 'bg-white/50'}`} aria-hidden="true" />
                   {bn ? 'লাইভ (৩ মিনিট)' : 'Live (3 min)'}
@@ -1124,7 +1124,7 @@ export function AdminCommandDashboard({
                   type="button"
                   onClick={() => void refresh()}
                   disabled={refreshing}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-white/25 px-3 text-[11px] font-semibold text-white transition-colors hover:border-white/60 disabled:opacity-60 cursor-pointer"
+                  className="inline-flex min-h-[44px] lg:min-h-[36px] items-center gap-1.5 rounded-full border border-white/25 px-3 text-[11px] font-semibold text-white transition-colors hover:border-white/60 disabled:opacity-60 cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
                   {bn ? 'রিফ্রেশ' : 'Refresh'}
@@ -1133,7 +1133,7 @@ export function AdminCommandDashboard({
                   <button
                     type="button"
                     onClick={() => onNavigate('smart_order_entry')}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-white px-3.5 text-[11px] font-bold text-[#0F2A21] transition-transform hover:scale-[1.02] cursor-pointer"
+                    className="inline-flex min-h-[44px] lg:min-h-[36px] items-center gap-1.5 rounded-full bg-white px-3.5 text-[11px] font-bold text-[#0F2A21] transition-transform hover:scale-[1.02] cursor-pointer"
                   >
                     <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
                     {bn ? 'নতুন অর্ডার' : 'New order'}
@@ -1178,7 +1178,7 @@ export function AdminCommandDashboard({
                 type="button"
                 onClick={() => setViewMode(id)}
                 aria-pressed={viewMode === id}
-                className={`min-h-[38px] px-3 rounded-[var(--radius-sm)] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[44px] lg:min-h-[38px] px-3 rounded-[var(--radius-sm)] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                   viewMode === id ? 'bg-ink text-bg font-semibold' : 'text-muted hover:text-ink'
                 }`}
               >
@@ -1590,7 +1590,7 @@ export function AdminCommandDashboard({
 
           {/* Collapsible Consignment Operational & Financial Glossary */}
           <details className="rounded-[var(--radius-md)] border border-border bg-surface px-3.5 py-2 text-xs">
-            <summary className="cursor-pointer min-h-[38px] flex items-center justify-between gap-2 font-semibold text-ink">
+            <summary className="cursor-pointer min-h-[44px] lg:min-h-[38px] flex items-center justify-between gap-2 font-semibold text-ink">
               <span>{bn ? 'কনসাইনমেন্ট ফিন্যান্স ও অপারেশনাল টার্ম গাইড (ⓘ বিস্তারিত দেখতে ক্লিক করুন)' : 'Consignment Finance & Operations Glossary (Click to view ⓘ tooltips)'}</span>
               <span className="font-mono text-[11px] text-muted">{bn ? '৮টি মূল টার্ম' : '8 core terms'}</span>
             </summary>
@@ -1675,7 +1675,7 @@ export function AdminCommandDashboard({
               </p>
             </div>
             <span
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-mono text-[11px] font-bold ${pnl.isNetLoss ? 'bg-danger/10 text-danger' : 'bg-success/10 text-success'}`}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-mono text-[11px] font-bold ${pnl.isNetLoss ? 'bg-danger/10 text-danger' : 'bg-success/10 text-success-ink'}`}
             >
               {pnl.isNetLoss ? <TrendingDown className="w-3.5 h-3.5" aria-hidden="true" /> : <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />}
               {pnl.isNetLoss ? (bn ? 'লোকসান ' : 'loss ') : bn ? 'লাভ ' : 'profit '}
@@ -1818,7 +1818,7 @@ export function AdminCommandDashboard({
           <button
             type="button"
             onClick={() => onNavigate('courier_360')}
-            className="inline-flex min-h-[32px] items-center gap-1 text-[11px] font-semibold text-ink underline underline-offset-4 cursor-pointer"
+            className="inline-flex min-h-[44px] lg:min-h-[32px] items-center gap-1 text-[11px] font-semibold text-ink underline underline-offset-4 cursor-pointer"
           >
             {bn ? 'কুরিয়ার ৩৬০ খুলুন' : 'Open Courier 360'}
             <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1910,7 +1910,7 @@ export function AdminCommandDashboard({
                   );
                 })}
               </div>
-              <div className="hidden sm:block overflow-x-auto">
+              <div tabIndex={0} role="region" className="hidden sm:block overflow-x-auto">
               <table className="w-full border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-border text-left text-[10px] uppercase tracking-[0.06em] text-muted">
@@ -1965,7 +1965,7 @@ export function AdminCommandDashboard({
           <button
             type="button"
             onClick={() => onNavigate('vendors')}
-            className="inline-flex min-h-[32px] items-center gap-1 text-[11px] font-semibold text-ink underline underline-offset-4 cursor-pointer"
+            className="inline-flex min-h-[44px] lg:min-h-[32px] items-center gap-1 text-[11px] font-semibold text-ink underline underline-offset-4 cursor-pointer"
           >
             {bn ? 'পেআউট লেজার খুলুন' : 'Open payout ledger'}
             <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1999,7 +1999,7 @@ export function AdminCommandDashboard({
                     type="button"
                     onClick={() => setExpenseRange(option)}
                     aria-pressed={expenseRange === option}
-                    className={`min-h-[28px] rounded-full px-2 text-[10px] font-semibold cursor-pointer ${expenseRange === option ? 'bg-ink text-white' : 'text-muted'}`}
+                    className={`min-h-[44px] lg:min-h-[28px] rounded-full px-2 text-[10px] font-semibold cursor-pointer ${expenseRange === option ? 'bg-ink text-white' : 'text-muted'}`}
                   >
                     {formatLocaleNumber(option, locale)}{bn ? 'মাস' : 'm'}
                   </button>
@@ -2058,7 +2058,7 @@ export function AdminCommandDashboard({
                       <span className="shrink-0 font-mono tabular-nums text-muted">
                         {formatPoishaToBdt(row.revenue, locale)} · ROAS {row.roas}
                       </span>
-                      <span className="shrink-0 rounded-full bg-success/10 px-1.5 font-mono text-[10px] font-semibold text-success">
+                      <span className="shrink-0 rounded-full bg-success/10 px-1.5 font-mono text-[10px] font-semibold text-success-ink">
                         {formatLocaleNumber(row.orders, locale)}
                       </span>
                     </motion.li>
@@ -2123,7 +2123,7 @@ export function AdminCommandDashboard({
               return (
                 <li key={row.key} className="space-y-1">
                   <div className="flex items-baseline justify-between gap-2 text-xs">
-                    <button type="button" onClick={() => onOpenOrderStatus(row.key)} className="truncate text-left text-ink underline-offset-4 hover:underline cursor-pointer">
+                    <button type="button" onClick={() => onOpenOrderStatus(row.key)} className="truncate text-left text-ink underline-offset-4 hover:underline cursor-pointer min-h-[44px]">
                       {row.label}
                     </button>
                     <span className={`shrink-0 font-mono tabular-nums ${row.tone}`}>{formatPoishaToBdt(row.value, locale)}</span>

@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { resolveAuthBypassPolicy } from './scripts/src/auth-bypass-policy.mjs';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 const rootDistDir = path.join(rootDir, 'dist');
@@ -31,6 +32,19 @@ if (!Number.isInteger(port) || port <= 0 || port > 65535) {
   process.exit(1);
 }
 
+// The root start server is externally reachable and is not the network-blocked,
+// disposable audit fixture. It must remain strict-auth even if a caller carries
+// a legacy bypass flag in the environment.
+const authBypassPolicy = resolveAuthBypassPolicy({
+  requestedValue: process.env.PANCHABINDU_BYPASS_AUTH,
+  port: rawPort,
+  allowExplicitOptIn: false,
+});
+if (authBypassPolicy.blockedReason) {
+  console.error('PANCHABINDU_BYPASS_AUTH ignored: the root start server always requires authentication.');
+}
+process.env.PANCHABINDU_BYPASS_AUTH = authBypassPolicy.value;
+
 const supabaseUrl = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
 const supabaseKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 const hasSupabase =
@@ -51,8 +65,12 @@ if (!hasSupabase) {
   process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH = process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH || '1';
   process.env.PANCHABINDU_SANDBOX_DISABLE_2FA = process.env.PANCHABINDU_SANDBOX_DISABLE_2FA || '1';
   process.env.PANCHABINDU_BYPASS_AUTH = '0';
-  process.env.PANCHABINDU_SANDBOX_ADMIN_PASSWORD ||= randomBytes(32).toString('hex');
-  process.env.PANCHABINDU_SANDBOX_VENDOR_PASSWORD ||= randomBytes(32).toString('hex');
+  // Keep the fallback strict-auth and bootable without publishing a reusable
+  // credential. These random values are process-local and never logged.
+  process.env.PANCHABINDU_SANDBOX_ADMIN_PASSWORD =
+    process.env.PANCHABINDU_SANDBOX_ADMIN_PASSWORD || randomBytes(32).toString('hex');
+  process.env.PANCHABINDU_SANDBOX_VENDOR_PASSWORD =
+    process.env.PANCHABINDU_SANDBOX_VENDOR_PASSWORD || randomBytes(32).toString('hex');
   process.env.CREDENTIALS_ENCRYPTION_KEY =
     process.env.CREDENTIALS_ENCRYPTION_KEY || randomBytes(32).toString('hex');
   process.env.SESSION_SECRET =
@@ -89,7 +107,15 @@ function sendStaticFile(
 ): void {
   const ext = path.extname(filePath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-  const stat = fs.statSync(filePath);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    // The file vanished between the existence check and stat: answer instead of throwing.
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not Found');
+    return;
+  }
   res.writeHead(200, {
     'Content-Type': contentType,
     'Content-Length': stat.size,
@@ -99,7 +125,19 @@ function sendStaticFile(
     res.end();
     return;
   }
-  fs.createReadStream(filePath).pipe(res);
+  const stream = fs.createReadStream(filePath);
+  // An unhandled 'error' on a read stream would crash the whole process
+  // (e.g. the file is removed after stat but before it is opened).
+  stream.on('error', () => {
+    if (!res.headersSent) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Internal Server Error');
+    } else {
+      // Headers already went out with a Content-Length, so the only correct end is to drop the connection.
+      res.destroy();
+    }
+  });
+  stream.pipe(res);
 }
 
 const { default: app } = (await import(pathToFileURL(apiBundlePath).href)) as {

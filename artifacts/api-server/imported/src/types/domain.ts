@@ -23,7 +23,7 @@ export type BasisPoints = number;
 
 export type CommissionSource =
   | 'PRODUCT_OVERRIDE'
-  | 'VENDOR_DEFAULT'
+  | 'VENDOR_DEFAULT' // historical label persisted in legacy order snapshots; no longer produced
   | 'GLOBAL_DEFAULT';
 
 /** Three-Tier Consignment Pricing Breakdown (Per Unit & Line Level) */

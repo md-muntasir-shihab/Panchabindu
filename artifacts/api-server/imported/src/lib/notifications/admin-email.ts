@@ -77,6 +77,23 @@ function resolveEventToggles(saved?: Record<string, boolean>): Record<OrderEmail
   return events;
 }
 
+/**
+ * Applies a partial toggle patch on top of the stored toggles.
+ * Keys the caller omits keep their stored value (the defaults when nothing is stored
+ * yet), so a save that only changes the sender cannot re-enable muted events.
+ */
+function mergeEventToggles(
+  stored: Record<string, boolean> | undefined,
+  patch: Partial<Record<OrderEmailEventKey, boolean>> | undefined
+): Record<OrderEmailEventKey, boolean> {
+  const events = resolveEventToggles(stored);
+  for (const event of ORDER_EMAIL_EVENTS) {
+    const value = patch?.[event.eventKey];
+    if (typeof value === 'boolean') events[event.eventKey] = value;
+  }
+  return events;
+}
+
 export function getNotificationEmailSettings(): NotificationEmailSettings {
   const saved = readPhase4CStore().notificationEmailSettings;
   const siteSettings = readErpState().siteSettings;
@@ -154,9 +171,10 @@ export function updateNotificationEmailSettings(
     };
   }
 
-  const events = resolveEventToggles(input.events as Record<string, boolean> | undefined);
-
+  // `events` is optional on the API (`update_notification_email_settings`): treat it
+  // as a partial patch instead of resetting every omitted toggle to its default.
   const store = readPhase4CStore();
+  const events = mergeEventToggles(store.notificationEmailSettings?.events, input.events);
   store.notificationEmailSettings = { enabled: input.enabled, adminEmail, fromEmail, events };
   writePhase4CStore(store);
 

@@ -59,6 +59,7 @@ import {
 import { useWishlistStore } from '@/store/use-wishlist-store';
 import { Button, EmptyState } from '../ui/primitives';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
+import { AppInstallPrompt } from './app-install-prompt';
 
 export interface StorefrontShellProps {
   siteSettings: PublicSafeSiteSettingsDTO;
@@ -68,6 +69,7 @@ export interface StorefrontShellProps {
   onSearchChange?: (query: string) => void;
   activeCategorySlug?: string | null;
   onSelectCategory?: (slug: string | null) => void;
+  hideInstallPrompt?: boolean;
   children: React.ReactNode;
 }
 
@@ -78,6 +80,7 @@ export function StorefrontShell({
   searchQuery: controlledQuery = '',
   onSearchChange: controlledSearchChange,
   onSelectCategory,
+  hideInstallPrompt = false,
   children,
 }: StorefrontShellProps) {
   const [pathname, navigate] = useLocation();
@@ -94,9 +97,9 @@ export function StorefrontShell({
     viewport.content = 'width=device-width, initial-scale=1, viewport-fit=cover';
     return () => { viewport.content = original; };
   }, []);
-  const hasMobileStickyActionBar =
+  const hideMobileFloatingContact =
     pathname === '/checkout' || pathname.startsWith('/product/');
-  const floatingContactPosition = hasMobileStickyActionBar
+  const floatingContactPosition = hideMobileFloatingContact
     ? 'hidden md:inline-flex md:bottom-[calc(6rem+var(--safe-bottom))] lg:bottom-[calc(1.5rem+var(--safe-bottom))]'
     : 'inline-flex bottom-[calc(4.5rem+var(--safe-bottom))] md:bottom-[calc(1.5rem+var(--safe-bottom))]';
   const [localQuery, setLocalQuery] = React.useState('');
@@ -357,7 +360,7 @@ export function StorefrontShell({
   }
 
   return (
-    <div style={{ '--store-accent': config.accentColor } as React.CSSProperties} className={`min-h-[100dvh] flex flex-col min-w-0 storefront-theme storefront-shell bg-bg text-ink ${pathname === '/checkout' ? 'pb-[calc(8.75rem+var(--safe-bottom))] md:pb-24 lg:pb-0' : pathname.startsWith('/product/') ? 'pb-[calc(8.75rem+var(--safe-bottom))] md:pb-0' : 'pb-[calc(4rem+var(--safe-bottom))] md:pb-0'}`}>
+    <div style={{ '--store-accent': config.accentColor } as React.CSSProperties} className={`min-h-[100dvh] flex flex-col min-w-0 storefront-theme storefront-shell bg-bg text-ink ${pathname === '/checkout' ? 'pb-[calc(8.75rem+var(--safe-bottom))] md:pb-24 lg:pb-0' : 'pb-[calc(4rem+var(--safe-bottom))] md:pb-0'}`}>
       {/* 1. Sticky Editorial Header (Compact single row on mobile) */}
       <header
         className={`storefront-header sticky top-0 z-40 border-b transition-[box-shadow,border-color,background-color] duration-300 ${
@@ -373,7 +376,7 @@ export function StorefrontShell({
             }`}
           >
             {/* Left: Brand Identity & Tablet Menu Trigger */}
-            <div className="flex items-center gap-2.5 min-w-0 shrink-0 xl:pr-5 xl:border-r xl:border-border/80">
+            <div className="flex items-center gap-2.5 min-w-0 shrink xl:pr-5 xl:border-r xl:border-border/80">
               <button
                 type="button"
                 onClick={() => setIsMenuOpen(true)}
@@ -1035,8 +1038,10 @@ export function StorefrontShell({
         </div>
       </header>
 
+      {!hideInstallPrompt && <AppInstallPrompt locale={locale} siteSettings={siteSettings} />}
+
       {/* 3. Main Content */}
-      <main className="flex-1 min-w-0">{children}</main>
+      <main className={`storefront-main flex-1 min-w-0 ${pathname === '/' ? 'storefront-home' : pathname === '/account' ? 'storefront-account' : 'storefront-inner'}`}>{children}</main>
 
       {/* 4. Editorial Linen Footer (Variation 2) */}
       <footer className="border-t border-border bg-surface mt-7 sm:mt-20">

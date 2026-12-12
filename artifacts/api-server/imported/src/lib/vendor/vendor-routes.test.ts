@@ -731,7 +731,7 @@ test('new vendor remains pending, cannot transact before activation and cannot b
   const createAnswers = Object.fromEntries(CREATE_QUESTIONS.map(q => [q.key, 'চুক্তির উত্তর']));
   const response = await postAdminVendors(vendorRequest('/api/admin/vendors', {
     method: 'POST', token: admin.token, csrf: admin.csrf,
-    body: { operation: 'create_vendor', businessNameBn: 'নতুন ব্যবসা', ownerNameBn: 'মালিক', contactPhone: '01712345678', defaultCommissionBp: 1000, escrowHoldDaysOverride: 7, payoutMethodBn: 'বিকাশ', payoutAccountNo: '01712345678', status: 'active', answers15: createAnswers },
+    body: { operation: 'create_vendor', businessNameBn: 'নতুন ব্যবসা', ownerNameBn: 'মালিক', contactPhone: '01712345678', escrowHoldDaysOverride: 7, payoutMethodBn: 'বিকাশ', payoutAccountNo: '01712345678', status: 'active', answers15: createAnswers },
   }));
   assert.equal(response.status, 201, await response.clone().text());
   const { vendorId } = await response.json() as { vendorId: string };

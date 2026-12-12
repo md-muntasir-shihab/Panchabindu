@@ -6,8 +6,7 @@
 //   3. Three-tier consignment pricing is automatically computed & verified:
 //        Supplier Cost + Supplier Profit = Supplier Payable
 //        Supplier Payable + Platform Margin = Final Sale Price
-//   4. Automated margin calculations adhere to commission priority:
-//        Product Override Bp -> Vendor Default Commission Bp -> Global Default (1500 bp / 15%)
+//   4. New pricing uses the product rate, or the global fallback for legacy products.
 //   5. Internal Vendor SKUs are tied to vendor codes for warehouse Part 3 packing slips.
 //   6. Product sales and consignment inventory are connected to the Vendor's Immutable Ledger.
 
@@ -15,7 +14,6 @@ import {
   readErpState,
   writeErpState,
   type InternalProductRecord,
-  type InternalVariantRecord,
 } from '@/src/lib/db/repository';
 import { cryptoRandomInt } from '@/src/lib/security/secure-id';
 import {
@@ -33,7 +31,6 @@ import type {
 import type { EscrowBucket, VendorLedgerEntryType } from '@/src/types/database.types';
 import {
   assertIntegerPoisha,
-  assertBasisPoints,
   resolveCommissionPriority,
   applyBasisPointsHalfUp,
   formatPoishaToBdt,
@@ -109,7 +106,7 @@ export function resolveVendorProfile(vendorId: string): VendorProfileRecord | nu
  * Calculates the automated margin and 3-tier price breakdown for a product variant.
  * Formula:
  *   Supplier Payable = Cost + Profit
- *   Commission priority: Product Override -> Vendor Default -> Global Default (1500 bp)
+ *   Commission priority: Product Rate -> Global Default (1500 bp)
  *   Platform Margin = Commission on Supplier Payable
  *   Final Sale Price = Supplier Payable + Platform Margin
  */
@@ -119,7 +116,6 @@ export function calculateAutomatedMargin(params: {
   explicitPlatformMarginPoisha?: Poisha;
   explicitSalePricePoisha?: Poisha;
   productCommissionOverrideBp?: number | null;
-  vendorDefaultCommissionBp?: number | null;
 }): ProductMarginCalculationResult {
   const cost = assertIntegerPoisha(params.supplierCostPoisha, 'supplierCostPoisha');
   const profit = assertIntegerPoisha(params.supplierProfitPoisha ?? 0, 'supplierProfitPoisha');
@@ -132,7 +128,6 @@ export function calculateAutomatedMargin(params: {
 
   const resolvedComm = resolveCommissionPriority({
     productOverrideBp: params.productCommissionOverrideBp,
-    vendorDefaultBp: params.vendorDefaultCommissionBp,
     globalDefaultBp: GLOBAL_DEFAULT_COMMISSION_BP,
   });
 
@@ -141,9 +136,9 @@ export function calculateAutomatedMargin(params: {
 
   if (params.explicitSalePricePoisha !== undefined && params.explicitSalePricePoisha > 0) {
     salePricePoisha = assertIntegerPoisha(params.explicitSalePricePoisha, 'salePricePoisha');
-    if (salePricePoisha <= supplierPayablePoisha) {
+    if (salePricePoisha < supplierPayablePoisha) {
       throw new RangeError(
-        `বিক্রয়মূল্য (${salePricePoisha / 100} ৳) প্রদেয় মূল্যের (${supplierPayablePoisha / 100} ৳) চেয়ে বেশি হতে হবে।`
+        `বিক্রয়মূল্য (${salePricePoisha / 100} ৳) প্রদেয় মূল্যের (${supplierPayablePoisha / 100} ৳) চেয়ে কম হতে পারবে না।`
       );
     }
     platformMarginPoisha = salePricePoisha - supplierPayablePoisha;
@@ -222,7 +217,6 @@ export function syncProductWithVendorProfile(
       explicitPlatformMarginPoisha: v.platformMarginPoisha,
       explicitSalePricePoisha: v.salePricePoisha,
       productCommissionOverrideBp: product.commissionOverrideBp,
-      vendorDefaultCommissionBp: vendor.defaultCommissionBp,
     });
 
     if (idx === 0) {
@@ -355,8 +349,6 @@ export function syncAllProductsWithVendors(): BatchProductSyncReport {
     details: [],
   };
 
-  let hasUpdates = false;
-
   for (const product of state.products) {
     const vendor = resolveVendorProfile(product.vendorId);
 
@@ -391,7 +383,6 @@ export function syncAllProductsWithVendors(): BatchProductSyncReport {
     if (syncRes.success && syncRes.product) {
       if (needsRepair) {
         report.repairedCount += 1;
-        hasUpdates = true;
       } else {
         report.syncedCount += 1;
       }
@@ -543,11 +534,9 @@ export function recordVendorProductOrderAccrual(params: {
     unitSupplierPayablePoisha,
     unitPlatformMarginPoisha,
     unitSalePricePoisha,
-    commissionBp: vendor.defaultCommissionBp ?? GLOBAL_DEFAULT_COMMISSION_BP,
-    commissionSource: product.commissionOverrideBp
+    commissionBp: product.commissionOverrideBp ?? GLOBAL_DEFAULT_COMMISSION_BP,
+    commissionSource: product.commissionOverrideBp !== null && product.commissionOverrideBp !== undefined
       ? 'PRODUCT_OVERRIDE'
-      : vendor.defaultCommissionBp
-      ? 'VENDOR_DEFAULT'
       : 'GLOBAL_DEFAULT',
     quantity: params.quantity,
     lineSupplierPayablePoisha,

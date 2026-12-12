@@ -62,6 +62,7 @@ import type {
   PaymentMethod,
 } from '@/types/database.types';
 import type { MinimalOrderRow } from './orders-grid-minimal';
+import { focusOrderDetailsSection } from './order-details-navigation';
 import type { PublicSafeSiteSettingsDTO } from '@/lib/db/repository';
 
 interface ProductCatalogOption {
@@ -224,7 +225,13 @@ export function OrderDetailsSheet({
   onFeedback,
 }: OrderDetailsSheetProps) {
   const bn = locale === 'bn';
-  const paymentCourierSectionRef = React.useRef<HTMLDivElement>(null);
+  const paymentCourierSectionRef = React.useRef<HTMLElement>(null);
+  const customerSectionRef = React.useRef<HTMLElement>(null);
+  const itemsSectionRef = React.useRef<HTMLElement>(null);
+  const statusSectionRef = React.useRef<HTMLElement>(null);
+  const goToSection = (ref: React.RefObject<HTMLElement | null>) => {
+    focusOrderDetailsSection(ref.current);
+  };
 
   // Customer & Address state
   const [customerName, setCustomerName] = React.useState('');
@@ -1386,8 +1393,8 @@ export function OrderDetailsSheet({
       }
       footer={
         order && (
-          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 font-mono tabular-nums">
               <span className="text-muted">
                 {bn ? 'মোট:' : 'Total:'}{' '}
                 <strong className="text-ink">
@@ -1417,7 +1424,7 @@ export function OrderDetailsSheet({
                 type="button"
                 disabled={isSaving}
                 onClick={onClose}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink hover:bg-surface font-medium cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] px-3.5 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink hover:bg-surface font-medium cursor-pointer disabled:opacity-50"
               >
                 {bn ? 'বন্ধ করুন' : 'Close'}
               </button>
@@ -1426,7 +1433,7 @@ export function OrderDetailsSheet({
                   type="button"
                   disabled={isSaving}
                   onClick={() => void handleSaveAllChanges()}
-                  className="min-h-[38px] px-4 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  className="min-h-[44px] px-4 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
                   {isSaving ? (
                     <>
@@ -1449,12 +1456,12 @@ export function OrderDetailsSheet({
       }
     >
       {order && livePaymentSummary && (
-        <div className="space-y-5 text-xs">
+        <div className="space-y-5 text-xs sm:text-[13px]">
           {/* Top Quick Action Bar + 4-Metric Financial Snapshot */}
-          <div className="p-4 border border-border rounded-[var(--radius-md)] bg-surface space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted">
-                <span className="font-mono font-bold text-sm text-ink">
+          <div className="overflow-hidden rounded-xl border border-border bg-surface p-4 shadow-sm sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 text-muted">
+                <span className="font-mono font-bold text-base text-ink break-all">
                   {order.orderNo}
                 </span>
                 <span aria-hidden="true">·</span>
@@ -1470,14 +1477,14 @@ export function OrderDetailsSheet({
               </div>
 
               {/* Direct Call, Message, Print actions right inside Details */}
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 {!isVendor && order.customerPhone && (
                   <a
                     href={`tel:${order.customerPhone}`}
                     onClick={() => {
                       if (order.orderNo) onLogCall(order.orderNo);
                     }}
-                    className="min-h-[34px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-ink hover:border-ink inline-flex items-center gap-1.5 font-medium whitespace-nowrap"
+                    className="min-h-[44px] px-3 py-1.5 rounded-lg border border-border bg-bg text-ink hover:border-ink inline-flex items-center gap-1.5 font-medium whitespace-nowrap"
                   >
                     <PhoneCall className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{bn ? 'কল' : 'Call'}</span>
@@ -1487,7 +1494,7 @@ export function OrderDetailsSheet({
                   <button
                     type="button"
                     onClick={() => onOpenMessage(order)}
-                    className="min-h-[34px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-ink hover:border-ink inline-flex items-center gap-1.5 font-medium cursor-pointer whitespace-nowrap"
+                    className="min-h-[44px] px-3 py-1.5 rounded-lg border border-border bg-bg text-ink hover:border-ink inline-flex items-center gap-1.5 font-medium cursor-pointer whitespace-nowrap"
                   >
                     <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{bn ? 'মেসেজ' : 'Message'}</span>
@@ -1497,7 +1504,7 @@ export function OrderDetailsSheet({
                   <button
                     type="button"
                     onClick={() => onOpenPrint(order.orderNo!)}
-                    className="min-h-[34px] px-2.5 py-1 rounded-[var(--radius-sm)] border border-border bg-bg text-ink hover:border-ink inline-flex items-center gap-1.5 font-medium cursor-pointer whitespace-nowrap"
+                    className="min-h-[44px] px-3 py-1.5 rounded-lg border border-border bg-bg text-ink hover:border-ink inline-flex items-center gap-1.5 font-medium cursor-pointer whitespace-nowrap"
                   >
                     <Printer className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{bn ? 'প্রিন্ট' : 'Print'}</span>
@@ -1509,7 +1516,7 @@ export function OrderDetailsSheet({
             <div className="pt-3 border-t border-border/70 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-muted inline-flex items-center gap-1">
-                  <span>{bn ? 'আর্থিক সারসংক্ষেপ (Poisha Exact)' : 'Financial Summary (Poisha Exact)'}</span>
+                  <span>{bn ? 'আর্থিক সারসংক্ষেপ' : 'Financial summary'}</span>
                   <FunctionInfoBadge
                     locale={locale}
                     titleBn="অর্ডারের আর্থিক হিসাব"
@@ -1522,28 +1529,28 @@ export function OrderDetailsSheet({
                   />
                 </span>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono tabular-nums">
-                <div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 font-mono tabular-nums">
+                <div className="min-w-0 rounded-lg border border-border/70 bg-bg p-3">
                   <span className="block font-sans text-[11px] text-muted">
                     {bn ? 'মোট বিল' : 'Total Payable'}
                   </span>
-                  <span className="text-sm font-bold text-ink">
+                  <span className="text-base font-bold text-ink">
                     {formatPoishaToBdt(liveTotalPoisha, locale)}
                   </span>
                 </div>
-                <div>
+                <div className="min-w-0 rounded-lg border border-border/70 bg-bg p-3">
                   <span className="block font-sans text-[11px] text-muted">
                     {bn ? 'যাচাইকৃত অগ্রিম' : 'Verified Advance'}
                   </span>
-                  <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
+                  <span className="text-base font-bold text-emerald-700 dark:text-emerald-400">
                     {formatPoishaToBdt(verifiedAdvancePoisha, locale)}
                   </span>
                 </div>
-                <div>
+                <div className="min-w-0 rounded-lg border border-border/70 bg-bg p-3">
                   <span className="block font-sans text-[11px] text-muted">
                     {bn ? 'বাকি (COD)' : 'Due (COD)'}
                   </span>
-                  <span className="text-sm font-bold text-ink">
+                  <span className="text-base font-bold text-ink">
                     {liveDuePoisha === 0
                       ? bn
                         ? 'পরিশোধিত (৳০)'
@@ -1551,12 +1558,12 @@ export function OrderDetailsSheet({
                       : formatPoishaToBdt(liveDuePoisha, locale)}
                   </span>
                 </div>
-                <div>
+                <div className="min-w-0 rounded-lg border border-border/70 bg-bg p-3">
                   <span className="block font-sans text-[11px] text-muted">
                     {bn ? 'পেন্ডিং দাবি' : 'Pending Claim'}
                   </span>
                   <span
-                    className={`text-sm font-bold ${
+                    className={`text-base font-bold ${
                       livePaymentSummary.pendingClaimPoisha > 0
                         ? 'text-amber-700 dark:text-amber-400'
                         : 'text-muted'
@@ -1572,6 +1579,22 @@ export function OrderDetailsSheet({
               </div>
             </div>
           </div>
+
+          <nav aria-label={bn ? 'অর্ডারের বিভাগ' : 'Order detail sections'} className="rounded-xl border border-border bg-surface p-3 sm:p-4">
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted">{bn ? 'দ্রুত দেখুন' : 'Jump to section'}</p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {[
+                { ref: paymentCourierSectionRef, icon: Wallet, label: bn ? 'পেমেন্ট ও কুরিয়ার' : 'Payment & courier' },
+                { ref: customerSectionRef, icon: MapPin, label: bn ? 'গ্রাহক ও ঠিকানা' : 'Customer & address' },
+                { ref: itemsSectionRef, icon: Package, label: bn ? 'পণ্য' : 'Items' },
+                { ref: statusSectionRef, icon: PhoneCall, label: bn ? 'কল ও স্ট্যাটাস' : 'Calls & status' },
+              ].map(({ ref, icon: Icon, label }) => (
+                <button key={label} type="button" onClick={() => goToSection(ref)} className="flex min-h-[44px] items-center gap-2 rounded-lg border border-border bg-bg px-3 py-2 text-left font-semibold text-ink transition-colors hover:border-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+                  <Icon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" /> <span>{label}</span>
+                </button>
+              ))}
+            </div>
+          </nav>
 
           {/* Inline Feedback Banner inside Details Panel */}
           {panelFeedback && (
@@ -1608,10 +1631,11 @@ export function OrderDetailsSheet({
              ================================================================= */}
           <section
             ref={paymentCourierSectionRef}
-            className="p-4 border border-border rounded-[var(--radius-md)] bg-bg space-y-5"
+            tabIndex={-1}
+            className="scroll-mt-4 rounded-xl border border-border bg-surface p-4 shadow-sm outline-none sm:p-5 space-y-5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-              <h3 className="font-bold text-ink text-sm flex items-center gap-2">
+              <h3 className="flex items-center gap-2 text-base font-bold text-ink">
                 <Wallet className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
                 <span>
                   {bn
@@ -2741,9 +2765,9 @@ export function OrderDetailsSheet({
           {/* =================================================================
               SECTION 2: CUSTOMER & DELIVERY ADDRESS
              ================================================================= */}
-          <section className="p-4 border border-border rounded-[var(--radius-md)] bg-bg space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
-              <h3 className="font-bold text-ink text-sm flex items-center gap-2">
+          <section ref={customerSectionRef} tabIndex={-1} className="scroll-mt-4 rounded-xl border border-border bg-surface p-4 shadow-sm outline-none sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+              <h3 className="flex items-center gap-2 text-base font-bold text-ink">
                 <MapPin className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
                 <span>
                   {bn ? '২. গ্রাহক ও ডেলিভারি ঠিকানা' : '2. Customer & Delivery Address'}
@@ -2908,9 +2932,9 @@ export function OrderDetailsSheet({
           {/* =================================================================
               SECTION 3: ORDER ITEMS (PRODUCTS, QUANTITY & UNIT PRICE)
              ================================================================= */}
-          <section className="p-4 border border-border rounded-[var(--radius-md)] bg-bg space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
-              <h3 className="font-bold text-ink text-sm flex items-center gap-2">
+          <section ref={itemsSectionRef} tabIndex={-1} className="scroll-mt-4 rounded-xl border border-border bg-surface p-4 shadow-sm outline-none sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+              <h3 className="flex items-center gap-2 text-base font-bold text-ink">
                 <Package className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
                 <span>
                   {bn ? '৩. অর্ডারের পণ্য ও পরিমাণ' : '3. Order Items & Pricing'}
@@ -3087,12 +3111,17 @@ export function OrderDetailsSheet({
             )}
           </section>
 
+          {order.customerNote?.trim() && <section className="rounded-[var(--radius-md)] border border-border bg-surface p-4 space-y-1" aria-label={bn ? 'গ্রাহকের নোট' : 'Customer note'}>
+            <h3 className="font-semibold text-ink text-sm">{bn ? 'গ্রাহকের নোট' : 'Customer note'}</h3>
+            <p className="whitespace-pre-wrap break-words text-ink">{order.customerNote}</p>
+          </section>}
+
           {/* =================================================================
               SECTION 4: CALL CONFIRMATION, ORDER STATUS & STAFF NOTES
              ================================================================= */}
-          <section className="p-4 border border-border rounded-[var(--radius-md)] bg-bg space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
-              <h3 className="font-bold text-ink text-sm flex items-center gap-2">
+          <section ref={statusSectionRef} tabIndex={-1} className="scroll-mt-4 rounded-xl border border-border bg-surface p-4 shadow-sm outline-none sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+              <h3 className="flex items-center gap-2 text-base font-bold text-ink">
                 <PhoneCall className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
                 <span>
                   {bn
@@ -3107,6 +3136,7 @@ export function OrderDetailsSheet({
                   explanationEn="Log confirmation call outcomes and advance order statuses along valid lifecycle transitions. Stock reservation and vendor escrow automatically reconcile on status changes."
                 />
               </h3>
+              {!isVendor && normalizeBdPhone(order.customerPhone ?? '') && <a href={`tel:${normalizeBdPhone(order.customerPhone ?? '')}`} onClick={() => { if (order.orderNo) onLogCall(order.orderNo); }} className="inline-flex min-h-[40px] items-center gap-2 rounded-[var(--radius-sm)] bg-ink px-3 font-semibold text-bg"><PhoneCall className="w-4 h-4" aria-hidden="true" />{bn ? 'গ্রাহককে কল করুন' : 'Call customer'}</a>}
               <span className="font-mono text-[11px] text-muted tabular-nums">
                 {bn ? 'মোট কল চেষ্টা:' : 'Call attempts:'}{' '}
                 {formatLocaleNumber(order.callAttempts ?? 0, locale)}

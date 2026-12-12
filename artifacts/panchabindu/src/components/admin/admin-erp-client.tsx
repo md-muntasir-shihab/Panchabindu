@@ -1,4 +1,6 @@
 'use client';
+import { renderQuickOrderTemplate } from './order-message-template';
+import { messageAppLinks } from './message-app-links';
 import { ForgotPasswordForm } from '@/components/auth/forgot-password';
 import { AccountSecurity } from '@/components/security/account-security';
 import { localizedField } from '@/lib/i18n/ui-text';
@@ -57,8 +59,6 @@ import {
   AlertCircle,
   MessageSquare,
   Truck,
-  Check,
-  Copy,
   RefreshCw,
   KeyRound,
   LayoutDashboard,
@@ -71,7 +71,6 @@ import {
   ChevronRight,
   ChevronDown,
   Menu,
-  Send,
   Bell,
   CheckCheck,
   Filter,
@@ -81,6 +80,7 @@ import {
   Eye,
   EyeOff,
   Unlock,
+  X,
 } from 'lucide-react';
 import type {
   CourierProvider,
@@ -568,14 +568,18 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   // Strict Authentication & First-Login Gate State
   const [isCheckingSession, setIsCheckingSession] = React.useState(true);
   const [workspaceLoadFailed, setWorkspaceLoadFailed] = React.useState(false);
+  // HTTP status behind the failure banner (0 = the request never reached the service).
+  // Kept so the notice can name the real cause instead of a generic apology.
+  const [workspaceLoadStatus, setWorkspaceLoadStatus] = React.useState<number | null>(null);
   const [snapshot, setSnapshot] =
     React.useState<WorkspaceSnapshotResponse | null>(null);
   const [snapshotLoadedAt, setSnapshotLoadedAt] = React.useState<Date | null>(null);
   const siteSettings = snapshot?.siteSettings ?? publicSettings;
 
   // Login Form State
-  const [loginUsername, setLoginUsername] = React.useState('panchabindu_owner');
+  const [loginUsername, setLoginUsername] = React.useState('');
   const [loginPassword, setLoginPassword] = React.useState('');
+  const [showLoginPassword, setShowLoginPassword] = React.useState(false);
   const [loginTotp, setLoginTotp] = React.useState('');
   const [loginTotpEnabled, setLoginTotpEnabled] = React.useState(false);
   const [loginLoading, setLoginLoading] = React.useState(false);
@@ -1276,6 +1280,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
   // Orders Grid Filter & Selection State
   const [orderSearch, setOrderSearch] = React.useState('');
+  const [orderDate, setOrderDate] = React.useState('');
+  const [crmOrderNo, setCrmOrderNo] = React.useState<string | null>(null);
   const [stageFilter, setStageFilter] = React.useState<OrderStageTab>('all');
   const [queueFilter, setQueueFilter] = React.useState<OrderQueueFilter>('ALL');
   const [showBulkCsvModal, setShowBulkCsvModal] = React.useState(false);
@@ -1286,20 +1292,15 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   } | null>(null);
   const [printPreviewOrderNo, setPrintPreviewOrderNo] = React.useState<string | null>(null);
 
-  // Customer Message Studio State
-  const [activeMessageOrder, setActiveMessageOrder] =
-    React.useState<EnrichedOrderRow | null>(null);
-  const [messageTemplateType, setMessageTemplateType] = React.useState<
-    'tracking_link' | 'order_confirmed' | 'delivered' | 'advance_reminder'
-  >('tracking_link');
-  const [messageCustomText, setMessageCustomText] = React.useState('');
-  const [messageCopied, setMessageCopied] = React.useState(false);
+  // Compose requests handed off to the Messaging Hub (Message History tab) — the one place to compose and send a custom message.
+  const [logsCompose, setLogsCompose] = React.useState<{ phone: string; text: string } | null>(null);
+  const [orderMessageChoice, setOrderMessageChoice] = React.useState<EnrichedOrderRow | null>(null);
 
   // Live Courier Tracking Sync State
   const [isSyncingTracking, setIsSyncingTracking] = React.useState(false);
   // Tracks whether sync_courier_tracking is actually allowed, so the grid can
   // hide/disable the control instead of failing on every click.
-  const [trackingSyncAvailable, setTrackingSyncAvailable] = React.useState(true);
+  const [trackingSyncAvailable, setTrackingSyncAvailable] = React.useState(false);
   const [emergencyConfirmOpen, setEmergencyConfirmOpen] = React.useState(false);
   const [emergencyReason, setEmergencyReason] = React.useState('');
   const [emergencySubmitting, setEmergencySubmitting] = React.useState(false);
@@ -1415,30 +1416,43 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       const res = await fetch('/api/admin/workspace', {
         cache: 'no-store',
       });
-      const data = (await res.json()) as WorkspaceSnapshotResponse;
+      // Edge layers (WAF challenge pages, proxies) can answer HTML where the API
+      // promises JSON. Parse defensively so an HTML 401 still resolves to the
+      // signed-out gate instead of crashing into the "service unavailable" banner.
+      let data: WorkspaceSnapshotResponse | null = null;
+      try {
+        data = (await res.json()) as WorkspaceSnapshotResponse;
+      } catch {
+        data = null;
+      }
       if (isCancelled?.()) return;
       // The resolver already requires a payload for `snapshot` and a `currentUser` for the gate, so
       // these branches switch on the outcome alone instead of re-testing the same fields.
-      const outcome = resolveWorkspaceLoadOutcome(res.ok, res.status, data);
-      if (outcome === 'snapshot') {
+      const outcome =
+        res.ok && !data ? 'failed' : resolveWorkspaceLoadOutcome(res.ok, res.status, data);
+      if (outcome === 'snapshot' && data) {
         if (data.csrfToken) window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
         setSnapshot(data);
         setSnapshotLoadedAt(new Date());
         setGateUser(null);
         setWorkspaceLoadFailed(false);
+        setWorkspaceLoadStatus(null);
         void syncAuthState(isCancelled);
       } else if (outcome === 'first_login_gate') {
-        setGateUser(data.currentUser ?? null);
+        setGateUser(data?.currentUser ?? null);
         setSnapshot(null);
         setWorkspaceLoadFailed(false);
+        setWorkspaceLoadStatus(null);
       } else {
         setSnapshot(null);
         setWorkspaceLoadFailed(outcome === 'failed');
+        setWorkspaceLoadStatus(outcome === 'failed' ? res.status : null);
       }
     } catch {
       if (isCancelled?.()) return;
       setSnapshot(null);
       setWorkspaceLoadFailed(true);
+      setWorkspaceLoadStatus(0);
     }
     setIsCheckingSession(false);
   }, [syncAuthState]);
@@ -1707,7 +1721,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   };
 
   const handleExportOrders = () => {
-    const exportRows = filteredOrders.map((order) => ({
+    const exportRows = filteredOrders.filter((order) => !selectedOrderNos.length || (order.orderNo && selectedOrderNos.includes(order.orderNo))).map((order) => ({
       orderNo: order.orderNo ?? '',
       createdAt: order.createdAt ?? '',
       customerName: order.customerName ?? '',
@@ -1836,7 +1850,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           type: 'error',
           text:
             data.errorBn ||
-            'কুরিয়ার ট্র্যাকিং সিঙ্ক এই মুহূর্তে চালু নেই। স্ট্যাটাস ম্যানুয়ালি বা কুরিয়ার ওয়েবহুক দিয়ে আপডেট হবে।',
+            'কুরিয়ার ট্র্যাকিং সিঙ্ক ও ওয়েবহুক সংযোগ যাচাই না হওয়া পর্যন্ত বন্ধ। ম্যানুয়াল পার্সেল স্ট্যাটাস ব্যবহার করুন।',
         });
       }
     } catch {
@@ -1861,31 +1875,19 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     ord: EnrichedOrderRow,
     type: 'tracking_link' | 'order_confirmed' | 'delivered' | 'advance_reminder'
   ) => {
-    const bn = locale === 'bn';
-    const name = ord.customerName || (bn ? 'সম্মানিত গ্রাহক' : 'Valued customer');
-    const brand = (bn ? siteSettings.brandNameBn : siteSettings.brandNameEn) || 'Panchabindu';
-    const number = ord.orderNo || '—';
-    const total = typeof ord.totalPayablePoisha === 'number' ? formatPoishaToBdt(ord.totalPayablePoisha, locale) : '—';
-    const due = typeof ord.codCollectablePoisha === 'number' ? formatPoishaToBdt(ord.codCollectablePoisha, locale) : '—';
-    const statusUrl = getOrderStatusUrl(ord);
-    const items = ord.items?.map(i => `• ${i.productNameBn} (${i.variantTitleBn}) × ${i.quantity}`).join('\n');
-    const greeting = bn ? `প্রিয় ${name},` : `Dear ${name},`;
-    let subject: string;
-    if (type === 'tracking_link') subject = bn ? 'আপনার অর্ডারের বর্তমান অবস্থা দেখুন।' : 'Please check the current status of your order.';
-    else if (type === 'delivered') subject = bn ? 'আপনার অর্ডার সম্পর্কে আমাদের সঙ্গে যোগাযোগ করার জন্য ধন্যবাদ।' : 'Thank you for your order.';
-    else if (type === 'advance_reminder') subject = bn ? 'আপনার অর্ডারের পেমেন্ট বিষয়ে আমাদের সঙ্গে যোগাযোগ করুন।' : 'Please contact us regarding payment for your order.';
-    else subject = bn ? 'আপনার অর্ডারের তথ্য নিচে দেওয়া হলো।' : 'Your order details are below.';
-    const lines = [greeting, '', subject, `${bn ? 'অর্ডার নম্বর' : 'Order number'}: ${number}`];
-    if (items) lines.push(`${bn ? 'পণ্য' : 'Items'}:\n${items}`);
-    lines.push(`${bn ? 'মোট' : 'Total'}: ${total}`, `${bn ? 'বকেয়া' : 'Outstanding'}: ${due}`);
-    if (statusUrl) lines.push(`${bn ? 'অর্ডার স্ট্যাটাস' : 'Order status'}: ${statusUrl}`);
-    else if (type === 'tracking_link') lines.push(bn ? 'নিরাপদ স্ট্যাটাস লিংক বর্তমানে পাওয়া যাচ্ছে না।' : 'A secure status link is currently unavailable.');
-    if (siteSettings.supportPhone) lines.push(`${bn ? 'সহায়তা' : 'Support'}: ${siteSettings.supportPhone}`);
-    lines.push('', bn ? 'ধন্যবাদান্তে,' : 'Kind regards,', brand);
-    return lines.join('\n');
+    return renderQuickOrderTemplate(snapshot?.messageTemplates ?? [], type, locale, {
+      customer_name: ord.customerName || '—', order_id: ord.orderNo || '—',
+      brand_name: (locale === 'bn' ? siteSettings.brandNameBn : siteSettings.brandNameEn) || '—',
+      total: typeof ord.totalPayablePoisha === 'number' ? formatPoishaToBdt(ord.totalPayablePoisha, locale) : '—',
+      cod_amount: typeof ord.codCollectablePoisha === 'number' ? formatPoishaToBdt(ord.codCollectablePoisha, locale) : '—',
+      tracking_id: ord.trackingCode || '—', tracking_link: getOrderStatusUrl(ord) || '—',
+      items: ord.items?.map((item) => `${item.productNameBn} (${item.variantTitleBn}) × ${item.quantity}`).join(', ') || '—',
+      support_phone: siteSettings.supportPhone || '—', delivery_days: '—',
+    }) ?? '';
+
   };
 
-  const handleOpenMessageStudio = (
+  const handleOpenMessageLogs = (
     ord: EnrichedOrderRow,
     defaultType?:
       | 'tracking_link'
@@ -1893,50 +1895,26 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       | 'delivered'
       | 'advance_reminder'
   ) => {
-    setActiveMessageOrder(ord);
-
-    let tType = defaultType;
-    if (!tType) {
-      if (ord.status === 'delivered') {
-        tType = 'delivered';
-      } else if (
-        ord.trackingCode ||
-        ord.status === 'shipped' ||
-        ord.status === 'out_for_delivery'
-      ) {
-        tType = 'tracking_link';
-      } else {
-        tType = 'order_confirmed';
-      }
-    }
-    setMessageTemplateType(tType);
+    const tType = defaultType
+      ? defaultType
+      : ord.status === 'delivered'
+        ? 'delivered'
+        : ord.trackingCode || ord.status === 'shipped' || ord.status === 'out_for_delivery'
+          ? 'tracking_link'
+          : 'order_confirmed';
     const text = buildOrderMessageText(ord, tType);
-    setMessageCustomText(text);
-    setMessageCopied(false);
+    const phone = normalizeBdPhone(ord.customerPhone ?? '');
+    setLogsCompose({ phone: phone ? `+88${phone}` : '', text });
+    setMessagingSubTab('history');
+    setActiveTab('messaging_hub');
   };
 
-  const handleDispatchCustomerMessage = async (channel: 'wa_me' | 'sms_app' | 'copy_clipboard') => {
-    const text = messageCustomText.trim();
-    if (!text) { setActionFeedback({ type: 'error', text: locale === 'bn' ? 'প্রথমে মেসেজ লিখুন।' : 'Enter a message first.' }); return; }
-    if (channel === 'copy_clipboard') {
-      try {
-        await navigator.clipboard.writeText(text);
-        setMessageCopied(true);
-        setTimeout(() => setMessageCopied(false), 3000);
-        setActionFeedback({ type: 'success', text: locale === 'bn' ? 'মেসেজ কপি হয়েছে; পাঠানো হয়নি।' : 'Message copied; it has not been sent.' });
-      } catch { setActionFeedback({ type: 'error', text: locale === 'bn' ? 'কপি করা যায়নি; লেখা নির্বাচন করে কপি করুন।' : 'Copy failed; select and copy the text manually.' }); }
-      return;
-    }
-    const phone = normalizeBdPhone(activeMessageOrder?.customerPhone ?? '');
-    if (!phone) { setActionFeedback({ type: 'error', text: locale === 'bn' ? 'সঠিক গ্রাহক মোবাইল নম্বর প্রয়োজন।' : 'A valid customer mobile number is required.' }); return; }
-    if (channel === 'wa_me') {
-      // Open synchronously in the click gesture: awaiting an API request here is blocked as a popup.
-      window.open(`https://wa.me/88${phone}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
-    } else {
-      window.location.href = `sms:${phone}?body=${encodeURIComponent(text)}`;
-    }
-    setActionFeedback({ type: 'success', text: locale === 'bn' ? 'মেসেজ অ্যাপ খোলার অনুরোধ করা হয়েছে। সেখানে পাঠানো নিশ্চিত করুন।' : 'Requested the messaging app. Confirm sending there.' });
-  };
+  const openOrderMessageChoice = (ord: EnrichedOrderRow) => setOrderMessageChoice(ord);
+  const choiceText = orderMessageChoice ? buildOrderMessageText(orderMessageChoice,
+    orderMessageChoice.status === 'delivered' ? 'delivered' : orderMessageChoice.trackingCode ? 'tracking_link' : 'order_confirmed') : '';
+  const choicePhone = normalizeBdPhone(orderMessageChoice?.customerPhone ?? '');
+  const choiceLinks = choicePhone ? messageAppLinks(choicePhone, choiceText,
+    typeof navigator !== 'undefined' && /iPhone|iPad|iPod/.test(navigator.userAgent)) : null;
 
   const handleOpenMfsModal = (ord: EnrichedOrderRow) => {
     openOrderDetailsSheet(ord, 'payment');
@@ -2061,7 +2039,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   // ============================================================================
   if (isCheckingSession) {
     return (
-      <div className="min-h-screen bg-bg text-ink flex items-center justify-center p-6">
+      <div className="auth-portal min-h-screen flex items-center justify-center p-6">
+        <div className="auth-tint auth-tint-a" aria-hidden="true" />
+        <div className="auth-tint auth-tint-b" aria-hidden="true" />
         <div className="max-w-sm w-full border border-border rounded-[var(--radius-lg)] p-6 bg-surface text-center space-y-2">
           <p className="text-sm font-bold text-ink">
             {locale === 'bn'
@@ -2079,8 +2059,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   // ============================================================================
   if (gateUser) {
     return (
-      <div className="min-h-screen bg-bg text-ink flex items-center justify-center p-4">
-        <Card surface="surface" padding="lg" className="max-w-lg w-full space-y-6">
+      <div className="auth-portal min-h-screen flex items-center justify-center p-4">
+        <div className="auth-tint auth-tint-a" aria-hidden="true" />
+        <div className="auth-tint auth-tint-b" aria-hidden="true" />
+        <div data-auth-rise="1" className="max-w-lg w-full">
+          <Card surface="surface" padding="lg" className="auth-card space-y-6">
           <div className="flex items-center justify-between border-b border-border pb-4">
             <div className="space-y-1">
               <Badge status="warning">
@@ -2209,7 +2192,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               </Button>
             </div>
           </form>
-        </Card>
+          </Card>
+        </div>
       </div>
     );
   }
@@ -2219,17 +2203,33 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   // ============================================================================
   if (!snapshot || !snapshot.authorized || !snapshot.currentUser) {
     return (
-      <div className="min-h-screen bg-bg text-ink flex flex-col justify-center py-10 px-4">
-        <div className="max-w-4xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="auth-portal min-h-screen flex flex-col justify-center py-12 px-4 sm:px-6">
+        <div className="auth-tint auth-tint-a" aria-hidden="true" />
+        <div className="auth-tint auth-tint-b" aria-hidden="true" />
+        <div className="relative max-w-4xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
           {workspaceLoadFailed && (
             <div
+              data-auth-alert
               role="alert"
-              className="lg:col-span-12 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-[var(--radius-md)] border border-warning bg-warning/10 p-4 text-sm text-ink"
+              className="lg:col-span-12 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-[#b45309]/30 bg-[#fffbeb] p-4 text-sm text-ink"
             >
-              <span>
+              <span className="flex items-start gap-2">
+                <AlertCircle
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[#b45309]"
+                  aria-hidden="true"
+                />
+                <span>
                 {locale === 'bn'
                   ? 'অ্যাডমিন সার্ভার এখন সাড়া দিচ্ছে না। লগইন করার আগে সংযোগ আবার চেষ্টা করুন।'
                   : 'The admin service is unavailable. Please retry the connection before signing in.'}
+                  {workspaceLoadStatus !== null && (
+                    <span className="ml-1.5 font-mono text-[11px] text-muted">
+                      {workspaceLoadStatus === 0
+                        ? '(network)'
+                        : `(HTTP ${workspaceLoadStatus})`}
+                    </span>
+                  )}
+                </span>
               </span>
               <Button
                 type="button"
@@ -2242,18 +2242,19 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             </div>
           )}
           {/* Left: Strict Username + Password + TOTP 2FA Login Card */}
-          <Card
-            surface="surface"
-            padding="lg"
-            className="lg:col-span-6 space-y-6"
-          >
+          <div data-auth-rise="2" className="lg:col-span-6">
+            <Card surface="surface" padding="lg" className="auth-card space-y-6">
             <div className="flex items-center justify-between border-b border-border pb-4">
               <div>
+                <span className="panchabindu-loader mb-2" aria-hidden="true">
+                  <span /><span /><span /><span /><span />
+                </span>
                 <p className="text-xs font-mono uppercase text-muted">
                   <LocalizedText source={"CONSIGNMENT ERP AUTH GATE"} area="admin" />{" "}</p>
-                <h1 className="text-xl font-bold text-ink mt-0.5">
+                <h1 className="auth-display text-2xl font-bold text-ink mt-0.5">
                   {brandName} — {locale === 'bn' ? 'অ্যাডমিন লগইন' : 'Admin Login'}
                 </h1>
+                <p className="mt-1.5 text-xs text-muted">{locale === 'bn' ? 'অনুমোদিত টিম সদস্যদের নিরাপদ প্রবেশপথ' : 'Secure access for authorized team members'}</p>
               </div>
               <Lock className="w-5 h-5 text-ink" aria-hidden="true" />
             </div>
@@ -2267,16 +2268,25 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 }
                 value={loginUsername}
                 onChange={(e) => setLoginUsername(e.target.value)}
-                placeholder="admin"
+                placeholder={locale === 'bn' ? 'আপনার ইউজারনেম' : 'Your username'}
+                autoComplete="username"
                 required
               />
-              <Input
-                label={locale === 'bn' ? 'পাসওয়ার্ড (Password) *' : 'Password *'}
-                type="password"
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                required
-              />
+              <div className="relative">
+                <Input
+                  label={locale === 'bn' ? 'পাসওয়ার্ড (Password) *' : 'Password *'}
+                  type={showLoginPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  required
+                />
+                <button type="button" onClick={() => setShowLoginPassword((value) => !value)}
+                  aria-label={showLoginPassword ? (locale === 'bn' ? 'পাসওয়ার্ড লুকান' : 'Hide password') : (locale === 'bn' ? 'পাসওয়ার্ড দেখুন' : 'Show password')}
+                  className="absolute bottom-0 right-1 flex h-11 w-11 items-center justify-center rounded-md text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+                  {showLoginPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                </button>
+              </div>
               {loginTotpEnabled && <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-ink">
@@ -2337,12 +2347,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 {locale === 'bn' ? 'স্টোরফ্রন্টে ফিরুন' : 'Back to Storefront'}
               </Link>
             </div>
-          </Card>
+            </Card>
+          </div>
 
           {/* Same layout; no published credentials or TOTP previews. */}
-          <Card surface="bg" padding="lg" className="lg:col-span-6 space-y-4">
+          <div data-auth-rise="3" className="lg:col-span-6">
+            <Card surface="bg" padding="lg" className="auth-card space-y-4">
             <div className="border-b border-border pb-3">
-              <h2 className="text-base font-bold text-ink">
+              <h2 className="auth-display text-base font-bold text-ink">
                 {locale === 'bn'
                   ? 'নিরাপদ অ্যাকাউন্ট প্রবেশ'
                   : 'Secure Account Access'}
@@ -2352,10 +2364,15 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               </p>
             </div>
 
-            <div className="space-y-2.5">
-              <p className="text-xs text-muted">{locale === 'bn' ? 'প্রথম লগইনে পাসওয়ার্ড পরিবর্তন প্রয়োজন হতে পারে। Production identity সংযুক্ত না থাকলে প্রবেশ বন্ধ থাকবে।' : 'First login may require a password change. Production access stays disabled until an identity adapter is integrated.'}</p>
+            <div className="space-y-3">
+              <div className="flex items-start gap-3 rounded-[var(--radius-md)] border border-border bg-surface p-4">
+                <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden="true" />
+                <p className="text-xs leading-relaxed text-muted">{locale === 'bn' ? 'প্রথম প্রবেশে পাসওয়ার্ড পরিবর্তন ও অ্যাকাউন্টে চালু থাকলে 2FA যাচাই সম্পন্ন করুন। আপনার লগইন তথ্য কারও সঙ্গে শেয়ার করবেন না।' : 'Complete password rotation on first access and 2FA when enabled for your account. Never share your credentials.'}</p>
+              </div>
+              <p className="text-xs text-muted">{locale === 'bn' ? 'প্রবেশে সমস্যা হলে অনুমোদিত অ্যাডমিনের সঙ্গে যোগাযোগ করুন।' : 'If access fails, contact your authorized administrator.'}</p>
             </div>
-          </Card>
+            </Card>
+          </div>
         </div>
       </div>
     );
@@ -2406,7 +2423,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     stage: stageFilter,
     queueFilter,
     search: orderSearch,
-  });
+  }).filter((order) => !orderDate || (order.createdAt && !Number.isNaN(new Date(order.createdAt).getTime()) ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(order.createdAt)) : '') === orderDate);
 
   // Smart Order Entry Live Profit & Delivery Calculation
   const allVariantsFlat = products
@@ -2880,7 +2897,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 setProfileSheetOpen(true);
               }}
               title={locale === 'bn' ? 'প্রোফাইল, পাসওয়ার্ড ও 2FA সেটিংস' : 'Profile, Password & 2FA Settings'}
-              aria-label={isSidebarCollapsed ? (locale === 'bn' ? 'প্রোফাইল ও 2FA সেটিংস খুলুন' : 'Open Profile & 2FA Settings') : undefined}
+              // Deliberately no aria-label: it replaced the visible name/handle as the
+              // accessible name (WCAG 2.5.3 label-in-name). The sr-only suffix below
+              // adds the action while the visible text stays part of the name.
               className={`w-full text-left flex items-center gap-2.5 rounded-xl border border-emerald-500/25 bg-surface/90 px-3 py-2.5 shadow-xs transition-colors hover:border-emerald-500/60 hover:bg-surface cursor-pointer ${
                 isSidebarCollapsed ? 'justify-center px-1.5' : ''
               }`}
@@ -2909,6 +2928,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   </div>
                 </div>
               )}
+              <span className="sr-only">
+                {locale === 'bn'
+                  ? ' — প্রোফাইল, পাসওয়ার্ড ও 2FA সেটিংস খুলুন'
+                  : ' — open profile, password & 2FA settings'}
+              </span>
             </button>
           </div>
         </div>
@@ -3561,9 +3585,13 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             }
             onOpenDispatch={(ord, mode) => openDispatchSheet(ord, mode)}
             onOpenMfs={(ord) => handleOpenMfsModal(ord)}
-            onOpenMessage={(ord) => handleOpenMessageStudio(ord)}
+            onOpenMessage={(ord) => openOrderMessageChoice(ord)}
             onOpenPrint={(orderNo) => setPrintPreviewOrderNo(orderNo)}
             onOpenDetails={(ord) => openOrderDetailsSheet(ord, 'top')}
+            onOpenCustomerProfile={(ord) => { if (ord.orderNo && !isVendor) setCrmOrderNo(ord.orderNo); }}
+            orderDate={orderDate}
+            onOrderDateChange={(date) => { setOrderDate(date); setSelectedOrderNos([]); }}
+            onPrintSelected={() => { if (selectedOrderNos.length) setActiveTab('print_engine'); }}
           />
         )}
 
@@ -4266,7 +4294,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         )}
 
         {/* ==================================================================
-            TAB 5: PHASE 4B — A4 3-PART & 4x6 THERMAL PRINT ENGINE (MODULE B & O)
+            TAB 5: PHASE 4B — A4 ORDER PRINT ENGINE (MODULE B & O)
            ================================================================== */}
         {activeTab === 'print_engine' && snapshot.printConfig && (
           <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
@@ -4274,11 +4302,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             locale={locale}
             isSuperAdmin={isSuperAdmin}
             isVendor={isVendor}
-            availableOrderNos={
-              selectedOrderNos.length > 0
-                ? selectedOrderNos
-                : orders.map((o) => o.orderNo!).filter(Boolean)
-            }
+            availableOrderNos={orders.map((o) => o.orderNo!).filter(Boolean)}
+            initialSelectedOrderNos={selectedOrderNos}
             initialPrintConfig={snapshot.printConfig}
             initialPrintDesign={snapshot.printConfigV2}
             initialCourierConfigs={snapshot.courierConfigs}
@@ -4463,6 +4488,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             locale={locale}
             isSuperAdmin={isSuperAdmin}
             initialSubTab={messagingSubTab}
+            logsCompose={logsCompose}
             initialInquiryId={focusedInquiryId}
             inquiries={snapshot.inquiries ?? []}
             users={snapshot.users ?? []}
@@ -4608,6 +4634,25 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         </div>
       </nav>
 
+      {orderMessageChoice && (
+        <div role="presentation" className="fixed inset-0 z-[90] flex items-center justify-center bg-black/55 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setOrderMessageChoice(null); }}>
+          <div role="dialog" aria-modal="true" aria-label={locale === 'bn' ? 'মেসেজ পাঠানোর মাধ্যম' : 'Choose message channel'} className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-bg p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div><p className="text-[11px] font-semibold uppercase tracking-widest text-muted">{orderMessageChoice.orderNo}</p><h2 className="text-lg font-bold text-ink">{locale === 'bn' ? 'কোন মাধ্যমে পাঠাবেন?' : 'Choose a channel'}</h2><p className="text-xs text-muted">{locale === 'bn' ? 'চ্যানেল বেছে নিয়ে পাঠানোর আগে মেসেজ দেখে নিন।' : 'Review the message before handing it off.'}</p></div>
+              <button type="button" aria-label={locale === 'bn' ? 'বন্ধ করুন' : 'Close'} onClick={() => setOrderMessageChoice(null)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-surface"><X className="h-5 w-5" /></button>
+            </div>
+            <div className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-xl border border-border bg-surface p-3 text-xs text-ink">{choiceText || (locale === 'bn' ? 'এই ইভেন্টের কোনো টেমপ্লেট নেই।' : 'No template for this event.')}</div>
+            {!choiceLinks && <p role="alert" className="text-sm text-danger">{locale === 'bn' ? 'বৈধ ফোন নম্বর ও টেমপ্লেট ছাড়া পাঠানো যাবে না।' : 'A valid phone number and template are required.'}</p>}
+            <div className="grid gap-2 sm:grid-cols-2">
+              {choiceLinks && <a href={choiceLinks.whatsapp} target="_blank" rel="noopener noreferrer" onClick={() => setOrderMessageChoice(null)} className="flex min-h-11 items-center justify-center rounded-xl border border-border bg-surface px-3 text-sm font-semibold text-ink hover:border-ink">WhatsApp · {locale === 'bn' ? 'অ্যাপে খুলুন' : 'Open app'}</a>}
+              {choiceLinks && <a href={choiceLinks.sms} onClick={() => setOrderMessageChoice(null)} className="flex min-h-11 items-center justify-center rounded-xl border border-border bg-surface px-3 text-sm font-semibold text-ink hover:border-ink">SMS · {locale === 'bn' ? 'অ্যাপে খুলুন' : 'Open app'}</a>}
+              <button type="button" onClick={() => { handleOpenMessageLogs(orderMessageChoice); setOrderMessageChoice(null); }} className="flex min-h-11 items-center justify-center rounded-xl bg-ink px-3 text-sm font-semibold text-bg sm:col-span-2">{locale === 'bn' ? 'মেসেজিং হাবে যান · SIM গেটওয়ে' : 'Messaging Hub · SIM gateway'}</button>
+            </div>
+            <p className="text-[11px] text-muted">{locale === 'bn' ? 'অ্যাপে খোলা মানেই পাঠানো হয়েছে নয়। স্বয়ংক্রিয় প্রেরণ শুধু সংযুক্ত গেটওয়ে ও অনুমতি থাকলে কার্যকর।' : 'Opening an app does not prove delivery. Automatic sending requires a connected, authorized gateway.'}</p>
+          </div>
+        </div>
+      )}
+
       {/* =====================================================================
           1. UNIFIED ORDER DETAILS, PAYMENT/ADVANCE & COURIER MASTER SHEET
          ===================================================================== */}
@@ -4631,7 +4676,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             actionType: 'log_call_attempt',
           })
         }
-        onOpenMessage={(ord) => handleOpenMessageStudio(ord)}
+        onOpenMessage={(ord) => openOrderMessageChoice(ord)}
         onOpenPrint={(orderNo) => setPrintPreviewOrderNo(orderNo)}
         onFeedback={(fb) => setActionFeedback(fb)}
       />
@@ -4670,6 +4715,44 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         onRefreshWorkspace={fetchWorkspace}
       />
 
+      {!isVendor && crmOrderNo && <ResponsiveSheet open={true} onOpenChange={(open) => { if (!open) setCrmOrderNo(null); }} title={locale === 'bn' ? 'গ্রাহকের CRM প্রোফাইল' : 'Customer CRM profile'} size="wide">
+        <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
+          <CrmContactsPanel
+            profileOrderNo={crmOrderNo ?? undefined}
+            onCloseProfile={() => setCrmOrderNo(null)}
+            locale={locale}
+            isSuperAdmin={isSuperAdmin}
+            customers360={snapshot.phase6Overview?.customers360 ?? []}
+            orders={orders}
+            inquiries={snapshot.inquiries ?? []}
+            abandonedCarts={snapshot.phase6Overview?.abandonedCarts ?? []}
+            manualPaymentSubmissions={snapshot.manualPaymentSubmissions ?? []}
+            messageLogs={snapshot.messageLogs ?? []}
+            returnResolutions={snapshot.vendorEscrow?.returnResolutions ?? []}
+            customerRefunds={snapshot.phase7Overview?.customerRefunds ?? []}
+            auditLogs={snapshot.auditLogs ?? []}
+            blacklistedPhones={Object.fromEntries(
+              Object.entries(snapshot.blacklistedPhones ?? {}).map(([phone, val]) => [
+                phone,
+                typeof val === 'string'
+                  ? { reasonBn: val, addedAt: new Date().toISOString() }
+                  : {
+                      reasonBn: val.reasonBn,
+                      addedAt: val.blacklistedAt ?? new Date().toISOString(),
+                    },
+              ])
+            )}
+            onOpenInquiryInInbox={(inquiryId) => {
+              setCrmOrderNo(null);
+              setFocusedInquiryId(inquiryId);
+              setMessagingSubTab('customer');
+              setActiveTab('messaging_hub');
+            }}
+            onRefreshWorkspace={fetchWorkspace}
+          />
+        </React.Suspense>
+      </ResponsiveSheet>}
+
       {/* =====================================================================
           1B. DATE-RANGE COURIER BULK CSV EXPORT STUDIO RESPONSIVE SHEET
          ===================================================================== */}
@@ -4684,8 +4767,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       >
         <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
         <CourierBulkCsvPanel
-          orders={orders}
           products={products.flatMap((product) => product.productId ? [{ productId: product.productId, variants: (product.variants ?? []).map((variant) => ({ variantId: variant.variantId, weightGrams: variant.weightGrams })) }] : [])}
+          orders={selectedOrderNos.length ? filteredOrders.filter((order) => order.orderNo && selectedOrderNos.includes(order.orderNo)) : filteredOrders}
           siteSettings={siteSettings}
           onOpenOrderEditor={(orderNo) => {
             setShowBulkCsvModal(false);
@@ -4707,195 +4790,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               });
               await fetchWorkspace();
             } else {
-              setActionFeedback({
-                type: 'error',
-                text: data.errorBn || 'আপডেট ব্যর্থ হয়েছে।',
-              });
               throw new Error(data.errorBn || 'আপডেট ব্যর্থ হয়েছে।');
             }
           }}
         />
         </React.Suspense>
-      </ResponsiveSheet>
-
-      {/* =====================================================================
-          2. CUSTOMER MESSAGE STUDIO RESPONSIVE SHEET (WHATSAPP, SMS, LIVE TRACKING)
-         ===================================================================== */}
-      <ResponsiveSheet
-        open={Boolean(activeMessageOrder)}
-        onOpenChange={(open) => {
-          if (!open) setActiveMessageOrder(null);
-        }}
-        title={
-          activeMessageOrder
-            ? `গ্রাহক মেসেজ প্যানেল: ${activeMessageOrder.orderNo}`
-            : 'মেসেজ প্যানেল'
-        }
-      >
-        {activeMessageOrder && (
-          <div className="space-y-4 text-xs">
-            {/* Customer & Order Header Strip */}
-            <div className="p-3 border border-border rounded-[var(--radius-md)] bg-surface flex items-center justify-between">
-              <div>
-                <p className="font-bold text-ink">
-                  {activeMessageOrder.customerName}
-                </p>
-                <p className="font-mono text-muted text-[11px]">
-                  {activeMessageOrder.customerPhone} · {localizedField(activeMessageOrder, "districtNameBn", locale)}
-                </p>
-              </div>
-              <div className="text-right">
-                <span className="font-mono text-ink font-bold">
-                  {activeMessageOrder.orderNo}
-                </span>
-                <p className="text-[10px] text-muted">
-                  <LocalizedText source={"স্ট্যাটাস:"} area="admin" />{" "}{activeMessageOrder.status}
-                </p>
-              </div>
-            </div>
-
-            {/* Template Selector Chips */}
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-semibold text-ink">
-                <LocalizedText source={"মেসেজ টেমপ্লেট নির্বাচন করুন (Quick Templates):"} area="admin" />{" "}</label>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMessageTemplateType('tracking_link');
-                    setMessageCustomText(
-                      buildOrderMessageText(activeMessageOrder, 'tracking_link')
-                    );
-                  }}
-                  className={`px-2.5 py-1 rounded-[var(--radius-sm)] border text-xs font-semibold cursor-pointer transition-colors ${
-                    messageTemplateType === 'tracking_link'
-                      ? 'bg-ink text-surface border-ink'
-                      : 'bg-surface text-ink border-border hover:bg-bg'
-                  }`}
-                >
-                  <LocalizedText source={"কুরিয়ার ট্র্যাকিং লিংক"} area="admin" />{" "}</button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMessageTemplateType('delivered');
-                    setMessageCustomText(
-                      buildOrderMessageText(activeMessageOrder, 'delivered')
-                    );
-                  }}
-                  className={`px-2.5 py-1 rounded-[var(--radius-sm)] border text-xs font-semibold cursor-pointer transition-colors ${
-                    messageTemplateType === 'delivered'
-                      ? 'bg-ink text-surface border-ink'
-                      : 'bg-surface text-ink border-border hover:bg-bg'
-                  }`}
-                >
-                  <LocalizedText source={"ডেলিভারি সম্পন্ন ও ফিডব্যাক"} area="admin" />{" "}</button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMessageTemplateType('order_confirmed');
-                    setMessageCustomText(
-                      buildOrderMessageText(
-                        activeMessageOrder,
-                        'order_confirmed'
-                      )
-                    );
-                  }}
-                  className={`px-2.5 py-1 rounded-[var(--radius-sm)] border text-xs font-semibold cursor-pointer transition-colors ${
-                    messageTemplateType === 'order_confirmed'
-                      ? 'bg-ink text-surface border-ink'
-                      : 'bg-surface text-ink border-border hover:bg-bg'
-                  }`}
-                >
-                  <LocalizedText source={"অর্ডার নিশ্চিতকরণ"} area="admin" />{" "}</button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMessageTemplateType('advance_reminder');
-                    setMessageCustomText(
-                      buildOrderMessageText(
-                        activeMessageOrder,
-                        'advance_reminder'
-                      )
-                    );
-                  }}
-                  className={`px-2.5 py-1 rounded-[var(--radius-sm)] border text-xs font-semibold cursor-pointer transition-colors ${
-                    messageTemplateType === 'advance_reminder'
-                      ? 'bg-ink text-surface border-ink'
-                      : 'bg-surface text-ink border-border hover:bg-bg'
-                  }`}
-                >
-                  <LocalizedText source={"বিকাশ অগ্রিম রিমাইন্ডার"} area="admin" />{" "}</button>
-              </div>
-            </div>
-
-            {/* Editable Message Textarea */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label htmlFor="admin-message-studio-body" className="text-[11px] font-semibold text-ink">
-                  <LocalizedText source={"মেসেজের বিষয়বস্তু (প্রয়োজনমতো পরিবর্তন বা সাজিয়ে নিতে পারেন):"} area="admin" />{" "}</label>
-                <span className="font-mono text-muted text-[10px]">
-                  {messageCustomText.length} {" "}<LocalizedText source={"অক্ষর"} area="admin" />{" "}</span>
-              </div>
-              <textarea
-                id="admin-message-studio-body"
-                rows={11}
-                value={messageCustomText}
-                onChange={(e) => setMessageCustomText(e.target.value)}
-                className="w-full p-3 border border-border rounded-[var(--radius-md)] bg-surface text-ink font-sans text-base md:text-xs leading-relaxed focus:outline-none focus:ring-1 focus:ring-ink"
-                placeholder={uiText("মেসেজের টেক্সট লিখুন...", locale)}
-              />
-            </div>
-
-            {/* Quick Actions Bar */}
-            <div className="pt-2 border-t border-border space-y-2">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleDispatchCustomerMessage('wa_me')}
-                  className="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold rounded-[var(--radius-sm)] flex items-center justify-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
-                >
-                  <MessageSquare className="w-4 h-4" />
-                  <span><LocalizedText source={"WhatsApp-এ পাঠান"} area="admin" /></span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleDispatchCustomerMessage('sms_app')}
-                  className="px-3 py-2 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold rounded-[var(--radius-sm)] flex items-center justify-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
-                >
-                  <Send className="w-4 h-4" />
-                  <span><LocalizedText source={"SMS অ্যাপে পাঠান"} area="admin" /></span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleDispatchCustomerMessage('copy_clipboard')
-                  }
-                  className="px-3 py-2 bg-surface hover:bg-bg text-ink border border-border font-bold rounded-[var(--radius-sm)] flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
-                >
-                  {messageCopied ? (
-                    <>
-                      <Check className="w-4 h-4 text-emerald-600" />
-                      <span className="text-emerald-600"><LocalizedText source={"কপি হয়েছে!"} area="admin" /></span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-4 h-4" />
-                      <span><LocalizedText source={"মেসেজ কপি করুন"} area="admin" /></span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <p className="text-[10px] text-muted text-center pt-1">
-                {locale === 'bn' ? 'WhatsApp বা SMS অ্যাপে গিয়ে নিজে পাঠাতে হবে। অ্যাপ খোলা বা কপি করা মানে মেসেজ পাঠানো নয়; পাঠানো নিশ্চিত বা লগ করা হয় না।' : 'Send the message in WhatsApp or your SMS app. Opening or copying does not confirm delivery, and is not logged as sent.'}</p>
-            </div>
-          </div>
-        )}
       </ResponsiveSheet>
 
       {/* =====================================================================
@@ -4990,7 +4889,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                               n.severity === 'danger'
                                 ? 'bg-danger/10 text-danger border border-danger/20'
                                 : n.severity === 'warning'
-                                ? 'bg-warning/10 text-warning border border-warning/20'
+                                ? 'bg-warning/10 text-warning-ink border border-warning/20'
                                 : 'bg-info/10 text-info border border-info/20'
                             }`}
                           >

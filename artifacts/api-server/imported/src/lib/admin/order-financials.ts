@@ -45,7 +45,9 @@ export interface OrderFinancialInput {
     actualFeePoisha: Poisha | null;
     returnChargePoisha: Poisha;
     additionalChargePoisha: Poisha;
-    codReceivedPoisha: Poisha;
+    /** Verified gross COD collected from the customer, or null when not known. */
+    codReceivedPoisha: Poisha | null;
+    /** Net cash remitted by the courier; not gross customer collection. */
     codSettledPoisha: Poisha;
   };
   packagingCostPoisha: Poisha;
@@ -75,8 +77,8 @@ export interface OrderFinancialSummary {
     advancePaidPoisha: Poisha;
     paidPoisha: Poisha;
     codCollectablePoisha: Poisha;
-    codReceivedPoisha: Poisha;
-    outstandingPoisha: Poisha;
+    codReceivedPoisha: Poisha | null;
+    outstandingPoisha: Poisha | null;
   };
   courier: {
     customerChargePoisha: Poisha;
@@ -88,7 +90,7 @@ export interface OrderFinancialSummary {
     totalEstimatedExpensePoisha: Poisha;
     totalActualExpensePoisha: Poisha | null;
     codReceivablePoisha: Poisha;
-    codReceivedPoisha: Poisha;
+    codReceivedPoisha: Poisha | null;
     codSettledPoisha: Poisha;
   };
   expenses: {
@@ -182,7 +184,7 @@ export function computeOrderFinancials(input: OrderFinancialInput): OrderFinanci
       paidPoisha,
       codCollectablePoisha: order.codCollectablePoisha,
       codReceivedPoisha: courier.codReceivedPoisha,
-      outstandingPoisha: Math.max(0, totalPayablePoisha - paidPoisha - courier.codReceivedPoisha),
+      outstandingPoisha: courier.codReceivedPoisha === null ? null : Math.max(0, totalPayablePoisha - paidPoisha - courier.codReceivedPoisha),
     },
     courier: {
       customerChargePoisha: courier.customerChargePoisha,

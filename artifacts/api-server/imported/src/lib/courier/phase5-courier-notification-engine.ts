@@ -17,6 +17,7 @@ import { cryptoRandomBase36 } from '../security/secure-id';
 import type { CourierProvider, OrderStatus } from '../../types/database.types';
 import type { Poisha } from '../../types/domain';
 import type { ActorSecurityContext } from '../../types/permissions';
+import { queueOrderStatusSmsIfEnabled, newOrderStatusEventId } from '../notifications/android-sms-order-status';
 import {
   appendImmutableAuditLog,
   readAdminStore,
@@ -905,11 +906,13 @@ export function updateBangladeshPostManualStatus(
     };
   }
 
+  const orderStatusBeforeBdPost = order.status;
   order.courierProvider = 'bd_post';
   order.trackingCode = input.receiptTrackingCode.trim().toUpperCase();
   order.consignmentId = `BDP-${order.trackingCode}`;
   order.status = input.newStatus;
   writeErpState(erp);
+  queueOrderStatusSmsIfEnabled({ orderNo: order.orderNo, previousStatus: orderStatusBeforeBdPost, nextStatus: order.status, eventId: newOrderStatusEventId('bd-post') });
 
   const adm = readAdminStore();
   appendImmutableAuditLog(adm, {
@@ -1083,6 +1086,7 @@ export function ingestDurableCourierWebhook(params: {
   const order = erp.orders.find(
     (o) => o.orderNo === params.parsedEvent.orderNo
   );
+  const orderStatusBeforeWebhook = order?.status ?? null;
 
   if (params.simulateTransientProcessingFailure || !order) {
     record.retryCount += 1;
@@ -1114,6 +1118,9 @@ export function ingestDurableCourierWebhook(params: {
   record.processedAt = nowIso;
 
   writeErpState(erp);
+  if (order && mapped.mappedOrderStatus && orderStatusBeforeWebhook !== null) {
+    queueOrderStatusSmsIfEnabled({ orderNo: order.orderNo, previousStatus: orderStatusBeforeWebhook, nextStatus: order.status, eventId: `courier-webhook-${params.provider}-${params.parsedEvent.eventId}` });
+  }
   writePhase5Store(store);
 
   return {

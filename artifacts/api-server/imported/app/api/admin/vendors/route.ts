@@ -133,7 +133,6 @@ const bodySchema = z.discriminatedUnion('operation', [
       businessNameEn: z.string().trim().max(160).optional(),
       ownerNameBn: z.string().trim().min(2).max(120),
       contactPhone: z.string().trim().min(11).max(20),
-      defaultCommissionBp: z.number().int().min(0).max(5000),
       escrowHoldDaysOverride: z.number().int().min(1).max(30),
       payoutMethodBn: z.string().trim().min(2).max(80),
       payoutAccountNo: z.string().trim().min(4).max(40),
@@ -152,7 +151,6 @@ const bodySchema = z.discriminatedUnion('operation', [
       contactPhone: z.string().trim().min(11).max(20).optional(),
       payoutMethodBn: z.string().trim().min(2).max(80).optional(),
       payoutAccountNo: z.string().trim().min(4).max(40).optional(),
-      defaultCommissionBp: z.number().int().min(0).max(5000).nullable().optional(),
       escrowHoldDaysOverride: z.number().int().min(1).max(30).nullable().optional(),
       status: z.enum(['pending_onboarding', 'active', 'suspended', 'closing_audit', 'closed']).optional(),
     })

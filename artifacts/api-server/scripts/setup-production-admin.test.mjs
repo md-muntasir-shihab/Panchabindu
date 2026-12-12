@@ -25,7 +25,8 @@ test('production bootstrap creates a private one-time credential and never overw
     const file = fs.readFileSync(loginFile, 'utf8');
     const password = file.match(/Temporary password: (\S+)/)?.[1];
     assert.ok(password);
-    assert.equal(fs.statSync(loginFile).mode & 0o777, 0o600);
+    // Windows does not expose POSIX permission bits; the production Unix mode is tested there.
+    if (process.platform !== 'win32') assert.equal(fs.statSync(loginFile).mode & 0o777, 0o600);
     const admin = commit.changes['erp-admin-store.json'].users[0];
     assert.equal(admin.username, 'admin');
     assert.equal(admin.mustChangePassword, true);

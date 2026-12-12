@@ -659,7 +659,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
   z.object({
     operation: z.literal('update_print_config'),
     patch: z.object({
-      defaultMode: z.enum(['a4_3part', 'thermal_4x6']).optional(),
+      defaultMode: z.literal('a4_3part').optional(),
       part1TitleBn: z.string().trim().min(2).max(100).optional(),
       part1TitleEn: z.string().trim().min(2).max(100).optional(),
       part2TitleBn: z.string().trim().min(2).max(100).optional(),
@@ -876,6 +876,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     operation: z.literal('update_message_template'),
     eventKey: z.enum([
       'ORDER_CONFIRMED',
+      'ADVANCE_REMINDER',
       'ORDER_PACKED',
       'ORDER_SHIPPED',
       'OUT_FOR_DELIVERY',
@@ -898,6 +899,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     orderNo: z.string().min(1),
     eventKey: z.enum([
       'ORDER_CONFIRMED',
+      'ADVANCE_REMINDER',
       'ORDER_PACKED',
       'ORDER_SHIPPED',
       'OUT_FOR_DELIVERY',
@@ -1986,12 +1988,6 @@ async function handlePOST(req: NextRequest) {
 
     if (payload.operation === 'run_scheduled_job_now') {
       const res = runScheduledJobNow(ctx, payload.jobKey);
-      if (payload.jobKey === 'courier_status_poller') {
-        const syncRes = syncAllCourierTrackingStatuses(ctx);
-        if (res.job) {
-          res.job.lastOutputBn = `${res.job.lastOutputBn} · ${syncRes.messageBn}`;
-        }
-      }
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }
 

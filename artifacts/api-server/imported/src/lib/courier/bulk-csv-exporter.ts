@@ -608,14 +608,15 @@ export function buildCourierBulkExportBundle(params: {
       : null;
 
   const allowedStatuses = statuses && statuses.length > 0 ? new Set<OrderStatus>(statuses) : null;
-  const fromMs = fromDate ? new Date(`${fromDate}T00:00:00.000Z`).getTime() : null;
-  const toMs = toDate ? new Date(`${toDate}T23:59:59.999Z`).getTime() : null;
+  const fromMs = fromDate ? new Date(`${fromDate}T00:00:00.000+06:00`).getTime() : null;
+  const toMs = toDate ? new Date(`${toDate}T23:59:59.999+06:00`).getTime() : null;
 
   const filtered = orders.filter((o) => {
     if (allowedOrderNos && !allowedOrderNos.has(o.orderNo.toUpperCase())) return false;
     if (allowedStatuses && !allowedStatuses.has(o.status)) return false;
     if (activeCourierFilter !== 'all' && o.courierProvider !== activeCourierFilter) return false;
     const createdMs = new Date(o.createdAt).getTime();
+    if ((fromMs !== null || toMs !== null) && !Number.isFinite(createdMs)) return false;
     if (fromMs !== null && Number.isFinite(fromMs) && createdMs < fromMs) return false;
     if (toMs !== null && Number.isFinite(toMs) && createdMs > toMs) return false;
     return true;
@@ -656,7 +657,7 @@ export function buildCourierBulkExportBundle(params: {
       Math.round((order.bdPostDeclaredValuePoisha ?? order.totalPayablePoisha ?? order.subtotalPoisha ?? 0) / 100)
     );
     const fullAddress = buildFullAddressString(order);
-    const note = (order.specialInstruction || order.customerNote || '').trim();
+    const note = Array.from(new Set([order.specialInstruction?.trim(), order.customerNote?.trim()].filter((value): value is string => Boolean(value)))).join('\n');
     const district = getDistrictById(order.districtId);
     const upazila = getUpazilaById(order.upazilaId);
     const effectiveStoreName = (
@@ -750,7 +751,7 @@ export function buildCourierBulkExportBundle(params: {
         recipientZone: order.recipientZone || geoDefaults.recipientZone,
         recipientArea: order.recipientArea || geoDefaults.recipientArea,
         pathaoItemType: effectiveItemType,
-        pathaoStoreName: effectiveStoreName || 'Panchabindu',
+        pathaoStoreName: effectiveStoreName,
         totalWeightGrams: weightGrams,
         specialInstruction: note,
         bdPostServiceType: effectiveBdPostType,

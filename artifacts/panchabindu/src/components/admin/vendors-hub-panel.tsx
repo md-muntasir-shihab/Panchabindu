@@ -882,7 +882,7 @@ export function VendorsHubPanel({
               onAction={isSuperAdmin ? () => setShowNewVendorSheet(true) : undefined}
             />
           ) : (
-            <div className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+            <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
               <table className="w-full min-w-[900px] border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b border-border bg-surface/70 text-[11px] font-semibold text-muted">
@@ -1536,7 +1536,7 @@ export function VendorsHubPanel({
                 )}
               />
             ) : (
-              <div className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+              <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
                 <table className="w-full min-w-[740px] border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-border bg-surface/70 text-[11px] font-semibold text-muted">
@@ -1706,7 +1706,6 @@ export function VendorsHubPanel({
       >
         <NewVendorForm
           locale={locale}
-          defaultCommissionBp={controlSnapshot?.globalRules.globalDefaultCommissionBp ?? 1500}
           defaultHoldDays={controlSnapshot?.globalRules.globalEscrowHoldDays ?? 7}
           busy={busyAction === 'create-vendor' || busyAction === 'create-vendor-login'}
           onCreateVendor={async ({ vendor, login }) => {
@@ -1864,10 +1863,6 @@ export function Vendor360ProfileBody({
     contactPhone: vendor.profile.contactPhone,
     payoutMethodBn: vendor.profile.payoutMethodBn,
     payoutAccountNo: vendor.profile.payoutAccountNo,
-    commissionPercent:
-      vendor.profile.defaultCommissionBp === null
-        ? ''
-        : String(vendor.profile.defaultCommissionBp / 100),
     holdDays:
       vendor.profile.escrowHoldDaysOverride === null
         ? ''
@@ -1929,10 +1924,6 @@ export function Vendor360ProfileBody({
       contactPhone: vendor.profile.contactPhone,
       payoutMethodBn: vendor.profile.payoutMethodBn,
       payoutAccountNo: vendor.profile.payoutAccountNo,
-      commissionPercent:
-        vendor.profile.defaultCommissionBp === null
-          ? ''
-          : String(vendor.profile.defaultCommissionBp / 100),
       holdDays:
         vendor.profile.escrowHoldDaysOverride === null
           ? ''
@@ -2008,13 +1999,6 @@ export function Vendor360ProfileBody({
               SLA <strong className="text-ink">{vendor.scorecard.slaGrade}</strong>
             </span>
           )}
-          <span className="text-muted">·</span>
-          <span className="font-mono text-xs text-muted">
-            {t('কমিশন', 'Comm.')}{' '}
-            <strong className="text-ink">
-              {((vendor.profile.defaultCommissionBp ?? 1500) / 100).toFixed(1)}%
-            </strong>
-          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -2134,9 +2118,6 @@ export function Vendor360ProfileBody({
                   contactPhone: form.contactPhone.trim(),
                   payoutMethodBn: form.payoutMethodBn.trim(),
                   payoutAccountNo: form.payoutAccountNo.trim(),
-                  defaultCommissionBp: form.commissionPercent
-                    ? Math.round(Number(form.commissionPercent) * 100)
-                    : null,
                   escrowHoldDaysOverride: form.holdDays ? Number(form.holdDays) : null,
                   status: form.status,
                   activationReason: needsActivationReason
@@ -2201,18 +2182,6 @@ export function Vendor360ProfileBody({
                 className={cn(inputCls, 'font-mono')}
                 value={form.payoutAccountNo}
                 onChange={(e) => setForm((f) => ({ ...f, payoutAccountNo: e.target.value }))}
-              />
-            </label>
-            <label className="space-y-1 text-xs font-medium">
-              <span>{t('কমিশন (%)', 'Commission (%)')}</span>
-              <input
-                className={cn(inputCls, 'font-mono')}
-                inputMode="decimal"
-                value={form.commissionPercent}
-                onChange={(e) => setForm((f) => ({ ...f, commissionPercent: e.target.value }))}
-                placeholder={String(
-                  (controlSnapshot?.globalRules.globalDefaultCommissionBp ?? 1500) / 100
-                )}
               />
             </label>
             <label className="space-y-1 text-xs font-medium">
@@ -3031,7 +3000,7 @@ export function Vendor360ProfileBody({
                         className={cn(
                           'inline-flex min-h-[36px] min-w-[68px] shrink-0 items-center justify-center gap-1 rounded-[var(--radius-sm)] border px-2.5 text-[11px] font-semibold cursor-pointer transition-colors',
                           enabled
-                            ? 'border-success/60 bg-success/5 text-success'
+                            ? 'border-success/60 bg-success/5 text-success-ink'
                             : 'border-danger/60 bg-danger/5 text-danger'
                         )}
                       >
@@ -3151,7 +3120,7 @@ export function Vendor360ProfileBody({
                             className={cn(
                               'inline-flex min-h-[36px] min-w-[68px] shrink-0 items-center justify-center gap-1 rounded-[var(--radius-sm)] border px-2.5 text-[11px] font-semibold cursor-pointer transition-colors',
                               enabled
-                                ? 'border-success/60 bg-success/5 text-success'
+                                ? 'border-success/60 bg-success/5 text-success-ink'
                                 : 'border-danger/60 bg-danger/5 text-danger'
                             )}
                           >
@@ -3263,7 +3232,7 @@ export function Vendor360ProfileBody({
                 )}
               />
             ) : (
-              <div className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+              <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
                 <table className="w-full min-w-[560px] border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-border bg-surface/60 text-[11px] font-semibold text-muted">
@@ -3637,8 +3606,8 @@ function VendorContractEditor({
           className={cn(
             'rounded-full border px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums',
             complete
-              ? 'border-success/35 bg-success/10 text-success'
-              : 'border-warning/35 bg-warning/10 text-warning'
+              ? 'border-success/35 bg-success/10 text-success-ink'
+              : 'border-warning/35 bg-warning/10 text-warning-ink'
           )}
         >
           {answered}/{total}
@@ -4196,14 +4165,12 @@ export function VendorRequestRow({
 
 export function NewVendorForm({
   locale,
-  defaultCommissionBp,
   defaultHoldDays,
   busy,
   onCreateVendor,
   onCancel,
 }: {
   locale: 'bn' | 'en';
-  defaultCommissionBp: number;
   defaultHoldDays: number;
   busy: boolean;
   onCreateVendor: (payload: {
@@ -4228,7 +4195,6 @@ export function NewVendorForm({
   const [contactPhone, setContactPhone] = React.useState('');
   const [payoutMethodBn, setPayoutMethodBn] = React.useState('বিকাশ মার্চেন্ট');
   const [payoutAccountNo, setPayoutAccountNo] = React.useState('');
-  const [commissionPct, setCommissionPct] = React.useState(String(defaultCommissionBp / 100));
   const [holdDays, setHoldDays] = React.useState(String(defaultHoldDays));
 
   // Login credentials — set here, by the admin, at creation time (mandatory 2FA & rotation on login).
@@ -4271,7 +4237,6 @@ export function NewVendorForm({
             return;
           }
         }
-        const commBp = Math.round((Number(commissionPct) || 0) * 100);
         const holdNum = Math.max(1, Number(holdDays) || defaultHoldDays);
         const ok = await onCreateVendor({
           vendor: {
@@ -4279,7 +4244,6 @@ export function NewVendorForm({
             businessNameEn: businessNameEn.trim() || undefined,
             ownerNameBn: ownerNameBn.trim(),
             contactPhone: contactPhone.trim(),
-            defaultCommissionBp: commBp,
             escrowHoldDaysOverride: holdNum,
             payoutMethodBn: payoutMethodBn.trim() || 'বিকাশ মার্চেন্ট',
             payoutAccountNo: payoutAccountNo.trim() || contactPhone.trim(),
@@ -4365,15 +4329,6 @@ export function NewVendorForm({
               className={cn(inputCls, 'font-mono')}
               value={payoutAccountNo}
               onChange={(e) => setPayoutAccountNo(e.target.value)}
-            />
-          </label>
-          <label className="space-y-1 font-medium">
-            <span>{t('কমিশন (%)', 'Commission (%)')}</span>
-            <input
-              className={cn(inputCls, 'font-mono')}
-              inputMode="decimal"
-              value={commissionPct}
-              onChange={(e) => setCommissionPct(e.target.value)}
             />
           </label>
           <label className="space-y-1 font-medium">
@@ -4505,8 +4460,8 @@ export function NewVendorForm({
             className={cn(
               'rounded-full border px-2 py-0.5 font-mono text-[11px] tabular-nums',
               allAnswered
-                ? 'border-success/35 bg-success/10 text-success'
-                : 'border-warning/35 bg-warning/10 text-warning'
+                ? 'border-success/35 bg-success/10 text-success-ink'
+                : 'border-warning/35 bg-warning/10 text-warning-ink'
             )}
           >
             {answeredCount}/{ONBOARDING_15Q.length}

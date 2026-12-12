@@ -2,6 +2,7 @@
 import { localizedField } from '@/lib/i18n/ui-text';
 
 import * as React from 'react';
+import { AppInstallPrompt } from './app-install-prompt';
 import { Link, useLocation } from 'wouter';
 import {
   CheckCircle2,
@@ -159,6 +160,20 @@ export function OrderTrackingClient({
 
   const [lookupInput, setLookupInput] = React.useState(initialOrderNo);
   const [copiedTracking, setCopiedTracking] = React.useState(false);
+  const [justOrdered, setJustOrdered] = React.useState<string | null>(null);
+  const [suppressShellInstall, setSuppressShellInstall] = React.useState(false);
+  React.useEffect(() => {
+    if (!order) return;
+    try {
+      const raw = window.sessionStorage.getItem('pb_install_after_order');
+      if (!raw) return;
+      const record = JSON.parse(raw) as { trackingRef?: string; orderNo?: string };
+      if (record.trackingRef !== initialOrderNo || record.orderNo !== order.orderNo) return;
+      window.sessionStorage.removeItem('pb_install_after_order');
+      setSuppressShellInstall(true);
+      setJustOrdered(record.orderNo);
+    } catch { /* Continue showing the order if session storage is unavailable. */ }
+  }, [initialOrderNo, order]);
 
   const handleLookupSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -185,7 +200,16 @@ export function OrderTrackingClient({
   const statusMeta = order ? getTrackingStatusMeta(order.status, locale) : null;
 
   return (
-    <StorefrontShell siteSettings={siteSettings} categories={categories}>
+    <StorefrontShell siteSettings={siteSettings} categories={categories} hideInstallPrompt={suppressShellInstall}>
+      {justOrdered && (
+        <AppInstallPrompt
+          locale={locale}
+          siteSettings={siteSettings}
+          afterOrder
+          orderNo={justOrdered}
+          onClose={() => setJustOrdered(null)}
+        />
+      )}
       <div className="atelier-workspace min-h-[calc(100dvh-5rem)]">
         <div className="max-w-[1160px] mx-auto px-4 sm:px-8 pt-6 sm:pt-10 pb-12 sm:pb-16 space-y-6 sm:space-y-8">
           {/* 1. Top Atelier Header & Lookup Bar */}
@@ -213,6 +237,10 @@ export function OrderTrackingClient({
               <h1 className="atelier-display text-2xl sm:text-[2rem] font-semibold text-[var(--atelier-ink)] leading-tight">
                 {locale === 'bn' ? 'অর্ডারের বিস্তারিত' : 'Order Details & Tracking'}
               </h1>
+
+              {order && <Link href="/account?tab=orders" className="inline-flex min-h-[44px] items-center text-sm underline">
+                {locale === 'bn' ? 'ইনভয়েস ডাউনলোড ও ডেলিভারির পর রিভিউ দিতে আমার অর্ডারে যান' : 'Go to My orders to download your invoice and review delivered products'}
+              </Link>}
 
               <p className="text-xs sm:text-sm text-[var(--atelier-muted)] max-w-2xl">
                 {locale === 'bn'

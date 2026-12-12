@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  History,
   Inbox,
   MessageSquare,
   Phone,
@@ -17,6 +18,10 @@ import {
   Store,
 } from 'lucide-react';
 import { adminFetch } from '@/lib/admin/admin-fetch';
+import { SmsGatewayPanel } from './sms-gateway-panel';
+import { MessageHistoryPanel } from './message-history-panel';
+import { MessageLogsPanel } from './message-logs-panel';
+import { MessageAvatar } from './message-avatar';
 import type { CustomerInquiryRecord } from '@/lib/db/repository';
 import type { SanitizedAdminUserDTO } from '@/lib/admin/phase4a-service';
 import type {
@@ -44,7 +49,7 @@ import {
   type MessageTemplateIssue,
 } from './messaging-template';
 
-export type MessagingHubSubTab = 'customer' | 'vendor' | 'templates';
+export type MessagingHubSubTab = 'customer' | 'vendor' | 'history' | 'logs' | 'templates';
 
 type InquiryStatus = CustomerInquiryRecord['status'];
 type InquiryPriority = NonNullable<CustomerInquiryRecord['priority']>;
@@ -85,6 +90,8 @@ export interface MessagingHubPanelProps {
   isSuperAdmin: boolean;
   initialSubTab?: MessagingHubSubTab;
   initialInquiryId?: string | null;
+  /** Compose pre-fill requested from the order screens (order → message flows here). */
+  logsCompose?: { phone: string; text: string } | null;
   inquiries: CustomerInquiryRecord[];
   users: SanitizedAdminUserDTO[];
   vendors: VendorLookupItem[];
@@ -102,11 +109,13 @@ function CustomerInquiryDetail({
   users,
   locale,
   onRefresh,
+  onCompose,
 }: {
   inquiry: CustomerInquiryRecord;
   users: SanitizedAdminUserDTO[];
   locale: 'bn' | 'en';
   onRefresh: () => Promise<void>;
+  onCompose: (phone: string) => void;
 }) {
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
@@ -180,7 +189,10 @@ function CustomerInquiryDetail({
     <Card surface="bg" padding="md" className="space-y-4 min-w-0">
       <div className="border-b border-border pb-3 space-y-1.5">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <h2 className="text-base font-bold text-ink break-words">{inquiry.subject}</h2>
+          <div className="flex items-center gap-3 min-w-0">
+            <MessageAvatar label={inquiry.name} />
+            <h2 className="text-base font-bold text-ink break-words">{inquiry.subject}</h2>
+          </div>
           <Badge status={inquiry.status === 'resolved' ? 'success' : inquiry.status === 'unread' ? 'warning' : 'info'}>
             {INQUIRY_STATUS_LABELS[inquiry.status][bn ? 0 : 1]}
           </Badge>
@@ -215,6 +227,9 @@ function CustomerInquiryDetail({
             <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
             WhatsApp
           </a>
+          <Button type="button" size="sm" variant="outline" onClick={() => onCompose(bdPhone)}>
+            {t('মেসেজ লিখুন', 'Compose message')}
+          </Button>
           <span className="text-[11px] text-muted">
             {t(
               'বাইরের অ্যাপে খুলবে; স্বয়ংক্রিয়ভাবে কোনো মেসেজ যায় না।',
@@ -329,6 +344,7 @@ export function MessagingHubPanel({
   isSuperAdmin,
   initialSubTab = 'customer',
   initialInquiryId = null,
+  logsCompose = null,
   inquiries,
   users,
   vendors,
@@ -344,6 +360,12 @@ export function MessagingHubPanel({
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
 
   const [subTab, setSubTab] = React.useState<MessagingHubSubTab>(initialSubTab);
+  const [customerComposePhone, setCustomerComposePhone] = React.useState<string | null>(null);
+  const customerComposeRequest = React.useMemo(
+    () => customerComposePhone ? { phone: customerComposePhone, text: '' } : null,
+    [customerComposePhone]
+  );
+  React.useEffect(() => { if (logsCompose) setCustomerComposePhone(null); }, [logsCompose]);
 
   // Customer inbox state
   const [customerSearch, setCustomerSearch] = React.useState('');
@@ -807,6 +829,39 @@ export function MessagingHubPanel({
           <button
             type="button"
             role="tab"
+            aria-selected={subTab === 'history'}
+            onClick={() => setSubTab('history')}
+            className={`min-h-[44px] px-3.5 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors ${
+              subTab === 'history'
+                ? 'bg-ink text-bg border-ink'
+                : 'bg-surface text-ink border-border hover:bg-bg'
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+            {t('মেসেজ হিস্টোরি', 'Message History')}
+            <span className="tabular-nums opacity-80">
+              ({formatLocaleNumber(messageLogs.length, locale)})
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subTab === 'logs'}
+            onClick={() => setSubTab('logs')}
+            className={`min-h-[44px] px-3.5 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors ${
+              subTab === 'logs'
+                ? 'bg-ink text-bg border-ink'
+                : 'bg-surface text-ink border-border hover:bg-bg'
+            }`}
+          >
+            <History className="w-3.5 h-3.5" aria-hidden="true" />
+            {t('লগস', 'Logs')}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
             aria-selected={subTab === 'templates'}
             onClick={() => setSubTab('templates')}
             className={`min-h-[44px] px-3.5 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors ${
@@ -820,6 +875,29 @@ export function MessagingHubPanel({
           </button>
         </div>
       </div>
+
+      {/* TAB: Message History (per-number threads + the one send composer) */}
+      {subTab === 'history' && (
+        <MessageHistoryPanel
+          locale={locale}
+          isSuperAdmin={isSuperAdmin}
+          messageLogs={messageLogs}
+          inquiries={inquiries}
+          composeRequest={customerComposeRequest ?? logsCompose}
+        />
+      )}
+
+      {/* TAB: Logs (dispatch audit, Android SIM lifecycle, automation runs) */}
+      {subTab === 'logs' && (
+        <MessageLogsPanel
+          locale={locale}
+          isSuperAdmin={isSuperAdmin}
+          messageLogs={messageLogs}
+          inquiries={inquiries}
+          automationLogs={automationLogs}
+          onRefreshWorkspace={onRefreshWorkspace}
+        />
+      )}
 
       {/* ====================================================================
           TAB 1: CUSTOMER INBOX (Storefront Inquiries)
@@ -889,13 +967,20 @@ export function MessagingHubPanel({
                       key={inq.id}
                       type="button"
                       onClick={() => setSelectedInquiryId(inq.id)}
-                      className={`w-full min-h-[64px] text-left p-3.5 transition-colors space-y-1 cursor-pointer ${
+                      className={`w-full min-h-[64px] text-left p-3 transition-colors cursor-pointer ${
                         selected ? 'bg-bg ring-1 ring-inset ring-ink/30' : 'hover:bg-bg/60'
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-xs font-semibold text-ink line-clamp-1">
-                          {inq.subject}
+                      <div className="flex items-center gap-3">
+                        <MessageAvatar label={inq.name} size="sm" />
+                        <span className="min-w-0 flex-1 space-y-0.5">
+                          <span className="block text-xs font-semibold text-ink truncate">
+                            {inq.name} · <span className="font-mono font-normal">{inq.phone}</span>
+                          </span>
+                          <span className="block text-xs text-muted line-clamp-1">{inq.subject} — {inq.message}</span>
+                          <span className="block font-mono text-[10px] text-muted tabular-nums">
+                            {formatLocaleDateTime(inq.createdAt, locale)}
+                          </span>
                         </span>
                         <span
                           className={`shrink-0 text-[11px] font-semibold ${
@@ -909,10 +994,6 @@ export function MessagingHubPanel({
                           {INQUIRY_STATUS_LABELS[inq.status][bn ? 0 : 1]}
                         </span>
                       </div>
-                      <p className="text-xs text-muted line-clamp-1">{inq.message}</p>
-                      <p className="font-mono text-[11px] text-muted tabular-nums">
-                        {inq.name} · {inq.phone} · {formatLocaleDateTime(inq.createdAt, locale)}
-                      </p>
                     </button>
                   );
                 })}
@@ -925,6 +1006,7 @@ export function MessagingHubPanel({
                     users={users}
                     locale={locale}
                     onRefresh={onRefreshWorkspace}
+                    onCompose={(phone) => { setSubTab('history'); setCustomerComposePhone(phone); }}
                   />
                 )}
               </div>
@@ -983,6 +1065,7 @@ export function MessagingHubPanel({
                 variant="outline"
                 onClick={() => void loadVendorTickets()}
                 disabled={vendorLoading}
+                aria-label={t('ভেন্ডর টিকিট রিলোড', 'Reload vendor tickets')}
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${vendorLoading ? 'animate-spin' : ''}`}
@@ -1006,7 +1089,7 @@ export function MessagingHubPanel({
               role="status"
               className={`rounded-[var(--radius-md)] border px-3.5 py-2.5 text-xs font-medium ${
                 vendorNotice.tone === 'success'
-                  ? 'border-success/40 bg-success/10 text-success'
+                  ? 'border-success/40 bg-success/10 text-success-ink'
                   : 'border-danger/40 bg-danger/10 text-danger'
               }`}
             >
@@ -1044,13 +1127,31 @@ export function MessagingHubPanel({
                         setSelectedTicketId(tkt.ticketId);
                         setConfirmCloseTicketId(null);
                       }}
-                      className={`w-full min-h-[64px] text-left p-3.5 transition-colors space-y-1 cursor-pointer ${
+                      className={`w-full min-h-[64px] text-left p-3 transition-colors cursor-pointer ${
                         selected ? 'bg-bg ring-1 ring-inset ring-ink/30' : 'hover:bg-bg/60'
                       }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-xs font-semibold text-ink line-clamp-1">
-                          {tkt.subject}
+                      <div className="flex items-center gap-3">
+                        <MessageAvatar
+                          label={
+                            vendorInfo
+                              ? bn
+                                ? vendorInfo.businessNameBn
+                                : vendorInfo.businessNameEn || vendorInfo.businessNameBn
+                              : 'Vendor'
+                          }
+                          size="sm"
+                        />
+                        <span className="min-w-0 flex-1 space-y-0.5">
+                          <span className="block text-xs font-semibold text-ink line-clamp-1">
+                            {tkt.subject}
+                          </span>
+                          <span className="block text-xs text-muted line-clamp-1">{lastMsg?.text || '—'}</span>
+                          <span className="block font-mono text-[10px] text-muted tabular-nums truncate">
+                            {vendorInfo
+                              ? `${bn ? vendorInfo.businessNameBn : vendorInfo.businessNameEn || vendorInfo.businessNameBn} · ${vendorInfo.vendorCode}`
+                              : tkt.vendorId?.slice(0, 8) || 'Vendor'} · {formatLocaleNumber(tkt.messages.length, locale)} {t('বার্তা', 'msgs')} · {formatLocaleDateTime(tkt.updatedAt, locale)}
+                          </span>
                         </span>
                         <span
                           className={`shrink-0 text-[11px] font-semibold ${
@@ -1068,16 +1169,6 @@ export function MessagingHubPanel({
                               : t('খোলা', 'Open')}
                         </span>
                       </div>
-                      <p className="text-xs text-muted line-clamp-1">
-                        {lastMsg?.text || '—'}
-                      </p>
-                      <p className="font-mono text-[11px] text-muted tabular-nums">
-                        {vendorInfo
-                          ? `${bn ? vendorInfo.businessNameBn : vendorInfo.businessNameEn || vendorInfo.businessNameBn} · ${vendorInfo.vendorCode}`
-                          : tkt.vendorId?.slice(0, 8) || 'Vendor'}{' '}
-                        · {formatLocaleNumber(tkt.messages.length, locale)} {t('বার্তা', 'msgs')} ·{' '}
-                        {formatLocaleDateTime(tkt.updatedAt, locale)}
-                      </p>
                     </button>
                   );
                 })}
@@ -1087,10 +1178,23 @@ export function MessagingHubPanel({
               {activeVendorTicket && (
                 <Card surface="bg" padding="md" className="lg:col-span-7 space-y-4 min-w-0">
                   <div className="border-b border-border pb-3 flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h2 className="text-base font-bold text-ink break-words">
-                        {activeVendorTicket.subject}
-                      </h2>
+                    <div className="min-w-0 flex items-center gap-3">
+                      <MessageAvatar
+                        label={(() => {
+                          const v = activeVendorTicket.vendorId
+                            ? vendorMap.get(activeVendorTicket.vendorId)
+                            : undefined;
+                          return v
+                            ? bn
+                              ? v.businessNameBn
+                              : v.businessNameEn || v.businessNameBn
+                            : 'Vendor';
+                        })()}
+                      />
+                      <div className="min-w-0">
+                        <h2 className="text-base font-bold text-ink break-words">
+                          {activeVendorTicket.subject}
+                        </h2>
                       <p className="text-xs text-muted mt-0.5 tabular-nums">
                         {(() => {
                           const v = activeVendorTicket.vendorId
@@ -1103,6 +1207,7 @@ export function MessagingHubPanel({
                         · {formatLocaleNumber(activeVendorTicket.messages.length, locale)}{' '}
                         {t('টি বার্তা', 'messages')}
                       </p>
+                      </div>
                     </div>
                     <Badge status={activeVendorTicket.status === 'open' ? 'info' : 'neutral'}>
                       {activeVendorTicket.status === 'open' ? t('খোলা', 'Open') : t('বন্ধ', 'Closed')}
@@ -1251,7 +1356,7 @@ export function MessagingHubPanel({
               role="status"
               className={`rounded-[var(--radius-md)] border px-3.5 py-2.5 text-xs font-medium ${
                 templateNotice.tone === 'success'
-                  ? 'border-success/40 bg-success/10 text-success'
+                  ? 'border-success/40 bg-success/10 text-success-ink'
                   : 'border-danger/40 bg-danger/10 text-danger'
               }`}
             >
@@ -1377,6 +1482,8 @@ export function MessagingHubPanel({
             )}
           </Card>
 
+          {isSuperAdmin && <SmsGatewayPanel locale={locale} mode="operations" />}
+
           {/* Editable message templates (super admin only) */}
           {isSuperAdmin && messageTemplates.length > 0 && (
             <Card surface="bg" padding="md" className="space-y-3">
@@ -1395,6 +1502,11 @@ export function MessagingHubPanel({
                   {MESSAGE_TEMPLATE_PLACEHOLDERS.join(' ')}
                 </p>
               </div>
+              <div className="rounded-xl border border-border bg-surface p-4 text-xs text-ink space-y-2">
+                <p className="font-bold">{t('টেমপ্লেট ব্যবহারের ধাপ', 'How templates work')}</p>
+                <p>{t('১. ইভেন্ট বাছুন → ২. বাংলা/ইংরেজি লেখা লিখুন → ৩. প্রিভিউ যাচাই করুন → ৪. সংরক্ষণ করুন। {order_id}, {customer_name} ইত্যাদি স্বয়ংক্রিয়ভাবে বসবে।', '1. Choose an event → 2. Write both languages → 3. Check the preview → 4. Save. Variables such as {order_id} and {customer_name} are filled in automatically.')}</p>
+                <p className="text-muted">{t('চ্যানেল টিক দেওয়া শুধু টেমপ্লেট পছন্দ সংরক্ষণ করে; WhatsApp Cloud/HTTP SMS/Email সরাসরি গ্রাহককে পাঠানোর সংযোগ যাচাই না হলে স্বয়ংক্রিয় প্রেরণ হবে না। Android SIM-এর সেটিংস নিচে; সকল গোপন কী Settings → Credential Vault-এ।', 'Channel checkboxes save template preferences only; they do not enable unverified WhatsApp Cloud, generic HTTP SMS or customer email dispatch. Configure the connected SIM below and keep secrets in Settings → Credential Vault.')}</p>
+              </div>
               <ul className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-surface">
                 {messageTemplates.map((tpl) => {
                   const editing = editingTemplateKey === tpl.eventKey;
@@ -1407,7 +1519,7 @@ export function MessagingHubPanel({
                             <span className="font-mono text-[11px] text-muted">{tpl.eventKey}</span>
                             {TEMPLATE_CHANNELS.filter((ch) => tpl[ch.key]).map((ch) => (
                               <Badge key={ch.key} status={ch.paid ? 'warning' : 'success'}>
-                                {ch.paid ? t('পেইড', 'Paid') : t('ফ্রি', 'Free')}
+                                {bn ? ch.bn : ch.en}{ch.paid ? ` · ${t('সংযোগ যাচাই বাকি', 'verify connection')}` : ''}
                               </Badge>
                             ))}
                             {tpl.delayMinutes > 0 && (
@@ -1508,8 +1620,8 @@ export function MessagingHubPanel({
                           </div>
                           <p className="text-[11px] text-muted">
                             {t(
-                              'পেইড চ্যানেল চালু করলে প্রকৃত খরচ যোগ হবে — ডিফল্টে বন্ধ।',
-                              'Paid channels add real cost when enabled — off by default.'
+                              'চ্যানেল নির্বাচন করলেই অটো মেসেজ যায় না; সংযোগ, সম্মতি, অনুমোদিত টেমপ্লেট এবং সক্রিয় প্রেরণব্যবস্থা আলাদা যাচাই করুন।',
+                              'Selecting a channel does not send a message; verify credentials, consent, approved templates and the dispatch integration separately.'
                             )}
                           </p>
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
@@ -1566,12 +1678,12 @@ export function MessagingHubPanel({
                       locale={locale}
                       titleBn="অটোমেশন রুলস, ড্রাই-রান ও জরুরি কিল-সুইচ (On / Off)"
                       titleEn="Automation Rules, Dry-Run & Emergency Kill-Switch (On / Off)"
-                      descriptionBn="অর্ডার কনফার্ম, স্টক সতর্কতা বা এসক্রো ম্যাচুরিটির মতো ইভেন্টে স্বয়ংক্রিয় নোটিফিকেশন ও অ্যাকশন চালানোর নিয়মাবলি।"
-                      descriptionEn="Event-driven automation rules for order confirmation, low-stock alerts, and escrow maturity actions."
-                      whereItWorksBn="মেসেজিং মডিউলের 'টেমপ্লেট ও অটোমেশন' ট্যাবে এবং ব্যাকএন্ড ইভেন্ট ডিসপ্যাচারে কাজ করে।"
-                      whereItWorksEn="Operates inside the 'Templates & Automation' tab and the backend event dispatcher."
-                      onOffBehaviorBn="১. জরুরি কিল-সুইচ: অন (Active) করলে পুরো সিস্টেমের সব অটোমেশন রুল একসাথে পজ (বন্ধ) হয়ে যাবে; অফ (Resume) করলে আবার চালু হবে। ২. চালু/বন্ধ করুন: প্রতিটি রুল আলাদাভাবে অন (Active) বা অফ (Off) করা যায়। ৩. Dry-Run / Live: Dry-Run মোডে থাকলে শুধু টেস্ট লগ তৈরি হবে (আসল মেসেজ যাবে না); Switch Live করলে আসল অ্যাকশন কার্যকর হবে।"
-                      onOffBehaviorEn="1. Emergency Kill-Switch: when Active, pauses all automation rules globally; clicking Resume restores normal operation. 2. Enable/Disable: toggles each rule On or Off individually. 3. Dry-Run / Live: Dry-Run only logs simulated outcomes without sending live messages; Live mode executes real actions."
+                      descriptionBn="রুল সিমুলেশন: বর্তমানে বাস্তবে স্বয়ংক্রিয় SMS পাঠায় না।"
+                      descriptionEn="Rules simulation: this does not currently send automatic SMS."
+                      whereItWorksBn="মেসেজিং মডিউলের টেমপ্লেট ও অটোমেশন ট্যাবে পরীক্ষামূলক সিমুলেশন।"
+                      whereItWorksEn="Simulation in the messaging templates and automation tab."
+                      onOffBehaviorBn="১. জরুরি কিল-সুইচ: অন (Active) করলে পুরো সিস্টেমের সব অটোমেশন রুল একসাথে পজ (বন্ধ) হয়ে যাবে; অফ (Resume) করলে আবার চালু হবে। ২. চালু/বন্ধ করুন: প্রতিটি রুল আলাদাভাবে অন (Active) বা অফ (Off) করা যায়। ৩. বর্তমান সিমুলেশন কোনো আসল SMS পাঠায় না।"
+                      onOffBehaviorEn="1. Emergency Kill-Switch: when Active, pauses all automation rules globally; clicking Resume restores normal operation. 2. Enable/Disable: toggles each rule On or Off individually. 3. The current simulation does not send live SMS."
                       impactBn="ভুল অটোমেশন বা মেসেজ ফ্লাড তাৎক্ষণিক থামাতে এবং নিরাপদে নতুন রুল টেস্ট করতে সাহায্য করে।"
                       impactEn="Prevents accidental message floods and lets admins safely test rules before going live."
                     />
@@ -1691,7 +1803,7 @@ export function MessagingHubPanel({
           {messageLogs.length > 0 && (
             <Card surface="bg" padding="md" className="space-y-2.5">
               <h3 className="text-xs font-semibold text-ink uppercase tracking-wide">
-                {t('সাম্প্রতিক মেসেজ লগ', 'Recent Dispatch Log')} (
+                {t('সাম্প্রতিক মেসেজ প্রিভিউ লগ (পাঠানো নিশ্চিত নয়)', 'Recent message preview log (not proof of sending)')} (
                 {formatLocaleNumber(messageLogs.length, locale)})
               </h3>
               <ul className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-surface max-h-52 overflow-y-auto text-xs">
@@ -1700,7 +1812,7 @@ export function MessagingHubPanel({
                     <div className="min-w-0">
                       <span className="font-mono font-semibold text-ink">{m.orderNo}</span> ·{' '}
                       <span className="text-muted">{m.channel}</span> ·{' '}
-                      <span className="font-mono text-muted tabular-nums">{m.recipientPhone}</span>
+                      <span className="font-mono text-muted tabular-nums">{m.recipientPhone}</span> · <span>{m.status === 'ready_deep_link' ? t('শুধু প্রিভিউ', 'Preview only') : m.status === 'blocked_not_connected' ? t('সংযোগ নেই', 'Not connected') : t('পুরোনো রেকর্ড: পাঠানো', 'Legacy record: sent')}</span>
                     </div>
                     <span className="text-[11px] text-muted tabular-nums">
                       {formatLocaleDateTime(m.createdAt, locale)}

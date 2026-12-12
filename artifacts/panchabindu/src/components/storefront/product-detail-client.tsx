@@ -22,9 +22,7 @@ import {
   ShoppingBag,
   Heart,
   Star,
-  Truck,
   ShieldCheck,
-  RotateCcw,
   Check,
   Minus,
   Plus,
@@ -33,7 +31,6 @@ import {
   CheckCircle2,
   Share2,
   MessageSquarePlus,
-  BellRing,
 } from 'lucide-react';
 import type {
   CategoryRecord,
@@ -94,9 +91,6 @@ export function ProductDetailClient({
   const [justAdded, setJustAdded] = React.useState(false);
   const [copiedLink, setCopiedLink] = React.useState(false);
 
-  // Out-of-stock Notify Me state
-  const [notifyPhone, setNotifyPhone] = React.useState('');
-  const [notifySaved, setNotifySaved] = React.useState(false);
 
   // Review Submission Sheet State
   const [reviewList, setReviewList] =
@@ -187,6 +181,15 @@ export function ProductDetailClient({
     courierExtraPerKgPoisha: districtRates.extraPerKgPoisha,
     bdPostPerKgPoisha: districtRates.bdPostPerKgPoisha,
   });
+
+  // The district picker only earns its place when rates can differ by
+  // district. Product-level, site-wide and threshold-based free delivery
+  // are all district-agnostic, so the selector removes itself for them.
+  const isFreeDeliveryAcrossDistricts =
+    product.isFreeDelivery ||
+    siteSettings.globalFreeDelivery ||
+    (siteSettings.freeDeliveryThresholdPoisha > 0 &&
+      lineSubtotalPoisha >= siteSettings.freeDeliveryThresholdPoisha);
 
   const handleAddToCart = (openCheckout: boolean) => {
     if (isOutOfStock) return;
@@ -491,49 +494,7 @@ export function ProductDetailClient({
                 </button>
               </div>
 
-              {isOutOfStock ? (
-                <div className="p-4 rounded-xl border border-border bg-surface space-y-2.5">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-ink">
-                    <BellRing className="w-4 h-4 text-accent" aria-hidden="true" />
-                    <span>
-                      {locale === 'bn'
-                        ? 'পণ্যটি স্টকে এলে এসএমএস পেতে নম্বর দিন:'
-                        : 'Get notified via SMS when back in stock:'}
-                    </span>
-                  </div>
-                  {notifySaved ? (
-                    <p className="text-xs font-semibold text-success">
-                      {locale === 'bn'
-                        ? 'আপনার নম্বরটি সংরক্ষিত হয়েছে। স্টকে আসা মাত্রই জানানো হবে।'
-                        : 'Your number has been registered for restock alert.'}
-                    </p>
-                  ) : (
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <input
-                        type="tel"
-                        value={notifyPhone}
-                        onChange={(e) => setNotifyPhone(e.target.value)}
-                        placeholder="017XXXXXXXX"
-                        className="flex-1 min-h-[44px] px-3 py-2 text-sm bg-bg text-ink border border-border rounded-lg"
-                      />
-                      <Button
-                        type="button"
-                        variant="primary"
-                        size="sm"
-                        className="min-h-[44px]"
-                        onClick={() => {
-                          if (notifyPhone.trim().length >= 11) {
-                            setNotifySaved(true);
-                          }
-                        }}
-                      >
-                        {locale === 'bn' ? 'স্টকে এলে জানান' : 'Notify Me'}
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+<div className="product-purchase-actions grid grid-cols-2 gap-2.5 sm:gap-3">
                   <button
                     type="button"
                     disabled={isOutOfStock}
@@ -563,7 +524,6 @@ export function ProductDetailClient({
                     {dict.common.buyNow}
                   </button>
                 </div>
-              )}
             </div>
 
             {/* Interactive 64-District Delivery Charge & Lead-Time Estimator */}
@@ -578,6 +538,7 @@ export function ProductDetailClient({
                   </span>
                 </div>
 
+                {!isFreeDeliveryAcrossDistricts && (
                 <select
                   aria-label={uiText("Select delivery district", locale)}
                   value={estimatorDistrictId}
@@ -592,6 +553,7 @@ export function ProductDetailClient({
                     </option>
                   ))}
                 </select>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -697,7 +659,7 @@ export function ProductDetailClient({
         </div>
 
         {/* Verified Customer Reviews */}
-        <section className="space-y-5 border-t border-border pt-10">
+        <section id="reviews" className="space-y-5 border-t border-border pt-10">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-display text-xl sm:text-2xl font-bold text-ink">
               {locale === 'bn'
@@ -837,8 +799,8 @@ export function ProductDetailClient({
           <Input
             label={
               locale === 'bn'
-                ? 'অর্ডার করা মোবাইল নম্বর (ভেরিফাইড ব্যাজের জন্য) *'
-                : 'Order Mobile Number (For Verified Badge) *'
+                ? 'মোবাইল নম্বর * (ভেরিফায়েড ব্যাজ লগইন করা অ্যাকাউন্টের ডেলিভারিকৃত অর্ডার থেকে নির্ধারিত হয়)'
+                : 'Mobile number * (verified badge requires a delivered order in your signed-in account)'
             }
             value={revPhone}
             onChange={(e) => setRevPhone(e.target.value)}
@@ -904,40 +866,6 @@ export function ProductDetailClient({
           </Button>
         </form>
       </ResponsiveSheet>
-
-      {/* Single Mobile Sticky Purchase Bar (< 768px, flush above 5-tab bar) */}
-      {!isOutOfStock && (
-        <div className="storefront-action-bar md:hidden fixed bottom-[calc(3.5rem+var(--safe-bottom))] left-0 right-0 z-30 py-2.5 bg-bg/95 border-t border-border flex items-center justify-between gap-2.5 shadow-[var(--store-shadow-chrome-up)]">
-          <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-medium text-muted truncate">{displayName}</p>
-            <p className="text-sm font-bold text-ink tabular-nums leading-tight">
-              {formatPoishaToBdt(selectedVariant.salePricePoisha, locale)}
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => handleAddToCart(false)}
-              className="min-h-[44px] px-3 py-2 rounded-lg border border-accent bg-bg text-accent text-xs font-semibold cursor-pointer whitespace-nowrap"
-            >
-              {justAdded
-                ? locale === 'bn'
-                  ? 'যুক্ত'
-                  : 'Added'
-                : locale === 'bn'
-                ? 'কার্টে যোগ'
-                : 'Add to Cart'}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleAddToCart(true)}
-              className="min-h-[44px] px-3.5 py-2 rounded-lg bg-[var(--store-accent)] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-            >
-              {dict.common.buyNow}
-            </button>
-          </div>
-        </div>
-      )}
     </StorefrontShell>
   );
 }

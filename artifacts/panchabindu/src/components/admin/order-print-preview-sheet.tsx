@@ -41,14 +41,6 @@ export function OrderPrintPreviewSheet({
 }: OrderPrintPreviewSheetProps) {
   const bn = locale === 'bn';
 
-  const [layoutMode, setLayoutMode] = React.useState<'a4_3part' | 'thermal_4x6'>(
-    printConfig.defaultMode
-  );
-  const [visibleParts, setVisibleParts] = React.useState<boolean[]>([
-    true,
-    true,
-    isSuperAdmin,
-  ]);
   const [slip, setSlip] = React.useState<OrderPrintSlipBundle | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [printing, setPrinting] = React.useState(false);
@@ -58,20 +50,7 @@ export function OrderPrintPreviewSheet({
   const printableRef = React.useRef<HTMLDivElement>(null);
   const requestSeq = React.useRef(0);
 
-  React.useEffect(() => {
-    setLayoutMode(printConfig.defaultMode);
-  }, [printConfig.defaultMode]);
-
-  React.useEffect(() => {
-    if (!isSuperAdmin) {
-      setVisibleParts((prev) => (prev[2] ? [prev[0], prev[1], false] : prev));
-    }
-  }, [isSuperAdmin]);
-
-  const effectiveVisibleParts = React.useMemo(
-    () => [visibleParts[0], visibleParts[1], isSuperAdmin ? visibleParts[2] : false],
-    [visibleParts, isSuperAdmin]
-  );
+  const effectiveVisibleParts = [true, true, isSuperAdmin];
 
   const fetchSlip = React.useCallback(
     async (targetOrderNo: string) => {
@@ -133,7 +112,7 @@ export function OrderPrintPreviewSheet({
 
   const handlePrint = async () => {
     if (!orderNo || !slip || slip.orderNo !== orderNo || loading || printing || !printableRef.current) return;
-    if (layoutMode === 'a4_3part' && !effectiveVisibleParts.some(Boolean)) {
+    if (!effectiveVisibleParts.some(Boolean)) {
       setError(
         bn
           ? 'অন্তত একটি অংশ নির্বাচন করুন।'
@@ -175,7 +154,6 @@ export function OrderPrintPreviewSheet({
       // Uses the exact same iframe renderer, CSS, and auto-fit scale engine as PrintEnginePanel
       await executeNativeSlipPrint({
         printableEl: printableRef.current,
-        layoutMode,
         locale,
       });
 
@@ -258,7 +236,7 @@ export function OrderPrintPreviewSheet({
                 loading ||
                 printing ||
                 !slip || slip.orderNo !== orderNo ||
-                (layoutMode === 'a4_3part' && !effectiveVisibleParts.some(Boolean))
+                !effectiveVisibleParts.some(Boolean)
               }
               onClick={() => void handlePrint()}
               className="min-h-[44px] lg:min-h-[36px] px-4 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg hover:opacity-90 font-semibold disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
@@ -273,13 +251,9 @@ export function OrderPrintPreviewSheet({
                   ? bn
                     ? 'প্রস্তুত হচ্ছে...'
                     : 'Preparing...'
-                  : layoutMode === 'thermal_4x6'
-                  ? bn
-                    ? '৪×৬ থার্মাল প্রিন্ট করুন'
-                    : 'Print 4×6 Thermal'
                   : bn
-                  ? 'A4 স্লিপ প্রিন্ট করুন'
-                  : 'Print A4 Slip'}
+                  ? 'A4 প্রিন্ট করুন'
+                  : 'Print A4'}
               </span>
             </button>
           </div>
@@ -289,65 +263,7 @@ export function OrderPrintPreviewSheet({
       <div className="space-y-4 text-xs">
         {/* Controls Toolbar — matches PrintEnginePanel options */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-[var(--radius-md)] border border-border bg-bg">
-          <div
-            role="group"
-            aria-label={bn ? 'কাগজের ধরন' : 'Paper layout mode'}
-            className="inline-flex rounded-[var(--radius-sm)] border border-border bg-surface p-0.5"
-          >
-            <button
-              type="button"
-              aria-pressed={layoutMode === 'a4_3part'}
-              onClick={() => setLayoutMode('a4_3part')}
-              className={`min-h-[44px] lg:min-h-[32px] px-3 py-1 rounded-[var(--radius-sm)] text-xs font-medium cursor-pointer transition-colors ${
-                layoutMode === 'a4_3part'
-                  ? 'bg-ink text-bg'
-                  : 'text-muted hover:text-ink'
-              }`}
-            >
-              {bn ? 'A4 ৩-ভাগ ইনভয়েস' : 'A4 3-Part Invoice'}
-            </button>
-            <button
-              type="button"
-              aria-pressed={layoutMode === 'thermal_4x6'}
-              onClick={() => setLayoutMode('thermal_4x6')}
-              className={`min-h-[44px] lg:min-h-[32px] px-3 py-1 rounded-[var(--radius-sm)] text-xs font-medium cursor-pointer transition-colors ${
-                layoutMode === 'thermal_4x6'
-                  ? 'bg-ink text-bg'
-                  : 'text-muted hover:text-ink'
-              }`}
-            >
-              {bn ? '৪×৬ থার্মাল স্টিকার' : '4×6 Thermal Sticker'}
-            </button>
-          </div>
-
-          {layoutMode === 'a4_3part' && (
-            <div className="flex flex-wrap items-center gap-3 text-xs text-ink">
-              {[
-                { idx: 0, label: bn ? 'গ্রাহক' : 'Customer' },
-                { idx: 1, label: bn ? 'কুরিয়ার' : 'Courier' },
-                ...(isSuperAdmin
-                  ? [{ idx: 2, label: bn ? 'অভ্যন্তরীণ' : 'Internal' }]
-                  : []),
-              ].map(({ idx, label }) => (
-                <label
-                  key={idx}
-                  className="inline-flex items-center gap-1.5 min-h-[44px] lg:min-h-0 cursor-pointer select-none"
-                >
-                  <input
-                    type="checkbox"
-                    checked={effectiveVisibleParts[idx]}
-                    onChange={(e) =>
-                      setVisibleParts((prev) =>
-                        prev.map((val, i) => (i === idx ? e.target.checked : val))
-                      )
-                    }
-                    className="accent-ink"
-                  />
-                  <span>{label}</span>
-                </label>
-              ))}
-            </div>
-          )}
+          <p className="text-ink">{isSuperAdmin ? (bn ? 'পৃষ্ঠা ১: ইনভয়েস ও স্টিকার · পৃষ্ঠা ২: অভ্যন্তরীণ সারাংশ। পূর্ণ রিপোর্ট প্রিন্ট ইঞ্জিনের PDF-এ পাবেন।' : 'Page 1: invoice and sticker · Page 2: internal summary. The full report is available as a PDF in Print Engine.') : (bn ? 'পৃষ্ঠা ১: ইনভয়েস ও স্টিকার' : 'Page 1: invoice and sticker')}</p>
 
           {orderNo && (
             <button
@@ -403,10 +319,9 @@ export function OrderPrintPreviewSheet({
 
         {/* Unified Live Preview & Printable Source — 100% identical to PrintEnginePanel */}
         {slip && slip.orderNo === orderNo && (
-          <div className="overflow-x-auto pb-1">
+          <div tabIndex={0} role="region" className="overflow-x-auto pb-1">
             <PrintableSlipsDocument
               slips={[slip]}
-              layoutMode={layoutMode}
               visibleParts={effectiveVisibleParts}
               printConfig={printConfig}
               siteSettings={siteSettings}

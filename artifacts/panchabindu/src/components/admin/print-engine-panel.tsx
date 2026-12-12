@@ -4,17 +4,18 @@ import { LocalizedText } from '@/components/ui/localized-text';
 
 
 // src/components/admin/print-engine-panel.tsx
-// Module B & O: Streamlined Responsive A4 3-Part & 4x6 Thermal Print Engine
+// Module B & O: A4 order print engine
 // Features:
 //   1. Clean 3-Tab Layout: Print Queue (প্রিন্ট কিউ), Template Settings (টেম্পলেট সেটিংস), Print History (প্রিন্ট হিস্ট্রি)
 //   2. Advanced Sorting: Order Date (Newest/Oldest), Highest COD, District, Courier
-//   3. Direct Browser Native Print for A4 3-Part Slips & 4x6 Thermal Stickers
+//   3. Direct browser print for A4 order documents
 //   4. Responsive Mobile Cards & Desktop Grid Layouts
 //   5. Strict Zero-Leak Security Rule A2 (Customer parts never leak vendor/cost details)
 
 import * as React from 'react';
 import { flushSync } from 'react-dom';
 import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
+import { exportOrderPdfs, type ExportFailure } from '@/lib/admin/bulk-pdf-export';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Printer,
@@ -57,7 +58,6 @@ const PDF_TOGGLEABLE_FIELDS: Array<{ key: string; labelBn: string; labelEn: stri
   { key: 'itemSku', labelBn: 'পণ্যের SKU', labelEn: 'Item SKU' },
   { key: 'itemVariant', labelBn: 'ভ্যারিয়েন্ট', labelEn: 'Item variant' },
   { key: 'itemThumbnail', labelBn: 'পণ্যের ছবি', labelEn: 'Item thumbnail' },
-  { key: 'customerNote', labelBn: 'গ্রাহকের নোট', labelEn: 'Customer note' },
   { key: 'packagingChecklist', labelBn: 'প্যাকেজিং চেকলিস্ট', labelEn: 'Packaging checklist' },
 ];
 
@@ -407,13 +407,52 @@ function sanitizePrintableClone(root: HTMLElement): void {
   }
 }
 
+/**
+ * Numeric input that keeps an empty box empty while the operator is typing.
+ * `Number('')` is 0, so binding a number state straight to `value` snaps a cleared
+ * field back to "0" before a new number can be typed. The draft string is committed
+ * on every keystroke; blur restores the committed value if the box was left empty.
+ */
+function DraftNumberInput({
+  value,
+  onCommit,
+  className,
+  ...rest
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> & {
+  value: number;
+  onCommit: (next: number) => void;
+}) {
+  const [draft, setDraft] = React.useState(String(value));
+  React.useEffect(() => {
+    // Follow external changes (load, reset) without fighting the operator's typing.
+    setDraft((current) => (current.trim() === '' || Number(current) === value ? current : String(value)));
+  }, [value]);
+  const commit = (raw: string) => {
+    const parsed = Number(raw);
+    if (raw.trim() !== '' && Number.isFinite(parsed)) onCommit(parsed);
+  };
+  return (
+    <input
+      {...rest}
+      type="number"
+      className={className}
+      value={draft}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        commit(e.target.value);
+      }}
+      onBlur={() => {
+        if (draft.trim() === '' || !Number.isFinite(Number(draft))) setDraft(String(value));
+      }}
+    />
+  );
+}
+
 export async function executeNativeSlipPrint({
   printableEl,
-  layoutMode,
   locale,
 }: {
   printableEl: HTMLElement;
-  layoutMode: 'a4_3part' | 'thermal_4x6';
   locale: 'bn' | 'en';
 }): Promise<void> {
   let frame: HTMLIFrameElement | null = null;
@@ -431,7 +470,7 @@ export async function executeNativeSlipPrint({
     frame.setAttribute('title', 'Print preview');
     Object.assign(frame.style, {
       position: 'fixed',
-      width: layoutMode === 'thermal_4x6' ? '101.6mm' : '210mm',
+      width: '210mm',
       height: '297mm',
       left: '-10000px',
       top: '0',
@@ -471,20 +510,20 @@ export async function executeNativeSlipPrint({
       });
     });
     const pageStyle = doc.createElement('style');
-    const paperWidthMm = layoutMode === 'thermal_4x6' ? 101.6 : 210;
-    const paperHeightMm = layoutMode === 'thermal_4x6' ? 152.4 : 297;
+    const paperWidthMm = 210;
+    const paperHeightMm = 297;
     const supportsZoom =
       typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('zoom', '1');
     // Apply the same physical layout in the hidden frame and at print time so
-    // measurement is meaningful. Each order is a separate page; never clip data.
+    // measurement is meaningful. Each sheet is measured separately; never clip data.
     const sheetScaleRule = supportsZoom
       ? `width: calc(${paperWidthMm}mm / var(--print-scale, 1)) !important; zoom: var(--print-scale, 1);`
       : `width: ${paperWidthMm}mm !important; transform: scale(var(--print-scale, 1)); transform-origin: top left;`;
-    pageStyle.textContent = `@page { size: ${layoutMode === 'thermal_4x6' ? '101.6mm 152.4mm' : 'A4 portrait'}; margin: 0; }
+    pageStyle.textContent = `@page { size: A4 portrait; margin: 0; }
       html, body { margin: 0 !important; padding: 0 !important; background: white !important; }
       .print-slips { margin: 0 !important; padding: 0 !important; }
-      .print-a4-sheet, .print-thermal-sheet { box-sizing: border-box; ${sheetScaleRule} max-width: none !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 4mm !important; display: block !important; break-after: page; page-break-after: always; overflow: visible !important; }
-      .print-a4-sheet:last-child, .print-thermal-sheet:last-child { break-after: auto; page-break-after: auto; }
+      .print-a4-sheet { box-sizing: border-box; ${sheetScaleRule} max-width: none !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 4mm !important; display: block !important; break-after: page; page-break-after: always; overflow: visible !important; }
+      .print-a4-sheet:last-child { break-after: auto; page-break-after: auto; }
       .print-slip-part { box-sizing: border-box; min-height: 0 !important; break-inside: avoid; }
       .print-slips .overflow-x-auto { overflow: visible !important; }
       .print-slips table { width: 100% !important; table-layout: fixed; overflow-wrap: anywhere; }
@@ -522,7 +561,7 @@ export async function executeNativeSlipPrint({
     const maxHeightPx = ((paperHeightMm - 2) * 96) / 25.4;
     const maxWidthPx = (paperWidthMm * 96) / 25.4;
     const sheets = Array.from(
-      doc.querySelectorAll<HTMLElement>('.print-a4-sheet, .print-thermal-sheet')
+      doc.querySelectorAll<HTMLElement>('.print-a4-sheet')
     );
     for (const sheet of sheets) {
       let scale = 1;
@@ -551,8 +590,8 @@ export async function executeNativeSlipPrint({
       ) {
         throw new Error(
           locale === 'bn'
-            ? 'এক পৃষ্ঠায় স্পষ্টভাবে দেখানোর জন্য তথ্য বেশি। A4-এ কম অংশ বেছে নিন বা আলাদা কপি প্রিন্ট করুন; কোনো তথ্য কাটা হয়নি।'
-            : 'Too much content to fit legibly on one page. Select fewer A4 parts or print separate copies; no information was clipped.'
+            ? 'এই পাতায় তথ্য বেশি। কোনো তথ্য না কেটে অতিরিক্ত পাতায় পেতে PDF ডাউনলোড করুন।'
+            : 'This page has too much content to fit legibly. Download the PDF for continuation pages; no information was clipped.'
         );
       }
     }
@@ -568,7 +607,6 @@ export async function executeNativeSlipPrint({
 
 export interface PrintableSlipsDocumentProps {
   slips: OrderPrintSlipBundle[];
-  layoutMode: 'a4_3part' | 'thermal_4x6';
   visibleParts: boolean[];
   printConfig: PrintTemplateConfig;
   siteSettings: PublicSafeSiteSettingsDTO;
@@ -578,9 +616,20 @@ export interface PrintableSlipsDocumentProps {
   containerRef: React.RefObject<HTMLDivElement | null>;
 }
 
+/** Each detachable section identifies the actual order and its Bangladesh-time date. */
+function PrintOrderIdentity({ orderNo, createdAt, locale }: { orderNo: string; createdAt: string; locale: 'bn' | 'en' }) {
+  const date = new Date(createdAt);
+  const formatted = Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat(locale === 'bn' ? 'bn-BD' : 'en-GB', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Dhaka',
+  }).format(date);
+  return <div className="print-order-identity flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[10px] text-ink">
+    <span className="font-bold break-all">{locale === 'bn' ? 'অর্ডার:' : 'Order:'} {orderNo}</span>
+    <span className="text-muted">{locale === 'bn' ? 'অর্ডারের তারিখ:' : 'Order date:'} <time>{formatted}</time></span>
+  </div>;
+}
+
 export function PrintableSlipsDocument({
   slips,
-  layoutMode,
   visibleParts,
   printConfig,
   siteSettings,
@@ -597,7 +646,7 @@ export function PrintableSlipsDocument({
   const safePart1H = Number.isFinite(printConfig.part1HeightMm) && printConfig.part1HeightMm >= 60 ? printConfig.part1HeightMm : 95;
   const safePart2H = Number.isFinite(printConfig.part2HeightMm) && printConfig.part2HeightMm >= 60 ? printConfig.part2HeightMm : 95;
   const safePart3H = Number.isFinite(printConfig.part3HeightMm) && printConfig.part3HeightMm >= 60 ? printConfig.part3HeightMm : 95;
-  const heightScale = Math.min(1, 275 / Math.max(180, safePart1H + safePart2H + safePart3H));
+  const heightScale = Math.min(1, 275 / Math.max(120, safePart1H + safePart2H));
 
   return (
     <div ref={containerRef} className="print-slips space-y-6 print:space-y-0">
@@ -610,107 +659,16 @@ export function PrintableSlipsDocument({
           upazilaNameBn: localizedField(p12, 'upazilaNameBn', locale),
         });
         const p3 = isSuperAdmin ? slip.internalPart3 : null;
-        const canShowPart3 = Boolean(isSuperAdmin && p3 && visibleParts[2]);
 
-        if (layoutMode === 'thermal_4x6') {
-          return (
-            <div
-              key={slip.orderNo}
-              className="print-thermal-sheet max-w-[101.6mm] mx-auto border-2 border-ink bg-bg text-ink p-4 space-y-3 print:break-after-page"
-            >
-              <div className="flex items-center justify-between border-b border-border pb-2">
-                <div className="flex items-center gap-2">
-                  <PrintBrandMark name={brandName} logoUrl={logoUrl} />
-                  <div>
-                    <p className="text-[10px] font-mono uppercase text-muted">
-                      <LocalizedText source={"4x6 THERMAL COURIER STICKER"} area="admin" />{" "}
-                    </p>
-                    <p className="text-xs font-bold text-ink">
-                      <LocalizedText source={"প্রেরক:"} area="admin" />{" "}{brandName} ({siteSettings.supportPhone})
-                    </p>
-                  </div>
-                </div>
-                <Badge status="info">{p12.courierProvider.toUpperCase()}</Badge>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 py-1">
-                <div>
-                  <Code128BarcodeSvg value={p12.trackingCode || p12.orderNo} height={40} />
-                  {!p12.trackingCode && (
-                    <p className="text-[9px]">
-                      {locale === 'bn' ? 'অর্ডার বারকোড' : 'Order barcode'}
-                    </p>
-                  )}
-                </div>
-                {(() => {
-                  const safeQrUrl = resolveSafeQrUrl(p12.trackingUrl);
-                  return safeQrUrl ? (
-                    <QRCodeSVG
-                      value={safeQrUrl}
-                      size={56}
-                      title={`Tracking QR ${p12.orderNo}`}
-                    />
-                  ) : null;
-                })()}
-              </div>
-
-              <div className="p-2 border border-border rounded-[var(--radius-sm)] space-y-1 text-xs">
-                <p className="font-bold text-sm text-ink">
-                  <LocalizedText source={"প্রাপক:"} area="admin" />{" "}{p12.customerName}
-                </p>
-                <p className="font-mono font-bold text-ink">
-                  <LocalizedText source={"মোবাইল:"} area="admin" />{" "}{p12.customerPhone}
-                </p>
-                <p className="text-ink">
-                  {address}
-                </p>
-                {p12.courierProvider === 'pathao' && (p12.recipientCity || p12.recipientZone) && (
-                  <p className="font-mono text-[10.5px] text-ink">
-                    Pathao: {p12.recipientCity || '—'} → {p12.recipientZone || '—'}
-                    {p12.recipientArea ? ` → ${p12.recipientArea}` : ''}
-                    {p12.totalWeightGrams ? ` · ${(p12.totalWeightGrams / 1000).toFixed(2)}kg` : ''}
-                  </p>
-                )}
-                {p12.courierProvider !== 'pathao' && p12.totalWeightGrams ? (
-                  <p className="font-mono text-[10.5px] text-ink">{(p12.totalWeightGrams / 1000).toFixed(2)}kg</p>
-                ) : null}
-                {p12.specialInstruction && (
-                  <p className="text-ink whitespace-pre-wrap"><strong>{locale === 'bn' ? 'নির্দেশনা: ' : 'Instructions: '}</strong>{p12.specialInstruction}</p>
-                )}
-                {p12.landmark && (
-                  <p className="text-muted text-[11px]">
-                    <LocalizedText source={"ল্যান্ডমার্ক:"} area="admin" />{" "}{p12.landmark}
-                  </p>
-                )}
-              </div>
-
-              {/* Large COD Box */}
-              <div className="p-2.5 border-2 border-ink bg-surface text-center">
-                <p className="text-[10px] font-bold uppercase text-muted">
-                  <LocalizedText source={"ডেলিভারির সময় প্রদেয় (COD COLLECTABLE)"} area="admin" />{" "}
-                </p>
-                <p className="text-2xl font-bold font-mono tabular-nums text-ink">
-                  {formatPoishaToBdt(p12.codCollectablePoisha, locale)}
-                </p>
-              </div>
-
-              <div className="text-[10px] font-mono text-muted flex justify-between pt-1 border-t border-border">
-                <span><LocalizedText source={"Order:"} area="admin" />{" "}{p12.orderNo}</span>
-                <span><LocalizedText source={"CNS:"} area="admin" />{" "}{p12.consignmentId || '—'}</span>
-              </div>
-            </div>
-          );
-        }
-
-        // Default: Professional A4 3-Part Portrait Layout (210mm x 297mm)
+        // A4: customer and courier first, restricted internal report second.
         return (
+          <React.Fragment key={slip.orderNo}>
           <div
-            key={slip.orderNo}
-            className="print-a4-sheet w-full max-w-[210mm] min-h-[290mm] mx-auto border border-border bg-bg text-ink p-3 sm:p-4 space-y-2.5 print:border-0 print:p-[5mm] print:space-y-1.5 print:break-after-page"
+            className="print-a4-sheet print-customer-sheet w-full max-w-[210mm] min-h-[290mm] mx-auto border border-border bg-bg text-ink p-3 sm:p-4 space-y-2.5 print:border-0 print:p-[5mm] print:space-y-1.5 print:break-after-page"
           >
             {/* PART 1: CUSTOMER INVOICE (গ্রাহক ইনভয়েস — ZERO COST LEAK) */}
             <div
-              className="print-slip-part print-customer-part border border-ink/80 rounded-[var(--radius-sm)] p-2.5 space-y-1.5 bg-bg"
+              className="print-slip-part print-customer-part border border-border rounded-[var(--radius-sm)] p-3 space-y-2 bg-bg"
               style={{
                 minHeight: `${safePart1H * heightScale}mm`,
                 display: visibleParts[0] ? undefined : 'none',
@@ -732,21 +690,18 @@ export function PrintableSlipsDocument({
                       {brandName}
                     </h2>
                     <p className="text-[9.5px] text-muted leading-tight">
-                      <LocalizedText source={"হেল্পলাইন:"} area="admin" />{" "}{siteSettings.supportPhone}{" "}
-                      <LocalizedText source={"· ইস্যু তারিখ:"} area="admin" />{' '}
-                      {new Date(p12.createdAt).toLocaleDateString(locale === 'bn' ? 'bn-BD' : 'en-GB')}
+                      <LocalizedText source={"হেল্পলাইন:"} area="admin" />{" "}{siteSettings.supportPhone}
                     </p>
                   </div>
                 </div>
 
                 <div className="text-right font-mono tabular-nums space-y-0.5">
-                  <p className="text-xs font-bold text-ink bg-surface px-2 py-0.5 border border-border rounded">
-                    <LocalizedText source={"ইনভয়েস:"} area="admin" />{" "}{p12.orderNo}
-                  </p>
+                  <PrintOrderIdentity orderNo={p12.orderNo} createdAt={p12.createdAt} locale={locale} />
                   <p className="text-[9.5px] text-ink font-semibold">
                     <LocalizedText source={"পেমেন্ট:"} area="admin" />{" "}
                     {p12.paymentMethod.toUpperCase()} ({formatPaymentStatusLabel(p12.paymentStatus, locale)})
                   </p>
+                  {p12.paymentReference && <p className="text-[9px] text-ink break-all">{locale === 'bn' ? 'পেমেন্ট রেফারেন্স' : 'Payment reference'}: {p12.paymentReference}</p>}
                   <p className="text-[9px] text-muted">
                     <LocalizedText source={"কুরিয়ার:"} area="admin" />{" "}
                     {p12.courierProvider.toUpperCase()}
@@ -896,7 +851,7 @@ export function PrintableSlipsDocument({
 
             {/* PART 2: COURIER BOX STICKER (কুরিয়ার বক্স স্টিকার) */}
             <div
-              className="print-slip-part print-courier-part border border-ink/80 rounded-[var(--radius-sm)] p-2.5 space-y-1.5 bg-bg"
+              className="print-slip-part print-courier-part border-2 border-ink rounded-[var(--radius-sm)] p-3 space-y-2 bg-bg"
               style={{
                 minHeight: `${safePart2H * heightScale}mm`,
                 display: visibleParts[1] ? undefined : 'none',
@@ -919,6 +874,10 @@ export function PrintableSlipsDocument({
                   </span>{' '}
                   · <span className="font-bold">{p12.consignmentId || '—'}</span>
                 </div>
+              </div>
+
+              <div className="border border-border rounded-[var(--radius-sm)] bg-surface/50 px-2 py-1">
+                <PrintOrderIdentity orderNo={p12.orderNo} createdAt={p12.createdAt} locale={locale} />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
@@ -989,8 +948,7 @@ export function PrintableSlipsDocument({
                     {formatPoishaToBdt(p12.codCollectablePoisha, locale)}
                   </p>
                   <p className="text-[8.5px] font-mono text-muted">
-                    <LocalizedText source={"Order:"} area="admin" />{" "}{p12.orderNo}{" "}
-                    <LocalizedText source={"· পিস:"} area="admin" />{' '}
+                    <LocalizedText source={"পিস:"} area="admin" />{' '}
                     {p12.items.reduce((acc, i) => acc + i.quantity, 0)}
                     <LocalizedText source={"টি"} area="admin" />{" "}
                   </p>
@@ -998,31 +956,14 @@ export function PrintableSlipsDocument({
               </div>
             </div>
 
-            {/* CUT LINE 2 & PART 3: STRICTLY SUPER ADMIN ONLY */}
-            {isSuperAdmin && p3 && (
-              <>
-            <div
-              style={{
-                display:
-                  (visibleParts[0] || visibleParts[1]) && canShowPart3
-                    ? undefined
-                    : 'none',
-              }}
-              className="flex items-center gap-2 text-[8.5px] font-mono text-muted py-0"
-            >
-              <Scissors className="w-3 h-3 shrink-0" aria-hidden="true" />
-              <div className="flex-1 border-t border-dashed border-ink" />
-              <span>
-                <LocalizedText source={"✂ CUT HERE — PART 3 ADMIN, ACCOUNTS & WAREHOUSE MASTER RECORD (অ্যাডমিন ও হিসাব সংরক্ষণ কপি)"} area="admin" />{" "}
-              </span>
-              <div className="flex-1 border-t border-dashed border-ink" />
-            </div>
-
+          </div>
+          {isSuperAdmin && p3 && visibleParts[2] && (
+          <div className="print-a4-sheet print-internal-sheet w-full max-w-[210mm] min-h-[290mm] mx-auto border border-border bg-bg text-ink p-3 sm:p-4 print:border-0 print:p-[5mm] print:break-after-page">
             {/* PART 3: ADMIN, ACCOUNTS & WAREHOUSE MASTER COPY */}
             <div
-              className="print-slip-part print-internal-part border-2 border-ink rounded-[var(--radius-sm)] p-2.5 bg-surface/60 space-y-2"
+              className="print-slip-part print-internal-part border border-border rounded-[var(--radius-sm)] p-3 bg-surface/60 space-y-2"
               style={{
-                minHeight: `${safePart3H * heightScale}mm`,
+                minHeight: `${safePart3H}mm`,
                 display: visibleParts[2] ? undefined : 'none',
               }}
             >
@@ -1034,9 +975,7 @@ export function PrintableSlipsDocument({
                     <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.2 bg-ink text-bg rounded">
                       <LocalizedText source={"PART 3 ·"} area="admin" />{" "}{localizedField(printConfig, "part3TitleBn", locale)}
                     </span>
-                    <span className="text-[9.5px] font-mono font-bold text-ink">
-                      <LocalizedText source={"অর্ডার:"} area="admin" />{" "}{p3.orderNo}
-                    </span>
+                    <PrintOrderIdentity orderNo={p3.orderNo} createdAt={p12.createdAt} locale={locale} />
                     <span className="text-[9px] font-mono text-muted">
                       <LocalizedText source={"· এসক্রো রুল:"} area="admin" />{" "}{localizedField(p3, "estimatedMaturityDaysLabelBn", locale)}
                     </span>
@@ -1044,15 +983,14 @@ export function PrintableSlipsDocument({
                   <p className="text-[9px] text-muted mt-0.5 font-mono">
                     <LocalizedText source={"গ্রাহক:"} area="admin" />{" "}{p3.customerName ?? p12.customerName} (
                     {p3.customerPhone ?? p12.customerPhone}<LocalizedText source={") · সোর্স:"} area="admin" />{' '}
-                    {(p3.orderSource ?? 'storefront').toUpperCase()}{" "}
+                    {p3.orderSource ? p3.orderSource.toUpperCase() : '—'}{" "}
                     <LocalizedText source={"· কল স্ট্যাটাস:"} area="admin" />{' '}
                     {formatCallStatusLabel(p3.callStatus, locale)}{" "}
                     <LocalizedText source={"(চেষ্টা:"} area="admin" />{' '}
                     {p3.callAttempts == null ? '—' : formatLocaleNumber(p3.callAttempts, locale)}
                     <LocalizedText source={") · ঝুঁকি:"} area="admin" />{' '}
                     {formatFraudRiskLabel(p3.fraudRiskTierBn, locale)}{" "}
-                    <LocalizedText source={"(স্কোর:"} area="admin" />{' '}
-                    {p3.addressQualityScore == null ? '—' : formatLocaleNumber(p3.addressQualityScore, locale)}%)
+                    <span> · {locale === 'bn' ? 'ঠিকানা মান:' : 'Address quality:'} {p3.addressQualityScore == null ? '—' : `${formatLocaleNumber(p3.addressQualityScore, locale)}%`}</span>
                     {p3.postCode ? ` · ${locale === 'bn' ? 'পোস্টকোড' : 'Post code'}: ${p3.postCode}` : ''}
                     {p3.recipientCity ? ` · ${p3.recipientCity}→${p3.recipientZone}` : ''}
                     {p3.totalWeightGrams ? ` · ${(p3.totalWeightGrams / 1000).toFixed(2)}kg` : ''}
@@ -1252,6 +1190,11 @@ export function PrintableSlipsDocument({
                     ))}
                   </div>
 
+                  {(p3.paymentSubmissions ?? []).length > 0 && <div className="sm:col-span-12 border border-border p-2 text-[10px] break-words">
+                    <strong>{locale === 'bn' ? 'পেমেন্ট জমা ও যাচাই (অভ্যন্তরীণ)' : 'Payment submissions and review (internal)'}</strong>
+                    {p3.paymentSubmissions?.map((payment, index) => <p key={`${payment.trxId}-${index}`}>{payment.provider ?? '—'} · {payment.trxId} · {formatPoishaToBdt(payment.amountPoisha, locale)} · {payment.status}{payment.reviewNote ? ` · ${payment.reviewNote}` : ''}</p>)}
+                  </div>}
+
                   {/* Right: Order-Level P&L, Delivery, bKash & Net Profit Ledger */}
                   <div className="sm:col-span-7 border border-border rounded-[var(--radius-sm)] p-1.5 bg-bg">
                     <p className="font-bold text-ink uppercase text-[8px] border-b border-border pb-0.5 mb-1">
@@ -1358,9 +1301,9 @@ export function PrintableSlipsDocument({
                 </div>
               </div>
             </div>
-              </>
-            )}
           </div>
+          )}
+          </React.Fragment>
         );
       })}
     </div>
@@ -1372,6 +1315,7 @@ export interface PrintEnginePanelProps {
   isSuperAdmin: boolean;
   isVendor: boolean;
   availableOrderNos: string[];
+  initialSelectedOrderNos?: string[];
   initialPrintConfig: PrintTemplateConfig;
   initialPrintDesign?: PdfDesignConfigDTO;
   initialCourierConfigs?: CourierConfigUI[];
@@ -1381,6 +1325,18 @@ export interface PrintEnginePanelProps {
   onOpenOrder?: (orderNo: string) => void;
   /** Starting tab; the app leaves this out and lands on the queue. */
   initialSubTab?: PrintSubTab;
+}
+
+/** Never replace an unavailable explicit selection with every available order. */
+export function retainAvailablePrintSelection(selected: string[], available: string[]): string[] {
+  const allowed = new Set(available);
+  return selected.filter((orderNo) => allowed.has(orderNo));
+}
+
+export function getDhakaOrderDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 }
 
 export type PrintSubTab = 'queue' | 'templates' | 'history';
@@ -1430,6 +1386,7 @@ export function PrintEnginePanel({
   isSuperAdmin,
   isVendor,
   availableOrderNos,
+  initialSelectedOrderNos,
   initialPrintConfig,
   initialPrintDesign,
   initialCourierConfigs,
@@ -1447,18 +1404,12 @@ export function PrintEnginePanel({
 
   // Print Queue Controls
   const [selectedOrderNos, setSelectedOrderNos] =
-    React.useState<string[]>(availableOrderNos);
+    React.useState<string[]>(initialSelectedOrderNos?.length ? initialSelectedOrderNos : availableOrderNos);
   const [searchQuery, setSearchQuery] = React.useState('');
-  const [visibleParts, setVisibleParts] = React.useState<boolean[]>([
-    true,
-    true,
-    isSuperAdmin,
-  ]);
+  const [orderDate, setOrderDate] = React.useState('');
   const [courierFilter, setCourierFilter] = React.useState<string>('ALL');
   const [sortOption, setSortOption] = React.useState<PrintSortOption>('newest');
-  const [layoutMode, setLayoutMode] = React.useState<'a4_3part' | 'thermal_4x6'>(
-    initialPrintConfig.defaultMode
-  );
+
 
   // Print Slips & Config State
   const [printConfig, setPrintConfig] =
@@ -1485,8 +1436,18 @@ export function PrintEnginePanel({
   const [savingCourier, setSavingCourier] = React.useState(false);
   const [reprintReason, setReprintReason] = React.useState('');
   const [downloadingPdf, setDownloadingPdf] = React.useState(false);
-  const [pdfCopy, setPdfCopy] = React.useState<'customer' | 'full'>('customer');
-  const [pdfFailures, setPdfFailures] = React.useState<Array<{ orderNo: string; error: string }>>([]);
+  const [historyOrder, setHistoryOrder] = React.useState('');
+  const [historyEntries, setHistoryEntries] = React.useState<Array<{ snapshotId: string; version: number; copyType: string; fileName: string; createdAt: string; createdByUsername: string }>>([]);
+  const [historyCursor, setHistoryCursor] = React.useState<{ before: string; beforeId: string } | null>(null);
+  const [historyLoadedOrder, setHistoryLoadedOrder] = React.useState('');
+  const [historyLoading, setHistoryLoading] = React.useState(false);
+  const [historyError, setHistoryError] = React.useState('');
+  const [historySearched, setHistorySearched] = React.useState(false);
+
+  const [pdfFiles, setPdfFiles] = React.useState<Array<{ orderNo: string; name: string; url: string }>>([]);
+  const pdfUrls = React.useRef<string[]>([]);
+  React.useEffect(() => () => { pdfUrls.current.forEach((url) => URL.revokeObjectURL(url)); }, []);
+  const [pdfFailures, setPdfFailures] = React.useState<ExportFailure[]>([]);
   const [pdfProgress, setPdfProgress] = React.useState<
     Array<{ orderNo: string; status: 'queued' | 'rendering' | 'done' | 'failed'; error?: string }>
   >([]);
@@ -1514,7 +1475,6 @@ export function PrintEnginePanel({
 
   React.useEffect(() => {
     if (!isSuperAdmin) {
-      setVisibleParts((parts) => (parts[2] ? [parts[0], parts[1], false] : parts));
       setActiveSubTab((tab) => (tab === 'templates' ? 'queue' : tab));
     }
   }, [isSuperAdmin]);
@@ -1524,39 +1484,36 @@ export function PrintEnginePanel({
     bnRef.current = bn;
   }, [bn]);
 
+  const fetchSlipBatches = async (orders: string[], isBn: boolean) => {
+    const result: OrderPrintSlipBundle[] = [];
+    for (let i = 0; i < orders.length; i += 100) {
+      const res = await fetch('/api/admin/workspace', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ operation: 'generate_print_slips', orderNos: orders.slice(i, i + 100) }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error((!isBn && data.errorEn) || data.errorBn || (isBn ? 'প্রিভিউ লোড করা যায়নি।' : 'Could not load preview.'));
+      result.push(...(data.slips || []));
+    }
+    return result;
+  };
+
   React.useEffect(() => {
-    const orders = (JSON.parse(orderKey) as string[]).slice(0, 100);
-    setSelectedOrderNos((previous) => {
-      const available = new Set(orders);
-      const kept = previous.filter((order) => available.has(order));
-      return kept.length > 0 ? kept : orders;
-    });
+    const orders = JSON.parse(orderKey) as string[];
+    setSelectedOrderNos((previous) => retainAvailablePrintSelection(previous, orders));
     if (!orders.length) {
       setSlips([]);
+      setLoadingSlips(false);
       return;
     }
     const id = ++requestId.current;
     setLoadingSlips(true);
-    fetch('/api/admin/workspace', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ operation: 'generate_print_slips', orderNos: orders }),
-    })
-      .then(async (res) => {
-        const data = await res.json();
-        const isBn = bnRef.current;
-        if (!res.ok || !data.success) {
-          throw new Error(
-            (!isBn && data.errorEn) ||
-              data.errorBn ||
-              (isBn ? 'প্রিভিউ লোড করা যায়নি।' : 'Could not load preview.')
-          );
-        }
-        if (id === requestId.current) setSlips(data.slips || []);
-      })
+    fetchSlipBatches(orders, bnRef.current)
+      .then((result) => { if (id === requestId.current) setSlips(result); })
       .catch((error) => {
         if (id === requestId.current) {
           const isBn = bnRef.current;
+          setSlips([]);
           setFeedback({
             type: 'error',
             message:
@@ -1576,27 +1533,15 @@ export function PrintEnginePanel({
     };
   }, [orderKey]);
 
-  const loadSlips = async (clearFeedback = true) => {
-    const orders = (JSON.parse(orderKey) as string[]).slice(0, 100);
+  const loadSlips = async (keepFeedback = false) => {
+    const orders = JSON.parse(orderKey) as string[];
     if (!orders.length) return;
     const id = ++requestId.current;
     setLoadingSlips(true);
-    if (clearFeedback) setFeedback(null);
+    if (!keepFeedback) setFeedback(null);
     try {
-      const res = await fetch('/api/admin/workspace', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ operation: 'generate_print_slips', orderNos: orders }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(
-          (!bn && data.errorEn) ||
-            data.errorBn ||
-            (bn ? 'প্রিভিউ লোড করা যায়নি।' : 'Could not load preview.')
-        );
-      }
-      if (id === requestId.current) setSlips(data.slips || []);
+      const result = await fetchSlipBatches(orders, bn);
+      if (id === requestId.current) setSlips(result);
     } catch (error) {
       setFeedback({
         type: 'error',
@@ -1650,6 +1595,7 @@ export function PrintEnginePanel({
     const h3 = clampHeightMm(heightDrafts.part3HeightMm, printConfig.part3HeightMm);
     const sanitizedPatch: PrintTemplateConfig = {
       ...printConfig,
+      defaultMode: 'a4_3part',
       part1TitleBn: printConfig.part1TitleBn.trim(),
       part1TitleEn: printConfig.part1TitleEn.trim(),
       part2TitleBn: printConfig.part2TitleBn.trim(),
@@ -1684,7 +1630,6 @@ export function PrintEnginePanel({
         part2HeightMm: String(data.printConfig.part2HeightMm),
         part3HeightMm: String(data.printConfig.part3HeightMm),
       });
-      setLayoutMode(data.printConfig.defaultMode);
       setFeedback({
         type: 'success',
         message: bn ? 'প্রিন্ট সেটিংস সেভ হয়েছে।' : 'Print settings saved.',
@@ -1833,12 +1778,13 @@ export function PrintEnginePanel({
     }
   };
 
-  // The same visible, sorted selection drives every output and the packing target.
+  // Search, courier filter, order date and sort decide which slips exist for this admin.
   const filteredAndSortedSlips = React.useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return slips.filter((slip) => {
       const p = slip.customerAndCourierPart;
       return (courierFilter === 'ALL' || p.courierProvider === courierFilter) &&
+        (!orderDate || getDhakaOrderDate(p.createdAt) === orderDate) &&
         (!query || [p.orderNo, p.customerName, p.customerPhone, p.districtNameBn,
           p.upazilaNameBn, p.trackingCode, p.consignmentId].some((value) => value?.toLowerCase().includes(query)));
     }).sort((a, b) => {
@@ -1850,149 +1796,65 @@ export function PrintEnginePanel({
       if (sortOption === 'district') return pA.districtNameBn.localeCompare(pB.districtNameBn, 'bn');
       return pA.orderNo.localeCompare(pB.orderNo);
     });
-  }, [slips, searchQuery, courierFilter, sortOption]);
+  }, [slips, searchQuery, courierFilter, orderDate, sortOption]);
+
+  // Selection is always taken from what the admin can see, never from hidden rows.
   const activeSlipsToPrint = React.useMemo(
     () => selectedVisibleOrders(filteredAndSortedSlips, selectedOrderNos),
     [filteredAndSortedSlips, selectedOrderNos],
   );
 
-  // Bulk export: each selected order starts on a fresh page inside one PDF.
-  // The stream route reports each order's progress; the PDF arrives in the final event.
-  const handleBulkPdfDownload = async () => {
-    if (downloadingPdf) return;
-    if (loadingSlips || activeSlipsToPrint.length > MAX_PDF_BATCH_ORDERS) {
-      setFeedback({ type: 'error', message: bn ? 'একবারে সর্বোচ্চ ৫০টি দৃশ্যমান অর্ডার বাছুন।' : 'Select at most 50 visible orders per batch.' });
-      return;
-    }
-    const orderNos = pdfBatchOrderNos(activeSlipsToPrint);
-    if (!orderNos.length) {
-      setFeedback({
-        type: 'error',
-        message: bn ? 'কোনো অর্ডার নির্বাচিত হয়নি।' : 'No order selected.',
-      });
+  // The server commits a batch before responding; unknown outcomes require explicit retry.
+  const handleBulkPdfDownload = async (retry = false) => {
+    if (downloadingPdf || !isSuperAdmin) return;
+    const orderNos = retry ? pdfFailures.map((failure) => failure.orderNo) : activeSlipsToPrint.map((slip) => slip.orderNo);
+    if (!orderNos.length) return;
+    if (!reprintReason.trim() && (retry && pdfFailures.some((failure) => failure.kind === 'uncertain') || activeSlipsToPrint.some((slip) => orderNos.includes(slip.orderNo) && (getSlipPrintCount(slip) > 0 || (slip.printEvents?.length ?? 0) > 0)))) {
+      setFeedback({ type: 'error', message: bn ? 'আগে প্রিন্ট হওয়া বা অনিশ্চিত অর্ডারের জন্য পুনর্মুদ্রণের কারণ লিখুন।' : 'Enter a reprint reason for previously printed or uncertain orders.' });
       return;
     }
     setFeedback(null);
+    if (!retry) {
+      pdfUrls.current.forEach((url) => URL.revokeObjectURL(url));
+      pdfUrls.current = [];
+      setPdfFiles([]);
+    }
     setPdfFailures([]);
     setPdfProgress(orderNos.map((orderNo) => ({ orderNo, status: 'queued' as const })));
     setDownloadingPdf(true);
     try {
-      const res = await fetch('/api/admin/print/bulk/stream', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
-        body: JSON.stringify({
-          orderNos,
-          copy: isSuperAdmin ? pdfCopy : 'customer',
-          ...(reprintReason.trim() ? { reprintReason: reprintReason.trim() } : {}),
-        }),
+      const result = await exportOrderPdfs({ orderNos, reprintReason, bn, request: fetch, onProgress: (entry) => setPdfProgress((rows) => rows.map((row) => row.orderNo === entry.orderNo ? entry : row)) });
+      setPdfFailures(result.failures);
+      const links = result.files.map((file) => {
+        const url = URL.createObjectURL(file.blob);
+        pdfUrls.current.push(url);
+        return { orderNo: file.orderNo, name: file.name, url };
       });
-      if (!res.ok || !res.body) {
-        const data = await res.json().catch(() => ({}));
-        if (data.code === 'REPRINT_REASON_REQUIRED') {
-          throw new Error(
-            bn
-              ? 'এক বা একাধিক অর্ডার আগে প্রিন্ট হয়েছে — পুনর্মুদ্রণের কারণ লিখুন।'
-              : 'One or more orders were printed before — enter a reprint reason.',
-          );
-        }
-        setPdfFailures(Array.isArray(data.failures) ? data.failures : []);
-        throw new Error(bn ? 'PDF তৈরি করা সম্ভব হয়নি।' : 'Could not generate the PDFs.');
+      setPdfFiles((previous) => [...previous, ...links]);
+      for (const file of links) {
+        const anchor = document.createElement('a');
+        anchor.href = file.url;
+        anchor.download = file.name;
+        try { document.body.appendChild(anchor); anchor.click(); } catch { /* The individual link remains available. */ }
+        finally { anchor.remove(); }
       }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let finished = false;
-      for (;;) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        buffer += decoder.decode(chunk.value, { stream: true });
-        let newlineIndex = buffer.indexOf('\n');
-        while (newlineIndex >= 0) {
-          const line = buffer.slice(0, newlineIndex).trim();
-          buffer = buffer.slice(newlineIndex + 1);
-          newlineIndex = buffer.indexOf('\n');
-          if (!line) continue;
-          let event: {
-            type?: string;
-            orderNo?: string;
-            status?: 'queued' | 'rendering' | 'done' | 'failed';
-            error?: string;
-            code?: string;
-            pdfFileName?: string;
-            pdfBase64?: string;
-            failures?: Array<{ orderNo: string; error: string }>;
-          };
-          try {
-            event = JSON.parse(line);
-          } catch {
-            continue;
-          }
-          if (event.type === 'progress' && event.orderNo && event.status) {
-            const nextStatus = event.status;
-            setPdfProgress((rows) => {
-              const index = rows.findIndex((row) => row.orderNo === event.orderNo);
-              const entry = {
-                orderNo: event.orderNo as string,
-                status: nextStatus,
-                ...(event.error ? { error: event.error } : {}),
-              };
-              if (index < 0) return [...rows, entry];
-              return rows.map((row, i) => (i === index ? entry : row));
-            });
-          } else if (event.type === 'error') {
-            throw new Error(
-              event.code === 'NO_DOCUMENT_GENERATED'
-                ? bn
-                  ? 'কোনো PDF তৈরি হয়নি।'
-                  : 'No PDF could be generated.'
-                : bn
-                ? 'PDF তৈরি করা সম্ভব হয়নি।'
-                : 'Could not generate the PDFs.',
-            );
-          } else if (event.type === 'done' && event.pdfBase64) {
-            const failures = Array.isArray(event.failures) ? event.failures : [];
-            const binary = atob(event.pdfBase64);
-            const bytes = new Uint8Array(binary.length);
-            for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-            const blob = new Blob([bytes], { type: 'application/pdf' });
-            const fileName = event.pdfFileName ?? 'PB_ORDERS.pdf';
-            const url = URL.createObjectURL(blob);
-            const anchor = document.createElement('a');
-            anchor.href = url;
-            anchor.download = fileName;
-            document.body.appendChild(anchor);
-            anchor.click();
-            anchor.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 10_000);
-            setPdfFailures(failures);
-            setFeedback({
-              type: failures.length > 0 ? 'error' : 'success',
-              message: bn
-                ? `${fileName} ডাউনলোড হয়েছে${failures.length > 0 ? `; ${failures.length}টি অর্ডার বাদ পড়েছে` : ''}।`
-                : `${fileName} downloaded${failures.length > 0 ? `; ${failures.length} order(s) failed` : ''}.`,
-            });
-            finished = true;
-          }
-        }
-      }
-      if (!finished) {
-        throw new Error(bn ? 'স্ট্রিম অসম্পূর্ণ থেকে গেছে।' : 'The progress stream ended early.');
-      }
-      await loadSlips(false);
-      void onRefreshWorkspace();
-    } catch (error) {
-      setFeedback({
-        type: 'error',
-        message: error instanceof Error ? error.message : bn ? 'সংযোগ ব্যর্থ হয়েছে।' : 'Connection failed.',
-      });
-    } finally {
-      setDownloadingPdf(false);
-    }
+      setFeedback({ type: result.failures.length || !links.length ? 'error' : 'success', message: bn
+        ? `${links.length}টি আলাদা PDF প্রস্তুত। ব্রাউজার ডাউনলোড আটকে দিলে নিচের লিংক ব্যবহার করুন।${result.failures.length ? ` ${result.failures.length}টি অর্ডারের অবস্থা নিচে দেখুন।` : ''}`
+        : `${links.length} separate PDFs are ready. If your browser blocks downloads, use the links below.${result.failures.length ? ` See the status of ${result.failures.length} remaining orders below.` : ''}` });
+      void loadSlips(true);
+    } catch {
+      // An unexpected client error may occur after a server commit.
+      setPdfFailures(orderNos.map((orderNo) => ({ orderNo, kind: 'uncertain', error: bn ? 'ফলাফল নিশ্চিত নয়; পুনর্মুদ্রণের কারণ দিয়ে চেষ্টা করুন।' : 'Outcome unknown; retry with a reprint reason.' })));
+      setFeedback({ type: 'error', message: bn ? 'এক্সপোর্টের ফলাফল নিশ্চিত নয়।' : 'Export outcome is unknown.' });
+    } finally { setDownloadingPdf(false); }
   };
 
   // Packaging checklist for the first selected order (packaging staff use this too).
-  const packagingTarget = activeSlipsToPrint[0]?.orderNo ?? '';
+  // Packaging work can start before the slower print-slip fetch finishes: any order the admin
+  // already selected and can see is a valid target, but a filtered-out order never is.
+  const packagingTarget =
+    activeSlipsToPrint[0]?.orderNo ??
+    (slips.length === 0 ? retainAvailablePrintSelection(selectedOrderNos, availableOrderNos)[0] ?? '' : '');
   const storedPackaging =
     packagingDrafts[packagingTarget] ??
     initialPackagingRecords?.find((record) => record.orderNo === packagingTarget);
@@ -2070,6 +1932,28 @@ export function PrintEnginePanel({
     setSelectedOrderNos(allFilteredNos);
   };
 
+  const loadArchivedHistory = async (more = false) => {
+    if (historyLoading || !isSuperAdmin) return;
+    const orderNo = more ? historyLoadedOrder : historyOrder.trim();
+    if (!orderNo || (more && !historyCursor)) return;
+    setHistoryLoading(true);
+    setHistoryError('');
+    if (!more) { setHistoryEntries([]); setHistoryCursor(null); setHistorySearched(false); }
+    try {
+      const params = new URLSearchParams({ orderNo });
+      if (more && historyCursor) { params.set('before', historyCursor.before); params.set('beforeId', historyCursor.beforeId); }
+      const res = await fetch(`/api/admin/print/history?${params}`);
+      const data = await res.json();
+      if (!res.ok || !data.success || !Array.isArray(data.entries)) throw new Error(bn ? 'ইতিহাস লোড করা যায়নি।' : 'Could not load history.');
+      setHistoryEntries((previous) => more ? [...previous, ...data.entries] : data.entries);
+      setHistoryCursor(data.next ?? null);
+      setHistoryLoadedOrder(orderNo);
+      setHistorySearched(true);
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : (bn ? 'ইতিহাস লোড করা যায়নি।' : 'Could not load history.'));
+    } finally { setHistoryLoading(false); }
+  };
+
   const handleDeselectAll = () => {
     setSelectedOrderNos([]);
   };
@@ -2091,20 +1975,12 @@ export function PrintEnginePanel({
       });
   }, [slips]);
 
-  const effectiveVisibleParts = React.useMemo(
-    () => [visibleParts[0], visibleParts[1], isSuperAdmin ? visibleParts[2] : false],
-    [visibleParts, isSuperAdmin]
-  );
+  const effectiveVisibleParts = [true, true, isSuperAdmin];
 
   const handlePrint = async () => {
     if (!activeSlipsToPrint.length || !printableRef.current) return;
-    if (layoutMode === 'a4_3part' && !effectiveVisibleParts.some(Boolean)) {
-      setFeedback({
-        type: 'error',
-        message: bn
-          ? 'প্রিন্ট করার জন্য অন্তত একটি A4 অংশ নির্বাচন করুন।'
-          : 'Select at least one A4 section to print.',
-      });
+    if (activeSlipsToPrint.length > 100) {
+      setFeedback({ type: 'error', message: bn ? 'সরাসরি প্রিন্টে সর্বোচ্চ ১০০টি অর্ডার নির্বাচন করুন, অথবা PDF ডাউনলোড করুন।' : 'Select at most 100 orders for direct print, or download the PDF.' });
       return;
     }
     setLoadingSlips(true);
@@ -2141,7 +2017,6 @@ export function PrintEnginePanel({
       }
       await executeNativeSlipPrint({
         printableEl: printableRef.current,
-        layoutMode,
         locale,
       });
       // Browsers do not report whether the dialog was cancelled or paper was printed.
@@ -2167,14 +2042,6 @@ export function PrintEnginePanel({
     }
   };
 
-  const partOptions: Array<{ index: number; label: string }> = [
-    { index: 0, label: bn ? 'গ্রাহক ইনভয়েস' : 'Customer' },
-    { index: 1, label: bn ? 'কুরিয়ার লেবেল' : 'Courier' },
-    ...(isSuperAdmin
-      ? [{ index: 2, label: bn ? 'অভ্যন্তরীণ কপি' : 'Internal' }]
-      : []),
-  ];
-
   return (
     <section className="space-y-5">
       {/* Top Header & Sub-Tab Navigation Bar (Hidden during native print) */}
@@ -2190,22 +2057,22 @@ export function PrintEnginePanel({
               </span>
               <FunctionInfoBadge
                 locale={locale}
-                titleBn="A4 ৩-পার্ট ইনভয়েস ও ৪×৬ থার্মাল স্টিকার প্রিন্ট ইঞ্জিন"
-                titleEn="A4 3-Part Invoice & 4×6 Thermal Label Print Engine"
-                descriptionBn="অর্ডারের জন্য এক পাতায় ৩-অংশের A4 স্লিপ (১. গ্রাহক ইনভয়েস, ২. কুরিয়ার লেবেল, ৩. অভ্যন্তরীণ প্যাকিং ও হিসাব কপি) অথবা ৪×৬ থার্মাল কুরিয়ার বারকোড স্টিকার প্রিন্ট করার মডিউল।"
-                descriptionEn="Prints 3-part A4 order slips (1. Customer Invoice, 2. Courier Label, 3. Internal Packing & Finance Copy) or 4×6 thermal courier barcode labels."
+                titleBn="দুই পাতার A4 অর্ডার প্রিন্ট"
+                titleEn="Two-page A4 Order Print"
+                descriptionBn="প্রথম পাতায় গ্রাহক ইনভয়েস ও কুরিয়ার স্টিকার; দ্বিতীয় পাতায় সুপার অ্যাডমিনের অভ্যন্তরীণ কপি।"
+                descriptionEn="First page: customer invoice and courier label. Second page: Super Admin internal report."
                 whereItWorksBn="১. প্রিন্ট কিউ: অর্ডার বাছাই করে একসাথে বাল্ক প্রিন্ট বা সিঙ্গেল প্রিন্ট করা যায়। ২. টেম্পলেট সেটিংস: প্রতি অংশের উচ্চতা (mm) ও প্যাকিং চেকলিস্ট কাস্টমাইজ করা যায়। ৩. প্রিন্ট ইতিহাস: কোন অর্ডার কতবার প্রিন্ট হয়েছে (Reprint Warning সহ) তা দেখায়।"
                 whereItWorksEn="1. Print Queue: filters, sorts, and prints single or bulk order slips. 2. Template Settings: customizes part heights (mm) and packing checklist items. 3. Print History: tracks print counts and reprint warnings."
-                onOffBehaviorBn="• কাগজের ধরন 'A4 ইনভয়েস ও লেবেল' রাখলে নিচের চেকবক্স দিয়ে কোন কোন অংশ (গ্রাহক / কুরিয়ার / অভ্যন্তরীণ) প্রিন্ট হবে তা অন/অফ করা যায়। • '৪×৬ থার্মাল কুরিয়ার স্টিকার' বেছে নিলে শুধু বারকোড ও COD সহ কুরিয়ার স্টিকার প্রিন্ট হবে। • গ্রাহক ও কুরিয়ার কপিতে কখনোই ভেন্ডরের কেনা দাম বা প্ল্যাটফর্মের লাভ ছাপা হয় না (Zero-Leak Rule)।"
-                onOffBehaviorEn="• In 'A4 invoice and labels' mode, checkboxes toggle which sections (Customer / Courier / Internal) print on the sheet. • Switching to '4×6 thermal courier label' prints only the barcode + COD sticker. • Customer and courier parts never expose vendor cost or platform margin."
+                onOffBehaviorBn="প্রথম পাতায় গ্রাহক ও কুরিয়ার কপি, দ্বিতীয় পাতায় শুধু সুপার অ্যাডমিনের অভ্যন্তরীণ কপি।"
+                onOffBehaviorEn="The first page contains customer and courier copies; the second is restricted to Super Admin."
                 impactBn="ওয়্যারহাউস প্যাকিং, কুরিয়ার হ্যান্ডওভার এবং ডুপ্লিকেট প্রিন্ট প্রতিরোধে সরাসরি কাজ করে।"
                 impactEn="Streamlines warehouse packing, courier handover, and duplicate-dispatch prevention."
               />
             </h1>
             <p className="text-xs text-muted">
               {bn
-                ? 'অনুমতি অনুযায়ী প্রতিটি কপির জন্য A4 ইনভয়েস বা ৪×৬ কুরিয়ার লেবেল প্রিন্ট করুন।'
-                : 'Print A4 documents or 4×6 courier labels with permission checks for each copy.'}
+                ? 'A4-এ ইনভয়েস ও কুরিয়ার স্টিকার প্রিন্ট করুন; সুপার অ্যাডমিন অভ্যন্তরীণ কপিও পাবেন।'
+                : 'Print the A4 invoice and courier label; Super Admin also receives the internal copy.'}
             </p>
           </div>
 
@@ -2356,11 +2223,7 @@ export function PrintEnginePanel({
                 </p>
               </div>
             </div>
-            <p className="mt-3 text-xs text-muted">
-              {bn
-                ? '৪×৬ থার্মাল: শুধু কুরিয়ার লেবেল। লোগো ও নাম স্টোর ডিজাইন সেটিংস থেকে আসে; পরিবর্তন সেভ করে রিলোড করুন। লোগো লোড না হলে নামের প্রথম অক্ষর দেখাবে। রঙ প্রিন্টার ও প্রিন্ট ডায়ালগের ওপর নির্ভর করে—থার্মাল সাধারণত সাদা-কালো।'
-                : '4×6 thermal: courier label only. Logo and name come from store design settings; save changes and reload. If the logo cannot load, the first letter is used. Colors depend on your printer and print dialog; thermal is usually monochrome.'}
-            </p>
+            <p className="mt-3 text-xs text-muted">{bn ? 'পৃষ্ঠা ১: গ্রাহক ও কুরিয়ার। পৃষ্ঠা ২: শুধু সুপার অ্যাডমিনের অভ্যন্তরীণ কপি।' : 'Page 1: customer and courier. Page 2: Super Admin internal copy.'}</p>
           </div>
 
           <Card surface="bg" padding="md" className="space-y-3 print:hidden">
@@ -2368,30 +2231,19 @@ export function PrintEnginePanel({
               <div>
                 <h2 className="text-sm font-bold text-ink flex items-center gap-2">
                   <FileText className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
-                  {bn ? 'অর্ডার PDF স্টুডিও · এক ফাইলে বাল্ক ডাউনলোড' : 'Order PDF studio · One-file batch download'}
+                  {isSuperAdmin ? (bn ? 'ইনভয়েস ও অভ্যন্তরীণ রিপোর্ট PDF' : 'Invoice and internal report PDF') : (bn ? 'গ্রাহক ইনভয়েস PDF' : 'Customer invoice PDF')}
                 </h2>
                 <p className="mt-1 text-xs text-muted">
-                  {bn
-                    ? 'শুধু দৃশ্যমান নির্বাচিত অর্ডার, প্রিভিউর ক্রমে। গ্রাহক কপিতে অভ্যন্তরীণ তথ্য নেই; পূর্ণ কপি শুধু সুপার অ্যাডমিনের জন্য। বেশি তথ্য হলে অতিরিক্ত পৃষ্ঠা হবে, তথ্য কাটা হবে না। সর্বোচ্চ ৫০টি অর্ডার।'
-                    : 'Visible selected orders only, in preview order. Customer copies exclude internal data; full copies are super-admin only. Long orders continue onto extra pages without clipping. Maximum 50 orders.'}
+                  {isSuperAdmin
+                    ? (bn ? 'ফিল্টারে দেখা নির্বাচিত প্রতিটি অর্ডারের ইনভয়েস ও অভ্যন্তরীণ রিপোর্ট আলাদা PDF হিসেবে ডাউনলোড হবে। ব্রাউজারে একাধিক ডাউনলোডের অনুমতি দিন।' : 'Each selected order matching the filters downloads as a separate invoice and internal report PDF. Allow multiple downloads in your browser.')
+                    : (bn ? 'এই বাল্ক PDF সুবিধা শুধু সুপার অ্যাডমিনের জন্য।' : 'This bulk PDF feature is restricted to super admins.')}
                 </p>
               </div>
               <Badge status="info">
-                {formatLocaleNumber(activeSlipsToPrint.length, locale)}/{formatLocaleNumber(50, locale)}
+                {formatLocaleNumber(activeSlipsToPrint.length, locale)}
               </Badge>
             </div>
-            <fieldset className="flex flex-wrap gap-3 text-xs text-ink">
-              <legend className="mb-1 font-semibold">{bn ? 'PDF কপির ধরন' : 'PDF copy type'}</legend>
-              <label className="inline-flex min-h-[44px] items-center gap-2">
-                <input type="radio" name={`${idPrefix}-pdf-copy`} checked={!isSuperAdmin || pdfCopy === 'customer'} onChange={() => setPdfCopy('customer')} />
-                {bn ? 'গ্রাহক / কুরিয়ার কপি — শেয়ারযোগ্য' : 'Customer / courier copy — shareable'}
-              </label>
-              {isSuperAdmin && <label className="inline-flex min-h-[44px] items-center gap-2">
-                <input type="radio" name={`${idPrefix}-pdf-copy`} checked={pdfCopy === 'full'} onChange={() => setPdfCopy('full')} />
-                {bn ? 'পূর্ণ কপি — গোপন অভ্যন্তরীণ রিপোর্টসহ' : 'Full copy — confidential internal report included'}
-              </label>}
-            </fieldset>
-            {activeSlipsToPrint.length > MAX_PDF_BATCH_ORDERS && <p role="alert" className="text-xs font-semibold text-ink">{bn ? '৫০টির বেশি অর্ডার নির্বাচিত। কম অর্ডার বাছুন; কোনো অর্ডার নীরবে বাদ দেওয়া হবে না।' : 'More than 50 orders selected. Reduce the selection; no orders will be silently omitted.'}</p>}
+            {!isSuperAdmin && <p className="text-xs text-muted">{bn ? 'বাল্ক PDF এক্সপোর্ট শুধু সুপার অ্যাডমিনের জন্য।' : 'Bulk PDF export is restricted to super admins.'}</p>}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <div className="sm:col-span-2">
                 <Input
@@ -2406,7 +2258,7 @@ export function PrintEnginePanel({
                   type="button"
                   variant="primary"
                   size="md"
-                  onClick={handleBulkPdfDownload}
+                  onClick={() => void handleBulkPdfDownload()}
                   disabled={downloadingPdf || loadingSlips || activeSlipsToPrint.length === 0 || activeSlipsToPrint.length > MAX_PDF_BATCH_ORDERS}
                   className="w-full min-h-[44px] lg:min-h-[38px]"
                 >
@@ -2415,15 +2267,15 @@ export function PrintEnginePanel({
                       ? 'PDF তৈরি হচ্ছে…'
                       : 'Building PDFs…'
                     : bn
-                    ? 'PDF ডাউনলোড করুন'
-                    : 'Download PDF'}
+                    ? 'আলাদা PDF ডাউনলোড করুন'
+                    : 'Download separate PDFs'}
                 </Button>
               </div>
             </div>
             {downloadingPdf && pdfProgress.length > 0 && (
               <div className="space-y-1" role="status" aria-live="polite">
                 <p className="text-xs text-muted">
-                  {bn ? 'অর্ডারভিত্তিক অগ্রগতি' : 'Per-order progress'}:{' '}
+                  {bn ? 'সার্ভারে তৈরি ও ইতিহাস সংরক্ষণ শেষে অর্ডারভিত্তিক ফলাফল' : 'Per-order results after server generation and history commit'}:{' '}
                   {pdfProgress.filter((row) => row.status === 'done').length}/{pdfProgress.length}
                 </p>
                 <ul className="max-h-40 overflow-y-auto text-xs text-ink space-y-1">
@@ -2460,14 +2312,25 @@ export function PrintEnginePanel({
                 </ul>
               </div>
             )}
+            {pdfFiles.length > 0 && (
+              <div className="space-y-1 text-xs">
+                <p className="text-muted">{bn ? 'ব্রাউজার ডাউনলোড আটকে দিলে প্রতিটি ফাইল আলাদাভাবে ডাউনলোড করুন (এই পৃষ্ঠা খোলা থাকা পর্যন্ত)।' : 'If downloads are blocked, download each file below (available while this page remains open).'}</p>
+                <ul className="max-h-40 overflow-y-auto space-y-1">
+                  {pdfFiles.map((file) => <li key={file.url}><a className="underline" href={file.url} download={file.name}>{file.orderNo} — {file.name}</a></li>)}
+                </ul>
+              </div>
+            )}
             {pdfFailures.length > 0 && (
+              <div className="space-y-2">
               <ul className="text-xs text-danger space-y-1" role="alert">
                 {pdfFailures.map((failure) => (
                   <li key={`${failure.orderNo}-${failure.error}`}>
-                    <span className="font-mono">{failure.orderNo}</span>: {failure.error}
+                    <span className="font-mono">{failure.orderNo}</span>: {failure.kind === 'uncertain' ? (bn ? 'অনিশ্চিত' : 'Unknown') : failure.kind === 'not_attempted' ? (bn ? 'চেষ্টা হয়নি' : 'Not attempted') : (bn ? 'ব্যর্থ' : 'Failed')} — {failure.error}
                   </li>
                 ))}
               </ul>
+              <Button type="button" variant="secondary" disabled={downloadingPdf} onClick={() => void handleBulkPdfDownload(true)}>{bn ? 'শুধু তালিকাভুক্ত অর্ডার আবার চেষ্টা করুন' : 'Retry listed orders only'}</Button>
+              </div>
             )}
           </Card>
 
@@ -2567,6 +2430,12 @@ export function PrintEnginePanel({
                   />
                 </div>
 
+                <div className="lg:col-span-3">
+                  <label htmlFor={`${idPrefix}-queue-date`} className="block text-xs font-semibold text-ink">{bn ? 'অর্ডারের তারিখ (বাংলাদেশ সময়)' : 'Order date (Bangladesh time)'}</label>
+                  <p className="text-xs text-muted">{bn ? 'তারিখ বদলালে সব অর্ডার আবার নির্বাচন হবে; সার্চ ও কুরিয়ার ফিল্টারও কার্যকর থাকবে।' : 'Changing the date selects all orders again; search and courier filters still apply.'}</p>
+                  <input id={`${idPrefix}-queue-date`} type="date" value={orderDate} onChange={(e) => { setOrderDate(e.target.value); setSelectedOrderNos(slips.map((s) => s.orderNo)); }} className="w-full min-h-[44px] bg-surface border border-border rounded-[var(--radius-sm)] p-2 text-ink" />
+                </div>
+
                 {/* Sort Option */}
                 <div className="flex items-center gap-1.5 bg-surface border border-border rounded-[var(--radius-sm)] px-2 min-h-[44px] lg:min-h-[36px] lg:col-span-3">
                   <label htmlFor={`${idPrefix}-queue-sort`} className="sr-only">
@@ -2617,70 +2486,8 @@ export function PrintEnginePanel({
                   </select>
                 </div>
 
-                {/* Layout Mode Toggle */}
-                <div className="flex items-center gap-1.5 bg-surface border border-border rounded-[var(--radius-sm)] px-2 min-h-[44px] lg:min-h-[36px] lg:col-span-3">
-                  <label htmlFor={`${idPrefix}-queue-layout`} className="sr-only">
-                    {bn ? 'কাগজের ধরন' : 'Paper layout mode'}
-                  </label>
-                  <FileText className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
-                  <select
-                    id={`${idPrefix}-queue-layout`}
-                    value={layoutMode}
-                    onChange={(e) =>
-                      setLayoutMode(e.target.value as 'a4_3part' | 'thermal_4x6')
-                    }
-                    className="w-full min-h-[44px] lg:min-h-[36px] py-1.5 text-base lg:text-xs bg-transparent text-ink font-bold border-0 focus:ring-0 cursor-pointer"
-                  >
-                    <option value="a4_3part">
-                      {bn ? 'A4 ইনভয়েস ও লেবেল' : 'A4 invoice and labels'}
-                    </option>
-                    <option value="thermal_4x6">
-                      {bn ? '৪×৬ থার্মাল কুরিয়ার স্টিকার' : '4×6 thermal courier label'}
-                    </option>
-                  </select>
-                </div>
               </div>
-
-              {layoutMode === 'a4_3part' && (
-                <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs border-t border-border pt-2">
-                  <legend className="text-xs font-semibold text-ink mb-1">
-                    {bn ? 'প্রিন্টের অংশ' : 'Parts to print'}
-                  </legend>
-                  {partOptions.map(({ index, label }) => (
-                    <label
-                      key={index}
-                      className="inline-flex items-center gap-1.5 min-h-[44px] lg:min-h-0 cursor-pointer select-none"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={effectiveVisibleParts[index]}
-                        onChange={(e) =>
-                          setVisibleParts((parts) =>
-                            parts.map((value, i) =>
-                              i === index ? e.target.checked : value
-                            )
-                          )
-                        }
-                        className="accent-ink"
-                      />
-                      <span>{label}</span>
-                    </label>
-                  ))}
-                  {!isSuperAdmin && (
-                    <span className="text-[11px] text-muted">
-                      {bn
-                        ? '(অভ্যন্তরীণ কপি শুধু সুপার অ্যাডমিনের জন্য)'
-                        : '(Internal copy restricted to Super Admin)'}
-                    </span>
-                  )}
-                </fieldset>
-              )}
-
-              <p className="text-xs text-muted">
-                {bn
-                  ? 'প্রতি অর্ডার এক পৃষ্ঠায় ফিট করা হবে। অতি বেশি তথ্য থাকলে লেখা না কেটে পৃথক অংশ প্রিন্ট করতে বলা হবে। ডায়ালগে সঠিক কাগজের আকার ও ১০০% স্কেল বেছে নিন।'
-                  : 'Each order is fitted to one page. If it cannot fit legibly, select fewer parts instead of clipping data. Choose the correct paper size and 100% scale in the print dialog.'}
-              </p>
+              <p className="text-xs text-muted">{isSuperAdmin ? (bn ? 'পৃষ্ঠা ১: ইনভয়েস ও স্টিকার · পৃষ্ঠা ২: অভ্যন্তরীণ সারাংশ। লেনদেন ও কার্যক্রমসহ পূর্ণ রিপোর্টের জন্য PDF ডাউনলোড করুন।' : 'Page 1: invoice and sticker · Page 2: internal summary. Download the PDF for the full report, including transactions and activity.') : (bn ? 'পৃষ্ঠা ১: ইনভয়েস ও স্টিকার' : 'Page 1: invoice and sticker')}. {bn ? 'তথ্য বেশি হলে ধারাবাহিক পাতার জন্য PDF ডাউনলোড করুন।' : 'For lengthy orders, download the PDF for continuation pages.'}</p>
 
               {/* Row 2: Selection Counters & Direct Print Trigger Buttons */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
@@ -2732,19 +2539,11 @@ export function PrintEnginePanel({
                     className="min-h-[44px] lg:min-h-[38px]"
                     onClick={() => void handlePrint()}
                     disabled={
-                      activeSlipsToPrint.length === 0 ||
-                      loadingSlips ||
-                      (layoutMode === 'a4_3part' && !effectiveVisibleParts.some(Boolean))
+                      activeSlipsToPrint.length === 0 || loadingSlips
                     }
                     leftIcon={<Printer className="w-4 h-4" aria-hidden="true" />}
                   >
-                    {layoutMode === 'a4_3part'
-                      ? bn
-                        ? `A4 ইনভয়েস প্রিন্ট (${formatLocaleNumber(activeSlipsToPrint.length, locale)})`
-                        : `Print A4 Slips (${activeSlipsToPrint.length})`
-                      : bn
-                      ? `৪×৬ থার্মাল প্রিন্ট (${formatLocaleNumber(activeSlipsToPrint.length, locale)})`
-                      : `Print 4×6 Thermal (${activeSlipsToPrint.length})`}
+                    {bn ? `A4 প্রিন্ট (${formatLocaleNumber(activeSlipsToPrint.length, locale)})` : `Print A4 (${activeSlipsToPrint.length})`}
                   </Button>
                 </div>
               </div>
@@ -2853,7 +2652,6 @@ export function PrintEnginePanel({
              ==================================================================== */}
           <PrintableSlipsDocument
             slips={activeSlipsToPrint}
-            layoutMode={layoutMode}
             visibleParts={effectiveVisibleParts}
             printConfig={printConfig}
             siteSettings={siteSettings}
@@ -2987,16 +2785,13 @@ export function PrintEnginePanel({
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <label className="block text-sm font-medium text-ink">
                     {bn ? 'বর্ডার মোটা (pt)' : 'Border width (pt)'}
-                    <input
-                      type="number"
+                    <DraftNumberInput
                       min={0}
                       max={1.5}
                       step={0.1}
                       className="mt-1 min-h-[44px] lg:min-h-[38px] w-full text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
                       value={pdfDesign.tableBorderWidthPt}
-                      onChange={(e) =>
-                        setPdfDesign((d) => ({ ...d, tableBorderWidthPt: Number(e.target.value) }))
-                      }
+                      onCommit={(next) => setPdfDesign((d) => ({ ...d, tableBorderWidthPt: next }))}
                     />
                   </label>
                   <label className="block text-sm font-medium text-ink">
@@ -3011,30 +2806,24 @@ export function PrintEnginePanel({
                   </label>
                   <label className="block text-sm font-medium text-ink">
                     {bn ? 'সারির প্যাডিং (pt)' : 'Row padding (pt)'}
-                    <input
-                      type="number"
+                    <DraftNumberInput
                       min={3}
                       max={10}
                       step={1}
                       className="mt-1 min-h-[44px] lg:min-h-[38px] w-full text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
                       value={pdfDesign.rowPaddingPt}
-                      onChange={(e) =>
-                        setPdfDesign((d) => ({ ...d, rowPaddingPt: Number(e.target.value) }))
-                      }
+                      onCommit={(next) => setPdfDesign((d) => ({ ...d, rowPaddingPt: next }))}
                     />
                   </label>
                   <label className="block text-sm font-medium text-ink">
                     {bn ? 'সেকশন গ্যাপ (pt)' : 'Section gap (pt)'}
-                    <input
-                      type="number"
+                    <DraftNumberInput
                       min={8}
                       max={20}
                       step={1}
                       className="mt-1 min-h-[44px] lg:min-h-[38px] w-full text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
                       value={pdfDesign.sectionGapPt}
-                      onChange={(e) =>
-                        setPdfDesign((d) => ({ ...d, sectionGapPt: Number(e.target.value) }))
-                      }
+                      onCommit={(next) => setPdfDesign((d) => ({ ...d, sectionGapPt: next }))}
                     />
                   </label>
                 </div>
@@ -3050,18 +2839,14 @@ export function PrintEnginePanel({
                 </p>
                 <label className="block text-sm font-medium text-ink max-w-xs">
                   {bn ? 'মার্জিনে VAT (%)' : 'VAT on margin (%)'}
-                  <input
-                    type="number"
+                  <DraftNumberInput
                     min={0}
                     max={25}
                     step={0.5}
                     className="mt-1 min-h-[44px] lg:min-h-[38px] w-full text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
                     value={pdfDesign.vatOnMarginBps / 100}
-                    onChange={(e) =>
-                      setPdfDesign((d) => ({
-                        ...d,
-                        vatOnMarginBps: Math.round(Number(e.target.value) * 100),
-                      }))
+                    onCommit={(next) =>
+                      setPdfDesign((d) => ({ ...d, vatOnMarginBps: Math.round(next * 100) }))
                     }
                   />
                 </label>
@@ -3193,7 +2978,6 @@ export function PrintEnginePanel({
                 <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink">
                   {([
                     { key: 'showBusinessHeader', labelBn: 'ব্র্যান্ড হেডার', labelEn: 'Brand header' },
-                    { key: 'showNotes', labelBn: 'গ্রাহকের নোট', labelEn: 'Customer note' },
                     { key: 'showPackaging', labelBn: 'প্যাকেজিং চেকলিস্ট', labelEn: 'Packaging checklist' },
                   ] as const).map((item) => (
                     <label key={item.key} className="flex items-center gap-2 min-h-[44px]">
@@ -3363,42 +3147,13 @@ export function PrintEnginePanel({
               </h2>
               <p className="text-xs text-muted">
                 {bn
-                  ? 'ইনভয়েসের প্রতিটি অংশের শিরোনাম, পেপার সাইজ এবং গ্রাহক ফুটনোট নিয়ন্ত্রণ করুন।'
-                  : 'Configure copy headings, default paper size, height targets, and customer footnotes.'}
+                  ? 'ইনভয়েসের অংশের শিরোনাম ও গ্রাহক ফুটনোট নিয়ন্ত্রণ করুন।'
+                  : 'Configure copy headings, height targets, and customer footnotes.'}
               </p>
             </div>
 
             <form onSubmit={handleSaveTemplateConfig} className="space-y-4">
-              <label
-                htmlFor={`${idPrefix}-tpl-default-mode`}
-                className="block text-sm font-medium text-ink"
-              >
-                {bn ? 'ডিফল্ট কাগজ' : 'Default paper'}
-                <select
-                  id={`${idPrefix}-tpl-default-mode`}
-                  className="block w-full mt-1 min-h-[44px] lg:min-h-[38px] text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
-                  value={printConfig.defaultMode}
-                  onChange={(e) =>
-                    setPrintConfig((p) => ({
-                      ...p,
-                      defaultMode: e.target.value as PrintTemplateConfig['defaultMode'],
-                    }))
-                  }
-                >
-                  <option value="a4_3part">
-                    {bn ? 'A4 — ৩ অংশ' : 'A4 — 3 parts'}
-                  </option>
-                  <option value="thermal_4x6">
-                    {bn ? '৪ × ৬ ইঞ্চি — থার্মাল' : '4 × 6 inch — Thermal'}
-                  </option>
-                </select>
-              </label>
-
-              <p className="text-xs text-muted">
-                {bn
-                  ? 'অংশের উচ্চতা লক্ষ্য হিসেবে ব্যবহৃত হয় (৬০–১২০ মিমি)। তথ্য স্পষ্টভাবে এক পাতায় না ধরলে প্রিন্ট বন্ধ হবে—কম অংশ বেছে আলাদা কপি প্রিন্ট করুন।'
-                  : 'Part heights are targets (60–120 mm). If the content cannot fit legibly on one page, printing stops; select fewer parts and print separate copies.'}
-              </p>
+              <p className="text-xs text-muted">{bn ? 'A4: প্রথম পাতায় ইনভয়েস ও স্টিকার; দ্বিতীয় পাতায় অভ্যন্তরীণ কপি।' : 'A4: invoice and sticker on page 1; internal copy on page 2.'}</p>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <Input
@@ -3597,6 +3352,24 @@ export function PrintEnginePanel({
           id={`${idPrefix}-panel-history`}
           aria-labelledby={`${idPrefix}-tab-history`}
         >
+          {isSuperAdmin && <Card surface="bg" padding="md" className="space-y-3 print:hidden mb-4">
+            <h2 className="font-bold text-ink">{bn ? 'অর্ডারভিত্তিক PDF সংস্করণ' : 'Order PDF versions'}</h2>
+            <p className="text-xs text-muted">{bn ? 'অর্ডার নম্বর দিয়ে সংরক্ষিত PDF তৈরির ইতিহাস দেখুন। এটি PDF ফাইল পুনরুদ্ধার নয়।' : 'Find stored PDF generation history by order number. Original PDF files are not stored here.'}</p>
+            <div className="flex flex-wrap items-end gap-2">
+              <Input label={bn ? 'অর্ডার নম্বর' : 'Order number'} value={historyOrder} maxLength={64} onChange={(e) => setHistoryOrder(e.target.value)} />
+              <Button type="button" disabled={historyLoading || !historyOrder.trim()} onClick={() => void loadArchivedHistory()}>{bn ? 'ইতিহাস খুঁজুন' : 'Find history'}</Button>
+            </div>
+            {historyError && <p role="alert" className="text-xs text-danger">{historyError}</p>}
+            {historySearched && !historyEntries.length && <p className="text-xs text-muted">{bn ? 'এই অর্ডারের কোনো PDF সংস্করণ নেই।' : 'No PDF versions found for this order.'}</p>}
+            {historyEntries.length > 0 && <ul className="space-y-2 text-xs">
+              {historyEntries.map((entry) => <li key={entry.snapshotId} className="rounded border border-border p-2">
+                <p className="font-semibold text-ink">{bn ? 'সংস্করণ' : 'Version'} {entry.version} · {entry.copyType}</p>
+                <p className="break-all text-muted">{entry.fileName}</p>
+                <p className="text-muted">{formatAuditTimestamp(entry.createdAt, locale)} · {entry.createdByUsername}</p>
+              </li>)}
+            </ul>}
+            {historyCursor && <Button type="button" variant="outline" disabled={historyLoading} onClick={() => void loadArchivedHistory(true)}>{bn ? 'আরও দেখুন' : 'Load more'}</Button>}
+          </Card>}
           <Card surface="bg" padding="md" className="space-y-4 print:hidden">
             <div className="border-b border-border pb-2 flex flex-wrap items-center justify-between gap-2">
               <div>

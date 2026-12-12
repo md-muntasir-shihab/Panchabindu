@@ -1,32 +1,16 @@
 'use client';
 
-// src/components/storefront/hero-carousel.tsx
-// Clean, side-by-side auto-rotating editorial hero banner across every device.
-//
-// Keeps copy on the left and imagery on the right from 360px mobile to wide desktop
-// (never stacking vertically), with Framer Motion cross-fade, subtle Ken Burns
-// scale settle, editorial eyebrow kicker, slide counter, and accessible 44x44
-// slide selector controls. Respects `prefers-reduced-motion`.
-//
-// HEIGHT INVARIANT (never regress): the banner box owns its height. Every slide is mounted
-// absolutely inside a box whose height is set by `aspect-ratio` + a container query, and the
-// photo always fills it with `object-cover`. Admin-uploaded photos have wildly different
-// proportions (1376x768, 1312x816, 800x1200 ...), so if the box sized itself from the <img>
-// the text column — and the whole page below it — jumped and flickered on every autoplay tick.
-// The container query keys off the CAROUSEL WIDTH (not the viewport), so the same banner keeps
-// one identical height inside the narrow homepage column and on a wide screen.
+// A fixed-ratio, full-width hero: slide media never determines the layout height.
 
 import * as React from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Link } from 'wouter';
-import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
 import { safeStoreUrl } from '@/lib/storefront/storefront-config';
-import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import type { HeroBannerSlide } from '@/lib/db/repository';
 
-const DEFAULT_ROTATE_MS = 3000;
-const HERO_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
+const DEFAULT_ROTATE_MS = 5000;
 
 export interface HeroCarouselProps {
   banners: HeroBannerSlide[];
@@ -59,9 +43,8 @@ export function HeroCarousel({
     [banners],
   );
   const total = slides.length;
-  const [[index, direction], setSlideState] = React.useState<[number, number]>([0, 1]);
+  const [[index], setSlideState] = React.useState<[number, number]>([0, 1]);
   const [paused, setPaused] = React.useState(false);
-  const [hovered, setHovered] = React.useState(false);
   const [focused, setFocused] = React.useState(false);
   const [pageHidden, setPageHidden] = React.useState(false);
   const carouselRef = React.useRef<HTMLElement>(null);
@@ -89,19 +72,11 @@ export function HeroCarousel({
     [total],
   );
 
-  const goToSlide = React.useCallback(
-    (targetIdx: number) => {
-      if (total <= 1 || targetIdx < 0 || targetIdx >= total) return;
-      setSlideState(([current]) => [targetIdx, targetIdx >= current ? 1 : -1]);
-    },
-    [total],
-  );
-
   const goNext = React.useCallback(() => step(1), [step]);
   const goPrev = React.useCallback(() => step(-1), [step]);
 
   const autoplay =
-    total > 1 && !prefersReducedMotion && !paused && !hovered && !focused && !pageHidden;
+    total > 1 && !prefersReducedMotion && !paused && !focused && !pageHidden;
 
   React.useEffect(() => {
     if (!autoplay) return;
@@ -150,19 +125,14 @@ export function HeroCarousel({
     ? 'হাতে বোনা ঐতিহ্য'
     : 'Handwoven heritage';
 
-  const formatSlideNumber = (num: number) => {
-    const raw = formatLocaleNumber(num, locale);
-    const padChar = locale === 'bn' ? '০' : '0';
-    return raw.length < 2 ? `${padChar}${raw}` : raw;
-  };
-
+  // The focusable carousel pauses autoplay and supports left/right arrow keys.
+  /* eslint-disable jsx-a11y/no-noninteractive-tabindex */
   return (
     <section
       ref={carouselRef}
+      tabIndex={0}
       aria-roledescription="carousel"
       aria-label={ariaLabel}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
       onFocusCapture={() => setFocused(true)}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
@@ -186,191 +156,54 @@ export function HeroCarousel({
         }
         setPaused(false);
       }}
-      className="hero-carousel group/carousel relative overflow-hidden rounded-[18px] sm:rounded-[24px] border border-border bg-surface shadow-[var(--store-shadow-card)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--store-accent)]"
+      onTouchCancel={() => {
+        touchStartX.current = null;
+        swipeDelta.current = 0;
+        setPaused(false);
+      }}
+      className="hero-carousel group/carousel relative overflow-hidden rounded-[18px] sm:rounded-[24px] border border-white/20 bg-[#a00016] text-white shadow-[var(--store-shadow-card)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
     >
-      {/* Permanent side-by-side 2-column split on ALL screen sizes (360px mobile to desktop).
-          The BODY owns the height (width-derived only); both columns are absolutely placed
-          inside it, so neither a taller photo nor a longer headline can resize the banner. */}
       <div className="hero-carousel-body relative w-full">
-        {/* Left: Editorial Copy Column */}
-        <div className="hero-carousel-copy absolute inset-y-0 start-0 z-[1] w-7/12 sm:w-1/2 min-w-0 overflow-hidden p-3.5 sm:p-8 md:p-11 lg:p-14 flex flex-col justify-between gap-3 sm:gap-6">
-          {/* Top Editorial Eyebrow & Slide Counter */}
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <div className="inline-flex items-center gap-2 min-w-0">
-              <span
-                aria-hidden="true"
-                className="h-[1.5px] w-4 sm:w-7 bg-[var(--store-terracotta)] shrink-0"
-              />
-              <span className="font-mono text-[9px] sm:text-[11px] uppercase tracking-[0.12em] sm:tracking-[0.16em] text-[var(--store-terracotta)] font-semibold truncate">
-                {kickerText}
-              </span>
+        <div className="hero-carousel-copy z-[1] flex min-w-0 flex-col">
+          <div className="hero-copy-text min-h-0">
+            <div className="hero-kicker inline-flex items-center gap-2 font-mono uppercase tracking-[0.12em] font-semibold text-white/90">
+              <span aria-hidden="true" className="h-px w-4 sm:w-7 bg-white/70 shrink-0" />
+              <span className="truncate">{kickerText}</span>
             </div>
-            {total > 1 && (
-              <span className="hidden sm:inline-flex items-center gap-1 font-mono text-[11px] text-ink/75 tabular-nums shrink-0">
-                <span className="font-bold text-ink">{formatSlideNumber(activeIndex + 1)}</span>
-                <span aria-hidden="true">/</span>
-                <span>{formatSlideNumber(total)}</span>
-              </span>
-            )}
-          </div>
-
-          {/* Center Animated Copy & Primary Action */}
-          <div className="my-auto py-0.5 sm:py-2">
             <AnimatePresence initial={false} mode="wait">
               <motion.div
                 key={`copy-${active.id}-${locale}`}
-                initial={
-                  prefersReducedMotion
-                    ? false
-                    : { opacity: 0, y: 12, x: direction * 8 }
-                }
-                animate={{ opacity: 1, y: 0, x: 0 }}
-                exit={
-                  prefersReducedMotion
-                    ? { opacity: 0 }
-                    : { opacity: 0, y: -8, x: direction * -8 }
-                }
-                transition={
-                  prefersReducedMotion
-                    ? { duration: 0 }
-                    : { duration: 0.36, ease: HERO_EASE }
-                }
-                className="space-y-2 sm:space-y-4 lg:space-y-5"
+                initial={prefersReducedMotion ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.25 }}
               >
-                <motion.h1
-                  initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={
-                    prefersReducedMotion
-                      ? { duration: 0 }
-                      : { duration: 0.48, delay: 0.03, ease: HERO_EASE }
-                  }
-                  className="font-display font-bold text-[1.1rem] leading-[1.22] tracking-tight text-ink [text-wrap:balance] line-clamp-3 sm:line-clamp-none sm:text-3xl md:text-4xl lg:text-[3.35rem] lg:leading-[1.1]"
-                >
-                  {slideTitle}
-                </motion.h1>
-
-                {slideSubtitle && (
-                  <motion.p
-                    initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={
-                      prefersReducedMotion
-                        ? { duration: 0 }
-                        : { duration: 0.48, delay: 0.09, ease: HERO_EASE }
-                    }
-                    className="max-w-xl text-[11px] leading-[1.52] text-ink/80 line-clamp-2 sm:line-clamp-3 sm:text-sm md:text-base sm:leading-[1.7]"
-                  >
-                    {slideSubtitle}
-                  </motion.p>
-                )}
-
-                {active.ctaHref && safeStoreUrl(active.ctaHref) && (
-                  <motion.div
-                    initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={
-                      prefersReducedMotion
-                        ? { duration: 0 }
-                        : { duration: 0.46, delay: 0.15, ease: HERO_EASE }
-                    }
-                    className="pt-1 sm:pt-2.5"
-                  >
-                    <Link
-                      href={active.ctaHref}
-                      className="group/cta inline-flex min-h-[44px] sm:min-h-[48px] w-fit max-w-full items-center justify-center gap-1.5 sm:gap-2.5 rounded-full bg-[var(--store-accent)] px-4 sm:px-7 py-2 sm:py-3 font-mono text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] sm:tracking-[0.14em] text-white whitespace-nowrap shadow-[var(--store-shadow-card)] transition-[background-color,box-shadow,transform] duration-200 hover:bg-[var(--store-accent-hover)] hover:shadow-[var(--store-shadow-card-hover)] active:scale-[0.98]"
-                    >
-                      <span className="truncate">{ctaLabel}</span>
-                      <ArrowRight
-                        className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 transition-transform duration-200 ease-out group-hover/cta:translate-x-0.5"
-                        aria-hidden="true"
-                      />
-                    </Link>
-                  </motion.div>
-                )}
+                <h1 className="hero-title font-display font-bold tracking-tight text-white">{slideTitle}</h1>
+                {slideSubtitle && <p className="hero-subtitle text-white/90">{slideSubtitle}</p>}
               </motion.div>
             </AnimatePresence>
           </div>
-
-          {/* Bottom Slide Progress & Direct Selector Rail (44x44 touch targets) */}
-          {total > 1 ? (
-            <div
-              role="group"
-              aria-label={locale === 'bn' ? 'ব্যানার স্লাইড নির্বাচন' : 'Choose banner slide'}
-              className="flex items-center gap-1 pt-1 border-t border-border/70 -ml-2"
+          {active.ctaHref && safeStoreUrl(active.ctaHref) && (
+            <Link
+              href={active.ctaHref}
+              className="hero-cta group/cta inline-flex min-h-[44px] w-fit max-w-full items-center justify-center gap-2 rounded-xl bg-[#55c6ba] px-4 sm:px-7 py-2 font-semibold text-xs sm:text-sm text-[#092f30] shadow-[var(--store-shadow-card)] hover:bg-[#82ddd3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
-              {slides.map((slide, idx) => {
-                const isCurrent = idx === activeIndex;
-                const slideName = (locale === 'bn' ? slide.titleBn : slide.titleEn) || `${idx + 1}`;
-                return (
-                  <button
-                    key={slide.id}
-                    type="button"
-                    onClick={() => goToSlide(idx)}
-                    aria-label={
-                      locale === 'bn'
-                        ? `স্লাইড ${formatLocaleNumber(idx + 1, 'bn')}: ${slideName}`
-                        : `Slide ${idx + 1}: ${slideName}`
-                    }
-                    aria-current={isCurrent ? 'true' : undefined}
-                    className="group/dot inline-flex min-w-[44px] min-h-[44px] items-center justify-center px-1.5 cursor-pointer"
-                  >
-                    <span
-                      className={`block h-1.5 rounded-full transition-all duration-300 ${
-                        isCurrent
-                          ? 'w-7 sm:w-9 bg-[var(--store-accent)]'
-                          : 'w-2.5 sm:w-3.5 bg-border group-hover/dot:bg-ink/45'
-                      }`}
-                    />
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="hidden sm:flex items-center gap-2 pt-2 border-t border-border/70 text-[11px] font-mono text-ink/75">
-              <span>
-                {locale === 'bn'
-                  ? 'সরাসরি কারিগর ও উৎপাদনকারী থেকে সংগৃহীত'
-                  : 'Curated directly from regional artisans'}
-              </span>
-            </div>
+              <span className="truncate">{ctaLabel}</span>
+              <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </Link>
           )}
-
-          <span className="sr-only" aria-live={autoplay ? 'off' : 'polite'}>
-            {slideTitle}
-          </span>
+          <span className="sr-only" aria-live={autoplay ? 'off' : 'polite'}>{slideTitle}</span>
         </div>
 
-        {/* Right: framed editorial photo. Fixed-ratio box, so the banner height can never
-            depend on which image the admin uploaded (see HEIGHT INVARIANT above). */}
-        <div className="hero-carousel-media absolute inset-y-0 end-0 w-5/12 sm:w-1/2 overflow-hidden border-l border-border bg-bg">
+        {/* Photos keep an exact 16:9 frame across every device with zero top/bottom cropping. */}
+        <div className="hero-carousel-media overflow-hidden">
           <AnimatePresence initial={false} mode="sync">
             <motion.div
               key={active.id}
-              initial={
-                prefersReducedMotion
-                  ? false
-                  : { opacity: 0, x: direction * 20, scale: 1.07 }
-              }
-              animate={
-                prefersReducedMotion
-                  ? { opacity: 1, x: 0, scale: 1 }
-                  : { opacity: 1, x: 0, scale: 1 }
-              }
-              exit={
-                prefersReducedMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0, x: direction * -14, scale: 1.02 }
-              }
-              transition={
-                prefersReducedMotion
-                  ? { duration: 0 }
-                  : {
-                      opacity: { duration: 0.65, ease: HERO_EASE },
-                      x: { duration: 0.72, ease: HERO_EASE },
-                      scale: { duration: Math.max(ROTATE_MS / 1000, 3.2), ease: [0.16, 1, 0.3, 1] },
-                    }
-              }
+              initial={prefersReducedMotion ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.5 }}
               className="hero-slide-frame absolute inset-0 overflow-hidden will-change-transform"
             >
               {active.imageUrl ? (
@@ -389,32 +222,12 @@ export function HeroCarousel({
               )}
             </motion.div>
           </AnimatePresence>
-
-          {total > 1 && (
-            <>
-              <button
-                type="button"
-                onClick={goPrev}
-                aria-label={locale === 'bn' ? 'আগের ব্যানার' : 'Previous banner'}
-                className="absolute left-2.5 sm:left-3.5 top-1/2 z-10 hidden min-h-[44px] min-w-[44px] h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-bg/95 text-ink opacity-100 shadow-[var(--store-shadow-card)] transition-[opacity,transform,background-color] duration-200 hover:bg-white hover:scale-105 active:scale-95 focus-visible:opacity-100 cursor-pointer sm:flex lg:opacity-0 lg:group-hover/carousel:opacity-100 lg:focus-visible:opacity-100"
-              >
-                <ChevronLeft className="h-5 w-5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={goNext}
-                aria-label={locale === 'bn' ? 'পরের ব্যানার' : 'Next banner'}
-                className="absolute right-2.5 sm:right-3.5 top-1/2 z-10 hidden min-h-[44px] min-w-[44px] h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-bg/95 text-ink opacity-100 shadow-[var(--store-shadow-card)] transition-[opacity,transform,background-color] duration-200 hover:bg-white hover:scale-105 active:scale-95 focus-visible:opacity-100 cursor-pointer sm:flex lg:opacity-0 lg:group-hover/carousel:opacity-100 lg:focus-visible:opacity-100"
-              >
-                <ChevronRight className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </>
-          )}
         </div>
       </div>
     </section>
   );
 }
+/* eslint-enable jsx-a11y/no-noninteractive-tabindex */
 
 /** The photo is a link when the banner has its own image link (admin setting). */
 function HeroSlideImage({
@@ -440,10 +253,10 @@ function HeroSlideImage({
       fetchPriority={eager ? 'high' : 'auto'}
       decoding="async"
       width={1600}
-      height={1000}
+      height={900}
       // `absolute inset-0` is what makes the aspect-ratio box authoritative: a photo that
       // arrives late is painted into an already-correct frame instead of resizing the banner.
-      className="absolute inset-0 h-full w-full object-cover"
+      className="absolute inset-0 h-full w-full object-contain"
       // Intrinsic ratio is intentionally overridden by the fixed frame above.
       style={{ height: '100%', width: '100%' }}
     />

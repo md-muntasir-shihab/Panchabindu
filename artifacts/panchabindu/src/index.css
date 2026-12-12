@@ -19,6 +19,8 @@
   --color-warning: var(--color-warning);
   --color-danger: var(--color-danger);
   --color-info: var(--color-info);
+  --color-success-ink: var(--color-success-ink);
+  --color-warning-ink: var(--color-warning-ink);
   --color-accent: var(--store-accent);
   --color-accent-soft: var(--store-accent-soft);
 
@@ -127,7 +129,7 @@
   --color-danger: #9f1239;
   --color-warning: #92400e;
 }
-.print-a4-sheet, .print-thermal-sheet { background: #fff; color: #172b24; }
+.print-a4-sheet { background: #fff; color: #172b24; }
 .print-brand-mark {
   position: relative; display: inline-flex; width: 34px; height: 34px; flex: none;
   align-items: center; justify-content: center; overflow: hidden;
@@ -143,7 +145,6 @@
 .print-customer-part thead tr { background: #eaf5ee; }
 .print-courier-part .bg-surface { background: #eef6fc; }
 .print-internal-part .bg-surface { background: #fff4df; }
-.print-thermal-sheet { --color-ink: #111; --color-border: #777; --color-muted: #333; --color-surface: #fff; }
 
 /* Checkout is scoped to the storefront; ERP form controls are unaffected. */
 .checkout-page { color: #183127; }
@@ -174,61 +175,65 @@
   .checkout-header-note { padding: .4rem .7rem; }
 }
 
-/* ==========================================================================
-   Hero carousel — height stability
-   The admin uploads photos in every possible proportion, and the banner used to
-   grow/shrink the moment a taller slide mounted: the copy column re-wrapped and
-   the whole homepage below it jumped on every autoplay tick. The banner now
-   derives its height from ONE thing: its own width.
-
-     1. `.hero-carousel-body` is a padding-box whose ratio comes from a container
-        query on `.hero-carousel` (the shop column width, not the viewport).
-     2. `.hero-carousel-copy` and `.hero-carousel-media` are absolutely positioned
-        inside that box, so neither a taller photo nor a longer Bangla headline can
-        feed its height back into the row.
-     3. the <img> is absolute + object-cover, so a late or differently-sized photo
-        paints INTO the frame instead of resizing it.
-
-   Motion (cross-fade + Ken Burns) is still handled by Framer Motion with
-   `useReducedMotion`; CSS here is layout only.
-   ========================================================================== */
+/* The frame height depends only on its width, not on the active slide. */
 .hero-carousel:focus-visible { outline-offset: 3px; }
-
-.hero-carousel {
-  /* The body height depends on layout above it only, never on its own content.
-     `contain: layout` keeps the copy column from feeding height back into the row;
-     paint containment is avoided so the card shadow is not clipped. */
-  contain: layout;
-}
-
-.hero-carousel .hero-carousel-body {
-  /* Fallback for engines without container queries: a plain, fixed ratio. */
-  aspect-ratio: 16 / 7;
-  width: 100%;
-}
-
-@supports (container-type: inline-size) {
-  .hero-carousel { container-type: inline-size; container-name: hero; }
-  /* Phone / narrow shop column: copy needs more room, so the frame is taller. */
-  @container hero (max-width: 639.98px) {
-    .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 13; }
-  }
-  @container hero (min-width: 640px) and (max-width: 1023.98px) {
-    .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 8.5; }
-  }
-  @container hero (min-width: 1024px) {
-    .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 6.6; }
-  }
-}
-
-/* Never let a Ken Burns / parallax transform bleed outside the rounded frame. */
+.hero-carousel { contain: layout; container-type: inline-size; container-name: hero; }
+.hero-carousel .hero-carousel-body { width: 100%; background: #172b22; }
 .hero-carousel .hero-slide-frame { overflow: hidden; }
-.hero-carousel .hero-carousel-media img { object-fit: cover; }
-
-/* Copy is clipped by its own column on extreme text, never by growing the banner. */
-.hero-carousel .hero-carousel-copy { overscroll-behavior: contain; }
-
-/* Text-only slide keeps its centred fallback inside the fixed frame. */
+.hero-carousel .hero-carousel-media { position: relative; overflow: hidden; background: #172b22; }
+.hero-carousel .hero-carousel-media img { object-fit: contain; object-position: center; }
+@container hero (min-width: 1024px) {
+  /* Desktop hero uploads are normalized to 1600 × 900 (16:9) without cropping. */
+  .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 9; }
+  .hero-carousel .hero-carousel-media { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 1; }
+  .hero-carousel .hero-carousel-copy { position: absolute; inset-block: 0; inset-inline-start: 0; width: min(65%, 850px); padding: clamp(24px, 4vw, 64px); gap: 8px; }
+}
+@container hero (max-width: 1023.98px) {
+  /* Stack the full 16:9 artwork above a fixed-height copy panel so tablet & mobile never crop or letterbox. */
+  .hero-carousel .hero-carousel-body { display: flex; flex-direction: column; }
+  .hero-carousel .hero-carousel-media { order: -1; position: relative; inset: auto; width: 100%; aspect-ratio: 16 / 9; flex: none; }
+  .hero-carousel .hero-carousel-copy { position: relative; inset: auto; width: 100%; flex: none; overflow: hidden; }
+}
+@container hero (min-width: 640px) and (max-width: 1023.98px) {
+  .hero-carousel .hero-carousel-copy { height: 232px; padding: 18px 24px; gap: 10px; }
+  .hero-carousel .hero-kicker { font-size: 11px; }
+  .hero-carousel .hero-title { font-size: clamp(22px, 3.2vw, 32px); line-height: 1.2; margin-top: 6px; -webkit-line-clamp: 2; }
+  .hero-carousel .hero-subtitle { font-size: 14px; line-height: 1.45; margin-top: 6px; -webkit-line-clamp: 2; }
+}
+@container hero (max-width: 639.98px) {
+  .hero-carousel .hero-carousel-copy { height: 184px; padding: 14px 16px; gap: 8px; }
+  .hero-carousel .hero-kicker { font-size: 10px; }
+  .hero-carousel .hero-title { font-size: clamp(18px, 5vw, 26px); line-height: 1.2; margin-top: 4px; -webkit-line-clamp: 2; }
+  .hero-carousel .hero-subtitle { font-size: 12px; line-height: 1.4; margin-top: 4px; -webkit-line-clamp: 2; }
+}
+@container hero (max-width: 359.98px) {
+  .hero-carousel .hero-carousel-copy { height: 176px; padding: 12px; gap: 6px; }
+  .hero-carousel .hero-title { font-size: 17px; }
+}
+@container hero (max-width: 639.98px) {
+  /* On phones, keep copy over the artwork instead of stacking it below the image. */
+  .hero-carousel .hero-carousel-body { position: relative; display: block; aspect-ratio: 16 / 10; }
+  .hero-carousel .hero-carousel-media { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; aspect-ratio: auto; }
+  .hero-carousel .hero-carousel-media img { object-fit: cover; object-position: center; }
+  .hero-carousel .hero-carousel-media::after {
+    display: block;
+    background: linear-gradient(0deg, rgba(9,15,12,.88), rgba(9,15,12,.52) 58%, rgba(9,15,12,.08));
+  }
+  .hero-carousel .hero-carousel-copy {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    z-index: 1;
+    width: 100%;
+    height: auto;
+    box-sizing: border-box;
+    overflow: hidden;
+    padding: 14px 16px;
+  }
+}
+@container hero (max-width: 359.98px) {
+  .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 11; }
+}
 .hero-carousel-text-fallback { display: flex; height: 100%; align-items: center; justify-content: center; }
 
 /* ==========================================================================
@@ -307,7 +312,7 @@
    ========================================================================== */
 
 /* --- Tables: a real card, sticky header, row hover, last-row corner clip ---
-   `:not(.print-a4-sheet *)` keeps the A4 invoice / thermal sticker sheets flat and
+   `:not(.print-a4-sheet *)` keeps the A4 order sheets flat and
    paper-coloured — they must print exactly as they render on screen. */
 .admin-theme table:not(.print-a4-sheet table) {
   border-collapse: separate;
@@ -397,8 +402,7 @@
 }
 
 /* Print previews are paper: never inherit the rounded/elevated chrome. */
-.admin-theme .print-a4-sheet,
-.admin-theme .print-thermal-sheet {
+.admin-theme .print-a4-sheet {
   border-radius: 0;
   box-shadow: none;
 }
@@ -410,10 +414,7 @@
 /* Print sheets live inside the admin scope; keep their own type intact. */
 .admin-theme .print-a4-sheet h1,
 .admin-theme .print-a4-sheet h2,
-.admin-theme .print-a4-sheet h3,
-.admin-theme .print-thermal-sheet h1,
-.admin-theme .print-thermal-sheet h2,
-.admin-theme .print-thermal-sheet h3 {
+.admin-theme .print-a4-sheet h3 {
   font-family: var(--font-sans);
   letter-spacing: normal;
   line-height: 1.35;
@@ -491,3 +492,258 @@
   outline-offset: 2px;
 }
 
+/* Storefront refresh: quiet gallery surfaces and a consistent type hierarchy.
+   Scoped to the public store so the ERP, vendor portal and print views stay intact. */
+.storefront-theme {
+  font-family: 'Plus Jakarta Sans', var(--font-noto-bengali), sans-serif;
+  --store-bg: #fcfbf8;
+  --store-surface: #f5f3ee;
+  --store-border: #e6e5dd;
+  --color-bg: var(--store-bg);
+  --color-surface: var(--store-surface);
+  --color-border: var(--store-border);
+}
+.storefront-theme .font-display {
+  font-family: var(--font-display);
+  letter-spacing: -.025em;
+}
+.storefront-header {
+  background: var(--store-bg);
+  border-bottom-color: var(--store-border);
+  box-shadow: none;
+}
+.storefront-main { width: 100%; }
+.storefront-inner > div.max-w-7xl { max-width: 1440px; }
+.storefront-home-content { max-width: 1440px; }
+.storefront-page-intro {
+  background: var(--store-surface);
+  border-color: var(--store-border);
+  border-radius: 22px;
+  padding-block: clamp(2rem, 4vw, 4.5rem);
+}
+.storefront-trust { background: transparent; box-shadow: none; }
+.storefront-trust > div { background: transparent; }
+.storefront-collection > div:nth-child(2) { box-shadow: none; }
+.storefront-theme .store-product-media { box-shadow: none; }
+.storefront-theme .group:hover .store-product-media,
+.storefront-theme .group:focus-within .store-product-media {
+  box-shadow: var(--store-shadow-card);
+}
+.storefront-theme :where(input, textarea, select):not([type="checkbox"]):not([type="radio"]):not([type="range"]) {
+  accent-color: var(--store-accent);
+}
+.storefront-theme :where(button, a) { -webkit-tap-highlight-color: transparent; }
+
+/* Keep tablet artwork fully visible; phones use an overlaid, compact hero composition. */
+.storefront-home { overflow-x: clip; }
+.hero-carousel { border-radius: 0; box-shadow: none; border: 0; }
+.hero-carousel .hero-carousel-media::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgba(9,15,12,.72), rgba(9,15,12,.38) 48%, transparent 100%); }
+@container hero (max-width: 1023.98px) {
+  .hero-carousel .hero-carousel-media::after { display: none; }
+}
+.hero-carousel .hero-copy-text { overflow: hidden; }
+.hero-carousel .hero-kicker { font-size: clamp(8px, .9vw, 12px); }
+.hero-carousel .hero-title { font-size: clamp(18px, 4vw, 58px); line-height: 1.18; margin-top: clamp(4px, 1.5vw, 20px); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.hero-carousel .hero-subtitle { font-size: clamp(11px, 1.2vw, 17px); line-height: 1.5; margin-top: clamp(4px, 1vw, 16px); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.hero-carousel .hero-cta { flex: none; margin-top: auto; }
+@container hero (max-width: 639.98px) {
+  /* Re-enable the legibility overlay that is hidden for the tablet stack layout. */
+  .hero-carousel .hero-carousel-media::after {
+    display: block;
+    background: linear-gradient(0deg, rgba(9,15,12,.88), rgba(9,15,12,.52) 58%, rgba(9,15,12,.08));
+  }
+}
+
+/* Account: gallery-style identity, legible actions and clear section hierarchy.
+   All controls retain their existing state handlers and API requests. */
+.storefront-account { background: var(--store-bg); }
+.account-eyebrow {
+  color: var(--store-terracotta);
+  font-size: .7rem;
+  font-weight: 700;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+}
+.account-intro { border-bottom: 1px solid var(--store-border); padding-bottom: 1.5rem; }
+.account-profile-card {
+  background: #fff;
+  border: 1px solid var(--store-border);
+  border-radius: 20px;
+  box-shadow: var(--store-shadow-card);
+}
+.account-profile-card > [aria-hidden="true"] {
+  width: 4.25rem;
+  height: 4.25rem;
+  background: var(--store-accent);
+  border-radius: 16px;
+}
+.account-stats > div {
+  background: var(--store-surface);
+  border: 0;
+  border-radius: 12px;
+  padding-block: .9rem;
+}
+.account-nav { padding-block: .3rem .65rem; border-bottom: 1px solid var(--store-border); }
+.account-nav button {
+  padding: .6rem .95rem;
+  min-height: 44px;
+  border-radius: 999px;
+  font-family: 'Plus Jakarta Sans', var(--font-noto-bengali), sans-serif;
+  font-size: .78rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.account-nav button[aria-current="page"] {
+  background: var(--store-accent);
+  color: white;
+  opacity: 1;
+}
+.account-nav button[aria-current="page"]::after { display: none; }
+.account-nav button:not([aria-current]):hover { background: var(--store-surface); opacity: 1; }
+.account-content > section,
+.account-content > div > section {
+  border-radius: 20px;
+  border-color: var(--store-border);
+  box-shadow: var(--store-shadow-card);
+}
+.account-content h2,
+.account-content h3 { letter-spacing: -.02em; line-height: 1.3; }
+.account-content input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.account-content select,
+.account-content textarea {
+  border-radius: 12px;
+  min-height: 46px;
+}
+.account-content :where(input, select, textarea):focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--store-accent) 12%, transparent);
+}
+@media (max-width: 639px) {
+  .storefront-trust { grid-template-columns: 1fr 1fr; }
+  .storefront-trust > div { padding: .9rem; }
+  .account-intro { padding-bottom: 1.15rem; }
+  .account-sidebar { position: static; }
+  .account-profile-card { padding: 1.15rem; }
+  .account-nav { gap: .35rem; }
+  .account-nav button { padding-inline: .85rem; white-space: nowrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .storefront-theme .store-product-media,
+  .storefront-theme .account-nav button { transition: none; }
+}
+
+
+/* ==========================================================================
+   Auth portals — admin login, first-login security gate and vendor entry.
+   Same botanical-editorial language as the storefront: cream ground, deep-green
+   ink, serif display headings, mono eyebrow, soft single-hue shadows. Motion
+   is CSS-only — staggered [data-auth-rise] entrances, breathing brand dots and
+   two slow floating tints — and every animation is disabled under
+   prefers-reduced-motion.
+   ========================================================================== */
+.auth-portal {
+  --color-bg: #fdfcf8;
+  --color-surface: #ffffff;
+  --color-border: #e5e2d9;
+  --color-ink: #1b4332;
+  --color-muted: #52685d;
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  background-color: var(--color-bg);
+  color: var(--color-ink);
+}
+
+/* Flat decorative tints (solid colour, no gradient, no blur) that drift slowly. */
+.auth-portal .auth-tint {
+  position: absolute;
+  z-index: -1;
+  border-radius: 999px;
+  pointer-events: none;
+}
+.auth-portal .auth-tint-a {
+  width: min(46vw, 440px);
+  aspect-ratio: 1;
+  top: -170px;
+  right: -130px;
+  background: rgba(27, 67, 50, 0.06);
+  animation: auth-drift-a 16s ease-in-out infinite alternate;
+}
+.auth-portal .auth-tint-b {
+  width: min(38vw, 340px);
+  aspect-ratio: 1;
+  bottom: -150px;
+  left: -110px;
+  background: rgba(168, 74, 40, 0.07);
+  animation: auth-drift-b 21s ease-in-out infinite alternate;
+}
+@keyframes auth-drift-a {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-26px, 20px, 0); }
+}
+@keyframes auth-drift-b {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(22px, -18px, 0); }
+}
+
+/* Staggered entrance: pass data-auth-rise="1|2|3" to order the choreography. */
+.auth-portal [data-auth-rise] {
+  animation: auth-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.auth-portal [data-auth-rise="2"] { animation-delay: 0.08s; }
+.auth-portal [data-auth-rise="3"] { animation-delay: 0.16s; }
+@keyframes auth-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Editorial card: warmer than the workspace default, with a gentle lift cue. */
+.auth-portal .auth-card {
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+}
+.auth-portal .auth-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+/* Inputs warm up on focus; the CTA lifts on hover and settles on press. */
+.auth-portal input {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.auth-portal input:focus-visible {
+  box-shadow: 0 0 0 3px rgba(27, 67, 50, 0.12);
+}
+.auth-portal form button[type="submit"] {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+.auth-portal form button[type="submit"]:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+.auth-portal form button[type="submit"]:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* The service-unavailable notice slides in instead of popping. */
+.auth-portal [data-auth-alert] {
+  animation: auth-alert-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes auth-alert-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-portal [data-auth-rise],
+  .auth-portal [data-auth-alert],
+  .auth-portal .auth-tint {
+    animation: none;
+  }
+  .auth-portal input,
+  .auth-portal form button[type="submit"] {
+    transition: none;
+  }
+}

@@ -298,7 +298,7 @@ export function Phase5ReadinessPanel({
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="underline cursor-pointer text-ink shrink-0"
+            className="underline cursor-pointer text-ink shrink-0 min-h-[44px]"
           >
             {t('বন্ধ করুন', 'Dismiss')}
           </button>
@@ -461,7 +461,7 @@ export function Phase5ReadinessPanel({
                 <button
                   type="button"
                   onClick={() => setAuditCategory('all')}
-                  className={`min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] border text-xs font-medium cursor-pointer transition-colors ${
+                  className={`min-h-[44px] lg:min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] border text-xs font-medium cursor-pointer transition-colors ${
                     auditCategory === 'all'
                       ? 'bg-ink text-bg border-ink'
                       : 'bg-bg text-ink border-border hover:border-ink'
@@ -474,7 +474,7 @@ export function Phase5ReadinessPanel({
                     key={cat}
                     type="button"
                     onClick={() => setAuditCategory(cat)}
-                    className={`min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] border text-xs font-medium uppercase cursor-pointer transition-colors ${
+                    className={`min-h-[44px] lg:min-h-[36px] px-3 py-1 rounded-[var(--radius-sm)] border text-xs font-medium uppercase cursor-pointer transition-colors ${
                       auditCategory === cat
                         ? 'bg-ink text-bg border-ink'
                         : 'bg-bg text-ink border-border hover:border-ink'
@@ -584,7 +584,7 @@ export function Phase5ReadinessPanel({
                   type="button"
                   onClick={() => handleInspectRole(r.slug)}
                   aria-pressed={selectedRoleSlug === r.slug}
-                  className={`min-h-[38px] px-3 py-1.5 rounded-[var(--radius-sm)] border font-semibold cursor-pointer transition-colors ${
+                  className={`min-h-[44px] lg:min-h-[38px] px-3 py-1.5 rounded-[var(--radius-sm)] border font-semibold cursor-pointer transition-colors ${
                     selectedRoleSlug === r.slug
                       ? 'bg-ink text-bg border-ink'
                       : 'bg-bg text-ink border-border hover:border-ink'
@@ -716,7 +716,7 @@ export function Phase5ReadinessPanel({
                     <LocalizedText source="Sanitized Product DTO (" area="admin" />
                     {roleInspection.roleSlug})
                   </h3>
-                  <pre className="text-[11px] font-mono text-ink overflow-auto max-h-96 leading-relaxed">
+                  <pre tabIndex={0} role="region" className="text-[11px] font-mono text-ink overflow-auto max-h-96 leading-relaxed">
                     {JSON.stringify(roleInspection.sanitizedProductPreview, null, 2)}
                   </pre>
                 </div>
@@ -726,7 +726,7 @@ export function Phase5ReadinessPanel({
                     <LocalizedText source="Sanitized Order DTO (" area="admin" />
                     {roleInspection.roleSlug})
                   </h3>
-                  <pre className="text-[11px] font-mono text-ink overflow-auto max-h-96 leading-relaxed">
+                  <pre tabIndex={0} role="region" className="text-[11px] font-mono text-ink overflow-auto max-h-96 leading-relaxed">
                     {JSON.stringify(roleInspection.sanitizedOrderPreview, null, 2)}
                   </pre>
                 </div>
@@ -876,7 +876,7 @@ export function Phase5ReadinessPanel({
                 </div>
               </div>
 
-              <div className="border border-border rounded-[var(--radius-md)] bg-bg overflow-x-auto">
+              <div tabIndex={0} role="region" className="border border-border rounded-[var(--radius-md)] bg-bg overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-border bg-surface text-[11px] font-semibold text-muted">

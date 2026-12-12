@@ -6,7 +6,6 @@
 //   - Module A & N: Smart Order Entry + Orders Grid One-Click & Bulk Action System + Immutable Audit Log
 
 import crypto from 'node:crypto';
-import { cryptoRandomBase36 } from '../security/secure-id';
 import { reconcileOrderReservationRecords, executeOrderStateTransition } from '../inventory/phase3-inventory-order-engine';
 import type {
   CourierProvider,
@@ -19,20 +18,17 @@ import type {
   BdPostServiceType,
   CourierReadinessDTO,
   CustomerDefaultProfileRecord,
-  NextBestActionCode,
   OrderGridRowDTO,
   PathaoItemType,
   Poisha,
 } from '../../types/domain';
 import {
   APPROVED_SYSTEM_ROLES,
-  DEFAULT_ROLE_MODULE_PERMISSIONS,
   assertVendorOwnershipOr404,
   hasModulePermission,
   isFirstLoginGateCleared,
   sanitizeRecordForRole,
   type ActorSecurityContext,
-  type ModulePermissionRule,
   type PermissionModuleKey,
   type SystemRoleSlug,
 } from '../../types/permissions';
@@ -63,10 +59,8 @@ import {
   buildTotpSetupUri,
   checkRateLimit,
   decryptSecretAtRest,
-  deriveSeededUserTotpSecret,
   encryptSecretAtRest,
   generateRecoveryBackupCodes,
-  generateTotpCode,
   generateUniqueTotpSecret,
   hashPassword,
   isAuthBypassEnabled,
@@ -113,6 +107,7 @@ import {
   type SanitizedAdminUserDTO,
 } from './admin-store';
 import { deriveNextBestAction } from './order-next-action';
+import { queueOrderStatusSmsIfEnabled, newOrderStatusEventId } from '../notifications/android-sms-order-status';
 import { readPhase4BStore, writePhase4BStore } from './phase4b-service';
 
 export {
@@ -2287,6 +2282,7 @@ export function updateFullOrderDetails(
   }
   ord.consignmentId = payload.consignmentId?.trim() || null;
   ord.trackingCode = payload.trackingCode?.trim() || null;
+  const orderStatusBeforeFullDetailsEdit = ord.status;
   ord.status = payload.status;
   ord.source = payload.source;
   ord.riskScore = riskResult.riskScore;
@@ -2358,6 +2354,12 @@ export function updateFullOrderDetails(
   });
 
   writeErpState(erpState);
+  queueOrderStatusSmsIfEnabled({
+    orderNo: ord.orderNo,
+    previousStatus: orderStatusBeforeFullDetailsEdit,
+    nextStatus: ord.status,
+    eventId: newOrderStatusEventId('full-details'),
+  });
   if (isPreShipStage) {
     reconcileOrderReservationRecords(ord.orderNo, ctx.username, previousLines);
   }

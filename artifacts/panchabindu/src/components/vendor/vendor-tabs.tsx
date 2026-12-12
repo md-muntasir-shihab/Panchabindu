@@ -29,6 +29,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Badge, Button, Card, EmptyState } from '@/components/ui/primitives';
+import { WeightUnitInput } from '@/components/shared/weight-unit-input';
 import { cn } from '@/lib/utils';
 import { isSafeHttpUrl } from '@/lib/admin/order-management';
 import { localizedFetch } from '@/lib/i18n/localized-fetch';
@@ -1187,7 +1188,14 @@ function ProductEditor({
               <input className={inputClass} placeholder={t('ক্রয়মূল্য ৳', 'Cost ৳')} inputMode="decimal" value={variant.supplierCostPoisha} onChange={(e) => updateVariant(index, { supplierCostPoisha: e.target.value })} required disabled={Boolean(product)} />
               <input className={inputClass} placeholder={t('বিক্রয়মূল্য ৳', 'Retail ৳')} inputMode="decimal" value={variant.salePricePoisha} onChange={(e) => updateVariant(index, { salePricePoisha: e.target.value })} required disabled={Boolean(product)} />
               <div className="flex items-center gap-1">
-                <input className={inputClass} placeholder={t('গ্রাম', 'grams')} inputMode="numeric" value={variant.weightGrams} onChange={(e) => updateVariant(index, { weightGrams: e.target.value.replace(/\D/g, '') })} />
+                <WeightUnitInput
+                  grams={Number(variant.weightGrams) || 0}
+                  onGramsChange={(grams) => updateVariant(index, { weightGrams: String(grams) })}
+                  locale={bn ? 'bn' : 'en'}
+                  ariaLabel={t('ওজন', 'Weight')}
+                  className="flex-1 min-w-0"
+                  inputClassName={inputClass}
+                />
                 {variants.length > 1 && (
                   <button
                     type="button"
@@ -1906,14 +1914,6 @@ export function ProfileTab({
             </p>
           </div>
           <div>
-            <p className="text-[11px] text-muted">{t('কমিশন হার', 'Commission Rate')}</p>
-            <p className="mt-0.5 font-mono font-semibold tabular-nums text-ink">
-              {profile.defaultCommissionBp === null
-                ? t(`গ্লোবাল (${rules.globalDefaultCommissionBp / 100}%)`, `Global (${rules.globalDefaultCommissionBp / 100}%)`)
-                : `${profile.defaultCommissionBp / 100}%`}
-            </p>
-          </div>
-          <div>
             <p className="text-[11px] text-muted">{t('এসক্রো হোল্ড পিরিয়ড', 'Escrow Hold Period')}</p>
             <p className="mt-0.5 font-mono font-semibold tabular-nums text-ink">{num(holdDays)} {t('দিন', 'days')}</p>
           </div>
@@ -2062,11 +2062,11 @@ export function ProfileTab({
               {num(profile.onboardingAnsweredCount)} / {num(profile.onboardingTotalQuestions)} {t('সম্পন্ন', 'answered')}
             </span>
             {profile.onboardingApprovedAt ? (
-              <span className="rounded-full border border-success/35 bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success">
+              <span className="rounded-full border border-success/35 bg-success/10 px-2 py-0.5 text-[11px] font-semibold text-success-ink">
                 {t('আপনি অনুমোদন করেছেন', 'You approved')}
               </span>
             ) : (
-              <span className="rounded-full border border-warning/35 bg-warning/10 px-2 py-0.5 text-[11px] font-semibold text-warning">
+              <span className="rounded-full border border-warning/35 bg-warning/10 px-2 py-0.5 text-[11px] font-semibold text-warning-ink">
                 {t('অনুমোদন বাকি', 'Approval pending')}
               </span>
             )}
