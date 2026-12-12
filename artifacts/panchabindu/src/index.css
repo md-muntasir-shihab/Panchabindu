@@ -530,45 +530,10 @@
 }
 .storefront-theme :where(button, a) { -webkit-tap-highlight-color: transparent; }
 
-/* Crimson editorial campaign: existing admin text/image remain the source of truth.
-   The photo bleeds behind the copy on wide screens, never affecting frame height. */
-.hero-carousel { border-radius: 22px; box-shadow: none; }
-.hero-carousel .hero-carousel-body { background: radial-gradient(circle at 76% 18%, #d82435 0%, #a40019 48%, #870013 100%); }
-.hero-carousel .hero-carousel-copy { background: transparent; }
-.hero-carousel .hero-carousel-media { width: 100%; border: 0; opacity: .82; }
-.hero-carousel .hero-carousel-media::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, #870013 0%, rgba(147,0,20,.97) 29%, rgba(168,0,25,.72) 53%, rgba(168,0,25,.13) 100%); }
-.hero-carousel .hero-carousel-copy { width: min(70%, 890px); padding-left: clamp(1.5rem, 6.5%, 7rem); }
-.hero-carousel .hero-carousel-copy h1 { max-width: 14ch; }
-@container hero (min-width: 1024px) {
-  .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 6.6; }
-}
-@container hero (min-width: 640px) and (max-width: 1023.98px) {
-  .hero-carousel .hero-carousel-copy { width: 72%; padding: 2rem; }
-  .hero-carousel .hero-carousel-media::after { background: linear-gradient(90deg, #870013 0%, rgba(150,0,20,.94) 40%, rgba(160,0,23,.2) 100%); }
-}
-@container hero (max-width: 639.98px) {
-  .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 19; }
-  .hero-carousel .hero-carousel-copy {
-    inset: 0 0 auto 0;
-    width: 100%;
-    height: 66%;
-    padding: 1.25rem 1.35rem;
-    gap: .5rem;
-  }
-  .hero-carousel .hero-carousel-copy h1 { font-size: clamp(1.55rem, 6.4vw, 2.2rem); line-height: 1.16; }
-  .hero-carousel .hero-carousel-copy p { font-size: .78rem; line-height: 1.55; }
-  .hero-carousel .hero-carousel-media {
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    border: 0;
-  }
-  .hero-carousel .hero-carousel-media img { object-position: center 68%; }
-  .hero-carousel .hero-carousel-media::after { background: linear-gradient(180deg, #900018 0%, rgba(145,0,24,.96) 38%, rgba(145,0,24,.78) 65%, rgba(145,0,24,.1) 100%); }
-}
-@container hero (max-width: 359.98px) {
-  .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 23; }
-}
+/* Soft editorial lift — a light single-hue shadow in place of the old crimson campaign fill.
+   The banner sits on the page canvas in its own side-by-side layout (copy left, photo right)
+   and simply floats on a gentle shadow: no gradients, no colour wash, no heavy elevation. */
+.hero-carousel { border-radius: 22px; box-shadow: var(--store-shadow-card), 0 16px 40px rgba(27, 67, 50, 0.07); }
 
 /* Account: gallery-style identity, legible actions and clear section hierarchy.
    All controls retain their existing state handlers and API requests. */
@@ -648,3 +613,118 @@
   .storefront-theme .account-nav button { transition: none; }
 }
 
+
+/* ==========================================================================
+   Auth portals — admin login, first-login security gate and vendor entry.
+   Same botanical-editorial language as the storefront: cream ground, deep-green
+   ink, serif display headings, mono eyebrow, soft single-hue shadows. Motion
+   is CSS-only — staggered [data-auth-rise] entrances, breathing brand dots and
+   two slow floating tints — and every animation is disabled under
+   prefers-reduced-motion.
+   ========================================================================== */
+.auth-portal {
+  --color-bg: #fdfcf8;
+  --color-surface: #ffffff;
+  --color-border: #e5e2d9;
+  --color-ink: #1b4332;
+  --color-muted: #52685d;
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  background-color: var(--color-bg);
+  color: var(--color-ink);
+}
+
+/* Flat decorative tints (solid colour, no gradient, no blur) that drift slowly. */
+.auth-portal .auth-tint {
+  position: absolute;
+  z-index: -1;
+  border-radius: 999px;
+  pointer-events: none;
+}
+.auth-portal .auth-tint-a {
+  width: min(46vw, 440px);
+  aspect-ratio: 1;
+  top: -170px;
+  right: -130px;
+  background: rgba(27, 67, 50, 0.06);
+  animation: auth-drift-a 16s ease-in-out infinite alternate;
+}
+.auth-portal .auth-tint-b {
+  width: min(38vw, 340px);
+  aspect-ratio: 1;
+  bottom: -150px;
+  left: -110px;
+  background: rgba(168, 74, 40, 0.07);
+  animation: auth-drift-b 21s ease-in-out infinite alternate;
+}
+@keyframes auth-drift-a {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-26px, 20px, 0); }
+}
+@keyframes auth-drift-b {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(22px, -18px, 0); }
+}
+
+/* Staggered entrance: pass data-auth-rise="1|2|3" to order the choreography. */
+.auth-portal [data-auth-rise] {
+  animation: auth-rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.auth-portal [data-auth-rise="2"] { animation-delay: 0.08s; }
+.auth-portal [data-auth-rise="3"] { animation-delay: 0.16s; }
+@keyframes auth-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Editorial card: warmer than the workspace default, with a gentle lift cue. */
+.auth-portal .auth-card {
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+}
+.auth-portal .auth-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+/* Inputs warm up on focus; the CTA lifts on hover and settles on press. */
+.auth-portal input {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.auth-portal input:focus-visible {
+  box-shadow: 0 0 0 3px rgba(27, 67, 50, 0.12);
+}
+.auth-portal form button[type="submit"] {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+.auth-portal form button[type="submit"]:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+.auth-portal form button[type="submit"]:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* The service-unavailable notice slides in instead of popping. */
+.auth-portal [data-auth-alert] {
+  animation: auth-alert-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes auth-alert-in {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-portal [data-auth-rise],
+  .auth-portal [data-auth-alert],
+  .auth-portal .auth-tint {
+    animation: none;
+  }
+  .auth-portal input,
+  .auth-portal form button[type="submit"] {
+    transition: none;
+  }
+}

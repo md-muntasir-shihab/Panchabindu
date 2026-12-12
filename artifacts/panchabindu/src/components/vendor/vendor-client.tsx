@@ -388,12 +388,14 @@ export function VendorClient() {
 
   if (!workspace) {
     return (
-      <main lang={bn ? 'bn' : 'en'} className="flex min-h-[100dvh] items-center bg-bg px-4 py-12 text-ink sm:px-6">
+      <main lang={bn ? 'bn' : 'en'} className="auth-portal flex min-h-[100dvh] items-center px-4 py-12 sm:px-6">
+        <div className="auth-tint auth-tint-a" aria-hidden="true" />
+        <div className="auth-tint auth-tint-b" aria-hidden="true" />
         <div className="mx-auto w-full max-w-md space-y-6">
-          <div className="flex items-start justify-between gap-3 border-b border-border pb-5">
+          <div data-auth-rise="1" className="flex items-start justify-between gap-3 border-b border-border pb-5">
             <div>
               <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">PANCHABINDU / VENDOR</p>
-              <h1 className="text-2xl font-bold">{t('ভেন্ডর পোর্টাল', 'Vendor Portal')}</h1>
+              <h1 className="auth-display text-2xl font-bold">{t('ভেন্ডর পোর্টাল', 'Vendor Portal')}</h1>
               <p className="mt-1 text-xs text-muted">{t('আপনার কনসাইনমেন্ট অ্যাকাউন্টে নিরাপদে প্রবেশ করুন', 'Secure access to your consignment workspace')}</p>
             </div>
             <Button variant="outline" size="sm" onClick={toggleLocale}>
@@ -401,7 +403,8 @@ export function VendorClient() {
             </Button>
           </div>
 
-          <Card surface="surface" padding="md" className="space-y-5 border-ink/15 shadow-[0_18px_54px_-32px_rgba(20,40,31,0.42)]">
+          <div data-auth-rise="2">
+            <Card surface="surface" padding="md" className="auth-card space-y-5">
             <h2 className="flex items-center gap-2 text-sm font-bold">
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
               {enrollment
@@ -502,7 +505,8 @@ export function VendorClient() {
                 'Vendor accounts can only reach this panel, never the admin workspace.'
               )}
             </p>
-          </Card>
+            </Card>
+          </div>
         </div>
       </main>
     );
