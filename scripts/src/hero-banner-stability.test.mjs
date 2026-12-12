@@ -1,7 +1,7 @@
 /**
  * Hero banner height stability.
  *
- * The admin uploads photos in every proportion (1376x768, 1312x816, 800x1200 …). The banner used
+ * Legacy photos have every proportion (1376x768, 1312x816, 800x1200 …). The banner used
  * to size its media column from whatever <img> happened to be mounted, so on every autoplay tick
  * the frame grew or shrank, the copy column re-wrapped, and the whole homepage below it jumped.
  *
@@ -41,7 +41,7 @@ function jpegSize(file) {
 }
 
 test('the row height is owned by a ratio box, not by either column', () => {
-  // The body is the only in-flow child; its height comes from the container ratio.
+  // The body is the only in-flow child; its height comes from its fixed ratio.
   assert.match(carousel, /className="hero-carousel-body relative w-full"/);
   assert.match(styles, /\.hero-carousel \.hero-carousel-body \{[^}]*aspect-ratio:/);
   // Both columns are absolutely positioned inside it, so neither can push it taller.
@@ -51,12 +51,9 @@ test('the row height is owned by a ratio box, not by either column', () => {
   assert.match(media, /absolute/);
 });
 
-test('the ratio is defined for every carousel width, not just one breakpoint', () => {
-  const ratios = styles.match(/aspect-ratio: 16 \/ [\d.]+;/g) ?? [];
-  assert.ok(ratios.length >= 3, `expected a phone/tablet/desktop ratio, got ${ratios.length}`);
-  // The ratio keys off the carousel width (a container query), never the viewport.
-  assert.match(styles, /@container hero \(max-width: 639\.98px\)/);
-  assert.match(styles, /@container hero \(min-width: 1024px\)/);
+test('the same 16:9 canvas is used at every width', () => {
+  assert.match(styles, /\.hero-carousel \.hero-carousel-body \{ aspect-ratio: 16 \/ 9;/);
+  assert.equal((styles.match(/\.hero-carousel \.hero-carousel-body \{[^}]*aspect-ratio:/g) ?? []).length, 1);
 });
 
 test('no viewport min-height can reintroduce a content-driven banner height', () => {
@@ -66,16 +63,16 @@ test('no viewport min-height can reintroduce a content-driven banner height', ()
   assert.doesNotMatch(media, /min-h-\[/);
 });
 
-test('the slide photo fills the fixed frame instead of sizing it', () => {
+test('the whole slide photo fits inside the fixed frame instead of sizing it', () => {
   // Absolutely positioned: a late-decoding image paints into the frame, never resizes it.
-  assert.match(carousel, /className="absolute inset-0 h-full w-full object-cover"/);
+  assert.match(carousel, /className="absolute inset-0 h-full w-full object-contain"/);
   // Attached to the <img> element itself, not to some ancestor.
   const imgStart = carousel.indexOf('<img');
   const imgBlock = carousel.slice(imgStart, carousel.indexOf('\n    />', imgStart));
-  assert.match(imgBlock, /className="absolute inset-0 h-full w-full object-cover"/);
+  assert.match(imgBlock, /className="absolute inset-0 h-full w-full object-contain"/);
 });
 
-test('the Ken Burns frame clips its own transform', () => {
+test('the slide frame clips its content', () => {
   assert.match(carousel, /hero-slide-frame absolute inset-0 overflow-hidden/);
   assert.match(styles, /\.hero-carousel \.hero-slide-frame \{ overflow: hidden; \}/);
 });
@@ -96,4 +93,21 @@ test('the seeded banner photos really do have different ratios (the bug was reac
     ratios.size > 1,
     `seed banners must differ in proportion, otherwise this bug is untestable (got ${[...ratios].join(', ')})`,
   );
+});
+
+
+test('autoplay continues on mouse hover and the navigation chrome is absent', () => {
+  assert.match(carousel, /DEFAULT_ROTATE_MS = 5000/);
+  assert.doesNotMatch(carousel, /onMouseEnter|setHovered|ChevronLeft|ChevronRight|formatSlideNumber/);
+  assert.match(carousel, /onTouchCancel/);
+  assert.match(carousel, /tabIndex=\{0\}/);
+});
+
+test('the action has a fixed separate slot and the admin validates the upload', () => {
+  const admin = fs.readFileSync(path.join(root, 'artifacts/panchabindu/src/components/admin/storefront-content-panel.tsx'), 'utf8');
+  const route = fs.readFileSync(path.join(root, 'artifacts/api-server/imported/app/api/admin/brand-media/route.ts'), 'utf8');
+  assert.match(styles, /\.hero-carousel \.hero-cta \{ flex: none; margin-top: auto;/);
+  assert.match(admin, /dimensions.width !== 1600 \|\| dimensions.height !== 900/);
+  assert.match(admin, /form.set\('purpose', 'hero'\)/);
+  assert.match(route, /processHeroImage/);
 });

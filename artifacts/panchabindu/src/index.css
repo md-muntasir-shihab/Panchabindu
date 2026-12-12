@@ -175,61 +175,13 @@
   .checkout-header-note { padding: .4rem .7rem; }
 }
 
-/* ==========================================================================
-   Hero carousel — height stability
-   The admin uploads photos in every possible proportion, and the banner used to
-   grow/shrink the moment a taller slide mounted: the copy column re-wrapped and
-   the whole homepage below it jumped on every autoplay tick. The banner now
-   derives its height from ONE thing: its own width.
-
-     1. `.hero-carousel-body` is a padding-box whose ratio comes from a container
-        query on `.hero-carousel` (the shop column width, not the viewport).
-     2. `.hero-carousel-copy` and `.hero-carousel-media` are absolutely positioned
-        inside that box, so neither a taller photo nor a longer Bangla headline can
-        feed its height back into the row.
-     3. the <img> is absolute + object-cover, so a late or differently-sized photo
-        paints INTO the frame instead of resizing it.
-
-   Motion (cross-fade + Ken Burns) is still handled by Framer Motion with
-   `useReducedMotion`; CSS here is layout only.
-   ========================================================================== */
+/* The image and copy are positioned inside a fixed 16:9 frame; changing
+   slides or loading a legacy image cannot change the page height. */
 .hero-carousel:focus-visible { outline-offset: 3px; }
-
-.hero-carousel {
-  /* The body height depends on layout above it only, never on its own content.
-     `contain: layout` keeps the copy column from feeding height back into the row;
-     paint containment is avoided so the card shadow is not clipped. */
-  contain: layout;
-}
-
-.hero-carousel .hero-carousel-body {
-  /* Fallback for engines without container queries: a plain, fixed ratio. */
-  aspect-ratio: 16 / 7;
-  width: 100%;
-}
-
-@supports (container-type: inline-size) {
-  .hero-carousel { container-type: inline-size; container-name: hero; }
-  /* Phone / narrow shop column: copy needs more room, so the frame is taller. */
-  @container hero (max-width: 639.98px) {
-    .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 13; }
-  }
-  @container hero (min-width: 640px) and (max-width: 1023.98px) {
-    .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 13; }
-  }
-  @container hero (min-width: 1024px) {
-    .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 6.6; }
-  }
-}
-
-/* Never let a Ken Burns / parallax transform bleed outside the rounded frame. */
+.hero-carousel { contain: layout; container-type: inline-size; container-name: hero; }
+.hero-carousel .hero-carousel-body { aspect-ratio: 16 / 9; width: 100%; }
 .hero-carousel .hero-slide-frame { overflow: hidden; }
-.hero-carousel .hero-carousel-media img { object-fit: cover; }
-
-/* Copy is clipped by its own column on extreme text, never by growing the banner. */
-.hero-carousel .hero-carousel-copy { overscroll-behavior: contain; }
-
-/* Text-only slide keeps its centred fallback inside the fixed frame. */
+.hero-carousel .hero-carousel-media img { object-fit: contain; }
 .hero-carousel-text-fallback { display: flex; height: 100%; align-items: center; justify-content: center; }
 
 /* ==========================================================================
@@ -530,44 +482,25 @@
 }
 .storefront-theme :where(button, a) { -webkit-tap-highlight-color: transparent; }
 
-/* Crimson editorial campaign: existing admin text/image remain the source of truth.
-   The photo bleeds behind the copy on wide screens, never affecting frame height. */
-.hero-carousel { border-radius: 22px; box-shadow: none; }
-.hero-carousel .hero-carousel-body { background: radial-gradient(circle at 76% 18%, #d82435 0%, #a40019 48%, #870013 100%); }
-.hero-carousel .hero-carousel-copy { background: transparent; }
-.hero-carousel .hero-carousel-media { width: 100%; border: 0; opacity: .82; }
-.hero-carousel .hero-carousel-media::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgba(9,15,12,.64) 0%, rgba(9,15,12,.42) 29%, rgba(9,15,12,.18) 53%, rgba(9,15,12,.04) 100%); }
-.hero-carousel .hero-carousel-copy { width: min(70%, 890px); padding-left: clamp(1.5rem, 6.5%, 7rem); }
-.hero-carousel .hero-carousel-copy h1 { max-width: 14ch; }
-@container hero (min-width: 1024px) {
-  .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 6.6; }
-}
-@container hero (min-width: 640px) and (max-width: 1023.98px) {
-  .hero-carousel .hero-carousel-copy { width: 72%; padding: 2rem; }
-  .hero-carousel .hero-carousel-media::after { background: linear-gradient(90deg, rgba(9,15,12,.6) 0%, rgba(9,15,12,.38) 40%, rgba(9,15,12,.08) 100%); }
-}
+/* A single 16:9 canvas keeps the entire uploaded image visible on all devices.
+   Copy and CTA have separate slots, so changing text or images cannot move the CTA. */
+.storefront-home { overflow-x: clip; }
+.hero-full-bleed { width: 100vw; position: relative; left: 50%; transform: translateX(-50%); }
+.hero-carousel { border-radius: 0; box-shadow: none; border: 0; }
+.hero-carousel .hero-carousel-body { background: #172b22; }
+.hero-carousel .hero-carousel-media { inset: 0; width: 100%; opacity: 1; background: #172b22; }
+.hero-carousel .hero-carousel-media::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgba(9,15,12,.72), rgba(9,15,12,.38) 48%, transparent 100%); }
+.hero-carousel .hero-carousel-copy { width: min(65%, 850px); padding: clamp(12px, 4vw, 64px); gap: 8px; }
+.hero-carousel .hero-copy-text { overflow: hidden; }
+.hero-carousel .hero-kicker { font-size: clamp(8px, .9vw, 12px); }
+.hero-carousel .hero-title { font-size: clamp(18px, 4vw, 58px); line-height: 1.18; margin-top: clamp(4px, 1.5vw, 20px); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.hero-carousel .hero-subtitle { font-size: clamp(11px, 1.2vw, 17px); line-height: 1.5; margin-top: clamp(4px, 1vw, 16px); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.hero-carousel .hero-cta { flex: none; margin-top: auto; }
 @container hero (max-width: 639.98px) {
-  .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 19; }
-  .hero-carousel .hero-carousel-copy {
-    inset: 0 0 auto 0;
-    width: 100%;
-    height: 66%;
-    padding: 1.25rem 1.35rem;
-    gap: .5rem;
-  }
-  .hero-carousel .hero-carousel-copy h1 { font-size: clamp(1.55rem, 6.4vw, 2.2rem); line-height: 1.16; }
-  .hero-carousel .hero-carousel-copy p { font-size: .78rem; line-height: 1.55; }
-  .hero-carousel .hero-carousel-media {
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    border: 0;
-  }
-  .hero-carousel .hero-carousel-media img { object-position: center 68%; }
-  .hero-carousel .hero-carousel-media::after { background: linear-gradient(180deg, rgba(9,15,12,.6) 0%, rgba(9,15,12,.46) 38%, rgba(9,15,12,.3) 65%, rgba(9,15,12,.05) 100%); }
-}
-@container hero (max-width: 359.98px) {
-  .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 23; }
+  .hero-carousel .hero-carousel-copy { width: 75%; padding: 12px; gap: 4px; }
+  .hero-carousel .hero-title { font-size: clamp(16px, 5vw, 28px); line-height: 1.15; -webkit-line-clamp: 2; }
+  .hero-carousel .hero-subtitle { font-size: 11px; line-height: 1.3; -webkit-line-clamp: 2; }
+  .hero-carousel .hero-kicker { font-size: 8px; }
 }
 
 /* Account: gallery-style identity, legible actions and clear section hierarchy.

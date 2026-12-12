@@ -197,14 +197,14 @@ export function HomepageClient({
       <div className="storefront-home-content max-w-[1600px] mx-auto px-3.5 sm:px-8 lg:px-10 py-4 sm:py-10 pb-8 sm:pb-16 flex flex-col gap-8 sm:gap-16">
         {/* 1. BOTANICAL EDITORIAL HERO (Variation 2) */}
         {browsing && visible('hero') && siteSettings.heroBanners.length > 0 && (
-          <div style={position('hero')}>
+          <div className="hero-full-bleed" style={position('hero')}>
             <HeroCarousel
               banners={siteSettings.heroBanners}
               locale={locale}
               ariaLabel={text('হোমপেজ ব্যানার', 'Homepage banners')}
               ctaFallback={{ bn: 'কালেকশন দেখুন', en: 'Explore Collection' }}
               badgeFallback={{ bn: 'হাতে বোনা ঐতিহ্য', en: 'Handwoven heritage' }}
-              rotateMs={(config.heroRotateSeconds ?? 3) * 1000}
+              rotateMs={(config.heroRotateSeconds ?? 5) * 1000}
             />
           </div>
         )}
