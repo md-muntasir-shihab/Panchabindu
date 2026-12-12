@@ -87,6 +87,12 @@ export interface SuperAdminControlCenterPanelProps {
   notificationEmailLogs?: NotificationEmailLogDTO[];
   onRefreshWorkspace: () => Promise<void>;
   locale?: SupportedLocale;
+  /** Sub-tab requested by a shortcut (for example the dashboard hero-banner tile). */
+  initialTab?: 'storefront' | 'operations' | 'vault' | 'jobs_backups';
+  /** Section inside the storefront editor to open and scroll to (for example 'heroBanners'). */
+  storefrontFocus?: string | null;
+  /** Called once the requested section has been opened, so the parent can clear the request. */
+  onStorefrontFocusHandled?: () => void;
 }
 
 export function SuperAdminControlCenterPanel({
@@ -98,12 +104,22 @@ export function SuperAdminControlCenterPanel({
   notificationEmailLogs = [],
   onRefreshWorkspace,
   locale = 'en',
+  initialTab,
+  storefrontFocus = null,
+  onStorefrontFocusHandled,
 }: SuperAdminControlCenterPanelProps) {
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
   const [controlSubTab, setControlSubTab] = React.useState<
     'storefront' | 'operations' | 'vault' | 'jobs_backups'
-  >('storefront');
+  >(initialTab ?? 'storefront');
+  React.useEffect(() => {
+    if (initialTab) setControlSubTab(initialTab);
+  }, [initialTab]);
+  // A focused section can only live inside the storefront editor.
+  React.useEffect(() => {
+    if (storefrontFocus) setControlSubTab('storefront');
+  }, [storefrontFocus]);
   const [creatingSnapshot, setCreatingSnapshot] = React.useState(false);
   const [feedback, setFeedback] = React.useState<{
     type: 'success' | 'error';
@@ -693,7 +709,12 @@ export function SuperAdminControlCenterPanel({
       {/* SUB-TAB 1: STORE DESIGN, CONTENT & ABOUT PAGE EDITOR */}
       {controlSubTab === 'storefront' && (
         <div className="space-y-6">
-          <StorefrontContentPanel siteSettings={siteSettings} onRefresh={onRefreshWorkspace} />
+          <StorefrontContentPanel
+            siteSettings={siteSettings}
+            onRefresh={onRefreshWorkspace}
+            initialSection={storefrontFocus}
+            onSectionRequestHandled={onStorefrontFocusHandled}
+          />
 
           <Card surface="surface" padding="md" className="space-y-4">
             <div className="border-b border-border pb-3">
