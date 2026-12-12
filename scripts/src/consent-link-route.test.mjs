@@ -31,7 +31,8 @@ const CONSENT = 'pb_analytics_consent=1';
 const PASSWORD = 'Sup3rSecret123';
 
 function signIn(body, cookie) {
-  const headers = { 'content-type': 'application/json' };
+  // The route requires a same-origin Origin header (CSRF guard); browsers always send it.
+  const headers = { 'content-type': 'application/json', origin: 'http://127.0.0.1' };
   if (cookie) headers.cookie = cookie;
   return route.POST(
     new Request('http://127.0.0.1/api/account/orders', {
