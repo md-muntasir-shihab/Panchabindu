@@ -175,11 +175,22 @@
   .checkout-header-note { padding: .4rem .7rem; }
 }
 
-/* The image and copy are positioned inside a fixed 16:9 frame; changing
-   slides or loading a legacy image cannot change the page height. */
+/* The frame height depends only on its width, not on the active slide. */
 .hero-carousel:focus-visible { outline-offset: 3px; }
 .hero-carousel { contain: layout; container-type: inline-size; container-name: hero; }
-.hero-carousel .hero-carousel-body { aspect-ratio: 16 / 9; width: 100%; }
+.hero-carousel .hero-carousel-body { aspect-ratio: 16 / 7; width: 100%; }
+@container hero (min-width: 1024px) {
+  .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 6.6; }
+}
+@container hero (min-width: 640px) and (max-width: 1023.98px) {
+  .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 13; }
+}
+@container hero (max-width: 639.98px) {
+  .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 19; }
+}
+@container hero (max-width: 359.98px) {
+  .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 23; }
+}
 .hero-carousel .hero-slide-frame { overflow: hidden; }
 .hero-carousel .hero-carousel-media img { object-fit: contain; }
 .hero-carousel-text-fallback { display: flex; height: 100%; align-items: center; justify-content: center; }
@@ -482,10 +493,8 @@
 }
 .storefront-theme :where(button, a) { -webkit-tap-highlight-color: transparent; }
 
-/* A single 16:9 canvas keeps the entire uploaded image visible on all devices.
-   Copy and CTA have separate slots, so changing text or images cannot move the CTA. */
+/* Contained images remain fully visible; copy and CTA have separate slots. */
 .storefront-home { overflow-x: clip; }
-.hero-full-bleed { width: 100vw; position: relative; left: 50%; transform: translateX(-50%); }
 .hero-carousel { border-radius: 0; box-shadow: none; border: 0; }
 .hero-carousel .hero-carousel-body { background: #172b22; }
 .hero-carousel .hero-carousel-media { inset: 0; width: 100%; opacity: 1; background: #172b22; }

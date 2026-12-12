@@ -14,7 +14,7 @@ export async function processProductImage(bytes: Uint8Array, name: string, mime:
   return { bytes: data, width: info.width, height: info.height, mime: 'image/webp' as const };
 }
 
-/** Brand hero uploads use the same safe decoding pipeline, with a fixed display canvas. */
+/** Hero uploads use safe decoding and must have the documented 1600 × 900 source size. */
 export async function processHeroImage(bytes: Uint8Array, name: string, mime: string) {
   const processed = await processProductImage(bytes, name, mime);
   if (processed.width !== 1600 || processed.height !== 900) throw new Error('INVALID_HERO_DIMENSIONS');
