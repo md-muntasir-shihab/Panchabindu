@@ -26,7 +26,7 @@ try {
       await page.locator(`#admin-nav-${groupId} button[title="${title}"]`).first().click();
     }
     await navigate('operations', 'Messaging');
-    await main.getByRole('tab', { name: /Logs & History|লগ ও হিস্টোরি/ }).click();
+    await main.getByRole('tab', { name: /Message History|মেসেজ হিস্টোরি/ }).click();
     const phone = main.locator('#history-compose-phone');
     const text = main.locator('#history-composer');
     await phone.fill('01712345678');
@@ -36,6 +36,10 @@ try {
     await main.locator('#history-consent-evidence').fill('Synthetic consent source');
     const sim = main.getByRole('button', { name: /Send via SIM|SIM দিয়ে পাঠান/ });
     assert.equal(await sim.isDisabled(), true, 'no gateway credentials: never permit real send');
+    // Logs is the audit counterpart of History: dispatch rows, SIM lifecycle, automation runs.
+    await main.getByRole('tab', { name: /Logs$|^লগস$/ }).click();
+    await main.getByRole('heading', { name: /Message dispatch log|মেসেজ ডিসপ্যাচ লগ/ }).waitFor();
+    await main.getByRole('tab', { name: /Message History|মেসেজ হিস্টোরি/ }).click();
     await main.getByRole('tab', { name: /Customer Inbox|কাস্টমার ইনবক্স/ }).click();
     await main.getByRole('tab', { name: /Vendor Inbox|ভেন্ডর ইনবক্স/ }).click();
     await navigate('settings', 'Users & Roles');
@@ -80,7 +84,7 @@ try {
   if ((await operations.getAttribute('aria-expanded')) !== 'true') await operations.click();
   await page.locator('#admin-nav-operations button[title="Messaging"]').first().click();
   const main = page.locator('main');
-  await main.getByRole('tab', { name: /Logs & History/ }).click();
+  await main.getByRole('tab', { name: /Message History/ }).click();
   await main.locator('#history-compose-phone').fill('01712345678');
   await main.locator('#history-composer').fill('Synthetic draft only');
   await main.locator('#history-consent-evidence').fill('Synthetic consent source');

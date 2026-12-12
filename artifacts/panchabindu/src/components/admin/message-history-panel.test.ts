@@ -59,7 +59,7 @@ test('preview logs group by phone into chat threads with order history', async (
   assert.match(html, /01712345678/); // normalized thread phone
   assert.match(html, /ORD-1/);
   assert.match(html, /ORD-2/);
-  assert.match(html, /কথোপকথন|লগ ও হিস্টোরি|প্রিভিউ কথোপকথন/);
+  assert.match(html, /প্রিভিউ কথোপকথন/);
 });
 
 test('the custom-message composer is everyone; the Android SIM send is super-admin only', async () => {
@@ -82,7 +82,7 @@ test('empty preview logs show a designed empty state', async () => {
   assert.match(html, /এখনও কোনো মেসেজ লগ নেই/);
 });
 
-test('the hub renders the new Logs & History tab next to customer and vendor inboxes', async () => {
+test('the hub renders History and Logs tabs next to the customer and vendor inboxes', async () => {
   const { MessagingHubPanel } = await import('@/components/admin/messaging-hub-panel');
   const html = renderToStaticMarkup(
     React.createElement(MessagingHubPanel as never, {
@@ -102,5 +102,6 @@ test('the hub renders the new Logs & History tab next to customer and vendor inb
   );
   assert.match(html, /কাস্টমার ইনবক্স/);
   assert.match(html, /ভেন্ডর ইনবক্স/);
-  assert.match(html, /লগ ও হিস্টোরি/);
+  assert.match(html, /মেসেজ হিস্টোরি/);
+  assert.match(html, /লগস/);
 });

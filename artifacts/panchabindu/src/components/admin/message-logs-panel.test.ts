@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+(globalThis as unknown as { React: typeof React }).React = React;
+
+/**
+ * Messaging Hub → লগস (Logs) tab.
+ *
+ * The history tab answers "which number got which message, when"; this tab is the
+ * audit trail beside it: one dispatch row per log (number, order, channel, message,
+ * status, time), the Android SIM lifecycle (Super Admin only) and automation runs.
+ * Nothing in it may claim delivery — a preview log is not proof of sending.
+ */
+
+const inquiry = {
+  id: 'inq-9',
+  name: 'রহিম উদ্দিন',
+  phone: '01712345678',
+  subject: 'ডেলিভারি',
+  message: 'কবে পাব?',
+  status: 'unread' as const,
+  createdAt: '2026-12-01T10:00:00.000Z',
+  priority: 'normal' as const,
+  assignedTo: null,
+  adminNotes: '',
+  revision: 1,
+  activity: [],
+};
+
+const logBase = {
+  eventKey: 'ORDER_SHIPPED' as const,
+  channel: 'wa.me (Free)' as const,
+  deepLinkUrl: '',
+};
+
+const messageLogs = [
+  {
+    ...logBase,
+    id: 'log-1',
+    orderNo: 'ORD-1001',
+    recipientPhone: '8801712345678',
+    renderedMessage: 'প্রিয় রহিম, আপনার অর্ডার ORD-1001 শিপ হয়েছে',
+    status: 'ready_deep_link' as const,
+    createdAt: '2026-12-02T10:00:00.000Z',
+  },
+  {
+    ...logBase,
+    id: 'log-2',
+    orderNo: 'ORD-1002',
+    recipientPhone: '01712345678',
+    renderedMessage: 'প্রিয় রহিম, ORD-1002 পৌঁছানোর পথে',
+    status: 'sent' as const,
+    createdAt: '2026-12-03T10:00:00.000Z',
+  },
+  {
+    ...logBase,
+    id: 'log-3',
+    orderNo: 'ORD-1003',
+    recipientPhone: '01898765432',
+    renderedMessage: 'প্রিয় গ্রাহক, ORD-1003 বাতিল হয়েছে',
+    status: 'blocked_not_connected' as const,
+    createdAt: '2026-12-04T10:00:00.000Z',
+  },
+];
+
+const automationLogs = [
+  {
+    id: 'auto-1',
+    ruleId: 'rule-1',
+    ruleNameBn: 'অর্ডার কনফার্ম রিমাইন্ডার',
+    mode: 'DRY_RUN' as const,
+    sampleOrderNo: 'ORD-1001',
+    conditionMatched: true,
+    outcomeSummaryBn: 'ড্রাই-রান সফল',
+    executedByUsername: 'admin',
+    createdAt: '2026-12-04T09:00:00.000Z',
+  },
+];
+
+async function renderPanel(props: Record<string, unknown> = {}) {
+  const { MessageLogsPanel } = await import('@/components/admin/message-logs-panel');
+  return renderToStaticMarkup(
+    React.createElement(MessageLogsPanel as never, {
+      locale: 'bn',
+      isSuperAdmin: false,
+      messageLogs,
+      inquiries: [inquiry],
+      automationLogs,
+      ...props,
+    })
+  );
+}
+
+test('every dispatch log row carries the number, message and timestamp', async () => {
+  const html = await renderPanel();
+  assert.match(html, /01712345678/); // stored 880... form is normalized to the local number
+  assert.doesNotMatch(html, /8801712345678/);
+  assert.match(html, /ORD-1001/);
+  assert.match(html, /ORD-1002/);
+  assert.match(html, /আপনার অর্ডার ORD-1001 শিপ হয়েছে/);
+  assert.match(html, /wa\.me \(Free\)/);
+  assert.match(html, /প্রিভিউ \(পাঠানো হয়নি\)/);
+  assert.match(html, /পুরোনো রেকর্ড: পাঠানো/);
+  assert.match(html, /সংযোগ নেই/);
+  // The counterpart name is resolved from the customer inbox.
+  assert.match(html, /রহিম উদ্দিন/);
+});
+
+test('the audit tab never claims a preview is proof of delivery', async () => {
+  const html = await renderPanel();
+  assert.match(html, /গ্রহণ মানে ডেলিভারি নয়/);
+  assert.match(html, /প্রিভিউ লগ পাঠানোর প্রমাণ নয়/);
+});
+
+test('an empty log store renders a designed empty state', async () => {
+  const html = await renderPanel({ messageLogs: [], automationLogs: [] });
+  assert.match(html, /এখনও কোনো ডিসপ্যাচ লগ নেই/);
+  assert.match(html, /এখনও কোনো অটোমেশন রান হয়নি/);
+});
+
+test('the Android SIM lifecycle audit is Super Admin only', async () => {
+  const staff = await renderPanel({ isSuperAdmin: false });
+  assert.doesNotMatch(staff, /Android SIM ডিসপ্যাচ অডিট/);
+
+  const admin = await renderPanel({ isSuperAdmin: true });
+  assert.match(admin, /Android SIM ডিসপ্যাচ অডিট/);
+  // Phone/text are never persisted for SIM sends; the UI must say so instead of faking a number.
+  assert.match(admin, /নম্বর ও মেসেজের লেখা সার্ভারে সংরক্ষণ করা হয় না/);
+});
+
+test('automation runs are listed with their mode and never imply live sending', async () => {
+  const html = await renderPanel();
+  assert.match(html, /অটোমেশন রান লগ/);
+  assert.match(html, /অর্ডার কনফার্ম রিমাইন্ডার/);
+  assert.match(html, /ড্রাই-রান/);
+});
+
+test('the messaging hub exposes History and Logs as separate tabs', async () => {
+  const { MessagingHubPanel } = await import('@/components/admin/messaging-hub-panel');
+  const html = renderToStaticMarkup(
+    React.createElement(MessagingHubPanel as never, {
+      locale: 'bn',
+      isSuperAdmin: true,
+      inquiries: [],
+      users: [],
+      vendors: [],
+      availableOrderNos: [],
+      messageTemplates: [],
+      messageLogs: [],
+      automationKillSwitchActive: false,
+      automationRules: [],
+      automationLogs: [],
+      onRefreshWorkspace: async () => undefined,
+    })
+  );
+  assert.match(html, /মেসেজ হিস্টোরি/);
+  assert.match(html, /লগস/);
+});
