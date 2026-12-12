@@ -42,5 +42,9 @@ export function isInstalledApp() {
 }
 
 export function isMobileDevice() {
-  return typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  if (typeof navigator === 'undefined') return false;
+  const userAgent = navigator.userAgent;
+  // iPadOS can advertise a desktop-style Macintosh user agent.
+  return /Android|iPhone|iPad|iPod/i.test(userAgent) ||
+    (/Macintosh/i.test(userAgent) && navigator.maxTouchPoints > 1);
 }

@@ -22,9 +22,9 @@ export function AppInstallPrompt({ locale, afterOrder = false, orderNo, onClose 
     return unsubscribe;
   }, []);
   const mobile = isMobileDevice();
-  // Avoid a persistent install banner in browsers that cannot install this PWA.
-  // iOS has no beforeinstallprompt event; provide its manual home-screen flow.
-  if (!mobile || isInstalledApp() || dismissed || (!ready && !ios && !afterOrder)) return null;
+  // Native install prompts are browser-controlled and may never fire (notably on iOS).
+  // Keep a user-triggered install entry point visible on phones and show manual steps as fallback.
+  if (!mobile || isInstalledApp() || dismissed) return null;
   const bn = locale === 'bn';
   const dismiss = () => { setDismissed(true); onClose?.(); };
   const install = async () => {
