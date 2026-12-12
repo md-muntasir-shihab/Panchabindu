@@ -825,11 +825,20 @@ export function AccountClient({
 
   return (
     <StorefrontShell siteSettings={siteSettings} categories={categories}>
-      <div className="max-w-[1600px] min-w-0 mx-auto px-3.5 sm:px-8 lg:px-10 py-5 sm:py-10 pb-8 md:pb-14">
-        <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-5 sm:gap-8 lg:gap-10 items-start">
+      <div className="account-page max-w-[1440px] min-w-0 mx-auto px-3.5 sm:px-8 lg:px-10 py-6 sm:py-12 pb-10 md:pb-20">
+        <div className="account-intro mb-6 sm:mb-10">
+          <span className="account-eyebrow">{locale === 'bn' ? 'আপনার ব্যক্তিগত স্থান' : 'YOUR PERSONAL SPACE'}</span>
+          <h2 className="font-display text-[2.4rem] sm:text-[3.75rem] font-semibold tracking-tight leading-[1.1] text-ink mt-2">
+            {locale === 'bn' ? 'আমার অ্যাকাউন্ট' : 'Your account'}
+          </h2>
+          <p className="mt-3 text-sm sm:text-base text-muted max-w-xl">
+            {locale === 'bn' ? 'আপনার অর্ডার, পছন্দের পণ্য ও ব্যক্তিগত তথ্য—সব এক জায়গায়।' : 'Your orders, saved pieces and personal details, all in one place.'}
+          </p>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-[300px_minmax(0,1fr)] gap-5 sm:gap-8 lg:gap-10 items-start">
           {/* 1. Left Sidebar Profile Card */}
-          <aside className="lg:sticky lg:top-28 min-w-0">
-            <div className="bg-surface p-4 sm:p-7 rounded-xl border border-border">
+          <aside className="account-sidebar lg:sticky lg:top-28 min-w-0">
+            <div className="account-profile-card bg-surface p-4 sm:p-7 rounded-xl border border-border">
               <div
                 aria-hidden="true"
                 className="w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-accent text-white flex items-center justify-center font-display text-2xl sm:text-3xl font-semibold leading-none mb-3 sm:mb-4 select-none"
@@ -957,7 +966,7 @@ export function AccountClient({
               </div>
 
               {/* 3-Column Stats Grid */}
-              <div className="grid grid-cols-3 gap-2 sm:gap-2.5 mt-4 sm:mt-6 pt-4 sm:pt-5 border-t border-border">
+              <div className="account-stats grid grid-cols-3 gap-2 sm:gap-2.5 mt-4 sm:mt-6 pt-4 sm:pt-5 border-t border-border">
                 <div className="text-center p-2 rounded-lg bg-bg border border-border/70">
                   <span className="block font-display text-xl sm:text-2xl font-semibold text-ink tabular-nums leading-none">
                     {verifiedPhone ? formatPaddedStat(customerOrders.length) : '—'}
@@ -989,11 +998,11 @@ export function AccountClient({
           </aside>
 
           {/* 2. Right Content Shell */}
-          <div className="flex flex-col gap-5 sm:gap-7 min-w-0">
+          <div className="account-content flex flex-col gap-5 sm:gap-7 min-w-0">
             {/* Editorial Underline Tab Navigation */}
             <nav
               aria-label={locale === 'bn' ? 'অ্যাকাউন্ট মেনু' : 'Account navigation'}
-              className="flex gap-5 sm:gap-9 border-b border-border overflow-x-auto scrollbar-none -mx-3.5 px-3.5 sm:mx-0 sm:px-0"
+              className="account-nav flex gap-2 overflow-x-auto scrollbar-none -mx-3.5 px-3.5 sm:mx-0 sm:px-0"
             >
               <button
                 type="button"

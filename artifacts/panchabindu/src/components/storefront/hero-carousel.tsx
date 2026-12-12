@@ -19,7 +19,7 @@
 import * as React from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Link } from 'wouter';
-import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, Sparkles, ShieldCheck, Truck } from 'lucide-react';
 import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
 import { safeStoreUrl } from '@/lib/storefront/storefront-config';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
@@ -186,7 +186,7 @@ export function HeroCarousel({
         }
         setPaused(false);
       }}
-      className="hero-carousel group/carousel relative overflow-hidden rounded-[18px] sm:rounded-[24px] border border-border bg-surface shadow-[var(--store-shadow-card)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--store-accent)]"
+      className="hero-carousel group/carousel relative overflow-hidden rounded-[18px] sm:rounded-[24px] border border-white/20 bg-[#a00016] text-white shadow-[var(--store-shadow-card)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
     >
       {/* Permanent side-by-side 2-column split on ALL screen sizes (360px mobile to desktop).
           The BODY owns the height (width-derived only); both columns are absolutely placed
@@ -199,15 +199,15 @@ export function HeroCarousel({
             <div className="inline-flex items-center gap-2 min-w-0">
               <span
                 aria-hidden="true"
-                className="h-[1.5px] w-4 sm:w-7 bg-[var(--store-terracotta)] shrink-0"
+                className="h-[1.5px] w-4 sm:w-7 bg-white/70 shrink-0"
               />
-              <span className="font-mono text-[9px] sm:text-[11px] uppercase tracking-[0.12em] sm:tracking-[0.16em] text-[var(--store-terracotta)] font-semibold truncate">
+              <span className="font-mono text-[9px] sm:text-[11px] uppercase tracking-[0.12em] sm:tracking-[0.16em] text-white/90 font-semibold truncate">
                 {kickerText}
               </span>
             </div>
             {total > 1 && (
-              <span className="hidden sm:inline-flex items-center gap-1 font-mono text-[11px] text-ink/75 tabular-nums shrink-0">
-                <span className="font-bold text-ink">{formatSlideNumber(activeIndex + 1)}</span>
+              <span className="hidden sm:inline-flex items-center gap-1 font-mono text-[11px] text-white/75 tabular-nums shrink-0">
+                <span className="font-bold text-white">{formatSlideNumber(activeIndex + 1)}</span>
                 <span aria-hidden="true">/</span>
                 <span>{formatSlideNumber(total)}</span>
               </span>
@@ -245,7 +245,7 @@ export function HeroCarousel({
                       ? { duration: 0 }
                       : { duration: 0.48, delay: 0.03, ease: HERO_EASE }
                   }
-                  className="font-display font-bold text-[1.1rem] leading-[1.22] tracking-tight text-ink [text-wrap:balance] line-clamp-3 sm:line-clamp-none sm:text-3xl md:text-4xl lg:text-[3.35rem] lg:leading-[1.1]"
+                  className="font-display font-bold text-[1.1rem] leading-[1.22] tracking-tight text-white [text-wrap:balance] line-clamp-3 sm:line-clamp-none sm:text-3xl md:text-4xl lg:text-[3.35rem] lg:leading-[1.1]"
                 >
                   {slideTitle}
                 </motion.h1>
@@ -259,7 +259,7 @@ export function HeroCarousel({
                         ? { duration: 0 }
                         : { duration: 0.48, delay: 0.09, ease: HERO_EASE }
                     }
-                    className="max-w-xl text-[11px] leading-[1.52] text-ink/80 line-clamp-2 sm:line-clamp-3 sm:text-sm md:text-base sm:leading-[1.7]"
+                    className="max-w-xl text-[11px] leading-[1.52] text-white/90 line-clamp-2 sm:line-clamp-3 sm:text-sm md:text-base sm:leading-[1.7]"
                   >
                     {slideSubtitle}
                   </motion.p>
@@ -278,7 +278,7 @@ export function HeroCarousel({
                   >
                     <Link
                       href={active.ctaHref}
-                      className="group/cta inline-flex min-h-[44px] sm:min-h-[48px] w-fit max-w-full items-center justify-center gap-1.5 sm:gap-2.5 rounded-full bg-[var(--store-accent)] px-4 sm:px-7 py-2 sm:py-3 font-mono text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.08em] sm:tracking-[0.14em] text-white whitespace-nowrap shadow-[var(--store-shadow-card)] transition-[background-color,box-shadow,transform] duration-200 hover:bg-[var(--store-accent-hover)] hover:shadow-[var(--store-shadow-card-hover)] active:scale-[0.98]"
+                      className="group/cta inline-flex min-h-[44px] sm:min-h-[48px] w-fit max-w-full items-center justify-center gap-1.5 sm:gap-2.5 rounded-xl bg-[#55c6ba] px-4 sm:px-7 py-2 sm:py-3 font-semibold text-[11px] sm:text-sm text-[#092f30] whitespace-nowrap shadow-[var(--store-shadow-card)] transition-[background-color,box-shadow,transform] duration-200 hover:bg-[#82ddd3] hover:shadow-[var(--store-shadow-card-hover)] active:scale-[0.98]"
                     >
                       <span className="truncate">{ctaLabel}</span>
                       <ArrowRight
@@ -292,12 +292,18 @@ export function HeroCarousel({
             </AnimatePresence>
           </div>
 
+          <div className="hero-assurances hidden items-center gap-4 text-[10px] font-medium text-white/90 lg:flex">
+            <span className="inline-flex items-center gap-1"><ShieldCheck className="h-3.5 w-3.5" />{locale === 'bn' ? 'যাচাইকৃত পণ্য' : 'Genuine craft'}</span>
+            <span className="inline-flex items-center gap-1"><Truck className="h-3.5 w-3.5" />{locale === 'bn' ? 'সারাদেশে ডেলিভারি' : 'Nationwide delivery'}</span>
+            <span className="inline-flex items-center gap-1"><Sparkles className="h-3.5 w-3.5" />{locale === 'bn' ? 'দেশীয় কারিগর' : 'Local artisans'}</span>
+          </div>
+
           {/* Bottom Slide Progress & Direct Selector Rail (44x44 touch targets) */}
           {total > 1 ? (
             <div
               role="group"
               aria-label={locale === 'bn' ? 'ব্যানার স্লাইড নির্বাচন' : 'Choose banner slide'}
-              className="flex items-center gap-1 pt-1 border-t border-border/70 -ml-2"
+              className="flex items-center gap-1 pt-1 border-t border-white/30 -ml-2"
             >
               {slides.map((slide, idx) => {
                 const isCurrent = idx === activeIndex;
@@ -318,8 +324,8 @@ export function HeroCarousel({
                     <span
                       className={`block h-1.5 rounded-full transition-all duration-300 ${
                         isCurrent
-                          ? 'w-7 sm:w-9 bg-[var(--store-accent)]'
-                          : 'w-2.5 sm:w-3.5 bg-border group-hover/dot:bg-ink/45'
+                          ? 'w-7 sm:w-9 bg-[#55c6ba]'
+                          : 'w-2.5 sm:w-3.5 bg-white/50 group-hover/dot:bg-white'
                       }`}
                     />
                   </button>
@@ -327,13 +333,7 @@ export function HeroCarousel({
               })}
             </div>
           ) : (
-            <div className="hidden sm:flex items-center gap-2 pt-2 border-t border-border/70 text-[11px] font-mono text-ink/75">
-              <span>
-                {locale === 'bn'
-                  ? 'সরাসরি কারিগর ও উৎপাদনকারী থেকে সংগৃহীত'
-                  : 'Curated directly from regional artisans'}
-              </span>
-            </div>
+            <div aria-hidden="true" className="hidden sm:block h-px w-full bg-border/70" />
           )}
 
           <span className="sr-only" aria-live={autoplay ? 'off' : 'polite'}>
@@ -343,7 +343,7 @@ export function HeroCarousel({
 
         {/* Right: framed editorial photo. Fixed-ratio box, so the banner height can never
             depend on which image the admin uploaded (see HEIGHT INVARIANT above). */}
-        <div className="hero-carousel-media absolute inset-y-0 end-0 w-5/12 sm:w-1/2 overflow-hidden border-l border-border bg-bg">
+        <div className="hero-carousel-media absolute inset-y-0 end-0 w-5/12 sm:w-1/2 overflow-hidden bg-[#ad001a]">
           <AnimatePresence initial={false} mode="sync">
             <motion.div
               key={active.id}

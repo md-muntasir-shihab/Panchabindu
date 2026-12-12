@@ -468,7 +468,7 @@ export function ShopCatalogClient({
         </nav>
 
         {/* 2. Shop / Search Hero Banner */}
-        <div className="p-4 sm:p-8 rounded-2xl border border-[#E4E2DC] bg-[#F2EFE9] flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
+        <div className="storefront-page-intro p-4 sm:p-8 rounded-2xl border border-[#E4E2DC] bg-[#F2EFE9] flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
           <div className="space-y-1.5 sm:space-y-2 max-w-2xl">
             <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-[var(--store-accent)] uppercase tracking-wider">
               <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -480,7 +480,7 @@ export function ShopCatalogClient({
                 ? siteSettings.taglineBn
                 : siteSettings.taglineEn}
             </span>
-            <h1 className="text-xl sm:text-4xl font-bold text-[#162119] tracking-tight [text-wrap:balance]">
+            <h1 className="font-display text-3xl sm:text-5xl font-semibold text-ink tracking-tight [text-wrap:balance]">
               {mode === 'search'
                 ? searchQuery.trim()
                   ? locale === 'bn'

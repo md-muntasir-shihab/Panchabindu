@@ -194,7 +194,7 @@ export function HomepageClient({
       activeCategorySlug={activeCategorySlug}
       onSelectCategory={setActiveCategorySlug}
     >
-      <div className="max-w-[1600px] mx-auto px-3.5 sm:px-8 lg:px-10 py-4 sm:py-10 pb-8 sm:pb-16 flex flex-col gap-8 sm:gap-16">
+      <div className="storefront-home-content max-w-[1600px] mx-auto px-3.5 sm:px-8 lg:px-10 py-4 sm:py-10 pb-8 sm:pb-16 flex flex-col gap-8 sm:gap-16">
         {/* 1. BOTANICAL EDITORIAL HERO (Variation 2) */}
         {browsing && visible('hero') && siteSettings.heroBanners.length > 0 && (
           <div style={position('hero')}>
@@ -214,7 +214,7 @@ export function HomepageClient({
           <section
             style={position('trust_strip')}
             aria-label={uiText('Trust guarantees', locale)}
-            className="rounded-2xl border border-border bg-surface shadow-[var(--store-shadow-card)] overflow-hidden grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-border"
+            className="storefront-trust rounded-2xl border border-border bg-surface shadow-[var(--store-shadow-card)] overflow-hidden grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-border"
           >
             {siteSettings.trustBadges.map((badge, idx) => {
               const icons = [Truck, RotateCcw, ShieldCheck, CheckCircle2];
@@ -301,7 +301,7 @@ export function HomepageClient({
           <section
             id="unified-catalog"
             style={position('featured_products')}
-            className="space-y-6 sm:space-y-8 scroll-mt-24"
+            className="storefront-collection space-y-6 sm:space-y-8 scroll-mt-24"
           >
             {/* Editorial Section Header & Filter Trigger */}
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-border pb-5">

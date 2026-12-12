@@ -2,6 +2,7 @@
 import { localizedField } from '@/lib/i18n/ui-text';
 
 import * as React from 'react';
+import { AppInstallPrompt } from './app-install-prompt';
 import { Link, useLocation } from 'wouter';
 import {
   CheckCircle2,
@@ -159,6 +160,18 @@ export function OrderTrackingClient({
 
   const [lookupInput, setLookupInput] = React.useState(initialOrderNo);
   const [copiedTracking, setCopiedTracking] = React.useState(false);
+  const [justOrdered, setJustOrdered] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!order) return;
+    try {
+      const raw = window.sessionStorage.getItem('pb_install_after_order');
+      if (!raw) return;
+      const record = JSON.parse(raw) as { trackingRef?: string; orderNo?: string };
+      if (record.trackingRef !== initialOrderNo || record.orderNo !== order.orderNo) return;
+      window.sessionStorage.removeItem('pb_install_after_order');
+      setJustOrdered(record.orderNo);
+    } catch { /* Continue showing the order if session storage is unavailable. */ }
+  }, [initialOrderNo, order]);
 
   const handleLookupSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -186,6 +199,7 @@ export function OrderTrackingClient({
 
   return (
     <StorefrontShell siteSettings={siteSettings} categories={categories}>
+      {justOrdered && <AppInstallPrompt locale={locale} afterOrder orderNo={justOrdered} onClose={() => setJustOrdered(null)} />}
       <div className="atelier-workspace min-h-[calc(100dvh-5rem)]">
         <div className="max-w-[1160px] mx-auto px-4 sm:px-8 pt-6 sm:pt-10 pb-12 sm:pb-16 space-y-6 sm:space-y-8">
           {/* 1. Top Atelier Header & Lookup Bar */}

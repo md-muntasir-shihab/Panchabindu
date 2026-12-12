@@ -103,7 +103,15 @@ function sendStaticFile(
 ): void {
   const ext = path.extname(filePath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-  const stat = fs.statSync(filePath);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    // The file vanished between the existence check and stat: answer instead of throwing.
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Not Found');
+    return;
+  }
   res.writeHead(200, {
     'Content-Type': contentType,
     'Content-Length': stat.size,
@@ -113,7 +121,19 @@ function sendStaticFile(
     res.end();
     return;
   }
-  fs.createReadStream(filePath).pipe(res);
+  const stream = fs.createReadStream(filePath);
+  // An unhandled 'error' on a read stream would crash the whole process
+  // (e.g. the file is removed after stat but before it is opened).
+  stream.on('error', () => {
+    if (!res.headersSent) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Internal Server Error');
+    } else {
+      // Headers already went out with a Content-Length, so the only correct end is to drop the connection.
+      res.destroy();
+    }
+  });
+  stream.pipe(res);
 }
 
 const { default: app } = (await import(pathToFileURL(apiBundlePath).href)) as {

@@ -59,6 +59,7 @@ import {
 import { useWishlistStore } from '@/store/use-wishlist-store';
 import { Button, EmptyState } from '../ui/primitives';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
+import { AppInstallPrompt } from './app-install-prompt';
 
 export interface StorefrontShellProps {
   siteSettings: PublicSafeSiteSettingsDTO;
@@ -1035,8 +1036,10 @@ export function StorefrontShell({
         </div>
       </header>
 
+      <AppInstallPrompt locale={locale} />
+
       {/* 3. Main Content */}
-      <main className="flex-1 min-w-0">{children}</main>
+      <main className={`storefront-main flex-1 min-w-0 ${pathname === '/' ? 'storefront-home' : pathname === '/account' ? 'storefront-account' : 'storefront-inner'}`}>{children}</main>
 
       {/* 4. Editorial Linen Footer (Variation 2) */}
       <footer className="border-t border-border bg-surface mt-7 sm:mt-20">
