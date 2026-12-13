@@ -58,6 +58,9 @@ jobs:
       - name: Serverless gateway and page-data routes
         run: pnpm run test:vercel:routes
 
+      - name: Security baseline contracts
+        run: node --test scripts/src/security-baseline.test.mjs
+
       - name: Vercel bundle budget
         run: pnpm run test:vercel:bundle
 
