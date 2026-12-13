@@ -167,7 +167,17 @@ test('HTTP workspace denies vendor, staff catalog/Part3/finance actions and hide
       const data = await response.json();
       assert.deepEqual(data.vendors, []);
       assert.deepEqual(data.inquiries, []);
-      assert.equal(data.moneyMapPnl, null);
+      if (id === 'usr-marketing-01') {
+        // The Finance page contract permits channel ROAS and ad spend only.
+        const { channelRoas, totalAdSpendPoisha, totalExpensesPoisha, ...restricted } = data.moneyMapPnl;
+        assert.ok(Array.isArray(channelRoas));
+        assert.ok(Number.isSafeInteger(totalAdSpendPoisha));
+        assert.equal(totalExpensesPoisha, totalAdSpendPoisha);
+        assert.ok(Object.values(restricted).every((value) => value === 0 || value === false));
+        assert.ok(data.expenses.every((expense: { category: string }) => expense.category === 'ad_spend'));
+      } else {
+        assert.equal(data.moneyMapPnl, null);
+      }
       assert.deepEqual(keyPaths(data, ['supplierCostPoisha', 'supplierProfitPoisha', 'supplierPayablePoisha', 'internalVendorSku', 'globalEscrowHoldDays']), []);
     }
   }

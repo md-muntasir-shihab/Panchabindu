@@ -119,6 +119,8 @@ export interface ProductReviewRecord {
   rating: number; // 1..5
   comment: string;
   isVerifiedPurchase: boolean;
+  purchaseOrderNo?: string;
+  purchasePublicSku?: string;
   createdAt: string;
 }
 
@@ -158,6 +160,8 @@ export interface InternalProductRecord {
   descriptionEn: string;
   specs: Array<{ labelBn: string; labelEn: string; valueBn: string; valueEn: string }>;
   variantAxes: string[];
+  salesUnit?: import('../storefront/sales-unit').SalesUnit;
+  salesUnitLabel?: string;
   images: string[];
   isFeatured: boolean;
   isFreeDelivery: boolean;
@@ -1459,7 +1463,7 @@ export function sanitizeSiteSettingsForPublic(
 }
 
 
-function mapInternalProductToPublicDTO(p: InternalProductRecord): StorefrontProductDTO {
+function mapInternalProductToPublicDTO(p: InternalProductRecord, reviews: readonly ProductReviewRecord[]): StorefrontProductDTO {
   sanitizeRecordForRole(p as unknown as Record<string, unknown>, 'public_customer');
   return {
     productId: p.productId,
@@ -1471,6 +1475,7 @@ function mapInternalProductToPublicDTO(p: InternalProductRecord): StorefrontProd
     descriptionEn: p.descriptionEn,
     specs: p.specs.map((v) => pickFields(v, ['labelBn', 'labelEn', 'valueBn', 'valueEn'])),
     variantAxes: p.variantAxes.filter((v) => typeof v === 'string'),
+    ...(p.salesUnit ? { salesUnit: p.salesUnit, salesUnitLabel: p.salesUnitLabel } : {}),
     images: p.images.filter((v) => typeof v === 'string'),
     isFeatured: p.isFeatured,
     isFreeDelivery: p.isFreeDelivery,
@@ -1478,8 +1483,8 @@ function mapInternalProductToPublicDTO(p: InternalProductRecord): StorefrontProd
     customAdvanceDepositPoisha: p.customAdvanceDepositPoisha ?? 0,
     lowStockThreshold: p.lowStockThreshold,
     totalSoldCount: p.totalSoldCount,
-    ratingAvgBp: p.ratingAvgBp,
-    reviewCount: p.reviewCount,
+    ratingAvgBp: reviews.length ? Math.round(reviews.reduce((sum, review) => sum + review.rating, 0) * 100 / reviews.length) : 0,
+    reviewCount: reviews.length,
     variants: p.variants.map((v) => ({
       variantId: v.variantId,
       publicSku: v.publicSku,
@@ -1495,6 +1500,20 @@ function mapInternalProductToPublicDTO(p: InternalProductRecord): StorefrontProd
   };
 }
 
+function approvedReviewsByProduct(state: ErpPersistentState) {
+  const moderation = readLocalJsonStore<{ reviewModerationStatus: Record<string, { status: string }> }>(
+    path.join(DATA_DIR, 'erp-phase6-store.json'), { objects: ['reviewModerationStatus'] },
+  )?.reviewModerationStatus;
+  const byProduct = new Map<string, ProductReviewRecord[]>();
+  for (const review of state.reviews) {
+    if (moderation?.[review.id]?.status !== 'approved') continue;
+    const reviews = byProduct.get(review.productId) ?? [];
+    reviews.push(review);
+    byProduct.set(review.productId, reviews);
+  }
+  return byProduct;
+}
+
 /**
  * Returns Customer-Safe Storefront Data.
  * Rule A2: Strips ALL vendor_id, vendorCode, internalVendorSku, supplierCostPoisha,
@@ -1506,9 +1525,10 @@ export function getPublicStorefrontData(): {
   products: StorefrontProductDTO[];
 } {
   const state = readErpState();
+  const approved = approvedReviewsByProduct(state);
   const sanitizedProducts = state.products
     .filter((p) => p.status === 'active')
-    .map(mapInternalProductToPublicDTO);
+    .map((product) => mapInternalProductToPublicDTO(product, approved.get(product.productId) ?? []));
 
   return {
     siteSettings: sanitizeSiteSettingsForPublic(state.siteSettings),
@@ -1634,10 +1654,9 @@ export function getPublicProductBySlug(slug: string): {
     };
   }
 
-  const publicProduct = mapInternalProductToPublicDTO(internalProduct);
-  const productReviews = state.reviews.filter(
-    (r) => r.productId === internalProduct.productId
-  );
+  const approved = approvedReviewsByProduct(state);
+  const productReviews = approved.get(internalProduct.productId) ?? [];
+  const publicProduct = mapInternalProductToPublicDTO(internalProduct, productReviews);
   const relatedProducts = state.products
     .filter(
       (p) =>
@@ -1645,7 +1664,7 @@ export function getPublicProductBySlug(slug: string): {
         p.productId !== internalProduct.productId
     )
     .slice(0, 4)
-    .map(mapInternalProductToPublicDTO);
+    .map((product) => mapInternalProductToPublicDTO(product, approved.get(product.productId) ?? []));
 
   return {
     siteSettings: sanitizeSiteSettingsForPublic(state.siteSettings),
@@ -2662,33 +2681,25 @@ export function submitProductReview(input: {
   const customerOrders = state.orders.filter(
     (o) => principal && o.customerId === principal.customerId && o.status === 'delivered'
   );
-  const customerOrderIds = new Set(customerOrders.map((o) => o.id));
-  const hasPurchasedProduct = state.orderLines.some(
-    (line) =>
-      customerOrderIds.has(line.orderId) && line.productId === input.productId
-  );
+  const orderById = new Map(customerOrders.map((order) => [order.id, order]));
+  const purchaseLine = state.orderLines.find((line) => orderById.has(line.orderId) && line.productId === input.productId);
 
   const clampedRating = Math.min(5, Math.max(1, Math.round(input.rating)));
   const newReview: ProductReviewRecord = {
-    id: `rev-${Date.now()}`,
+    id: `rev-${crypto.randomUUID()}`,
     productId: input.productId,
     customerName: input.customerName.trim(),
     rating: clampedRating,
     comment: input.comment.trim(),
-    isVerifiedPurchase: hasPurchasedProduct,
+    isVerifiedPurchase: !!purchaseLine,
+    purchaseOrderNo: purchaseLine ? orderById.get(purchaseLine.orderId)?.orderNo : undefined,
+    purchasePublicSku: purchaseLine?.publicSku,
     createdAt: new Date().toISOString(),
   };
 
   state.reviews.unshift(newReview);
-  const prodReviews = state.reviews.filter((r) => r.productId === input.productId);
-  const avgBp = Math.round(
-    (prodReviews.reduce((s, r) => s + r.rating, 0) / prodReviews.length) * 100
-  );
-  product.reviewCount = prodReviews.length;
-  product.ratingAvgBp = avgBp;
-
   writeErpState(state);
-  return { success: true, review: newReview };
+  return { success: true, review: pickFields(newReview, ['id', 'productId', 'customerName', 'rating', 'comment', 'isVerifiedPurchase', 'createdAt']) };
 }
 
 /**
@@ -2778,6 +2789,8 @@ export function upsertAdminProduct(input: {
   commissionOverrideBp?: number | null;
   status?: 'draft' | 'active' | 'archived';
   images?: string[];
+  salesUnit?: import('../storefront/sales-unit').SalesUnit;
+  salesUnitLabel?: string;
   specs?: Array<{ labelBn: string; labelEn: string; valueBn: string; valueEn: string }>;
   variants: Array<{
     variantId?: string;
@@ -2947,7 +2960,7 @@ export function upsertAdminProduct(input: {
       publicSku,
       titleBn: v.titleBn.trim() || 'স্ট্যান্ডার্ড',
       titleEn: v.titleEn?.trim() || v.titleBn.trim() || 'Standard',
-      attributes: v.attributes ?? { Version: 'Standard' },
+      attributes: v.attributes ?? previousVariant?.attributes ?? {},
       imageUrl: v.imageUrl || input.images?.[0] || null,
       supplierCostPoisha: costPoisha,
       supplierProfitPoisha: profitPoisha,
@@ -2955,7 +2968,7 @@ export function upsertAdminProduct(input: {
       platformMarginPoisha: marginPoisha,
       salePricePoisha: salePoisha,
       compareAtPricePoisha,
-      weightGrams: v.weightGrams ?? 500,
+      weightGrams: v.weightGrams ?? previousVariant?.weightGrams ?? 500,
       stockOnHand,
       stockReserved: previousVariant?.stockReserved ?? 0,
       stockInTransit: previousVariant?.stockInTransit ?? 0,
@@ -2997,7 +3010,11 @@ export function upsertAdminProduct(input: {
     descriptionBn: descriptionBn || 'প্রিমিয়াম কনসাইনমেন্ট পণ্য।',
     descriptionEn: descriptionEn || descriptionBn || 'Premium consignment product.',
     specs: normalizedSpecs,
-    variantAxes: Object.keys(normalizedVariants[0]?.attributes ?? { Version: 'Standard' }),
+    variantAxes: [...new Set(normalizedVariants.flatMap((variant) => Object.keys(variant.attributes)))],
+    salesUnit: input.salesUnit ?? existingProduct?.salesUnit,
+    salesUnitLabel: input.salesUnitLabel === undefined
+      ? existingProduct?.salesUnitLabel
+      : input.salesUnitLabel.trim() || undefined,
     images: input.images && input.images.length > 0 ? input.images : normalizedVariants[0]?.imageUrl ? [normalizedVariants[0].imageUrl] : [],
     isFeatured: input.isFeatured ?? existingProduct?.isFeatured ?? false,
     isFreeDelivery: input.isFreeDelivery ?? existingProduct?.isFreeDelivery ?? false,

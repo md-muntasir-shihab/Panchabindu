@@ -71,6 +71,22 @@ export function summarizeVariantStock(
   return { onHand, reserved, inTransit, damaged, available, state };
 }
 
+/** Match the dashboard alert and the catalog's low-stock filter. */
+export function countStockAlerts(productList: ReadonlyArray<{
+  status?: string;
+  lowStockThreshold?: number;
+  variants?: ReadonlyArray<VariantStockInput>;
+}>): number {
+  let total = 0;
+  for (const product of productList) {
+    if (product.status === 'archived') continue;
+    for (const variant of product.variants ?? []) {
+      if (summarizeVariantStock(variant, product.lowStockThreshold ?? 5).state !== 'ok') total += 1;
+    }
+  }
+  return total;
+}
+
 /** Roll every variant up into one product-level stock figure. */
 export function summarizeProductStock(
   variants: ReadonlyArray<VariantStockInput & { variantId?: string }>,

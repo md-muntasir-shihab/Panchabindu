@@ -339,7 +339,7 @@ export function VendorsOverviewTab({
         <div className="rounded-[var(--radius-md)] border border-border bg-bg p-3.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium text-muted">
-              {t('মোট পরিশোধিত পেআউট', 'Total Payouts Paid')}
+              {t('মোট নিষ্পত্তি (চার্জসহ)', 'Gross settled payouts')}
             </span>
             <Banknote className="h-4 w-4 text-success" aria-hidden="true" />
           </div>
@@ -369,7 +369,7 @@ export function VendorsOverviewTab({
         <div className="rounded-[var(--radius-md)] border border-border bg-bg p-3.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium text-muted">
-              {t('প্ল্যাটফর্ম কমিশন / মার্জিন', 'Platform Commission')}
+              {t('নিট প্ল্যাটফর্ম আয়', 'Net platform amount')}
             </span>
             <ReceiptText className="h-4 w-4 text-violet-600 dark:text-violet-400" aria-hidden="true" />
           </div>
@@ -377,7 +377,7 @@ export function VendorsOverviewTab({
             {money(summary.totalCommissionPoisha)}
           </p>
           <p className="mt-0.5 text-[11px] text-muted">
-            {t('ডেলিভারড ও সক্রিয় লাইন হতে', 'Across active & delivered lines')}
+            {t('অর্ডারের নির্ধারিত ফি থেকে ছাড় বাদে', 'Fixed fees saved on orders, less discounts')}
           </p>
         </div>
 

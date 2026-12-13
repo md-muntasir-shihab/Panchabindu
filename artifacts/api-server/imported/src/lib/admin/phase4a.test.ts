@@ -25,6 +25,66 @@ import {
   verifyAdvancePayment,
 } from './phase4a-service';
 import { hasModulePermission } from '../../types/permissions';
+import { readAdminStore, writeAdminStore } from './admin-store';
+
+test('unlocking a staff account preserves temporary password expiration', () => {
+  const before = structuredClone(readAdminStore());
+  try {
+    const store = structuredClone(before);
+    const target = store.users.find((user) => user.roleSlug === 'marketing_manager')!;
+    const actor = store.users.find((user) => user.roleSlug === 'super_admin')!;
+    // Use a disposable unenrolled admin to isolate unlock semantics; existing
+    // enrolled-admin reauthentication is tested separately in this suite.
+    actor.require2fa = false;
+    actor.totpEnrolled = false;
+    const expiry = new Date(Date.now() - 60_000).toISOString();
+    target.temporaryPasswordExpiresAt = expiry;
+    target.mustChangePassword = true;
+    target.failedLoginAttempts = 5;
+    target.lockedUntilIso = new Date(Date.now() + 60_000).toISOString();
+    const targetUserId = target.userId;
+    writeAdminStore(store);
+    const ctx = getActorSecurityContext(actor.userId)!;
+    for (const unlock of [
+      () => updateAdminUserBySuperAdmin(ctx, { targetUserId, unlockAccount: true }),
+      () => adminResetUserSecurity(ctx, { targetUserId, action: 'unlock_account' }),
+    ]) {
+      writeAdminStore(structuredClone(store));
+      assert.equal(unlock().success, true);
+      const saved = readAdminStore().users.find((user) => user.userId === targetUserId)!;
+      assert.equal(saved.failedLoginAttempts, 0);
+      assert.equal(saved.lockedUntilIso, null);
+      assert.equal(saved.temporaryPasswordExpiresAt, expiry);
+      assert.equal(saved.mustChangePassword, true);
+    }
+  } finally {
+    writeAdminStore(before);
+  }
+});
+
+test('a vendor role display-name edit preserves existing account privacy settings', () => {
+  const before = structuredClone(readAdminStore());
+  try {
+    const store = structuredClone(before);
+    const role = store.roles.find(({ roleSlug }) => roleSlug === 'vendor')!;
+    const vendor = store.users.find(({ roleSlug }) => roleSlug === 'vendor')!;
+    // Existing account-level privacy policy may differ from the role default.
+    role.maskCustomerPiiForVendor = false;
+    vendor.maskCustomerPiiForVendor = true;
+    writeAdminStore(store);
+    const actor = store.users.find(({ roleSlug }) => roleSlug === 'super_admin')!;
+    const saved = upsertCustomRolePermissionMatrix(getActorSecurityContext(actor.userId)!, {
+      ...role,
+      nameEn: 'Supplier Fixture',
+      moduleUpdates: [],
+    });
+    assert.equal(saved.success, true);
+    assert.deepEqual(saved.role, { ...role, nameEn: 'Supplier Fixture' });
+    assert.equal(readAdminStore().users.find(({ userId }) => userId === vendor.userId)?.maskCustomerPiiForVendor, true);
+  } finally {
+    writeAdminStore(before);
+  }
+});
 
 test('Phase 4A Case 1: Strict Login, First-Login Gate, and Super Admin User Creation', () => {
   // 1. Super Admin login with valid password + real RFC 6238 TOTP

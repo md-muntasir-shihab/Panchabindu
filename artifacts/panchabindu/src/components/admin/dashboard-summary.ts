@@ -1,11 +1,26 @@
 /**
  * Dashboard calculations use only the role-filtered workspace snapshot.
  *
- * The admin landing dashboard is the money view (profit, vendor payable, expenses, cash) while the
- * Today screen is the action view (what to call, pack, book, verify). Keeping the arithmetic here
- * means the numbers can be tested without rendering, and the two screens never disagree because
- * they never re-invent a total.
+ * The unified dashboard shows both operational queues and financial summaries.
+ * Keep calendar bucketing and display arithmetic testable without rendering.
  */
+
+export const DASHBOARD_TIME_ZONE = 'Asia/Dhaka';
+const businessDateFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: DASHBOARD_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+export function dashboardDayKey(value: Date | string): string {
+  const date = typeof value === 'string' ? new Date(value) : value;
+  return Number.isNaN(date.getTime()) ? '' : businessDateFormatter.format(date);
+}
+
+/** Shift an ISO calendar key, not a browser-local timestamp. */
+export function shiftDashboardDay(key: string, days: number): string {
+  const date = new Date(`${key}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
 
 export const DASHBOARD_STATUSES = [
   { key: 'pending_confirmation', bn: 'নিশ্চিতকরণ বাকি', en: 'Pending confirmation' },
@@ -66,21 +81,17 @@ export interface ExpenseSummary {
   byCampaign: Array<{ key: string; amount: number; channel?: string }>;
 }
 
-function monthKey(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-}
-
 /**
  * Groups the expense ledger by category, by calendar month and by campaign.
  * Months are emitted oldest → newest so a chart can plot them left to right.
  */
 export function summarizeExpenses(
   expenses: ExpenseLike[] | undefined,
-  options: { monthCount?: number; now?: Date } = {},
+  options: { monthCount?: number; now?: Date; monthKey?: string } = {},
 ): ExpenseSummary {
   const rows = expenses ?? [];
   const monthCount = options.monthCount ?? 6;
-  const now = options.now ?? new Date();
+  const [year, month] = (options.monthKey ?? dashboardDayKey(options.now ?? new Date())).split('-').map(Number);
 
   const categoryTotals = new Map<string, number>();
   const campaignTotals = new Map<string, { amount: number; channel?: string }>();
@@ -89,8 +100,8 @@ export function summarizeExpenses(
 
   const monthTotals = new Map<string, number>();
   for (let offset = monthCount - 1; offset >= 0; offset -= 1) {
-    const cursor = new Date(now.getFullYear(), now.getMonth() - offset, 1);
-    monthTotals.set(monthKey(cursor), 0);
+    const cursor = new Date(Date.UTC(year, month - offset - 1, 1));
+    monthTotals.set(cursor.toISOString().slice(0, 7), 0);
   }
 
   for (const row of rows) {
@@ -107,11 +118,8 @@ export function summarizeExpenses(
       campaignTotals.set(campaign, current);
     }
     if (row.expenseDate) {
-      const parsed = new Date(row.expenseDate);
-      if (!Number.isNaN(parsed.getTime())) {
-        const key = monthKey(parsed);
-        if (monthTotals.has(key)) monthTotals.set(key, (monthTotals.get(key) ?? 0) + amount);
-      }
+      const key = dashboardDayKey(row.expenseDate).slice(0, 7);
+      if (monthTotals.has(key)) monthTotals.set(key, (monthTotals.get(key) ?? 0) + amount);
     }
   }
 

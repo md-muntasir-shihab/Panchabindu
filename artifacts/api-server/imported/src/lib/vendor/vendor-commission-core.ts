@@ -105,6 +105,7 @@ export interface VendorCommissionEntryDTO {
   quantity: number;
   /** Snapshot taken at checkout: historical prices are never re-priced. */
   unitSalePricePoisha: number;
+  unitPlatformFeePoisha: number;
   lineSubtotalPoisha: number;
   lineDiscountPoisha: number;
   netSalePoisha: number;
@@ -364,12 +365,13 @@ export function attributePayoutsToOrders(
   const settlements = new Map<string, SettlementState>();
   let cursor = 0;
 
-  for (const payout of paidPayouts) {
+  for (const payout of [...paidPayouts].sort((a, b) => a.settledAt.localeCompare(b.settledAt))) {
     let amount = Math.max(0, payout.requestedAmountPoisha);
     const settledAt = payout.settledAt;
 
     while (amount > 0 && cursor < queue.length) {
       const current = queue[cursor];
+      if (current.maturedAt && current.maturedAt > settledAt) break;
       if (current.remaining <= 0) {
         cursor += 1;
         continue;
@@ -589,6 +591,7 @@ export function buildCommissionHistory(
         publicSku: line.publicSku,
         quantity,
         unitSalePricePoisha: line.snapUnitSalePricePoisha,
+        unitPlatformFeePoisha: line.snapPlatformMarginPoisha,
         lineSubtotalPoisha: lineSubtotal,
         lineDiscountPoisha: isReversed ? 0 : lineDiscount,
         netSalePoisha: netSale,

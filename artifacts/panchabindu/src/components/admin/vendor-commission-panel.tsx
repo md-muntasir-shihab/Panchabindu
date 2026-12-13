@@ -20,7 +20,6 @@ import {
   EMPTY_COMMISSION_FILTERS,
   downloadCommissionCsv,
   filterCommissionEntries,
-  formatBp,
   formatCommissionDate,
   returnFaultLabel,
   summarizeCommission,
@@ -141,8 +140,8 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
           </h3>
           <p className="mt-1 max-w-3xl text-xs text-muted">
             {t(
-              'প্রতিটি অর্ডার লাইনের তারিখ, পণ্য, ভ্যারিয়েন্ট, কমিশন হার ও পরিমাণ, ভেন্ডর প্রাপ্য, এসক্রো ধাপ এবং কোন পেআউটে টাকা গেছে — সব একসাথে।',
-              'Every order line with its date, product, variant, commission rate and amount, vendor payable, escrow stage and the payout that settled it.'
+              'অর্ডারের সময় সংরক্ষিত প্রতি ইউনিটের নির্ধারিত ফি, ছাড়ের পর প্ল্যাটফর্মের আয় ও ভেন্ডরের প্রাপ্য মিলিয়ে দেখুন।',
+              'Compare the fixed platform fee saved per unit at checkout with the net platform amount after discounts and the vendor payable.'
             )}
           </p>
         </div>
@@ -206,7 +205,6 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
                   <th className="p-2.5 text-right font-semibold">{t('লাইন', 'Lines')}</th>
                   <th className="p-2.5 text-right font-semibold">{t('নিট বিক্রয়', 'Net sale')}</th>
                   <th className="p-2.5 text-right font-semibold">{t('কমিশন', 'Commission')}</th>
-                  <th className="p-2.5 text-right font-semibold">{t('কার্যকর হার', 'Effective')}</th>
                   <th className="p-2.5 text-right font-semibold">{t('প্রাপ্য', 'Payable')}</th>
                   <th className="p-2.5 text-right font-semibold">{t('বাকি', 'Unsettled')}</th>
                   <th className="p-2.5 font-semibold">{t('সর্বশেষ', 'Last')}</th>
@@ -234,7 +232,6 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
                     <td className="p-2.5 text-right tabular-nums">{row.entries}</td>
                     <td className="p-2.5 text-right tabular-nums">{money(row.netSalePoisha)}</td>
                     <td className="p-2.5 text-right font-semibold tabular-nums">{money(row.commissionPoisha)}</td>
-                    <td className="p-2.5 text-right tabular-nums">{formatBp(row.effectiveCommissionBp, bn ? 'bn' : 'en')}</td>
                     <td className="p-2.5 text-right tabular-nums">{money(row.payablePoisha)}</td>
                     <td className="p-2.5 text-right tabular-nums">{money(row.unsettledPoisha)}</td>
                     <td className="p-2.5 whitespace-nowrap text-[11px] text-muted tabular-nums">
@@ -341,8 +338,8 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
         </div>
         <p className="text-[11px] text-muted tabular-nums">
           {t(
-            `${visible.length}টি লাইন · ${totals.units} ইউনিট · কার্যকর কমিশন ${formatBp(totals.effectiveCommissionBp, 'bn')}`,
-            `${visible.length} lines · ${totals.units} units · effective commission ${formatBp(totals.effectiveCommissionBp, 'en')}`
+            `${visible.length}টি লাইন · ${totals.units} ইউনিট · নিট প্ল্যাটফর্ম আয় ${money(totals.commissionPoisha)}`,
+            `${visible.length} lines · ${totals.units} units · net platform amount ${money(totals.commissionPoisha)}`
           )}
           {data?.truncated ? ` ${t('(সর্বশেষ ৫০০ লাইন)', '(latest 500 lines)')}` : ''}
         </p>
@@ -379,8 +376,8 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
                   <th className="p-2.5 text-right font-semibold">{t('পরিমাণ', 'Qty')}</th>
                   <th className="p-2.5 text-right font-semibold">{t('একক মূল্য', 'Unit')}</th>
                   <th className="p-2.5 text-right font-semibold">{t('নিট বিক্রয়', 'Net sale')}</th>
-                  <th className="p-2.5 text-right font-semibold">{t('কমিশন হার', 'Rate')}</th>
-                  <th className="p-2.5 text-right font-semibold">{t('কমিশন', 'Commission')}</th>
+                  <th className="p-2.5 text-right font-semibold">{t('একক প্ল্যাটফর্ম ফি', 'Platform fee / unit')}</th>
+                  <th className="p-2.5 text-right font-semibold">{t('নিট প্ল্যাটফর্ম আয়', 'Net platform amount')}</th>
                   <th className="p-2.5 text-right font-semibold">{t('ভেন্ডর প্রাপ্য', 'Payable')}</th>
                   <th className="p-2.5 font-semibold">{t('এসক্রো ও পেআউট', 'Escrow & Payout')}</th>
                 </tr>
@@ -447,12 +444,7 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
                         )}
                       </td>
                       <td className="p-2.5 text-right tabular-nums">
-                        {formatBp(entry.commissionBp, bn ? 'bn' : 'en')}
-                        {entry.effectiveCommissionBp !== entry.commissionBp && (
-                          <span className="block text-[11px] text-muted">
-                            {t('কার্যকর', 'eff.')} {formatBp(entry.effectiveCommissionBp, bn ? 'bn' : 'en')}
-                          </span>
-                        )}
+                         {money(entry.unitPlatformFeePoisha)}
                       </td>
                       <td className="p-2.5 text-right font-semibold tabular-nums text-ink">
                         {money(entry.commissionPoisha)}

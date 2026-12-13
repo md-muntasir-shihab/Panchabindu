@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { loginAdmin, startDisposableServer } from './admin-test-helpers.mjs';
 
 // CAT-02 regression: CSV import preview must reject weight_grams below the
 // repository minimum (100g). Before the fix, planCatalogImport accepted any
@@ -8,22 +9,28 @@ import assert from 'node:assert/strict';
 // stored it as 100g with no operator-visible error, corrupting courier
 // weight bands and delivery quotes.
 
-const BASE = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000';
+let server;
+let BASE;
+let session;
+test.before(async () => {
+  server = await startDisposableServer({ label: 'catalog-import-weight' });
+  BASE = server.baseUrl;
+  session = await loginAdmin(BASE);
+});
+test.after(async () => server?.stop());
 
 async function getAdminContext() {
   const res = await fetch(`${BASE}/api/admin/workspace`, {
-    headers: { Origin: BASE },
+    headers: { Origin: BASE, Cookie: session.cookie },
   });
   assert.equal(res.status, 200, `Expected 200 from GET /api/admin/workspace, got ${res.status}`);
   const data = await res.json();
   assert.equal(data.authorized, true, 'Admin workspace must be authorized in preview');
   assert.ok(Array.isArray(data.vendors) && data.vendors.length > 0, 'Expected at least 1 vendor');
   assert.ok(Array.isArray(data.categories) && data.categories.length > 0, 'Expected at least 1 category');
-  const setCookie = res.headers.get('set-cookie') || '';
-  const cookiePair = setCookie.split(';')[0] || '';
   return {
     csrfToken: data.csrfToken || '',
-    cookie: cookiePair,
+    cookie: session.cookie,
     vendors: data.vendors,
     categories: data.categories,
   };

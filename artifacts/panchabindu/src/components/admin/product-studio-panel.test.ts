@@ -69,7 +69,7 @@ const baseProduct = {
   variants: [variant],
 };
 
-async function renderStudio(locale: 'bn' | 'en') {
+async function renderStudio(locale: 'bn' | 'en', initialTab: 'products' | 'overview' = 'products') {
   const { ProductManagementStudioPanel } = await import('@/components/admin/product-studio-panel');
   return renderToStaticMarkup(
     React.createElement(ProductManagementStudioPanel as never, {
@@ -80,6 +80,7 @@ async function renderStudio(locale: 'bn' | 'en') {
       onRefresh: async () => {},
       currentUserId: 'u1',
       userRole: 'super_admin',
+      initialTab,
       locale,
     } as never)
   );
@@ -88,12 +89,12 @@ async function renderStudio(locale: 'bn' | 'en') {
 test('the catalog tab names the draft reason and offers one-click publish', async () => {
   const html = await renderStudio('bn');
   assert.match(html, /ড্রাফট — ওয়েবসাইটে দেখা যাচ্ছে না/);
-  assert.match(html, /ওয়েবসাইটে দৃশ্যমান/);
   assert.match(html, /লাইভ করুন/);
+  assert.doesNotMatch(html, /stock-health-available/);
 });
 
 test('the visibility summary counts live vs draft products', async () => {
-  const html = await renderStudio('bn');
+  const html = await renderStudio('bn', 'overview');
   assert.match(html, /১ টি পণ্য ওয়েবসাইটে দৃশ্যমান/);
   assert.match(html, /১ টি ড্রাফট — ওয়েবসাইটে দেখা যাচ্ছে না/);
   assert.match(html, /ড্রাফট পণ্য দেখুন/);
@@ -103,5 +104,5 @@ test('English locale gets the same affordances', async () => {
   const html = await renderStudio('en');
   assert.match(html, /Draft — not on the website/);
   assert.match(html, /Publish/);
-  assert.match(html, /Show draft products/);
+  assert.match(await renderStudio('en', 'overview'), /Show draft products/);
 });

@@ -1,10 +1,33 @@
 // Credential and messaging HTTP contracts run against a disposable strict-auth server.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { adminRequest, loginAdmin, readWorkspace, useServer } from './admin-test-helpers.mjs';
+import { adminRequest, createStaffSession, loginAdmin, readWorkspace, useServer } from './admin-test-helpers.mjs';
 
 const server = useServer({ label: 'admin-security-messaging', vendorPassword: 'VendorMessagingAudit#2026!Pass99' });
 const post = (session, operation) => adminRequest(server.baseUrl, session, 'POST', '/api/admin/workspace', operation);
+
+test('team management remains Super Admin only; staff reads only their own account and no audit events', async () => {
+  const admin = await loginAdmin(server.baseUrl);
+  for (const roleSlug of ['marketing_manager', 'packaging_manager']) {
+    const staff = await createStaffSession(server.baseUrl, admin, { roleSlug });
+    const snapshot = await readWorkspace(server.baseUrl, staff);
+    assert.deepEqual(snapshot.users.map(({ username }) => username), [staff.username]);
+    assert.deepEqual(snapshot.auditLogs, []);
+    assert.equal(Object.hasOwn(snapshot.currentUser, 'passwordHash'), false);
+    assert.equal(Object.hasOwn(snapshot.currentUser, 'totpSecretEncrypted'), false);
+    const targetUserId = snapshot.currentUser.userId;
+    for (const operation of [
+      { operation: 'create_user', username: 'rbac_denied', email: 'rbac_denied@example.test', displayNameBn: 'Fixture staff', roleSlug },
+      { operation: 'update_user_profile', targetUserId, displayNameBn: 'Fixture changed' },
+      { operation: 'reset_user_security', targetUserId, action: 'reset_password' },
+      { operation: 'upsert_role_matrix', roleSlug, nameBn: 'Fixture', nameEn: 'Fixture', maxDiscountBp: 0, maskCustomerPiiForVendor: false },
+    ]) {
+      const result = await post(staff, operation);
+      assert.equal(result.status, 403, operation.operation);
+      assert.equal(Object.hasOwn(result.json, 'oneTimeTempPassword'), false);
+    }
+  }
+});
 
 test('staff and vendor credentials: create, set, reset and enforce target ownership', async () => {
   const admin = await loginAdmin(server.baseUrl);

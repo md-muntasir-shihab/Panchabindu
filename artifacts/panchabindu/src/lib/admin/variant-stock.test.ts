@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  countStockAlerts,
   describeVariantAxes,
   summarizeProductStock,
   summarizeVariantStock,
   variantStockLabel,
 } from './variant-stock';
+
+it('counts only non-archived low or out-of-stock variants and respects a zero threshold', () => {
+  assert.equal(countStockAlerts([
+    { status: 'active', lowStockThreshold: 0, variants: [{ stockAvailable: 0 }, { stockAvailable: 1 }] },
+    { status: 'draft', variants: [{ stockOnHand: 8, stockReserved: 3 }, { stockAvailable: 6 }] },
+    { status: 'archived', variants: [{ stockAvailable: 0 }] },
+  ]), 2);
+});
 
 /**
  * The catalog bug was arithmetic, not styling: "কোন ভ্যারিয়েন্টের কত পিস আছে"

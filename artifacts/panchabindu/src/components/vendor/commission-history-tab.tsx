@@ -3,7 +3,7 @@
 // src/components/vendor/commission-history-tab.tsx
 // Vendor → "কমিশন হিস্টোরি": one row per sold line, straight from the immutable
 // checkout snapshot — date, order, product, variant, SKU, quantity, sale price,
-// commission rate, commission amount, net payable, escrow stage and maturity,
+// fixed platform fee, net platform amount, vendor payable, escrow stage and maturity,
 // plus the payouts that already settled it.
 //
 // Read-only by design: commission is computed by the platform (see
@@ -18,7 +18,6 @@ import {
   EMPTY_COMMISSION_FILTERS,
   downloadCommissionCsv,
   filterCommissionEntries,
-  formatBp,
   formatCommissionDate,
   returnFaultLabel,
   summarizeCommission,
@@ -52,9 +51,9 @@ export function CommissionHistoryTab({
 
   const kpis: Array<{ label: string; value: string; hint: string; icon: React.ReactNode }> = [
     {
-      label: t('মোট কমিশন', 'Total commission'),
+      label: t('নিট প্ল্যাটফর্ম আয়', 'Net platform amount'),
       value: money(totals.commissionPoisha),
-      hint: t('প্ল্যাটফর্ম যা রেখেছে', 'Platform commission kept'),
+      hint: t('ছাড়ের পর, পেআউট চার্জ নয়', 'After discounts, not a payout charge'),
       icon: <Coins className="h-4 w-4 text-ink" aria-hidden="true" />,
     },
     {
@@ -64,9 +63,9 @@ export function CommissionHistoryTab({
       icon: <PackageSearch className="h-4 w-4 text-ink" aria-hidden="true" />,
     },
     {
-      label: t('গড় কমিশন হার', 'Effective rate'),
-      value: formatBp(totals.effectiveCommissionBp, bn ? 'bn' : 'en'),
-      hint: t('নিট বিক্রয়ের উপর', 'On net sale value'),
+      label: t('ভেন্ডরের মোট প্রাপ্য', 'Vendor payable'),
+      value: money(totals.payablePoisha),
+      hint: t('অর্ডারের হিসাব অনুযায়ী', 'From the order records'),
       icon: <Wallet className="h-4 w-4 text-ink" aria-hidden="true" />,
     },
     {
@@ -214,7 +213,7 @@ export function CommissionHistoryTab({
       </Card>
 
       <Card surface="bg" padding="none">
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('প্ল্যাটফর্ম ফি ও প্রাপ্যের তালিকা', 'Platform fees and payables table')}>
           <table className="w-full min-w-[1080px] text-left text-xs">
             <thead className="bg-surface text-muted">
               <tr>
@@ -223,8 +222,8 @@ export function CommissionHistoryTab({
                 <th className="p-2.5 text-right font-semibold">{t('পরিমাণ', 'Qty')}</th>
                 <th className="p-2.5 text-right font-semibold">{t('একক মূল্য', 'Unit price')}</th>
                 <th className="p-2.5 text-right font-semibold">{t('নিট বিক্রয়', 'Net sale')}</th>
-                <th className="p-2.5 text-right font-semibold">{t('কমিশন হার', 'Rate')}</th>
-                <th className="p-2.5 text-right font-semibold">{t('কমিশন', 'Commission')}</th>
+                <th className="p-2.5 text-right font-semibold">{t('একক প্ল্যাটফর্ম ফি', 'Platform fee / unit')}</th>
+                <th className="p-2.5 text-right font-semibold">{t('নিট প্ল্যাটফর্ম আয়', 'Net platform amount')}</th>
                 <th className="p-2.5 text-right font-semibold">{t('আপনার প্রাপ্য', 'Your payable')}</th>
                 <th className="p-2.5 font-semibold">{t('এসক্রো ও পেআউট', 'Escrow & Payout')}</th>
               </tr>
@@ -294,12 +293,7 @@ export function CommissionHistoryTab({
                       )}
                     </td>
                     <td className="p-2.5 whitespace-nowrap text-right tabular-nums">
-                      {formatBp(entry.commissionBp, bn ? 'bn' : 'en')}
-                      {entry.effectiveCommissionBp !== entry.commissionBp && entry.escrowStage !== 'reversed' && (
-                        <span className="block whitespace-nowrap text-[11px] text-muted">
-                          {t('কার্যকর', 'effective')} {formatBp(entry.effectiveCommissionBp, bn ? 'bn' : 'en')}
-                        </span>
-                      )}
+                      {money(entry.unitPlatformFeePoisha)}
                     </td>
                     <td className="p-2.5 whitespace-nowrap text-right font-semibold tabular-nums text-ink">
                       {money(entry.commissionPoisha)}

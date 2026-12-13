@@ -24,16 +24,13 @@ import {
   type VendorPayoutRequestRecord,
 } from '../admin/phase4b-service';
 import { readErpState } from '../db/repository';
-import { computeVendorEscrowBalance } from '../money';
 import type { ActorSecurityContext } from '../../types/permissions';
 import type { VendorEscrowBalance } from '../../types/domain';
 import {
   computeVendorFinancialTotals,
+  computeVendorBalanceWithPayouts,
   maskPayoutAccount,
 } from './vendor-financial-core';
-
-/** bkash merchant cash-out, matching the rate the panel quotes elsewhere. */
-export const DEFAULT_PAYOUT_FEE_BP = 185;
 
 export type PayoutStatusValue = 'requested' | 'approved' | 'rejected' | 'paid';
 
@@ -44,7 +41,7 @@ export interface AdminVendorPayoutRowDTO {
   vendorNameBn: string;
   status: PayoutStatusValue;
   requestedAmountPoisha: number;
-  /** Actual recorded fee if set, else estimated cash-out deduction. */
+  /** Compatibility field; only the recorded fee is counted, never an inferred charge. */
   estimatedFeePoisha: number;
   feePoisha: number;
   /** What the vendor's account actually receives after the fee. */
@@ -125,10 +122,6 @@ interface AuditRow {
   summaryBn: string;
 }
 
-function feeFor(amountPoisha: number): number {
-  return Math.round((amountPoisha * DEFAULT_PAYOUT_FEE_BP) / 10000);
-}
-
 /**
  * The audit log is the only place that records *who* settled a payout, so the
  * register joins on it. Reading it once and indexing by payout id keeps the
@@ -186,7 +179,7 @@ export function getAdminVendorPayoutRegister(
 
   const rows: AdminVendorPayoutRowDTO[] = p4b.payoutRequests.map((payout: VendorPayoutRequestRecord) => {
     const audit = trail.get(payout.payoutId);
-    const feePoisha = payout.feePoisha !== undefined ? payout.feePoisha : feeFor(payout.requestedAmountPoisha);
+    const feePoisha = payout.feePoisha ?? 0;
     const netPaid = payout.netPaidPoisha !== undefined ? payout.netPaidPoisha : Math.max(0, payout.requestedAmountPoisha - feePoisha);
     const vendor = vendorById.get(payout.vendorId);
     const sameMaker =
@@ -255,8 +248,8 @@ export function getAdminVendorPayoutRegister(
 
   const escrowHeldPoisha = p4b.vendors.reduce((total, vendor) => {
     const entries = p4b.vendorLedger.filter((entry) => entry.vendorId === vendor.vendorId);
-    const balance = computeVendorEscrowBalance(vendor.vendorId, entries);
-    return total + balance.lockedPoisha + balance.pendingPoisha;
+    const balance = computeVendorBalanceWithPayouts(vendor.vendorId, entries, p4b.payoutRequests);
+    return total + balance.lockedPoisha;
   }, 0);
 
   const totals: AdminVendorPayoutTotalsDTO = {
@@ -290,7 +283,7 @@ export function getAdminVendorPayoutRegister(
     const own = rows.filter((row) => row.vendorId === vendor.vendorId);
     const paid = own.filter((row) => row.status === 'paid');
     const entries = p4b.vendorLedger.filter((entry) => entry.vendorId === vendor.vendorId);
-    const balance = computeVendorEscrowBalance(vendor.vendorId, entries);
+    const balance = computeVendorBalanceWithPayouts(vendor.vendorId, entries, p4b.payoutRequests);
 
     const totalsForVendor = computeVendorFinancialTotals({
       balance,
@@ -321,9 +314,7 @@ export function getAdminVendorPayoutRegister(
       requestedCount: own.length,
       paidCount: paid.length,
       paidPoisha: paid.reduce((total, row) => total + row.requestedAmountPoisha, 0),
-      outstandingPoisha: own
-        .filter((row) => row.status === 'requested' || row.status === 'approved')
-        .reduce((total, row) => total + row.requestedAmountPoisha, 0),
+      outstandingPoisha,
       totalEarnedPoisha,
       totalOwedPoisha,
       parcelCount: combinedParcelKeys.size,

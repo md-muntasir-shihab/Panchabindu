@@ -1,5 +1,29 @@
 # Audit Ledger
 
+## Admin Operations Desk — 2026-12-13
+
+Consolidated the dashboard and wired its actions to matching queue, date, stock, review, messaging, CRM, payout and Finance views. [Local redesign evidence](pages/admin-operations-desk-2026-12-13.md). Existing backend permissions and financial calculations are unchanged by the redesign.
+
+## Product Studio Commerce & Reviews — 2026-12-13
+
+Sales units no longer depend on packed courier weight. Product Overview is separate from All Products, with improved category management and Catalog Health. The linked review queue uses role-scoped evidence and approval now controls storefront comments and rating aggregates. [Local evidence and rollout checks](pages/product-studio-commerce-2026-12-13.md).
+
+## Vendors Fixed Fee & Single-Order Escrow Release — 2026-12-13
+
+Admin Vendors and vendor portal: **verified on disposable fixtures; not signed off against live statements**. Historical unit platform fees are displayed independently of discounts, vendor payable, and actual payout fees. Super admins can append a balanced locked-to-withdrawable transfer for one eligible order, without creating a payout or disbursing funds. Open payout reservations reconcile against their own hold entries, including when another request is settled. [Reconciliation evidence and remaining issues](pages/vendors-fixed-fee-escrow-2026-12-13.md).
+
+## Users & RBAC Security Matrix — 2026-12-13
+
+`/admin` → `users_and_rbac`: **local hardening and fixture verification complete**. Separate directory, matrix, audit and self-service views; localized role labels with unchanged identifiers; scoped credential confirmation and preserved temporary-password expiry on unlock. [Findings and verification](pages/users-rbac-security-matrix-2026-12-13.md). No permission expansion, deployment or data migration.
+
+## Finance, Money Map, VAT & Promo — 2026-12-13
+
+`/admin` → `finance_product360`, branch `audit/finance-money-map-vat-promo-2026-12-13`: **local hardening/fixture verification complete, financial reconciliation not signed off**. Executive accounting now uses delivered-order snapshots rather than catalog counters; refund duplicate/receipt/partial-state guards, exact-decimal promo editing, scope/expiry preservation, expense calendar/money validation and audit persistence, role-aligned navigation, hidden flash quarantine, honest estimates and shared CSV safety. [Findings, evidence, and explicit remaining accounting boundaries](pages/finance-money-map-vat-promo-2026-12-13.md). No production operation or historical ledger rewrite.
+
+## Operations & Finance Dashboard — 2026-12-13
+
+`/admin` → `dashboard`, branch `audit/operations-finance-dashboard-2026-12-13`: corrected duplicate courier-return loss in P&L, aligned Marketing/staff Dashboard visibility and action controls with the API, and standardized daily/monthly reporting on Dhaka time. [Scope, evidence, and limitations](pages/operations-finance-dashboard-2026-12-13.md). The sibling Finance tab's separate December 13 evidence is linked above.
+
 ## Current connected Print/Courier round — 2026-12-12
 
 **[EXECUTED]** Both owner-selected modules implemented and tested on `audit/print-courier-2026-12-12`: shareable/full PDF separation, scoped selection/export, private-note redaction, server-enforced remittance-only settlement, A4 handover manifest, admin A–Z overview, weight plumbing, rates and accessibility. Typecheck/build/API/domain/PDF/UI/browser checks pass. No production/provider/deployment/physical-printer validation; no commit. Historical entries below retain their original dates and do not supersede this limited local evidence.

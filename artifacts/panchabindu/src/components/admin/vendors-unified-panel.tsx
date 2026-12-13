@@ -192,6 +192,10 @@ export function VendorsUnifiedPanel({
   const [payoutCreateMode, setPayoutCreateMode] = React.useState<'request' | 'direct' | null>(
     initialPayoutOpenCreateMode ?? null
   );
+  const consumePayoutDeepLink = React.useCallback(() => {
+    setPayoutCreateMode(null);
+    onConsumeDeepLink?.();
+  }, [onConsumeDeepLink]);
 
   // Directory filters & sort
   const [statusFilter, setStatusFilter] = React.useState<
@@ -440,7 +444,7 @@ export function VendorsUnifiedPanel({
       ).length;
       const totalOwedPoisha =
         ctrl?.totalOwedPoisha ??
-        Math.max(0, balance.pendingPoisha + balance.lockedPoisha + balance.withdrawablePoisha);
+        Math.max(0, balance.pendingPoisha + balance.lockedPoisha + balance.availablePoisha + balance.payoutHoldPoisha);
       const totalEarnedPoisha = ctrl?.totalEarnedPoisha ?? paidPoisha + totalOwedPoisha;
       const totalUnits = vendorProducts.reduce((sum, p) => sum + p.stockAvailable, 0);
 
@@ -571,7 +575,7 @@ export function VendorsUnifiedPanel({
   );
 
   return (
-    <section className="space-y-5">
+    <section className="min-w-0 space-y-5">
       {/* Unified Header Bar */}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
         <div className="min-w-0">
@@ -596,8 +600,8 @@ export function VendorsUnifiedPanel({
               </h2>
               <p className="mt-0.5 text-xs text-muted">
                 {t(
-                  'সার্বিক হিসাব (অপরিবর্তনযোগ্য), প্রোফাইল কার্ড, পেআউট ও এসক্রো, অনুমোদন কিউ এবং বাল্ক CSV/JSON।',
-                  'Read-only accounting overview, vendor profile cards, payouts & escrow, approvals QC, and CSV/JSON bulk tools.'
+                'পণ্যের নির্ধারিত ফি, ভেন্ডরের পাওনা, এসক্রো ও অনুমোদন আলাদা করে দেখুন।',
+                'Track fixed product fees, vendor balances, escrow, and approvals separately.'
                 )}
               </p>
             </div>
@@ -702,7 +706,7 @@ export function VendorsUnifiedPanel({
               onClick={() => setSubTab(tab.key)}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'inline-flex min-h-[44px] items-center gap-2 rounded-[var(--radius-md)] border px-3.5 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer',
+                'inline-flex min-h-[44px] max-w-full items-center gap-2 rounded-[var(--radius-md)] border px-3.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer',
                 active
                   ? 'border-ink bg-ink text-bg shadow-[var(--shadow-xs)]'
                   : 'border-border bg-bg text-ink hover:bg-surface'
@@ -1005,6 +1009,7 @@ export function VendorsUnifiedPanel({
           embedded
           locale={locale}
           isSuperAdmin={isSuperAdmin}
+          currentUserRequiresTotp={currentUserRequiresTotp}
           initialSubTab={payoutSubTab}
           initialVendorFilter={payoutVendorFilter}
           initialStatusFilter={payoutStatusFilter}
@@ -1022,10 +1027,7 @@ export function VendorsUnifiedPanel({
             setProfileTab('overview');
             setSubTab('directory');
           }}
-          onConsumeDeepLink={() => {
-            setPayoutCreateMode(null);
-            onConsumeDeepLink?.();
-          }}
+          onConsumeDeepLink={consumePayoutDeepLink}
         />
       )}
 
@@ -1039,6 +1041,13 @@ export function VendorsUnifiedPanel({
           transition={{ duration: 0.18 }}
           className="space-y-5"
         >
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border bg-surface p-4">
+            <div className="min-w-0">
+              <h3 className="font-bold text-ink">{t('ভেন্ডর অনুমোদন কিউ', 'Vendor approval queue')}</h3>
+              <p className="mt-1 text-xs text-muted">{t('স্টক, দাম ও প্রোফাইলের আবেদন এখানে। টাকা ছাড় বা পরিশোধ আলাদা পেআউট বিভাগে।', 'Review stock, price, and profile requests here. Escrow releases and payments are handled in Payouts.')}</p>
+            </div>
+            {isSuperAdmin && <Button size="sm" variant="outline" onClick={() => setSubTab('payouts')}>{t('পেআউট বিভাগে যান', 'Go to payouts')}</Button>}
+          </div>
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-wrap items-center gap-1 rounded-[var(--radius-md)] border border-border bg-surface p-1">
               {(
@@ -1065,6 +1074,7 @@ export function VendorsUnifiedPanel({
                   key={key}
                   type="button"
                   onClick={() => setApprovalFilter(key)}
+                  aria-pressed={approvalFilter === key}
                   className={cn(
                     'min-h-[36px] rounded-[var(--radius-sm)] px-2.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer',
                     approvalFilter === key

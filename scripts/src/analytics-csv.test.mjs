@@ -10,7 +10,8 @@ const { csvEscape, toCsv } = await import(
 );
 
 test('neutralizes every spreadsheet formula prefix', () => {
-  for (const payload of ['=1+1', '+SUM(A1)', '-2+3', '@cmd', '\tx', '\rx']) {
+  for (const payload of ['=1+1', '+SUM(A1)', '-2+3', '@cmd', '\tx', '\rx',
+    ' =SUM(A1)', '\n=1+1', '\u0000@cmd', '  |command']) {
     const escaped = csvEscape(payload);
     assert.ok(escaped.startsWith('"\''), `${payload} must be prefixed with an apostrophe`);
   }

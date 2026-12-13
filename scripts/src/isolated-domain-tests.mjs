@@ -9,6 +9,7 @@ const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const imported = path.join(root, 'artifacts/api-server/imported');
 const suites = {
+  finance: ['lib/admin/finance-audit.test.ts'],
   contacts: ['lib/admin/contact-management.test.ts'],
   audit: [
     'lib/geo/bd-geocode.test.ts',

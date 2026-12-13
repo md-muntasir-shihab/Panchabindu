@@ -23,12 +23,17 @@ test('forged, truncated, oversized and excessive-pixel images are rejected', asy
 });
 
 
-test('hero upload accepts only the exact 1600 by 900 canvas', async () => {
+test('hero upload fits landscape banners into the 1600 by 900 canvas and rejects the rest', async () => {
   const image = async (width: number, height: number) => sharp({ create: { width, height, channels: 3, background: '#237b57' } }).png().toBuffer();
   const correct = await processHeroImage(await image(1600, 900), 'hero.png', 'image/png');
   assert.equal(correct.width, 1600);
   assert.equal(correct.height, 900);
-  await assert.rejects(processHeroImage(await image(800, 450), 'hero.png', 'image/png'), /INVALID_HERO_DIMENSIONS/);
-  await assert.rejects(processHeroImage(await image(1600, 901), 'hero.png', 'image/png'), /INVALID_HERO_DIMENSIONS/);
-  await assert.rejects(processHeroImage(await image(3200, 1800), 'hero.png', 'image/png'), /INVALID_HERO_DIMENSIONS/);
+  // A larger landscape banner is scaled down onto the same canvas.
+  const large = await processHeroImage(await image(3200, 1800), 'hero.png', 'image/png');
+  assert.equal(large.width, 1600);
+  assert.equal(large.height, 900);
+  // Portrait images, and anything under the 800 × 300 floor, must be refused.
+  await assert.rejects(processHeroImage(await image(900, 1600), 'hero.png', 'image/png'), /INVALID_HERO_DIMENSIONS/);
+  await assert.rejects(processHeroImage(await image(700, 400), 'hero.png', 'image/png'), /INVALID_HERO_DIMENSIONS/);
+  await assert.rejects(processHeroImage(await image(800, 250), 'hero.png', 'image/png'), /INVALID_HERO_DIMENSIONS/);
 });

@@ -5,7 +5,11 @@
  */
 export function csvEscape(value: unknown): string {
   const text = String(value ?? '');
-  const neutralized = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+  // Excel may ignore whitespace/control bytes before a formula trigger.
+  let firstVisible = 0;
+  while (firstVisible < text.length && (text.charCodeAt(firstVisible) <= 32 || text.charCodeAt(firstVisible) === 127)) firstVisible++;
+  const neutralized = /^[=+\-@|]/.test(text.slice(firstVisible)) || /^[\t\r\n]/.test(text)
+    ? `'${text}` : text;
   return `"${neutralized.replace(/"/g, '""')}"`;
 }
 

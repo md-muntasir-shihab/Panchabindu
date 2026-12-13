@@ -32,6 +32,10 @@ import { lazyWithRetry } from '@/lib/lazy-with-retry';
 import { cryptoRandomBase36 } from '@/lib/security/secure-id';
 import { resolveWorkspaceLoadOutcome } from '@/lib/admin/workspace-load-state';
 import type { AdminTabKey } from './admin-types';
+import type { DashboardDestination } from './admin-command-dashboard';
+import { dashboardDayKey } from './dashboard-summary';
+import { countStockAlerts } from '@/lib/admin/variant-stock';
+import { resolveVisibleFinanceTabs } from '@/lib/admin/finance-analytics';
 
 /**
  * Custom API request wrapper for Admin ERP dashboard.
@@ -87,10 +91,7 @@ import type {
   OrderSource,
   OrderStatus,
 } from '@/types/database.types';
-import type {
-  NextBestActionCode,
-  OrderGridRowDTO,
-} from '@/types/domain';
+import type { OrderGridRowDTO } from '@/types/domain';
 import type {
   ImmutableAuditLogRecord,
   RoleDefinitionRecord,
@@ -154,12 +155,13 @@ import type { VendorsUnifiedSubTab } from './vendors-unified-panel';
 import type { PayoutsLedgerSubTab } from './vendor-payouts-ledger-panel';
 import type { AdminPayoutStatus } from '@/lib/vendor/vendor-types';
 import type { SecurityResetTarget } from './users-rbac-panel';
+import { roleDisplayName } from '@/lib/admin/role-display';
 import type {
   ConsignmentLifecycleDryRunDTO,
   Phase5AuditReportDTO,
   RoleSanitizationInspectionDTO,
 } from '@/lib/admin/phase5-service';
-import type { Phase6WorkspaceOverviewDTO } from '@/lib/admin/phase6-service';
+import type { ModeratedReviewItemDTO, Phase6WorkspaceOverviewDTO } from '@/lib/admin/phase6-service';
 import type { Phase7WorkspaceOverviewDTO } from '@/lib/admin/phase7-service';
 import { OperationalHelpModal } from './operational-help-modal';
 import { AdminNotificationCenter } from './admin-notification-center';
@@ -215,7 +217,6 @@ import { OrderPrintPreviewSheet } from './order-print-preview-sheet';
 import {
   filterOrdersMinimal,
   findClientDuplicateBkashTrx,
-  mapStatusToStage,
   type OrderQueueFilter,
   type OrderStageTab,
   type PendingMfsSubmissionLike,
@@ -345,6 +346,8 @@ interface WorkspaceSnapshotResponse {
   phase5RoleInspection?: RoleSanitizationInspectionDTO | null;
   phase5LifecycleDryRun?: ConsignmentLifecycleDryRunDTO | null;
   phase6Overview?: Phase6WorkspaceOverviewDTO | null;
+  moderatedReviews?: ModeratedReviewItemDTO[];
+  canModerateProductReviews?: boolean;
   phase7Overview?: Phase7WorkspaceOverviewDTO | null;
   categories?: CategoryRecord[];
   vendors?: VendorProfileRecord[];
@@ -379,67 +382,6 @@ interface WorkspaceSnapshotResponse {
   inquiries?: CustomerInquiryRecord[];
   aboutContactPage?: AboutContactPageSettings;
 }
-
-const NEXT_ACTION_LABELS: Record<
-  NextBestActionCode,
-  { bn: string; en: string; status: 'warning' | 'danger' | 'info' | 'success' | 'neutral' }
-> = {
-  CALL_TO_CONFIRM: {
-    bn: 'কল করে কনফার্ম করুন',
-    en: 'Call to Confirm',
-    status: 'warning',
-  },
-  FIX_ADDRESS: {
-    bn: 'ঠিকানা সংশোধন প্রয়োজন',
-    en: 'Fix Address',
-    status: 'danger',
-  },
-  COLLECT_MANDATORY_ADVANCE: {
-    bn: 'বাধ্যতামূলক অগ্রিম নিন',
-    en: 'Collect Advance',
-    status: 'danger',
-  },
-  VERIFY_BKASH_TRX: {
-    bn: 'বিকাশ TrxID যাচাই করুন',
-    en: 'Verify bKash Trx',
-    status: 'warning',
-  },
-  READY_TO_PACK: {
-    bn: 'প্যাকিংয়ের জন্য প্রস্তুত',
-    en: 'Ready to Pack',
-    status: 'info',
-  },
-  READY_TO_BOOK_COURIER: {
-    bn: 'কুরিয়ার বুকিং বাকি',
-    en: 'Ready to Book',
-    status: 'info',
-  },
-  HANDOVER_TO_COURIER: {
-    bn: 'কুরিয়ারে হস্তান্তর করুন',
-    en: 'Handover to Courier',
-    status: 'info',
-  },
-  SHIP_OVERDUE: {
-    bn: 'শিপমেন্ট বিলম্বিত',
-    en: 'Ship Overdue',
-    status: 'danger',
-  },
-  AWAITING_COD_REMITTANCE: {
-    bn: 'সিওডি রেমিট্যান্স বাকি',
-    en: 'COD Unsettled',
-    status: 'warning',
-  },
-  PROCESS_PENDING_RETURN: {
-    bn: 'রিটার্ন যাচাই বাকি',
-    en: 'Return Pending',
-    status: 'danger',
-  },
-  COMPLETED: {
-    bn: 'সম্পন্ন',
-    en: 'Completed',
-    status: 'success',
-  },
-};
 
 /** Customer-facing order status uses a secret, expiring token, not a sequential order number. */
 function getOrderStatusUrl(order: Partial<OrderGridRowDTO>): string {
@@ -631,6 +573,16 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
   // Workspace Navigation & Toast Banner State
   const [activeTab, setActiveTab] = React.useState<AdminTabKey>('dashboard');
+  const [dashboardEntry, setDashboardEntry] = React.useState<DashboardDestination | null>(null);
+  const focusWorkspaceOnChange = React.useRef(false);
+  const workspaceBody = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    if (activeTab === 'dashboard') setDashboardEntry(null);
+    if (!focusWorkspaceOnChange.current) return;
+    focusWorkspaceOnChange.current = false;
+    workspaceBody.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, [activeTab]);
   const [vendorsSubTab, setVendorsSubTab] = React.useState<VendorsUnifiedSubTab>('overview');
   const [focusedVendorId, setFocusedVendorId] = React.useState<string | null>(null);
   const [vendorsStatusFilter, setVendorsStatusFilter] = React.useState<
@@ -1024,8 +976,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       }
     }
 
-    if (snapshot.phase6Overview?.moderatedReviews) {
-      const pendingReviews = snapshot.phase6Overview.moderatedReviews.filter(
+    const catalogReviews = snapshot.phase6Overview?.moderatedReviews ?? snapshot.moderatedReviews;
+    if (catalogReviews) {
+      const pendingReviews = catalogReviews.filter(
         (r) => r.moderationStatus === 'pending'
       );
       if (pendingReviews.length > 0) {
@@ -1400,6 +1353,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     tempPassword: string;
     roleSlug: string;
   } | null>(null);
+  React.useEffect(() => {
+    if (createdTempCredentials && (activeTab !== 'users_and_rbac' || snapshot?.currentUser?.roleSlug !== 'super_admin')) {
+      setCreatedTempCredentials(null);
+    }
+  }, [activeTab, createdTempCredentials, snapshot?.currentUser?.roleSlug]);
 
   const createSmartDraftKey = () =>
     typeof globalThis.crypto?.randomUUID === 'function'
@@ -1583,6 +1541,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     }
     setSnapshot(null);
     setGateUser(null);
+    setCreatedTempCredentials(null);
+    setSecurityResetModal(null);
   };
 
   // Unified Courier Dispatch & Tracking Sheet (used for Ship, Out for Delivery review, and Edit)
@@ -2389,33 +2349,62 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     ? orders.find((o) => o.orderNo === detailsSheetState.orderNo) ?? null
     : null;
   const products = snapshot.products ?? [];
-  const today = snapshot.todayQueues ?? {
-    callToConfirmCount: 0,
-    fixAddressCount: 0,
-    verifyBkashCount: 0,
-    readyToPackCount: 0,
-    readyToBookCourierCount: 0,
-    awaitingCodRemittanceCount: 0,
-    lowStockVariantsCount: 0,
-  };
-
-  const lowStock = products.flatMap(prod => (prod.variants ?? [])
-    .filter(v => v.stockAvailable <= (prod.lowStockThreshold ?? 5))
-    .map(variant => ({ prod, variant })))
-    .sort((a, b) => a.variant.stockAvailable - b.variant.stockAvailable);
-  const openOrderStatus = (status: string) => {
-    setOrderSearch('');
-    setQueueFilter('ALL');
-    setStageFilter(status === 'ALL' ? 'all' : mapStatusToStage(status));
-    setSelectedOrderNos([]);
-    setActiveTab('orders_grid');
-  };
+  const canModerateReviews = snapshot.canModerateProductReviews ?? isSuperAdmin;
+  const catalogReviews = snapshot.phase6Overview?.moderatedReviews ?? snapshot.moderatedReviews ?? [];
+  const canOpenFinance = !isVendor && resolveVisibleFinanceTabs(isSuperAdmin, currentUser.roleSlug).length > 0;
   const openOrderQueue = (action: string) => {
     setOrderSearch('');
+    setOrderDate('');
     setStageFilter('all');
     setQueueFilter((action as OrderQueueFilter) || 'ALL');
     setSelectedOrderNos([]);
     setActiveTab('orders_grid');
+  };
+
+  const openDashboardDestination = (target: DashboardDestination) => {
+    if ((target.kind === 'finance' && !canOpenFinance) ||
+        (target.kind === 'catalog' && target.view === 'reviews' && !canModerateReviews) ||
+        ((target.kind === 'vendor_payouts' || target.kind === 'vendor_approvals') && !isSuperAdmin) ||
+        ((target.kind === 'inbox' || target.kind === 'cart_recovery') && isVendor)) return;
+    focusWorkspaceOnChange.current = true;
+    setDashboardEntry(target);
+    switch (target.kind) {
+      case 'orders':
+        openOrderQueue('ALL');
+        setOrderDate(target.date ?? '');
+        break;
+      case 'queue':
+        openOrderQueue(target.queue);
+        break;
+      case 'catalog':
+        setActiveTab('product_studio');
+        break;
+      case 'inbox':
+        setFocusedInquiryId(null);
+        setMessagingSubTab('customer');
+        setActiveTab('messaging_hub');
+        break;
+      case 'cart_recovery':
+        setActiveTab('crm_contacts');
+        break;
+      case 'vendor_approvals':
+        setFocusedVendorId(null);
+        setVendorsSubTab('approvals');
+        setActiveTab('vendors');
+        break;
+      case 'vendor_payouts':
+        setFocusedVendorId(null);
+        setPayoutsSubTab('register');
+        setPayoutsVendorFilter(null);
+        setPayoutsStatusFilter(target.status);
+        setPayoutsOpenCreateMode(null);
+        setVendorsSubTab('payouts');
+        setActiveTab('vendors');
+        break;
+      case 'finance':
+        setActiveTab('finance_product360');
+        break;
+    }
   };
 
   // Filtered Orders for Minimalist Orders Management
@@ -2423,7 +2412,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     stage: stageFilter,
     queueFilter,
     search: orderSearch,
-  }).filter((order) => !orderDate || (order.createdAt && !Number.isNaN(new Date(order.createdAt).getTime()) ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(order.createdAt)) : '') === orderDate);
+  }).filter((order) => !orderDate || (order.createdAt && dashboardDayKey(order.createdAt) === orderDate));
 
   // Smart Order Entry Live Profit & Delivery Calculation
   const allVariantsFlat = products
@@ -2552,14 +2541,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           key: 'dashboard',
           labelBn: 'ড্যাশবোর্ড',
           labelEn: 'Dashboard',
-          fullLabelBn: 'অপারেশন ও ফাইন্যান্স ড্যাশবোর্ড',
-          fullLabelEn: 'Operations & Finance Dashboard',
           icon: <LayoutDashboard className="w-4 h-4 shrink-0" aria-hidden="true" />,
-          badge:
-            today.callToConfirmCount + today.readyToPackCount > 0
-              ? today.callToConfirmCount + today.readyToPackCount
-              : undefined,
-          badgeStatus: 'warning',
         },
       ],
     },
@@ -2692,6 +2674,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       items: [
         {
           key: 'finance_product360',
+          hidden: !canOpenFinance,
           labelBn: 'ফাইন্যান্স ও মানি-ম্যাপ',
           labelEn: 'Finance & Money Map',
           fullLabelBn: 'ফাইন্যান্স, মানি-ম্যাপ, ভ্যাট ও প্রোমো',
@@ -3010,6 +2993,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                         key={item.key}
                         type="button"
                         onClick={() => {
+                          setDashboardEntry(null);
                           setActiveTab(item.key);
                           setIsMobileSidebarOpen(false);
                         }}
@@ -3152,7 +3136,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   </span>
                 </button>
                 <span className="hidden sm:inline-flex items-center rounded-full border border-border/70 bg-surface px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.1em] text-muted">
-                  {currentUser.roleSlug}
+                  {roleDisplayName(currentUser.roleSlug, locale, snapshot.activeRole)}
                 </span>
               </div>
             </div>
@@ -3249,7 +3233,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             >
               <span className="hidden sm:inline">{locale === 'bn' ? 'প্রোফাইল ও 2FA' : 'Profile & 2FA'}</span>
             </Button>
-            <Button
+            {activeTab !== 'dashboard' && <Button
               variant="outline"
               size="sm"
               className="min-w-11 min-h-11 sm:min-w-0"
@@ -3258,7 +3242,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               leftIcon={<RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />}
             >
               <span className="hidden sm:inline">{locale === 'bn' ? 'রিফ্রেশ' : 'Refresh'}</span>
-            </Button>
+            </Button>}
             {typeof window !== 'undefined' &&
               window.sessionStorage.getItem('bg_admin_csrf_token') !== 'bypass-csrf-token' && (
                 <Button
@@ -3276,7 +3260,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         </header>
 
         {/* Workspace Body */}
-        <main className="mx-auto w-full min-w-0 max-w-7xl flex-1 space-y-5 px-3 py-4 sm:space-y-6 sm:px-6 sm:py-6 lg:px-8">
+        <main ref={workspaceBody} tabIndex={-1} className="mx-auto w-full min-w-0 max-w-7xl flex-1 space-y-5 px-3 py-4 focus:outline-none sm:space-y-6 sm:px-6 sm:py-6 lg:px-8">
         {activeTab === 'control_center' && isSuperAdmin && (
           <section
             className={`border rounded-[var(--radius-md)] p-4 space-y-3 ${
@@ -3445,25 +3429,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             {isSuperAdmin && <button type="button" className="ml-3 underline" onClick={() => setActiveTab('control_center')}>{locale === 'bn' ? 'কন্ট্রোল সেন্টার' : 'Control Center'}</button>}
           </div>
         )}
-        {/* Keep inline security panel on Users & RBAC synced as well for Super Admin */}
-        <div hidden={activeTab !== 'users_and_rbac'}>
-          <AccountSecurity
-            locale={locale}
-            csrfKey="bg_admin_csrf_token"
-            accountLabel={`@${currentUser.username} · ${currentUser.roleSlug}`}
-            initialDisplayNameBn={currentUser.displayNameBn}
-            initialDisplayNameEn={currentUser.displayNameEn}
-            initialEmail={currentUser.email ?? ''}
-            initialPhone={currentUser.phone ?? ''}
-            initialTotpActive={Boolean((currentUser.require2fa && currentUser.totpEnrolled) || authTwoFactorActive)}
-            isBypassSession={isBypassSession}
-            onProfileUpdated={fetchWorkspace}
-            onSecurityChanged={async () => {
-              await syncAuthState();
-              await fetchWorkspace();
-            }}
-          />
-        </div>
         {/* Action Feedback Toast Banner */}
         {actionFeedback && (
           <div
@@ -3499,14 +3464,13 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         {activeTab === 'dashboard' && (
           <React.Suspense
             fallback={
-              <div className="space-y-3" aria-busy="true" aria-live="polite">
-                <div className="h-36 animate-pulse rounded-[var(--radius-md)] bg-surface" />
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6">
-                  {Array.from({ length: 6 }).map((_, index) => (
-                    <div key={index} className="h-24 animate-pulse rounded-[var(--radius-md)] bg-surface" />
-                  ))}
+              <div className="space-y-5" role="status">
+                <span className="sr-only">{locale === 'bn' ? 'ড্যাশবোর্ড লোড হচ্ছে' : 'Loading dashboard'}</span>
+                <div aria-hidden="true" className="h-32 rounded-xl bg-surface motion-safe:animate-pulse" />
+                <div aria-hidden="true" className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
+                  <div className="h-52 rounded-xl bg-surface motion-safe:animate-pulse" />
+                  <div className="h-44 rounded-xl bg-surface motion-safe:animate-pulse" />
                 </div>
-                <div className="h-64 animate-pulse rounded-[var(--radius-md)] bg-surface" />
               </div>
             }
           >
@@ -3515,31 +3479,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             snapshot={snapshot}
             loadedAt={snapshotLoadedAt}
             isSuperAdmin={isSuperAdmin}
-            isVendor={isVendor}
-            lowStockItems={lowStock.map(({ prod, variant }) => ({
-              variantId: variant.variantId,
-              publicSku: variant.publicSku,
-              productNameBn: prod.nameBn ?? 'পণ্য',
-              productNameEn: prod.nameEn,
-              variantTitleBn: variant.titleBn ?? 'ভ্যারিয়েন্ট',
-              variantTitleEn: variant.titleEn,
-              stockAvailable: variant.stockAvailable ?? 0,
-            }))}
-            pendingActionOrderNos={pendingActionOrderNos}
-            nextActionLabels={NEXT_ACTION_LABELS}
+            canOpenFinance={canOpenFinance}
+            stockAlertCount={countStockAlerts(products)}
+            pendingReviewCount={canModerateReviews ? catalogReviews.filter((review) => review.moderationStatus === 'pending').length : undefined}
             onRefresh={fetchWorkspace}
-            onNavigate={(tab) => setActiveTab(tab)}
-            onOpenOrderStatus={openOrderStatus}
-            onOpenOrderQueue={openOrderQueue}
-            onOpenCustomerInbox={() => {
-              setMessagingSubTab('customer');
-              setActiveTab('messaging_hub');
-            }}
-            onExecuteOrderAction={(payload) => executeGridAction(payload)}
-            onOpenDispatchSheet={(orderNo) => {
-              const target = orders.find((o) => o.orderNo === orderNo);
-              if (target) openDispatchSheet(target, 'ship');
-            }}
+            onOpen={openDashboardDestination}
           />
           </React.Suspense>
         )}
@@ -4271,7 +4215,26 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           <UsersRbacPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
-            isVendor={isVendor}
+            personalSecurity={
+              <AccountSecurity
+                locale={locale}
+                mode="staff"
+                defaultOpen
+                csrfKey="bg_admin_csrf_token"
+                accountLabel={`@${currentUser.username} · ${roleDisplayName(currentUser.roleSlug, locale, snapshot.activeRole)}`}
+                initialDisplayNameBn={currentUser.displayNameBn}
+                initialDisplayNameEn={currentUser.displayNameEn}
+                initialEmail={currentUser.email ?? ''}
+                initialPhone={currentUser.phone ?? ''}
+                initialTotpActive={Boolean((currentUser.require2fa && currentUser.totpEnrolled) || authTwoFactorActive)}
+                isBypassSession={isBypassSession}
+                onProfileUpdated={fetchWorkspace}
+                onSecurityChanged={async () => {
+                  await syncAuthState();
+                  await fetchWorkspace();
+                }}
+              />
+            }
             currentUserId={currentUser.userId}
             currentUserRequiresTotp={Boolean(currentUser.require2fa && currentUser.totpEnrolled)}
             activeRole={snapshot.activeRole}
@@ -4281,6 +4244,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             createdTempCredentials={createdTempCredentials}
             onCreatedTempCredentialsChange={setCreatedTempCredentials}
             onOpenSecurityReset={(target) => {
+              setCreatedTempCredentials(null);
               setSecurityResetTotp('');
               setSecurityResetNewPass('');
               setSecurityResetMustChange(false);
@@ -4349,7 +4313,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           <VendorsUnifiedPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
-            currentUserRequiresTotp={Boolean(currentUser.require2fa && currentUser.totpEnrolled)}
+            currentUserRequiresTotp={Boolean(currentUser.require2fa || currentUser.totpEnrolled)}
             initialSubTab={vendorsSubTab}
             initialPayoutSubTab={payoutsSubTab}
             initialPayoutVendorFilter={payoutsVendorFilter}
@@ -4407,7 +4371,10 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             }
             orders={orders}
             districtRates={snapshot.districtRates}
-            moderatedReviews={snapshot.phase6Overview?.moderatedReviews ?? []}
+             moderatedReviews={catalogReviews}
+             canModerateReviews={canModerateReviews}
+             initialTab={dashboardEntry?.kind === 'catalog' ? (dashboardEntry.view === 'stock' ? 'products' : 'reviews') : undefined}
+             initialStockAlertFilter={dashboardEntry?.kind === 'catalog' && dashboardEntry.view === 'stock'}
             onRefresh={fetchWorkspace}
             currentUserId={currentUser.userId}
             userRole={currentUser.roleSlug}
@@ -4419,13 +4386,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         {/* ==================================================================
             TAB: FINANCE, MONEY MAP, ACCOUNTING, VAT & PROMOS
            ================================================================== */}
-        {activeTab === 'finance_product360' && (
+        {activeTab === 'finance_product360' && canOpenFinance && (
           <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
           <FinanceProduct360AndExpensesPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
             isVendor={isVendor}
             roleSlug={currentUser.roleSlug}
+            initialTab={dashboardEntry?.kind === 'finance' ? dashboardEntry.view : undefined}
             product360={snapshot.product360 ?? []}
             stockVariantOptions={stockIntakeOptions}
             moneyMapPnl={snapshot.moneyMapPnl ?? null}
@@ -4449,6 +4417,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           <CrmContactsPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
+             openPendingCarts={dashboardEntry?.kind === 'cart_recovery'}
             customers360={snapshot.phase6Overview?.customers360 ?? []}
             orders={orders}
             inquiries={snapshot.inquiries ?? []}
@@ -4485,6 +4454,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         {activeTab === 'messaging_hub' && !isVendor && (
           <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
           <MessagingHubPanel
+            openUnreadOnly={dashboardEntry?.kind === 'inbox' && !focusedInquiryId}
             locale={locale}
             isSuperAdmin={isSuperAdmin}
             initialSubTab={messagingSubTab}
@@ -5107,8 +5077,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                     type: 'success',
                     text:
                       locale === 'bn'
-                        ? 'অস্থায়ী পাসওয়ার্ড উপরের ইউজার বিভাগে দেখানো হয়েছে।'
-                        : 'The temporary password is shown in the user section above.',
+                         ? 'অস্থায়ী পাসওয়ার্ড নিরাপত্তা পেজে প্রস্তুত।'
+                         : 'Temporary password is ready in Users & Roles.',
                   });
                 } else if (securityResetModal.action === 'set_password') {
                   setActionFeedback({
@@ -5160,6 +5130,20 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             }}
             className="space-y-4 text-xs"
           >
+            {securityResetModal.action === 'reset_password' && (
+              <p className="rounded-lg border border-border bg-surface p-3 text-sm text-ink">
+                {locale === 'bn'
+                  ? 'বর্তমান পাসওয়ার্ড ও সেশন বাতিল হবে। নতুন অস্থায়ী পাসওয়ার্ডের মেয়াদ ৩০ মিনিট।'
+                  : 'The current password and active sessions will be revoked. The new temporary password expires after 30 minutes.'}
+              </p>
+            )}
+            {securityResetModal.action === 'reset_2fa' && (
+              <p className="rounded-lg border border-border bg-surface p-3 text-sm text-ink">
+                {locale === 'bn'
+                  ? 'বর্তমান অথেনটিকেটর, ব্যাকআপ কোড ও সেশন বাতিল হবে।'
+                  : 'The current authenticator, backup codes, and active sessions will be revoked.'}
+              </p>
+            )}
             {securityResetModal.action === 'set_password' && (
               <div className="space-y-3">
                 <div className="space-y-1.5">
@@ -5314,11 +5298,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         open={profileSheetOpen}
         onOpenChange={setProfileSheetOpen}
         title={locale === 'bn' ? 'নিজস্ব প্রোফাইল ও 2FA নিরাপত্তা' : 'Personal Profile & 2FA Security'}
-        description={
-          locale === 'bn'
-            ? `@${currentUser.username} (${currentUser.roleSlug}) · ফ্রি ওপেন-সোর্স TOTP 2FA সেটআপ ও পাসওয়ার্ড পরিবর্তন।`
-            : `@${currentUser.username} (${currentUser.roleSlug}) · Free open-source TOTP 2FA setup & password controls.`
-        }
+        description={`@${currentUser.username} · ${roleDisplayName(currentUser.roleSlug, locale, snapshot.activeRole)}`}
         size="wide"
       >
         <AccountSecurity
@@ -5327,7 +5307,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           embedded
           defaultOpen
           csrfKey="bg_admin_csrf_token"
-          accountLabel={`@${currentUser.username} · ${currentUser.roleSlug}`}
+          accountLabel={`@${currentUser.username} · ${roleDisplayName(currentUser.roleSlug, locale, snapshot.activeRole)}`}
           initialDisplayNameBn={currentUser.displayNameBn}
           initialDisplayNameEn={currentUser.displayNameEn}
           initialEmail={currentUser.email ?? ''}

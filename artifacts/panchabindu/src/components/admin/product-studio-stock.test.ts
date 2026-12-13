@@ -100,7 +100,7 @@ const baseProduct = {
   ],
 };
 
-async function renderProducts(products: unknown[], locale: 'bn' | 'en') {
+async function renderProducts(products: unknown[], locale: 'bn' | 'en', initialTab: 'products' | 'overview' = 'products') {
   const { ProductManagementStudioPanel } = await import('@/components/admin/product-studio-panel');
   return renderToStaticMarkup(
     React.createElement(ProductManagementStudioPanel as never, {
@@ -111,6 +111,7 @@ async function renderProducts(products: unknown[], locale: 'bn' | 'en') {
       onRefresh: async () => {},
       currentUserId: 'u1',
       userRole: 'super_admin',
+      initialTab,
       locale,
     } as never)
   );
@@ -176,7 +177,7 @@ test('product-level roll-up shows sellable, on-hand and reserved separately', as
 });
 
 test('the stock health strip summarises out and low variants', async () => {
-  const html = await renderStudio('bn');
+  const html = await renderProducts([baseProduct], 'bn', 'overview');
   assert.match(html, /data-testid="stock-health-out"/);
   assert.match(html, /data-testid="stock-health-low"/);
   assert.match(html, /data-testid="stock-health-available"/);
@@ -262,7 +263,8 @@ test('the stock health strip leaves archived products out of the sellable totals
         ],
       },
     ],
-    'bn'
+    'bn',
+    'overview'
   );
   const available = healthTile(html, 'available');
   assert.match(available, /৭/, 'the live product\u2019s 7 sellable pieces must be counted');

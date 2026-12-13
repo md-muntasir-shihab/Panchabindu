@@ -56,7 +56,7 @@ const sampleMoneyMap: MoneyMapAndPnlDTO = {
   ],
 };
 
-test('resolveVisibleFinanceTabs enforces role-scoped 5-tab bar', () => {
+test('resolveVisibleFinanceTabs matches the role-filtered workspace projection', () => {
   const superTabs = resolveVisibleFinanceTabs(true);
   assert.deepEqual(
     superTabs.map((t) => t.id),
@@ -67,9 +67,11 @@ test('resolveVisibleFinanceTabs enforces role-scoped 5-tab bar', () => {
   const marketingTabs = resolveVisibleFinanceTabs(false);
   assert.deepEqual(
     marketingTabs.map((t) => t.id),
-    ['expenses', 'promos'],
+    ['expenses'],
   );
   assert.equal(resolveDefaultFinanceTab(false), 'expenses');
+  assert.deepEqual(resolveVisibleFinanceTabs(false, 'packaging_manager'), []);
+  assert.deepEqual(resolveVisibleFinanceTabs(false, 'order_moderator'), []);
 });
 
 test('buildCashflowPipeline computes liquidity and escrow positions accurately', () => {
@@ -229,7 +231,7 @@ test('simulatePromoVatImpact computes exact Poisha discount, cap, 5% VAT, and sa
   assert.equal(erosionRes.safetyStatus, 'erosion');
 });
 
-test('FinanceProduct360AndExpensesPanel renders 5-tab super admin, 2-tab marketing, and vendor isolation', async () => {
+test('Finance panel renders five executive tabs, Marketing expenses only, and vendor isolation', async () => {
   const { createElement } = await import('react');
   const { renderToString } = await import('react-dom/server');
   const { FinanceProduct360AndExpensesPanel } = await import(
@@ -252,7 +254,7 @@ test('FinanceProduct360AndExpensesPanel renders 5-tab super admin, 2-tab marketi
   assert.match(superHtml, /লাভ-ক্ষতি \(P&amp;L\)/);
   assert.match(superHtml, /খরচ ও ROAS/);
   assert.match(superHtml, /ভ্যাট ও এসক্রো/);
-  assert.match(superHtml, /প্রোমো ও ফ্ল্যাশ/);
+  assert.match(superHtml, /প্রোমো/);
 
   const marketingHtml = renderToString(
     createElement(FinanceProduct360AndExpensesPanel, {
@@ -268,7 +270,7 @@ test('FinanceProduct360AndExpensesPanel renders 5-tab super admin, 2-tab marketi
   );
   assert.doesNotMatch(marketingHtml, /id="finance-tab-money_map"/);
   assert.match(marketingHtml, /id="finance-tab-expenses"/);
-  assert.match(marketingHtml, /id="finance-tab-promos"/);
+  assert.doesNotMatch(marketingHtml, /id="finance-tab-promos"/);
 
   const vendorHtml = renderToString(
     createElement(FinanceProduct360AndExpensesPanel, {

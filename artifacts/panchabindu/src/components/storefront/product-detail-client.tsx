@@ -44,6 +44,7 @@ import {
   getDistrictDeliveryRates,
 } from '@/lib/geo/bd-geocode';
 import { calculateDeliveryCharge, formatPoishaToBdt } from '@/lib/money';
+import { salesUnitDisplay } from '@/lib/catalog/sales-unit-display';
 import { formatLocaleNumber, toBanglaDigits } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
 import { useCartStore } from '@/store/use-cart-store';
@@ -93,8 +94,8 @@ export function ProductDetailClient({
 
 
   // Review Submission Sheet State
-  const [reviewList, setReviewList] =
-    React.useState<ProductReviewRecord[]>(reviews);
+  const reviewList = reviews;
+  const [reviewSubmitted, setReviewSubmitted] = React.useState(false);
   const [isReviewSheetOpen, setIsReviewSheetOpen] = React.useState(false);
   const [revName, setRevName] = React.useState('');
   const [revPhone, setRevPhone] = React.useState('');
@@ -362,6 +363,7 @@ export function ProductDetailClient({
               <div className="flex items-baseline gap-3 pt-1 tabular-nums">
                 <span className="text-2xl sm:text-3xl font-bold text-ink tracking-tight">
                   {formatPoishaToBdt(selectedVariant.salePricePoisha, locale)}
+                  {product.salesUnit && <span className="text-sm font-medium text-muted"> / {salesUnitDisplay(product, locale)}</span>}
                 </span>
                 {selectedVariant.compareAtPricePoisha &&
                   selectedVariant.compareAtPricePoisha >
@@ -381,18 +383,21 @@ export function ProductDetailClient({
             </p>
 
             {/* Dynamic Variant Selector */}
-            <div className="space-y-2.5">
-              <label className="block text-xs font-semibold uppercase tracking-wider text-muted">
+            {product.variants.length > 1 && <div className="space-y-2.5">
+              <p className="block text-xs font-semibold uppercase tracking-wider text-muted">
                 {locale === 'bn' ? 'ভ্যারিয়েন্ট নির্বাচন করুন' : 'Select Variant'}
-              </label>
+              </p>
               <div className="flex flex-wrap gap-2.5">
                 {product.variants.map((v) => {
                   const isSelected = v.variantId === selectedVariant.variantId;
                   const vOut = v.stockAvailable <= 0;
+                  const title = locale === 'bn' ? v.titleBn : v.titleEn || v.titleBn;
+                  const details = Object.values(v.attributes).filter((value) => value.trim() && !title.toLowerCase().includes(value.toLowerCase()));
                   return (
                     <button
                       key={v.variantId}
                       type="button"
+                      aria-pressed={isSelected}
                       onClick={() => {
                         setSelectedVariantId(v.variantId);
                         setQuantity(1);
@@ -405,7 +410,7 @@ export function ProductDetailClient({
                           : 'bg-bg text-ink border-border hover:border-accent'
                       }`}
                     >
-                      <span>{locale === 'bn' ? v.titleBn : v.titleEn}</span>
+                      <span>{[title, ...details].join(' · ')}</span>
                       <span
                         className={`text-xs tabular-nums ${
                           isSelected ? 'text-white/90' : 'text-muted'
@@ -417,7 +422,10 @@ export function ProductDetailClient({
                   );
                 })}
               </div>
-            </div>
+            </div>}
+            {product.variants.length === 1 && Object.keys(selectedVariant.attributes).length > 0 && (
+              <p className="text-xs text-muted">{Object.entries(selectedVariant.attributes).filter(([, value]) => value.trim()).map(([key, value]) => `${key}: ${value}`).join(' · ')}</p>
+            )}
 
             {/* Quantity & Primary Actions */}
             <div className="space-y-3.5 pt-1">
@@ -645,7 +653,7 @@ export function ProductDetailClient({
                   ))}
                   <div className="grid grid-cols-3 gap-2 p-3 bg-bg items-center [&>*]:min-w-0 [&>*]:break-words">
                     <span className="text-muted font-medium">
-                      {locale === 'bn' ? 'ওজন' : 'Unit Weight'}
+                      {locale === 'bn' ? 'কুরিয়ার প্যাকেটের ওজন' : 'Packed shipping weight'}
                     </span>
                     <span className="col-span-2 text-ink font-semibold tabular-nums">
                       {formatLocaleNumber(selectedVariant.weightGrams, locale)}{' '}
@@ -660,11 +668,14 @@ export function ProductDetailClient({
 
         {/* Verified Customer Reviews */}
         <section id="reviews" className="space-y-5 border-t border-border pt-10">
+          {reviewSubmitted && <p role="status" className="rounded-md border border-border bg-surface p-3 text-sm text-ink">
+            {locale === 'bn' ? 'রিভিউ জমা হয়েছে। অনুমোদনের পর প্রকাশিত হবে।' : 'Review submitted. It will appear after approval.'}
+          </p>}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-display text-xl sm:text-2xl font-bold text-ink">
               {locale === 'bn'
                 ? `গ্রাহক রিভিউ (${toBanglaDigits(reviewList.length)})`
-                : `Verified Customer Reviews (${reviewList.length})`}
+                : `Customer Reviews (${reviewList.length})`}
             </h2>
             <Button
               variant="outline"
@@ -775,7 +786,7 @@ export function ProductDetailClient({
               if (!res.ok || !data.success || !data.review) {
                 setRevError(data.errorBn ?? 'রিভিউ জমা দিতে সমস্যা হয়েছে।');
               } else {
-                setReviewList((prev) => [data.review!, ...prev]);
+                 setReviewSubmitted(true);
                 setRevName('');
                 setRevPhone('');
                 setRevComment('');

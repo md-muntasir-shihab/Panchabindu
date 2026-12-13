@@ -12,6 +12,7 @@ import {
   getCurrentTotpCodeForUser,
   readAdminStore,
   writeAdminStore,
+  verifyAdvancePayment,
 } from './phase4a-service';
 import {
   allocateSupplierOfferForVariant,
@@ -21,6 +22,7 @@ import {
   executeCustomerRefundWorkflow,
   getPhase7WorkspaceOverview,
   promoteMaturedEscrowEntriesBatch,
+  readPhase7Store,
   resolveLedgerReversalRequest,
   resolveVendorPriceProposal,
   reviewConsignmentDispatchLot,
@@ -28,7 +30,9 @@ import {
   submitConsignmentDispatchLot,
   submitVendorPriceProposal,
   upsertSupplierProductOffer,
+  writePhase7Store,
 } from './phase7-service';
+import { readPhase4BStore, recordManualCourierRemittance } from './phase4b-service';
 import { readErpState } from '../db/repository';
 
 test('Phase 7 Case 1: Self-Service Consignment Stock Dispatch Lot & Warehouse QC Approval', () => {
@@ -158,6 +162,52 @@ test('Phase 7 Case 3: Margin-Safe Flash Campaign Guard & Automated Escrow Maturi
   assert.ok(Number.isInteger(matRes.batch.totalPromotedPoisha));
 });
 
+test('early release refuses refunds and requires a fresh authenticator code when enrolled', () => {
+  const ctx = getActorSecurityContext('usr-super-admin')!;
+  const orderNo = 'ORD-261106-0001';
+  const remittance = recordManualCourierRemittance(ctx, {
+    isStandalone: false, orderNo, courierProvider: 'steadfast', settlementRef: 'PHASE7-RELEASE-COLLECTION',
+    paymentChannelBn: 'Bank', expectedCodPoisha: 245000, courierFeeDeductedPoisha: 7000, remittedAmountPoisha: 238000,
+  });
+  assert.equal(remittance.success, true, remittance.errorBn);
+  const before = readPhase4BStore();
+  const locked = before.vendorLedger.find((row) => row.orderNo === orderNo && row.entryType === 'EARNING_LOCKED')!;
+  assert.ok(locked);
+  const input = { orderNo, vendorId: locked.vendorId, expectedAmountPoisha: locked.amountPoisha, reasonBn: 'Fixture receipt checked against statement' };
+  const snapshot = readPhase7Store();
+  const refund = {
+    refundId: 'refund-release-fixture', refundCode: 'REF-RELEASE-FIXTURE', orderNo, customerName: 'Fixture', customerPhone: '',
+    refundChannel: 'bank_transfer', refundAmountPoisha: 1000, vendorClawbackPoisha: 0, platformSubsidyPoisha: 1000,
+    refundTrxId: null, reasonBn: 'Fixture pending refund', status: 'pending_approval', requestedByUsername: ctx.username,
+    approvedByUsername: null, createdAt: new Date().toISOString(), resolvedAt: null,
+  } as const;
+  const adminSnapshot = readAdminStore();
+  try {
+    writePhase7Store({ ...snapshot, customerRefunds: [refund, ...(snapshot.customerRefunds ?? [])] });
+    assert.equal(promoteMaturedEscrowEntriesBatch(ctx, false, input).success, false);
+    writePhase7Store(snapshot);
+
+    const enrolled = { ...ctx, totpEnrolled: true };
+    assert.match(promoteMaturedEscrowEntriesBatch(enrolled, false, input).errorBn ?? '', /অথেন্টিকেটর/);
+    const now = Date.now();
+    const code = getCurrentTotpCodeForUser(ctx.userId, now);
+    const currentStep = Math.floor(now / 30000);
+    const withLastUsedStep = (lastUsedTotpStep: number | null) => ({ ...adminSnapshot,
+      users: adminSnapshot.users.map((user) => user.userId === ctx.userId ? { ...user, lastUsedTotpStep } : user) });
+    writeAdminStore(withLastUsedStep(currentStep));
+    assert.match(promoteMaturedEscrowEntriesBatch(enrolled, false, { ...input, totpCode: code }).errorBn ?? '', /অথেন্টিকেটর/);
+    assert.deepEqual(readPhase4BStore().vendorLedger, before.vendorLedger);
+    writeAdminStore(withLastUsedStep(null));
+    const released = promoteMaturedEscrowEntriesBatch(enrolled, false, { ...input, totpCode: code });
+    assert.equal(released.success, true, released.errorBn);
+    assert.equal(released.batch?.totalPromotedPoisha, locked.amountPoisha);
+    assert.equal(readAdminStore().users.find((user) => user.userId === ctx.userId)?.lastUsedTotpStep, currentStep);
+    assert.deepEqual(readPhase4BStore().payoutRequests, before.payoutRequests);
+  } finally {
+    writeAdminStore(adminSnapshot);
+  }
+});
+
 test('Phase 7 Case 4: Executive BDT Double-Entry Accounting & Strict Role Isolation', () => {
   const adminCtx = getActorSecurityContext('usr-super-admin')!;
   const vendorCtx = getActorSecurityContext('usr-vendor-001')!;
@@ -281,9 +331,14 @@ test('Phase 7 Case 6: Maker-Checker Ledger Reversal Guard & Customer Refund Exec
   assert.equal(selfOverride.reversal?.usedEmergencyOverride, true);
 
   // 5. Execute customer refund workflow
+  const receipt = verifyAdvancePayment(adminCtx, {
+    orderNo: 'ORD-261106-0002', trxId: 'PHASE7-REFUND-RECEIPT', amountPoisha: 10000,
+    reasonBn: 'Isolated refund regression receipt; historical seed balance remains unchanged',
+  });
+  assert.equal(receipt.success, true);
   const refundRes = executeCustomerRefundWorkflow(adminCtx, {
     orderNo: 'ORD-261106-0002',
-    refundAmountPoisha: 20000,
+    refundAmountPoisha: 1000,
     refundChannel: 'bkash_manual',
     refundTrxId: 'BK-REF-TEST-77',
     reasonBn: 'গ্রাহক রিফান্ড টেস্ট',

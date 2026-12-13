@@ -28,6 +28,7 @@ const entry = (
   publicSku: 'BG-JAM-201',
   quantity: 1,
   unitSalePricePoisha: 245_000,
+  unitPlatformFeePoisha: 45_000,
   lineSubtotalPoisha: 245_000,
   lineDiscountPoisha: 0,
   netSalePoisha: 245_000,

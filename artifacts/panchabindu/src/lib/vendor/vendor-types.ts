@@ -247,6 +247,7 @@ export interface VendorCommissionEntryDTO {
   lineDiscountPoisha: number;
   netSalePoisha: number;
   commissionBp: number;
+  unitPlatformFeePoisha: number;
   effectiveCommissionBp: number;
   commissionPoisha: number;
   payablePoisha: number;

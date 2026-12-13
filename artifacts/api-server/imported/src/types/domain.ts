@@ -53,6 +53,8 @@ export interface StorefrontProductDTO {
   descriptionEn: string;
   specs: Array<{ labelBn: string; labelEn: string; valueBn: string; valueEn: string }>;
   variantAxes: string[];
+  salesUnit?: import('../lib/storefront/sales-unit').SalesUnit;
+  salesUnitLabel?: string;
   images: string[];
   isFeatured: boolean;
   isFreeDelivery: boolean;

@@ -63,6 +63,7 @@ import {
 import { deriveNextBestAction } from './order-next-action';
 import { queueOrderStatusSmsIfEnabled } from '../notifications/android-sms-order-status';
 import { computeOrderFinancials } from './order-financials';
+import { computeVendorBalanceWithPayouts } from '../vendor/vendor-financial-core';
 import {
   PDF_LABEL_DEFAULTS,
   PDF_LOCKED_FIELDS,
@@ -459,6 +460,7 @@ export interface ImmutableVendorLedgerRecord extends LedgerCalculationEntry {
   proofUrl?: string | null;
   noteBn?: string | null;
   eventTimestamp?: string;
+  payoutId?: string;
 }
 
 export interface VendorPayoutRequestRecord {
@@ -2133,9 +2135,10 @@ export function getVendorEscrowOverviewForActor(
     const entriesForVendor = p4bStore.vendorLedger.filter(
       (e) => e.vendorId === profile.vendorId
     );
-    const balance = computeVendorEscrowBalance(
+    const balance = computeVendorBalanceWithPayouts(
       profile.vendorId,
-      entriesForVendor
+      entriesForVendor,
+      p4bStore.payoutRequests
     );
     return { profile, balance };
   });
@@ -2231,7 +2234,8 @@ export function requestVendorPayout(
     };
   }
 
-  const holdEntryId = `vled-hold-${Date.now()}`;
+  const payoutId = `pay-${crypto.randomUUID()}`;
+  const holdEntryId = `vled-hold-${payoutId}`;
   const nowIso = new Date().toISOString();
 
   // Immediately insert PAYOUT_HOLD to prevent double-requests
@@ -2242,6 +2246,7 @@ export function requestVendorPayout(
     orderItemId: null,
     orderNo: null,
     entryType: 'PAYOUT_HOLD',
+    payoutId,
     escrowBucket: 'available',
     amountPoisha: -input.requestedAmountPoisha,
     deliveredAt: null,
@@ -2252,7 +2257,7 @@ export function requestVendorPayout(
   });
 
   const payout: VendorPayoutRequestRecord = {
-    payoutId: `pay-${Date.now()}`,
+    payoutId,
     vendorId: vendor.vendorId,
     vendorCode: vendor.vendorCode,
     vendorNameBn: vendor.businessNameBn,
@@ -2364,6 +2369,17 @@ export function resolveVendorPayoutRequest(
     return { success: false, errorBn: 'এই অবস্থায় পেআউট অনুরোধে এই সিদ্ধান্ত নেওয়া যাবে না।' };
   }
 
+  const entries = p4bStore.vendorLedger.filter((entry) => entry.vendorId === payout.vendorId);
+  const holds = entries.filter((entry) => entry.id === payout.holdLedgerEntryId &&
+    entry.entryType === 'PAYOUT_HOLD' && entry.escrowBucket === 'available' &&
+    entry.amountPoisha === -payout.requestedAmountPoisha && (!entry.payoutId || entry.payoutId === payout.payoutId));
+  if (holds.length !== 1 || p4bStore.payoutRequests.some((row) => row !== payout && row.holdLedgerEntryId === payout.holdLedgerEntryId)) {
+    return { success: false, errorBn: 'পেআউটের হোল্ড লেজারের সাথে মেলেনি। আগে হিসাব মিলিয়ে নিন।' };
+  }
+  if (input.decision !== 'reject' && computeVendorEscrowBalance(payout.vendorId, entries).availablePoisha < 0) {
+    return { success: false, errorBn: 'সমন্বয়ের পর পেআউটের জন্য পর্যাপ্ত ব্যালেন্স নেই। আগে ভেন্ডরের হিসাব মিলিয়ে নিন।' };
+  }
+
   if (input.decision === 'approve' || input.decision === 'mark_paid') {
     const mc = checkMakerCheckerSeparation({
       makerUsername: payout.requestedByUsername,
@@ -2397,12 +2413,13 @@ export function resolveVendorPayoutRequest(
 
     // Release held funds back to Available via Append-Only offsetting entry
     p4bStore.vendorLedger.unshift({
-      id: `vled-rel-${Date.now()}`,
+      id: `vled-rel-${payout.payoutId}`,
       vendorId: payout.vendorId,
       vendorCode: payout.vendorCode,
       orderItemId: null,
       orderNo: null,
       entryType: 'PAYOUT_HOLD_RELEASE',
+      payoutId: payout.payoutId,
       escrowBucket: 'available',
       amountPoisha: payout.requestedAmountPoisha,
       deliveredAt: null,
@@ -2418,12 +2435,9 @@ export function resolveVendorPayoutRequest(
         errorBn: 'পেমেন্ট পরিশোধ মার্ক করতে ট্রানজেকশন আইডি (TrxID) দেওয়া বাধ্যতামূলক।',
       };
     }
-    const feePoisha =
-      input.feePoisha !== undefined && Number.isSafeInteger(input.feePoisha) && input.feePoisha >= 0
-        ? input.feePoisha
-        : Math.round((payout.requestedAmountPoisha * 185) / 10000);
-    if (feePoisha > payout.requestedAmountPoisha) {
-      return { success: false, errorBn: 'পেআউট চার্জ অনুরোধের পরিমাণের বেশি হতে পারবে না।' };
+    const feePoisha = input.feePoisha ?? 0;
+    if (!Number.isSafeInteger(feePoisha) || feePoisha < 0 || feePoisha >= payout.requestedAmountPoisha) {
+      return { success: false, errorBn: 'পেআউট চার্জ শূন্য বা তার বেশি এবং অনুরোধের পরিমাণের চেয়ে কম হতে হবে।' };
     }
     if (vendorPayoutTrxAlreadyPaid(p4bStore.payoutRequests, payout.vendorId, input.paymentTrxId)) {
       return { success: false, errorBn: 'এই ভেন্ডরের জন্য TrxID ইতিমধ্যে পরিশোধিত পেআউটে ব্যবহৃত হয়েছে।' };
@@ -2444,12 +2458,13 @@ export function resolveVendorPayoutRequest(
 
     // Append PAYOUT_DISBURSED audit entry (0 net impact on available since PAYOUT_HOLD already deducted it)
     p4bStore.vendorLedger.unshift({
-      id: `vled-paid-${Date.now()}`,
+      id: `vled-paid-${payout.payoutId}`,
       vendorId: payout.vendorId,
       vendorCode: payout.vendorCode,
       orderItemId: null,
       orderNo: null,
       entryType: 'PAYOUT_DISBURSED',
+      payoutId: payout.payoutId,
       escrowBucket: 'available',
       amountPoisha: 0,
       deliveredAt: null,
@@ -2613,13 +2628,14 @@ export function auditAndCloseVendorContract(
   }
 
   const entries = p4bStore.vendorLedger.filter((e) => e.vendorId === vendorId);
-  const bal = computeVendorEscrowBalance(vendorId, entries);
+  const bal = computeVendorBalanceWithPayouts(vendorId, entries, p4bStore.payoutRequests);
 
   const unsettledPoisha =
     bal.pendingPoisha +
     bal.lockedPoisha +
     Math.abs(bal.availablePoisha) +
-    bal.payoutHoldPoisha +
+    Math.max(bal.payoutHoldPoisha, p4bStore.payoutRequests.filter((p) => p.vendorId === vendorId && ['requested', 'approved'].includes(p.status))
+      .reduce((sum, p) => sum + p.requestedAmountPoisha, 0)) +
     bal.clawbackDebtPoisha;
 
   const vendorProducts = erpState.products.filter(
@@ -3711,8 +3727,7 @@ export function recordManualVendorLedgerEntry(
   const vendorEntries = p4bStore.vendorLedger.filter(
     (e) => e.vendorId === vendor.vendorId
   );
-  const balance = computeVendorEscrowBalance(vendor.vendorId, vendorEntries);
-
+  const balance = computeVendorBalanceWithPayouts(vendor.vendorId, vendorEntries, p4bStore.payoutRequests);
   appendImmutableAuditLog(adminStore, {
     actorUserId: ctx.userId,
     actorUsername: ctx.username,
@@ -3775,8 +3790,8 @@ export function adminDirectVendorSettlement(
       errorBn: 'লেনদেন চার্জ ঋণাত্মক হতে পারবে না।',
     };
   }
-  if (feePoisha > input.requestedAmountPoisha) {
-    return { success: false, errorBn: 'পেআউট চার্জ পরিশোধের পরিমাণের বেশি হতে পারবে না।' };
+  if (feePoisha >= input.requestedAmountPoisha) {
+    return { success: false, errorBn: 'পেআউট চার্জ পরিশোধের পরিমাণের চেয়ে কম হতে হবে।' };
   }
   if (!input.paymentTrxId || input.paymentTrxId.trim().length < 3) {
     return {
@@ -3844,6 +3859,7 @@ export function adminDirectVendorSettlement(
     orderItemId: null,
     orderNo: null,
     entryType: 'PAYOUT_DISBURSED',
+    payoutId,
     escrowBucket: 'available',
     amountPoisha: -input.requestedAmountPoisha,
     deliveredAt: null,

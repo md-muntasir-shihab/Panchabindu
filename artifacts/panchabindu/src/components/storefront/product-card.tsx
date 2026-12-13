@@ -15,6 +15,7 @@ import { Link } from 'wouter';
 import { Heart, ShoppingBag, Star, Check } from 'lucide-react';
 import type { StorefrontProductDTO } from '@/types/domain';
 import { formatPoishaToBdt } from '@/lib/money';
+import { salesUnitDisplay } from '@/lib/catalog/sales-unit-display';
 import { formatLocaleNumber, toBanglaDigits } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
 import { useCartStore } from '@/store/use-cart-store';
@@ -258,6 +259,7 @@ export function ProductCard({ product }: ProductCardProps) {
             <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
               <span className="text-[15px] sm:text-lg font-bold text-ink tracking-tight">
                 {formatPoishaToBdt(primaryVariant.salePricePoisha, locale)}
+                {product.salesUnit && <span className="text-xs font-medium text-muted"> / {salesUnitDisplay(product, locale)}</span>}
               </span>
               {hasDiscount && primaryVariant.compareAtPricePoisha && (
                 <span className="text-[11px] sm:text-xs text-muted line-through">

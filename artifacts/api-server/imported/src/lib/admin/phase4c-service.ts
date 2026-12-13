@@ -12,6 +12,7 @@
 import path from 'node:path';
 import type { SmsOutboxEntry } from '../notifications/android-sms-outbox';
 import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store';
+import { dayKeyDhaka } from '../analytics/analytics-maintenance';
 import type { OrderSource } from '../../types/database.types';
 import type { Poisha } from '../../types/domain';
 import type { ActorSecurityContext } from '../../types/permissions';
@@ -899,14 +900,27 @@ export function addExpenseOrAdSpendEntry(
     };
   }
 
-  if (input.amountPoisha <= 0) {
+  if (!Number.isSafeInteger(input.amountPoisha) || input.amountPoisha < 100) {
     return {
       success: false,
-      errorBn: 'খরচের পরিমাণ অবশ্যই ০ টাকার বেশি হতে হবে।',
+      errorBn: 'খরচের পরিমাণ কমপক্ষে ১ টাকা এবং নিরাপদ পূর্ণসংখ্যা পয়সা হতে হবে।',
     };
   }
 
+  const expenseDate = input.expenseDate || dayKeyDhaka(Date.now());
+  const parsedDate = new Date(`${expenseDate}T00:00:00.000Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate) ||
+      !Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== expenseDate) {
+    return { success: false, errorBn: 'খরচের তারিখ একটি বৈধ YYYY-MM-DD তারিখ হতে হবে।' };
+  }
+  if (!input.campaignName.trim() || input.campaignName.length > 160 ||
+      input.noteBn.trim().length < 2 || input.noteBn.length > 1000) {
+    return { success: false, errorBn: 'ক্যাম্পেইন ও বিবরণ নির্ধারিত সীমার মধ্যে দিন।' };
+  }
   const p4cStore = readPhase4CStore();
+  if (!Number.isSafeInteger(p4cStore.expenses.reduce((sum, entry) => sum + entry.amountPoisha, input.amountPoisha))) {
+    return { success: false, errorBn: 'মোট খরচ নিরাপদ পূর্ণসংখ্যা পয়সার সীমা ছাড়িয়েছে।' };
+  }
   const adminStore = readAdminStore();
 
   const record: ExpenseLedgerRecord = {
@@ -914,8 +928,8 @@ export function addExpenseOrAdSpendEntry(
     category: input.category,
     sourceChannel: input.sourceChannel,
     campaignName: input.campaignName.trim() || 'General Expense',
-    amountPoisha: Math.round(input.amountPoisha),
-    expenseDate: input.expenseDate || new Date().toISOString().slice(0, 10),
+    amountPoisha: input.amountPoisha,
+    expenseDate,
     isRecurring: Boolean(input.isRecurring),
     noteBn: input.noteBn.trim(),
     recordedByUsername: ctx.username,
@@ -936,6 +950,7 @@ export function addExpenseOrAdSpendEntry(
   });
 
   writePhase4CStore(p4cStore);
+  writeAdminStore(adminStore);
   return { success: true, record };
 }
 
@@ -992,11 +1007,10 @@ export function computeFinancialMoneyMapAndPnl(
     .reduce((s, e) => s + e.amountPoisha, 0);
 
   const totalOtherExpensesPoisha = p4cStore.expenses
-    .filter((e) => e.category !== 'ad_spend' && e.category !== 'packaging')
+    .filter((e) => e.category !== 'ad_spend' && e.category !== 'packaging' && e.category !== 'courier_return_loss')
     .reduce((s, e) => s + e.amountPoisha, 0);
 
-  const totalExpensesPoisha =
-    totalAdSpendPoisha + totalPackagingExpensesPoisha + totalOtherExpensesPoisha;
+  const totalExpensesPoisha = p4cStore.expenses.reduce((s, e) => s + e.amountPoisha, 0);
 
   // Delivered Orders for Auto Net Profit
   const deliveredOrders = erpState.orders.filter(
@@ -1144,22 +1158,28 @@ export function upsertPromoCodeRule(
     };
   }
 
-  if (input.discountType === 'percentage_bp' && input.discountValue > 10000) {
+  if (!Number.isSafeInteger(input.discountValue) || input.discountValue <= 0 ||
+      !Number.isSafeInteger(input.minOrderAmountPoisha) || input.minOrderAmountPoisha < 0 ||
+      (input.maxDiscountCapPoisha !== null && (!Number.isSafeInteger(input.maxDiscountCapPoisha) || input.maxDiscountCapPoisha <= 0)) ||
+      (input.discountType === 'percentage_bp' && input.discountValue > 10000)) {
     return {
       success: false,
-      errorBn: 'শতকরা ডিসকাউন্ট ১০০% (10000 bp)-এর বেশি হতে পারবে না।',
+      errorBn: 'ডিসকাউন্ট ও সীমা বৈধ পূর্ণসংখ্যা হতে হবে; শতকরা ছাড় সর্বোচ্চ ১০০%।',
     };
   }
 
+  const existing = erpState.promoCodes.find((p) => p.code.toUpperCase() === cleanCode);
   const promo: PromoRuleInput = {
     code: cleanCode,
     discountType: input.discountType,
     discountValue: input.discountValue,
     minOrderSubtotalPoisha: input.minOrderAmountPoisha,
     maxDiscountPoisha: input.maxDiscountCapPoisha,
-    allowedVendorIds: input.vendorIdScope ? [input.vendorIdScope] : [],
+    // This form does not edit eligibility or expiry. In particular a pause/resume
+    // must not broaden a scoped code or resurrect an expired offer.
+    allowedVendorIds: existing?.allowedVendorIds ?? (input.vendorIdScope ? [input.vendorIdScope] : []),
     isActive: input.isActive ?? true,
-    expiresAt: '2027-12-31T23:59:59.000Z',
+    expiresAt: existing ? existing.expiresAt : null,
   };
 
   const existingIdx = erpState.promoCodes.findIndex(
@@ -1183,6 +1203,7 @@ export function upsertPromoCodeRule(
   });
 
   writeErpState(erpState);
+  writeAdminStore(adminStore);
   return { success: true, promo };
 }
 
