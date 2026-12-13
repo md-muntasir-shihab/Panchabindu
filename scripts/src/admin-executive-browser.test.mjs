@@ -39,7 +39,8 @@ test('Executive intelligence: real fixture session, evidence actions, responsive
   const chart = center.locator('.recharts-surface').first();
   await chart.waitFor();
   const checkWidth = async width => {
-    const bounds = await center.evaluate(el => ({ right: el.getBoundingClientRect().right, region: el.clientWidth, scroll: el.scrollWidth, document: document.documentElement.scrollWidth, viewport: document.documentElement.clientWidth }));
+    const bounds = await center.evaluate(el => ({ right: el.getBoundingClientRect().right, region: el.clientWidth, scroll: el.scrollWidth, document: document.documentElement.scrollWidth, viewport: document.documentElement.clientWidth,
+      overflow: [...el.querySelectorAll('*')].filter(node => node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().right > el.getBoundingClientRect().right + 1).slice(0, 8).map(node => ({ tag: node.tagName, class: node.className, width: node.getBoundingClientRect().width, text: node.textContent?.slice(0, 80) })) }));
     assert.ok(bounds.scroll <= bounds.region + 1 && bounds.document <= bounds.viewport + 1 && bounds.right <= bounds.viewport + 1, `${width}: ${JSON.stringify(bounds)}`);
   };
   for (const width of [360, 390, 768, 1024, 1280, 1440]) {

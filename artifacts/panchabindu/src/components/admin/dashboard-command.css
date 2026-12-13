@@ -1,4 +1,9 @@
 .dc-overview { display: grid; gap: 14px; min-width: 0; }
+.unified-dashboard { overflow-wrap: anywhere; }
+.unified-dashboard label,.unified-dashboard form { min-width: 0; max-width: 100%; }
+.unified-dashboard select,.unified-dashboard input,.unified-dashboard textarea { min-width: 0; max-width: 100%; }
+.unified-dashboard label:has(select) { width: min(100%, 19rem); }
+.unified-dashboard label > select { width: 100%; }
 .dc-chart-key { color: var(--color-muted); }
 .dc-kpis { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; }
 .dc-kpi { --dc-accent: #16834a; --dc-wash: #16834a12; position: relative; min-width: 0; overflow: hidden; padding: 14px; border: 1px solid var(--color-border); border-top: 3px solid var(--dc-accent); border-radius: 13px; background: linear-gradient(135deg,var(--color-bg) 55%,var(--dc-wash)); box-shadow: 0 3px 12px #123a2510; }

@@ -12,7 +12,7 @@ const panes = { overview: ['সারাংশ', 'Overview'], briefing: ['ব্
 const severity = { critical: ['জরুরি', 'Critical'], high: ['উচ্চ', 'High'], medium: ['মাঝারি', 'Medium'], low: ['কম', 'Low'] } as const;
 const actions = { capture: ['হিসাবের স্ন্যাপশট', 'Captured reconciliation'], acknowledge: ['স্বীকার করা হয়েছে', 'Acknowledged'], assign: ['দায়িত্ব দেওয়া হয়েছে', 'Assigned'], resolve: ['পর্যালোচনা বন্ধ হয়েছে', 'Review closed'] } as const;
 const panel = 'min-w-0 rounded-xl border border-border bg-bg p-4 sm:p-5';
-const control = 'inline-flex min-h-11 max-w-full items-center gap-2 rounded-md border border-border bg-bg px-3 py-2 text-sm font-semibold text-ink hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50';
+const control = 'inline-flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded-md border border-border bg-bg px-3 py-2 text-sm font-semibold text-ink hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50';
 const small = 'text-sm leading-relaxed text-muted';
 
 export default function ExecutiveDashboard({ locale, userId, requiresTotp, onOpen, onRefreshWorkspace, children }: { locale: 'bn' | 'en'; userId: string; requiresTotp: boolean; onOpen: (target: DashboardDestination) => void; onRefreshWorkspace?: () => Promise<unknown>; children?: React.ReactNode }) {
@@ -85,7 +85,7 @@ export default function ExecutiveDashboard({ locale, userId, requiresTotp, onOpe
     {rows.length ? <ol className="mt-2 divide-y divide-border">{rows.map(r => <li key={r.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><span className="min-w-0 break-words">{t(r.nameBn, r.nameEn)}</span><strong className="tabular-nums">{bdt(r.grossSalesPoisha)}</strong></li>)}</ol> : <p className={small}>{t('র‍্যাংকিংয়ের জন্য ডেলিভার্ড অর্ডার লাইন নেই।', 'No delivered order lines to rank for this period.')}</p>}
   </section>;
 
-  return <section aria-label={t('ড্যাশবোর্ড', 'Dashboard')} className="min-w-0 space-y-4 text-ink">
+  return <section aria-label={t('ড্যাশবোর্ড', 'Dashboard')} className="unified-dashboard min-w-0 space-y-4 text-ink">
     <header className="relative overflow-hidden rounded-2xl border border-emerald-800 bg-[#0c3527] p-5 text-[#f1fff5] sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0"><p className="mb-2 text-[10px] font-semibold uppercase tracking-[.22em] text-[#b0e2c5]">Panchabindu · {t('এশিয়া/ঢাকা', 'Asia/Dhaka')}</p>

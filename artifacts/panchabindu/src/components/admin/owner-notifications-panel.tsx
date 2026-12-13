@@ -132,7 +132,7 @@ export function OwnerNotificationsPanel({ locale, onConfigured }: { locale: stri
         </li>)}</ul>
         <div className="space-y-2 border-t border-border pt-4"><h3 className="flex items-center gap-2 font-bold"><Mail size={15} aria-hidden />Resend</h3>
           <p className="text-xs text-muted">{view.ready.resend ? tr('API key configured', 'API কী সেট করা') : tr('Configure API key in the legacy card below', 'নিচের কার্ডে API কী কনফিগার করুন')} · {view.ready.webhook ? tr('Webhook secret configured', 'ওয়েবহুক সিক্রেট সেট করা') : tr('No delivery webhook configured', 'ডেলিভারি ওয়েবহুক সেট করা নেই')}</p>
-          <button className={button} disabled={busy || initial || !view.ready.resend || !view.settings.ownerEmail || !view.settings.fromEmail} onClick={() => void action(() => send({ action: 'test_email' }), queued)}>{tr('Queue test email to owner', 'মালিকের পরীক্ষামূলক ইমেইল সারিতে দিন')}</button>
+          <button className={button} disabled={busy || initial || !view.ready.resend || !view.settings.ownerEmail || !view.settings.fromEmail} onClick={() => void action(() => send({ action: 'test_email' }), queued)}>{tr('Send test email to owner', 'মালিককে পরীক্ষামূলক ইমেইল পাঠান')}</button>
         </div>
       </aside>
     </div> : <div className="space-y-3 p-5">

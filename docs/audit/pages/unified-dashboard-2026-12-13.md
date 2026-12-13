@@ -43,6 +43,8 @@ Executed locally with downloaded SHA256-verified Node **22.24.0**, matching the 
 
 Full artifact lint: zero errors; existing warnings remain. Theme audits wait for shared theme transitions to settle rather than auditing an intermediate background/foreground frame.
 
+The first PR CI run passed the repaired Vercel rewrite test, notification contracts/browser regression and operations navigation, then caught a 360px Linux-only intrinsic-width overflow in a Dashboard control. The follow-up adds explicit shrink/wrap constraints to fields, labels and forms, without clipping or weakening the overflow assertion. Overflow diagnostics now identify offending elements in CI logs.
+
 ## Still required for production sign-off
 
 1. Resolve the Cloudflare build failure using authenticated build logs, or have the owner explicitly determine whether that separate deployment is intended. Do not silently remove its check or merge over failures.
