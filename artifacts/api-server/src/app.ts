@@ -37,6 +37,8 @@ const CONTENT_SECURITY_POLICY = [
   "base-uri 'self'",
   "object-src 'none'",
   "form-action 'self'",
+  // Local dev previews may be embedded by the hosting workspace.
+  ...(process.env.NODE_ENV === "production" ? ["frame-ancestors 'self'"] : []),
   "script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com https://connect.facebook.net https://www.googletagmanager.com",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
@@ -52,6 +54,9 @@ app.use((req, res, next) => {
     "camera=(), microphone=(), geolocation=(), payment=()",
   );
   res.setHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY);
+  if (process.env.NODE_ENV === "production") {
+    res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  }
   const forwardedProto = String(req.headers["x-forwarded-proto"] || "")
     .split(",")[0]
     ?.trim()
