@@ -44,7 +44,6 @@ import { safeStoreUrl } from '@/lib/storefront/storefront-config';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { Badge, Button, Card, FunctionInfoBadge, Input } from '../ui/primitives';
 import { MAX_PDF_BATCH_ORDERS, pdfBatchOrderNos, selectedVisibleOrders } from './print-queue';
-import { OrderOperationsSummary } from './order-operations-summary';
 
 // Two-page PDF design settings (super admin). Mirrors OrderPrintConfig on the server.
 type PdfLogoPosition = 'left' | 'center' | 'right' | 'hidden';
@@ -2177,67 +2176,13 @@ export function PrintEnginePanel({
           aria-labelledby={`${idPrefix}-tab-queue`}
           className="space-y-4"
         >
-          <div className="print:hidden rounded-xl border border-success/30 bg-surface p-4 text-ink">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-bold text-ink">
-                  {bn ? 'কোন কপিতে কী থাকবে' : 'What goes on each copy'}
-                </h2>
-                <p className="mt-1 text-xs text-muted">
-                  {bn
-                    ? 'প্রতি অর্ডারে একটি A4 পাতায় নির্বাচিত অংশগুলো থাকে; কেটে আলাদা করুন।'
-                    : 'Each order uses one A4 page with the selected sections; cut them apart.'}
-                </p>
-              </div>
-              <span className="rounded-full border border-success/40 bg-success/10 px-2.5 py-1 text-xs font-semibold text-ink">
-                {bn ? 'স্টোরের ব্র্যান্ডিং সিঙ্ক' : 'Store branding synced'}
-              </span>
-            </div>
-            <div className="mt-3 grid gap-2 sm:grid-cols-3 text-xs leading-relaxed">
-              <div className="rounded-lg border border-success/30 bg-bg p-3">
-                <strong className="text-ink">{bn ? '১ · গ্রাহক ইনভয়েস' : '1 · Customer invoice'}</strong>
-                <p className="mt-1 text-muted">
-                  {bn
-                    ? 'ব্র্যান্ড, গ্রাহক ও ঠিকানা, পণ্য, বিক্রয়মূল্য, ছাড়, ডেলিভারি, পরিশোধ ও বকেয়া। অভ্যন্তরীণ খরচ বা ভেন্ডরের তথ্য নয়।'
-                    : 'Brand, customer and address, items, sale prices, discounts, delivery, payment and balance. No internal costs or vendor details.'}
-                </p>
-              </div>
-              <div className="rounded-lg border border-info/30 bg-bg p-3">
-                <strong className="text-ink">{bn ? '২ · কুরিয়ার লেবেল' : '2 · Courier label'}</strong>
-                <p className="mt-1 text-muted">
-                  {bn
-                    ? 'প্রেরক, প্রাপক, ফোন ও ঠিকানা, কুরিয়ার, অর্ডার/বারকোড এবং সংগ্রহযোগ্য টাকা।'
-                    : 'Sender, recipient, phone and address, courier, order/barcode and amount to collect.'}
-                </p>
-              </div>
-              <div className="rounded-lg border border-warning/30 bg-bg p-3">
-                <strong className="text-ink">{bn ? '৩ · অভ্যন্তরীণ কপি' : '3 · Internal copy'}</strong>
-                <p className="mt-1 text-muted">
-                  {isSuperAdmin
-                    ? bn
-                      ? 'প্যাকিং ও যাচাই, স্টাফ নোট এবং সুপার অ্যাডমিনের জন্য ভেন্ডর ও হিসাবের তথ্য। গ্রাহক বা কুরিয়ারকে দেবেন না।'
-                      : 'Packing and checks, staff notes, and Super Admin vendor and accounting details. Do not give this to customers or couriers.'
-                    : bn
-                    ? 'অভ্যন্তরীণ ভেন্ডর ও হিসাব কপি শুধু সুপার অ্যাডমিনের জন্য সীমাবদ্ধ; আপনার রোল গ্রাহক ও কুরিয়ার কপি প্রিন্ট করতে পারবে।'
-                    : 'Internal vendor and accounting copy is restricted to Super Admin; your role prints Customer and Courier copies only.'}
-                </p>
-              </div>
-            </div>
-            <p className="mt-3 text-xs text-muted">{bn ? 'পৃষ্ঠা ১: গ্রাহক ও কুরিয়ার। পৃষ্ঠা ২: শুধু সুপার অ্যাডমিনের অভ্যন্তরীণ কপি।' : 'Page 1: customer and courier. Page 2: Super Admin internal copy.'}</p>
-          </div>
-
           <Card surface="bg" padding="md" className="space-y-3 print:hidden">
             <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-2">
               <div>
                 <h2 className="text-sm font-bold text-ink flex items-center gap-2">
                   <FileText className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
-                  {isSuperAdmin ? (bn ? 'ইনভয়েস ও অভ্যন্তরীণ রিপোর্ট PDF' : 'Invoice and internal report PDF') : (bn ? 'গ্রাহক ইনভয়েস PDF' : 'Customer invoice PDF')}
+                  {bn ? 'PDF ডাউনলোড' : 'Download PDFs'}
                 </h2>
-                <p className="mt-1 text-xs text-muted">
-                  {isSuperAdmin
-                    ? (bn ? 'ফিল্টারে দেখা নির্বাচিত প্রতিটি অর্ডারের ইনভয়েস ও অভ্যন্তরীণ রিপোর্ট আলাদা PDF হিসেবে ডাউনলোড হবে। ব্রাউজারে একাধিক ডাউনলোডের অনুমতি দিন।' : 'Each selected order matching the filters downloads as a separate invoice and internal report PDF. Allow multiple downloads in your browser.')
-                    : (bn ? 'এই বাল্ক PDF সুবিধা শুধু সুপার অ্যাডমিনের জন্য।' : 'This bulk PDF feature is restricted to super admins.')}
-                </p>
               </div>
               <Badge status="info">
                 {formatLocaleNumber(activeSlipsToPrint.length, locale)}
@@ -2333,8 +2278,6 @@ export function PrintEnginePanel({
               </div>
             )}
           </Card>
-
-          {activeSlipsToPrint[0] && <OrderOperationsSummary slip={activeSlipsToPrint[0]} locale={locale} isSuperAdmin={isSuperAdmin} onOpenOrder={onOpenOrder} />}
 
           {packagingTarget && (
             <Card surface="bg" padding="md" className="space-y-3 print:hidden">

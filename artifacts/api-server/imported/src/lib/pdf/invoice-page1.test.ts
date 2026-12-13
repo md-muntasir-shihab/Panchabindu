@@ -103,6 +103,17 @@ test('buildInvoicePage1Pdf fits the invoice and the sticker on one A4 page', asy
   assert.equal(result.warnings.length, 0, JSON.stringify(result.warnings));
 });
 
+test('customer-facing invoice and sticker never render internal physical QC checklist', async () => {
+  const input = baseInput();
+  input.packagingChecklistBn = ['PRIVATE-QC-ONLY'];
+  const observed: import('./layout').LayoutEvent[] = [];
+  const result = await buildInvoicePage1Pdf(input, { observeLine: (event) => observed.push(event) });
+  assert.equal(result.pageCount, 1);
+  assert.ok(!observed.some((event) => event.text.includes('PRIVATE-QC-ONLY')));
+  const doc = await PDFDocument.load(result.bytes);
+  assert.equal(doc.getPages().length, 1);
+});
+
 test('buildInvoicePage1Pdf paginates a very long item list without dropping data', async () => {
   const input = baseInput();
   input.items = Array.from({ length: 40 }, (_, i) => ({
@@ -203,14 +214,14 @@ test('embedded tracking QR decodes to the opaque trusted URL', async () => {
   assert.deepEqual(decoded, [expectedUrl]);
 });
 
-test('oversized checklist and footer are laid out on continuation pages', async () => {
+test('customer invoice omits even oversized private checklist and continues a long footer', async () => {
   const input = baseInput();
   input.packagingChecklistBn = Array.from({ length: 150 }, (_, index) =>
     `CHECKLIST${index} ` + 'দীর্ঘ প্যাকেজিং নির্দেশনা '.repeat(5));
   input.footerNoteBn = 'ফুটার নির্দেশনা '.repeat(500);
   const result = await buildInvoicePage1Pdf(input);
   const doc = await PDFDocument.load(result.bytes);
-  assert.ok(result.pageCount >= 3, `expected continuation pages, got ${result.pageCount}`);
+  assert.ok(result.pageCount >= 2, `expected continuation pages, got ${result.pageCount}`);
   assert.equal(doc.getPageCount(), result.pageCount);
   // Continuation pages must have drawing commands, not just empty allocated pages.
   for (const page of doc.getPages()) {
@@ -291,7 +302,7 @@ test('oversized product and instructions continue without clipping their text', 
   assert.equal(value('ভ্যারিয়েন্ট'), longVariant);
   const paragraphs = observed.filter((event) => event.kind === 'paragraph').map((event) => event.text).join('');
   assert.ok(paragraphs.includes(notes));
-  assert.ok(paragraphs.includes(checklist));
+  assert.ok(!paragraphs.includes(checklist), 'physical QC checklist is confidential');
   assert.ok(observed.every((event) => event.kind === 'identity' || (event.y >= 60 && event.y <= 806)));
 });
 
@@ -305,7 +316,7 @@ test('expanded sticker draws all long recipient, sender, address and courier val
   input.courier.trackingCode = 'TRACKING-'.repeat(7);
   const observed: Record<string, string[]> = {};
   const result = await buildInvoicePage1Pdf(input, { observeStickerLine: (field, line) => { (observed[field] ??= []).push(line); } });
-  assert.ok(result.pageCount >= 2, 'expanded label can occupy its own continuation page');
+  assert.ok(result.pageCount >= 1, 'expanded label must stay within the generated A4 pages');
   const normalized = (text: string) => text.replace(/\s/g, '');
   const recorded = (field: string) => normalized((observed[field] ?? []).join(''));
   assert.equal(recorded('recipient'), normalized(input.customer.name));

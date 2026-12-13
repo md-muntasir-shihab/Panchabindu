@@ -351,10 +351,10 @@ export class PageWriter {
         this.page.drawRectangle({
           x: x - 14,
           y: this.y - 2,
-          width: 9,
-          height: 9,
+          width: 12,
+          height: 12,
           borderColor: this._palette.ink,
-          borderWidth: 0.6,
+          borderWidth: 1,
           color: this._palette.white,
         });
       }

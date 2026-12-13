@@ -31,7 +31,8 @@ test('customer-only and matching internal documents are valid and distinct', asy
   assert.equal((await PDFDocument.load(customer.bytes)).getPageCount(), customer.pageCount);
   assert.equal((await PDFDocument.load(full.bytes)).getPageCount(), full.pageCount);
   assert.equal(customer.pageCount, 1, 'a simple customer invoice fits one page');
-  assert.equal(full.pageCount, 2, 'a simple full invoice and report fit two pages');
+  assert.ok(full.pageCount >= 2, 'a full invoice starts its confidential report on the next page');
+  assert.equal(full.includedPage2, true);
 });
 
 test('customer-only rendering never reads extra internal or financial properties', async () => {
@@ -83,7 +84,7 @@ test('dense invoices can continue before the internal report', async () => {
   assert.equal(customer.includedPage2, false);
 
   const full = await buildOrderPrintDocumentPdf({ page1, page2: reprintInternal, copy: 'full' });
-  assert.equal(full.pageCount, customer.pageCount + 1, 'the internal report follows all customer continuation pages');
+  assert.ok(full.pageCount > customer.pageCount, 'the internal report follows all customer continuation pages');
   assert.equal(full.includedPage2, true);
   assert.equal((await PDFDocument.load(full.bytes)).getPageCount(), full.pageCount);
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PDFDocument } from 'pdf-lib';
+import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
 import { buildInternalReportPage2Pdf, type InternalReportLayoutEvent } from './internal-report-page2';
 import { DEFAULT_PDF_DESIGN } from './design';
 
@@ -254,4 +254,51 @@ test('internal report shows order identity on the first and continuation pages',
     assert.ok(normalized(header).includes(orderNo));
     assert.ok(header.includes('৯'));
   }
+});
+
+test('physical checklist starts the internal report with empty printed squares and independent manual sign-off', async () => {
+  const events: InternalReportLayoutEvent[] = [];
+  const result = await buildInternalReportPage2Pdf({
+    orderNo: 'ORD-PAPER-QC', createdAtIso: '2026-12-12T12:00:00Z',
+    printCount: 0, isReprintWarning: false, escrowHoldDays: 7,
+    estimatedMaturityDaysLabelBn: '', branding: { brandNameBn: 'PB' },
+    checklistItemsBn: [], lines: [], qcSignoffs: { packingOfficer: 'prior-user' },
+  }, { observeLine: (event) => events.push(event) });
+  const doc = await PDFDocument.load(result.bytes);
+  const squareCounts = doc.getPages().map((page) => {
+    const refs = page.node.Contents();
+    const streams = refs instanceof PDFArray ? Array.from({ length: refs.size() }, (_, i) => refs.get(i)) : [refs];
+    const drawing = streams.map((ref) => {
+      const stream = doc.context.lookup(ref);
+      return stream instanceof PDFRawStream ? Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1') : '';
+    }).join('');
+    return (drawing.match(/0 12 l\n12 12 l\n12 0 l\nh\nB/g) ?? []).length;
+  });
+  assert.ok(squareCounts.reduce((sum, value) => sum + value, 0) >= 30, `large unmarked vector squares must be drawn: ${squareCounts}`);
+  assert.ok(events.some((event) => event.text.includes('Packed By')));
+  assert.ok(events.some((event) => event.text.includes('Admin Signature')));
+  assert.ok(events.some((event) => event.text.includes('Exceptions')));
+  assert.ok(events.some((event) => event.text.includes('prior-user')));
+  assert.ok(events.some((event) => event.page === 1 && event.text.includes('Order ID matches')));
+});
+
+test('multiple partial payments keep TrxID, status, dates and reviewed-by separate from submitted amounts', async () => {
+  const events: InternalReportLayoutEvent[] = [];
+  await buildInternalReportPage2Pdf({
+    orderNo: 'ORD-PARTIAL', createdAtIso: '2026-12-12T12:00:00Z',
+    printCount: 0, isReprintWarning: false, escrowHoldDays: 0,
+    estimatedMaturityDaysLabelBn: '', branding: { brandNameBn: 'PB' },
+    checklistItemsBn: [], lines: [], paymentSubmissions: [
+      { trxId: 'TRX-APPROVED-1', provider: 'bkash', amountPoisha: 3000, status: 'approved', submittedAt: '2026-12-12T12:00:00Z', reviewedAt: '2026-12-12T13:00:00Z', reviewedByUsername: 'qc-admin' },
+      { trxId: 'TRX-PENDING-2', provider: 'nagad', amountPoisha: 7000, status: 'pending_verification', submittedAt: '2026-12-12T14:00:00Z', reviewNote: 'PRIVATE-NOTE' },
+    ],
+  }, { observeLine: (event) => events.push(event) });
+  const values = (label: string) => events.filter((event) => event.kind === 'value' && event.label === label).map((event) => event.text).join('');
+  assert.ok(values('Transaction ID / TrxID').includes('TRX-APPROVED-1'));
+  assert.ok(values('Transaction ID / TrxID').includes('TRX-PENDING-2'));
+  assert.equal(events.filter((event) => event.kind === 'label' && event.label === 'যাচাইকৃত পরিমাণ').length, 1);
+  assert.ok(values('যাচাইকারী').includes('qc-admin'));
+  assert.ok(values('যাচাই নোট (অভ্যন্তরীণ)').includes('PRIVATE-NOTE'));
+  assert.ok(values('যাচাইকৃত জমা (রেকর্ডসমূহ)').includes('৩০'));
+  assert.ok(values('যাচাই-অপেক্ষমাণ জমা (প্রাপ্তি নয়)').includes('৭০'));
 });
