@@ -6,12 +6,14 @@ import { logger } from "./lib/logger";
 import { importedRouter } from "./routes/imported";
 import { initServerObservability, attachServerErrorReporting } from "./lib/observability";
 import diagnosticsRouter from "./routes/diagnostics";
+import { renderBrandedHtmlFromTemplate } from "./lib/html-metadata";
 
 // Cold start: initialise error reporting before any route runs (no-op without SENTRY_DSN).
 initServerObservability();
 
 const app: Express = express();
 app.disable("x-powered-by");
+app.locals.renderBrandedHtml = renderBrandedHtmlFromTemplate;
 
 const allowedOrigins = new Set(
   [

@@ -72,19 +72,30 @@ export function summarizeVariantStock(
 }
 
 /** Match the dashboard alert and the catalog's low-stock filter. */
+export function summarizeStockAlertCounts(productList: ReadonlyArray<{
+  status?: string;
+  lowStockThreshold?: number;
+  variants?: ReadonlyArray<VariantStockInput>;
+}>): { total: number; low: number; out: number } {
+  let low = 0;
+  let out = 0;
+  for (const product of productList) {
+    if (product.status === 'archived') continue;
+    for (const variant of product.variants ?? []) {
+      const { state } = summarizeVariantStock(variant, product.lowStockThreshold ?? 5);
+      if (state === 'low') low += 1;
+      else if (state === 'out') out += 1;
+    }
+  }
+  return { total: low + out, low, out };
+}
+
 export function countStockAlerts(productList: ReadonlyArray<{
   status?: string;
   lowStockThreshold?: number;
   variants?: ReadonlyArray<VariantStockInput>;
 }>): number {
-  let total = 0;
-  for (const product of productList) {
-    if (product.status === 'archived') continue;
-    for (const variant of product.variants ?? []) {
-      if (summarizeVariantStock(variant, product.lowStockThreshold ?? 5).state !== 'ok') total += 1;
-    }
-  }
-  return total;
+  return summarizeStockAlertCounts(productList).total;
 }
 
 /** Roll every variant up into one product-level stock figure. */

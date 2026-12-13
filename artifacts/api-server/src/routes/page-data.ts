@@ -9,6 +9,12 @@ import { z } from 'zod';
 import { getStoreMetadata } from '../../imported/src/lib/storefront/store-metadata';
 import { buildVerifiedProductJsonLd, buildStorefrontSitemapEntries } from '../../imported/src/lib/storefront/phase6-storefront-engine';
 import { getStorefrontConfig } from '../../imported/src/lib/storefront/storefront-config';
+import {
+  buildBrandIconUrl,
+  buildPublicBrandSummary,
+  computeBrandAssetVersion,
+  resolveBrandDisplayNames,
+} from '../../imported/src/lib/storefront/brand-identity';
 import { CUSTOMER_SESSION_COOKIE_NAME, verifyCustomerSessionToken } from '../../imported/src/lib/security/crypto-session';
 
 // The existing page-data `q` parameter carries page-specific checkout quote input.
@@ -77,7 +83,7 @@ export const pageData = backendRoute(async (request: ApiRequest) => {
       break;
     }
     case 'contact': case 'admin': props = common; break;
-    case 'vendor': props = {}; break;
+    case 'vendor': props = { brand: buildPublicBrandSummary(siteSettings) }; break;
     case 'shop': case 'search':
       props = { ...props, mode: page, initialQuery: url.searchParams.get('q') || '', initialCategorySlug: url.searchParams.get('category') || null };
       break;
@@ -137,25 +143,43 @@ export const pageData = backendRoute(async (request: ApiRequest) => {
 export const manifest = backendRoute(async () => {
   const { siteSettings } = getPublicStorefrontData();
   const config = getStorefrontConfig(siteSettings);
-  const customIcon = (config.faviconUrl || config.logoUrl).trim();
+  const names = resolveBrandDisplayNames(siteSettings);
+  const version = computeBrandAssetVersion(siteSettings);
+  const description = (siteSettings.taglineBn ?? '').trim() || config.seoDescriptionBn || names.fullName;
   return ApiResponse.json({
     id: '/',
-    name: `${siteSettings.brandNameBn} — ${siteSettings.brandNameEn}`,
-    short_name: siteSettings.brandNameEn,
-    description: siteSettings.taglineBn,
+    name: names.fullName,
+    short_name: names.shortName,
+    description,
+    lang: 'bn-BD',
     start_url: '/',
     scope: '/',
     display: 'standalone',
+    display_override: ['standalone', 'minimal-ui'],
+    orientation: 'any',
     background_color: '#FDFCF8',
     theme_color: config.accentColor,
-    // Keep explicit raster sizes even when the admin chooses a custom logo/favicon.
     icons: [
-      { src: '/favicon-192x192.png', sizes: '192x192', type: 'image/png' },
-      { src: '/favicon-512x512.png', sizes: '512x512', type: 'image/png' },
-      { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
-      ...(customIcon ? [{ src: customIcon, sizes: 'any' }] : []),
+      {
+        src: buildBrandIconUrl({ size: 192, version }),
+        sizes: '192x192',
+        type: 'image/png',
+        purpose: 'any',
+      },
+      {
+        src: buildBrandIconUrl({ size: 512, version }),
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'any',
+      },
+      {
+        src: buildBrandIconUrl({ size: 512, maskable: true, version }),
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'maskable',
+      },
     ],
-  }, { headers: { 'content-type': 'application/manifest+json', 'Cache-Control': 'no-store' } });
+  }, { headers: { 'content-type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-store' } });
 });
 
 export const sitemap = backendRoute(async (request: ApiRequest) => {

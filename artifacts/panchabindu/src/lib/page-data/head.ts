@@ -4,6 +4,9 @@ type IconLike = string | { url?: string; sizes?: string; type?: string };
 export interface PageMetadata {
   title?: string | { absolute?: string; default?: string };
   description?: string;
+  manifest?: string;
+  themeColor?: string;
+  appleTitle?: string;
   robots?: { index?: boolean; follow?: boolean } | string;
   alternates?: { canonical?: string };
   icons?: {
@@ -46,6 +49,32 @@ export function applyMetadata(meta: PageMetadata | undefined) {
   const title = typeof meta.title === 'string' ? meta.title : meta.title?.absolute ?? meta.title?.default;
   if (title) document.title = title;
   if (meta.description) add('meta', { name: 'description', content: meta.description });
+  if (meta.manifest) {
+    const existingManifest = document.head.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    if (existingManifest) {
+      if (existingManifest.getAttribute('href') !== meta.manifest) {
+        existingManifest.setAttribute('href', meta.manifest);
+      }
+    } else {
+      add('link', { rel: 'manifest', href: meta.manifest });
+    }
+  }
+  if (meta.themeColor) {
+    const existingTheme = document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (existingTheme) {
+      existingTheme.setAttribute('content', meta.themeColor);
+    } else {
+      add('meta', { name: 'theme-color', content: meta.themeColor });
+    }
+  }
+  if (meta.appleTitle) {
+    const existingAppleTitle = document.head.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
+    if (existingAppleTitle) {
+      existingAppleTitle.setAttribute('content', meta.appleTitle);
+    } else {
+      add('meta', { name: 'apple-mobile-web-app-title', content: meta.appleTitle });
+    }
+  }
   if (meta.robots) {
     const content = typeof meta.robots === 'string' ? meta.robots
       : `${meta.robots.index === false ? 'noindex' : 'index'}, ${meta.robots.follow === false ? 'nofollow' : 'follow'}`;

@@ -1231,7 +1231,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
         .min(1, 'কমপক্ষে একটি ভ্যারিয়েন্ট থাকা আবশ্যক।')
         .max(50),
       salesUnit: z.enum(SALES_UNITS).optional(),
-      salesUnitLabel: z.string().trim().max(32).refine((value) => !/[\u0000-\u001f\u007f]/u.test(value)).optional(),
+      salesUnitLabel: z.string().trim().max(32).refine((value) => ![...value].some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)).optional(),
     }).strict(),
   }).strict(),
   z.object({

@@ -107,6 +107,7 @@ export interface VendorsUnifiedPanelProps {
   initialPayoutOpenCreateMode?: 'request' | 'direct' | null;
   focusedVendorId?: string | null;
   initialStatusFilter?: 'all' | 'active' | 'pending_onboarding' | 'suspended';
+  initialApprovalFilter?: 'all' | 'lots' | 'proposals' | 'profile_kyc';
   vendorsEscrow: Array<{
     profile: VendorProfileRecord;
     balance: VendorEscrowBalance;
@@ -153,6 +154,7 @@ export function VendorsUnifiedPanel({
   initialPayoutOpenCreateMode,
   focusedVendorId,
   initialStatusFilter,
+  initialApprovalFilter,
   vendorsEscrow,
   ledgerEntries,
   payoutRequests,
@@ -227,7 +229,7 @@ export function VendorsUnifiedPanel({
   // Approvals queue state
   const [approvalFilter, setApprovalFilter] = React.useState<
     'all' | 'lots' | 'proposals' | 'profile_kyc'
-  >('all');
+  >(initialApprovalFilter ?? 'all');
   const [showIntakeForm, setShowIntakeForm] = React.useState(false);
   const [qcRejectByLot, setQcRejectByLot] = React.useState<Record<string, string>>({});
 
@@ -255,6 +257,10 @@ export function VendorsUnifiedPanel({
   React.useEffect(() => {
     if (initialStatusFilter) setStatusFilter(initialStatusFilter);
   }, [initialStatusFilter]);
+
+  React.useEffect(() => {
+    if (initialApprovalFilter) setApprovalFilter(initialApprovalFilter);
+  }, [initialApprovalFilter]);
 
   React.useEffect(() => {
     if (focusedVendorId) {

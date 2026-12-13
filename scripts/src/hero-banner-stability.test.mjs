@@ -50,8 +50,9 @@ test('the row height is owned by fixed ratios and fixed copy slots, not by slide
   assert.match(styles, /@container hero \(max-width: 359\.98px\)[\s\S]*?\.hero-carousel \.hero-carousel-body \{ aspect-ratio: 16 \/ 11;/);
 });
 
-test('mobile hero keeps copy over the image while tablet artwork remains fully visible', () => {
-  assert.match(styles, /\.hero-carousel \.hero-carousel-media img \{ object-fit: contain; object-position: center; \}/);
+test('hero fills its frame cleanly across mobile, tablet and desktop with subtle rounded corners', () => {
+  assert.match(styles, /\.hero-carousel \.hero-carousel-media img \{ object-fit: cover; object-position: center; \}/);
+  assert.match(styles, /\.hero-carousel \{ border-radius: 16px;/);
   assert.match(styles, /@container hero \(max-width: 639\.98px\)[\s\S]*?\.hero-carousel \.hero-carousel-body \{ position: relative; display: block; aspect-ratio: 16 \/ 10; \}/);
   assert.match(styles, /@container hero \(max-width: 639\.98px\)[\s\S]*?\.hero-carousel \.hero-carousel-media img \{ object-fit: cover; object-position: center; \}/);
   assert.match(styles, /@container hero \(max-width: 639\.98px\)[\s\S]*?\.hero-carousel \.hero-carousel-copy \{[\s\S]*?position: absolute;/);
@@ -68,11 +69,11 @@ test('no viewport min-height can reintroduce a content-driven banner height', ()
 
 test('the slide image is framed independently so late loading never resizes the hero', () => {
   // Absolutely positioned: a late-decoding image paints into the frame, never resizes it.
-  assert.match(carousel, /className="absolute inset-0 h-full w-full object-contain"/);
+  assert.match(carousel, /className="absolute inset-0 h-full w-full object-cover object-center"/);
   // Attached to the <img> element itself, not to some ancestor.
   const imgStart = carousel.indexOf('<img');
   const imgBlock = carousel.slice(imgStart, carousel.indexOf('\n    />', imgStart));
-  assert.match(imgBlock, /className="absolute inset-0 h-full w-full object-contain"/);
+  assert.match(imgBlock, /className="absolute inset-0 h-full w-full object-cover object-center"/);
 });
 
 test('the slide frame clips its content', () => {
@@ -106,13 +107,13 @@ test('autoplay continues on mouse hover and the navigation chrome is absent', ()
   assert.match(carousel, /tabIndex=\{0\}/);
 });
 
-test('the action has a fixed separate slot and the admin validates landscape upload', () => {
+test('the action has a fixed separate slot and the admin validates landscape ratio and size upload', () => {
   const admin = fs.readFileSync(path.join(root, 'artifacts/panchabindu/src/components/admin/storefront-content-panel.tsx'), 'utf8');
   const route = fs.readFileSync(path.join(root, 'artifacts/api-server/imported/app/api/admin/brand-media/route.ts'), 'utf8');
   assert.match(styles, /\.hero-carousel \.hero-cta \{ flex: none; margin-top: auto;/);
-  assert.match(admin, /dimensions\.width < 800 \|\| dimensions\.height < 300 \|\| dimensions\.width < dimensions\.height/);
+  assert.match(admin, /validateHeroDimensions\(dimensions\.width, dimensions\.height\)/);
   assert.match(admin, /form\.set\('purpose', 'hero'\)/);
-  assert.match(admin, /১৬:৯ ফ্রেমে সাজানো হয়/);
+  assert.match(admin, /১৬০০ × ৯০০ \(১৬:৯\) ফ্রেমে পূর্ণভাবে ফিট করা হয়/);
   assert.match(admin, /Direct URLs are not size-checked/);
   assert.match(route, /processHeroImage/);
 });

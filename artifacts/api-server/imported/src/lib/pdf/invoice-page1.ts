@@ -1248,10 +1248,11 @@ export async function buildInvoicePage1Pdf(
   let logoImage: PDFImage | undefined;
   const font = await loadBanglaFont();
   const doc = await PDFDocument.create();
-  doc.setTitle(sanitizeText(`পঞ্চবিন্দু ইনভয়েস ${input.orderNo}`).slice(0, 120));
+  const safeTitle = sanitizeText(`${input.branding.brandNameBn} ইনভয়েস ${input.orderNo}`).slice(0, 120);
+  doc.setTitle(safeTitle);
   doc.setSubject('Customer invoice and courier sticker');
-  doc.setCreator('Panchabindu print engine');
-  doc.setProducer('Panchabindu');
+  doc.setCreator(`${sanitizeText(input.branding.brandNameEn)} print engine`);
+  doc.setProducer(sanitizeText(input.branding.brandNameEn));
   doc.setCreationDate(new Date());
 
   const latin = await doc.embedFont(StandardFonts.Helvetica);

@@ -53,6 +53,8 @@ import * as adminVendorCommissions from '../../imported/app/api/admin/vendor-com
 import * as webhook from '../../imported/app/api/webhooks/courier/route';
 import * as courierStatusCron from '../../imported/app/api/cron/courier-status/route';
 import * as smsGatewayCron from '../../imported/app/api/cron/sms-gateway/route';
+import * as brandIcon from './brand-icon';
+import * as htmlShell from './html-shell';
 import { pageData, manifest, sitemap, robots } from './page-data';
 
 type Handler = (request: ApiRequest, context: { params: Promise<Record<string, string>> }) => Promise<Response>;
@@ -236,7 +238,9 @@ const routes: Array<[string, Record<string, unknown>]> = [
   ['/api/vendor/price-proposals', vendorPriceProposals], ['/api/vendor/payouts', vendorPayouts],
   ['/api/vendor/profile', vendorProfile], ['/api/vendor/onboarding', vendorOnboarding],
   ['/api/webhooks/courier', webhook], ['/api/cron/courier-status', courierStatusCron],
+  ['/api/brand-icon', { GET: brandIcon }],
   ['/api/page-data', { GET: pageData }],
+  ['/__html', { GET: htmlShell }],
   ['/manifest.webmanifest', { GET: manifest }], ['/sitemap.xml', { GET: sitemap }], ['/robots.txt', { GET: robots }],
 ];
 for (const [path, module] of routes) {

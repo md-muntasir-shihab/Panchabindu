@@ -72,13 +72,16 @@ const TABS: TabDef[] = [
   { key: 'profile', labelBn: 'প্রোফাইল', labelEn: 'Profile', icon: <Store className="h-4 w-4 shrink-0" aria-hidden="true" /> },
 ];
 
-export function VendorClient() {
+export function VendorClient({ brand }: { brand?: { brandNameBn?: string; brandNameEn?: string; logoUrl?: string; faviconUrl?: string } }) {
   const locale = useLocaleStore((state) => state.adminLocale);
   const toggleLocale = useLocaleStore((state) => state.toggleAdminLocale);
   const bn = locale === 'bn';
   const t = useCallback((b: string, e: string) => (bn ? b : e), [bn]);
   const money = useCallback((p: number) => formatPoishaToBdt(p, locale), [locale]);
   const num = useCallback((v: number) => formatLocaleNumber(v, locale), [locale]);
+
+  const marketName = brand ? (bn ? brand.brandNameBn || 'পঞ্চবিন্দু' : brand.brandNameEn || 'Panchabindu') : (bn ? 'পঞ্চবিন্দু' : 'Panchabindu');
+  const marketLogo = brand ? (brand.logoUrl || brand.faviconUrl || '').trim() : '';
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -393,10 +396,26 @@ export function VendorClient() {
         <div className="auth-tint auth-tint-b" aria-hidden="true" />
         <div className="mx-auto w-full max-w-md space-y-6">
           <div data-auth-rise="1" className="flex items-start justify-between gap-3 border-b border-border pb-5">
-            <div>
-              <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">PANCHABINDU / VENDOR</p>
-              <h1 className="auth-display text-2xl font-bold">{t('ভেন্ডর পোর্টাল', 'Vendor Portal')}</h1>
-              <p className="mt-1 text-xs text-muted">{t('আপনার কনসাইনমেন্ট অ্যাকাউন্টে নিরাপদে প্রবেশ করুন', 'Secure access to your consignment workspace')}</p>
+            <div className="flex items-start gap-3">
+              {marketLogo ? (
+                <img
+                  src={marketLogo}
+                  alt={marketName}
+                  width={40}
+                  height={40}
+                  referrerPolicy="no-referrer"
+                  className="h-10 w-10 shrink-0 rounded-xl object-contain bg-white border border-border"
+                />
+              ) : (
+                <div className="h-10 w-10 shrink-0 rounded-xl bg-ink text-bg flex items-center justify-center font-bold text-base">
+                  প
+                </div>
+              )}
+              <div>
+                <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">{marketName} / VENDOR</p>
+                <h1 className="auth-display text-2xl font-bold">{t('ভেন্ডর পোর্টাল', 'Vendor Portal')}</h1>
+                <p className="mt-1 text-xs text-muted">{t('আপনার কনসাইনমেন্ট অ্যাকাউন্টে নিরাপদে প্রবেশ করুন', 'Secure access to your consignment workspace')}</p>
+              </div>
             </div>
             <Button variant="outline" size="sm" onClick={toggleLocale}>
               {bn ? 'English' : 'বাংলা'}

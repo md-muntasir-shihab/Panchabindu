@@ -20,6 +20,7 @@ import {
   type StorefrontContent,
 } from '@/lib/storefront/storefront-config';
 import { adminFetch } from '@/lib/admin/admin-fetch';
+import { validateHeroDimensions } from '@/lib/media/product-image-precheck';
 import { useLocaleStore } from '@/store/use-locale-store';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { Badge } from '../ui/primitives';
@@ -201,8 +202,27 @@ export function StorefrontContentPanel({
           image.onerror = () => { URL.revokeObjectURL(url); reject(new Error(bn ? 'বৈধ ছবি নির্বাচন করুন।' : 'Choose a valid image.')); };
           image.src = url;
         });
-        if (dimensions.width < 800 || dimensions.height < 300 || dimensions.width < dimensions.height) {
-          throw new Error(bn ? `হিরো ছবিটি অবশ্যই আড়াআড়ি (landscape) ও কমপক্ষে ৮০০ × ৩০০ পিক্সেল হতে হবে। নির্বাচিত ছবি: ${dimensions.width} × ${dimensions.height}।` : `Hero image must be landscape and at least 800 × 300 pixels. Selected: ${dimensions.width} × ${dimensions.height}.`);
+        const check = validateHeroDimensions(dimensions.width, dimensions.height);
+        if (!check.ok) {
+          if (check.reason === 'not_landscape') {
+            throw new Error(
+              bn
+                ? `হিরো ছবিটি অবশ্যই আড়াআড়ি (width > height) হতে হবে। নির্বাচিত ছবি: ${dimensions.width} × ${dimensions.height}।`
+                : `Hero image must be landscape (width > height). Selected: ${dimensions.width} × ${dimensions.height}.`
+            );
+          }
+          if (check.reason === 'ratio_out_of_range') {
+            throw new Error(
+              bn
+                ? `ছবির অনুপাত ১.২৫:১ থেকে ২.৭৫:১-এর মধ্যে হতে হবে (আদর্শ ১৬:৯ বা ১৬০০ × ৯০০)। নির্বাচিত ছবি: ${dimensions.width} × ${dimensions.height}।`
+                : `Hero image aspect ratio must be between 1.25:1 and 2.75:1 (ideal 16:9 / 1600 × 900). Selected: ${dimensions.width} × ${dimensions.height}.`
+            );
+          }
+          throw new Error(
+            bn
+              ? `হিরো ছবিটি কমপক্ষে ৮০০ × ৩০০ পিক্সেল হতে হবে (আদর্শ ১৬০০ × ৯০০)। নির্বাচিত ছবি: ${dimensions.width} × ${dimensions.height}।`
+              : `Hero image must be at least 800 × 300 pixels (ideal 1600 × 900). Selected: ${dimensions.width} × ${dimensions.height}.`
+          );
         }
       }
       const form = new FormData();
@@ -217,11 +237,19 @@ export function StorefrontContentPanel({
         throw new Error((bn ? result.errorBn : result.errorEn) || result.code || 'Upload failed');
       }
       change(path, result.url);
-      setFeedback(
-        bn
-          ? 'ছবি আপলোড হয়েছে। প্রকাশ করতে নিচের সেভ বাটন চাপুন।'
-          : 'Image uploaded. Save below to publish the change.'
-      );
+      if (isHero && result.preferredRatioMatch === false) {
+        setFeedback(
+          bn
+            ? 'ছবিটি স্বয়ংক্রিয়ভাবে ১৬০০ × ৯০০ (১৬:৯) ফ্রেমে পুরোপুরি ফিট করে আপলোড হয়েছে। প্রকাশ করতে নিচের সেভ বাটন চাপুন।'
+            : 'Image was automatically fitted to fill the 1600 × 900 (16:9) frame and uploaded. Save below to publish the change.'
+        );
+      } else {
+        setFeedback(
+          bn
+            ? 'ছবি আপলোড হয়েছে। প্রকাশ করতে নিচের সেভ বাটন চাপুন।'
+            : 'Image uploaded. Save below to publish the change.'
+        );
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Upload failed';
       if (isHero) setHeroUploadError({ path: path.join('.'), message });
@@ -413,7 +441,7 @@ export function StorefrontContentPanel({
         {isHeroImage && (
           <div className="flex items-start gap-1.5 text-xs text-muted leading-relaxed">
             <CircleAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>{bn ? 'আড়াআড়ি (landscape) ছবি দিন — কমপক্ষে ৮০০ × ৩০০ পিক্সেল (১৬০০ × ৯০০ বা ১৬:৯ সবচেয়ে ভালো), JPG, PNG বা WebP এবং সর্বোচ্চ ৫ MB। আপলোডের সময় ছবি না কেটেই ১৬:৯ ফ্রেমে সাজানো হয় যাতে মোবাইল, ট্যাবলেট ও ডেস্কটপ—সব ডিভাইসে পুরো ছবি দেখা যায়। সরাসরি URL দিলে মাপ যাচাই করা হয় না।' : 'Choose a landscape image at least 800 × 300 pixels (1600 × 900 / 16:9 recommended), JPG, PNG or WebP, max 5 MB. Uploads are fitted into a 16:9 frame without cropping so the full artwork shows on mobile, tablet and desktop. Direct URLs are not size-checked.'}</span>
+            <span>{bn ? 'আড়াআড়ি (landscape) ছবি দিন — কমপক্ষে ৮০০ × ৩০০ পিক্সেল, অনুপাত ১.২৫:১ থেকে ২.৭৫:১ (আদর্শ ১৬০০ × ৯০০ বা ১৬:৯), JPG, PNG বা WebP এবং সর্বোচ্চ ৫ MB। আপলোডের সময় ছবিটি স্বয়ংক্রিয়ভাবে ১৬০০ × ৯০০ (১৬:৯) ফ্রেমে পূর্ণভাবে ফিট করা হয় যাতে কোনো খালি বর্ডার না থাকে। সরাসরি URL দিলে মাপ যাচাই করা হয় না।' : 'Choose a landscape image at least 800 × 300 pixels with aspect ratio 1.25:1 to 2.75:1 (1600 × 900 / 16:9 recommended), JPG, PNG or WebP, max 5 MB. Uploads are automatically fitted edge-to-edge into a 1600 × 900 (16:9) frame so no empty gaps appear. Direct URLs are not size-checked.'}</span>
           </div>
         )}
         {isHeroImage && heroUploadError?.path === path.join('.') && (
@@ -471,6 +499,7 @@ export function StorefrontContentPanel({
       setDraft(initialContent(result.siteSettings));
       setDirty(false);
       await onRefresh();
+      window.dispatchEvent(new Event('pb-brand-refresh'));
       setFeedback(
         bn
           ? 'স্টোরের সেটিংস সেভ হয়েছে। স্টোর খুলে পরিবর্তন দেখুন।'

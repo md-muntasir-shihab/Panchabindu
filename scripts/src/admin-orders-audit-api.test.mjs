@@ -34,7 +34,7 @@ async function postWorkspace(csrfToken, cookieHeader, payload, extraHeaders = {}
     },
     body: JSON.stringify(payload),
   });
-  let body = null;
+  let body;
   try {
     body = await res.json();
   } catch {

@@ -10,10 +10,10 @@
   "outputDirectory": "artifacts/panchabindu/dist/public",
   "functions": {
     "api/*.mjs": {
-      "includeFiles": "artifacts/api-server/dist/*.mjs,artifacts/api-server/dist/harfbuzz.wasm,artifacts/api-server/dist/assets/fonts/NotoSansBengali-Regular.ttf"
+      "includeFiles": "artifacts/api-server/dist/*.mjs,artifacts/api-server/dist/harfbuzz.wasm,artifacts/api-server/dist/assets/fonts/NotoSansBengali-Regular.ttf,artifacts/api-server/dist/index.html"
     },
     "api/**/*.mjs": {
-      "includeFiles": "artifacts/api-server/dist/*.mjs,artifacts/api-server/dist/harfbuzz.wasm,artifacts/api-server/dist/assets/fonts/NotoSansBengali-Regular.ttf"
+      "includeFiles": "artifacts/api-server/dist/*.mjs,artifacts/api-server/dist/harfbuzz.wasm,artifacts/api-server/dist/assets/fonts/NotoSansBengali-Regular.ttf,artifacts/api-server/dist/index.html"
     }
   },
   "crons": [
@@ -36,6 +36,10 @@
       "destination": "/api/vendor-overview.mjs"
     },
     {
+      "source": "/api/brand-icon",
+      "destination": "/api/__metadata/api/brand-icon"
+    },
+    {
       "source": "/api/:group/:path*",
       "destination": "/api/__gateway?__pb_group=:group&__pb_path=:path*"
     },
@@ -52,8 +56,8 @@
       "destination": "/api/__metadata/robots.txt"
     },
     {
-      "source": "/((?!api/).*)",
-      "destination": "/index.html"
+      "source": "/((?!api/|assets/).*)",
+      "destination": "/api/__metadata/__html?__pb_html_path=/$1"
     }
   ],
   "headers": [

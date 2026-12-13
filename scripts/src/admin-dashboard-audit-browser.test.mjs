@@ -62,7 +62,8 @@ test('Operations desk routes each queue to its owner and respects staff visibili
   await bangla.getByRole('heading', { name: 'কার্যক্রমের সারাংশ' }).waitFor();
   await page.getByRole('button', { name: /^Switch admin language to English:/ }).click();
   const dashboard = page.getByRole('region', { name: 'Dashboard', exact: true });
-  await dashboard.getByRole('heading', { name: 'Operations desk' }).waitFor();
+  await dashboard.getByRole('heading', { name: 'Operations overview' }).waitFor();
+  assert.equal(await dashboard.getByText(/\bLIVE\b/).count(), 0);
   const backToDashboard = async () => {
     const navigation = page.viewportSize().width < 768 ? /Mobile Bottom Navigation/i : /Admin ERP Sidebar/i;
     await page.getByRole('navigation', { name: navigation }).getByRole('button', { name: 'Dashboard', exact: true }).click();
@@ -71,6 +72,30 @@ test('Operations desk routes each queue to its owner and respects staff visibili
   const queue = page.getByRole('combobox', { name: 'Filter by queue' });
   const date = page.getByLabel('Order date (Bangladesh time)');
   const dhakaToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+
+  // Contextual (!) help popup: initializes in current admin locale, toggles language cleanly, closes on Escape / outside / X, and restores focus
+  const headerHelpBtn = dashboard.getByRole('button', { name: 'Details about Operations Overview' });
+  await headerHelpBtn.click();
+  const helpDialog = page.getByRole('dialog');
+  await helpDialog.waitFor();
+  assert.equal(await helpDialog.getByRole('button', { name: 'EN', exact: true }).getAttribute('aria-pressed'), 'true');
+  await helpDialog.getByText('Data Source').waitFor();
+  await helpDialog.getByRole('button', { name: 'বাংলা', exact: true }).click();
+  assert.equal(await helpDialog.getByRole('button', { name: 'বাংলা', exact: true }).getAttribute('aria-pressed'), 'true');
+  await helpDialog.getByText('তথ্যের উৎস (Data Source)').waitFor();
+  await page.keyboard.press('Escape');
+  await helpDialog.waitFor({ state: 'detached' });
+  assert.equal(await headerHelpBtn.evaluate((el) => el === document.activeElement), true);
+
+  await headerHelpBtn.click();
+  await helpDialog.waitFor();
+  await page.mouse.click(100, 400);
+  await helpDialog.waitFor({ state: 'detached' });
+
+  await headerHelpBtn.click();
+  await helpDialog.waitFor();
+  await helpDialog.getByRole('button', { name: 'Close details popup' }).click();
+  await helpDialog.waitFor({ state: 'detached' });
 
   const refresh = page.waitForResponse((response) => response.url() === `${base}/api/admin/workspace` && response.request().method() === 'GET');
   assert.equal(await page.getByRole('button', { name: 'Refresh', exact: true }).count(), 1);
@@ -90,11 +115,11 @@ test('Operations desk routes each queue to its owner and respects staff visibili
   assert.equal(await date.inputValue(), '', 'a dated view must not narrow the incoming queue');
   await backToDashboard();
 
-  await dashboard.getByRole('button', { name: /^Pending reviews/ }).click();
+  await dashboard.getByRole('button', { name: /^Pending product reviews/ }).click();
   await page.getByRole('tab', { name: 'Product Reviews', selected: true }).waitFor();
   await backToDashboard();
 
-  await dashboard.getByRole('button', { name: /^Low or out of stock/ }).click();
+  await dashboard.getByRole('button', { name: /^(Out of stock|Low stock) / }).first().click();
   await page.getByRole('tab', { name: 'All Products', selected: true }).waitFor();
   const stockFilter = page.getByRole('checkbox', { name: 'Low or out of stock' });
   assert.equal(await stockFilter.isChecked(), true);
@@ -102,7 +127,7 @@ test('Operations desk routes each queue to its owner and respects staff visibili
   assert.equal(await stockFilter.isChecked(), false);
   await backToDashboard();
 
-  await dashboard.getByRole('button', { name: /^Unrecovered carts/ }).click();
+  await dashboard.getByRole('button', { name: /^Unrecovered abandoned carts/ }).click();
   await page.getByRole('tab', { name: /^Abandoned Carts/, selected: true }).waitFor();
   await page.getByRole('button', { name: /^Pending \(/, pressed: true }).waitFor();
   await backToDashboard();
@@ -128,6 +153,14 @@ test('Operations desk routes each queue to its owner and respects staff visibili
     await page.setViewportSize({ width, height: 800 });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.equal(overflow, 0, `${width}px Dashboard layout overflows by ${overflow}px`);
+    if (width === 360) {
+      await dashboard.getByRole('button', { name: 'Details about Operations Overview' }).click();
+      await helpDialog.waitFor();
+      const modalOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.equal(modalOverflow, 0, `360px help popup overflows by ${modalOverflow}px`);
+      await page.keyboard.press('Escape');
+      await helpDialog.waitFor({ state: 'detached' });
+    }
   }
   const accessibility = await new AxeBuilder({ page }).include('main section[aria-label="Dashboard"]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   assert.deepEqual(accessibility.violations.map((item) => [item.id, item.nodes.map((node) => node.target)]), []);
@@ -140,11 +173,11 @@ test('Operations desk routes each queue to its owner and respects staff visibili
 
   const staff = await openDashboard(marketing);
   const staffView = staff.page.getByRole('region', { name: 'Dashboard', exact: true });
-  assert.equal(await staffView.getByRole('button', { name: /^Net (profit|loss)|^Money Map|^Payouts awaiting approval/ }).count(), 0);
-  await staffView.getByRole('button', { name: /^Pending reviews/ }).click();
+  assert.equal(await staffView.getByRole('button', { name: /^Net (profit|loss)|^Money Map|^Payouts awaiting approval|^Vendor onboarding/ }).count(), 0);
+  await staffView.getByRole('button', { name: /^Pending product reviews/ }).click();
   await staff.page.getByRole('tab', { name: 'Product Reviews', selected: true }).waitFor();
   await staff.page.getByRole('navigation', { name: /Admin ERP Sidebar/i }).getByRole('button', { name: 'Dashboard', exact: true }).click();
-  await staffView.getByRole('button', { name: 'Expenses & ROAS' }).click();
+  await staffView.getByRole('button', { name: 'Expenses & ROAS', exact: true }).click();
   await staff.page.getByRole('tab', { name: 'Expenses', selected: true }).waitFor();
   assert.equal(await staff.page.getByRole('tab', { name: 'P&L' }).count(), 0);
   assert.deepEqual(staff.errors, []);
@@ -153,7 +186,7 @@ test('Operations desk routes each queue to its owner and respects staff visibili
   const restricted = await openDashboard(packaging);
   const restrictedView = restricted.page.getByRole('region', { name: 'Dashboard', exact: true });
   assert.equal(await restrictedView.getByRole('heading', { name: 'Finance' }).count(), 0);
-  assert.equal(await restrictedView.getByRole('button', { name: /^Pending reviews|^Payouts awaiting approval/ }).count(), 0);
+  assert.equal(await restrictedView.getByRole('button', { name: /^Pending product reviews|^Payouts awaiting approval|^Vendor onboarding/ }).count(), 0);
   assert.deepEqual(restricted.errors, []);
   await restricted.context.close();
 });

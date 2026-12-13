@@ -1,10 +1,10 @@
 import sharp from 'sharp';
-import { precheckProductImage } from './product-image-precheck';
+import { HERO_IMAGE_SPEC, precheckProductImage, validateHeroDimensions } from './product-image-precheck';
 
 export async function processProductImage(bytes: Uint8Array, name: string, mime: string) {
   const precheck = precheckProductImage({ filename: name, declaredMime: mime, sizeBytes: bytes.byteLength, header: bytes.subarray(0, 16) });
   if (!precheck.ok) throw new Error('INVALID_IMAGE');
-  const image = sharp(bytes, { limitInputPixels: 16_000_000, failOn: 'warning' });
+  const image = sharp(bytes, { limitInputPixels: 16_000_000, failOn: 'error' });
   const metadata = await image.metadata();
   if (!metadata.width || !metadata.height || metadata.width < 32 || metadata.height < 32 || (metadata.pages ?? 1) !== 1) {
     throw new Error('INVALID_IMAGE_DIMENSIONS');
@@ -14,29 +14,43 @@ export async function processProductImage(bytes: Uint8Array, name: string, mime:
   return { bytes: data, width: info.width, height: info.height, mime: 'image/webp' as const };
 }
 
-/** Hero uploads use safe decoding and fit landscape banners cleanly into a 1600 × 900 (16:9) frame without cropping. */
+/** Hero uploads validate landscape size & ratio, then auto-fill the 1600 × 900 (16:9) frame edge-to-edge without empty bars. */
 export async function processHeroImage(bytes: Uint8Array, name: string, mime: string) {
   const precheck = precheckProductImage({ filename: name, declaredMime: mime, sizeBytes: bytes.byteLength, header: bytes.subarray(0, 16) });
   if (!precheck.ok) throw new Error('INVALID_IMAGE');
-  const image = sharp(bytes, { limitInputPixels: 16_000_000, failOn: 'warning' });
+  const image = sharp(bytes, { limitInputPixels: 16_000_000, failOn: 'error' });
   const metadata = await image.metadata();
   const swapped = (metadata.orientation ?? 1) >= 5 && (metadata.orientation ?? 1) <= 8;
   const width = swapped ? metadata.height : metadata.width;
   const height = swapped ? metadata.width : metadata.height;
-  if (!width || !height || width < 800 || height < 300 || width < height || (metadata.pages ?? 1) !== 1) {
+  if (!width || !height || (metadata.pages ?? 1) !== 1) {
+    throw new Error('INVALID_HERO_DIMENSIONS');
+  }
+  const validation = validateHeroDimensions(width, height);
+  if (!validation.ok) {
     throw new Error('INVALID_HERO_DIMENSIONS');
   }
   const { data, info } = await image
     .rotate()
+    .flatten({ background: '#172b22' })
     .resize({
-      width: 1600,
-      height: 900,
-      fit: 'contain',
-      background: { r: 0, g: 0, b: 0, alpha: 0 },
+      width: HERO_IMAGE_SPEC.preferredWidth,
+      height: HERO_IMAGE_SPEC.preferredHeight,
+      fit: 'cover',
+      position: 'centre',
     })
-    .webp({ quality: 88, alphaQuality: 100 })
+    .webp({ quality: 88 })
     .toBuffer({ resolveWithObject: true });
-  return { bytes: data, width: info.width, height: info.height, mime: 'image/webp' as const };
+  return {
+    bytes: data,
+    width: info.width,
+    height: info.height,
+    sourceWidth: width,
+    sourceHeight: height,
+    preferredRatioMatch: validation.preferredRatioMatch,
+    preferredSizeMatch: validation.preferredSizeMatch,
+    mime: 'image/webp' as const,
+  };
 }
 
 export async function boundedFormData(request: Request, limit = 6 * 1024 * 1024): Promise<FormData> {

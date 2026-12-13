@@ -15,6 +15,7 @@ const IDENTICAL_SHARED_FILES = [
   'lib/security/secure-id.ts',
   'lib/security/workspace-policy.ts',
   'lib/storefront/storefront-config.ts',
+  'lib/storefront/brand-identity.ts',
   'lib/storefront/phase6-catalog-facets.ts',
   'lib/storefront/sales-unit.ts',
   'lib/courier/bulk-csv-exporter.ts',

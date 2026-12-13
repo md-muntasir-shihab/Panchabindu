@@ -5,6 +5,57 @@
  */
 export const MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024;
 
+export const HERO_IMAGE_SPEC = {
+  preferredWidth: 1600,
+  preferredHeight: 900,
+  preferredRatio: 16 / 9,
+  minWidth: 800,
+  minHeight: 300,
+  minRatio: 1.25,
+  maxRatio: 2.75,
+} as const;
+
+export type HeroDimensionValidation =
+  | {
+      ok: true;
+      width: number;
+      height: number;
+      ratio: number;
+      preferredRatioMatch: boolean;
+      preferredSizeMatch: boolean;
+    }
+  | {
+      ok: false;
+      reason: 'invalid_size' | 'not_landscape' | 'ratio_out_of_range';
+    };
+
+export function validateHeroDimensions(width: number, height: number): HeroDimensionValidation {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return { ok: false, reason: 'invalid_size' };
+  }
+  if (width <= height) {
+    return { ok: false, reason: 'not_landscape' };
+  }
+  if (width < HERO_IMAGE_SPEC.minWidth || height < HERO_IMAGE_SPEC.minHeight) {
+    return { ok: false, reason: 'invalid_size' };
+  }
+  const ratio = width / height;
+  if (ratio < HERO_IMAGE_SPEC.minRatio || ratio > HERO_IMAGE_SPEC.maxRatio) {
+    return { ok: false, reason: 'ratio_out_of_range' };
+  }
+  const preferredRatioMatch = Math.abs(ratio - HERO_IMAGE_SPEC.preferredRatio) <= 0.08;
+  const preferredSizeMatch =
+    width >= HERO_IMAGE_SPEC.preferredWidth && height >= HERO_IMAGE_SPEC.preferredHeight;
+  return {
+    ok: true,
+    width,
+    height,
+    ratio,
+    preferredRatioMatch,
+    preferredSizeMatch,
+  };
+}
+
 export type ProductImageMime = 'image/jpeg' | 'image/png' | 'image/webp';
 export type ProductImagePrecheckResult =
   | { ok: true; mime: ProductImageMime }
@@ -42,7 +93,11 @@ export function precheckProductImage(input: {
     h[8] === 0x57 && h[9] === 0x45 && h[10] === 0x42 && h[11] === 0x50;
   const detected: ProductImageMime | undefined = jpeg ? 'image/jpeg' : png ? 'image/png' : webp ? 'image/webp' : undefined;
 
-  if (input.declaredMime.toLowerCase() !== expected || detected !== expected) {
+  const rawDeclared = input.declaredMime.toLowerCase();
+  const normalizedDeclared =
+    rawDeclared === 'image/jpg' || rawDeclared === 'image/pjpeg' ? 'image/jpeg' : rawDeclared;
+
+  if (normalizedDeclared !== expected || detected !== expected) {
     return { ok: false, reason: 'type_mismatch' };
   }
   return { ok: true, mime: expected };

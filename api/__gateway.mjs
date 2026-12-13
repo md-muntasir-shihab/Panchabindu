@@ -11,7 +11,7 @@ export default function handler(req, res) {
   const group = url.searchParams.get('__pb_group');
   const path = url.searchParams.get('__pb_path');
   if (url.searchParams.getAll('__pb_group').length !== 1 || url.searchParams.getAll('__pb_path').length !== 1 || !group || !path || !/^[a-z0-9_-]+$/i.test(group) ||
-      path.split('/').some(part => !part || part === '.' || part === '..' || /[\\\x00-\x1f]/.test(part))) {
+      path.split('/').some(part => !part || part === '.' || part === '..' || [...part].some(ch => ch.charCodeAt(0) < 32))) {
     res.statusCode = 400;
     res.end();
     return;

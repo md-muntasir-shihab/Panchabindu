@@ -21,9 +21,9 @@ export const POST = backendRoute(async (request: NextRequest) => {
     const file = form.get('file');
     if (!(file instanceof File)) return Response.json({ success: false }, { status: 400 });
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const processed = form.get('purpose') === 'hero'
-      ? await processHeroImage(bytes, file.name, file.type)
-      : await processProductImage(bytes, file.name, file.type);
+    const isHero = form.get('purpose') === 'hero';
+    const processedHero = isHero ? await processHeroImage(bytes, file.name, file.type) : null;
+    const processed = processedHero ?? (await processProductImage(bytes, file.name, file.type));
     const assetId = crypto.randomUUID();
     const path = `brand/${assetId}.webp`;
     const bucket = createSupabaseAdminClient().storage.from('public-catalog-media');
@@ -35,9 +35,22 @@ export const POST = backendRoute(async (request: NextRequest) => {
       actionCode: 'BRAND_MEDIA_UPLOADED', targetType: 'system', targetId: assetId,
       summaryBn: 'সুপার অ্যাডমিন স্টোরের জন্য যাচাইকৃত ছবি আপলোড করেছেন।', metadata: { path, sha256: crypto.createHash('sha256').update(processed.bytes).digest('hex') } });
     writeAdminStore(audit);
-    return Response.json({ success: true, url: bucket.getPublicUrl(path).data.publicUrl });
+    return Response.json({
+      success: true,
+      url: bucket.getPublicUrl(path).data.publicUrl,
+      width: processed.width,
+      height: processed.height,
+      ...(processedHero
+        ? {
+            sourceWidth: processedHero.sourceWidth,
+            sourceHeight: processedHero.sourceHeight,
+            preferredRatioMatch: processedHero.preferredRatioMatch,
+            preferredSizeMatch: processedHero.preferredSizeMatch,
+          }
+        : {}),
+    });
   } catch (error) {
-    if (error instanceof Error && error.message === 'INVALID_HERO_DIMENSIONS') return Response.json({ success: false, code: 'INVALID_HERO_DIMENSIONS', errorBn: 'হিরো ছবিটি অবশ্যই আড়াআড়ি (landscape) এবং কমপক্ষে ৮০০ × ৩০০ পিক্সেল হতে হবে।', errorEn: 'Hero images must be landscape and at least 800 × 300 pixels.' }, { status: 422 });
+    if (error instanceof Error && error.message === 'INVALID_HERO_DIMENSIONS') return Response.json({ success: false, code: 'INVALID_HERO_DIMENSIONS', errorBn: 'হিরো ছবিটি অবশ্যই আড়াআড়ি (অনুপাত ১.২৫:১ থেকে ২.৭৫:১, আদর্শ ১৬:৯) এবং কমপক্ষে ৮০০ × ৩০০ পিক্সেল হতে হবে।', errorEn: 'Hero images must be landscape (ratio 1.25:1 to 2.75:1, ideal 16:9) and at least 800 × 300 pixels.' }, { status: 422 });
     if (error instanceof Error && error.message === 'STORAGE_UPLOAD_FAILED') return Response.json({ success: false, code: 'STORAGE_UPLOAD_FAILED', errorBn: 'স্টোরেজে ছবি সংরক্ষণ করা যায়নি। স্টোরেজ কনফিগারেশন যাচাই করুন।', errorEn: 'Could not save the image. Check storage configuration.' }, { status: 503 });
     return Response.json({ success: false, code: 'INVALID_IMAGE', errorBn: '৫ এমবির মধ্যে বৈধ JPG, PNG বা WebP ছবি দিন।', errorEn: 'Choose a valid JPG, PNG or WebP image under 5 MB.' }, { status: 422 });
   }

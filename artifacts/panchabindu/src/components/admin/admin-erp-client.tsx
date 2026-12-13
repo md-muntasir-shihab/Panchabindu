@@ -34,7 +34,7 @@ import { resolveWorkspaceLoadOutcome } from '@/lib/admin/workspace-load-state';
 import type { AdminTabKey } from './admin-types';
 import type { DashboardDestination } from './admin-command-dashboard';
 import { dashboardDayKey } from './dashboard-summary';
-import { countStockAlerts } from '@/lib/admin/variant-stock';
+import { countStockAlerts, summarizeStockAlertCounts } from '@/lib/admin/variant-stock';
 import { resolveVisibleFinanceTabs } from '@/lib/admin/finance-analytics';
 
 /**
@@ -587,6 +587,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const [focusedVendorId, setFocusedVendorId] = React.useState<string | null>(null);
   const [vendorsStatusFilter, setVendorsStatusFilter] = React.useState<
     'all' | 'active' | 'pending_onboarding' | 'suspended'
+  >('all');
+  const [vendorsApprovalFilter, setVendorsApprovalFilter] = React.useState<
+    'all' | 'lots' | 'proposals' | 'profile_kyc'
   >('all');
   const [payoutsSubTab, setPayoutsSubTab] = React.useState<PayoutsLedgerSubTab>('register');
   const [payoutsVendorFilter, setPayoutsVendorFilter] = React.useState<string | null>(null);
@@ -2205,16 +2208,35 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           <div data-auth-rise="2" className="lg:col-span-6">
             <Card surface="surface" padding="lg" className="auth-card space-y-6">
             <div className="flex items-center justify-between border-b border-border pb-4">
-              <div>
-                <span className="panchabindu-loader mb-2" aria-hidden="true">
-                  <span /><span /><span /><span /><span />
-                </span>
-                <p className="text-xs font-mono uppercase text-muted">
-                  <LocalizedText source={"CONSIGNMENT ERP AUTH GATE"} area="admin" />{" "}</p>
-                <h1 className="auth-display text-2xl font-bold text-ink mt-0.5">
-                  {brandName} — {locale === 'bn' ? 'অ্যাডমিন লগইন' : 'Admin Login'}
-                </h1>
-                <p className="mt-1.5 text-xs text-muted">{locale === 'bn' ? 'অনুমোদিত টিম সদস্যদের নিরাপদ প্রবেশপথ' : 'Secure access for authorized team members'}</p>
+              <div className="flex items-start gap-3">
+                {(() => {
+                  const logoSrc = (siteSettings?.storefront?.logoUrl || siteSettings?.storefront?.faviconUrl || '').trim();
+                  return logoSrc ? (
+                    <img
+                      src={logoSrc}
+                      alt={brandName}
+                      width={44}
+                      height={44}
+                      referrerPolicy="no-referrer"
+                      className="h-11 w-11 shrink-0 rounded-xl object-contain bg-white border border-border"
+                    />
+                  ) : (
+                    <div className="h-11 w-11 shrink-0 rounded-xl bg-ink text-bg flex items-center justify-center font-bold text-lg">
+                      প
+                    </div>
+                  );
+                })()}
+                <div>
+                  <span className="panchabindu-loader mb-2" aria-hidden="true">
+                    <span /><span /><span /><span /><span />
+                  </span>
+                  <p className="text-xs font-mono uppercase text-muted">
+                    <LocalizedText source={"CONSIGNMENT ERP AUTH GATE"} area="admin" />{" "}</p>
+                  <h1 className="auth-display text-2xl font-bold text-ink mt-0.5">
+                    {brandName} — {locale === 'bn' ? 'অ্যাডমিন লগইন' : 'Admin Login'}
+                  </h1>
+                  <p className="mt-1.5 text-xs text-muted">{locale === 'bn' ? 'অনুমোদিত টিম সদস্যদের নিরাপদ প্রবেশপথ' : 'Secure access for authorized team members'}</p>
+                </div>
               </div>
               <Lock className="w-5 h-5 text-ink" aria-hidden="true" />
             </div>
@@ -2389,6 +2411,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         break;
       case 'vendor_approvals':
         setFocusedVendorId(null);
+        setVendorsApprovalFilter(target.filter ?? 'all');
         setVendorsSubTab('approvals');
         setActiveTab('vendors');
         break;
@@ -3179,6 +3202,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   setMessagingSubTab('vendor');
                   setActiveTab('messaging_hub');
                 } else if (n.targetQueue === 'VENDORS_APPROVALS') {
+                  setVendorsApprovalFilter('all');
                   setVendorsSubTab('approvals');
                   setFocusedVendorId(null);
                   setActiveTab('vendors');
@@ -3480,7 +3504,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             loadedAt={snapshotLoadedAt}
             isSuperAdmin={isSuperAdmin}
             canOpenFinance={canOpenFinance}
+            roleLabel={roleDisplayName(currentUser.roleSlug, locale, snapshot.activeRole)}
+            brandName={brandName}
+            refreshError={workspaceLoadFailed ? (locale === 'bn' ? 'তথ্য রিফ্রেশ করা যায়নি' : 'Unable to refresh workspace') : null}
             stockAlertCount={countStockAlerts(products)}
+            stockAlertCounts={summarizeStockAlertCounts(products)}
             pendingReviewCount={canModerateReviews ? catalogReviews.filter((review) => review.moderationStatus === 'pending').length : undefined}
             onRefresh={fetchWorkspace}
             onOpen={openDashboardDestination}
@@ -4321,6 +4349,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             initialPayoutOpenCreateMode={payoutsOpenCreateMode}
             focusedVendorId={focusedVendorId}
             initialStatusFilter={vendorsStatusFilter}
+            initialApprovalFilter={vendorsApprovalFilter}
             vendorsEscrow={snapshot.vendorEscrow?.vendors ?? []}
             ledgerEntries={snapshot.vendorEscrow?.ledgerEntries ?? []}
             payoutRequests={snapshot.vendorEscrow?.payoutRequests ?? []}
@@ -4373,8 +4402,19 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             districtRates={snapshot.districtRates}
              moderatedReviews={catalogReviews}
              canModerateReviews={canModerateReviews}
-             initialTab={dashboardEntry?.kind === 'catalog' ? (dashboardEntry.view === 'stock' ? 'products' : 'reviews') : undefined}
-             initialStockAlertFilter={dashboardEntry?.kind === 'catalog' && dashboardEntry.view === 'stock'}
+             initialTab={
+               dashboardEntry?.kind === 'catalog'
+                 ? dashboardEntry.view === 'reviews'
+                   ? 'reviews'
+                   : 'products'
+                 : undefined
+             }
+             initialStockAlertFilter={
+               dashboardEntry?.kind === 'catalog' &&
+               (dashboardEntry.view === 'stock' ||
+                 dashboardEntry.view === 'low_stock' ||
+                 dashboardEntry.view === 'out_of_stock')
+             }
             onRefresh={fetchWorkspace}
             currentUserId={currentUser.userId}
             userRole={currentUser.roleSlug}
@@ -4916,6 +4956,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                               setMessagingSubTab('vendor');
                               setActiveTab('messaging_hub');
                             } else if (n.targetQueue === 'VENDORS_APPROVALS') {
+                              setVendorsApprovalFilter('all');
                               setVendorsSubTab('approvals');
                               setFocusedVendorId(null);
                               setActiveTab('vendors');

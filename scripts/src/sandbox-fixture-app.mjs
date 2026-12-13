@@ -85,19 +85,34 @@ const vite = await createServer({
   cacheDir: path.join(fixture, 'vite-cache'),
   server: { middlewareMode: true, hmr: { server }, watch: null },
 });
-if (preview) {
-  // Always identify the isolated fixture, including on nested SPA routes.
-  // This is not an authenticated production environment or a real store.
-  app.use(async (req, res, next) => {
-    if (req.method !== 'GET' || req.path === '/api' || req.path.startsWith('/api/') || req.path.startsWith('/@') || !String(req.headers.accept || '').includes('text/html')) return next();
-    try {
-      const template = await fs.promises.readFile(path.join(web, 'index.html'), 'utf8');
-      const banner = '<div role="status" style="position:sticky;top:0;z-index:99999;text-align:center;padding:8px 12px;background:#fff3c4;color:#382a00;font:600 13px/1.4 system-ui,sans-serif">ডেমো প্রিভিউ — নমুনা তথ্য; কোনো অর্ডার বা পেমেন্ট বাস্তব নয়। / Demo preview — sample data; no real orders or payments.</div>';
-      const html = await vite.transformIndexHtml(req.originalUrl, template.replace('<div id="root">', banner + '<div id="root">'));
-      res.status(200).type('html').send(html);
-    } catch (error) { next(error); }
-  });
-}
+const DYNAMIC_METADATA_PATHS = new Set(['/manifest.webmanifest', '/sitemap.xml', '/robots.txt']);
+app.use(async (req, res, next) => {
+  if (
+    req.method !== 'GET' ||
+    req.path === '/api' ||
+    req.path.startsWith('/api/') ||
+    req.path.startsWith('/@') ||
+    DYNAMIC_METADATA_PATHS.has(req.path) ||
+    path.extname(req.path) ||
+    !String(req.headers.accept || '').includes('text/html')
+  ) {
+    return next();
+  }
+  try {
+    const template = await fs.promises.readFile(path.join(web, 'index.html'), 'utf8');
+    const source = preview
+      ? template.replace(
+          '<div id="root">',
+          '<div role="status" style="position:sticky;top:0;z-index:99999;text-align:center;padding:8px 12px;background:#fff3c4;color:#382a00;font:600 13px/1.4 system-ui,sans-serif">ডেমো প্রিভিউ — নমুনা তথ্য; কোনো অর্ডার বা পেমেন্ট বাস্তব নয়। / Demo preview — sample data; no real orders or payments.</div><div id="root">',
+        )
+      : template;
+    const transformed = await vite.transformIndexHtml(req.originalUrl, source);
+    const html = app.locals?.renderBrandedHtml
+      ? await app.locals.renderBrandedHtml(transformed, req.path)
+      : transformed;
+    res.status(200).setHeader('Cache-Control', 'no-store, max-age=0').type('html').send(html);
+  } catch (error) { next(error); }
+});
 app.use(vite.middlewares);
 await new Promise((resolve, reject) => {
   server.once('error', reject);

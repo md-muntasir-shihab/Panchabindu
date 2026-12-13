@@ -16,7 +16,7 @@
     "lint": "eslint artifacts",
     "typecheck:libs": "tsc --build",
     "typecheck": "npm run typecheck:libs && npm run typecheck --workspace=@workspace/api-server && npm run typecheck --workspace=@workspace/panchabindu && npm run typecheck --workspace=@workspace/scripts",
-    "build:vercel": "npm run build --workspace=@workspace/api-server && npm run build --workspace=@workspace/panchabindu",
+    "build:vercel": "npm run build --workspace=@workspace/api-server && npm run build --workspace=@workspace/panchabindu && node scripts/src/prepare-vercel-ssr.mjs",
     "db:initialize-runtime": "node scripts/database/initialize-production-runtime.mjs",
     "audit:eslint": "eslint artifacts/api-server/src/app.ts artifacts/api-server/src/routes/page-data.ts artifacts/api-server/imported/app/api/storefront/route.ts artifacts/panchabindu/src/App.tsx artifacts/panchabindu/src/lib/storefront/product-image.ts artifacts/panchabindu/src/lib/storefront/storefront-config.ts artifacts/panchabindu/src/components/storefront/product-card.tsx artifacts/panchabindu/src/components/storefront/homepage-client.tsx artifacts/panchabindu/src/components/storefront/storefront-shell.tsx",
     "audit:eslint:orders": "eslint artifacts/panchabindu/src/components/ui/responsive-sheet.tsx artifacts/panchabindu/src/lib/admin/order-management.ts artifacts/panchabindu/src/lib/courier/bulk-csv-exporter.ts artifacts/panchabindu/src/components/admin/orders-grid-minimal.tsx artifacts/panchabindu/src/components/admin/order-dispatch-sheet.tsx artifacts/panchabindu/src/components/admin/order-print-preview-sheet.tsx artifacts/panchabindu/src/components/admin/courier-bulk-csv-panel.tsx artifacts/panchabindu/src/components/admin/order-details-sheet.tsx",

@@ -133,7 +133,7 @@ function renderPage(data: PageDataPayload): ReactNode {
     case 'vendor':
       return (
         <Suspense fallback={<LoadingPage />}>
-          <VendorClient />
+          <VendorClient brand={p?.brand} />
         </Suspense>
       );
     case 'category':

@@ -142,6 +142,9 @@ function sendStaticFile(
 
 const { default: app } = (await import(pathToFileURL(apiBundlePath).href)) as {
   default: {
+    locals?: {
+      renderBrandedHtml?: (templateHtml: string, pathname: string) => Promise<string>;
+    };
     use: (
       handler: (
         req: http.IncomingMessage & { path?: string },
@@ -154,8 +157,10 @@ const { default: app } = (await import(pathToFileURL(apiBundlePath).href)) as {
 };
 
 const resolvedStaticRoot = path.resolve(staticDir);
+const indexTemplateHtml = fs.readFileSync(indexHtmlPath, 'utf8');
+const SERVER_MANAGED_PATHS = new Set(['/manifest.webmanifest', '/sitemap.xml', '/robots.txt', '/index.html']);
 
-app.use((req, res, next) => {
+app.use(async (req, res, next) => {
   const method = req.method || 'GET';
   if (method !== 'GET' && method !== 'HEAD') {
     next();
@@ -163,7 +168,7 @@ app.use((req, res, next) => {
   }
 
   const rawPath = (req.path || (req.url || '/').split('?')[0] || '/');
-  if (rawPath === '/api' || rawPath.startsWith('/api/')) {
+  if (rawPath === '/api' || rawPath.startsWith('/api/') || SERVER_MANAGED_PATHS.has(rawPath)) {
     next();
     return;
   }
@@ -193,7 +198,22 @@ app.use((req, res, next) => {
     }
   }
 
-  sendStaticFile(res, indexHtmlPath, method, 'no-cache');
+  try {
+    const renderBranded = app.locals?.renderBrandedHtml;
+    const html = renderBranded
+      ? await renderBranded(indexTemplateHtml, decodedPath)
+      : indexTemplateHtml;
+    const payload = Buffer.from(html, 'utf8');
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': payload.byteLength,
+      'Cache-Control': 'no-store, max-age=0',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(method === 'HEAD' ? undefined : payload);
+  } catch {
+    sendStaticFile(res, indexHtmlPath, method, 'no-store, max-age=0');
+  }
 });
 
 const host = hasSupabase ? '0.0.0.0' : '127.0.0.1';

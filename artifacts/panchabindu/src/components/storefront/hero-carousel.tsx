@@ -161,7 +161,7 @@ export function HeroCarousel({
         swipeDelta.current = 0;
         setPaused(false);
       }}
-      className="hero-carousel group/carousel relative overflow-hidden rounded-[18px] sm:rounded-[24px] border border-white/20 bg-[#a00016] text-white shadow-[var(--store-shadow-card)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+      className="hero-carousel group/carousel relative overflow-hidden rounded-2xl sm:rounded-[20px] border border-white/15 bg-[#172b22] text-white shadow-[var(--store-shadow-card)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
     >
       <div className="hero-carousel-body relative w-full">
         <div className="hero-carousel-copy z-[1] flex min-w-0 flex-col">
@@ -195,7 +195,7 @@ export function HeroCarousel({
           <span className="sr-only" aria-live={autoplay ? 'off' : 'polite'}>{slideTitle}</span>
         </div>
 
-        {/* Photos keep an exact 16:9 frame across every device with zero top/bottom cropping. */}
+        {/* Photos fill the exact 16:9 frame edge-to-edge across viewports with no empty gaps. */}
         <div className="hero-carousel-media overflow-hidden">
           <AnimatePresence initial={false} mode="sync">
             <motion.div
@@ -256,7 +256,7 @@ function HeroSlideImage({
       height={900}
       // `absolute inset-0` is what makes the aspect-ratio box authoritative: a photo that
       // arrives late is painted into an already-correct frame instead of resizing the banner.
-      className="absolute inset-0 h-full w-full object-contain"
+      className="absolute inset-0 h-full w-full object-cover object-center"
       // Intrinsic ratio is intentionally overridden by the fixed frame above.
       style={{ height: '100%', width: '100%' }}
     />

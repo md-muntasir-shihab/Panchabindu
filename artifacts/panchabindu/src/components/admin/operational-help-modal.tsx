@@ -18,7 +18,7 @@ interface OperationalHelpGuideItem {
 export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideItem> = {
   dashboard: {
     titleBn: 'ড্যাশবোর্ড · কার্যক্রমের সারাংশ',
-    titleEn: 'Dashboard · Operations desk',
+    titleEn: 'Dashboard · Operations overview',
     purposeBn:
       'যে কাজে মনোযোগ দরকার তা এক নজরে দেখুন। প্রতিটি সারি সংশ্লিষ্ট মডিউলে নিয়ে যায়।',
     purposeEn:

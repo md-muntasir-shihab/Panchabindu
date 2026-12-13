@@ -181,9 +181,9 @@
 .hero-carousel .hero-carousel-body { width: 100%; background: #172b22; }
 .hero-carousel .hero-slide-frame { overflow: hidden; }
 .hero-carousel .hero-carousel-media { position: relative; overflow: hidden; background: #172b22; }
-.hero-carousel .hero-carousel-media img { object-fit: contain; object-position: center; }
+.hero-carousel .hero-carousel-media img { object-fit: cover; object-position: center; }
 @container hero (min-width: 1024px) {
-  /* Desktop hero uploads are normalized to 1600 × 900 (16:9) without cropping. */
+  /* Desktop hero uploads are normalized to 1600 × 900 (16:9) edge-to-edge. */
   .hero-carousel .hero-carousel-body { aspect-ratio: 16 / 9; }
   .hero-carousel .hero-carousel-media { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 1; }
   .hero-carousel .hero-carousel-copy { position: absolute; inset-block: 0; inset-inline-start: 0; width: min(65%, 850px); padding: clamp(24px, 4vw, 64px); gap: 8px; }
@@ -536,7 +536,23 @@
 
 /* Keep tablet artwork fully visible; phones use an overlaid, compact hero composition. */
 .storefront-home { overflow-x: clip; }
-.hero-carousel { border-radius: 0; box-shadow: none; border: 0; }
+.hero-carousel { border-radius: 16px; box-shadow: var(--store-shadow-card); border: 1px solid rgba(255, 255, 255, 0.14); }
+@media (min-width: 640px) {
+  .hero-carousel { border-radius: 20px; }
+}
+.hero-carousel .hero-carousel-body,
+.hero-carousel .hero-carousel-media,
+.hero-carousel .hero-slide-frame,
+.hero-carousel .hero-carousel-media a,
+.hero-carousel .hero-carousel-media img {
+  border-radius: inherit;
+}
+@container hero (min-width: 640px) and (max-width: 1023.98px) {
+  .hero-carousel .hero-carousel-media {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+}
 .hero-carousel .hero-carousel-media::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgba(9,15,12,.72), rgba(9,15,12,.38) 48%, transparent 100%); }
 @container hero (max-width: 1023.98px) {
   .hero-carousel .hero-carousel-media::after { display: none; }

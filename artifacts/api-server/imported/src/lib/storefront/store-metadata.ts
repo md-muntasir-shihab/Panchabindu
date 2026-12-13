@@ -2,17 +2,39 @@ type Metadata = Record<string, unknown>;
 import { getPublicStorefrontData } from '../db/repository';
 import { withRuntimePersistence } from '../db/runtime-persistence';
 import { getStorefrontConfig } from './storefront-config';
+import {
+  buildBrandIconUrl,
+  buildBrandManifestUrl,
+  computeBrandAssetVersion,
+  resolveBrandDisplayNames,
+  resolveBrandIconSource,
+} from './brand-identity';
 
 export async function getStoreMetadata(pageTitle?: string, privatePage = false): Promise<Metadata> {
   const { siteSettings } = await withRuntimePersistence(() => getPublicStorefrontData());
   const config = getStorefrontConfig(siteSettings);
-  const title = pageTitle ? `${pageTitle} | ${siteSettings.brandNameBn}` : config.seoTitleBn || `${siteSettings.brandNameBn} — ${siteSettings.brandNameEn}`;
+  const names = resolveBrandDisplayNames(siteSettings);
+  const title = pageTitle ? `${pageTitle} | ${names.bn}` : config.seoTitleBn || names.fullName;
   const description = config.seoDescriptionBn || siteSettings.taglineBn;
-  const customIcon = (config.faviconUrl || config.logoUrl).trim();
+  const customIcon = resolveBrandIconSource(siteSettings);
+  const version = computeBrandAssetVersion(siteSettings);
+
   return {
-    title, description,
+    title,
+    description,
+    manifest: buildBrandManifestUrl(siteSettings),
+    themeColor: config.accentColor,
+    appleTitle: names.shortName,
     icons: customIcon
-      ? { icon: customIcon, shortcut: customIcon, apple: customIcon }
+      ? {
+          icon: [
+            { url: buildBrandIconUrl({ size: 32, version }), sizes: '32x32', type: 'image/png' },
+            { url: buildBrandIconUrl({ size: 16, version }), sizes: '16x16', type: 'image/png' },
+            { url: buildBrandIconUrl({ size: 192, version }), sizes: '192x192', type: 'image/png' },
+          ],
+          shortcut: { url: buildBrandIconUrl({ size: 32, version }), type: 'image/png' },
+          apple: [{ url: buildBrandIconUrl({ size: 180, version }), sizes: '180x180', type: 'image/png' }],
+        }
       : {
           icon: [
             { url: '/favicon-32x32.png', sizes: '32x32', type: 'image/png' },

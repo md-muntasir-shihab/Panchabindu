@@ -4,16 +4,19 @@ import {
   countStockAlerts,
   describeVariantAxes,
   summarizeProductStock,
+  summarizeStockAlertCounts,
   summarizeVariantStock,
   variantStockLabel,
 } from './variant-stock';
 
 it('counts only non-archived low or out-of-stock variants and respects a zero threshold', () => {
-  assert.equal(countStockAlerts([
+  const sample = [
     { status: 'active', lowStockThreshold: 0, variants: [{ stockAvailable: 0 }, { stockAvailable: 1 }] },
     { status: 'draft', variants: [{ stockOnHand: 8, stockReserved: 3 }, { stockAvailable: 6 }] },
     { status: 'archived', variants: [{ stockAvailable: 0 }] },
-  ]), 2);
+  ];
+  assert.equal(countStockAlerts(sample), 2);
+  assert.deepEqual(summarizeStockAlertCounts(sample), { total: 2, low: 1, out: 1 });
 });
 
 /**

@@ -46,7 +46,7 @@ async function postWorkspace(ctx, body) {
     headers: buildHeaders(ctx),
     body: JSON.stringify(body),
   });
-  let data = null;
+  let data;
   try {
     data = await res.json();
   } catch {

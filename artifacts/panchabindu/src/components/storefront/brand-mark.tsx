@@ -5,9 +5,12 @@ import { useLocaleStore } from '@/store/use-locale-store';
 import { getStorefrontConfig } from '@/lib/storefront/storefront-config';
 import type { PublicSafeSiteSettingsDTO } from '@/lib/db/repository';
 
+import { resolveBrandIconSource } from '@/lib/storefront/brand-identity';
+
 export function BrandMark({ settings, compact = false }: { settings: PublicSafeSiteSettingsDTO; compact?: boolean }) {
   const locale = useLocaleStore(s => s.locale);
   const config = getStorefrontConfig(settings);
+  const brandIconUrl = resolveBrandIconSource(settings);
   const name = locale === 'bn' ? settings.brandNameBn : settings.brandNameEn;
   const tagline = locale === 'bn' ? settings.taglineBn : settings.taglineEn;
   const emblemSize = compact ? 'h-9 w-9' : 'h-9 w-9 sm:h-10 sm:w-10';
@@ -15,13 +18,13 @@ export function BrandMark({ settings, compact = false }: { settings: PublicSafeS
 
   React.useEffect(() => {
     setLogoError(false);
-  }, [config.logoUrl]);
+  }, [brandIconUrl]);
 
   return (
     <span className="inline-flex items-center gap-2.5 sm:gap-3 min-w-0">
-      {config.logoUrl && !logoError ? (
+      {brandIconUrl && !logoError ? (
         <img
-          src={config.logoUrl}
+          src={brandIconUrl}
           alt={name}
           width={config.logoWidth}
           height={48}
@@ -29,7 +32,7 @@ export function BrandMark({ settings, compact = false }: { settings: PublicSafeS
           onError={() => setLogoError(true)}
           className="max-h-12 max-w-[min(35vw,120px)] sm:max-w-[200px] shrink-0 object-contain"
           style={{ width: config.logoWidth, height: 'auto', objectFit: 'contain' }}
-          loading="lazy"
+          loading="eager"
           decoding="async"
         />
       ) : (

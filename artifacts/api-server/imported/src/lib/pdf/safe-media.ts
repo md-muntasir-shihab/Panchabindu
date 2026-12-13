@@ -170,6 +170,72 @@ export function fetchApprovedProductImage(raw: string | undefined | null, maxByt
 }
 
 /** Budget distinct nonempty URLs, reusing fetched bytes for repeated product images. */
+export async function fetchApprovedBrandLogoPng(
+  raw: string | undefined | null,
+  maxBytes: number,
+  timeoutMs: number,
+  extraOrigins = '',
+  resolveAddress = resolvePublicAddress,
+): Promise<Uint8Array | null> {
+  const url = approvedMediaUrl(raw, process.env.PDF_PUBLIC_BASE_URL ?? '', `${extraOrigins},${process.env.SUPABASE_URL || ''},${process.env.NEXT_PUBLIC_SUPABASE_URL || ''}`);
+  if (!url || maxBytes <= 0 || timeoutMs <= 0) return null;
+  const started = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const resolved = await Promise.race([
+      resolveAddress(url.hostname),
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); }),
+    ]);
+    if (timer) clearTimeout(timer);
+    if (!resolved) return null;
+    const remaining = timeoutMs - (Date.now() - started);
+    if (remaining <= 0) return null;
+    const rawBytes = await new Promise<Uint8Array | null>((resolve) => {
+      let settled = false;
+      const finish = (value: Uint8Array | null) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(deadline);
+        resolve(value);
+      };
+      const req = https.request(url, {
+        method: 'GET', agent: false, family: resolved.family,
+        headers: { accept: 'image/png,image/jpeg,image/webp,*/*', 'accept-encoding': 'identity' },
+        lookup: (_host, _options, callback) => callback(null, resolved.address, resolved.family),
+      }, (res) => {
+        const length = res.headers['content-length'];
+        if (res.statusCode !== 200 || (length !== undefined && (!/^\d+$/.test(length) || Number(length) > maxBytes))) {
+          res.destroy(); finish(null); return;
+        }
+        const chunks: Buffer[] = [];
+        let total = 0;
+        res.on('data', (chunk) => {
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          total += buf.length;
+          if (total > maxBytes) { res.destroy(); finish(null); return; }
+          chunks.push(buf);
+        });
+        res.on('end', () => finish(new Uint8Array(Buffer.concat(chunks, total))));
+        res.on('error', () => finish(null));
+      });
+      const deadline = setTimeout(() => { req.destroy(); finish(null); }, remaining);
+      req.on('error', () => finish(null));
+      req.end();
+    });
+    if (!rawBytes || rawBytes.byteLength === 0) return null;
+    const sharp = (await import('sharp')).default;
+    const converted = await sharp(rawBytes, { limitInputPixels: 8_000_000, failOn: 'error' })
+      .rotate()
+      .resize(128, 128, { fit: 'contain', background: { r: 255, g: 255, b: 255, alpha: 0 } })
+      .png({ compressionLevel: 9 })
+      .toBuffer();
+    return new Uint8Array(converted);
+  } catch {
+    if (timer) clearTimeout(timer);
+    return null;
+  }
+}
+
 export async function loadProductImages(
   urls: Array<string | null | undefined>, maxImages: number,
   fetchImage: (url: string) => Promise<Uint8Array | null>,
@@ -179,3 +245,4 @@ export async function loadProductImages(
   const images = new Map(results);
   return urls.map((url) => url ? images.get(url) ?? undefined : undefined);
 }
+

@@ -21,6 +21,12 @@ import {
   ToggleLeft,
   Calculator,
   CheckCircle2,
+  Target,
+  ListOrdered,
+  Database,
+  ShieldCheck,
+  AlertTriangle,
+  ArrowUpRight,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -725,6 +731,8 @@ export const FINANCIAL_TERM_GLOSSARY: Record<
 
 export interface InfoTooltipProps {
   termKey?: FinancialGlossaryKey;
+  categoryBn?: string;
+  categoryEn?: string;
   titleBn?: string;
   titleEn?: string;
   termEn?: string;
@@ -732,17 +740,32 @@ export interface InfoTooltipProps {
   explanationEn?: string;
   descriptionBn?: string;
   descriptionEn?: string;
+  purposeBn?: string;
+  purposeEn?: string;
+  workflowBn?: ReadonlyArray<string> | string;
+  workflowEn?: ReadonlyArray<string> | string;
   whereItWorksBn?: string;
   whereItWorksEn?: string;
+  dataSourceBn?: string;
+  dataSourceEn?: string;
+  usageBn?: string;
+  usageEn?: string;
   onOffBehaviorBn?: string;
   onOffBehaviorEn?: string;
+  destinationBn?: string;
+  destinationEn?: string;
+  permissionsBn?: string;
+  permissionsEn?: string;
   formula?: string;
   formulaBn?: string;
   formulaEn?: string;
   impactBn?: string;
   impactEn?: string;
+  warningsBn?: string;
+  warningsEn?: string;
   locale?: 'bn' | 'en';
   variant?: 'info' | 'exclaim';
+  tone?: 'default' | 'inverted';
   className?: string;
 }
 
@@ -762,8 +785,21 @@ function parseStepItems(text: string): string[] {
   return [];
 }
 
+function normalizeSteps(input: ReadonlyArray<string> | string | undefined): string[] {
+  if (!input) return [];
+  if (Array.isArray(input)) {
+    return input.map((item) => String(item).trim()).filter(Boolean);
+  }
+  const parsed = parseStepItems(String(input));
+  if (parsed.length > 0) return parsed;
+  const trimmed = String(input).trim();
+  return trimmed ? [trimmed] : [];
+}
+
 export function InfoTooltip({
   termKey,
+  categoryBn,
+  categoryEn,
   titleBn,
   titleEn,
   termEn,
@@ -771,48 +807,114 @@ export function InfoTooltip({
   explanationEn,
   descriptionBn,
   descriptionEn,
+  purposeBn,
+  purposeEn,
+  workflowBn,
+  workflowEn,
   whereItWorksBn,
   whereItWorksEn,
+  dataSourceBn,
+  dataSourceEn,
+  usageBn,
+  usageEn,
   onOffBehaviorBn,
   onOffBehaviorEn,
+  destinationBn,
+  destinationEn,
+  permissionsBn,
+  permissionsEn,
   formula,
   formulaBn,
   formulaEn,
   impactBn,
   impactEn,
-  locale: _locale,
+  warningsBn,
+  warningsEn,
+  locale,
   variant = 'info',
+  tone = 'default',
   className,
 }: InfoTooltipProps) {
+  const initialLang: 'bn' | 'en' = locale === 'en' ? 'en' : 'bn';
   const [open, setOpen] = React.useState(false);
-  const [modalLang, setModalLang] = React.useState<'bn' | 'en'>('bn');
+  const [modalLang, setModalLang] = React.useState<'bn' | 'en'>(initialLang);
   const titleId = React.useId();
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const closeBtnRef = React.useRef<HTMLButtonElement>(null);
+  const wasOpenRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (!open && (locale === 'bn' || locale === 'en')) {
+      setModalLang(locale);
+    }
+  }, [locale, open]);
+
+  React.useEffect(() => {
+    if (open) {
+      wasOpenRef.current = true;
+      const frame = window.requestAnimationFrame(() => {
+        closeBtnRef.current?.focus();
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }
+    if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      triggerRef.current?.focus();
+    }
+    return undefined;
+  }, [open]);
 
   const isEn = modalLang === 'en';
 
   const def = termKey ? FINANCIAL_TERM_GLOSSARY[termKey] : undefined;
+  const resolvedCategory = isEn
+    ? categoryEn ?? categoryBn ?? ''
+    : categoryBn ?? categoryEn ?? '';
   const resolvedTitleBn = titleBn ?? def?.titleBn ?? 'ফাংশন গাইড ও বিস্তারিত তথ্য';
   const resolvedTermEn = termEn ?? titleEn ?? def?.termEn ?? 'Function Guide';
   const resolvedExplanationBn =
     explanationBn ?? descriptionBn ?? def?.explanationBn ?? '';
   const resolvedExplanationEn =
     explanationEn ?? descriptionEn ?? def?.explanationEn ?? resolvedExplanationBn;
+  const resolvedPurpose = isEn
+    ? purposeEn ?? purposeBn ?? ''
+    : purposeBn ?? purposeEn ?? '';
+  const resolvedWorkflowSteps = React.useMemo(
+    () => normalizeSteps(isEn ? workflowEn ?? workflowBn : workflowBn ?? workflowEn),
+    [isEn, workflowBn, workflowEn]
+  );
   const resolvedWhereBn = whereItWorksBn ?? def?.whereItWorksBn ?? '';
   const resolvedWhereEn =
     whereItWorksEn ?? def?.whereItWorksEn ?? resolvedWhereBn;
+  const resolvedDataSource = isEn
+    ? dataSourceEn ?? dataSourceBn ?? ''
+    : dataSourceBn ?? dataSourceEn ?? '';
+  const resolvedUsage = isEn
+    ? usageEn ?? usageBn ?? ''
+    : usageBn ?? usageEn ?? '';
   const resolvedOnOffBn = onOffBehaviorBn ?? def?.onOffBehaviorBn ?? '';
   const resolvedOnOffEn =
     onOffBehaviorEn ?? def?.onOffBehaviorEn ?? resolvedOnOffBn;
+  const resolvedDestination = isEn
+    ? destinationEn ?? destinationBn ?? ''
+    : destinationBn ?? destinationEn ?? '';
+  const resolvedPermissions = isEn
+    ? permissionsEn ?? permissionsBn ?? ''
+    : permissionsBn ?? permissionsEn ?? '';
   const resolvedFormula =
     (isEn ? formulaEn ?? formula ?? formulaBn : formulaBn ?? formula ?? formulaEn) ??
     def?.formula;
   const resolvedImpactBn = impactBn ?? def?.impactBn ?? '';
   const resolvedImpactEn = impactEn ?? def?.impactEn ?? resolvedImpactBn;
+  const resolvedWarnings = isEn
+    ? warningsEn ?? warningsBn ?? ''
+    : warningsBn ?? warningsEn ?? '';
 
   React.useEffect(() => {
     if (!open) return;
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
+        e.preventDefault();
         e.stopPropagation();
         setOpen(false);
       }
@@ -828,35 +930,22 @@ export function InfoTooltip({
     () => parseStepItems(activeExplanation),
     [activeExplanation]
   );
-
-  const activeWhere =
-    (isEn ? resolvedWhereEn : resolvedWhereBn) ||
-    (isEn
-      ? 'This function works directly inside this section/table and stays synchronized with the central ERP database and connected views.'
-      : 'এই ফাংশনটি বর্তমান সেকশন ও টেবিলের ডেটার ওপর সরাসরি কাজ করে এবং কেন্দ্রীয় ডেটাবেস, রিপোর্ট ও সংযুক্ত মডিউলের সাথে স্বয়ংক্রিয়ভাবে সিঙ্ক থাকে।');
-
-  const activeOnOff =
-    (isEn ? resolvedOnOffEn : resolvedOnOffBn) ||
-    (isEn
-      ? 'Clicking the action button, filter, or toggle here updates the active state immediately; any change with financial or status impact is permission-checked on the server and recorded in the audit log.'
-      : 'এখানকার বাটন, ফিল্টার বা অফ/অন অপশন ব্যবহার করলে সাথে সাথে কার্যকর হয়; স্ট্যাটাস বা হিসাব পরিবর্তনকারী প্রতিটি কাজ সার্ভারে অনুমতি যাচাই করে এবং অডিট লগে রেকর্ড রাখে।');
-
-  const activeImpact =
-    (isEn ? resolvedImpactEn : resolvedImpactBn) ||
-    (isEn
-      ? 'Ensures accurate operations, prevents manual mistakes, and keeps orders, inventory, and financial ledgers consistent across all pages.'
-      : 'অপারেশনাল ভুল কমায় এবং অর্ডার, স্টক, কুরিয়ার ও আর্থিক লেজারের হিসাব সব পেজে শতভাগ নির্ভুল ও সামঞ্জস্যপূর্ণ রাখে।');
+  const activeWhere = isEn ? resolvedWhereEn : resolvedWhereBn;
+  const activeOnOff = isEn ? resolvedOnOffEn : resolvedOnOffBn;
+  const activeImpact = isEn ? resolvedImpactEn : resolvedImpactBn;
+  const triggerIsEn = locale === 'en';
 
   const modalContent = open ? (
-    <div className="fixed inset-0 z-[130] flex items-center justify-center p-3 sm:p-5 font-sans normal-case tracking-normal text-left select-text">
-      <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-[1px]"
-        aria-hidden="true"
-        onClick={(e) => {
+    <div
+      role="presentation"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
           e.stopPropagation();
           setOpen(false);
-        }}
-      />
+        }
+      }}
+      className="fixed inset-0 z-[130] flex items-center justify-center bg-black/60 backdrop-blur-[1px] p-3 sm:p-5 font-sans normal-case tracking-normal text-left select-text"
+    >
       <div
         role="dialog"
         aria-modal="true"
@@ -873,6 +962,11 @@ export function InfoTooltip({
               !
             </span>
             <div className="min-w-0">
+              {resolvedCategory && (
+                <p className="text-[11px] font-semibold text-muted leading-tight mb-0.5">
+                  {resolvedCategory}
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 <h2
                   id={titleId}
@@ -880,17 +974,19 @@ export function InfoTooltip({
                 >
                   {isEn ? resolvedTermEn || resolvedTitleBn : resolvedTitleBn}
                 </h2>
-                {resolvedTermEn && (
+                {resolvedTermEn && resolvedTitleBn && resolvedTermEn !== resolvedTitleBn && (
                   <span className="font-mono text-[11px] px-2 py-0.5 rounded-[var(--radius-sm)] bg-bg border border-border text-muted normal-case tracking-normal">
                     {isEn ? resolvedTitleBn : resolvedTermEn}
                   </span>
                 )}
               </div>
-              <p className="text-xs text-muted mt-0.5 normal-case tracking-normal font-sans">
-                {isEn
-                  ? 'Function Details, Usage & System Impact Guide'
-                  : 'ফাংশনের কাজ, কোথায় কীভাবে কাজ করে এবং অফ/অন নিয়মাবলী'}
-              </p>
+              {!resolvedCategory && (
+                <p className="text-xs text-muted mt-0.5 normal-case tracking-normal font-sans">
+                  {isEn
+                    ? 'Function Details, Usage & System Impact Guide'
+                    : 'ফাংশনের কাজ, নিয়ম ও ব্যবহারিক নির্দেশনা'}
+                </p>
+              )}
             </div>
           </div>
 
@@ -902,12 +998,13 @@ export function InfoTooltip({
             >
               <button
                 type="button"
+                aria-pressed={modalLang === 'bn'}
                 onClick={(e) => {
                   e.stopPropagation();
                   setModalLang('bn');
                 }}
                 className={cn(
-                  'px-2 py-1 rounded-[3px] transition-colors cursor-pointer',
+                  'min-h-[32px] px-2 py-1 rounded-[3px] transition-colors cursor-pointer',
                   modalLang === 'bn'
                     ? 'bg-ink text-bg font-bold'
                     : 'text-muted hover:text-ink'
@@ -917,12 +1014,13 @@ export function InfoTooltip({
               </button>
               <button
                 type="button"
+                aria-pressed={modalLang === 'en'}
                 onClick={(e) => {
                   e.stopPropagation();
                   setModalLang('en');
                 }}
                 className={cn(
-                  'px-2 py-1 rounded-[3px] transition-colors cursor-pointer font-mono',
+                  'min-h-[32px] px-2 py-1 rounded-[3px] transition-colors cursor-pointer font-mono',
                   modalLang === 'en'
                     ? 'bg-ink text-bg font-bold'
                     : 'text-muted hover:text-ink'
@@ -933,87 +1031,119 @@ export function InfoTooltip({
             </div>
 
             <button
+              ref={closeBtnRef}
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 setOpen(false);
               }}
               aria-label={isEn ? 'Close details popup' : 'পপ-আপ বন্ধ করুন'}
-              className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-[var(--radius-sm)] border border-border bg-bg text-ink hover:bg-surface transition-colors cursor-pointer shrink-0"
+              className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-[var(--radius-sm)] border border-border bg-bg text-ink hover:bg-surface transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-ink"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        {/* Pop-up Body (Scrollable, high readability) */}
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5 text-sm leading-relaxed normal-case tracking-normal font-sans">
-          {/* 1. What this function does */}
-          <div className="p-3.5 rounded-[var(--radius-md)] border border-border bg-surface/60 space-y-1.5">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
-              <Zap className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
-              <span>
-                {isEn ? 'What This Function Does:' : '১. এই ফাংশনের কাজ কী:'}
-              </span>
+        {/* Pop-up Body (Scrollable structured cards; omits inapplicable sections) */}
+        <div className="p-4 sm:p-5 overflow-y-auto space-y-3 text-sm leading-relaxed normal-case tracking-normal font-sans">
+          {/* What is this function? */}
+          {activeExplanation && (
+            <div className="p-3.5 rounded-[var(--radius-md)] border border-border bg-surface/60 space-y-1.5">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                <Zap className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
+                <span>
+                  {isEn ? 'What Is This Function?' : 'এই ফাংশনটি কী?'}
+                </span>
+              </div>
+              {parsedSteps.length >= 2 ? (
+                <ol className="space-y-1.5 pt-1 text-sm text-ink">
+                  {parsedSteps.map((step, idx) => (
+                    <li
+                      key={idx}
+                      className="flex items-start gap-2 p-2 rounded-[var(--radius-sm)] bg-bg border border-border/80"
+                    >
+                      <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-surface border border-border text-ink shrink-0 tabular-nums">
+                        {idx + 1}
+                      </span>
+                      <span className="leading-relaxed">{step}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="text-xs sm:text-sm text-ink leading-relaxed">
+                  {activeExplanation}
+                </p>
+              )}
             </div>
-            {parsedSteps.length >= 2 ? (
-              <ol className="space-y-1.5 pt-1 text-sm text-ink">
-                {parsedSteps.map((step, idx) => (
+          )}
+
+          {/* Main Purpose */}
+          {resolvedPurpose && (
+            <div className="p-3.5 rounded-[var(--radius-md)] border border-border bg-bg space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                <Target className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
+                <span>{isEn ? 'Main Purpose' : 'মূল উদ্দেশ্য'}</span>
+              </div>
+              <p className="text-xs sm:text-sm text-ink/90 leading-relaxed">
+                {resolvedPurpose}
+              </p>
+            </div>
+          )}
+
+          {/* How It Works (Workflow steps or legacy Where It Works) */}
+          {resolvedWorkflowSteps.length > 0 ? (
+            <div className="p-3.5 rounded-[var(--radius-md)] border border-border bg-bg space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                <ListOrdered className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
+                <span>{isEn ? 'How It Works' : 'কীভাবে কাজ করে'}</span>
+              </div>
+              <ol className="space-y-1.5 text-xs sm:text-sm text-ink/90">
+                {resolvedWorkflowSteps.map((step, idx) => (
                   <li
                     key={idx}
-                    className="flex items-start gap-2 p-2 rounded-[var(--radius-sm)] bg-bg border border-border/80"
+                    className="flex items-start gap-2 rounded-[var(--radius-sm)] bg-surface/50 px-2.5 py-1.5 border border-border/60"
                   >
-                    <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-surface border border-border text-ink shrink-0">
-                      {idx + 1}
+                    <span className="font-mono text-[11px] font-bold text-muted shrink-0 tabular-nums">
+                      {idx + 1}.
                     </span>
                     <span className="leading-relaxed">{step}</span>
                   </li>
                 ))}
               </ol>
-            ) : (
-              <p className="text-sm text-ink leading-relaxed">
-                {activeExplanation}
-              </p>
-            )}
-          </div>
-
-          {/* 2. Where & How It Works */}
-          <div className="p-3.5 rounded-[var(--radius-md)] border border-border bg-bg space-y-1">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
-              <MapPin className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
-              <span>
-                {isEn
-                  ? 'Where & How It Works:'
-                  : '২. কোথায় ও কীভাবে কাজ করে:'}
-              </span>
             </div>
-            <p className="text-xs sm:text-sm text-ink/90 leading-relaxed">
-              {activeWhere}
-            </p>
-          </div>
-
-          {/* 3. On/Off or Action Behavior */}
-          <div className="p-3.5 rounded-[var(--radius-md)] border border-border bg-bg space-y-1">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
-              <ToggleLeft className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
-              <span>
-                {isEn
-                  ? 'On / Off, Controls & Action Behavior:'
-                  : '৩. অফ / অন বা বাটনে ক্লিক করলে কী হয়:'}
-              </span>
-            </div>
-            <p className="text-xs sm:text-sm text-ink/90 leading-relaxed">
-              {activeOnOff}
-            </p>
-          </div>
-
-          {/* 4. Formula / Rule (if present) */}
-          {resolvedFormula && (
-            <div className="p-3 rounded-[var(--radius-md)] border border-border bg-surface space-y-1">
+          ) : activeWhere ? (
+            <div className="p-3.5 rounded-[var(--radius-md)] border border-border bg-bg space-y-1">
               <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
-                <Calculator className="w-3.5 h-3.5 text-ink shrink-0" aria-hidden="true" />
+                <MapPin className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
+                <span>{isEn ? 'Where & How It Works' : 'কোথায় ও কীভাবে কাজ করে'}</span>
+              </div>
+              <p className="text-xs sm:text-sm text-ink/90 leading-relaxed">
+                {activeWhere}
+              </p>
+            </div>
+          ) : null}
+
+          {/* Data Source */}
+          {resolvedDataSource && (
+            <div className="p-3.5 rounded-[var(--radius-md)] border border-border bg-bg space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                <Database className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
+                <span>{isEn ? 'Data Source' : 'তথ্যের উৎস (Data Source)'}</span>
+              </div>
+              <p className="text-xs sm:text-sm text-ink/90 leading-relaxed">
+                {resolvedDataSource}
+              </p>
+            </div>
+          )}
+
+          {/* Calculation / Business Rules (only when real formula exists) */}
+          {resolvedFormula && (
+            <div className="p-3.5 rounded-[var(--radius-md)] border border-border bg-surface space-y-1.5">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                <Calculator className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
                 <span>
-                  {isEn ? 'Calculation Rule / Condition:' : '৪. হিসাবের সূত্র বা শর্ত:'}
+                  {isEn ? 'Calculation & Business Rules' : 'হিসাবের সূত্র ও নিয়ম'}
                 </span>
               </div>
               <p className="font-mono text-xs text-ink bg-bg border border-border rounded-[var(--radius-sm)] px-2.5 py-1.5 break-words">
@@ -1022,22 +1152,82 @@ export function InfoTooltip({
             </div>
           )}
 
-          {/* 5. System & Business Impact */}
-          <div className="p-3.5 rounded-[var(--radius-md)] border border-border bg-surface/50 space-y-1">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
-              <CheckCircle2 className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
-              <span>
-                {isEn
-                  ? 'Where It Impacts & Why It Matters:'
-                  : resolvedFormula
-                  ? '৫. কোথায় প্রভাব ফেলে ও কেন জরুরি:'
-                  : '৪. কোথায় প্রভাব ফেলে ও কেন জরুরি:'}
-              </span>
+          {/* How to Use It / Action Behavior */}
+          {(resolvedUsage || activeOnOff) && (
+            <div className="p-3.5 rounded-[var(--radius-md)] border border-border bg-bg space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                <ToggleLeft className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
+                <span>
+                  {resolvedUsage
+                    ? isEn
+                      ? 'How to Use It'
+                      : 'কীভাবে ব্যবহার করবেন'
+                    : isEn
+                    ? 'Controls & Action Behavior'
+                    : 'অফ / অন বা বাটনে ক্লিক করলে কী হয়'}
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-ink/90 leading-relaxed">
+                {resolvedUsage || activeOnOff}
+              </p>
             </div>
-            <p className="text-xs sm:text-sm text-ink/90 leading-relaxed">
-              {activeImpact}
-            </p>
-          </div>
+          )}
+
+          {/* What Happens After Clicking / Destination */}
+          {resolvedDestination && (
+            <div className="p-3.5 rounded-[var(--radius-md)] border border-border bg-bg space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                <ArrowUpRight className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
+                <span>
+                  {isEn ? 'What Happens After Clicking' : 'ক্লিক করলে কোথায় যাবেন'}
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm font-medium text-ink leading-relaxed">
+                {resolvedDestination}
+              </p>
+            </div>
+          )}
+
+          {/* Permission & Access */}
+          {resolvedPermissions && (
+            <div className="p-3.5 rounded-[var(--radius-md)] border border-border bg-bg space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                <ShieldCheck className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
+                <span>{isEn ? 'Permission & Access' : 'অনুমতি ও অ্যাক্সেস'}</span>
+              </div>
+              <p className="text-xs sm:text-sm text-ink/90 leading-relaxed">
+                {resolvedPermissions}
+              </p>
+            </div>
+          )}
+
+          {/* Business Impact */}
+          {activeImpact && (
+            <div className="p-3.5 rounded-[var(--radius-md)] border border-border bg-surface/50 space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                <CheckCircle2 className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
+                <span>{isEn ? 'Business Impact' : 'ব্যবসায়িক প্রভাব'}</span>
+              </div>
+              <p className="text-xs sm:text-sm text-ink/90 leading-relaxed">
+                {activeImpact}
+              </p>
+            </div>
+          )}
+
+          {/* Important Warnings / Limitations */}
+          {resolvedWarnings && (
+            <div className="p-3.5 rounded-[var(--radius-md)] border border-warning/40 bg-warning/10 space-y-1">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-warning-ink">
+                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>
+                  {isEn ? 'Important Warnings & Limitations' : 'গুরুত্বপূর্ণ সতর্কতা ও সীমাবদ্ধতা'}
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-ink leading-relaxed">
+                {resolvedWarnings}
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Pop-up Footer */}
@@ -1051,7 +1241,7 @@ export function InfoTooltip({
               e.stopPropagation();
               setOpen(false);
             }}
-            className="min-h-[40px] px-4 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg font-semibold text-xs hover:opacity-90 transition-opacity cursor-pointer"
+            className="min-h-[40px] px-4 py-1.5 rounded-[var(--radius-sm)] bg-ink text-bg font-semibold text-xs hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             {isEn ? 'Got it (Close)' : 'বুঝেছি (বন্ধ করুন)'}
           </button>
@@ -1068,32 +1258,43 @@ export function InfoTooltip({
       )}
     >
       <button
+        ref={triggerRef}
         type="button"
         aria-label={
-          isEn
+          triggerIsEn
             ? `Details about ${resolvedTermEn || resolvedTitleBn}`
             : `${resolvedTitleBn || resolvedTermEn} সম্পর্কে বিস্তারিত পপ-আপ গাইড`
         }
         aria-haspopup="dialog"
         aria-expanded={open}
         title={
-          isEn
+          triggerIsEn
             ? `Click to read details: ${resolvedTermEn || resolvedTitleBn}`
             : `বিস্তারিত পড়তে ক্লিক করুন: ${resolvedTitleBn}`
         }
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
+          if (!open && (locale === 'bn' || locale === 'en')) {
+            setModalLang(locale);
+          }
           setOpen((prev) => !prev);
         }}
         // 44x44 hit area on touch-sized screens (the -m-2.5 keeps the 24px layout
         // footprint identical); 36x36 is kept for desktop pointers.
-        className="inline-flex items-center justify-center w-11 h-11 -m-2.5 lg:w-9 lg:h-9 lg:-m-1.5 rounded-full text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-ink transition-colors cursor-pointer shrink-0"
+        className={cn(
+          'inline-flex items-center justify-center w-11 h-11 -m-2.5 lg:w-9 lg:h-9 lg:-m-1.5 rounded-full transition-colors cursor-pointer shrink-0',
+          tone === 'inverted'
+            ? 'text-[#c7e6d4] hover:text-white focus-visible:outline-2 focus-visible:outline-white'
+            : 'text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-ink'
+        )}
       >
         <span
           className={cn(
             'inline-flex items-center justify-center w-5 h-5 rounded-full transition-colors',
-            variant === 'exclaim'
+            tone === 'inverted'
+              ? 'border border-[#7caf96] bg-[#19463a] text-[#f4fbf5] font-mono text-[11px] font-bold hover:bg-white hover:text-[#102f27]'
+              : variant === 'exclaim'
               ? 'border border-ink/60 bg-surface text-ink font-mono text-[11px] font-bold hover:bg-ink hover:text-bg'
               : 'border border-ink/40 bg-surface/80 text-ink hover:bg-ink hover:text-bg',
           )}
@@ -1120,5 +1321,6 @@ export function InfoTooltip({
 export function FunctionInfoBadge(props: Omit<InfoTooltipProps, 'variant'>) {
   return <InfoTooltip {...props} variant="exclaim" />;
 }
+
 
 

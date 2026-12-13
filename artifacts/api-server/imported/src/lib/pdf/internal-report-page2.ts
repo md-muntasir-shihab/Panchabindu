@@ -511,10 +511,11 @@ export async function buildInternalReportPage2Pdf(
   const design = options?.design ?? DEFAULT_PDF_DESIGN;
   const font = await loadBanglaFont();
   const doc = await PDFDocument.create();
-  doc.setTitle(sanitizeText(`পঞ্চবিন্দু অভ্যন্তরীণ রিপোর্ট ${input.orderNo}`).slice(0, 120));
+  const brandName = sanitizeText(input.branding.brandNameBn || 'पंचবিন্দু');
+  doc.setTitle(sanitizeText(`${brandName} অভ্যন্তরীণ রিপোর্ট ${input.orderNo}`).slice(0, 120));
   doc.setSubject('Internal order report (super admin only)');
-  doc.setCreator('Panchabindu print engine');
-  doc.setProducer('Panchabindu');
+  doc.setCreator(`${brandName} print engine`);
+  doc.setProducer(brandName);
 
   const latin = await doc.embedFont(StandardFonts.Helvetica);
   const latinBold = await doc.embedFont(StandardFonts.HelveticaBold);
