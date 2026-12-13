@@ -212,16 +212,18 @@ export function Phase5ReadinessPanel({
   const readinessPercent = auditReport?.readinessScorePercent ?? 0;
 
   return (
-    <section className="space-y-5">
+    <section className="space-y-6 pb-4">
       {/* 1. Executive Header & Go-Live Status */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border pb-4">
+      <div className="relative overflow-hidden rounded-2xl border border-emerald-200/70 bg-gradient-to-br from-emerald-50 via-surface to-surface p-5 shadow-sm dark:border-emerald-900/60 dark:from-emerald-950/40 sm:p-7">
+        <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-[var(--radius-md)] border border-border bg-surface flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-5 h-5 text-ink" aria-hidden="true" />
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-100 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300">
+            <ShieldCheck className="w-6 h-6" aria-hidden="true" />
           </div>
-          <div>
+          <div className="min-w-0">
+            <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.2em] text-emerald-700 dark:text-emerald-400">{t('লঞ্চ রেডিনেস · ফেজ ৫', 'Launch readiness · Phase 5')}</p>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg sm:text-xl font-bold text-ink tracking-tight">
+              <h1 className="text-xl font-bold leading-snug tracking-tight text-ink sm:text-2xl">
                 {t(
                   'প্রি-লঞ্চ সিকিউরিটি অডিট, রোল স্যানিটাইজেশন ও গো-লাইভ সেন্টার',
                   'Pre-Launch Security Audit, Role Sanitization & Go-Live Center'
@@ -251,12 +253,12 @@ export function Phase5ReadinessPanel({
               >
                 {auditReport
                   ? auditReport.readyForProduction
-                    ? `GO-LIVE READY (${auditReport.readinessScorePercent}%)`
+                    ? t('স্বয়ংক্রিয় চেক পাস', 'Automated checks passed')
                     : t('প্রোডাকশন প্রস্তুতি যাচাই হয়নি', 'Production readiness unverified')
                   : isRunningAudit ? t('অডিট চলছে...', 'Loading audit…') : t('রিপোর্ট পাওয়া যায়নি', 'No audit report')}
               </Badge>
             </div>
-            <p className="text-xs text-muted mt-1 max-w-2xl">
+            <p className="mt-2 max-w-2xl text-xs leading-relaxed text-muted sm:text-sm">
               {t(
                 'স্বয়ংক্রিয় চেক, নমুনা রোল ও অর্ডার সিমুলেশন এবং মাইগ্রেশন ফাইলের তালিকা। এগুলো ডাটাবেজ বা প্রোভাইডারের লাইভ পরীক্ষা নয়।',
                 'Automated checks, role and order simulations, and a migration manifest. These are not live database or provider tests.'
@@ -283,6 +285,7 @@ export function Phase5ReadinessPanel({
               ? t('অডিট চলছে...', 'Auditing...')
               : t('অডিট আবার চালান', 'Re-run audit')}
           </Button>
+        </div>
         </div>
       </div>
 
@@ -311,8 +314,8 @@ export function Phase5ReadinessPanel({
       )}
 
       {/* 2. Executive KPI Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-4 border border-ink/50 bg-bg rounded-[var(--radius-md)] space-y-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5 shadow-sm space-y-3 dark:border-emerald-900/60 dark:bg-emerald-950/20">
           <div className="flex items-center justify-between text-xs font-semibold text-ink">
             <span>{t('স্বয়ংক্রিয় চেক পাস', 'Automated checks passed')}</span>
             <Badge status={auditReport?.readyForProduction ? 'success' : 'warning'}>
@@ -340,14 +343,14 @@ export function Phase5ReadinessPanel({
           </div>
         </div>
 
-        <div className="p-4 border border-border bg-surface rounded-[var(--radius-md)] space-y-1.5">
+        <div className="rounded-2xl border border-border bg-surface p-5 shadow-sm space-y-2">
           <div className="flex items-center justify-between text-xs font-semibold text-ink">
             <span>{t('ডিটিও স্যানিটাইজেশন', 'DTO Sanitization')}</span>
             <Badge status="info">
               <LocalizedText source="5 ROLES" area="admin" />
             </Badge>
           </div>
-          <p className="text-xl font-bold font-mono text-ink">
+          <p className="text-lg font-bold tracking-tight text-ink">
             {t('নমুনা পরিদর্শন', 'Sample inspection')}
           </p>
           <p className="text-[11px] text-muted leading-snug">
@@ -358,14 +361,14 @@ export function Phase5ReadinessPanel({
           </p>
         </div>
 
-        <div className="p-4 border border-border bg-surface rounded-[var(--radius-md)] space-y-1.5">
+        <div className="rounded-2xl border border-border bg-surface p-5 shadow-sm space-y-2">
           <div className="flex items-center justify-between text-xs font-semibold text-ink">
             <span>{t('লাইফসাইকেল সিমুলেটর', 'Lifecycle Simulator')}</span>
             <Badge status="info">
               {t('সিমুলেশন', 'SIMULATION')}
             </Badge>
           </div>
-          <p className="text-xl font-bold font-mono text-ink">
+          <p className="text-lg font-bold tracking-tight text-ink">
             {lifecycleSim ? t('ফলাফল পাওয়া গেছে', 'Result available') : '—'}
           </p>
           <p className="text-[11px] text-muted leading-snug">
@@ -376,12 +379,12 @@ export function Phase5ReadinessPanel({
           </p>
         </div>
 
-        <div className="p-4 border border-border bg-surface rounded-[var(--radius-md)] space-y-1.5">
+        <div className="rounded-2xl border border-border bg-surface p-5 shadow-sm space-y-2">
           <div className="flex items-center justify-between text-xs font-semibold text-ink">
             <span>{t('পোস্টগ্রেস আরএলএস', 'PostgreSQL RLS')}</span>
             <Badge status="info">{t('তালিকা', 'Manifest')}</Badge>
           </div>
-          <p className="text-xl font-bold font-mono text-ink tabular-nums">
+          <p className="text-lg font-bold tracking-tight text-ink tabular-nums">
             {auditReport
               ? formatLocaleNumber(auditReport.sqlMigrations.length, locale)
               : '—'}{' '}
@@ -396,11 +399,18 @@ export function Phase5ReadinessPanel({
         </div>
       </div>
 
-      {/* 3. Clean Underline Sub-Navigation */}
+      {/* 3. Section navigation */}
+      <div>
+      <div className="mb-3 flex items-end justify-between gap-3">
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-emerald-700 dark:text-emerald-400">{t('রেডিনেস ওয়ার্কস্পেস', 'Readiness workspace')}</p>
+          <h2 className="mt-1 text-base font-bold tracking-tight text-ink">{t('পর্যালোচনা ও যাচাই', 'Review & verification')}</h2>
+        </div>
+      </div>
       <div
         role="tablist"
         aria-label={t('অডিট ও গো-লাইভ ট্যাব', 'Audit and go-live sections')}
-        className="border-b border-border flex items-center gap-1 overflow-x-auto"
+        className="flex items-center gap-1.5 overflow-x-auto rounded-xl border border-border bg-surface p-1.5 shadow-sm"
       >
         {(
           [
@@ -439,10 +449,10 @@ export function Phase5ReadinessPanel({
               role="tab"
               aria-selected={active}
               onClick={() => setActiveSubTab(tab.key)}
-              className={`min-h-[44px] px-3.5 py-2 text-xs whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer inline-flex items-center gap-2 ${
+              className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-xs transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 ${
                 active
-                  ? 'border-ink text-ink font-semibold'
-                  : 'border-transparent text-muted hover:text-ink font-medium'
+                  ? 'bg-emerald-700 text-white font-semibold shadow-sm dark:bg-emerald-600'
+                  : 'text-muted hover:bg-bg hover:text-ink font-medium'
               }`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -452,9 +462,17 @@ export function Phase5ReadinessPanel({
         })}
       </div>
 
+      </div>
+
       {/* SUB-TAB 1: AUTOMATED SAMPLE SECURITY & FINANCIAL CHECKS */}
       {activeSubTab === 'audit_12' && (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold tracking-tight text-ink">{t('নিরাপত্তা ও ফিন্যান্স চেক', 'Security & finance checks')}</h2>
+              <p className="mt-1 text-xs leading-relaxed text-muted">{t('স্বয়ংক্রিয় চেকের ফলাফল ও পর্যবেক্ষণ পর্যালোচনা করুন।', 'Review the results and observations from automated checks.')}</p>
+            </div>
+          </div>
           {auditReport && auditCategories.length > 1 && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -503,7 +521,7 @@ export function Phase5ReadinessPanel({
               {filteredAuditChecks.map((chk) => (
                 <div
                   key={chk.checkId}
-                  className="p-4 border border-border rounded-[var(--radius-md)] bg-surface flex flex-col justify-between gap-3 text-xs"
+                  className="group flex flex-col justify-between gap-4 rounded-2xl border border-border bg-surface p-5 text-xs shadow-sm transition-shadow hover:shadow-md"
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
@@ -538,7 +556,7 @@ export function Phase5ReadinessPanel({
                     </p>
                   </div>
 
-                  <div className="p-3 rounded-[var(--radius-sm)] bg-bg border border-border font-mono text-[11px] space-y-1">
+                  <div className="rounded-xl border border-border bg-bg p-3.5 font-mono text-[11px] leading-relaxed space-y-1.5">
                     <div className="text-muted break-words">
                       <LocalizedText source="Invariant:" area="admin" />{' '}
                       <strong className="text-ink">{chk.invariantRule}</strong>
