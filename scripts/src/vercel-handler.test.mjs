@@ -31,6 +31,25 @@ test('Vercel handler disables body parsing and serves API and metadata routes', 
     const robots = await fetch(`${base}/api/__metadata/robots.txt`);
     assert.equal(robots.status, 200);
     assert.match(await robots.text(), /Disallow: \/admin/);
+
+    // Vercel rewrites public navigations to this entry after removing the
+    // static index.html from its output directory. Check the actual shell,
+    // not just API health: a broken handler makes the entire site inaccessible.
+    for (const path of ['/', '/shop']) {
+      const shell = await fetch(`${base}/api/__metadata/__html?__pb_html_path=${encodeURIComponent(path)}`);
+      assert.equal(shell.status, 200);
+      assert.match(shell.headers.get('content-type'), /text\/html/);
+      const html = await shell.text();
+      assert.match(html, /<div id="root"><\/div>/);
+      assert.match(html, /\/assets\/[^" ]+\.js/);
+    }
+    const head = await fetch(`${base}/api/__metadata/__html?__pb_html_path=%2F`, { method: 'HEAD' });
+    assert.equal(head.status, 200);
+    const invalidMethod = await fetch(`${base}/api/__metadata/__html`, { method: 'POST' });
+    assert.equal(invalidMethod.status, 405);
+    const invalidIcon = await fetch(`${base}/api/__metadata/api/brand-icon?size=1`);
+    assert.equal(invalidIcon.status, 400);
+    assert.equal((await invalidIcon.json()).code, 'INVALID_ICON_SIZE');
     // A production deployment without a configured database must fail closed.
     const page = await fetch(`${base}/api/page-data?path=/`);
     assert.equal(page.status, 503);
