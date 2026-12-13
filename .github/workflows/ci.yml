@@ -157,3 +157,5 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: .gitleaks.toml
+          # Keep scan failures and job summaries, without accumulating SARIF artifacts.
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
