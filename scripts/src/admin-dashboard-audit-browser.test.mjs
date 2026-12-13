@@ -96,7 +96,6 @@ test('Operations desk routes each queue to its owner and respects staff visibili
   await helpDialog.waitFor();
   await helpDialog.getByRole('button', { name: 'Close details popup' }).click();
   await helpDialog.waitFor({ state: 'detached' });
-
   const refresh = page.waitForResponse((response) => response.url() === `${base}/api/admin/workspace` && response.request().method() === 'GET');
   assert.equal(await page.getByRole('button', { name: 'Refresh', exact: true }).count(), 1);
   await dashboard.getByRole('button', { name: 'Refresh', exact: true }).click();

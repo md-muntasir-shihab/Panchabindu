@@ -189,6 +189,7 @@ test('DASHBOARD_HELP_CONTENT covers every key cleanly in bn/en without false acc
     const combinedEn = JSON.stringify(entry);
     assert.doesNotMatch(combinedEn, /LIVE\s*(DB|database|status)|100%\s*accura/i, `${key}: forbidden accuracy claim`);
   }
+  assert.doesNotMatch(render({ stockAlertCount: 0, pendingReviewCount: 0 }), /Low or out of stock|Pending reviews/);
 });
 
 test('FunctionInfoBadge respects dashboard locale on trigger label', () => {
