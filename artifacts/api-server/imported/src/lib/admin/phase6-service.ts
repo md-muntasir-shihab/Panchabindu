@@ -126,6 +126,7 @@ export interface ModeratedReviewItemDTO {
   productId: string;
   productNameBn: string;
   publicSku: string;
+  purchaseOrderNo?: string;
   customerName: string;
   rating: number;
   comment: string;
@@ -329,11 +330,11 @@ function getInitialPhase6Store(): Phase6PersistentStore {
 
   const reviewModerationStatus: Phase6PersistentStore['reviewModerationStatus'] =
     {};
-  erp.reviews.forEach((rev, idx) => {
+  erp.reviews.forEach((rev) => {
     reviewModerationStatus[rev.id] = {
-      status: idx === 0 ? 'approved' : 'pending',
-      moderatedBy: idx === 0 ? 'admin' : null,
-      moderatedAt: idx === 0 ? '2026-11-06T08:00:00.000Z' : null,
+      status: 'pending',
+      moderatedBy: null,
+      moderatedAt: null,
     };
   });
 
@@ -971,8 +972,9 @@ export function getModeratedReviewsList(): ModeratedReviewItemDTO[] {
   const erp = readErpState();
   const store = readPhase6Store();
 
+  const productMap = new Map(erp.products.map((product) => [product.productId, product]));
   return erp.reviews.map((rev) => {
-    const prod = erp.products.find((p) => p.productId === rev.productId);
+    const prod = productMap.get(rev.productId);
     const mod = store.reviewModerationStatus[rev.id] ?? {
       status: 'pending' as const,
       moderatedBy: null,
@@ -983,7 +985,8 @@ export function getModeratedReviewsList(): ModeratedReviewItemDTO[] {
       reviewId: rev.id,
       productId: rev.productId,
       productNameBn: prod?.nameBn ?? 'কনসাইনমেন্ট পণ্য',
-      publicSku: prod?.variants[0]?.publicSku ?? 'BG-SKU',
+      publicSku: rev.purchasePublicSku ?? (prod?.variants.length === 1 ? prod.variants[0]?.publicSku : undefined) ?? '',
+      purchaseOrderNo: rev.purchaseOrderNo,
       customerName: rev.customerName,
       rating: rev.rating,
       comment: rev.comment,
@@ -1026,6 +1029,10 @@ export function moderateProductReview(
   if (!rev) {
     return { success: false, errorBn: 'রিভিউ খুঁজে পাওয়া যায়নি।' };
   }
+  const prod = erp.products.find((p) => p.productId === rev.productId);
+  if (input.decision === 'approved' && !prod) {
+    return { success: false, errorBn: 'পণ্যের সংযোগ পাওয়া যায়নি। রিভিউ অনুমোদন করা যাবে না।' };
+  }
 
   store.reviewModerationStatus[rev.id] = {
     status: input.decision,
@@ -1034,7 +1041,6 @@ export function moderateProductReview(
   };
 
   // Recalculate product ratingAvgBp & reviewCount from approved reviews
-  const prod = erp.products.find((p) => p.productId === rev.productId);
   if (prod) {
     const approvedForProd = erp.reviews.filter((r) => {
       if (r.productId !== prod.productId) return false;

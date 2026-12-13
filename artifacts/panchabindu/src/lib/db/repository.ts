@@ -154,6 +154,8 @@ export interface InternalProductRecord {
   descriptionEn: string;
   specs: Array<{ labelBn: string; labelEn: string; valueBn: string; valueEn: string }>;
   variantAxes: string[];
+  salesUnit?: import('@/lib/storefront/sales-unit').SalesUnit;
+  salesUnitLabel?: string;
   images: string[];
   isFeatured: boolean;
   isFreeDelivery: boolean;
@@ -1466,6 +1468,7 @@ function mapInternalProductToPublicDTO(p: InternalProductRecord): StorefrontProd
     descriptionEn: p.descriptionEn,
     specs: p.specs.map((v) => pickFields(v, ['labelBn', 'labelEn', 'valueBn', 'valueEn'])),
     variantAxes: p.variantAxes.filter((v) => typeof v === 'string'),
+    ...(p.salesUnit ? { salesUnit: p.salesUnit, salesUnitLabel: p.salesUnitLabel } : {}),
     images: p.images.filter((v) => typeof v === 'string'),
     isFeatured: p.isFeatured,
     isFreeDelivery: p.isFreeDelivery,
@@ -2412,6 +2415,8 @@ export function upsertAdminProduct(input: {
   commissionOverrideBp?: number | null;
   status?: 'draft' | 'active' | 'archived';
   images?: string[];
+  salesUnit?: import('@/lib/storefront/sales-unit').SalesUnit;
+  salesUnitLabel?: string;
   specs?: Array<{ labelBn: string; labelEn: string; valueBn: string; valueEn: string }>;
   variants: Array<{
     variantId?: string;
@@ -2553,7 +2558,7 @@ export function upsertAdminProduct(input: {
       publicSku,
       titleBn: v.titleBn.trim() || 'স্ট্যান্ডার্ড',
       titleEn: v.titleEn?.trim() || v.titleBn.trim() || 'Standard',
-      attributes: v.attributes ?? { Version: 'Standard' },
+      attributes: v.attributes ?? previousVariant?.attributes ?? {},
       imageUrl: v.imageUrl || input.images?.[0] || null,
       supplierCostPoisha: costPoisha,
       supplierProfitPoisha: profitPoisha,
@@ -2561,7 +2566,7 @@ export function upsertAdminProduct(input: {
       platformMarginPoisha: marginPoisha,
       salePricePoisha: salePoisha,
       compareAtPricePoisha,
-      weightGrams: v.weightGrams ?? 500,
+      weightGrams: v.weightGrams ?? previousVariant?.weightGrams ?? 500,
       stockOnHand,
       stockReserved: previousVariant?.stockReserved ?? 0,
       stockInTransit: previousVariant?.stockInTransit ?? 0,
@@ -2589,7 +2594,11 @@ export function upsertAdminProduct(input: {
     descriptionBn: input.descriptionBn.trim() || 'প্রিমিয়াম কনসাইনমেন্ট পণ্য।',
     descriptionEn: input.descriptionEn?.trim() || input.descriptionBn.trim(),
     specs: input.specs ?? [],
-    variantAxes: Object.keys(normalizedVariants[0]?.attributes ?? { Version: 'Standard' }),
+    variantAxes: [...new Set(normalizedVariants.flatMap((variant) => Object.keys(variant.attributes)))],
+    salesUnit: input.salesUnit ?? existingProduct?.salesUnit,
+    salesUnitLabel: input.salesUnitLabel === undefined
+      ? existingProduct?.salesUnitLabel
+      : input.salesUnitLabel.trim() || undefined,
     images: input.images && input.images.length > 0 ? input.images : normalizedVariants[0]?.imageUrl ? [normalizedVariants[0].imageUrl] : [],
     isFeatured: input.isFeatured ?? existingProduct?.isFeatured ?? false,
     isFreeDelivery: input.isFreeDelivery ?? existingProduct?.isFreeDelivery ?? false,

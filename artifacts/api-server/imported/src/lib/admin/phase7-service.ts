@@ -20,7 +20,7 @@ import {
   type ActorSecurityContext,
 } from '../../types/permissions';
 import { readErpState, writeErpState } from '../db/repository';
-import { computeVendorEscrowBalance } from '../money';
+import { applyBasisPointsHalfUp } from '../money';
 import {
   appendImmutableAuditLog,
   readAdminStore,
@@ -28,11 +28,13 @@ import {
   writeAdminStore,
 } from './admin-store';
 import {
+  isOrderRemittanceFullyReconciled,
+  orderLinkedRemittances,
   readPhase4BStore,
   writePhase4BStore,
   type ImmutableVendorLedgerRecord,
 } from './phase4b-service';
-import { readPhase4CStore } from './phase4c-service';
+import { computeFinancialMoneyMapAndPnl, readPhase4CStore } from './phase4c-service';
 import { getStorefrontConfig } from '../storefront/storefront-config';
 
 // ============================================================================
@@ -1211,7 +1213,8 @@ export function createMarginSafeFlashCampaign(
 
 export function promoteMaturedEscrowEntriesBatch(
   ctx: ActorSecurityContext,
-  forcePromoteAllLocked = false
+  forcePromoteAllLocked = false,
+  earlyRelease?: { vendorId: string; orderNo: string; expectedAmountPoisha: number; reasonBn: string; totpCode?: string },
 ): {
   success: boolean;
   errorBn?: string;
@@ -1224,10 +1227,16 @@ export function promoteMaturedEscrowEntriesBatch(
     };
   }
   if (forcePromoteAllLocked) return { success: false, errorBn: 'হোল্ড সময় ও আদায় যাচাই এড়িয়ে অর্থ ছাড় করা যাবে না।' };
+  if (earlyRelease && readPhase4CStore().emergencyStopActive === true) {
+    return { success: false, errorBn: 'জরুরি স্টপ চালু থাকলে আগাম ছাড় দেওয়া যাবে না।' };
+  }
+  const reason = earlyRelease?.reasonBn.trim();
+  if (earlyRelease && (!reason || reason.length < 10 || reason.length > 400)) {
+    return { success: false, errorBn: 'আগাম ছাড়ের কারণ ১০–৪০০ অক্ষরে লিখুন।' };
+  }
 
   const p4b = readPhase4BStore();
   const store = readPhase7Store();
-  const adminStore = readAdminStore();
   const nowIso = new Date().toISOString();
 
   // Clean up any legacy entries missing escrowBucket
@@ -1239,18 +1248,69 @@ export function promoteMaturedEscrowEntriesBatch(
   const maturedSourceIds = new Set(p4b.vendorLedger.map(entry => entry.id));
   const erp = readErpState();
 
-  const eligibleLocked = p4b.vendorLedger.filter((e) => {
-    if (e.entryType !== 'EARNING_LOCKED' || e.amountPoisha <= 0) return false;
-    if (maturedSourceIds.has(`vle-mat-${e.id}`)) return false;
-    const order = erp.orders.find(order => order.orderNo === e.orderNo);
-    return Boolean(e.maturesAt && e.maturesAt <= nowIso && order?.status === 'delivered' &&
-      ['remitted', 'paid_verified'].includes(order.paymentStatus));
+  const orders = new Map(erp.orders.map((order) => [order.orderNo, order]));
+  const lockedByOrder = new Map<string, ImmutableVendorLedgerRecord[]>();
+  for (const entry of p4b.vendorLedger) {
+    if (!entry.orderNo || entry.escrowBucket !== 'locked') continue;
+    if (earlyRelease && (entry.vendorId !== earlyRelease.vendorId || entry.orderNo !== earlyRelease.orderNo)) continue;
+    const key = JSON.stringify([entry.vendorId, entry.orderNo]);
+    const group = lockedByOrder.get(key) ?? [];
+    group.push(entry);
+    lockedByOrder.set(key, group);
+  }
+  const eligibleLocked = [...lockedByOrder.values()].flatMap((group) => {
+    const sources = group.filter((e) => e.entryType === 'EARNING_LOCKED' && e.amountPoisha > 0 &&
+      !maturedSourceIds.has(`vle-mat-${e.id}`) && !maturedSourceIds.has(`vle-mat-offset-${e.id}`));
+    if (sources.length !== 1) return []; // Ambiguous historical lots need reconciliation.
+    const source = sources[0]!;
+    const orderNo = source.orderNo!;
+    const order = orders.get(orderNo);
+    if (!source.maturesAt || !Number.isFinite(Date.parse(source.maturesAt)) ||
+        (!earlyRelease && Date.parse(source.maturesAt) > Date.parse(nowIso)) || order?.status !== 'delivered' ||
+        (store.customerRefunds ?? []).some((refund) => refund.orderNo === orderNo && refund.status !== 'rejected') ||
+        (store.ledgerReversals ?? []).some((rev) => rev.vendorId === source.vendorId && rev.orderNo === orderNo && rev.status === 'pending_checker_approval') ||
+        p4b.returnResolutions.some((resolution) => resolution.orderNo === orderNo) ||
+        (p4b.manualCourierParcels ?? []).some((parcel) => parcel.orderNo === orderNo && parcel.status === 'returned')) return [];
+    // Order status is editable; use the underlying receipt records as evidence.
+    const { advancePaidPoisha, codCollectablePoisha, totalPayablePoisha } = order;
+    if (![advancePaidPoisha, codCollectablePoisha, totalPayablePoisha].every(Number.isSafeInteger) ||
+        advancePaidPoisha < 0 || codCollectablePoisha < 0 || totalPayablePoisha <= 0 ||
+        advancePaidPoisha + codCollectablePoisha !== totalPayablePoisha) return [];
+    if (advancePaidPoisha > 0) {
+      const receipts = (erp.manualBkashSubmissions ?? []).filter((row) => row.orderNo === orderNo && row.status === 'approved');
+      const references = receipts.map((row) => row.trxId.trim().toUpperCase());
+      if (receipts.some((row, index) => !references[index] || !row.reviewedAt ||
+          !Number.isSafeInteger(row.submittedAmountPoisha) || row.submittedAmountPoisha <= 0) ||
+          new Set(references).size !== receipts.length ||
+          receipts.reduce((total, row) => total + row.submittedAmountPoisha, 0) !== advancePaidPoisha) return [];
+    }
+    if (codCollectablePoisha > 0 ? order.paymentStatus !== 'remitted' ||
+        !isOrderRemittanceFullyReconciled(codCollectablePoisha, order.courierProvider, orderLinkedRemittances(orderNo, p4b.courierRemittanceLedger))
+      : order.paymentStatus !== 'paid_verified') return [];
+    const vendorLines = erp.orderLines.filter((line) => line.orderId === order.id && line.vendorId === source.vendorId);
+    const snapPayable = vendorLines.reduce((sum, line) => sum + line.snapSupplierPayablePoisha * line.quantity, 0);
+    if (!Number.isSafeInteger(snapPayable) || snapPayable !== source.amountPoisha) return [];
+    const amountPoisha = group.reduce((total, entry) => total + entry.amountPoisha, 0);
+    return Number.isSafeInteger(amountPoisha) && amountPoisha > 0 && amountPoisha <= source.amountPoisha
+      ? [{ source, amountPoisha }]
+      : [];
   });
+
+  if (earlyRelease && (eligibleLocked.length !== 1 || eligibleLocked[0]?.amountPoisha !== earlyRelease.expectedAmountPoisha)) {
+    return { success: false, errorBn: 'হিসাব বদলেছে অথবা অর্ডার ছাড়ের যোগ্য নয়। ডেলিভারি, আদায়, রিটার্ন ও লেজার মিলিয়ে আবার চেষ্টা করুন।' };
+  }
+  if (earlyRelease && (ctx.require2fa || ctx.totpEnrolled)) {
+    const code = earlyRelease.totpCode ?? '';
+    if (!ctx.totpEnrolled || !/^\d{6}$/.test(code) || !verifyAdminActorTotp(ctx.userId, code, { enforceReplayGuard: true }).valid) {
+      return { success: false, errorBn: 'আগাম ছাড়ের জন্য নতুন ৬-সংখ্যার অথেন্টিকেটর কোড দিন।' };
+    }
+  }
+  const adminStore = readAdminStore();
 
   let totalPromotedPoisha = 0;
   const affectedVendors = new Set<string>();
 
-  for (const lockedEntry of eligibleLocked) {
+  for (const { source: lockedEntry, amountPoisha } of eligibleLocked) {
     const newEntry: ImmutableVendorLedgerRecord = {
       id: `vle-mat-${lockedEntry.id}`,
       vendorId: lockedEntry.vendorId,
@@ -1259,25 +1319,27 @@ export function promoteMaturedEscrowEntriesBatch(
       orderItemId: lockedEntry.orderItemId ?? null,
       entryType: 'EARNING_MATURED',
       escrowBucket: 'available',
-      amountPoisha: lockedEntry.amountPoisha,
+      amountPoisha,
       deliveredAt: lockedEntry.deliveredAt ?? nowIso,
       maturesAt: nowIso,
-      descriptionBn: `৭-দিন হোল্ড পূর্ণ হওয়ায় অর্ডার ${lockedEntry.orderNo ?? ''}-এর অর্থ উত্তোলনযোগ্য (Available) বাকেটে প্রমোট হয়েছে।`,
+      descriptionBn: earlyRelease
+        ? `অর্ডার ${lockedEntry.orderNo}-এর এসক্রো আগাম ছাড় হয়েছে। টাকা পাঠানো হয়নি।`
+        : `হোল্ডের মেয়াদ শেষে অর্ডার ${lockedEntry.orderNo}-এর অর্থ উত্তোলনযোগ্য ব্যালেন্সে যোগ হয়েছে।`,
       recordedByUsername: ctx.username,
       createdAt: nowIso,
     };
     p4b.vendorLedger.unshift({ ...newEntry, id: `vle-mat-offset-${lockedEntry.id}`,
-      entryType: 'MANUAL_ADJUSTMENT', escrowBucket: 'locked', amountPoisha: -lockedEntry.amountPoisha,
+      entryType: 'MANUAL_ADJUSTMENT', escrowBucket: 'locked', amountPoisha: -amountPoisha,
       descriptionBn: `ম্যাচুরিটি ট্রান্সফার: ${lockedEntry.id}`,
     }, newEntry);
-    totalPromotedPoisha += lockedEntry.amountPoisha;
+    totalPromotedPoisha += amountPoisha;
     affectedVendors.add(lockedEntry.vendorCode);
   }
 
   writePhase4BStore(p4b);
 
   const batch: EscrowMaturityBatchRecord = {
-    batchId: `MAT-${Date.now().toString().slice(-6)}`,
+    batchId: `MAT-${crypto.randomUUID()}`,
     promotedEntriesCount: eligibleLocked.length,
     totalPromotedPoisha,
     affectedVendorCodes: Array.from(affectedVendors),
@@ -1285,7 +1347,7 @@ export function promoteMaturedEscrowEntriesBatch(
     executedAt: nowIso,
     summaryBn:
       eligibleLocked.length > 0
-        ? `${eligibleLocked.length}টি লকড এসক্রো এন্ট্রি (মোট ৳${Math.round(totalPromotedPoisha / 100)}) উত্তোলনযোগ্য বাকেটে প্রমোট হয়েছে।`
+        ? `${eligibleLocked.length}টি লকড এসক্রো এন্ট্রি (মোট ৳${(totalPromotedPoisha / 100).toFixed(2)}) উত্তোলনযোগ্য হয়েছে। টাকা পাঠানো হয়নি।`
         : 'এই মুহূর্তে প্রমোশনযোগ্য কোনো নতুন লকড এসক্রো এন্ট্রি নেই।',
   };
 
@@ -1296,13 +1358,14 @@ export function promoteMaturedEscrowEntriesBatch(
     actorUserId: ctx.userId,
     actorUsername: ctx.username,
     actorRole: ctx.roleSlug,
-    actionCode: 'ESCROW_MATURITY_BATCH_EXECUTED',
+    actionCode: earlyRelease ? 'VENDOR_ESCROW_EARLY_RELEASE' : 'ESCROW_MATURITY_BATCH_EXECUTED',
     targetType: 'system',
     targetId: batch.batchId,
     summaryBn: batch.summaryBn,
     metadata: {
       promotedEntriesCount: batch.promotedEntriesCount,
       totalPromotedPoisha: batch.totalPromotedPoisha,
+      ...(earlyRelease ? { vendorId: earlyRelease.vendorId, orderNo: earlyRelease.orderNo, reasonBn: reason, sourceLedgerEntryId: eligibleLocked[0]?.source.id } : {}),
     },
   });
   writeAdminStore(adminStore);
@@ -1317,77 +1380,33 @@ export function promoteMaturedEscrowEntriesBatch(
 export function computeExecutiveAccountingSummary(
   ctx: ActorSecurityContext
 ): ExecutiveAccountingSummaryDTO | null {
-  if (ctx.roleSlug === 'vendor' || ctx.roleSlug === 'packaging_manager') {
+  if (ctx.roleSlug !== 'super_admin') {
     return null;
   }
 
   const erp = readErpState();
   const p4b = readPhase4BStore();
   const p4c = readPhase4CStore();
-  const nowIso = new Date().toISOString();
-
-  let totalDeliveredGrossRevenuePoisha = 0;
+  // The same delivered-order snapshots drive P&L and VAT. Catalog counters and
+  // current variant prices are not historical financial transactions.
+  const pnl = computeFinancialMoneyMapAndPnl(ctx)!;
+  const totalDeliveredGrossRevenuePoisha = pnl.deliveredGrossSalesPoisha ?? 0;
   let totalCashRemittedAndAdvancePoisha = 0;
-  let totalCourierUnsettledReceivablePoisha = 0;
-  let grossPlatformCommissionEarnedPoisha = 0;
-  let totalPromoAndFlashSubsidyPoisha = 0;
-
-  // Include cumulative delivered units across active consignment products
-  for (const prod of erp.products) {
-    const primaryVar = prod.variants[0];
-    if (primaryVar && prod.totalSoldCount > 0) {
-      totalDeliveredGrossRevenuePoisha +=
-        primaryVar.salePricePoisha * prod.totalSoldCount;
-      grossPlatformCommissionEarnedPoisha +=
-        primaryVar.platformMarginPoisha * prod.totalSoldCount;
-    }
-  }
-
-  const deliveredOrderIds = new Set<string>();
+  const totalCourierUnsettledReceivablePoisha = pnl.courierDeliveredUnsettledCodPoisha;
+  const grossPlatformCommissionEarnedPoisha = totalDeliveredGrossRevenuePoisha - (pnl.totalSupplierPayablePoisha ?? 0);
+  const totalPromoAndFlashSubsidyPoisha = pnl.totalPromoDiscountPoisha ?? 0;
 
   for (const ord of erp.orders) {
     totalCashRemittedAndAdvancePoisha += ord.advancePaidPoisha;
-    if (ord.status === 'delivered') {
-      deliveredOrderIds.add(ord.id);
-      totalDeliveredGrossRevenuePoisha += ord.totalPayablePoisha;
-      totalPromoAndFlashSubsidyPoisha += ord.discountPoisha;
-    } else if (
-      ord.status === 'shipped' ||
-      ord.status === 'out_for_delivery' ||
-      ord.status === 'confirmed' ||
-      ord.status === 'packed'
-    ) {
-      totalCourierUnsettledReceivablePoisha += ord.codCollectablePoisha;
-    }
-  }
-
-  for (const line of erp.orderLines) {
-    if (deliveredOrderIds.has(line.orderId)) {
-      grossPlatformCommissionEarnedPoisha +=
-        line.snapPlatformMarginPoisha * line.quantity;
-    }
   }
 
   for (const rem of p4b.courierRemittanceLedger) {
     totalCashRemittedAndAdvancePoisha += rem.remittedAmountPoisha;
   }
 
-  let totalVendorPendingLiabilityPoisha = 0;
-  let totalVendorLockedLiabilityPoisha = 0;
-  let totalVendorAvailableLiabilityPoisha = 0;
-
-  for (const v of p4b.vendors) {
-    const vEntries = p4b.vendorLedger.filter(
-      (e) =>
-        e.vendorId === v.vendorId &&
-        typeof e.amountPoisha === 'number' &&
-        Boolean(e.escrowBucket)
-    );
-    const bal = computeVendorEscrowBalance(v.vendorId, vEntries, nowIso);
-    totalVendorPendingLiabilityPoisha += bal.pendingPoisha;
-    totalVendorLockedLiabilityPoisha += bal.lockedPoisha;
-    totalVendorAvailableLiabilityPoisha += bal.availablePoisha;
-  }
+  const totalVendorPendingLiabilityPoisha = pnl.vendorPendingPoisha;
+  const totalVendorLockedLiabilityPoisha = pnl.vendorLockedPoisha;
+  const totalVendorAvailableLiabilityPoisha = pnl.vendorAvailablePoisha;
 
   const totalVendorPaidDisbursedPoisha = p4b.payoutRequests
     .filter((p) => p.status === 'paid')
@@ -1398,20 +1417,13 @@ export function computeExecutiveAccountingSummary(
     0
   );
 
-  const netCommissionAfterPromoPoisha = Math.max(
-    0,
-    grossPlatformCommissionEarnedPoisha - totalPromoAndFlashSubsidyPoisha
-  );
+  const netCommissionAfterPromoPoisha = grossPlatformCommissionEarnedPoisha - totalPromoAndFlashSubsidyPoisha;
 
   // 5% (500 bp) VAT calculated strictly on Net Platform Commission Margin (never on Vendor Principal)
-  const estimatedVatOnMarginPoisha = Math.round(
-    (netCommissionAfterPromoPoisha * 500) / 10000
-  );
+  const estimatedVatOnMarginPoisha = applyBasisPointsHalfUp(Math.max(0, netCommissionAfterPromoPoisha), 500);
 
   const netRetainedPlatformProfitPoisha =
-    netCommissionAfterPromoPoisha -
-    estimatedVatOnMarginPoisha -
-    totalOperatingAndAdExpensesPoisha;
+    (pnl.autoNetProfitPoisha ?? 0) - estimatedVatOnMarginPoisha;
 
   const sample10kPoisha = 1000000; // 10,000 BDT = 1,000,000 poisha
   const payoutFeeSchedule = [
@@ -1967,6 +1979,47 @@ export function resolveLedgerReversalRequest(
   return { success: true, reversal: rev };
 }
 
+/** A recorded refund is not a provider transfer. Never authorize more than the
+ * order's evidenced receipts, or pretend an unposted vendor debit was collected. */
+function validateCustomerRefund(
+  order: ReturnType<typeof readErpState>['orders'][number],
+  input: { refundAmountPoisha: number; vendorClawbackPoisha?: number; refundTrxId: string | null },
+  refunds: CustomerRefundExecutionRecord[],
+  excludingRefundId?: string,
+): { errorBn?: string; collectedPoisha: number } {
+  const courier = readPhase4BStore();
+  const remittedGross = courier.courierRemittanceLedger
+    .filter((entry) => !entry.isStandalone && entry.orderNo === order.orderNo)
+    .reduce((sum, entry) => sum + entry.remittedAmountPoisha + entry.courierFeeDeductedPoisha, 0);
+  const wasDelivered = order.status === 'delivered' || order.paymentStatus === 'remitted' ||
+    (courier.manualCourierParcels ?? []).some((parcel) => parcel.orderNo === order.orderNo &&
+      (parcel.status === 'delivered' || parcel.status === 'settled'));
+  const collectedPoisha = Math.min(order.totalPayablePoisha,
+    order.advancePaidPoisha + Math.max(remittedGross, wasDelivered ? order.codCollectablePoisha : 0));
+  if (!Number.isSafeInteger(input.refundAmountPoisha) || input.refundAmountPoisha < 100) {
+    return { collectedPoisha, errorBn: 'রিফান্ড নিরাপদ পূর্ণসংখ্যা পয়সা এবং কমপক্ষে ১ টাকা হতে হবে।' };
+  }
+  if ((input.vendorClawbackPoisha ?? 0) !== 0) {
+    return { collectedPoisha, errorBn: 'রিফান্ড ফর্ম থেকে ভেন্ডর ক্লব্যাক পোস্ট হয় না। ভেন্ডর লেজারে প্রমাণভিত্তিক সমন্বয় ছাড়া ক্লব্যাক দেওয়া যাবে না।' };
+  }
+  const reference = (input.refundTrxId ?? '').trim().toUpperCase();
+  if (reference.length < 4 || reference.length > 100 ||
+      Array.from(reference).some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127) ||
+      refunds.some((refund) => refund.refundId !== excludingRefundId &&
+        (refund.refundTrxId ?? '').trim().toUpperCase() === reference)) {
+    return { collectedPoisha, errorBn: 'রিফান্ড রেফারেন্স বৈধ ও অনন্য হতে হবে; একই ট্রানজেকশন আবার রেকর্ড করা যাবে না।' };
+  }
+  const reserved = refunds.filter((refund) => refund.refundId !== excludingRefundId &&
+    refund.orderNo === order.orderNo && refund.status !== 'rejected')
+    .reduce((sum, refund) => sum + refund.refundAmountPoisha, 0);
+  if (!Number.isSafeInteger(collectedPoisha) || collectedPoisha < 0 ||
+      input.refundAmountPoisha > collectedPoisha - reserved ||
+      (order.paymentStatus === 'refunded' && reserved === 0)) {
+    return { collectedPoisha, errorBn: 'আদায়কৃত টাকা থেকে আগের ও অপেক্ষমাণ রিফান্ড বাদ দিয়ে অবশিষ্ট সীমার বেশি রিফান্ড দেওয়া যাবে না।' };
+  }
+  return { collectedPoisha };
+}
+
 export function executeCustomerRefundWorkflow(
   ctx: ActorSecurityContext,
   input: {
@@ -1992,7 +2045,7 @@ export function executeCustomerRefundWorkflow(
     };
   }
   if (
-    !Number.isInteger(input.refundAmountPoisha) ||
+    !Number.isSafeInteger(input.refundAmountPoisha) ||
     input.refundAmountPoisha < 100
   ) {
     return {
@@ -2018,7 +2071,9 @@ export function executeCustomerRefundWorkflow(
     return { success: false, errorBn: 'অর্ডার খুঁজে পাওয়া যায়নি।' };
   }
 
-  const clawback = Math.max(0, Math.trunc(input.vendorClawbackPoisha ?? 0));
+  const validation = validateCustomerRefund(ord, input, store.customerRefunds ?? []);
+  if (validation.errorBn) return { success: false, errorBn: validation.errorBn };
+  const clawback = 0;
   const platformSubsidy = Math.max(0, input.refundAmountPoisha - clawback);
   const nowIso = new Date().toISOString();
 
@@ -2045,8 +2100,13 @@ export function executeCustomerRefundWorkflow(
   };
 
   if (refund.status === 'approved_paid') {
-    ord.paymentStatus = 'refunded';
-    writeErpState(erp);
+    const paidBefore = (store.customerRefunds ?? [])
+      .filter((entry) => entry.orderNo === ord.orderNo && entry.status === 'approved_paid')
+      .reduce((sum, entry) => sum + entry.refundAmountPoisha, 0);
+    if (paidBefore + refund.refundAmountPoisha >= validation.collectedPoisha) {
+      ord.paymentStatus = 'refunded';
+      writeErpState(erp);
+    }
   }
 
   store.customerRefunds = [refund, ...(store.customerRefunds ?? [])];
@@ -2120,18 +2180,23 @@ export function resolveCustomerRefundRequest(
     }
   }
 
-  const nowIso = new Date().toISOString();
-  refund.status = input.decision === 'approve' ? 'approved_paid' : 'rejected';
-  refund.approvedByUsername = ctx.username;
-  refund.resolvedAt = nowIso;
-
-  if (refund.status === 'approved_paid') {
-    const ord = erp.orders.find((o) => o.orderNo === refund.orderNo);
-    if (ord) {
+  const ord = erp.orders.find((order) => order.orderNo === refund.orderNo);
+  if (input.decision === 'approve') {
+    if (!ord) return { success: false, errorBn: 'অর্ডার খুঁজে পাওয়া যায়নি; রিফান্ড অপরিবর্তিত আছে।' };
+    const validation = validateCustomerRefund(ord, refund, store.customerRefunds ?? [], refund.refundId);
+    if (validation.errorBn) return { success: false, errorBn: validation.errorBn };
+    const paidBefore = (store.customerRefunds ?? [])
+      .filter((entry) => entry.orderNo === ord.orderNo && entry.status === 'approved_paid')
+      .reduce((sum, entry) => sum + entry.refundAmountPoisha, 0);
+    if (paidBefore + refund.refundAmountPoisha >= validation.collectedPoisha) {
       ord.paymentStatus = 'refunded';
       writeErpState(erp);
     }
   }
+  const nowIso = new Date().toISOString();
+  refund.status = input.decision === 'approve' ? 'approved_paid' : 'rejected';
+  refund.approvedByUsername = ctx.username;
+  refund.resolvedAt = nowIso;
 
   writePhase7Store(store);
 

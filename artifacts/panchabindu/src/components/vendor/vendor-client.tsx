@@ -654,6 +654,8 @@ export function VendorClient() {
         {tab === 'overview' && (
           <DashboardTab
             workspace={workspace}
+            onNavigate={setTab}
+            onOpenPayout={openPayoutDrawer}
             t={t}
             num={num}
             money={money}

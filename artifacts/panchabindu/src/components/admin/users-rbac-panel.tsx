@@ -10,15 +10,16 @@ import {
   FileText,
   KeyRound,
   Lock,
-  MessageSquare,
   RefreshCw,
   Search,
   ShieldCheck,
   Unlock,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
+import { roleDisplayName } from '@/lib/admin/role-display';
 import type {
   ImmutableAuditLogRecord,
   RoleDefinitionRecord,
@@ -36,10 +37,8 @@ import {
   validateStrongPassword,
 } from '@/lib/security/password-policy';
 import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
-import { localizedField } from '@/lib/i18n/ui-text';
-import { LocalizedText } from '@/components/ui/localized-text';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
-import { Badge, Button, Card, EmptyState, FunctionInfoBadge, Input } from '../ui/primitives';
+import { Badge, Button, Card, EmptyState, Input } from '../ui/primitives';
 
 export interface CreatedTempCredentialState {
   username: string;
@@ -57,7 +56,7 @@ export interface SecurityResetTarget {
 export interface UsersRbacPanelProps {
   locale: 'bn' | 'en';
   isSuperAdmin: boolean;
-  isVendor: boolean;
+  personalSecurity: React.ReactNode;
   currentUserId?: string;
   currentUserRequiresTotp?: boolean;
   activeRole?: RoleDefinitionRecord;
@@ -105,6 +104,13 @@ type EditableModuleRow = {
   canDelete: boolean;
 };
 
+const permissionActions = [
+  { key: 'canRead', bn: 'দেখা', en: 'Read' },
+  { key: 'canCreate', bn: 'তৈরি', en: 'Create' },
+  { key: 'canUpdate', bn: 'আপডেট', en: 'Update' },
+  { key: 'canDelete', bn: 'মোছা', en: 'Delete' },
+] as const;
+
 function extractMatrixRows(role?: RoleDefinitionRecord): Record<PermissionModuleKey, EditableModuleRow> {
   const result = {} as Record<PermissionModuleKey, EditableModuleRow>;
   for (const mod of MODULE_META) {
@@ -123,7 +129,7 @@ function extractMatrixRows(role?: RoleDefinitionRecord): Record<PermissionModule
 export function UsersRbacPanel({
   locale,
   isSuperAdmin,
-  isVendor,
+  personalSecurity,
   currentUserId,
   currentUserRequiresTotp = false,
   activeRole,
@@ -147,6 +153,20 @@ export function UsersRbacPanel({
     () => roles.filter((r) => r.roleSlug !== 'vendor'),
     [roles]
   );
+  const roleName = React.useCallback((slug?: string) =>
+    roleDisplayName(slug, locale, roles.find((role) => role.roleSlug === slug) ??
+      (activeRole?.roleSlug === slug ? activeRole : undefined)), [activeRole, locale, roles]);
+  const [section, setSection] = React.useState<'directory' | 'matrix' | 'audit' | 'personal'>(isSuperAdmin ? 'directory' : 'personal');
+  const [createOpen, setCreateOpen] = React.useState(false);
+  const [revealCredential, setRevealCredential] = React.useState(false);
+  const [moduleSearch, setModuleSearch] = React.useState('');
+  const [refreshing, setRefreshing] = React.useState(false);
+  const credentialHeading = React.useRef<HTMLHeadingElement>(null);
+  React.useEffect(() => {
+    setCopiedCredentials(false);
+    setRevealCredential(false);
+    if (createdTempCredentials) credentialHeading.current?.focus();
+  }, [createdTempCredentials]);
 
   // Create user state (staff roles only — vendor accounts are managed in Vendors -> Profile)
   const [newUsername, setNewUsername] = React.useState('');
@@ -187,18 +207,31 @@ export function UsersRbacPanel({
     () => extractMatrixRows(roles.find((r) => r.roleSlug === 'marketing_manager'))
   );
   const [savingRole, setSavingRole] = React.useState(false);
+  const selectedRole = roles.find((role) => role.roleSlug === customRoleSlug);
 
+  const loadRoleDraft = React.useCallback((role: RoleDefinitionRecord) => {
+    setCustomRoleNameBn(roleDisplayName(role.roleSlug, 'bn', role));
+    setCustomRoleNameEn(roleDisplayName(role.roleSlug, 'en', role));
+    setCustomRoleMaxDiscBp(role.maxDiscountBp);
+    setCustomRoleRequire2fa(role.require2fa);
+    setCustomRoleMaskPii(role.maskCustomerPiiForVendor);
+    setMatrixDraft(extractMatrixRows(role));
+  }, []);
+  // An unrelated workspace refresh should not wipe an in-progress role draft.
+  const selectedRoleVersion = JSON.stringify(selectedRole ?? null);
   React.useEffect(() => {
-    const matched = roles.find((r) => r.roleSlug === customRoleSlug);
-    if (matched) {
-      setCustomRoleNameBn(matched.nameBn);
-      setCustomRoleNameEn(matched.nameEn);
-      setCustomRoleMaxDiscBp(matched.maxDiscountBp);
-      setCustomRoleRequire2fa(matched.require2fa);
-      setCustomRoleMaskPii(matched.maskCustomerPiiForVendor);
-      setMatrixDraft(extractMatrixRows(matched));
-    }
-  }, [customRoleSlug, roles]);
+    const role = JSON.parse(selectedRoleVersion) as RoleDefinitionRecord | null;
+    if (role) loadRoleDraft(role);
+  }, [selectedRoleVersion, loadRoleDraft]);
+  const storedMatrix = extractMatrixRows(selectedRole);
+  const roleDirty = selectedRole ? (
+    customRoleNameBn.trim() !== roleDisplayName(customRoleSlug, 'bn', selectedRole) ||
+    customRoleNameEn.trim() !== roleDisplayName(customRoleSlug, 'en', selectedRole) ||
+    customRoleMaxDiscBp !== selectedRole.maxDiscountBp ||
+    customRoleRequire2fa !== selectedRole.require2fa ||
+    customRoleMaskPii !== selectedRole.maskCustomerPiiForVendor ||
+    MODULE_META.some(({ key }) => permissionActions.some(({ key: action }) => matrixDraft[key][action] !== storedMatrix[key][action]))
+  ) : false;
 
   // Edit User Drawer state
   const [editingUser, setEditingUser] = React.useState<SanitizedAdminUserDTO | null>(null);
@@ -219,8 +252,6 @@ export function UsersRbacPanel({
   const [editMustChangePass, setEditMustChangePass] = React.useState(false);
   const [editAdminTotp, setEditAdminTotp] = React.useState('');
   const [savingEditPassword, setSavingEditPassword] = React.useState(false);
-  const [quickBusyUserId, setQuickBusyUserId] = React.useState<string | null>(null);
-
   // Directory & audit filters
   const [userSearch, setUserSearch] = React.useState('');
   const [roleFilter, setRoleFilter] = React.useState<string>('all');
@@ -244,7 +275,7 @@ export function UsersRbacPanel({
   };
 
   const enrolled2faCount = React.useMemo(
-    () => staffUsers.filter((u) => u.require2fa && u.totpEnrolled).length,
+    () => staffUsers.filter((u) => u.isActive && u.totpEnrolled).length,
     [staffUsers]
   );
   const pendingGateCount = React.useMemo(
@@ -253,7 +284,7 @@ export function UsersRbacPanel({
   );
 
   const filteredUsers = React.useMemo(() => {
-    const q = userSearch.trim().toLowerCase();
+    const q = userSearch.trim().replace(/^@/, '').toLowerCase();
     return staffUsers.filter((u) => {
       if (roleFilter !== 'all' && u.roleSlug !== roleFilter) return false;
       if (!q) return true;
@@ -262,11 +293,12 @@ export function UsersRbacPanel({
         u.displayNameBn.toLowerCase().includes(q) ||
         u.displayNameEn.toLowerCase().includes(q) ||
         u.roleSlug.toLowerCase().includes(q) ||
+        roleName(u.roleSlug).toLowerCase().includes(q) ||
         (u.email ?? '').toLowerCase().includes(q) ||
         (u.phone ?? '').toLowerCase().includes(q)
       );
     });
-  }, [staffUsers, userSearch, roleFilter]);
+  }, [staffUsers, userSearch, roleFilter, roleName]);
 
   const filteredAuditLogs = React.useMemo(() => {
     const q = auditSearch.trim().toLowerCase();
@@ -331,6 +363,7 @@ export function UsersRbacPanel({
             t('ইউজার তৈরি করা যায়নি।', 'Failed to create user.'),
         });
       } else {
+        setCreateOpen(false);
         if (data.oneTimeTempPassword) {
           onCreatedTempCredentialsChange({
             username: data.user!.username,
@@ -362,6 +395,8 @@ export function UsersRbacPanel({
         setNewMustChangePassword(false);
         await onRefreshWorkspace();
       }
+    } catch {
+      onActionFeedback({ type: 'error', text: t('ইউজার তৈরি করা যায়নি।', 'Could not create the user. Refresh before retrying.') });
     } finally {
       setCreatingUser(false);
     }
@@ -369,17 +404,21 @@ export function UsersRbacPanel({
 
   const handleUpdateRolePolicy = async (e: React.FormEvent) => {
     e.preventDefault();
+    const original = roles.find((role) => role.roleSlug === customRoleSlug);
+    if (!original || !roleDirty || savingRole) return;
     setSavingRole(true);
     try {
-      const moduleUpdates = MODULE_META.map((mod) => matrixDraft[mod.key]);
+      const originalRows = extractMatrixRows(original);
+      const moduleUpdates = MODULE_META.map(({ key }) => matrixDraft[key]).filter((row) =>
+        permissionActions.some(({ key }) => row[key] !== originalRows[row.moduleKey][key]));
       const res = await fetch('/api/admin/workspace', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           operation: 'upsert_role_matrix',
           roleSlug: customRoleSlug,
-          nameBn: customRoleNameBn,
-          nameEn: customRoleNameEn.trim() || customRoleNameBn.trim(),
+          nameBn: customRoleNameBn.trim() === roleDisplayName(customRoleSlug, 'bn', original) ? original.nameBn : customRoleNameBn.trim(),
+          nameEn: customRoleNameEn.trim() === roleDisplayName(customRoleSlug, 'en', original) ? original.nameEn : customRoleNameEn.trim(),
           maxDiscountBp: customRoleMaxDiscBp,
           maskCustomerPiiForVendor: customRoleMaskPii,
           require2fa: customRoleRequire2fa,
@@ -394,8 +433,8 @@ export function UsersRbacPanel({
         onActionFeedback({
           type: 'success',
           text: t(
-            'রোলের নাম, ডিসকাউন্ট সীমা এবং ১৮-মডিউল পারমিশন ম্যাট্রিক্স সংরক্ষিত হয়েছে।',
-            'Role names, discount cap, and 18-module permission matrix saved.'
+            'রোলের পরিবর্তন সংরক্ষণ করা হয়েছে।',
+            'Role changes saved.'
           ),
         });
         await onRefreshWorkspace();
@@ -407,6 +446,8 @@ export function UsersRbacPanel({
             t('রোল পলিসি আপডেট ব্যর্থ হয়েছে।', 'Failed to update role policy.'),
         });
       }
+    } catch {
+      onActionFeedback({ type: 'error', text: t('রোল সংরক্ষণ করা যায়নি।', 'Could not save the role. Refresh before retrying.') });
     } finally {
       setSavingRole(false);
     }
@@ -431,14 +472,13 @@ export function UsersRbacPanel({
         body: JSON.stringify({
           operation: 'update_user_profile',
           targetUserId: editingUser.userId,
-          email: editEmail.trim(),
+          ...(editEmail.trim() ? { email: editEmail.trim() } : {}),
           phone: editPhone.trim() || null,
           displayNameBn: editDisplayNameBn.trim(),
           displayNameEn: editDisplayNameEn.trim() || editDisplayNameBn.trim(),
           roleSlug: editRoleSlug,
-          vendorId: null,
+          ...(editRoleSlug !== editingUser.roleSlug ? { vendorId: null } : {}),
           maxDiscountBp: editMaxDiscountBp,
-          maskCustomerPiiForVendor: false,
           require2fa: editRequire2fa,
           isActive: editIsActive,
         }),
@@ -466,6 +506,8 @@ export function UsersRbacPanel({
         ),
       });
       await onRefreshWorkspace();
+    } catch {
+      onActionFeedback({ type: 'error', text: t('প্রোফাইল সংরক্ষণ করা যায়নি।', 'Could not save the profile. Refresh before retrying.') });
     } finally {
       setSavingEditUser(false);
     }
@@ -533,252 +575,152 @@ export function UsersRbacPanel({
       setEditConfirmPassword('');
       setEditAdminTotp('');
       await onRefreshWorkspace();
+    } catch {
+      onActionFeedback({ type: 'error', text: t('পাসওয়ার্ড সেট করা যায়নি।', 'Could not set the password. Refresh before retrying.') });
     } finally {
       setSavingEditPassword(false);
     }
   };
 
-  const handleQuickSecurityAction = async (
+  const requestSecurityAction = (
     target: SanitizedAdminUserDTO,
-    action: 'reset_password' | 'reset_2fa' | 'unlock_account'
+    action: 'reset_password' | 'reset_2fa' | 'unlock_account',
   ) => {
-    if (currentUserRequiresTotp && action !== 'unlock_account') {
-      onOpenSecurityReset({
-        userId: target.userId,
-        username: target.username,
-        roleSlug: target.roleSlug,
-        action,
-      });
-      return;
-    }
-
-    setQuickBusyUserId(target.userId);
-    try {
-      if (action === 'unlock_account') {
-        const res = await fetch('/api/admin/workspace', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            operation: 'update_user_profile',
-            targetUserId: target.userId,
-            unlockAccount: true,
-          }),
-        });
-        const data = (await res.json()) as { success?: boolean; errorBn?: string };
-        if (!res.ok || !data.success) {
-          onActionFeedback({
-            type: 'error',
-            text: data.errorBn ?? t('অ্যাকাউন্ট আনলক হয়নি।', 'Failed to unlock account.'),
-          });
-          return;
-        }
-        onActionFeedback({
-          type: 'success',
-          text: t(`@${target.username} আনলক করা হয়েছে।`, `@${target.username} unlocked.`),
-        });
-        await onRefreshWorkspace();
-        return;
-      }
-
-      const res = await fetch('/api/admin/workspace', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          operation: 'reset_user_security',
-          targetUserId: target.userId,
-          action,
-          adminTotpCode: '',
-        }),
-      });
-      const data = (await res.json()) as {
-        success?: boolean;
-        errorBn?: string;
-        oneTimeTempPassword?: string;
-      };
-      if (!res.ok || !data.success) {
-        if (data.errorBn?.includes('TOTP')) {
-          onOpenSecurityReset({
-            userId: target.userId,
-            username: target.username,
-            roleSlug: target.roleSlug,
-            action,
-          });
-          return;
-        }
-        onActionFeedback({
-          type: 'error',
-          text: data.errorBn ?? t('সিকিউরিটি অ্যাকশন ব্যর্থ হয়েছে।', 'Security action failed.'),
-        });
-        return;
-      }
-      if (action === 'reset_password' && data.oneTimeTempPassword) {
-        onCreatedTempCredentialsChange({
-          username: target.username,
-          tempPassword: data.oneTimeTempPassword,
-          roleSlug: target.roleSlug,
-        });
-        onActionFeedback({
-          type: 'success',
-          text: t(
-            `@${target.username}-এর অস্থায়ী পাসওয়ার্ড তৈরি হয়েছে — নিচের বক্স থেকে কপি করুন।`,
-            `Temporary password generated for @${target.username} — copy below.`
-          ),
-        });
-      } else if (action === 'reset_2fa') {
-        onActionFeedback({
-          type: 'success',
-          text: t(
-            `@${target.username}-এর 2FA রিসেট সম্পন্ন হয়েছে।`,
-            `2FA reset completed for @${target.username}.`
-          ),
-        });
-      }
-      await onRefreshWorkspace();
-    } finally {
-      setQuickBusyUserId(null);
-    }
+    setEditingUser(null);
+    setEditNewPassword('');
+    setEditConfirmPassword('');
+    setEditAdminTotp('');
+    onOpenSecurityReset({ userId: target.userId, username: target.username, roleSlug: target.roleSlug, action });
   };
 
   const selectClass =
-    'w-full min-h-[44px] px-3 py-2 text-base md:text-xs bg-bg text-ink border border-border rounded-[var(--radius-sm)] focus:outline-none focus:border-ink';
+    'w-full min-w-0 min-h-11 rounded-lg border border-border bg-bg px-3 py-2 text-base text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink md:text-sm';
+  const fieldClass = `${selectClass} pl-9`;
+  const sections = isSuperAdmin ? [
+    { id: 'directory', icon: Users, label: t('স্টাফ তালিকা', 'Staff directory') },
+    { id: 'matrix', icon: Lock, label: t('রোল ম্যাট্রিক্স', 'Role matrix') },
+    { id: 'audit', icon: FileText, label: t('অডিট লগ', 'Audit log') },
+    { id: 'personal', icon: ShieldCheck, label: t('নিজের নিরাপত্তা', 'My security') },
+  ] as const : [];
+  const view = isSuperAdmin ? section : 'personal';
+  const moduleQuery = moduleSearch.trim().toLowerCase();
+  const visibleModules = MODULE_META.filter(({ key, labelBn, labelEn }) =>
+    !moduleQuery || [key, labelBn, labelEn].some((value) => value.toLowerCase().includes(moduleQuery)));
+  const percent = (bp: number) => new Intl.NumberFormat(locale === 'bn' ? 'bn-BD' : 'en', {
+    style: 'percent', maximumFractionDigits: 2,
+  }).format(bp / 10_000);
 
   return (
-    <section className="space-y-6">
-      {/* 1. Executive Header + Active Role Context */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border pb-4">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-[var(--radius-md)] border border-border bg-surface flex items-center justify-center shrink-0">
-            <Users className="w-5 h-5 text-ink" aria-hidden="true" />
-          </div>
-          <div>
-            <h1 className="text-lg sm:text-xl font-bold text-ink tracking-tight flex items-center gap-2">
-              <span>{t('ইউজার ও RBAC সিকিউরিটি ম্যাট্রিক্স', 'Users & RBAC Security Matrix')}</span>
-              <FunctionInfoBadge
-                locale={locale}
-                titleBn="স্টাফ অ্যাকাউন্ট, পাসওয়ার্ড, 2FA ও ১৮-মডিউল RBAC পারমিশন"
-                titleEn="Staff Provisioning, Passwords, 2FA & 18-Module RBAC Permissions"
-                descriptionBn="স্টাফ ইউজারদের লগইন তৈরি, পাসওয়ার্ড পরিবর্তন, 2FA চালু/বন্ধ এবং ১৮টি মডিউলের রোলের অনুমতি নিয়ন্ত্রণ করা হয়। ভেন্ডর লগইন ও পাসওয়ার্ড শুধুমাত্র 'ভেন্ডরস → প্রোফাইল' থেকে পরিচালিত হয়।"
-                descriptionEn="Manages staff login accounts, password resets, 2FA enforcement, and granular 18-module CRUD permissions per role. Vendor credentials are managed exclusively inside Vendors -> Profile."
-                whereItWorksBn="১. নতুন স্টাফ তৈরি কার্ড: স্টাফ ইউজার ও ১২+ অক্ষরের শক্তিশালী বা ১-কালীন পাসওয়ার্ড তৈরি করে। ২. ১৮-মডিউল পারমিশন ম্যাট্রিক্স: ৪টি রোলের Read/Create/Update/Delete অনুমতি নির্ধারণ করে। ৩. স্টাফ তালিকা: পাসওয়ার্ড সেট, অ্যাকাউন্ট আনলক বা নিষ্ক্রিয় (Off) করে।"
-                whereItWorksEn="1. Create Staff card: provisions staff logins with strong 12+ or one-time passwords. 2. 18-Module Matrix: configures CRUD permissions per role. 3. Staff Directory: edits profiles, resets security, unlocks, or deactivates accounts."
-                onOffBehaviorBn="• ইউজার এডিট ড্রয়ারে 'সক্রিয় (Active)' সুইচ অফ (Off) করলে ওই স্টাফ আর লগইন করতে পারবে না। • '2FA বাধ্যতামূলক' অন (On) করলে লগইনের সময় Authenticator কোড লাগবে।"
-                onOffBehaviorEn="• Turning Off 'Active' immediately blocks that staff user from logging in. • Turning On 'Require 2FA' enforces Authenticator verification on login."
-                impactBn="পুরো অ্যাডমিন ERP-এর সার্ভার-সাইড অ্যাক্সেস কন্ট্রোল এবং ডেটা গোপনীয়তা নিশ্চিত করে।"
-                impactEn="Governs server-side access control and data privacy across the Admin ERP."
-              />
-            </h1>
-            <p className="text-xs text-muted mt-1 max-w-2xl">
-              {t(
-                'নতুন স্টাফ ইউজার তৈরি, ১২+ অক্ষরের পাসওয়ার্ড সেট/রিসেট, ১৮-মডিউল রোল পারমিশন এবং অপরিবর্তনীয় অডিট লগ। ভেন্ডর লগইন ও পাসওয়ার্ড ভেন্ডরস → প্রোফাইল থেকে পরিচালিত হয়।',
-                'Create staff logins, set 12+ character passwords, manage the 18-module permission matrix, and review audit logs. Vendor logins are managed exclusively under Vendors -> Profile.'
-              )}
+    <section aria-labelledby="rbac-title" className="min-w-0 space-y-5">
+      <header className="relative isolate overflow-hidden rounded-2xl border border-border bg-surface px-5 py-6 sm:px-8 sm:py-8">
+        <ShieldCheck aria-hidden="true" className="pointer-events-none absolute -right-8 -bottom-16 -z-10 size-64 rotate-12 text-ink/[.055] sm:right-12 sm:size-80" />
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 max-w-2xl">
+            <p className="mb-2 flex items-center gap-2 text-xs font-semibold text-muted">
+              <ShieldCheck aria-hidden="true" className="size-4" /> {t('সিস্টেম ও নিরাপত্তা / অ্যাক্সেস কন্ট্রোল', 'SYSTEM & SECURITY / ACCESS CONTROL')}
             </p>
+            <h1 id="rbac-title" className="font-display text-3xl leading-tight font-bold tracking-tight text-ink sm:text-5xl">
+              {isSuperAdmin ? t('ইউজার ও RBAC সিকিউরিটি ম্যাট্রিক্স', 'Users & RBAC Security Matrix') : t('নিজের অ্যাকাউন্ট ও নিরাপত্তা', 'My account & security')}
+            </h1>
+            <p className="mt-2 text-sm leading-relaxed text-muted">
+              {isSuperAdmin ? t('স্টাফ অ্যাকাউন্ট, রোলের অনুমতি ও নিরাপত্তার সাম্প্রতিক কার্যক্রম এক জায়গায় দেখুন।', 'Manage staff access, review role policy, and track recent security activity.') : t('নিজের প্রোফাইল, পাসওয়ার্ড ও অথেনটিকেটর পরিচালনা করুন।', 'Manage your own profile, password, and authenticator.')}
+            </p>
+            {isSuperAdmin && <div className="mt-4"><Badge status="neutral">{roleName(activeRole?.roleSlug ?? 'super_admin')}</Badge></div>}
           </div>
-        </div>
-
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => void onRefreshWorkspace()}
-          leftIcon={<RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />}
-        >
-          {t('রিফ্রেশ', 'Refresh')}
-        </Button>
-      </div>
-
-      {/* Active Role Security Banner */}
-      <div className="p-3.5 border border-border rounded-[var(--radius-md)] bg-surface flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge status={isSuperAdmin ? 'success' : 'info'}>
-            <ShieldCheck className="w-3 h-3" aria-hidden="true" />
-            <span>
-              {t('সক্রিয় রোল:', 'Active Role:')}{' '}
-              {localizedField(activeRole, 'nameBn', locale)}
-            </span>
-          </Badge>
-          <span className="text-muted">
-            {isSuperAdmin
-              ? t(
-                  'সকল কস্ট, প্ল্যাটফর্ম মার্জিন ও নেট প্রফিট দৃশ্যমান (Full Access)',
-                  'All supplier costs, platform margins, and net profit visible (Full Access)'
-                )
-              : isVendor
-                ? t(
-                    'শুধুমাত্র নিজস্ব কনসাইনমেন্ট পণ্য দৃশ্যমান; গ্রাহকের ফোন/ঠিকানা মাস্কড এবং প্ল্যাটফর্ম প্রফিট লুকানো',
-                    'Scoped to own consignment products; customer PII masked and platform profit hidden'
-                  )
-                : t(
-                    'কেনা দাম (Supplier Cost) এবং প্ল্যাটফর্ম নেট প্রফিট সার্ভার থেকে লুকানো (RLS Field-Hiding Active)',
-                    'Supplier cost & platform net profit stripped server-side (RLS Field-Hiding Active)'
-                  )}
-          </span>
-        </div>
-      </div>
-
-      {/* 2. Security KPI Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-4 border border-border rounded-[var(--radius-md)] bg-surface space-y-1">
-          <span className="text-xs text-muted">{t('মোট স্টাফ ইউজার', 'Total Staff Users')}</span>
-          <p className="text-2xl font-bold font-mono text-ink tabular-nums">
-            {formatLocaleNumber(staffUsers.length, locale)}
-          </p>
-          <p className="text-[11px] text-muted">
-            {t('ভেন্ডর লগইন ভেন্ডরস প্রোফাইলে', 'Vendors managed in Vendors tab')}
-          </p>
-        </div>
-
-        <div className="p-4 border border-border rounded-[var(--radius-md)] bg-surface space-y-1">
-          <span className="text-xs text-muted">{t('সক্রিয় 2FA (TOTP)', '2FA Enrolled')}</span>
-          <p className="text-2xl font-bold font-mono text-emerald-700 dark:text-emerald-400 tabular-nums">
-            {formatLocaleNumber(enrolled2faCount, locale)}
-          </p>
-          <p className="text-[11px] text-muted">
-            {t('অথেনটিকেটর সক্রিয়', 'Authenticator verified')}
-          </p>
-        </div>
-
-        <div className="p-4 border border-border rounded-[var(--radius-md)] bg-surface space-y-1">
-          <span className="text-xs text-muted">{t('পাসওয়ার্ড রোটেশন বাকি', 'Pending Rotation')}</span>
-          <p className="text-2xl font-bold font-mono text-amber-700 dark:text-amber-400 tabular-nums">
-            {formatLocaleNumber(pendingGateCount, locale)}
-          </p>
-          <p className="text-[11px] text-muted">
-            {t('প্রথম লগইনে পাসওয়ার্ড বদল বাকি', 'First-login change pending')}
-          </p>
-        </div>
-
-        <div className="p-4 border border-border rounded-[var(--radius-md)] bg-surface space-y-1">
-          <span className="text-xs text-muted">{t('রোল ও অডিট ইভেন্ট', 'Roles & Audit Logs')}</span>
-          <p className="text-2xl font-bold font-mono text-ink tabular-nums">
-            {formatLocaleNumber(roles.length, locale)}{' '}
-            <span className="text-sm font-normal text-muted">
-              / {formatLocaleNumber(auditLogs.length, locale)}
-            </span>
-          </p>
-          <p className="text-[11px] text-muted">
-            {t('অপরিবর্তনীয় সিকিউরিটি লগ', 'Append-only audit trail')}
-          </p>
-        </div>
-      </div>
-
-      {/* 3. Super Admin Provisioning & 4-Role Policy + 18-Module Matrix */}
-      {isSuperAdmin && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-          {/* Create Staff User (Vendor logins are provisioned strictly from Vendors -> Profile) */}
-          <Card surface="bg" padding="md" className="xl:col-span-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-border pb-2.5">
-              <h2 className="text-sm font-bold text-ink flex items-center gap-2">
-                <UserPlus className="w-4 h-4 text-muted" aria-hidden="true" />
-                <span>
-                  {t(
-                    'নতুন স্টাফ ইউজার তৈরি করুন',
-                    'Create Staff User'
-                  )}
-                </span>
-              </h2>
-              <Badge status="neutral">Staff Only</Badge>
+          {isSuperAdmin && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" className="min-h-11" isLoading={refreshing} onClick={async () => {
+                setRefreshing(true);
+                try { await onRefreshWorkspace(); } finally { setRefreshing(false); }
+              }} leftIcon={<RefreshCw className="size-4" aria-hidden="true" />}>
+                {t('রিফ্রেশ', 'Refresh')}
+              </Button>
+              <Button size="sm" className="min-h-11" onClick={() => {
+                onCreatedTempCredentialsChange(null);
+                setCreateOpen(true);
+              }} leftIcon={<UserPlus className="size-4" aria-hidden="true" />}>
+                {t('স্টাফ যোগ করুন', 'Add staff')}
+              </Button>
             </div>
+          )}
+        </div>
+      </header>
 
+      {isSuperAdmin && <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border lg:grid-cols-4">
+        {[
+          { label: t('স্টাফ অ্যাকাউন্ট', 'Staff accounts'), value: staffUsers.length, detail: t('ভেন্ডর বাদে', 'Excludes vendors') },
+          { label: t('চালু অথেনটিকেটর', '2FA enrolled'), value: enrolled2faCount, detail: t('সক্রিয় স্টাফ অ্যাকাউন্টে', 'Active staff accounts') },
+          { label: t('পাসওয়ার্ড বদল বাকি', 'Password change pending'), value: pendingGateCount, detail: t('পরবর্তী সাইন-ইনে', 'At next sign-in') },
+          { label: t('সিস্টেম রোল', 'System roles'), value: roles.length, detail: t('স্টাফ ও ভেন্ডর', 'Staff and vendor roles') },
+        ].map(({ label, value, detail }) => (
+          <div key={label} className="min-w-0 space-y-1 bg-bg p-3.5 sm:p-5">
+            <dt className="text-xs font-semibold text-muted sm:text-sm">{label}</dt>
+            <dd className="font-mono text-2xl leading-tight font-semibold text-ink tabular-nums sm:text-3xl">{formatLocaleNumber(value, locale)}</dd>
+            <dd className="text-xs text-muted">{detail}</dd>
+          </div>
+        ))}
+      </dl>}
+
+      {isSuperAdmin && createdTempCredentials && (
+        <aside aria-labelledby="rbac-credential-title" className="space-y-3 rounded-xl border border-border border-l-4 border-l-ink bg-surface p-4 sm:p-5">
+          <h2 ref={credentialHeading} tabIndex={-1} id="rbac-credential-title" className="text-sm font-bold text-ink">{t('একবার ব্যবহারযোগ্য অস্থায়ী পাসওয়ার্ড', 'One-time temporary password')}</h2>
+          <p className="text-sm text-ink wrap-anywhere">@{createdTempCredentials.username} · {roleName(createdTempCredentials.roleSlug)}</p>
+          <p className="text-xs text-muted">{t('৩০ মিনিটের মধ্যে ব্যবহার করুন। শুধু অনুমোদিত ব্যক্তির সঙ্গে নিরাপদ মাধ্যমে শেয়ার করুন।', 'Expires after 30 minutes. Share only with the intended user through an approved secure channel.')}</p>
+          {revealCredential && <p className="rounded-lg border border-border bg-bg p-3 font-mono text-sm break-all text-ink">{createdTempCredentials.tempPassword}</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setRevealCredential(!revealCredential)}>
+              {revealCredential ? t('পাসওয়ার্ড লুকান', 'Hide password') : t('পাসওয়ার্ড দেখুন', 'Show password')}
+            </Button>
+            <Button type="button" variant="outline" size="sm" leftIcon={copiedCredentials ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(createdTempCredentials.tempPassword);
+                  setCopiedCredentials(true);
+                } catch {
+                  onActionFeedback({ type: 'error', text: t('কপি করা যায়নি। প্রয়োজনে পাসওয়ার্ড দেখুন।', 'Clipboard unavailable. Reveal the password to copy it manually.') });
+                }
+              }}>
+              {copiedCredentials ? t('পাসওয়ার্ড কপি হয়েছে', 'Password copied') : t('পাসওয়ার্ড কপি করুন', 'Copy password')}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => onCreatedTempCredentialsChange(null)} leftIcon={<X className="size-4" aria-hidden="true" />}>
+              {t('সরান', 'Dismiss')}
+            </Button>
+          </div>
+        </aside>
+      )}
+
+      {isSuperAdmin && <div role="tablist" aria-label={t('নিরাপত্তা বিভাগসমূহ', 'Security sections')} className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-surface p-1 sm:grid-cols-4">
+        {sections.map(({ id, icon: Icon, label }, index) => (
+          <button key={id} type="button" role="tab" id={`rbac-tab-${id}`} aria-controls={`rbac-panel-${id}`}
+            aria-selected={view === id} tabIndex={view === id ? 0 : -1} onClick={() => setSection(id)}
+            onKeyDown={(event) => {
+              const count = sections.length;
+              const next = event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 :
+                event.key === 'ArrowRight' ? (index + 1) % count : event.key === 'ArrowLeft' ? (index + count - 1) % count : -1;
+              const target = sections[next]?.id;
+              if (!target) return;
+              event.preventDefault();
+              setSection(target);
+              event.currentTarget.parentElement?.querySelector<HTMLElement>(`#rbac-tab-${target}`)?.focus();
+            }}
+            className={`flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold focus-visible:outline-2 focus-visible:outline-ink sm:px-4 sm:text-sm ${view === id ? 'bg-ink text-bg shadow-sm focus-visible:outline-offset-2' : 'text-ink hover:bg-bg'}`}>
+            <Icon aria-hidden="true" className="size-4 shrink-0" /> <span>{label}</span>
+          </button>
+        ))}
+      </div>}
+
+      <div id="rbac-panel-personal" role={isSuperAdmin ? 'tabpanel' : undefined} aria-labelledby={isSuperAdmin ? 'rbac-tab-personal' : undefined} hidden={view !== 'personal'}>
+        {view === 'personal' && personalSecurity}
+      </div>
+
+      {isSuperAdmin && <ResponsiveSheet open={createOpen} onOpenChange={(open) => {
+        if (!creatingUser) {
+          setCreateOpen(open);
+          if (!open) { setNewInitialPassword(''); setShowNewPassword(false); setNewMustChangePassword(false); }
+        }
+      }} title={t('স্টাফ অ্যাকাউন্ট তৈরি করুন', 'Create staff account')}
+        description={t('ভেন্ডরের লগইন শুধু ভেন্ডর প্রোফাইল থেকে তৈরি করুন।', 'For vendor accounts, use Vendors → Profile.')}
+      >
             <form onSubmit={handleCreateUser} className="space-y-3">
               <Input
                 label={t(
@@ -844,9 +786,7 @@ export function UsersRbacPanel({
                   >
                     {staffRoles.map((r) => (
                       <option key={r.roleSlug} value={r.roleSlug}>
-                        {bn
-                          ? `${r.nameBn} (${r.roleSlug})`
-                          : `${r.nameEn} (${r.roleSlug})`}
+                        {roleName(r.roleSlug)}
                       </option>
                     ))}
                   </select>
@@ -962,97 +902,17 @@ export function UsersRbacPanel({
               </Button>
             </form>
 
-            {createdTempCredentials && (
-              <div className="p-4 border border-ink/60 rounded-[var(--radius-md)] bg-surface space-y-3 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <Badge status="warning">
-                    {t(
-                      'শুধুমাত্র একবার প্রদর্শিত — এখনই কপি বা শেয়ার করুন',
-                      'Displayed once only — copy or share now'
-                    )}
-                  </Badge>
-                  <span className="font-mono text-[11px] text-muted">
-                    {createdTempCredentials.roleSlug}
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-[var(--radius-sm)] border border-border bg-bg font-mono text-ink space-y-1">
-                  <p>
-                    <LocalizedText source="Username:" area="admin" />{' '}
-                    <strong>{createdTempCredentials.username}</strong>
-                  </p>
-                  <p>
-                    <LocalizedText source="Temp Password:" area="admin" />{' '}
-                    <strong>{createdTempCredentials.tempPassword}</strong>
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(
-                        `BongoConsign ERP Login\nUsername: ${createdTempCredentials.username}\nTemp Password: ${createdTempCredentials.tempPassword}`
-                      );
-                      setCopiedCredentials(true);
-                      window.setTimeout(() => setCopiedCredentials(false), 1500);
-                    }}
-                    leftIcon={
-                      copiedCredentials ? (
-                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                      )
-                    }
-                  >
-                    {copiedCredentials
-                      ? t('কপি হয়েছে', 'Copied')
-                      : t('কপি করুন', 'Copy Credentials')}
-                  </Button>
-                  <a
-                    href={`https://wa.me/?text=${encodeURIComponent(
-                      `BongoConsign ERP Login\nUsername: ${createdTempCredentials.username}\nTemp Password: ${createdTempCredentials.tempPassword}\nলগইনের পর পাসওয়ার্ড পরিবর্তন করুন।`
-                    )}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 border border-border rounded-[var(--radius-sm)] bg-bg text-ink hover:border-ink font-semibold text-xs"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{t('WhatsApp-এ শেয়ার', 'Share on WhatsApp')}</span>
-                  </a>
-                </div>
-              </div>
-            )}
-          </Card>
+      </ResponsiveSheet>}
 
-          {/* 4-Role Policy & Interactive 18-Module Permission Matrix */}
-          <Card surface="bg" padding="md" className="xl:col-span-7 space-y-4">
-            <div className="flex items-center justify-between border-b border-border pb-2.5">
-              <h2 className="text-sm font-bold text-ink flex items-center gap-2">
-                <Lock className="w-4 h-4 text-muted" aria-hidden="true" />
-                <span>
-                  {t(
-                    'রোল পলিসি ও ১৮-মডিউল পারমিশন ম্যাট্রিক্স',
-                    'Role Policies & 18-Module Permission Matrix'
-                  )}
-                </span>
-                <FunctionInfoBadge
-                  locale={locale}
-                  titleBn="১৮-মডিউল পারমিশন ম্যাট্রিক্স (Read / Create / Update / Delete)"
-                  titleEn="18-Module Permission Matrix (Read / Create / Update / Delete)"
-                  descriptionBn="প্রতিটি সিস্টেম রোলের (মার্কেটিং ম্যানেজার, প্যাকেজিং ম্যানেজার, ভেন্ডর, সুপার অ্যাডমিন) জন্য ১৮টি মডিউলের কোনটিতে কী ক্ষমতা থাকবে তা টিক চিহ্ন দিয়ে নির্ধারণ করার টেবিল।"
-                  descriptionEn="Configures granular Read, Create, Update, and Delete capabilities across all 18 ERP modules for each system role."
-                  whereItWorksBn="ইউজার ও RBAC প্যানেলের ডান পাশের ম্যাট্রিক্স টেবিলে এবং সার্ভারের প্রতিটি API রাউটের পারমিশন গার্ডে কাজ করে।"
-                  whereItWorksEn="Operates in the RBAC Matrix card and enforces server-side permission checks on every API endpoint."
-                  onOffBehaviorBn="• দেখা (Read) অফ করলে ওই রোলের ইউজার মডিউলটি দেখতেই পাবে না। • তৈরি (Create) বা আপডেট (Update) অফ করলে নতুন এন্ট্রি বা পরিবর্তন ব্লক হবে। • মুছা (Delete) অফ করলে কোনো রেকর্ড ডিলিট করতে পারবে না (অডিট লগ ও ভেন্ডর লেজার ডিলিট স্থায়ীভাবে লক করা)।"
-                  onOffBehaviorEn="• Unchecking Read hides the module completely. • Unchecking Create or Update blocks new entries or edits. • Unchecking Delete prevents record deletion (Audit Logs & Vendor Ledger delete are permanently locked)."
-                  impactBn="'রোল ও পারমিশন সংরক্ষণ করুন' বাটনে চাপার সাথে সাথে ওই রোলের সব ইউজারের জন্য নতুন নিয়ম কার্যকর হয়।"
-                  impactEn="Clicking 'Save Role & Permissions' immediately applies the updated permissions to all users assigned to that role."
-                />
-              </h2>
-              <Badge status="info">4-Role Strict Lock</Badge>
+      {isSuperAdmin && <div id="rbac-panel-matrix" role="tabpanel" aria-labelledby="rbac-tab-matrix" hidden={view !== 'matrix'}>
+        <Card surface="bg" padding="md" className="min-w-0 space-y-5">
+          <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
+            <div>
+              <h2 className="text-lg font-bold text-ink">{t('রোল ও মডিউলের অনুমতি', 'Role policy & module permissions')}</h2>
+              <p className="mt-1 max-w-2xl text-sm text-muted">{t('এগুলো সংরক্ষিত মডিউল নিয়ম। সার্ভারের বিশেষ শর্ত, ডেটার সীমা ও অ্যাকাউন্টের নিয়ম আলাদাভাবে প্রযোজ্য।', 'These are stored module rules, not a live access test. Server restrictions, data scope, and account policies still apply.')}</p>
             </div>
-
+            <Badge status="neutral">{t(`${formatLocaleNumber(MODULE_META.length, locale)} মডিউল`, `${MODULE_META.length} modules`)}</Badge>
+          </header>
             <form onSubmit={handleUpdateRolePolicy} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
@@ -1065,14 +925,15 @@ export function UsersRbacPanel({
                   <select
                     id="rbac-role-slug-select"
                     value={customRoleSlug}
-                    onChange={(e) =>
-                      setCustomRoleSlug(e.target.value as SystemRoleSlug)
-                    }
+                    onChange={(e) => {
+                      if (roleDirty && !window.confirm(t('সংরক্ষণ না করা পরিবর্তন বাদ দেবেন?', 'Discard unsaved changes for this role?'))) return;
+                      setCustomRoleSlug(e.target.value as SystemRoleSlug);
+                    }} disabled={savingRole}
                     className={selectClass}
                   >
                     {roles.map((r) => (
                       <option key={r.roleSlug} value={r.roleSlug}>
-                        {bn ? `${r.nameBn} (${r.roleSlug})` : `${r.nameEn} (${r.roleSlug})`}
+                        {roleName(r.roleSlug)}
                       </option>
                     ))}
                   </select>
@@ -1123,7 +984,7 @@ export function UsersRbacPanel({
                   </span>
                 </label>
 
-                <label className="flex items-center gap-2 cursor-pointer">
+                {customRoleSlug === 'vendor' && <label className="flex min-h-11 items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={customRoleMaskPii}
@@ -1136,95 +997,78 @@ export function UsersRbacPanel({
                       'Mask customer phone/address for vendor'
                     )}
                   </span>
-                </label>
+                </label>}
               </div>
 
-              {/* 18-Module Granular CRUD Permission Table */}
-              <div tabIndex={0} role="region" className="border border-border rounded-[var(--radius-md)] overflow-x-auto bg-bg max-h-[340px] overflow-y-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead className="sticky top-0 z-10 bg-surface border-b border-border text-[11px] font-semibold text-muted">
+              {customRoleSlug === 'super_admin' && (
+                <p className="rounded-lg border border-border bg-surface p-3 text-sm text-ink">
+                  {t('সুপার অ্যাডমিনের সার্ভার-নির্ধারিত অনুমতি এই ম্যাট্রিক্স দিয়ে সীমিত করা যায় না। এখানে সংরক্ষিত নিয়মগুলো শুধু দেখা যায়।', 'Super Admin has built-in access. The stored module rules are shown for reference and cannot restrict that access.')}
+                </p>
+              )}
+              {customRoleSlug === 'vendor' && (
+                <p className="rounded-lg border border-border bg-surface p-3 text-sm text-ink">
+                  {t('ভেন্ডররা আলাদা পোর্টাল ব্যবহার করেন। এই নিয়ম অ্যাডমিন ওয়ার্কস্পেসে প্রবেশাধিকার দেয় না।', 'Vendors use a separate portal. These rules do not grant access to the admin workspace.')}
+                </p>
+              )}
+              <div className="relative max-w-sm">
+                <Search aria-hidden="true" className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
+                <input type="search" aria-label={t('মডিউল খুঁজুন', 'Search modules')} placeholder={t('মডিউল খুঁজুন…', 'Search modules…')} value={moduleSearch} onChange={(event) => setModuleSearch(event.target.value)} className={fieldClass} />
+              </div>
+              <div className="overflow-hidden rounded-xl border border-border bg-bg">
+                <table className="w-full table-fixed text-left text-xs sm:text-sm">
+                  <caption className="sr-only">{t('মডিউল অনুযায়ী সংরক্ষিত নিয়ম', 'Stored permissions by module')}</caption>
+                  <thead className="border-b border-border bg-surface text-muted">
                     <tr>
-                      <th className="p-2.5">{t('মডিউল', 'Module')}</th>
-                      <th className="p-2.5 text-center">{t('দেখা (Read)', 'Read')}</th>
-                      <th className="p-2.5 text-center">{t('তৈরি (Create)', 'Create')}</th>
-                      <th className="p-2.5 text-center">{t('আপডেট (Update)', 'Update')}</th>
-                      <th className="p-2.5 text-center">{t('মুছা (Delete)', 'Delete')}</th>
+                      <th scope="col" className="w-[40%] p-2 sm:p-3">{t('মডিউল', 'Module')}</th>
+                      {permissionActions.map(({ key, bn, en }) => <th scope="col" key={key} className="px-0.5 py-3 text-center font-semibold wrap-anywhere">{t(bn, en)}</th>)}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {MODULE_META.map((mod) => {
-                      const row = matrixDraft[mod.key] ?? {
-                        moduleKey: mod.key,
-                        canRead: false,
-                        canCreate: false,
-                        canUpdate: false,
-                        canDelete: false,
-                      };
-                      const lockAdminRbac =
-                        customRoleSlug === 'super_admin' && mod.key === 'users_security';
-                      return (
-                        <tr key={mod.key} className="hover:bg-surface/50">
-                          <td className="p-2.5">
-                            <span className="font-medium text-ink">
-                              {bn ? mod.labelBn : mod.labelEn}
-                            </span>
-                            <span className="ml-1.5 font-mono text-[10px] text-muted">
-                              {mod.key}
-                            </span>
-                          </td>
-                          {(['canRead', 'canCreate', 'canUpdate', 'canDelete'] as const).map(
-                            (field) => {
-                              const disabled =
-                                (field === 'canDelete' && mod.immutableDelete) ||
-                                (lockAdminRbac &&
-                                  (field === 'canRead' || field === 'canUpdate'));
-                              return (
-                                <td key={field} className="p-2.5 text-center">
-                                  <input
-                                    type="checkbox"
-                                    aria-label={`${bn ? mod.labelBn : mod.labelEn} ${field}`}
-                                    checked={row[field]}
-                                    disabled={disabled}
-                                    onChange={(e) => {
-                                      const checked = e.target.checked;
-                                      setMatrixDraft((prev) => ({
-                                        ...prev,
-                                        [mod.key]: {
-                                          ...row,
-                                          [field]: checked,
-                                        },
-                                      }));
-                                    }}
-                                    className="h-4 w-4 accent-ink disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
-                                  />
-                                </td>
-                              );
-                            }
-                          )}
-                        </tr>
-                      );
-                    })}
+                    {visibleModules.map((mod) => (
+                      <tr key={mod.key} className="hover:bg-surface/70">
+                        <th scope="row" className="p-2 font-medium text-ink wrap-anywhere sm:p-3">{t(mod.labelBn, mod.labelEn)}</th>
+                        {permissionActions.map(({ key, bn, en }) => {
+                          const locked = key === 'canDelete' && mod.immutableDelete;
+                          const checked = matrixDraft[mod.key][key];
+                          return (
+                            <td key={key} className="text-center">
+                              {locked || customRoleSlug === 'super_admin' ? (
+                                <span className="inline-flex min-h-11 items-center justify-center text-muted"
+                                  title={locked ? t('স্থায়ীভাবে বন্ধ', 'Permanently blocked') : t('শুধু দেখার জন্য', 'Read-only')}>
+                                  <span className="sr-only">{t(mod.labelBn, mod.labelEn)} · {t(bn, en)} · {locked ? t('লক করা', 'Locked') : checked ? t('সংরক্ষিত: চালু', 'Stored: enabled') : t('সংরক্ষিত: বন্ধ', 'Stored: disabled')}</span>
+                                  {locked ? <Lock className="size-4" aria-hidden="true" /> : checked ? <Check className="size-4" aria-hidden="true" /> : <span aria-hidden="true">—</span>}
+                                </span>
+                              ) : (
+                                <label className="flex min-h-11 w-full cursor-pointer items-center justify-center">
+                                  <input type="checkbox" aria-label={`${t(mod.labelBn, mod.labelEn)} · ${t(bn, en)}`} checked={checked} disabled={savingRole || !selectedRole}
+                                    onChange={(event) => {
+                                      const next = event.target.checked;
+                                      setMatrixDraft((prev) => ({ ...prev, [mod.key]: { ...prev[mod.key], [key]: next } }));
+                                    }} className="size-4 accent-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink" />
+                                </label>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                    {!visibleModules.length && <tr><td colSpan={5} className="p-4 text-center text-muted">{t('কোনো মডিউল মেলেনি।', 'No matching modules.')}</td></tr>}
                   </tbody>
                 </table>
               </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] text-muted">
-                  {t(
-                    'অডিট লগ ও ভেন্ডর লেজার মুছে ফেলা স্থায়ীভাবে নিষিদ্ধ (Append-only)।',
-                    'Audit logs & vendor ledger delete remain permanently blocked.'
-                  )}
-                </p>
-                <Button type="submit" variant="primary" size="md" isLoading={savingRole}>
-                  {t('রোল ও পারমিশন সংরক্ষণ করুন', 'Save Role & Permissions')}
-                </Button>
+              <p className="flex items-start gap-2 text-xs text-muted"><Lock className="size-4 shrink-0" aria-hidden="true" /> {t('অডিট লগ ও ভেন্ডর লেজার মুছে ফেলা স্থায়ীভাবে বন্ধ।', 'Deleting audit logs and vendor ledger records is permanently blocked.')}</p>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-3">
+                <p role="status" className="text-sm font-medium text-ink">{roleDirty ? t('সংরক্ষণ বাকি', 'Unsaved changes') : t('কোনো পরিবর্তন নেই', 'No unsaved changes')}</p>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" size="sm" disabled={!roleDirty || savingRole} onClick={() => selectedRole && loadRoleDraft(selectedRole)}>{t('বাতিল', 'Discard changes')}</Button>
+                  <Button type="submit" size="sm" disabled={!selectedRole || !roleDirty} isLoading={savingRole}>{t('রোলের পরিবর্তন সংরক্ষণ করুন', 'Save role changes')}</Button>
+                </div>
               </div>
             </form>
           </Card>
-        </div>
-      )}
+      </div>}
 
-      {/* 4. Staff Users & Security Directory */}
+      {isSuperAdmin && <div id="rbac-panel-directory" role="tabpanel" aria-labelledby="rbac-tab-directory" hidden={view !== 'directory'}>
       <Card surface="bg" padding="md" className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
           <div className="space-y-0.5">
@@ -1232,15 +1076,15 @@ export function UsersRbacPanel({
               <Users className="w-4 h-4 text-muted" aria-hidden="true" />
               <h2 className="text-base font-bold text-ink">
                 {t(
-                  'স্টাফ ইউজার, পাসওয়ার্ড ও অ্যাক্সেস তালিকা',
-                  'Staff Users, Passwords & Access Directory'
+                  'স্টাফ অ্যাকাউন্ট',
+                  'Staff accounts'
                 )}
               </h2>
             </div>
             <p className="text-[11px] text-muted">
               {t(
-                'ভেন্ডর লগইন ও পাসওয়ার্ড সেট/রিসেট এখন শুধুমাত্র ভেন্ডরস → প্রোফাইল থেকে পরিচালিত হয়।',
-                'Vendor logins and password resets are managed exclusively inside Vendors -> Profile.'
+                'স্টাফের অ্যাক্সেস ও অ্যাকাউন্টের অবস্থা দেখুন। ভেন্ডরের লগইন ভেন্ডর প্রোফাইলে পরিচালিত হয়।',
+                'Review staff access and account status. Vendor logins are managed in Vendors → Profile.'
               )}
             </p>
           </div>
@@ -1270,164 +1114,72 @@ export function UsersRbacPanel({
               <option value="all">{t('সব স্টাফ রোল', 'All Staff Roles')}</option>
               {staffRoles.map((r) => (
                 <option key={r.roleSlug} value={r.roleSlug}>
-                  {bn ? r.nameBn : r.nameEn}
+                  {roleName(r.roleSlug)}
                 </option>
               ))}
             </select>
           </div>
         </div>
 
-        <div tabIndex={0} role="region" className="border border-border rounded-[var(--radius-md)] overflow-x-auto bg-bg">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-border bg-surface text-[11px] font-semibold text-muted">
-                <th className="p-3">{t('নাম ও ইউজারনেম', 'Name & Username')}</th>
-                <th className="p-3">{t('সিস্টেম রোল', 'System Role')}</th>
-                <th className="p-3">{t('স্ট্যাটাস ও 2FA', 'Status & 2FA')}</th>
-                <th className="p-3">{t('সর্বোচ্চ ছাড়', 'Discount Cap')}</th>
-                {isSuperAdmin && (
-                  <th className="p-3 text-right">
-                    {t('সম্পাদনা ও পাসওয়ার্ড', 'Edit & Security')}
-                  </th>
-                )}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {filteredUsers.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={isSuperAdmin ? 5 : 4}
-                    className="p-6 text-center text-muted"
-                  >
-                    {t('কোনো স্টাফ ইউজার পাওয়া যায়নি।', 'No matching staff users found.')}
-                  </td>
-                </tr>
-              ) : (
-                filteredUsers.map((u) => {
-                  const isLocked = Boolean(
-                    u.lockedUntilIso && Date.parse(u.lockedUntilIso) > Date.now()
-                  );
-                  return (
-                    <tr key={u.userId} className="hover:bg-surface/60 transition-colors">
-                      <td className="p-3">
-                        <div className="font-bold text-ink">
-                          {bn ? u.displayNameBn : u.displayNameEn}
-                        </div>
-                        <div className="text-[11px] text-muted">
-                          {bn ? u.displayNameEn : u.displayNameBn}
-                        </div>
-                        <div className="font-mono text-[11px] text-muted mt-0.5">
-                          @{u.username}
-                        </div>
-                        <div className="text-[11px] text-muted mt-0.5 break-all">
-                          {u.email ? (
-                            <span>{u.email}</span>
-                          ) : (
-                            <span className="text-warning font-medium">
-                              {t('রিকভারি ইমেইল যুক্ত নেই', 'No recovery email')}
-                            </span>
-                          )}
-                          {u.phone ? <span> · {u.phone}</span> : null}
-                        </div>
-                      </td>
-                      <td className="p-3">
-                        <span className="font-mono text-[11px] px-2 py-0.5 rounded-[var(--radius-sm)] border border-border bg-surface text-ink">
-                          {u.roleSlug}
-                        </span>
-                      </td>
-                      <td className="p-3">
-                        <div className="flex flex-wrap gap-1.5">
-                          {!u.isActive && (
-                            <Badge status="danger">{t('নিষ্ক্রিয়', 'Inactive')}</Badge>
-                          )}
-                          {isLocked && (
-                            <Badge status="danger">{t('লকড', 'Locked')}</Badge>
-                          )}
-                          {u.mustChangePassword ? (
-                            <Badge status="warning">
-                              {t('পাসওয়ার্ড বদল বাকি', 'Rotation Pending')}
-                            </Badge>
-                          ) : u.require2fa && u.totpEnrolled ? (
-                            <Badge status="success">{t('2FA চালু', '2FA Active')}</Badge>
-                          ) : u.require2fa && !u.totpEnrolled ? (
-                            <Badge status="warning">{t('2FA সেটআপ বাকি', '2FA Pending')}</Badge>
-                          ) : (
-                            <Badge status="neutral">{t('2FA বন্ধ', '2FA Off')}</Badge>
-                          )}
-                        </div>
-                      </td>
-                      <td className="p-3 font-mono tabular-nums text-ink">
-                        {(u.maxDiscountBp / 100).toFixed(1)}%
-                      </td>
-                      {isSuperAdmin && (
-                        <td className="p-3 text-right">
-                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                            <Button
-                              variant="primary"
-                              size="sm"
-                              onClick={() => openEditDrawer(u)}
-                              leftIcon={<Edit3 className="w-3 h-3" aria-hidden="true" />}
-                            >
-                              {t('এডিট / পাসওয়ার্ড', 'Edit / Password')}
-                            </Button>
-
-                            {(isLocked || u.failedLoginAttempts > 0) && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                isLoading={quickBusyUserId === u.userId}
-                                onClick={() => void handleQuickSecurityAction(u, 'unlock_account')}
-                                leftIcon={<Unlock className="w-3 h-3" aria-hidden="true" />}
-                              >
-                                {t('আনলক', 'Unlock')}
-                              </Button>
-                            )}
-
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              isLoading={quickBusyUserId === u.userId}
-                              onClick={() => void handleQuickSecurityAction(u, 'reset_password')}
-                              leftIcon={<KeyRound className="w-3 h-3" aria-hidden="true" />}
-                            >
-                              {t('টেম্প পাসওয়ার্ড', 'Temp Pass')}
-                            </Button>
-
-                            {u.totpEnrolled && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                isLoading={quickBusyUserId === u.userId}
-                                onClick={() => void handleQuickSecurityAction(u, 'reset_2fa')}
-                              >
-                                {t('2FA রিসেট', 'Reset 2FA')}
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+        <p role="status" className="text-xs text-muted">{t(`${formatLocaleNumber(filteredUsers.length, locale)} / ${formatLocaleNumber(staffUsers.length, locale)} স্টাফ অ্যাকাউন্ট`, `${filteredUsers.length} of ${staffUsers.length} staff accounts`)}</p>
+        {filteredUsers.length === 0 ? (
+          <EmptyState title={t('কোনো স্টাফ মেলেনি', 'No matching staff')} description={t('অন্য নাম বা রোল দিয়ে খুঁজুন।', 'Try a different name, username, or role.')} />
+        ) : (
+          <ul className="divide-y divide-border rounded-xl border border-border">
+            {filteredUsers.map((user) => {
+              const name = (bn ? user.displayNameBn : user.displayNameEn) || user.displayNameBn || user.username;
+              const locked = Boolean(user.lockedUntilIso && Date.parse(user.lockedUntilIso) > Date.now());
+              const self = user.userId === currentUserId;
+              return (
+                <li key={user.userId} className="grid min-w-0 gap-3 p-3.5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-center sm:p-4">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border bg-surface font-bold text-ink">{Array.from(name)[0]?.toLocaleUpperCase(locale)}</span>
+                    <div className="min-w-0 wrap-anywhere">
+                      <h3 className="font-semibold text-ink">{name}</h3>
+                      <p className="text-xs text-muted">@{user.username}{self && ` · ${t('আপনি', 'You')}`}</p>
+                      <p className="mt-1 text-xs font-semibold text-ink">{roleName(user.roleSlug)}</p>
+                    </div>
+                  </div>
+                  <div className="min-w-0 space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      <Badge status={user.isActive ? 'success' : 'danger'}>{user.isActive ? t('সক্রিয়', 'Active') : t('নিষ্ক্রিয়', 'Inactive')}</Badge>
+                      {locked && <Badge status="danger">{t('লক করা', 'Locked')}</Badge>}
+                      {user.mustChangePassword && <Badge status="warning">{t('পাসওয়ার্ড বদল বাকি', 'Password change pending')}</Badge>}
+                      <Badge status={user.totpEnrolled ? 'success' : user.require2fa ? 'warning' : 'neutral'}>
+                        {user.totpEnrolled ? t('2FA চালু', '2FA enrolled') : user.require2fa ? t('2FA সেটআপ বাকি', '2FA setup pending') : t('2FA বন্ধ', '2FA off')}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-muted">{t('সর্বোচ্চ ছাড়', 'Discount cap')}: <span className="font-mono text-ink">{percent(user.maxDiscountBp)}</span></p>
+                  </div>
+                  <div className="flex flex-wrap gap-2 md:justify-end">
+                    <Button size="sm" variant="outline" className="min-h-11" onClick={() => openEditDrawer(user)} leftIcon={<Edit3 className="size-4" aria-hidden="true" />} aria-label={`${t('অ্যাকাউন্ট পরিচালনা করুন', 'Manage account')} @${user.username}`}>
+                      {t('অ্যাকাউন্ট পরিচালনা', 'Manage account')}
+                    </Button>
+                    {(locked || user.failedLoginAttempts > 0) && <Button size="sm" variant="outline" className="min-h-11" onClick={() => requestSecurityAction(user, 'unlock_account')} leftIcon={<Unlock className="size-4" aria-hidden="true" />}>
+                      {t('আনলক', 'Unlock')}
+                    </Button>}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </Card>
+      </div>}
 
-      {/* 5. Immutable Append-Only Audit Log Viewer */}
+      {isSuperAdmin && <div id="rbac-panel-audit" role="tabpanel" aria-labelledby="rbac-tab-audit" hidden={view !== 'audit'}>
       <Card surface="bg" padding="md" className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
           <div className="flex flex-wrap items-center gap-2">
             <FileText className="w-4 h-4 text-muted" aria-hidden="true" />
             <h2 className="text-base font-bold text-ink">
               {t(
-                'অপরিবর্তনীয় অডিট লগ (Immutable Append-Only Audit Log)',
-                'Immutable Append-Only Audit Log'
+                'সাম্প্রতিক অডিট লগ',
+                'Recent audit log'
               )}
             </h2>
             <Badge status="info">
-              <LocalizedText source="DELETE / UPDATE BLOCKED" area="admin" />
+              {t('শুধু পড়ার জন্য', 'Read only')}
             </Badge>
           </div>
 
@@ -1447,6 +1199,7 @@ export function UsersRbacPanel({
           </div>
         </div>
 
+        <p className="text-xs text-muted">{t('ওয়ার্কস্পেস সর্বশেষ ১০০টি অডিট ইভেন্ট পর্যন্ত দেখায়।', 'The workspace shows up to the 100 most recent audit events.')}</p>
         {filteredAuditLogs.length === 0 ? (
           <EmptyState
             title={t('কোনো অডিট লগ পাওয়া যায়নি', 'No matching audit logs')}
@@ -1456,7 +1209,7 @@ export function UsersRbacPanel({
             )}
           />
         ) : (
-          <div tabIndex={0} role="region" className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-surface text-xs max-h-[420px] overflow-y-auto">
+          <div tabIndex={0} role="region" aria-label={t('অডিট ইভেন্ট', 'Audit events')} className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-surface text-xs max-h-[420px] overflow-y-auto">
             {filteredAuditLogs.map((log) => (
               <div
                 key={log.id}
@@ -1464,14 +1217,14 @@ export function UsersRbacPanel({
               >
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono font-bold text-[11px] px-1.5 py-0.5 rounded-[var(--radius-sm)] border border-border bg-surface text-ink">
+                    <span className="font-mono font-bold text-[11px] wrap-anywhere px-1.5 py-0.5 rounded-[var(--radius-sm)] border border-border bg-surface text-ink">
                       {log.actionCode}
                     </span>
                     <span className="text-ink">{log.summaryBn}</span>
                   </div>
                 </div>
-                <div className="font-mono text-muted text-[11px] tabular-nums shrink-0">
-                  @{log.actorUsername} ({log.actorRole}) ·{' '}
+                <div className="text-muted text-xs tabular-nums wrap-anywhere">
+                  @{log.actorUsername} · {roleName(log.actorRole)} ·{' '}
                   {formatLocaleDateTime(log.createdAt, locale)}
                 </div>
               </div>
@@ -1480,11 +1233,18 @@ export function UsersRbacPanel({
         )}
       </Card>
 
-      {/* 6. Edit User Profile, Role, Permissions & Password Drawer */}
+      </div>}
+
+      {/* Edit staff account */}
       <ResponsiveSheet
-        open={Boolean(editingUser)}
+        open={isSuperAdmin && Boolean(editingUser)}
         onOpenChange={(open) => {
-          if (!open) setEditingUser(null);
+          if (!open && !savingEditUser && !savingEditPassword) {
+            setEditingUser(null);
+            setEditNewPassword('');
+            setEditConfirmPassword('');
+            setEditAdminTotp('');
+          }
         }}
         size="wide"
         title={
@@ -1497,7 +1257,7 @@ export function UsersRbacPanel({
         }
         description={
           editingUser
-            ? `${editingUser.displayNameBn} (${editingUser.roleSlug})`
+            ? `${(bn ? editingUser.displayNameBn : editingUser.displayNameEn) || editingUser.displayNameBn} · ${roleName(editingUser.roleSlug)}`
             : undefined
         }
       >
@@ -1533,12 +1293,12 @@ export function UsersRbacPanel({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Input
-                  label={t('ইমেইল (পাসওয়ার্ড রিসেট) *', 'Email (password recovery) *')}
+                  label={t('ইমেইল (পাসওয়ার্ড রিকভারি)', 'Email (password recovery)')}
                   type="email"
                   value={editEmail}
                   onChange={(e) => setEditEmail(e.target.value)}
                   placeholder="staff@example.com"
-                  required
+                  required={Boolean(editingUser.email)}
                 />
                 <Input
                   label={t('মোবাইল নম্বর', 'Mobile number')}
@@ -1566,7 +1326,7 @@ export function UsersRbacPanel({
                   >
                     {staffRoles.map((r) => (
                       <option key={r.roleSlug} value={r.roleSlug}>
-                        {bn ? `${r.nameBn} (${r.roleSlug})` : `${r.nameEn} (${r.roleSlug})`}
+                        {roleName(r.roleSlug)}
                       </option>
                     ))}
                   </select>
@@ -1735,16 +1495,16 @@ export function UsersRbacPanel({
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => void handleQuickSecurityAction(editingUser, 'reset_password')}
+                    onClick={() => requestSecurityAction(editingUser, 'reset_password')}
                   >
-                    {t('১-কালীন টেম্প পাসওয়ার্ড তৈরি', 'Generate 1-Time Temp Pass')}
+                    {t('পাসওয়ার্ড রিসেট', 'Reset password')}
                   </Button>
                   {editingUser.totpEnrolled && (
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => void handleQuickSecurityAction(editingUser, 'reset_2fa')}
+                      onClick={() => requestSecurityAction(editingUser, 'reset_2fa')}
                     >
                       {t('2FA রিসেট', 'Reset 2FA')}
                     </Button>

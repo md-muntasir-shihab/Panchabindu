@@ -259,7 +259,7 @@ async function main() {
   const pageErrors = [];
   const failedResponses = [];
 
-  const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined, args: ['--no-sandbox'] });
   try {
     // 1. Auth screen + staff rejection + Axe on Login
     {
@@ -298,6 +298,9 @@ async function main() {
 
       await loginVendor(page, server.baseUrl);
       loggedIn = true;
+      await page.getByText('Available to withdraw', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'View earnings' }).click();
+      await page.getByRole('tab', { name: /Escrow & Payouts/ }).waitFor();
       // Fail loudly on navigation drift instead of timing out on a locator later.
       for (const name of HEADER_TABS) {
         assert.equal(

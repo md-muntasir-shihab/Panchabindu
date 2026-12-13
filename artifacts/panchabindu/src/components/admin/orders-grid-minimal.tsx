@@ -649,7 +649,7 @@ export function OrdersGridMinimal({
                 {bn ? 'কল বাকি' : 'Pending Call'}
               </option>
               <option value="VERIFY_BKASH_TRX">
-                {bn ? 'বিকাশ যাচাই বাকি' : 'Verify bKash'}
+                {bn ? 'পেমেন্ট যাচাই বাকি' : 'Verify payment'}
               </option>
               <option value="COLLECT_MANDATORY_ADVANCE">
                 {bn ? 'অগ্রিম বাকি' : 'Advance Due'}
@@ -663,18 +663,22 @@ export function OrdersGridMinimal({
               <option value="READY_TO_BOOK_COURIER">
                 {bn ? 'কুরিয়ার যুক্ত করা বাকি' : 'Needs Courier'}
               </option>
+              <option value="HANDOVER_TO_COURIER">{bn ? 'কুরিয়ারে হস্তান্তর' : 'Courier handover'}</option>
+              <option value="SHIP_OVERDUE">{bn ? 'পাঠাতে দেরি হচ্ছে' : 'Overdue shipments'}</option>
+              <option value="AWAITING_COD_REMITTANCE">{bn ? 'সিওডি জমা বাকি' : 'COD settlement'}</option>
               <option value="PROCESS_PENDING_RETURN">
                 {bn ? 'রিটার্ন প্রক্রিয়াধীন' : 'Pending Return'}
               </option>
             </select>
 
-            {(stageFilter !== 'all' || queueFilter !== 'ALL' || searchQuery.trim()) && (
+            {(stageFilter !== 'all' || queueFilter !== 'ALL' || orderDate || searchQuery.trim()) && (
               <button
                 type="button"
                 onClick={() => {
                   onStageFilterChange('all');
                   onQueueFilterChange('ALL');
                   onSearchQueryChange('');
+                  onOrderDateChange('');
                 }}
                 className="min-h-[38px] px-2.5 text-xs text-muted hover:text-ink underline whitespace-nowrap shrink-0 cursor-pointer"
               >

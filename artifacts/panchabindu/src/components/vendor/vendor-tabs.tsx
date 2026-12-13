@@ -40,7 +40,6 @@ import type {
 } from '@/lib/vendor/vendor-types';
 import type { VendorTabKey } from '@/components/vendor/vendor-client';
 import {
-  formatBp,
   formatCommissionDate,
 } from '@/lib/vendor/commission-history';
 import { CommissionHistoryTab } from '@/components/vendor/commission-history-tab';
@@ -215,6 +214,8 @@ function resolveVendorVisibility(workspace: VendorWorkspaceDTO) {
 
 export function DashboardTab({
   workspace,
+  onNavigate,
+  onOpenPayout,
   t,
   num,
   money,
@@ -261,17 +262,37 @@ export function DashboardTab({
   const totalOwed =
     escrow.totalOwedPoisha ??
     escrow.pendingPoisha + escrow.lockedPoisha + escrow.withdrawablePoisha + (escrow.payoutHoldPoisha ?? 0);
+  const canRequest = workspace.capabilities.canRequestPayout && escrow.withdrawablePoisha >= rules.minPayoutRequestPoisha;
 
   return (
     <div className="space-y-5">
       <SectionHead
-        title={t('ভেন্ডর ড্যাশবোর্ড ও সার্বিক হিসাব', 'Vendor Accounting Overview')}
+        title={t('ভেন্ডর ড্যাশবোর্ড', 'Vendor Dashboard')}
         desc={t(
-          'স্টোর ইনভেন্টরি থেকে শুরু করে অর্ডার, কমিশন, এসক্রো ও পেআউট — সব হিসাব-নিকাশ এখানে শুধু দেখার জন্য প্রদর্শিত।',
-          'Complete read-only accounting from store inventory valuation to orders, commissions, escrow, and payouts.'
+          'কত টাকা তুলতে পারবেন, কতটা লক আছে আর কোন কাজে নজর দিতে হবে—এক নজরে।',
+          'See what you can withdraw, what is still on hold, and what needs attention.'
         )}
-        right={<Badge status="neutral">{t('শুধু দেখার জন্য (Read-only)', 'Read-only Overview')}</Badge>}
       />
+
+      <div className="grid min-w-0 gap-px overflow-hidden rounded-[var(--radius-md)] border border-border bg-border sm:grid-cols-[1.3fr_1fr]">
+        <div className="min-w-0 bg-ink p-4 text-bg sm:p-6">
+          <p className="text-sm font-semibold">{t('এখন উত্তোলনযোগ্য', 'Available to withdraw')}</p>
+          <p className="mt-1 break-words text-3xl font-bold tabular-nums sm:text-4xl">{money(escrow.withdrawablePoisha)}</p>
+          <p className="mt-2 text-xs">{t('সর্বনিম্ন পেআউট', 'Minimum payout')}: {money(rules.minPayoutRequestPoisha)}</p>
+          {canRequest && onOpenPayout && <button type="button" onClick={onOpenPayout} className="mt-4 min-h-11 rounded-[var(--radius-sm)] bg-bg px-3 py-2 text-sm font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bg">{t('পেআউট অনুরোধ করুন', 'Request payout')}</button>}
+        </div>
+        <div className="min-w-0 space-y-3 bg-surface p-4 sm:p-6">
+          <h3 className="text-sm font-bold text-ink">{t('টাকা কোন ধাপে আছে', 'Where your money is')}</h3>
+          <dl className="space-y-2 text-sm">
+            {[
+              [t('ডেলিভারি বাকি', 'Awaiting delivery'), escrow.pendingPoisha],
+              [t('এসক্রোতে লক', 'Locked in escrow'), escrow.lockedPoisha],
+              [t('পেআউটের জন্য রাখা', 'Reserved for payout'), escrow.payoutHoldPoisha],
+            ].map(([label, value]) => <div key={label} className="flex flex-wrap justify-between gap-x-2 border-b border-border pb-1.5"><dt className="text-muted">{label}</dt><dd className="font-bold tabular-nums text-ink">{money(Number(value ?? 0))}</dd></div>)}
+          </dl>
+          {onNavigate && <Button size="sm" variant="outline" onClick={() => onNavigate('earnings')}>{t('আয়ের হিসাব দেখুন', 'View earnings')}</Button>}
+        </div>
+      </div>
 
       {/* Primary Financial KPIs */}
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
@@ -290,17 +311,17 @@ export function DashboardTab({
           hint={
             commissionTotals && vis.canViewCommissionDetails
               ? t(
-                  `কমিশন: ${money(commissionTotals.commissionPoisha)}`,
-                  `Commission: ${money(commissionTotals.commissionPoisha)}`
+                  `নিট প্ল্যাটফর্ম আয়: ${money(commissionTotals.commissionPoisha)}`,
+                  `Net platform amount: ${money(commissionTotals.commissionPoisha)}`
                 )
               : t('সমস্ত বিক্রি থেকে প্রাপ্য', 'Lifetime vendor earnings')
           }
           icon={<Coins className="h-4 w-4" aria-hidden="true" />}
         />
         <Kpi
-          label={t('মোট পরিশোধিত', 'Total Paid')}
+          label={t('মোট নিষ্পত্তি (চার্জসহ)', 'Gross settled')}
           value={money(escrow.totalPaidPoisha ?? 0)}
-          hint={t('এ পর্যন্ত প্রাপ্ত পেআউট', 'Disbursed payouts so far')}
+          hint={t('পেআউটে ব্যালেন্স থেকে কাটা মোট', 'Total deducted from your balance for paid payouts')}
           tone={(escrow.totalPaidPoisha ?? 0) > 0 ? 'positive' : 'neutral'}
           icon={<BadgeCheck className="h-4 w-4" aria-hidden="true" />}
         />
@@ -1535,14 +1556,14 @@ export function EarningsTab({
       {/* Unified Financial Summary KPIs across Escrow & Commission */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
         <Kpi label={t('মোট আয়', 'Total Earned')} value={money(escrow.totalEarnedPoisha ?? 0)} />
-        <Kpi label={t('মোট পরিশোধিত', 'Total Paid')} value={money(escrow.totalPaidPoisha ?? 0)} tone="positive" />
+        <Kpi label={t('মোট নিষ্পত্তি (চার্জসহ)', 'Gross settled')} value={money(escrow.totalPaidPoisha ?? 0)} tone="positive" />
         <Kpi label={t('মোট পাওনা বাকি', 'Total Owed')} value={money(escrow.totalOwedPoisha ?? 0)} tone="positive" />
         <Kpi
-          label={t('মোট কমিশন', 'Commission')}
+          label={t('নিট প্ল্যাটফর্ম আয়', 'Net platform amount')}
           value={vis.canViewCommissionDetails && commissionTotals ? money(commissionTotals.commissionPoisha) : '—'}
           hint={
             vis.canViewCommissionDetails && commissionTotals
-              ? formatBp(commissionTotals.effectiveCommissionBp, bn ? 'bn' : 'en')
+              ? t('ছাড়ের পর, পেআউট চার্জ নয়', 'After discounts, not a payout charge')
               : t('অ্যাডমিন নিয়ন্ত্রিত', 'Admin controlled')
           }
         />
@@ -1675,14 +1696,18 @@ export function EarningsTab({
                         )}
                         <span className="ml-auto font-mono font-bold tabular-nums text-ink">{money(payout.requestedAmountPoisha)}</span>
                       </div>
-                      <p className="font-mono text-[11px] text-muted tabular-nums">
+                      <p className="break-words text-[11px] text-muted tabular-nums">
                         {payout.payoutMethodBn} · {payout.payoutAccountMasked} ·{' '}
                         {formatShortDate(payout.resolvedAt ?? payout.requestedAt, bn)}
                         {payout.paymentTrxId ? ` · TrxID: ${payout.paymentTrxId}` : ''}
-                        {payout.status === 'paid' && typeof payout.netPaidPoisha === 'number'
-                          ? ` · ${t('চার্জ', 'Fee')}: ${money(payout.feePoisha ?? 0)} · ${t('নিট প্রাপ্তি', 'Net')}: ${money(payout.netPaidPoisha)}`
-                          : ''}
                       </p>
+                      {payout.status === 'paid' && (
+                        <dl className="grid grid-cols-2 gap-2 border-t border-border pt-2 text-xs tabular-nums sm:grid-cols-3">
+                          <div><dt className="text-muted">{t('ব্যালেন্স থেকে কাটা', 'Gross settled')}</dt><dd className="font-semibold">{money(payout.requestedAmountPoisha)}</dd></div>
+                          <div><dt className="text-muted">{t('রেকর্ড করা চার্জ', 'Recorded provider fee')}</dt><dd className="font-semibold">{money(payout.feePoisha ?? 0)}</dd></div>
+                          <div><dt className="text-muted">{t('নিট প্রাপ্তি', 'Net received')}</dt><dd className="font-semibold">{money(payout.netPaidPoisha)}</dd></div>
+                        </dl>
+                      )}
                       {payout.noteBn && <p className="text-[11px] text-muted">{t('নোট', 'Note')}: {payout.noteBn}</p>}
                       {isSafeProofHref(payout.proofUrl) && (
                         <p className="text-[11px]">

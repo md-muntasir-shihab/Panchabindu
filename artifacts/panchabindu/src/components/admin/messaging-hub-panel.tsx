@@ -90,6 +90,7 @@ export interface MessagingHubPanelProps {
   isSuperAdmin: boolean;
   initialSubTab?: MessagingHubSubTab;
   initialInquiryId?: string | null;
+  openUnreadOnly?: boolean;
   /** Compose pre-fill requested from the order screens (order → message flows here). */
   logsCompose?: { phone: string; text: string } | null;
   inquiries: CustomerInquiryRecord[];
@@ -344,6 +345,7 @@ export function MessagingHubPanel({
   isSuperAdmin,
   initialSubTab = 'customer',
   initialInquiryId = null,
+  openUnreadOnly = false,
   logsCompose = null,
   inquiries,
   users,
@@ -369,9 +371,9 @@ export function MessagingHubPanel({
 
   // Customer inbox state
   const [customerSearch, setCustomerSearch] = React.useState('');
-  const [customerStatusFilter, setCustomerStatusFilter] = React.useState<'all' | InquiryStatus>('all');
+  const [customerStatusFilter, setCustomerStatusFilter] = React.useState<'all' | InquiryStatus>(openUnreadOnly ? 'unread' : 'all');
   const [selectedInquiryId, setSelectedInquiryId] = React.useState<string | null>(
-    initialInquiryId ?? inquiries[0]?.id ?? null
+    initialInquiryId ?? (openUnreadOnly ? inquiries.find((item) => item.status === 'unread') : inquiries[0])?.id ?? null
   );
 
   // Vendor inbox state
@@ -936,6 +938,7 @@ export function MessagingHubPanel({
                   key={k}
                   type="button"
                   onClick={() => setCustomerStatusFilter(k)}
+                  aria-pressed={customerStatusFilter === k}
                   className={`min-h-[44px] px-3 rounded-[var(--radius-md)] border transition-colors ${
                     customerStatusFilter === k
                       ? 'bg-ink text-bg border-ink font-medium'

@@ -16,6 +16,8 @@ import { ApiRequest as NextRequest, ApiResponse as NextResponse } from '@/src/li
 import { canExecuteWorkspaceAction } from '@/src/lib/security/workspace-policy';
 import { cryptoRandomInt } from '@/src/lib/security/secure-id';
 import { z } from 'zod';
+import { SALES_UNITS } from '@/src/lib/storefront/sales-unit';
+import { dayKeyDhaka } from '@/src/lib/analytics/analytics-maintenance';
 import {
   adminResetUserSecurity,
   appendImmutableAuditLog,
@@ -92,6 +94,7 @@ import {
 import {
   generateCourierBulkExport,
   generateSystemBackupSnapshot,
+  getModeratedReviewsList,
   getPhase6WorkspaceOverview,
   moderateProductReview,
   parseAndReconcileCourierRemittanceCsv,
@@ -177,8 +180,9 @@ async function handleGET(req: NextRequest) {
   const p4c = readPhase4CStore();
   const adminStore = readAdminStore();
   const erpState = readErpState();
-  const isVendor = snapshot.currentUser.roleSlug !== 'super_admin'; // Sensitive aggregates are admin-only.
   const isSuperAdmin = snapshot.currentUser.roleSlug === 'super_admin';
+  const canReadMarketingFinance = snapshot.currentUser.roleSlug === 'marketing_manager' &&
+    hasModulePermission(ctx, 'expenses', 'read');
 
   return NextResponse.json({
     ...snapshot,
@@ -229,15 +233,15 @@ async function handleGET(req: NextRequest) {
     // Two-page PDF design + courier configuration: super admin only.
     printConfigV2: isSuperAdmin ? readPrintDesignSettings() : undefined,
     courierConfigs: isSuperAdmin ? listCourierConfigs() : [],
-    // Packaging workflow is internal; vendors never receive it.
-    orderPackagingRecords: isVendor ? [] : (p4b.orderPackagingRecords ?? []),
-    districtRates: isVendor ? [] : getAllDistrictDeliveryRatesWithOverrides(),
-    courier360: isVendor ? [] : computeCourier360Summary(),
-    manualCourierParcels: isVendor ? [] : (p4b.manualCourierParcels ?? []),
-    courierAccountsSummary: isVendor ? null : computeManualCourierAccountsSummary(),
-    pickupBatches: isVendor ? [] : p4b.pickupBatches,
-    remittanceLedger: isVendor ? [] : p4b.courierRemittanceLedger,
-    courierClaims: isVendor ? [] : p4b.courierClaims,
+    // Company-wide courier and finance records remain Super Admin only.
+    orderPackagingRecords: isSuperAdmin ? (p4b.orderPackagingRecords ?? []) : [],
+    districtRates: isSuperAdmin ? getAllDistrictDeliveryRatesWithOverrides() : [],
+    courier360: isSuperAdmin ? computeCourier360Summary() : [],
+    manualCourierParcels: isSuperAdmin ? (p4b.manualCourierParcels ?? []) : [],
+    courierAccountsSummary: isSuperAdmin ? computeManualCourierAccountsSummary() : null,
+    pickupBatches: isSuperAdmin ? p4b.pickupBatches : [],
+    remittanceLedger: isSuperAdmin ? p4b.courierRemittanceLedger : [],
+    courierClaims: isSuperAdmin ? p4b.courierClaims : [],
     vendorEscrow: ctx && isSuperAdmin
       ? getVendorEscrowOverviewForActor(ctx)
       : {
@@ -253,20 +257,17 @@ async function handleGET(req: NextRequest) {
     // super-admin-only Product 360 aggregate.
     stockIntakeVariants: ctx ? computeStockIntakeVariants(ctx) : [],
     moneyMapPnl:
-      ctx && !isVendor ? computeFinancialMoneyMapAndPnl(ctx) : null,
-    expenses: isVendor
-      ? []
-      : isSuperAdmin
-      ? p4c.expenses
-      : p4c.expenses.filter((e) => e.category === 'ad_spend'),
-    promoCodes: isVendor ? [] : erpState.promoCodes,
-    blacklistedPhones: isVendor ? {} : adminStore.blacklistedPhones,
-    messageTemplates: isVendor ? [] : p4c.messageTemplates,
-    messageLogs: isVendor ? [] : p4c.messageLogs,
+      ctx && (isSuperAdmin || canReadMarketingFinance) ? computeFinancialMoneyMapAndPnl(ctx) : null,
+    expenses: isSuperAdmin ? p4c.expenses : canReadMarketingFinance
+      ? p4c.expenses.filter((e) => e.category === 'ad_spend') : [],
+    promoCodes: isSuperAdmin ? erpState.promoCodes : [],
+    blacklistedPhones: isSuperAdmin ? adminStore.blacklistedPhones : {},
+    messageTemplates: isSuperAdmin ? p4c.messageTemplates : [],
+    messageLogs: isSuperAdmin ? p4c.messageLogs : [],
     automationKillSwitchActive: p4c.automationKillSwitchActive,
-    automationRules: isVendor ? [] : p4c.automationRules,
-    automationLogs: isVendor ? [] : p4c.automationLogs,
-    sheetsSyncHistory: isVendor ? [] : p4c.sheetsSyncHistory,
+    automationRules: isSuperAdmin ? p4c.automationRules : [],
+    automationLogs: isSuperAdmin ? p4c.automationLogs : [],
+    sheetsSyncHistory: isSuperAdmin ? p4c.sheetsSyncHistory : [],
     maskedCredentials: isSuperAdmin ? getMaskedCredentialsList() : [],
     notificationEmailSettings: isSuperAdmin ? getNotificationEmailSettings() : null,
     notificationEmailLogs: isSuperAdmin ? getRecentNotificationEmailLogs(8) : [],
@@ -282,6 +283,11 @@ async function handleGET(req: NextRequest) {
     // Phase 7 Self-Service Vendor Portal, Flash Campaigns & Executive Accounting
     phase7Overview: ctx && isSuperAdmin ? getPhase7WorkspaceOverview(ctx) : null,
     // Product Studio and Catalog Management
+    canModerateProductReviews: canExecuteWorkspaceAction(ctx, 'moderate_product_review'),
+    // Staff moderation must not unlock the broader Phase 6 CRM and reporting payload.
+    moderatedReviews: !isSuperAdmin && canExecuteWorkspaceAction(ctx, 'moderate_product_review')
+      ? getModeratedReviewsList()
+      : undefined,
     categories: erpState.categories,
     vendors: isSuperAdmin ? p4b.vendors : [],
     vendorSupportTickets: isSuperAdmin
@@ -851,19 +857,19 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
       'storefront',
       'general',
     ]),
-    campaignName: z.string().min(1),
-    amountPoisha: z.number().int().min(100),
-    expenseDate: z.string().optional(),
+    campaignName: z.string().trim().min(1).max(160),
+    amountPoisha: z.number().int().min(100).max(Number.MAX_SAFE_INTEGER),
+    expenseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     isRecurring: z.boolean().optional(),
-    noteBn: z.string().min(2),
-  }),
+    noteBn: z.string().trim().min(2).max(1000),
+  }).strict(),
   z.object({
     operation: z.literal('upsert_promo_code'),
-    code: z.string().min(3),
+    code: z.string().trim().min(3).max(64),
     discountType: z.enum(['percentage_bp', 'fixed_poisha']),
     value: z.number().int().min(1),
     minOrderSubtotalPoisha: z.number().int().min(0),
-    maxDiscountCapPoisha: z.number().int().nullable().optional(),
+    maxDiscountCapPoisha: z.number().int().min(1).nullable().optional(),
     isActive: z.boolean(),
   }),
   z.object({
@@ -1112,6 +1118,16 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     forcePromoteAllLocked: z.boolean().optional(),
   }),
   z.object({
+    operation: z.literal('release_order_escrow_early'),
+    earlyRelease: z.object({
+      vendorId: z.string().trim().min(1).max(64),
+      orderNo: z.string().trim().min(1).max(80),
+      expectedAmountPoisha: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+      reasonBn: z.string().trim().min(10).max(400),
+      totpCode: z.string().regex(/^\d{6}$/).optional(),
+    }).strict(),
+  }).strict(),
+  z.object({
     operation: z.literal('upsert_supplier_offer'),
     variantId: z.string().min(1),
     vendorId: z.string().min(1),
@@ -1150,12 +1166,12 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
   }),
   z.object({
     operation: z.literal('execute_customer_refund'),
-    orderNo: z.string().min(1),
+    orderNo: z.string().trim().min(1).max(64),
     refundChannel: z.enum(['bkash_manual', 'bank_transfer']),
     refundAmountPoisha: z.number().int().min(100),
     vendorClawbackPoisha: z.number().int().min(0).optional(),
-    refundTrxId: z.string().min(4),
-    reasonBn: z.string().min(3),
+    refundTrxId: z.string().trim().min(4).max(100),
+    reasonBn: z.string().trim().min(3).max(1000),
   }),
   // Product & Category Studio Operations
   z.object({
@@ -1214,6 +1230,8 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
         )
         .min(1, 'কমপক্ষে একটি ভ্যারিয়েন্ট থাকা আবশ্যক।')
         .max(50),
+      salesUnit: z.enum(SALES_UNITS).optional(),
+      salesUnitLabel: z.string().trim().max(32).refine((value) => !/[\u0000-\u001f\u007f]/u.test(value)).optional(),
     }).strict(),
   }).strict(),
   z.object({
@@ -1875,7 +1893,7 @@ async function handlePOST(req: NextRequest) {
         campaignName: payload.campaignName,
         amountPoisha: payload.amountPoisha,
         expenseDate:
-          payload.expenseDate ?? new Date().toISOString().slice(0, 10),
+          payload.expenseDate ?? dayKeyDhaka(Date.now()),
         isRecurring: payload.isRecurring ?? false,
         noteBn: payload.noteBn,
       });
@@ -2090,11 +2108,8 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json(res, { status: res.success ? 201 : 400 });
     }
 
-    if (payload.operation === 'promote_matured_escrow') {
-      const res = promoteMaturedEscrowEntriesBatch(
-        ctx,
-        Boolean(payload.forcePromoteAllLocked)
-      );
+    if (payload.operation === 'release_order_escrow_early') {
+      const res = promoteMaturedEscrowEntriesBatch(ctx, false, payload.earlyRelease);
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }
 

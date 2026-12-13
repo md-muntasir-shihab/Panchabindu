@@ -326,15 +326,11 @@ async function runFullAdminSweep() {
       }
 
       if (tab.key === 'users_and_rbac') {
-        const resetBtn = page.locator('main table button').filter({ hasText: /^(Reset password|পাসওয়ার্ড রিসেট)$/i }).first();
-        if (await resetBtn.isVisible().catch(() => false)) {
-          await resetBtn.click();
-          const dialog = page.locator('[role="dialog"]').last();
-          await dialog.waitFor({ state: 'visible', timeout: 5000 });
-          const cancelBtn = dialog.locator('button').filter({ hasText: /^(Cancel|বাতিল)$/i }).first();
-          await cancelBtn.click();
-          await page.waitForTimeout(200);
-        }
+        await page.getByRole('button', { name: /^(Manage account|অ্যাকাউন্ট পরিচালনা করুন) @/ }).first().click();
+        await page.getByRole('dialog').getByRole('button', { name: /^(Reset password|পাসওয়ার্ড রিসেট)$/ }).click();
+        const dialog = page.getByRole('dialog', { name: /Reset password for|পাসওয়ার্ড রিসেট করুন/ });
+        await dialog.getByRole('button', { name: /^(Cancel|বাতিল)$/ }).click();
+        await dialog.waitFor({ state: 'hidden' });
       }
 
       if (tab.axe) {

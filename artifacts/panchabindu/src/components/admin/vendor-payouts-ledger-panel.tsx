@@ -31,7 +31,6 @@ import {
   ShieldAlert,
   Wallet,
   XCircle,
-  Zap,
 } from 'lucide-react';
 import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
 import { formatPoishaToBdt } from '@/lib/money';
@@ -59,6 +58,7 @@ export type PayoutsLedgerSubTab = 'register' | 'ledger' | 'returns';
 export interface VendorPayoutsLedgerPanelProps {
   locale: 'bn' | 'en';
   isSuperAdmin: boolean;
+  currentUserRequiresTotp?: boolean;
   initialSubTab?: PayoutsLedgerSubTab;
   initialVendorFilter?: string | null;
   initialStatusFilter?: 'all' | AdminPayoutStatus;
@@ -154,25 +154,10 @@ function fmtDateTime(iso: string | null | undefined, locale: 'bn' | 'en'): strin
   });
 }
 
-function computeChannelFeePoisha(
-  grossPoisha: number,
-  channel: 'bkash_merchant' | 'personal_send' | 'bank_beftn'
-): { feePoisha: number; netPoisha: number } {
-  if (grossPoisha <= 0) return { feePoisha: 0, netPoisha: 0 };
-  if (channel === 'bkash_merchant') {
-    const fee = Math.round((grossPoisha * 185) / 10000);
-    return { feePoisha: fee, netPoisha: Math.max(0, grossPoisha - fee) };
-  }
-  if (channel === 'personal_send') {
-    const fee = 1000 + Math.round((grossPoisha * 185) / 10000);
-    return { feePoisha: fee, netPoisha: Math.max(0, grossPoisha - fee) };
-  }
-  return { feePoisha: 0, netPoisha: grossPoisha };
-}
-
 export function VendorPayoutsLedgerPanel({
   locale,
   isSuperAdmin,
+  currentUserRequiresTotp = false,
   initialSubTab,
   initialVendorFilter,
   initialStatusFilter,
@@ -224,9 +209,10 @@ export function VendorPayoutsLedgerPanel({
   const [createVendorId, setCreateVendorId] = React.useState(initialVendorFilter ?? '');
   const [createAmount, setCreateAmount] = React.useState('');
   const [createFee, setCreateFee] = React.useState('0');
-  const [feeEstimatorChannel, setFeeEstimatorChannel] = React.useState<
-    'bkash_merchant' | 'personal_send' | 'bank_beftn'
-  >('bkash_merchant');
+  const [releaseOrderNo, setReleaseOrderNo] = React.useState('');
+  const [releaseReason, setReleaseReason] = React.useState('');
+  const [releaseTotp, setReleaseTotp] = React.useState('');
+  const [releaseConfirmedAmount, setReleaseConfirmedAmount] = React.useState<number | null>(null);
   const [createMethod, setCreateMethod] = React.useState('বিকাশ (bKash)');
   const [createSenderAcc, setCreateSenderAcc] = React.useState('');
   const [createReceiverAcc, setCreateReceiverAcc] = React.useState('');
@@ -237,7 +223,6 @@ export function VendorPayoutsLedgerPanel({
     const d = new Date();
     return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
   });
-  const [createAutoCredit, setCreateAutoCredit] = React.useState(false);
   const [createError, setCreateError] = React.useState<string | null>(null);
 
   // Escrow Ledger Tab State
@@ -275,7 +260,11 @@ export function VendorPayoutsLedgerPanel({
   const [retAlreadyPaidOut, setRetAlreadyPaidOut] = React.useState(false);
 
   // Sync deep-links from Notifications or 360° Vendor Profile
+  const payoutDeepLink = JSON.stringify([initialSubTab, initialVendorFilter, initialStatusFilter, openCreateMode]);
+  const appliedPayoutDeepLink = React.useRef<string | null>(null);
   React.useEffect(() => {
+    if (appliedPayoutDeepLink.current === payoutDeepLink) return;
+    appliedPayoutDeepLink.current = payoutDeepLink;
     if (initialSubTab) setSubTab(initialSubTab);
     if (initialStatusFilter) setStatusFilter(initialStatusFilter);
     if (initialVendorFilter) {
@@ -301,6 +290,7 @@ export function VendorPayoutsLedgerPanel({
     initialVendorFilter,
     onConsumeDeepLink,
     openCreateMode,
+    payoutDeepLink,
     vendorsEscrow,
   ]);
 
@@ -378,7 +368,7 @@ export function VendorPayoutsLedgerPanel({
           onNotify(payload.errorBn ?? t('কাজটি সম্পন্ন হয়নি।', 'Action failed.'), 'error');
           return false;
         }
-        onNotify(payload.batch?.summaryBn ?? successMsg, 'success');
+        onNotify(successMsg, 'success');
         await refreshAll();
         return true;
       } catch {
@@ -483,7 +473,13 @@ export function VendorPayoutsLedgerPanel({
 
   const totals = data.totals;
   const parsedCreateAmount = parseTaka(createAmount) ?? 0;
-  const feePreview = computeChannelFeePoisha(parsedCreateAmount, feeEstimatorChannel);
+  const parsedCreateFee = parseTaka(createFee.trim() || '0');
+  const lockedOrders = new Map<string, number>();
+  for (const entry of ledgerEntries) {
+    if (entry.vendorId !== activeEscrowVendor?.profile.vendorId || entry.escrowBucket !== 'locked' || !entry.orderNo) continue;
+    lockedOrders.set(entry.orderNo, (lockedOrders.get(entry.orderNo) ?? 0) + entry.amountPoisha);
+  }
+  const releaseAmount = lockedOrders.get(releaseOrderNo) ?? 0;
 
   return (
     <section className="space-y-5">
@@ -501,10 +497,10 @@ export function VendorPayoutsLedgerPanel({
                 descriptionEn="Complete vendor financial settlement engine: payout request approval, direct bKash/Bank payment with TrxID, 7-day post-delivery escrow maturity, and 4-way return fault attribution."
                 whereItWorksBn="১. পেআউট রেজিস্টার ও নিষ্পত্তি: ভেন্ডর পেআউট অনুরোধ অনুমোদন (Approve), পরিশোধ (Mark Paid) বা সরাসরি পেমেন্ট রেকর্ড করে। ২. এসক্রো লেজার ও ম্যাচুরিটি: অর্ডারের টাকা Pending → Locked → Withdrawable ধাপে প্রমোট করে এবং ভুল এন্ট্রি রিভার্সাল করে। ৩. রিটার্ন ও দায় সমন্বয়: রিটার্ন অর্ডারের দায় কে নেবে (কাস্টমার, সাপ্লায়ার, ওয়্যারহাউস নাকি কুরিয়ার) তা নির্ধারণ করে।"
                 whereItWorksEn="1. Payout Register: approves, marks paid, or records direct payouts. 2. Escrow Ledger & Maturity: promotes funds through Pending → Locked → Withdrawable and handles Maker-Checker reversals. 3. Returns & Liability: resolves 4-way return fault attribution."
-                onOffBehaviorBn="• 'সরাসরি পরিশোধ (Direct Pay)' মোডে পেমেন্ট সেভ করলে এক ধাপে TrxID সহ পরিশোধিত হবে। • 'অনুরোধ (Hold)' মোডে সেভ করলে টাকা হোল্ড হবে এবং মেকার-চেকার অনুমোদনের পর পরিশোধ করা যাবে। • 'উত্তোলনযোগ্য কম থাকলে অগ্রিম যোগ করে পরিশোধ' চেকবক্স অন (On) করলে ভেন্ডরের ব্যালেন্স কম থাকলেও স্বয়ংক্রিয়ভাবে ক্রেডিট যোগ করে পেমেন্ট সম্পন্ন হবে।"
-                onOffBehaviorEn="• 'Direct Pay Now' settles and records TrxID in one step. • 'Request (Hold)' holds funds for Maker-Checker approval. • Checking 'Auto-credit advance if withdrawable is low' (On) automatically credits the shortfall so settlement succeeds."
-                formulaBn="নিট প্রদেয় = পেআউট পরিমাণ − চ্যানেল ক্যাশ-আউট ফি (যেমন বিকাশ ১.৮৫%, পার্সোনাল সেন্ড ৳১০ + ১.৮৫%, ব্যাংক BEFTN ৳০)"
-                formulaEn="Net Payable = Payout Amount − Channel Cash-Out Fee (e.g. bKash 1.85%, Personal Send ৳10 + 1.85%, Bank BEFTN ৳0)"
+                onOffBehaviorBn="সম্পন্ন বাহ্যিক লেনদেন TrxID দিয়ে রেকর্ড করুন। পেআউট অনুরোধ অনুমোদনের জন্য টাকা সংরক্ষণ করে।"
+                onOffBehaviorEn="Record a completed external transfer with its reference. Request (Hold) reserves the balance for approval."
+                formulaBn="নিট প্রদেয় = পেআউট পরিমাণ − রসিদে যাচাই করা চার্জ।"
+                formulaEn="Net paid = gross payout minus the actual fee recorded from the receipt."
                 impactBn="ভেন্ডরের উত্তোলনযোগ্য ব্যালেন্স, অপরিবর্তনীয় এসক্রো লেজার (Immutable Ledger) এবং ড্যাশবোর্ডের ভেন্ডর প্রদেয় হিসাবে সরাসরি প্রভাব ফেলে।"
                 impactEn="Directly updates vendor withdrawable balances, the immutable escrow ledger, and dashboard vendor payable KPIs."
               />
@@ -554,7 +550,7 @@ export function VendorPayoutsLedgerPanel({
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums">
             <span>
-              <span className="text-muted">{t('পরিশোধিত:', 'Disbursed:')}</span>{' '}
+              <span className="text-muted">{t('মোট নিষ্পত্তি:', 'Gross settled:')}</span>{' '}
               <strong className="text-success">{money(totals.totalDisbursedPoisha)}</strong>
             </span>
             <span className="text-muted">·</span>
@@ -599,7 +595,7 @@ export function VendorPayoutsLedgerPanel({
       {!embedded && (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div className="rounded-[var(--radius-md)] border border-border bg-bg p-3.5">
-            <p className="text-xs text-muted">{t('মোট পরিশোধিত', 'Total Disbursed')}</p>
+            <p className="text-xs text-muted">{t('মোট নিষ্পত্তি (চার্জসহ)', 'Gross settled')}</p>
             <p className="mt-1 font-mono text-xl font-bold tabular-nums text-success">
               {money(totals.totalDisbursedPoisha)}
             </p>
@@ -632,12 +628,12 @@ export function VendorPayoutsLedgerPanel({
           </div>
 
           <div className="rounded-[var(--radius-md)] border border-border bg-bg p-3.5">
-            <p className="text-xs text-muted">{t('ক্যাশ-আউট চার্জ (আনুমানিক)', 'Est. Cash-Out Fees')}</p>
+            <p className="text-xs text-muted">{t('রেকর্ড করা পেআউট চার্জ', 'Recorded payout fees')}</p>
             <p className="mt-1 font-mono text-xl font-bold tabular-nums text-danger">
               -{money(totals.estimatedFeePoisha)}
             </p>
             <p className="mt-0.5 text-[11px] text-muted">
-              {t('পার্সোনাল ৳১০+১.৮৫% / মার্চেন্ট ১.৮৫%', 'Personal ৳10+1.85% / Merchant 1.85%')}
+              {t('শুধু নিষ্পত্তি করা পেআউটের চার্জ', 'Paid payouts only')}
             </p>
           </div>
         </div>
@@ -683,7 +679,7 @@ export function VendorPayoutsLedgerPanel({
               onClick={() => setSubTab(tab.key)}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'inline-flex min-h-[42px] items-center gap-2 rounded-[var(--radius-md)] border px-3.5 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer',
+                'inline-flex min-h-[44px] max-w-full items-center gap-2 rounded-[var(--radius-md)] border px-3.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer',
                 active
                   ? 'border-ink bg-ink text-bg'
                   : 'border-border bg-bg text-ink hover:bg-surface'
@@ -722,9 +718,9 @@ export function VendorPayoutsLedgerPanel({
                 <h3 className="font-semibold text-ink">
                   {createMode === 'request'
                     ? t('ভেন্ডরের পক্ষে পেআউট অনুরোধ তৈরি', 'Create Payout Request (Hold Funds)')
-                    : t('সরাসরি ভেন্ডর পেমেন্ট পরিশোধ (TrxID ও প্রমাণসহ)', 'Direct Immediate Settlement (With Proof)')}
+                    : t('সম্পন্ন বাহ্যিক লেনদেন রেকর্ড করুন', 'Record a completed external transfer')}
                 </h3>
-                <div className="flex gap-1 rounded-[var(--radius-sm)] border border-border bg-bg p-0.5">
+                <div className="flex flex-wrap gap-1 rounded-[var(--radius-sm)] border border-border bg-bg p-0.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -736,7 +732,7 @@ export function VendorPayoutsLedgerPanel({
                       createMode === 'direct' ? 'bg-ink text-bg' : 'text-muted hover:text-ink'
                     )}
                   >
-                    {t('সরাসরি পরিশোধ', 'Direct Pay Now')}
+                    {t('পরিশোধ রেকর্ড', 'Record external payment')}
                   </button>
                   <button
                     type="button"
@@ -782,79 +778,22 @@ export function VendorPayoutsLedgerPanel({
                   />
                 </label>
 
-                <label className="space-y-1">
-                  <span className="font-medium text-ink">
-                    {createMode === 'direct'
-                      ? t('চার্জ / ফি (৳)', 'Fee (৳)')
-                      : t('ফি ক্যালকুলেটর চ্যানেল', 'Fee Preview Channel')}
-                  </span>
-                  {createMode === 'direct' ? (
-                    <div className="space-y-1.5">
-                      <input
+                {createMode === 'direct' && <label className="space-y-1">
+                  <span className="font-medium text-ink">{t('রসিদ অনুযায়ী চার্জ (৳)', 'Actual fee per receipt (৳)')}</span>
+                  <input
                         className={cn(inputCls, 'font-mono')}
                         inputMode="decimal"
                         placeholder="0"
                         value={createFee}
                         onChange={(e) => setCreateFee(e.target.value)}
-                      />
-                      <div className="flex flex-wrap gap-1 text-[10px]">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const amt = parseTaka(createAmount) ?? 0;
-                            setFeeEstimatorChannel('personal_send');
-                            setCreateMethod('বিকাশ পার্সোনাল সেন্ড (bKash Personal)');
-                            setCreateFee(((computeChannelFeePoisha(amt, 'personal_send').feePoisha) / 100).toFixed(2));
-                          }}
-                          className="rounded border border-border bg-bg px-1.5 py-0.5 font-mono text-muted hover:text-ink cursor-pointer"
-                        >
-                          {t('পার্সোনাল ৳১০+১.৮৫%', 'Personal ৳10+1.85%')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const amt = parseTaka(createAmount) ?? 0;
-                            setFeeEstimatorChannel('bkash_merchant');
-                            setCreateMethod('বিকাশ (bKash)');
-                            setCreateFee(((computeChannelFeePoisha(amt, 'bkash_merchant').feePoisha) / 100).toFixed(2));
-                          }}
-                          className="rounded border border-border bg-bg px-1.5 py-0.5 font-mono text-muted hover:text-ink cursor-pointer"
-                        >
-                          {t('মার্চেন্ট ১.৮৫%', 'Merchant 1.85%')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setFeeEstimatorChannel('bank_beftn');
-                            setCreateMethod('ব্যাংক ট্রান্সফার (Bank Transfer)');
-                            setCreateFee('0');
-                          }}
-                          className="rounded border border-border bg-bg px-1.5 py-0.5 font-mono text-muted hover:text-ink cursor-pointer"
-                        >
-                          {t('BEFTN ৳০', 'BEFTN ৳0')}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <select
-                      className={inputCls}
-                      value={feeEstimatorChannel}
-                      onChange={(e) =>
-                        setFeeEstimatorChannel(
-                          e.target.value as 'bkash_merchant' | 'personal_send' | 'bank_beftn'
-                        )
-                      }
-                    >
-                      <option value="bkash_merchant">{t('বিকাশ মার্চেন্ট (১.৮৫%)', 'bKash Merchant (1.85%)')}</option>
-                      <option value="personal_send">{t('পার্সোনাল সেন্ড মানি (৳১০ + ১.৮৫%)', 'Personal Send (৳10 + 1.85%)')}</option>
-                      <option value="bank_beftn">{t('ব্যাংক BEFTN (৳০)', 'Bank BEFTN (Free)')}</option>
-                    </select>
-                  )}
-                </label>
+                  />
+                  <span className="block text-muted">{t('চার্জ না কাটলে ০ রাখুন।', 'Use 0 when no fee was deducted.')}</span>
+                </label>}
               </div>
 
               {createMode === 'direct' && (
                 <div className="grid gap-3 sm:grid-cols-3">
+                  <p className="rounded-[var(--radius-sm)] border border-border bg-surface p-2.5 text-xs text-ink sm:col-span-3">{t('ব্যাংক বা মোবাইল ব্যাংকিংয়ে আগে টাকা পাঠান। এই ফর্ম কেবল সম্পন্ন লেনদেনটি রেকর্ড করে।', 'Send the money through the provider first. This form only records a completed transfer.')}</p>
                   <label className="space-y-1">
                     <span className="font-medium text-ink">{t('মাধ্যম *', 'Channel *')}</span>
                     <select
@@ -863,7 +802,7 @@ export function VendorPayoutsLedgerPanel({
                       onChange={(e) => setCreateMethod(e.target.value)}
                     >
                       <option value="বিকাশ (bKash)">বিকাশ (bKash)</option>
-                      <option value="বিকাশ পার্সোনাল সেন্ড (bKash Personal)">বিকাশ পার্সোনাল সেন্ড (Personal Send · ৳10 + 1.85%)</option>
+                      <option value="বিকাশ পার্সোনাল সেন্ড (bKash Personal)">বিকাশ পার্সোনাল সেন্ড (Personal Send)</option>
                       <option value="ব্যাংক ট্রান্সফার (Bank Transfer)">ব্যাংক ট্রান্সফার (Bank Transfer · BEFTN)</option>
                       <option value="নগদ ক্যাশ / অফিস (Cash)">নগদ ক্যাশ / অফিস (Cash)</option>
                     </select>
@@ -921,20 +860,6 @@ export function VendorPayoutsLedgerPanel({
                       onChange={(e) => setCreateNote(e.target.value)}
                     />
                   </label>
-                  <label className="flex items-center gap-2 self-end rounded-[var(--radius-sm)] border border-border bg-bg p-2.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={createAutoCredit}
-                      onChange={(e) => setCreateAutoCredit(e.target.checked)}
-                      className="accent-ink"
-                    />
-                    <span className="text-[11px]">
-                      {t(
-                        'উত্তোলনযোগ্য কম থাকলে অগ্রিম যোগ করে পরিশোধ',
-                        'Auto-credit advance if withdrawable is low'
-                      )}
-                    </span>
-                  </label>
                 </div>
               )}
 
@@ -957,13 +882,13 @@ export function VendorPayoutsLedgerPanel({
                           {t('সর্বনিম্ন:', 'Min:')} {money(data.minPayoutRequestPoisha)}
                         </p>
                       )}
-                      {parsedCreateAmount > 0 && (
+                      {createMode === 'direct' && parsedCreateAmount > 0 && parsedCreateFee !== null && parsedCreateFee < parsedCreateAmount && (
                         <p>
-                          {t('আনুমানিক ফি:', 'Est. Fee:')}{' '}
-                          <span className="text-danger">-{money(feePreview.feePoisha)}</span>
+                          {t('রেকর্ড করা চার্জ:', 'Recorded fee:')}{' '}
+                          <span className="text-danger">-{money(parsedCreateFee)}</span>
                           {' · '}
                           {t('নিট প্রদেয়:', 'Net Payable:')}{' '}
-                          <strong className="text-success">{money(feePreview.netPoisha)}</strong>
+                          <strong className="text-ink">{money(parsedCreateAmount - parsedCreateFee)}</strong>
                         </p>
                       )}
                       {createError && <p className="font-sans text-danger">{createError}</p>}
@@ -1008,7 +933,11 @@ export function VendorPayoutsLedgerPanel({
                               setCreateAmount('');
                             }
                           } else {
-                            const feePoisha = parseTaka(createFee || '0') ?? 0;
+                            const feePoisha = parsedCreateFee;
+                            if (feePoisha === null || feePoisha >= amt) {
+                              setCreateError(t('চার্জের অঙ্ক সঠিক হতে হবে এবং পেআউটের চেয়ে কম হতে হবে।', 'Enter a valid fee smaller than the payout.'));
+                              return;
+                            }
                             if (createTrxId.trim().length < 3) {
                               setCreateError(
                                 t('কমপক্ষে ৩ অক্ষরের TrxID দিন।', 'Enter a TrxID (min 3 chars).')
@@ -1034,13 +963,13 @@ export function VendorPayoutsLedgerPanel({
                                 proofUrl: createProofUrl.trim() || undefined,
                                 noteBn: createNote.trim() || undefined,
                                 paidAt: createPaidAt ? new Date(createPaidAt).toISOString() : undefined,
-                                creditAndSettleIfInsufficient: createAutoCredit,
                               },
                               t('সরাসরি ভেন্ডর পেমেন্ট সংরক্ষিত হয়েছে।', 'Direct vendor payment saved.')
                             );
                             if (ok) {
                               setShowCreate(false);
                               setCreateAmount('');
+                              setCreateFee('');
                               setCreateTrxId('');
                               setCreateProofUrl('');
                               setCreateNote('');
@@ -1177,6 +1106,7 @@ export function VendorPayoutsLedgerPanel({
                   key={status}
                   type="button"
                   onClick={() => setStatusFilter(status)}
+                  aria-pressed={statusFilter === status}
                   className={cn(
                     'min-h-[34px] rounded-[var(--radius-sm)] px-2.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors',
                     statusFilter === status
@@ -1265,7 +1195,11 @@ export function VendorPayoutsLedgerPanel({
                         onAction={(decision) => {
                           const parsedFee = feeDraft[row.payoutId]?.trim()
                             ? parseTaka(feeDraft[row.payoutId])
-                            : null;
+                            : 0;
+                          if (decision === 'mark_paid' && (parsedFee === null || parsedFee >= row.requestedAmountPoisha)) {
+                            onNotify(t('চার্জের অঙ্ক সঠিক হতে হবে এবং পেআউটের চেয়ে কম হতে হবে।', 'Enter a valid fee smaller than the payout.'), 'error');
+                            return;
+                          }
                           void postPayoutApi(
                             {
                               operation: 'resolve_payout',
@@ -1325,12 +1259,12 @@ export function VendorPayoutsLedgerPanel({
         <div className="space-y-5">
           {/* Vendor Selector + Maturity Promoter Bar */}
           <div className="flex flex-wrap items-end justify-between gap-3 rounded-[var(--radius-md)] border border-border bg-bg p-4">
-            <label className="min-w-[240px] flex-1 space-y-1 text-xs font-medium">
+            <label className="min-w-0 basis-full space-y-1 text-xs font-medium sm:flex-1">
               <span className="text-muted">{t('ভেন্ডর নির্বাচন করুন', 'Select Vendor')}</span>
               <select
                 className={inputCls}
                 value={activeEscrowVendor?.profile.vendorId ?? ''}
-                onChange={(e) => setLedgerVendorId(e.target.value)}
+                onChange={(e) => { setLedgerVendorId(e.target.value); setReleaseOrderNo(''); setReleaseReason(''); setReleaseTotp(''); setReleaseConfirmedAmount(null); }}
               >
                 {vendorsEscrow.map(({ profile, balance }) => (
                   <option key={profile.vendorId} value={profile.vendorId}>
@@ -1340,39 +1274,51 @@ export function VendorPayoutsLedgerPanel({
                 ))}
               </select>
             </label>
-
-            {isSuperAdmin && (
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  isLoading={busy}
-                  onClick={() =>
-                    void postWorkspace(
-                      { operation: 'promote_matured_escrow', forcePromoteAllLocked: false },
-                      t('মেয়াদপূর্ণ এসক্রো এন্ট্রি Available-এ উন্নীত হয়েছে।', 'Due escrow entries promoted.')
-                    )
-                  }
-                  leftIcon={<Zap className="h-3.5 w-3.5" aria-hidden="true" />}
-                >
-                  {t('মেয়াদপূর্ণ এসক্রো রিলিজ', 'Promote Due Escrow')}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  isLoading={busy}
-                  onClick={() =>
-                    void postWorkspace(
-                      { operation: 'promote_matured_escrow', forcePromoteAllLocked: true },
-                      t('সকল লকড এসক্রো Available-এ উন্নীত হয়েছে।', 'All locked escrow promoted.')
-                    )
-                  }
-                >
-                  {t('সব লকড রিলিজ', 'Force Release Locked')}
-                </Button>
-              </div>
-            )}
           </div>
+
+          {isSuperAdmin && activeEscrowVendor && (
+            <form className="min-w-0 space-y-3 rounded-[var(--radius-md)] border border-border bg-surface p-4" onSubmit={async (event) => {
+              event.preventDefault();
+              if (busy || releaseAmount <= 0 || releaseConfirmedAmount !== releaseAmount || releaseReason.trim().length < 10 || (currentUserRequiresTotp && !/^\d{6}$/.test(releaseTotp))) return;
+              const ok = await postWorkspace({ operation: 'release_order_escrow_early', earlyRelease: {
+                vendorId: activeEscrowVendor.profile.vendorId, orderNo: releaseOrderNo,
+                expectedAmountPoisha: releaseConfirmedAmount, reasonBn: releaseReason.trim(), totpCode: currentUserRequiresTotp ? releaseTotp : undefined,
+              } }, t('টাকা উত্তোলনযোগ্য হয়েছে। বাইরে টাকা পাঠানো হয়নি।', 'Available to withdraw. No money was sent.'));
+              setReleaseTotp('');
+              setReleaseConfirmedAmount(null);
+              if (ok) { setReleaseOrderNo(''); setReleaseReason(''); }
+            }}>
+              <div>
+                <h3 className="font-bold text-ink">{t('নির্দিষ্ট অর্ডারের লকড টাকা ছাড়', 'Release locked funds for one order')}</h3>
+                <p className="mt-1 text-xs text-muted">{t('ডেলিভারি ও টাকা আদায় নিশ্চিত হলে আগাম ছাড় দেওয়া যাবে। শুধু ভেন্ডরের উত্তোলনযোগ্য ব্যালেন্স বদলাবে; টাকা পাঠানো হবে না।', 'Early release requires verified delivery and collection. It moves funds to the vendor’s withdrawable balance without sending money.')}</p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="min-w-0 space-y-1 text-xs font-semibold">
+                  <span>{t('লকড অর্ডার', 'Locked order')}</span>
+                  <select className={inputCls} value={releaseOrderNo} onChange={(e) => { setReleaseOrderNo(e.target.value); setReleaseConfirmedAmount(null); setReleaseTotp(''); }} required>
+                    <option value="">{t('অর্ডার নির্বাচন করুন', 'Select an order')}</option>
+                    {[...lockedOrders].filter(([, amount]) => amount > 0).map(([orderNo, amount]) => <option key={orderNo} value={orderNo}>{orderNo} · {money(amount)}</option>)}
+                  </select>
+                </label>
+                <label className="min-w-0 space-y-1 text-xs font-semibold">
+                  <span>{t('আগাম ছাড়ের কারণ (অডিট লগে থাকবে)', 'Early-release reason (recorded in audit log)')}</span>
+                  <textarea className={inputCls} value={releaseReason} onChange={(e) => setReleaseReason(e.target.value)} minLength={10} maxLength={400} required rows={2} />
+                </label>
+              </div>
+              {currentUserRequiresTotp && <label className="block max-w-xs space-y-1 text-xs font-semibold">
+                <span>{t('অথেন্টিকেটর কোড', 'Authenticator code')}</span>
+                <input className={inputCls} type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={releaseTotp} onChange={(e) => setReleaseTotp(e.target.value.replace(/[^0-9]/g, ''))} required />
+              </label>}
+              {releaseAmount > 0 && <label className="flex min-h-11 items-center gap-2 text-sm text-ink">
+                <input type="checkbox" checked={releaseConfirmedAmount === releaseAmount} onChange={(e) => setReleaseConfirmedAmount(e.target.checked ? releaseAmount : null)} required />
+                {t(`${releaseOrderNo}-এর ${money(releaseAmount)} ছাড় নিশ্চিত করছি। টাকা পাঠানো হবে না।`, `I confirm the ${money(releaseAmount)} release for ${releaseOrderNo}. No money will be sent.`)}
+              </label>}
+              <Button type="submit" size="sm" isLoading={busy} disabled={releaseAmount <= 0 || releaseConfirmedAmount !== releaseAmount || releaseReason.trim().length < 10 || (currentUserRequiresTotp && releaseTotp.length !== 6)}>
+                {releaseAmount > 0 ? t(`${money(releaseAmount)} উত্তোলনযোগ্য করুন`, `Release ${money(releaseAmount)} to balance`) : t('উত্তোলনযোগ্য করুন', 'Release to balance')}
+              </Button>
+              <p className="text-xs text-muted">{t('এরপর বাইরে টাকা পাঠালে পেআউট রেজিস্টারে TrxID দিয়ে রেকর্ড করুন।', 'After sending money externally, record the transfer with its reference in the payout register.')}</p>
+            </form>
+          )}
 
           {/* Escrow Waterfall Strip for Active Vendor */}
           {activeEscrowVendor && (
@@ -2036,15 +1982,15 @@ function PayoutDetailDrawer({
           </p>
         </div>
         <div>
-          <p className="text-muted">{t('চার্জ / ফি', 'Fee')}</p>
+          <p className="text-muted">{t('রেকর্ড করা চার্জ', 'Recorded provider fee')}</p>
           <p className="font-mono font-bold tabular-nums text-danger">
-            -{money(row.feePoisha ?? row.estimatedFeePoisha)}
+            {row.status === 'paid' ? money(row.feePoisha ?? 0) : '—'}
           </p>
         </div>
         <div>
-          <p className="text-muted">{t('নিট পরিশোধ', 'Net Paid/Payable')}</p>
+          <p className="text-muted">{t('নিট পরিশোধ', 'Net paid')}</p>
           <p className="font-mono font-bold tabular-nums text-success">
-            {money(row.netPaidPoisha ?? row.netPayablePoisha)}
+            {row.status === 'paid' ? money(row.netPaidPoisha) : '—'}
           </p>
         </div>
         <div>
@@ -2142,13 +2088,15 @@ function PayoutDetailDrawer({
                 <input
                   className={cn(inputCls, 'font-mono')}
                   placeholder={t('বিকাশ / ব্যাংক TrxID *', 'bKash / Bank TrxID *')}
+                  aria-label={t('লেনদেন রেফারেন্স', 'Transfer reference')}
                   value={trxDraft}
                   onChange={(e) => onChange('trx', e.target.value)}
                 />
                 <div className="grid grid-cols-2 gap-1.5">
                   <input
                     className={cn(inputCls, 'font-mono')}
-                    placeholder={t('চার্জ ৳ (ঐচ্ছিক)', 'Fee ৳ (opt.)')}
+                    placeholder={t('রসিদের চার্জ (৳)', 'Actual fee (৳)')}
+                    aria-label={t('রসিদের চার্জ (৳)', 'Actual fee (৳)')}
                     inputMode="decimal"
                     value={feeDraft}
                     onChange={(e) => onChange('fee', e.target.value)}
@@ -2156,6 +2104,7 @@ function PayoutDetailDrawer({
                   <input
                     className={cn(inputCls, 'font-mono')}
                     placeholder={t('প্রেরক নম্বর', 'Sender acc')}
+                    aria-label={t('প্রেরক নম্বর', 'Sender account')}
                     value={senderDraft}
                     onChange={(e) => onChange('sender', e.target.value)}
                   />
@@ -2163,12 +2112,14 @@ function PayoutDetailDrawer({
                 <input
                   className={inputCls}
                   placeholder={t('প্রমাণ URL (ঐচ্ছিক)', 'Proof URL (opt.)')}
+                  aria-label={t('প্রমাণ লিংক', 'Proof link')}
                   value={proofDraft}
                   onChange={(e) => onChange('proof', e.target.value)}
                 />
                 <input
                   className={inputCls}
                   placeholder={t('নোট (ঐচ্ছিক)', 'Note (opt.)')}
+                  aria-label={t('পেআউট নোট', 'Payout note')}
                   value={noteDraft}
                   onChange={(e) => onChange('note', e.target.value)}
                 />

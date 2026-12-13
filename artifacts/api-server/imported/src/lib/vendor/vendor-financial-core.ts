@@ -4,6 +4,7 @@
 // Vendor Workspace, and Bulk Import/Export routes.
 
 import type { Poisha, VendorEscrowBalance } from '../../types/domain';
+import { computeVendorEscrowBalance } from '../money';
 
 export function maskPayoutAccount(accountNo: string | null | undefined): string {
   const clean = (accountNo ?? '').replace(/\s+/g, '').trim();
@@ -24,6 +25,32 @@ const INTERNAL_PAYOUT_MOVEMENT_TYPES = new Set([
   'PAYOUT_DISBURSED',
 ]);
 
+export function computeVendorBalanceWithPayouts(
+  vendorId: string,
+  entries: readonly (Parameters<typeof computeVendorEscrowBalance>[1][number] & { payoutId?: string | null })[],
+  payouts: readonly { payoutId: string; vendorId: string; status: string; holdLedgerEntryId: string; requestedAmountPoisha: number }[],
+): VendorEscrowBalance {
+  const balance = computeVendorEscrowBalance(vendorId, entries);
+  const holds = new Map<string, (typeof entries)[number] | null>();
+  for (const entry of entries) {
+    if (entry.entryType === 'PAYOUT_HOLD' && entry.escrowBucket === 'available') {
+      holds.set(entry.id, holds.has(entry.id) ? null : entry);
+    }
+  }
+  const references = new Map<string, number>();
+  for (const payout of payouts) references.set(payout.holdLedgerEntryId, (references.get(payout.holdLedgerEntryId) ?? 0) + 1);
+  // Outstanding holds have explicit source IDs. Closed requests and direct
+  // disbursements cannot cancel another request's reservation.
+  balance.payoutHoldPoisha = payouts.reduce((sum, payout) => {
+    const hold = holds.get(payout.holdLedgerEntryId);
+    if (payout.vendorId !== vendorId || !['requested', 'approved'].includes(payout.status) ||
+        !hold || hold.amountPoisha !== -payout.requestedAmountPoisha || references.get(hold.id) !== 1 ||
+        (hold.payoutId && hold.payoutId !== payout.payoutId)) return sum;
+    return sum + payout.requestedAmountPoisha;
+  }, 0);
+  return balance;
+}
+
 export function computeVendorFinancialTotals(params: {
   balance: VendorEscrowBalance;
   entries: Array<{ entryType: string; amountPoisha: number }>;
@@ -42,9 +69,7 @@ export function computeVendorFinancialTotals(params: {
     .filter((payout) => payout.status === 'paid')
     .reduce((sum, payout) => sum + payout.requestedAmountPoisha, 0);
 
-  const unpaidHeldPayoutsPoisha = payouts
-    .filter((payout) => payout.status === 'requested' || payout.status === 'approved')
-    .reduce((sum, payout) => sum + payout.requestedAmountPoisha, 0);
+  const unpaidHeldPayoutsPoisha = balance.payoutHoldPoisha;
 
   // balance.availablePoisha already accounts for negative POST_PAYOUT_CLAWBACK
   // entries, so clawbackDebtPoisha is never subtracted a second time.

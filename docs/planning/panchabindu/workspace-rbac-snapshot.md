@@ -38,6 +38,7 @@ Disabled operations remain DENY even for super_admin. This is an executable regr
 | record_manual_courier_remittance | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | record_manual_vendor_ledger | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | recover_abandoned_cart | DENY | DENY | DENY | DENY | ALLOW | DENY | ALLOW |
+| release_order_escrow_early | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | request_vendor_payout | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | reset_user_security | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | resolve_customer_refund | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |

@@ -17,7 +17,10 @@ import path from 'node:path';
 // The repository resolves its JSON store from the working directory and the
 // admin store needs local keys even in tests, so keep this run hermetic.
 process.chdir(fs.mkdtempSync(path.join(os.tmpdir(), 'pb-bkash-test-')));
-process.env.NODE_ENV = 'development';
+// `test` is what makes the seeded admin a ready fixture (no pending first-login
+// password change); `development` would seed a first-login account that the
+// financial-posting gate then refuses.
+process.env.NODE_ENV = 'test';
 process.env.PANCHABINDU_PERSISTENCE = 'json';
 process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH = '1';
 process.env.CREDENTIALS_ENCRYPTION_KEY ??= crypto.randomBytes(32).toString('hex');

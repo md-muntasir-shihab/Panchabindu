@@ -3151,7 +3151,7 @@ export function updateAdminUserBySuperAdmin(
   if (input.unlockAccount) {
     target.failedLoginAttempts = 0;
     target.lockedUntilIso = null;
-    target.temporaryPasswordExpiresAt = null;
+    // Login lockout and password expiry are independent controls.
   }
 
   if (roleChanged || deactivated || require2faNewlyEnforced) {
@@ -3460,7 +3460,6 @@ export function adminResetUserSecurity(
   } else if (input.action === 'unlock_account') {
     target.failedLoginAttempts = 0;
     target.lockedUntilIso = null;
-    target.temporaryPasswordExpiresAt = null;
   }
 
   if (input.action !== 'unlock_account') {
@@ -3550,11 +3549,12 @@ export function upsertCustomRolePermissionMatrix(
   role.nameBn = input.nameBn.trim() || role.nameBn;
   role.nameEn = input.nameEn.trim() || role.nameEn;
   role.maxDiscountBp = Math.max(0, Math.min(5000, Math.round(input.maxDiscountBp)));
+  const vendorMaskChanged = role.maskCustomerPiiForVendor !== input.maskCustomerPiiForVendor;
   role.maskCustomerPiiForVendor = input.maskCustomerPiiForVendor;
   if (input.require2fa !== undefined) {
     role.require2fa = input.require2fa;
   }
-  if (cleanSlug === 'vendor') {
+  if (cleanSlug === 'vendor' && vendorMaskChanged) {
     for (const u of store.users) {
       if (u.roleSlug === 'vendor') {
         u.maskCustomerPiiForVendor = input.maskCustomerPiiForVendor;

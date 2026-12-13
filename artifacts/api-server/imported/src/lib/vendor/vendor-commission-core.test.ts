@@ -280,6 +280,19 @@ test('commission rate is basis points of the unit sale price', () => {
   assert.equal(commissionBpOf(40_000, 0), 0);
 });
 
+test('a historical payout cannot consume a later escrow release', () => {
+  const paid = attributePayoutsToOrders(new Map([
+    ['old', { availablePoisha: 100, maturedAt: '2026-10-01T00:00:00Z' }],
+    ['new', { availablePoisha: 100, maturedAt: '2026-10-20T00:00:00Z' }],
+  ]), [
+    { payoutId: 'after', requestedAmountPoisha: 50, settledAt: '2026-10-31T00:00:00Z' },
+    { payoutId: 'before', requestedAmountPoisha: 150, settledAt: '2026-10-10T00:00:00Z' },
+  ]);
+  assert.deepEqual(paid.get('old')?.payoutIds, ['before']);
+  assert.deepEqual(paid.get('new')?.payoutIds, ['after']);
+  assert.equal(paid.get('new')?.settledPoisha, 50);
+});
+
 test('proportional split always sums back to the total', () => {
   assert.deepEqual(allocateProportionally(100, [1, 1, 1]), [34, 33, 33]);
   assert.equal(
@@ -337,6 +350,7 @@ test('commission is sale minus payable; a promo discount only cuts commission', 
   assert.equal(jamdani.lineDiscountPoisha, 30_000);
   assert.equal(jamdani.netSalePoisha, 460_000);
   assert.equal(jamdani.commissionBp, 1837);
+  assert.equal(jamdani.unitPlatformFeePoisha, 45_000);
   assert.equal(jamdani.commissionPoisha, 60_000);
   assert.equal(jamdani.grossPayablePoisha, 400_000);
   assert.equal(jamdani.payablePoisha, 400_000);

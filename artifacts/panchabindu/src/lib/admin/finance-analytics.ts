@@ -26,16 +26,17 @@ const ALL_FINANCE_TABS: readonly FinanceTabMeta[] = [
   { id: 'pnl', labelBn: 'লাভ-ক্ষতি (P&L)', labelEn: 'P&L' },
   { id: 'expenses', labelBn: 'খরচ ও ROAS', labelEn: 'Expenses' },
   { id: 'vat_escrow', labelBn: 'ভ্যাট ও এসক্রো', labelEn: 'VAT & Escrow' },
-  { id: 'promos', labelBn: 'প্রোমো ও ফ্ল্যাশ', labelEn: 'Promos & Flash' },
+  { id: 'promos', labelBn: 'প্রোমো', labelEn: 'Promos' },
 ];
 
-export function resolveVisibleFinanceTabs(isSuperAdmin: boolean): FinanceTabMeta[] {
+export function resolveVisibleFinanceTabs(isSuperAdmin: boolean, roleSlug = 'marketing_manager'): FinanceTabMeta[] {
   if (isSuperAdmin) {
     return [...ALL_FINANCE_TABS];
   }
-  return ALL_FINANCE_TABS.filter(
-    (tab) => tab.id === 'expenses' || tab.id === 'promos',
-  );
+  // The workspace exposes promo rules and flash/executive data to Super Admin
+  // only. Do not render an empty directory as if it were an authorized snapshot.
+  return roleSlug === 'marketing_manager'
+    ? ALL_FINANCE_TABS.filter((tab) => tab.id === 'expenses') : [];
 }
 
 export function resolveDefaultFinanceTab(isSuperAdmin: boolean): FinanceTabId {

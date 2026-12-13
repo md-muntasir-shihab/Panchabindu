@@ -336,11 +336,11 @@ export function CourierEscrowCashflowMap({
             locale={locale}
             titleBn="কুরিয়ার থেকে তরল ক্যাশ প্রবাহ"
             termEn="Cashflow Flow Map"
-            explanationBn="পার্সেল শিপড হওয়া থেকে শুরু করে ডেলিভারি, কুরিয়ার রেমিট্যান্স এবং ভেন্ডর এসক্রো বাদ দেওয়ার পর প্ল্যাটফর্মের নিজস্ব ক্যাশ প্রবাহের প্রতিটি ধাপ।"
-            explanationEn="Visual flow from shipped COD parcels through courier settlement, subtracting reserved vendor escrow to isolate own liquid cash."
-            formula="Remitted Cash - (Vendor Locked + Vendor Available) = Own Liquid Cash"
-            impactBn="কোথায় ক্যাশ আটকে আছে এবং কত টাকা খরচযোগ্য তা এক নজরে বোঝা যায়।"
-            impactEn="Shows receivables bottlenecks before approving ad budgets or vendor payouts."
+            explanationBn="কুরিয়ার পাওনা, মোট আদায়, ভেন্ডর দায় ও অপরিশোধিত ক্যাশ অনুমানের তুলনা; এগুলো সমন্বিত ব্যাংক ব্যালেন্সের বিভাজন নয়।"
+            explanationEn="Compares courier receivables, gross receipts, vendor obligations and an unreconciled cash estimate. These are not partitions of a reconciled bank balance."
+            formula="Cash Estimate = max(0, Courier Remittances - Withdrawable Vendor Balance - Logged Expenses)"
+            impactBn="অর্থ ছাড়ের আগে পেআউট, রিফান্ড ও ব্যাংক স্টেটমেন্ট মিলিয়ে নিন।"
+            impactEn="Reconcile payouts, refunds and bank statements before authorizing funds."
           />
         </div>
         <span className="font-mono text-[11px] text-muted tabular-nums">
@@ -395,7 +395,7 @@ export function CourierEscrowCashflowMap({
         >
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-ink">
-              {t('সংগৃহীত ক্যাশ বণ্টন', 'Collected Cash Split')}
+              {t('দায় বনাম ক্যাশ অনুমান', 'Liability vs Cash Estimate')}
             </span>
             <span className="font-mono text-[11px] text-muted tabular-nums">
               {t('ভেন্ডর', 'Escrow')} {formatLocaleNumber(escrowSharePct, locale)}% ·{' '}
@@ -417,7 +417,7 @@ export function CourierEscrowCashflowMap({
               initial={prefersReduced ? { width: `${ownCashSharePct}%` } : { width: '0%' }}
               animate={{ width: `${ownCashSharePct}%` }}
               transition={{ duration: 0.6, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
-              title={t('নিজস্ব তরল ক্যাশ', 'Own Liquid Cash')}
+              title={t('ক্যাশ অনুমান', 'Cash Estimate')}
             />
           </div>
 
@@ -432,7 +432,7 @@ export function CourierEscrowCashflowMap({
             </div>
             <div className="p-2.5 rounded-[var(--radius-sm)] border border-ink bg-surface">
               <span className="text-[11px] font-semibold text-ink block">
-                {t('নিজস্ব তরল ক্যাশ', 'Own Liquid Cash')}
+                {t('ক্যাশ অনুমান', 'Cash Estimate')}
               </span>
               <span
                 className={`mt-0.5 block font-mono font-bold tabular-nums ${

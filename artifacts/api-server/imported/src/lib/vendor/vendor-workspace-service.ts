@@ -40,7 +40,6 @@ import {
   writeErpState,
   type InternalProductRecord,
 } from '../db/repository';
-import { computeVendorEscrowBalance } from '../money';
 import type { ActorSecurityContext } from '../../types/permissions';
 import type { Poisha } from '../../types/domain';
 import type { VendorStatus } from '../../types/database.types';
@@ -53,6 +52,7 @@ import {
 } from './vendor-control';
 import {
   computeVendorFinancialTotals,
+  computeVendorBalanceWithPayouts,
   maskPayoutAccount,
 } from './vendor-financial-core';
 import {
@@ -577,7 +577,7 @@ export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspace
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-  const escrow = computeVendorEscrowBalance(profile.vendorId, escrowEntries);
+  const escrow = computeVendorBalanceWithPayouts(profile.vendorId, escrowEntries, p4b.payoutRequests);
 
   // Commission trail is capped: the workspace payload stays a single round trip
   // and the panel filters client-side. Totals still cover every order.
@@ -634,14 +634,9 @@ export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspace
   const payouts: VendorPayoutDTO[] = p4b.payoutRequests
     .filter((payout) => payout.vendorId === profile.vendorId)
     .map((payout) => {
-      const feePoisha =
-        payout.feePoisha !== undefined
-          ? payout.feePoisha
-          : Math.round((payout.requestedAmountPoisha * 185) / 10000);
+      const feePoisha = payout.feePoisha ?? 0;
       const netPaidPoisha =
-        payout.netPaidPoisha !== undefined
-          ? payout.netPaidPoisha
-          : Math.max(0, payout.requestedAmountPoisha - feePoisha);
+        payout.status === 'paid' ? payout.netPaidPoisha ?? Math.max(0, payout.requestedAmountPoisha - feePoisha) : 0;
       return {
         payoutId: payout.payoutId,
         requestedAmountPoisha: payout.requestedAmountPoisha,

@@ -32,6 +32,7 @@ const entry: VendorCommissionEntryDTO = {
   publicSku: 'BG-JAM-201',
   quantity: 2,
   unitSalePricePoisha: 245_000,
+  unitPlatformFeePoisha: 45_000,
   lineSubtotalPoisha: 490_000,
   lineDiscountPoisha: 30_000,
   netSalePoisha: 460_000,
@@ -113,8 +114,9 @@ test('commission history tab renders the product, rate, commission and payable',
   assert.ok(html.includes('ঢাকাই হাফ-সিল্ক জামদানি শাড়ি'));
   assert.ok(html.includes('BG-JAM-201'));
   assert.ok(html.includes('ORD-261106-0001'));
-  assert.ok(html.includes('১৮.৩৭%'), 'list commission rate is shown');
-  assert.ok(html.includes('১৩.০৪%'), 'effective rate after the promo discount is shown');
+  assert.ok(!html.includes('১৮.৩৭%'), 'pricing must not imply a percentage charge');
+  assert.ok(html.includes('একক প্ল্যাটফর্ম ফি'), 'fixed per-unit amount is shown');
+  assert.ok(!html.includes('১৩.০৪%'), 'net platform amount is not expressed as a rate');
   assert.ok(html.includes('৳600'), 'commission amount is shown');
   assert.ok(html.includes('৳4000'), 'vendor payable is shown');
   assert.ok(html.includes('হোল্ড পিরিয়ডে'), 'escrow stage is shown');

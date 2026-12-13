@@ -1,8 +1,11 @@
 import fs from 'node:fs';
+import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import AxeBuilder from '@axe-core/playwright';
+import { loginAdmin, readWorkspace, startDisposableServer } from './admin-test-helpers.mjs';
 
-const BASE = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000';
+let base;
+let session;
 const CHROME_PATH =
   process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
   (fs.existsSync('/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell')
@@ -32,7 +35,8 @@ async function openSidebarIfCollapsed(page) {
 }
 
 async function navigateToProductStudio(page) {
-  await page.goto(`${BASE}/admin`, { waitUntil: 'networkidle' });
+  await page.goto(`${base}/admin`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('region', { name: /^(Dashboard|ড্যাশবোর্ড)$/ }).waitFor({ timeout: 90000 });
   await page.locator('header h1').first().waitFor({ state: 'visible', timeout: 15000 });
   await page.waitForTimeout(250);
 
@@ -59,6 +63,21 @@ async function navigateToProductStudio(page) {
     .first()
     .waitFor({ state: 'visible', timeout: 10000 });
   await page.waitForTimeout(350);
+}
+
+async function studioContext(browser, viewport) {
+  const context = await browser.newContext({ viewport });
+  const [name, value] = session.cookie.split(';')[0].split('=');
+  await context.addCookies([{ name, value, url: base }]);
+  await context.addInitScript((csrf) => sessionStorage.setItem('bg_admin_csrf_token', csrf), session.csrfToken);
+  await context.route('**/*', (route) => {
+    const request = route.request();
+    if (new URL(request.url()).origin === base) return route.continue();
+    if (request.resourceType() === 'stylesheet') return route.fulfill({ contentType: 'text/css', body: '' });
+    if (request.resourceType() === 'image') return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>' });
+    return route.abort();
+  });
+  return context;
 }
 
 async function runAxe(page, label) {
@@ -102,20 +121,27 @@ async function checkDialogBannerClearance(page, label, failures) {
 async function main() {
   const launchOptions = { headless: true };
   if (CHROME_PATH) launchOptions.executablePath = CHROME_PATH;
-  const browser = await chromium.launch(launchOptions);
+  const server = await startDisposableServer({ label: 'studio-browser' });
+  base = server.baseUrl;
+  let browser;
   const failures = [];
 
   try {
+    session = await loginAdmin(base);
+    browser = await chromium.launch(launchOptions);
     // 1. 9-viewport responsive sweep
     console.log('1) Responsive 9-viewport sweep on Product & Category Studio...');
     for (const vp of VIEWPORTS) {
-      const context = await browser.newContext({
-        viewport: { width: vp.width, height: vp.height },
-      });
+      const context = await studioContext(browser, { width: vp.width, height: vp.height });
       const page = await context.newPage();
       const errors = [];
       page.on('console', (msg) => {
-        if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`);
+        if (msg.type() !== 'error') return;
+        const url = msg.location().url;
+        // External resources are deliberately intercepted in this fixture. Still fail on all
+        // local resource errors, and on application errors without a URL.
+        if (url && /^https?:\/\//.test(url) && new URL(url).origin !== base && msg.text().includes('Failed to load resource')) return;
+        errors.push(`console.error: ${msg.text()}${url ? ` (${url})` : ''}`);
       });
       page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
       page.on('response', (res) => {
@@ -125,6 +151,49 @@ async function main() {
       });
 
       await navigateToProductStudio(page);
+      if (vp.width === 360) {
+        const overview = page.getByRole('tab', { name: /Product Overview|প্রোডাক্ট ওভারভিউ/ });
+        const products = page.getByRole('tab', { name: /All Products|সকল পণ্য/ });
+        await overview.focus();
+        await overview.press('ArrowRight');
+        assert.equal(await products.getAttribute('aria-selected'), 'true');
+        await page.getByRole('button', { name: /Add New Product|নতুন পণ্য যোগ করুন/ }).click();
+        const editor = page.getByRole('dialog');
+        await editor.locator('input[id$="-prod-name-bn"]').fill('পরীক্ষার শার্ট');
+        await editor.locator('input[id$="-prod-name-en"]').fill('Browser audit shirt');
+        await editor.locator('textarea[id$="-prod-desc-bn"]').fill('লোকাল ফিক্সচারের পণ্য।');
+        const salesUnit = editor.locator('select[id$="-sales-unit"]');
+        await salesUnit.waitFor();
+        assert.equal(await salesUnit.locator('option').count(), 20);
+        await salesUnit.selectOption('pcs');
+        await editor.getByLabel(/Low-stock threshold|কম স্টকের সীমা/).fill('0');
+        await editor.locator('input[id$="-v-0-cost"]').fill('400.50');
+        await editor.locator('input[id$="-v-0-stock"]').fill('8');
+        await editor.getByLabel(/Regular price|নিয়মিত মূল্য/).fill('650');
+        await editor.getByLabel(/Offer price|অফার মূল্য/).fill('550');
+        await editor.locator('summary', { hasText: /Size, colour|সাইজ, রং/ }).click();
+        await editor.getByLabel(/Size \/ Measurements|সাইজ \/ পরিমাপ/).fill('L');
+        await editor.getByRole('button', { name: /Save Product & Variants|পণ্য ও ভ্যারিয়েন্ট সংরক্ষণ করুন/ }).click();
+        await editor.waitFor({ state: 'hidden' });
+        const saved = (await readWorkspace(base, session)).products.find((product) => product.nameEn === 'Browser audit shirt');
+        assert.equal(saved?.salesUnit, 'pcs');
+        assert.equal(saved.lowStockThreshold, 0);
+        assert.equal(saved.variants[0].salePricePoisha, 55000);
+        assert.equal(saved.variants[0].compareAtPricePoisha, 65000);
+        assert.equal(saved.variants[0].attributes['সাইজ'], 'L');
+        assert.equal(saved.variants[0].stockOnHand, 8);
+        await page.getByRole('tab', { name: /Product Reviews|পণ্যের রিভিউ/ }).click();
+        const reviews = page.getByRole('tabpanel');
+        await reviews.getByLabel(/Search reviews|রিভিউ খুঁজুন/).waitFor();
+        const row = reviews.locator('article').first();
+        await row.getByText(/Linked product|সংযুক্ত পণ্য/).waitFor();
+        await row.getByRole('button', { name: /^(Approve|অনুমোদন)$/ }).click();
+        const confirmation = row.getByRole('button', { name: /Confirm decision|সিদ্ধান্ত নিশ্চিত করুন/ });
+        await confirmation.focus();
+        await confirmation.press('Enter');
+        await page.getByText(/Review approved\.|রিভিউ অনুমোদিত হয়েছে।/).first().waitFor();
+        console.log('  [PASS] 360px keyboard tabs, create and save shirt, review approval');
+      }
 
       const metrics = await page.evaluate(() => {
         const overflowPx = Math.max(
@@ -165,8 +234,8 @@ async function main() {
     }
 
     // 2. Desktop Functional, Modal & Axe WCAG 2.1 AA checks
-    console.log('2) Desktop 1440x900 Functional, 4-Tab, CSV Import, and 4-Modal Axe checks...');
-    const desktopCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    console.log('2) Desktop 1440x900 Functional, 5-Tab, CSV Import, and 4-Modal Axe checks...');
+    const desktopCtx = await studioContext(browser, { width: 1440, height: 900 });
     const page = await desktopCtx.newPage();
     let nativeDialogFired = false;
     page.on('dialog', async (d) => {
@@ -176,7 +245,8 @@ async function main() {
 
     await navigateToProductStudio(page);
 
-    // Tab 1: All Products Catalog
+    await runAxe(page, 'tab-product-overview');
+    await page.getByRole('tab', { name: /All Products|সকল পণ্য/i }).click();
     await runAxe(page, 'tab-all-products-catalog');
 
     const catalogText = await page.locator('[role="tabpanel"]').innerText();
@@ -273,7 +343,7 @@ async function main() {
     await page.waitForTimeout(200);
 
     // Tab 2: Category Manager + Modal 4: Create/Edit Category
-    await page.locator('[role="tab"]', { hasText: /Category Manager|ক্যাটাগরি ম্যানেজার/i }).click();
+    await page.getByRole('tab', { name: /Category Management|ক্যাটাগরি ম্যানেজমেন্ট/i }).click();
     await page.waitForTimeout(250);
     await runAxe(page, 'tab-category-manager');
 
@@ -291,12 +361,12 @@ async function main() {
     await page.waitForTimeout(200);
 
     // Tab 3: Review Moderation
-    await page.locator('[role="tab"]', { hasText: /Review Moderation|রিভিউ মডারেশন/i }).click();
+    await page.getByRole('tab', { name: /Product Reviews|পণ্যের রিভিউ/i }).click();
     await page.waitForTimeout(250);
     await runAxe(page, 'tab-review-moderation');
 
     // Tab 4: Product Linkage Review
-    await page.locator('[role="tab"]', { hasText: /Product Linkage Review|পণ্য সংযোগ পর্যালোচনা/i }).click();
+    await page.getByRole('tab', { name: /Catalog Health|ক্যাটালগ স্বাস্থ্য/i }).click();
     await page.waitForTimeout(250);
     await runAxe(page, 'tab-product-linkage-review');
 
@@ -309,7 +379,8 @@ async function main() {
       console.log('\nALL PRODUCT & CATEGORY STUDIO BROWSER, RESPONSIVE & AXE CHECKS PASSED!');
     }
   } finally {
-    await browser.close();
+    await browser?.close();
+    await server.stop();
   }
 }
 

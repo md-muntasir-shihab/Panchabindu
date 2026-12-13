@@ -118,6 +118,7 @@ export interface ModeratedReviewItemDTO {
   productId: string;
   productNameBn: string;
   publicSku: string;
+  purchaseOrderNo?: string;
   customerName: string;
   rating: number;
   comment: string;

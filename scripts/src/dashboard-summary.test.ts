@@ -34,7 +34,9 @@ test('empty or incomplete snapshot is safe and never invents counts or actions',
 
 import {
   buildPnlBreakdown,
+  dashboardDayKey,
   poisha,
+  shiftDashboardDay,
   summarizeExpenses,
   summarizeVendorEscrow,
 } from '../../artifacts/panchabindu/src/components/admin/dashboard-summary';
@@ -45,6 +47,22 @@ test('poisha rejects garbage instead of producing NaN money', () => {
   assert.equal(poisha(24.6), 25);
   assert.equal(poisha(undefined), 0);
   assert.equal(poisha('abc'), 0);
+});
+
+test('daily and monthly buckets follow Dhaka midnight, including the year boundary', () => {
+  const before = '2026-12-31T17:59:59.999Z';
+  const midnight = '2026-12-31T18:00:00.000Z';
+  assert.equal(dashboardDayKey(before), '2026-12-31');
+  assert.equal(dashboardDayKey(midnight), '2027-01-01');
+  assert.equal(dashboardDayKey('not-a-date'), '');
+  assert.equal(shiftDashboardDay(dashboardDayKey(midnight), -1), '2026-12-31');
+  assert.deepEqual(summarizeExpenses([
+    { expenseDate: before, amountPoisha: 100 },
+    { expenseDate: midnight, amountPoisha: 200 },
+    { expenseDate: '2027-01-01', amountPoisha: 300 },
+  ], { monthCount: 2, now: new Date(midnight) }).byMonth, [
+    { key: '2026-12', amount: 100 }, { key: '2027-01', amount: 500 },
+  ]);
 });
 
 test('profit and loss adds every cost line and keeps the server net figure', () => {

@@ -28,10 +28,14 @@ import {
   isVisibleOnStorefront,
 } from '@/lib/admin/product-visibility';
 import { formatIntakeDate } from '@/lib/catalog/product-intake';
+import { UNIT_GROUPS, salesUnitDisplay, salesUnitOption } from '@/lib/catalog/sales-unit-display';
+import type { SalesUnit } from '@/lib/storefront/sales-unit';
+import { StudioReviews } from './product-studio-reviews';
 import {
   describeVariantAxes,
   summarizeProductStock,
   summarizeVariantStock,
+  countStockAlerts,
   variantStockLabel,
 } from '@/lib/admin/variant-stock';
 import type { InternalProductRecord, CategoryRecord } from '@/lib/db/repository';
@@ -40,7 +44,7 @@ import type { OrderGridRowDTO } from '@/types/domain';
 import type { ModeratedReviewItemDTO } from '@/lib/admin/phase6-service';
 import { formatPoishaToBdt, parseTakaStringToPoisha } from '@/lib/money';
 import { productCommissionBp, productMarginPoisha } from '@/lib/admin/product-commission';
-import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
+import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
 import { FunctionInfoBadge } from '../ui/primitives';
 
@@ -57,6 +61,16 @@ interface EnrichedOrderRow extends Partial<OrderGridRowDTO> {
   }>;
 }
 
+const STUDIO_TABS = [
+  ['overview', 'প্রোডাক্ট ওভারভিউ', 'Product Overview'],
+  ['products', 'সকল পণ্য', 'All Products'],
+  ['categories', 'ক্যাটাগরি ম্যানেজমেন্ট', 'Category Management'],
+  ['reviews', 'পণ্যের রিভিউ', 'Product Reviews'],
+  ['connectivity', 'ক্যাটালগ স্বাস্থ্য', 'Catalog Health'],
+] as const;
+
+type StudioTab = (typeof STUDIO_TABS)[number][0];
+
 interface ProductStudioPanelProps {
   products: InternalProductRecord[];
   categories: CategoryRecord[];
@@ -64,10 +78,13 @@ interface ProductStudioPanelProps {
   orders?: EnrichedOrderRow[];
   districtRates?: DistrictRateOverrideRecord[];
   moderatedReviews?: ModeratedReviewItemDTO[];
+  canModerateReviews?: boolean;
   onRefresh: () => Promise<void>;
   currentUserId: string;
   userRole: string;
   locale?: 'bn' | 'en';
+  initialTab?: StudioTab;
+  initialStockAlertFilter?: boolean;
 }
 
 interface VariantFormData {
@@ -81,10 +98,12 @@ interface VariantFormData {
   supplierCostBdt: number;
   supplierProfitBdt: number;
   platformMarginBdt: number;
-  mrpPriceBdt: number;
+  regularPriceBdt: string;
+  offerPriceBdt: string;
   imageUrl: string;
   size: string;
   color: string;
+  attributes: Record<string, string>;
 }
 
 interface ProductFormData {
@@ -101,6 +120,8 @@ interface ProductFormData {
   requiresAdvanceCourierCharge?: boolean;
   customAdvanceDepositPoisha?: number;
   lowStockThreshold: number;
+  salesUnit: SalesUnit | '';
+  salesUnitLabel: string;
   leadTimeDays: number;
   status: 'active' | 'draft' | 'archived';
   images: string[];
@@ -118,10 +139,12 @@ const DEFAULT_VARIANT: VariantFormData = {
   supplierCostBdt: 0,
   supplierProfitBdt: 0,
   platformMarginBdt: 0,
-  mrpPriceBdt: 0,
+  regularPriceBdt: '',
+  offerPriceBdt: '',
   imageUrl: '',
-  size: 'Regular',
-  color: 'Default',
+  size: '',
+  color: '',
+  attributes: {},
 };
 
 const INPUT_CLASS =
@@ -139,24 +162,29 @@ export function ProductManagementStudioPanel({
   categories,
   vendors,
   moderatedReviews = [],
+  canModerateReviews: serverCanModerateReviews,
   onRefresh,
   userRole,
   locale: propLocale,
+  initialTab = 'overview',
+  initialStockAlertFilter = false,
 }: ProductStudioPanelProps) {
   const idPrefix = useId();
   const storeLocale = useLocaleStore((s) => s.adminLocale);
   const locale = propLocale ?? storeLocale ?? 'en';
   const isBn = locale === 'bn';
   const isSuperAdmin = userRole === 'super_admin';
-  const canModerateReviews = userRole === 'super_admin' || userRole === 'marketing_manager';
+  const canModerateReviews = serverCanModerateReviews ?? isSuperAdmin;
 
-  const [activeTab, setActiveTab] = useState<'products' | 'categories' | 'reviews' | 'connectivity'>('products');
-  const [reviewFilter, setReviewFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [activeTab, setActiveTab] = useState<StudioTab>(initialTab);
+  const [reviewProductId, setReviewProductId] = useState('all');
+  const [healthFilter, setHealthFilter] = useState<'issues' | 'all'>('issues');
   const [moderatingReviewId, setModeratingReviewId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
   const [selectedVendorFilter, setSelectedVendorFilter] = useState<string>('all');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('all');
+  const [stockAlertFilter, setStockAlertFilter] = useState(initialStockAlertFilter);
 
   // Feedback banner
   const [feedbackMsg, setFeedbackMsg] = useState<{
@@ -265,13 +293,14 @@ export function ProductManagementStudioPanel({
     Boolean(searchQuery.trim()) ||
     selectedCategoryFilter !== 'all' ||
     selectedVendorFilter !== 'all' ||
-    selectedStatusFilter !== 'all';
+    selectedStatusFilter !== 'all' || stockAlertFilter;
 
   const clearFilters = () => {
     setSearchQuery('');
     setSelectedCategoryFilter('all');
     setSelectedVendorFilter('all');
     setSelectedStatusFilter('all');
+    setStockAlertFilter(false);
   };
 
   // Filtered Products
@@ -280,19 +309,20 @@ export function ProductManagementStudioPanel({
       if (selectedCategoryFilter !== 'all' && p.categoryId !== selectedCategoryFilter) return false;
       if (selectedVendorFilter !== 'all' && p.vendorId !== selectedVendorFilter) return false;
       if (selectedStatusFilter !== 'all' && p.status !== selectedStatusFilter) return false;
+      if (stockAlertFilter && !countStockAlerts([p])) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const matchName = p.nameBn.toLowerCase().includes(q) || p.nameEn.toLowerCase().includes(q);
         const matchSku = p.variants.some(
           (v) =>
             v.publicSku.toLowerCase().includes(q) ||
-            v.internalVendorSku.toLowerCase().includes(q)
+            v.internalVendorSku?.toLowerCase().includes(q)
         );
         if (!matchName && !matchSku) return false;
       }
       return true;
     });
-  }, [products, selectedCategoryFilter, selectedVendorFilter, selectedStatusFilter, searchQuery]);
+  }, [products, selectedCategoryFilter, selectedVendorFilter, selectedStatusFilter, searchQuery, stockAlertFilter]);
 
   // Storefront coverage at a glance: a draft product simply never reaches /api/storefront.
   const storefrontVisibilitySummary = useMemo(() => {
@@ -301,13 +331,31 @@ export function ProductManagementStudioPanel({
     return { live, drafts, total: products.length };
   }, [products]);
 
-  const filteredReviews = useMemo(
-    () =>
-      moderatedReviews.filter(
-        (r) => reviewFilter === 'all' || r.moderationStatus === reviewFilter
-      ),
-    [moderatedReviews, reviewFilter]
-  );
+  const reviewPending = moderatedReviews.filter((review) => review.moderationStatus === 'pending').length;
+  const reviewedProductIds = new Set(moderatedReviews.map((review) => review.productId));
+  const categoryById = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories]);
+  const vendorById = useMemo(() => new Map(vendors.map((vendor) => [vendor.vendorId, vendor])), [vendors]);
+  const catalogHealth = products.filter((product) => product.status !== 'archived').map((product) => {
+    const category = categoryById.get(product.categoryId);
+    const vendor = vendorById.get(product.vendorId);
+    const issues = [
+      !category || !category.isActive ? (isBn ? 'ক্যাটাগরি নেই বা নিষ্ক্রিয়' : 'Category missing or inactive') : '',
+      !vendor || vendor.status !== 'active' ? (isBn ? 'সক্রিয় ভেন্ডর পাওয়া যায়নি' : 'Active vendor not visible') : '',
+      !product.images.length ? (isBn ? 'পণ্যের ছবি নেই' : 'No product image') : '',
+      !product.variants.length ? (isBn ? 'বিক্রির কোনো অপশন নেই' : 'No sellable option') : '',
+      !product.salesUnit ? (isBn ? 'বিক্রির একক নির্ধারিত নয়' : 'Sales unit not set') : '',
+    ].filter(Boolean);
+    return { product, category, vendor, issues };
+  });
+  const flaggedCount = catalogHealth.filter(({ issues }) => issues.length > 0).length;
+  const openProducts = (filters: { category?: string; status?: string } = {}) => {
+    setSearchQuery('');
+    setSelectedVendorFilter('all');
+    setSelectedCategoryFilter(filters.category ?? 'all');
+    setSelectedStatusFilter(filters.status ?? 'all');
+    setStockAlertFilter(false);
+    setActiveTab('products');
+  };
 
   /** Bulk upload: sends every picked file in ONE request, optionally bound to a variant. */
   const uploadImages = async (files: File[], variantId: string | null) => {
@@ -539,6 +587,8 @@ export function ProductManagementStudioPanel({
       requiresAdvanceCourierCharge: false,
       customAdvanceDepositPoisha: 0,
       lowStockThreshold: 5,
+      salesUnit: 'pcs',
+      salesUnitLabel: '',
       leadTimeDays: 2,
       status: 'draft',
       images: [],
@@ -568,6 +618,8 @@ export function ProductManagementStudioPanel({
       requiresAdvanceCourierCharge: prod.requiresAdvanceCourierCharge ?? false,
       customAdvanceDepositPoisha: prod.customAdvanceDepositPoisha ?? 0,
       lowStockThreshold: prod.lowStockThreshold,
+      salesUnit: prod.salesUnit ?? '',
+      salesUnitLabel: prod.salesUnitLabel ?? '',
       leadTimeDays: prod.leadTimeDays,
       status: prod.status,
       images: [...(prod.images ?? [])],
@@ -583,10 +635,12 @@ export function ProductManagementStudioPanel({
         supplierCostBdt: v.supplierCostPoisha / 100,
         supplierProfitBdt: v.supplierProfitPoisha / 100,
         platformMarginBdt: v.platformMarginPoisha / 100,
-        mrpPriceBdt: (v.compareAtPricePoisha ?? 0) / 100,
+        regularPriceBdt: String(Math.max(v.compareAtPricePoisha ?? 0, v.salePricePoisha) / 100),
+        offerPriceBdt: (v.compareAtPricePoisha ?? 0) > v.salePricePoisha ? String(v.salePricePoisha / 100) : '',
         imageUrl: v.imageUrl ?? prod.images[0] ?? '',
-        size: v.attributes?.['সাইজ'] ?? v.attributes?.['size'] ?? 'Regular',
-        color: v.attributes?.['রং'] ?? v.attributes?.['color'] ?? 'Default',
+        size: v.attributes?.['সাইজ'] ?? v.attributes?.['size'] ?? '',
+        color: v.attributes?.['রং'] ?? v.attributes?.['color'] ?? '',
+        attributes: v.attributes ?? {},
       })),
     });
     setIsEditorOpen(true);
@@ -624,29 +678,39 @@ export function ProductManagementStudioPanel({
           : commissionBp === null && editingProduct.productId
             ? parseTakaStringToPoisha(String(v.platformMarginBdt))
             : productMarginPoisha(v.supplierCostBdt, v.supplierProfitBdt, commissionBp ?? 0);
-        const salePricePoisha = payablePoisha + marginPoisha;
-        const mrpPoisha = parseTakaStringToPoisha(String(v.mrpPriceBdt));
-        if (mrpPoisha > 0 && mrpPoisha <= salePricePoisha) {
-          throw new Error(isBn ? 'আগের মূল্য বিক্রয় মূল্যের চেয়ে বেশি হতে হবে।' : 'Previous price must be higher than the current sale price.');
+        const regularPoisha = v.regularPriceBdt ? parseTakaStringToPoisha(v.regularPriceBdt) : payablePoisha + marginPoisha;
+        const salePricePoisha = v.offerPriceBdt ? parseTakaStringToPoisha(v.offerPriceBdt) : regularPoisha;
+        if (v.offerPriceBdt && (salePricePoisha <= 0 || salePricePoisha >= regularPoisha)) {
+          throw new Error(isBn ? 'অফার মূল্য নিয়মিত মূল্যের চেয়ে কম ও শূন্যের বেশি হতে হবে।' : 'Offer price must be positive and below the regular price.');
+        }
+        if (salePricePoisha <= 0 || salePricePoisha < payablePoisha) {
+          throw new Error(isBn ? 'বিক্রয় মূল্য শূন্যের বেশি হতে হবে এবং সাপ্লায়ারের প্রদেয়ের কম হতে পারবে না।' : 'Selling price must be positive and cover the supplier payable.');
         }
 
         const trimmedVariantImg = v.imageUrl.trim();
+        const attributes = { ...v.attributes };
+        for (const [localKey, legacyKey, value] of [['সাইজ', 'size', v.size], ['রং', 'color', v.color]]) {
+          const key = legacyKey in attributes && !(localKey in attributes) ? legacyKey : localKey;
+          delete attributes[localKey];
+          delete attributes[legacyKey];
+          if (value.trim()) attributes[key] = value.trim();
+        }
         return {
           variantId: v.variantId,
           internalVendorSku: v.internalVendorSku || `VND-${v.publicSku}`,
           publicSku: v.publicSku,
           titleBn: v.titleBn,
           titleEn: v.titleEn || v.titleBn,
-          attributes: { সাইজ: v.size, রং: v.color },
+          attributes,
           imageUrl: trimmedVariantImg || null,
           supplierCostPoisha: costPoisha,
           supplierProfitPoisha: profitPoisha,
           supplierPayablePoisha: payablePoisha,
-          platformMarginPoisha: marginPoisha,
+          platformMarginPoisha: salePricePoisha - payablePoisha,
           salePricePoisha,
-          mrpPricePoisha: mrpPoisha || salePricePoisha,
+          mrpPricePoisha: v.offerPriceBdt ? regularPoisha : 0,
           stockOnHand: Number(v.stockOnHand) || 0,
-          weightGrams: Number(v.weightGrams) || 500,
+          weightGrams: v.weightGrams,
           isActive: true,
         };
       });
@@ -669,8 +733,10 @@ export function ProductManagementStudioPanel({
             isFreeDelivery: editingProduct.isFreeDelivery,
             requiresAdvanceCourierCharge: Boolean(editingProduct.requiresAdvanceCourierCharge),
             customAdvanceDepositPoisha: Number(editingProduct.customAdvanceDepositPoisha) || 0,
-            lowStockThreshold: Number(editingProduct.lowStockThreshold) || 5,
-            leadTimeDays: Number(editingProduct.leadTimeDays) || 2,
+            lowStockThreshold: editingProduct.lowStockThreshold,
+            leadTimeDays: editingProduct.leadTimeDays,
+            salesUnit: editingProduct.salesUnit || undefined,
+            salesUnitLabel: editingProduct.salesUnit ? editingProduct.salesUnitLabel : undefined,
             status: editingProduct.status,
             images: Array.from(new Set(editingProduct.images.map((s) => s.trim()).filter(Boolean))),
             specs: editingProduct.specs.filter((s) => s.labelBn.trim() && s.valueBn.trim()),
@@ -919,7 +985,6 @@ export function ProductManagementStudioPanel({
 
   return (
     <div className="space-y-6">
-      {isSuperAdmin && <CatalogImportPanel locale={locale} onComplete={onRefresh} />}
 
       {/* Top Banner & Primary Actions */}
       <div className="flex flex-col gap-4 rounded-[var(--radius-lg)] border border-border bg-surface p-4 shadow-[var(--shadow-xs)] sm:flex-row sm:items-center sm:justify-between sm:p-5">
@@ -939,8 +1004,8 @@ export function ProductManagementStudioPanel({
                 titleEn="Product, Category & 3-Tier Pricing Studio"
                 descriptionBn="এখান থেকে নতুন পণ্য যোগ, মাল্টি-ভ্যারিয়েন্ট SKU তৈরি, ৩-স্তরের পয়সা প্রাইসিং (সাপ্লায়ার খরচ + লাভ + প্ল্যাটফর্ম মার্জিন), ক্যাটাগরি ও কাস্টমার রিভিউ মডারেশন পরিচালনা করা হয়।"
                 descriptionEn="Manages product catalog, multi-variant SKUs, 3-tier Poisha pricing (Supplier Cost + Profit + Platform Margin), categories, and customer review moderation."
-                whereItWorksBn="১. সকল পণ্য ক্যাটালগ: ওয়েবসাইটে কোন পণ্য লাইভ (Active) বা ড্রাফট (Draft) আছে তা দেখায়। ২. ক্যাটাগরি ম্যানেজার: ওয়েবসাইটের মেনু ও ফিল্টার ক্যাটাগরি নিয়ন্ত্রণ করে। ৩. রিভিউ মডারেশন: কাস্টমারের রিভিউ অনুমোদন বা বাতিল করে। ৪. পণ্য সংযোগ পর্যালোচনা: ভেন্ডর ও ক্যাটাগরি লিংক যাচাই করে।"
-                whereItWorksEn="1. All Products: controls live vs draft storefront visibility. 2. Category Manager: controls storefront navigation categories. 3. Review Moderation: approves or rejects customer reviews. 4. Linkage Review: audits vendor and category links."
+                whereItWorksBn="ওভারভিউতে ক্যাটালগের সারাংশ, সকল পণ্যে তালিকা ও প্রকাশনা, ক্যাটাগরি ম্যানেজমেন্টে বিভাগ সাজানো, পণ্যের রিভিউতে ক্রয় যাচাই ও অনুমোদন, আর ক্যাটালগ স্বাস্থ্যে অসম্পূর্ণ তথ্য দেখা যাবে।"
+                whereItWorksEn="Product Overview summarizes the catalog. All Products manages items and visibility. Category Management controls navigation. Product Reviews combines product evidence and moderation. Catalog Health flags missing catalog details."
                 onOffBehaviorBn="• পণ্যের স্ট্যাটাস 'সক্রিয় (Active)' করলে সাথে সাথে ওয়েবসাইটে দেখা যাবে। • 'ড্রাফট (Draft)' বা 'আর্কাইভড (Archived)' রাখলে ওয়েবসাইট থেকে লুকানো থাকবে। • ড্রাফট পণ্যের পাশে 'এখনই লাইভ করুন' বাটনে চাপলে এক ক্লিকে ওয়েবসাইটে প্রকাশিত হবে।"
                 onOffBehaviorEn="• Setting status to 'Active' immediately publishes the product on the storefront. • 'Draft' or 'Archived' hides it from customers. • Clicking 'Publish now' on a draft makes it live in one click."
                 formulaBn="চূড়ান্ত বিক্রয় মূল্য = (সাপ্লায়ার খরচ + সাপ্লায়ার লাভ) + প্ল্যাটফর্ম মার্জিন"
@@ -1015,82 +1080,49 @@ export function ProductManagementStudioPanel({
         </div>
       )}
 
-      {/* Main Sub Tabs */}
-      <div
-        role="tablist"
-        aria-label={isBn ? 'প্রোডাক্ট স্টুডিও বিভাগসমূহ' : 'Product Studio sections'}
-        className="flex flex-wrap gap-1 rounded-[var(--radius-lg)] border border-border bg-surface p-1 text-xs font-medium shadow-[var(--shadow-xs)]"
-      >
-        <button
-          id={`${idPrefix}-tab-products`}
-          role="tab"
-          type="button"
-          aria-selected={activeTab === 'products'}
-          aria-controls={`${idPrefix}-panel-products`}
-          onClick={() => setActiveTab('products')}
-          className={`min-h-11 max-w-full rounded-[var(--radius-md)] px-4 py-2.5 text-left transition-colors ${
-            activeTab === 'products'
-              ? 'bg-ink text-bg font-bold shadow-[var(--shadow-xs)]'
-              : 'text-muted hover:bg-bg hover:text-ink'
-          }`}
-        >
-          {isBn ? 'সকল পণ্য ক্যাটালগ' : 'All Products Catalog'} ({formatLocaleNumber(products.length, locale)})
-        </button>
-        <button
-          id={`${idPrefix}-tab-categories`}
-          role="tab"
-          type="button"
-          aria-selected={activeTab === 'categories'}
-          aria-controls={`${idPrefix}-panel-categories`}
-          onClick={() => setActiveTab('categories')}
-          className={`min-h-11 max-w-full rounded-[var(--radius-md)] px-4 py-2.5 text-left transition-colors ${
-            activeTab === 'categories'
-              ? 'bg-ink text-bg font-bold shadow-[var(--shadow-xs)]'
-              : 'text-muted hover:bg-bg hover:text-ink'
-          }`}
-        >
-          {isBn ? 'ক্যাটাগরি ম্যানেজার' : 'Category Manager'} ({formatLocaleNumber(categories.length, locale)})
-        </button>
-        <button
-          id={`${idPrefix}-tab-reviews`}
-          role="tab"
-          type="button"
-          aria-selected={activeTab === 'reviews'}
-          aria-controls={`${idPrefix}-panel-reviews`}
-          onClick={() => setActiveTab('reviews')}
-          className={`min-h-11 max-w-full rounded-[var(--radius-md)] px-4 py-2.5 text-left transition-colors ${
-            activeTab === 'reviews'
-              ? 'bg-ink text-bg font-bold shadow-[var(--shadow-xs)]'
-              : 'text-muted hover:bg-bg hover:text-ink'
-          }`}
-        >
-          {isBn ? 'রিভিউ মডারেশন' : 'Review Moderation'} ({formatLocaleNumber(moderatedReviews.length, locale)})
-        </button>
-        <button
-          id={`${idPrefix}-tab-connectivity`}
-          role="tab"
-          type="button"
-          aria-selected={activeTab === 'connectivity'}
-          aria-controls={`${idPrefix}-panel-connectivity`}
-          onClick={() => setActiveTab('connectivity')}
-          className={`min-h-11 max-w-full rounded-[var(--radius-md)] px-4 py-2.5 text-left transition-colors ${
-            activeTab === 'connectivity'
-              ? 'bg-ink text-bg font-bold shadow-[var(--shadow-xs)]'
-              : 'text-muted hover:bg-bg hover:text-ink'
-          }`}
-        >
-          {isBn ? 'পণ্য সংযোগ পর্যালোচনা' : 'Product Linkage Review'}
-        </button>
+      <div role="tablist" aria-label={isBn ? 'প্রোডাক্ট স্টুডিও বিভাগসমূহ' : 'Product Studio sections'} className="flex flex-wrap gap-1 rounded-lg border border-border bg-surface p-1.5 text-xs">
+        {STUDIO_TABS.map(([key, bn, en], index) => (
+          <button key={key} id={`${idPrefix}-tab-${key}`} role="tab" type="button"
+            aria-selected={activeTab === key} aria-controls={activeTab === key ? `${idPrefix}-panel-${key}` : undefined}
+            tabIndex={activeTab === key ? 0 : -1} onClick={() => setActiveTab(key)}
+            onKeyDown={(event) => {
+              const last = STUDIO_TABS.length - 1;
+              const next = event.key === 'Home' ? 0 : event.key === 'End' ? last : event.key === 'ArrowRight' ? (index + 1) % STUDIO_TABS.length : event.key === 'ArrowLeft' ? (index + last) % STUDIO_TABS.length : -1;
+              if (next < 0) return;
+              event.preventDefault();
+              const nextKey = STUDIO_TABS[next][0];
+              setActiveTab(nextKey);
+              document.getElementById(`${idPrefix}-tab-${nextKey}`)?.focus();
+            }}
+            className={`min-h-11 rounded-md px-3 font-semibold ${activeTab === key ? 'bg-ink text-bg' : 'text-muted hover:bg-bg hover:text-ink'}`}>
+            {isBn ? bn : en}
+          </button>
+        ))}
       </div>
 
-      {/* TAB 1: PRODUCT CATALOG */}
-      {activeTab === 'products' && (
-        <div
-          id={`${idPrefix}-panel-products`}
-          role="tabpanel"
-          aria-labelledby={`${idPrefix}-tab-products`}
-          className="space-y-4"
-        >
+      {activeTab === 'overview' && (
+        <section id={`${idPrefix}-panel-overview`} role="tabpanel" aria-labelledby={`${idPrefix}-tab-overview`} className="space-y-4">
+          <div className="grid gap-4 rounded-lg border-l-4 border-ink bg-surface p-4 sm:grid-cols-[1fr_auto] sm:items-center sm:p-6">
+            <div>
+              <p className="text-xs font-semibold text-muted">{isBn ? 'ক্যাটালগ ড্যাশবোর্ড' : 'Catalog dashboard'}</p>
+              <h2 className="font-display text-2xl font-bold text-ink">{isBn ? 'প্রোডাক্ট ওভারভিউ' : 'Product Overview'}</h2>
+              <p className="mt-1 text-sm text-muted">{isBn ? 'প্রকাশনা, স্টক ও রিভিউয়ের বর্তমান অবস্থা এক নজরে।' : 'Track publication, inventory and review workload in one place.'}</p>
+            </div>
+            <button type="button" className="min-h-11 rounded-md border border-border px-4 text-sm font-semibold text-ink hover:border-ink" onClick={() => openProducts()}>{isBn ? 'সকল পণ্য দেখুন' : 'Browse all products'}</button>
+          </div>
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+            {([
+              [isBn ? 'মোট পণ্য' : 'Total products', products.length, () => openProducts()],
+              [isBn ? 'ওয়েবসাইটে লাইভ' : 'Live on storefront', storefrontVisibilitySummary.live, () => openProducts({ status: 'active' })],
+              [isBn ? 'অপেক্ষমাণ রিভিউ' : 'Pending reviews', reviewPending, () => { setReviewProductId('all'); setActiveTab('reviews'); }],
+              [isBn ? 'পর্যালোচনা দরকার' : 'Catalog issues', flaggedCount, () => { setHealthFilter('issues'); setActiveTab('connectivity'); }],
+            ] as const).map(([label, count, action]) => (
+              <button key={label} type="button" onClick={action} className="min-w-0 rounded-lg border border-border bg-surface p-3 text-left text-ink hover:border-ink">
+                <span className="block text-xs font-semibold text-muted">{label}</span>
+                <strong className="text-2xl tabular-nums">{formatLocaleNumber(count, locale)}</strong>
+              </button>
+            ))}
+          </div>
           {/* Catalog intake: new products per day / per month, with add-dates */}
           <CatalogIntakePanel products={products} isBn={isBn} variant="full" />
 
@@ -1121,7 +1153,7 @@ export function ProductManagementStudioPanel({
             {storefrontVisibilitySummary.drafts > 0 && (
               <button
                 type="button"
-                onClick={() => setSelectedStatusFilter('draft')}
+                onClick={() => openProducts({ status: 'draft' })}
                 className="min-h-11 inline-flex items-center px-3 border border-border bg-bg text-ink font-semibold hover:border-ink"
               >
                 {isBn ? 'ড্রাফট পণ্য দেখুন' : 'Show draft products'}
@@ -1159,14 +1191,14 @@ export function ProductManagementStudioPanel({
                 const tiles = [
                   {
                     key: 'available',
-                    label: isBn ? 'বিক্রয়যোগ্য পিস' : 'Sellable pieces',
+                    label: isBn ? 'বিক্রয়যোগ্য পিস' : 'Sellable units',
                     value: health.available,
                     tone: 'text-ink',
                     icon: <PackageCheck className="h-4 w-4" aria-hidden="true" />,
                   },
                   {
                     key: 'reserved',
-                    label: isBn ? 'রিজার্ভড পিস' : 'Reserved pieces',
+                    label: isBn ? 'রিজার্ভড পিস' : 'Reserved units',
                     value: health.reserved,
                     tone: 'text-ink',
                     icon: <Boxes className="h-4 w-4" aria-hidden="true" />,
@@ -1205,8 +1237,14 @@ export function ProductManagementStudioPanel({
             </div>
           </div>
 
+        </section>
+      )}
+
+      {activeTab === 'products' && (
+        <section id={`${idPrefix}-panel-products`} role="tabpanel" aria-labelledby={`${idPrefix}-tab-products`} className="space-y-4">
+          {isSuperAdmin && <CatalogImportPanel locale={locale} onComplete={onRefresh} />}
           {/* Filter Bar */}
-          <div className="grid grid-cols-1 gap-3 rounded-[var(--radius-lg)] border border-border bg-surface p-3 shadow-[var(--shadow-xs)] md:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 rounded-[var(--radius-lg)] border border-border bg-surface p-3 shadow-[var(--shadow-xs)] sm:grid-cols-2 xl:grid-cols-5">
             <div className="relative">
               <label htmlFor={`${idPrefix}-filter-search`} className="sr-only">
                 {isBn ? 'নাম বা SKU দিয়ে সার্চ করুন' : 'Search by name or SKU'}
@@ -1276,6 +1314,10 @@ export function ProductManagementStudioPanel({
                 <option value="archived">{isBn ? 'আর্কাইভড (Archived)' : 'Archived'}</option>
               </select>
             </div>
+            <label className="flex min-h-11 items-center gap-2 rounded-md border border-border bg-bg px-3 text-sm font-medium text-ink">
+              <input type="checkbox" checked={stockAlertFilter} onChange={(event) => setStockAlertFilter(event.target.checked)} />
+              {isBn ? 'কম স্টক বা স্টক নেই' : 'Low or out of stock'}
+            </label>
           </div>
 
           {/* Product Table — one row per product, one sub-row per variant so
@@ -1323,6 +1365,7 @@ export function ProductManagementStudioPanel({
                     const rollup = summarizeProductStock(p.variants ?? [], p.lowStockThreshold);
                     const visibility = describeStorefrontVisibility(p.status);
                     const displayTitle = isBn ? p.nameBn : p.nameEn || p.nameBn;
+                    const unitLabel = salesUnitDisplay(p, locale);
                     const variantCountLabel = isBn
                       ? `${formatLocaleNumber(p.variants.length, locale)} টি ভ্যারিয়েন্ট`
                       : `${formatLocaleNumber(p.variants.length, locale)} ${
@@ -1444,7 +1487,7 @@ export function ProductManagementStudioPanel({
                                     }`}
                                   >
                                     {formatLocaleNumber(stock.available, locale)}{' '}
-                                    {isBn ? 'পিস' : 'pc'} · {variantStockLabel(stock.state, isBn)}
+                                    {unitLabel || (isBn ? 'পিস' : 'pc')} · {variantStockLabel(stock.state, isBn)}
                                   </span>
                                 </li>
                               );
@@ -1489,8 +1532,9 @@ export function ProductManagementStudioPanel({
                                   {min === max
                                     ? formatPoishaToBdt(min, locale)
                                     : `${formatPoishaToBdt(min, locale)} – ${formatPoishaToBdt(max, locale)}`}
+                                  {unitLabel && <span className="text-[11px] font-medium text-muted"> / {unitLabel}</span>}
                                 </p>
-                                <p className="text-[10px] text-muted">
+                                {isSuperAdmin && <p className="text-[10px] text-muted">
                                   {`${isBn ? 'সাপ্লায়ার প্রদেয়' : 'supplier'} ${formatPoishaToBdt(
                                     minPayable,
                                     locale
@@ -1499,7 +1543,7 @@ export function ProductManagementStudioPanel({
                                       ? ''
                                       : ` – ${formatPoishaToBdt(maxPayable, locale)}`
                                   }`}
-                                </p>
+                                </p>}
                               </div>
                             );
                           })()}
@@ -1517,7 +1561,7 @@ export function ProductManagementStudioPanel({
                               <span className="text-base font-bold">
                                 {formatLocaleNumber(rollup.available, locale)}
                               </span>{' '}
-                              {isBn ? 'পিস বিক্রয়যোগ্য' : 'sellable'}
+                              {isBn ? `${unitLabel || 'পিস'} বিক্রয়যোগ্য` : `${unitLabel ? `${unitLabel} ` : ''}sellable`}
                             </p>
                             <p className="text-[10px] tabular-nums text-muted">
                               {isBn ? 'মোট' : 'on hand'} {formatLocaleNumber(rollup.onHand, locale)}
@@ -1547,6 +1591,13 @@ export function ProductManagementStudioPanel({
 
                         <td className="p-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
+                            {reviewedProductIds.has(p.productId) && (
+                              <button type="button" className="min-h-11 rounded-md border border-border px-2 text-[11px] font-semibold text-ink hover:border-ink"
+                                aria-label={isBn ? `${displayTitle} এর রিভিউ` : `Reviews for ${displayTitle}`}
+                                onClick={() => { setReviewProductId(p.productId); setActiveTab('reviews'); }}>
+                                {isBn ? 'রিভিউ' : 'Reviews'}
+                              </button>
+                            )}
                             <button
                               type="button"
                               title={isBn ? 'পণ্যের সংযোগের তথ্য দেখুন' : 'View product linkage details'}
@@ -1617,7 +1668,7 @@ export function ProductManagementStudioPanel({
               </tbody>
             </table>
           </div>
-        </div>
+        </section>
       )}
 
       {/* TAB 2: CATEGORY MANAGER */}
@@ -1646,14 +1697,16 @@ export function ProductManagementStudioPanel({
             )}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {categories.map((cat) => {
+          {!categories.length && <p className="rounded-lg border border-border bg-surface p-4 text-sm text-muted">{isBn ? 'এখনো কোনো ক্যাটাগরি নেই।' : 'No categories yet.'}</p>}
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {[...categories].sort((a, b) => a.sortOrder - b.sortOrder).map((cat) => {
               const productCount = products.filter((p) => p.categoryId === cat.id).length;
+              const liveCount = products.filter((p) => p.categoryId === cat.id && p.status === 'active').length;
               const catTitle = isBn ? cat.nameBn : cat.nameEn || cat.nameBn;
               return (
                 <div
                   key={cat.id}
-                  className="p-4 bg-surface border border-border flex flex-col justify-between"
+                    className="min-w-0 rounded-lg border border-border bg-surface p-4 flex flex-col justify-between [overflow-wrap:anywhere]"
                 >
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
@@ -1686,14 +1739,15 @@ export function ProductManagementStudioPanel({
                   </div>
 
                   <div className="pt-4 mt-4 border-t border-border flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-ink">
+                    <button type="button" onClick={() => openProducts({ category: cat.id })} className="min-h-11 text-left text-xs font-semibold text-ink hover:underline">
                       {formatLocaleNumber(productCount, locale)}{' '}
                       {isBn
                         ? 'টি পণ্য সংযুক্ত'
                         : productCount === 1
                         ? 'product linked'
                         : 'products linked'}
-                    </span>
+                      <span className="block text-muted">{formatLocaleNumber(liveCount, locale)} {isBn ? 'টি লাইভ' : 'live'}</span>
+                    </button>
                     {isSuperAdmin && (
                       <button
                         type="button"
@@ -1712,189 +1766,38 @@ export function ProductManagementStudioPanel({
         </div>
       )}
 
-      {/* TAB 3: PRODUCT REVIEW MODERATION */}
       {activeTab === 'reviews' && (
-        <section
-          id={`${idPrefix}-panel-reviews`}
-          role="tabpanel"
-          aria-labelledby={`${idPrefix}-tab-reviews`}
-          className="space-y-4"
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <h2 className="font-bold text-ink text-sm">
-                {isBn ? 'ভেরিফায়েড পারচেজ রিভিউ মডারেশন' : 'Verified-Purchase Review Moderation'}
-              </h2>
-              <p className="text-xs text-muted">
-                {isBn
-                  ? 'স্টোরফ্রন্টে প্রকাশের আগে গ্রাহকের রিভিউ অনুমোদন বা প্রত্যাখ্যান করুন।'
-                  : 'Approve or reject customer reviews before they appear publicly on product pages.'}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-1.5 text-xs">
-              {(
-                [
-                  ['all', isBn ? 'সব' : 'All'],
-                  ['pending', isBn ? 'অপেক্ষমাণ' : 'Pending'],
-                  ['approved', isBn ? 'অনুমোদিত' : 'Approved'],
-                  ['rejected', isBn ? 'প্রত্যাখ্যাত' : 'Rejected'],
-                ] as const
-              ).map(([statusKey, labelText]) => (
-                <button
-                  key={statusKey}
-                  type="button"
-                  aria-pressed={reviewFilter === statusKey}
-                  onClick={() => setReviewFilter(statusKey)}
-                  className={`min-h-11 px-3 border transition-colors ${
-                    reviewFilter === statusKey
-                      ? 'border-ink bg-ink text-bg font-semibold'
-                      : 'border-border bg-surface text-muted hover:text-ink'
-                  }`}
-                >
-                  {labelText}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {filteredReviews.length === 0 ? (
-            <div className="p-6 border border-border bg-surface text-xs text-muted">
-              {isBn ? 'এই ফিল্টারে কোনো রিভিউ নেই।' : 'No reviews match this filter.'}
-            </div>
-          ) : (
-            <div className="divide-y divide-border border border-border bg-surface">
-              {filteredReviews.map((rev) => (
-                <div
-                  key={rev.reviewId}
-                  className="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3 text-xs"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-ink">
-                        {rev.productNameBn}
-                      </span>
-                      <span className="font-mono text-muted">{rev.publicSku}</span>
-                      <span className="font-semibold text-ink tabular-nums">
-                        {formatLocaleNumber(rev.rating, locale)}/5
-                      </span>
-                      <span className="text-muted">
-                        ·{' '}
-                        {rev.moderationStatus === 'approved'
-                          ? isBn
-                            ? 'অনুমোদিত'
-                            : 'Approved'
-                          : rev.moderationStatus === 'rejected'
-                          ? isBn
-                            ? 'প্রত্যাখ্যাত'
-                            : 'Rejected'
-                          : isBn
-                          ? 'অপেক্ষমাণ'
-                          : 'Pending'}
-                        {rev.isVerifiedPurchase
-                          ? isBn
-                            ? ' · ভেরিফায়েড'
-                            : ' · Verified'
-                          : ''}
-                      </span>
-                    </div>
-                    <p className="text-ink text-sm break-words">{rev.comment}</p>
-                    <p className="text-muted tabular-nums">
-                      {rev.customerName} · {formatLocaleDateTime(rev.createdAt, locale)}
-                    </p>
-                  </div>
-                  {canModerateReviews && (
-                    <div className="flex flex-wrap gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={
-                          moderatingReviewId === rev.reviewId ||
-                          rev.moderationStatus === 'approved'
-                        }
-                        onClick={() => void handleModerateReview(rev.reviewId, 'approved')}
-                        className="min-h-11 px-3 border border-border bg-bg text-ink font-medium hover:border-ink disabled:opacity-40"
-                      >
-                        {isBn ? 'অনুমোদন' : 'Approve'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={
-                          moderatingReviewId === rev.reviewId ||
-                          rev.moderationStatus === 'rejected'
-                        }
-                        onClick={() => void handleModerateReview(rev.reviewId, 'rejected')}
-                        className="min-h-11 px-3 border border-danger/40 text-danger font-medium hover:bg-danger/10 disabled:opacity-40"
-                      >
-                        {isBn ? 'প্রত্যাখ্যান' : 'Reject'}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+        <StudioReviews idPrefix={idPrefix} locale={locale} reviews={moderatedReviews} products={products}
+          categories={categoryById} vendors={vendorById} productId={reviewProductId} setProductId={setReviewProductId}
+          busyId={moderatingReviewId} canModerate={canModerateReviews} onModerate={handleModerateReview}
+          onInspect={setInspectProduct} />
       )}
 
-      {/* TAB 4: PRODUCT LINKAGE REVIEW */}
       {activeTab === 'connectivity' && (
-        <section
-          id={`${idPrefix}-panel-connectivity`}
-          role="tabpanel"
-          aria-labelledby={`${idPrefix}-tab-connectivity`}
-          className="space-y-4"
-        >
-          <h2 className="font-bold text-ink text-sm">
-            {isBn ? 'পণ্য সংযোগ পর্যালোচনা' : 'Product Linkage Review'}
-          </h2>
-          <p className="text-xs text-muted">
-            {isBn
-              ? 'বর্তমান তালিকায় ভেন্ডর, ক্যাটাগরি ও ভ্যারিয়েন্টের তথ্য দেখানো হচ্ছে। এটি অর্ডার, স্টক, পেমেন্ট বা কুরিয়ার সংযোগের পূর্ণাঙ্গ পরীক্ষা নয়।'
-              : 'Vendor, category and variant information is checked against the current workspace data. This is not an end-to-end test of orders, stock, payments or couriers.'}
-          </p>
-          {products.length === 0 ? (
-            <p className="text-sm text-muted">
-              {isBn ? 'কোনো পণ্য নেই।' : 'No products available.'}
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {products.map((product) => {
-                const vendor = vendors.find((v) => v.vendorId === product.vendorId);
-                const category = categories.find((c) => c.id === product.categoryId);
-                return (
-                  <div
-                    key={product.productId}
-                    className="p-4 border border-border bg-surface space-y-1 text-xs"
-                  >
-                    <p className="font-bold text-ink">
-                      {isBn ? product.nameBn : product.nameEn || product.nameBn}
-                    </p>
-                    <p className="text-muted">
-                      <span className="font-semibold text-ink">{isBn ? 'ভেন্ডর:' : 'Vendor:'}</span>{' '}
-                      {vendor
-                        ? `${isBn ? vendor.businessNameBn : vendor.businessNameEn || vendor.businessNameBn} (${vendor.vendorCode})`
-                        : isBn
-                        ? 'বর্তমান তালিকায় পাওয়া যায়নি'
-                        : 'Not available in this view'}
-                    </p>
-                    <p className="text-muted">
-                      <span className="font-semibold text-ink">{isBn ? 'ক্যাটাগরি:' : 'Category:'}</span>{' '}
-                      {category
-                        ? isBn
-                          ? category.nameBn
-                          : category.nameEn
-                        : isBn
-                        ? 'বর্তমান তালিকায় পাওয়া যায়নি'
-                        : 'Not available in this view'}
-                    </p>
-                    <p className="text-muted">
-                      <span className="font-semibold text-ink">{isBn ? 'ভ্যারিয়েন্ট:' : 'Variants:'}</span>{' '}
-                      {formatLocaleNumber(product.variants?.length ?? 0, locale)}
-                    </p>
-                  </div>
-                );
-              })}
+        <section id={`${idPrefix}-panel-connectivity`} role="tabpanel" aria-labelledby={`${idPrefix}-tab-connectivity`} className="space-y-4">
+          <header className="rounded-lg border border-border bg-surface p-4">
+            <h2 className="font-display text-xl font-bold text-ink">{isBn ? 'ক্যাটালগ স্বাস্থ্য' : 'Catalog Health'}</h2>
+            <p className="mt-1 text-sm text-muted">{isBn ? 'সক্রিয় ও ড্রাফট পণ্যের একক, ছবি, ভেন্ডর ও ক্যাটাগরি যাচাই করুন। এটি অর্ডার বা কুরিয়ার সংযোগের পরীক্ষা নয়।' : 'Check sales units, images, vendor and category links for live and draft products. This is not an order or courier connectivity test.'}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {(['issues', 'all'] as const).map((filter) => <button key={filter} type="button" aria-pressed={healthFilter === filter} onClick={() => setHealthFilter(filter)} className="min-h-11 rounded-md border border-border px-3 text-xs font-semibold text-ink aria-pressed:border-ink">
+                {filter === 'issues' ? (isBn ? 'সমস্যা আছে' : 'Needs attention') : (isBn ? 'সব পণ্য' : 'All checked')} ({formatLocaleNumber(filter === 'issues' ? flaggedCount : catalogHealth.length, locale)})
+              </button>)}
             </div>
-          )}
+          </header>
+          {(healthFilter === 'issues' ? flaggedCount : catalogHealth.length) === 0 && <p className="rounded-lg border border-border bg-surface p-4 text-sm text-muted">{isBn ? 'এই তালিকায় কোনো পণ্য নেই।' : 'No products match this view.'}</p>}
+          <div className="grid gap-3 lg:grid-cols-2">
+            {catalogHealth.filter(({ issues }) => healthFilter === 'all' || issues.length > 0).map(({ product, category, vendor, issues }) => (
+              <article key={product.productId} className="min-w-0 space-y-2 rounded-lg border border-border bg-surface p-4 text-xs">
+                <h3 className="break-words font-bold text-ink">{isBn ? product.nameBn : product.nameEn || product.nameBn}</h3>
+                <p className="break-words text-muted">{[category && (isBn ? category.nameBn : category.nameEn), vendor?.vendorCode, salesUnitDisplay(product, locale)].filter(Boolean).join(' · ')}</p>
+                {issues.length > 0 ? <ul className="list-disc space-y-1 pl-4 text-warning-ink">{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul> : <p className="text-success-ink">{isBn ? 'এই পরীক্ষায় সমস্যা নেই' : 'No issues in these checks'}</p>}
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setInspectProduct(product)} className="min-h-11 rounded-md border border-border px-3 font-semibold text-ink">{isBn ? 'বিস্তারিত' : 'Inspect product'}</button>
+                  {isSuperAdmin && <button type="button" onClick={() => handleEditProduct(product)} className="min-h-11 rounded-md border border-border px-3 font-semibold text-ink">{isBn ? 'এডিট করুন' : 'Edit product'}</button>}
+                </div>
+              </article>
+            ))}
+          </div>
         </section>
       )}
 
@@ -2052,7 +1955,7 @@ export function ProductManagementStudioPanel({
                       onChange={(event) => setEditingProduct({ ...editingProduct, commissionPercent: event.target.value })}
                       className={INPUT_CLASS}
                     />
-                    <p className="text-[11px] text-muted">{isBn ? 'সাপ্লায়ার প্রদেয়ের ওপর এই হার প্রয়োগ করে প্রতিটি ভ্যারিয়েন্টের মার্জিন ও বিক্রয়মূল্য হিসাব হবে। পুরোনো পণ্যে হার ফাঁকা থাকলে বর্তমান দাম অপরিবর্তিত থাকবে; হার দিলে দাম পুনর্গণনা হবে।' : 'Applied to supplier payable for each variant. Leave blank on an existing product to keep current prices; entering a rate recalculates them.'}</p>
+                    <p className="text-[11px] text-muted">{isBn ? 'এই হার সাপ্লায়ার প্রদেয়ের ওপর প্রয়োগ করে নিয়মিত মূল্যের প্রস্তাব দেয়। নিজে দেওয়া নিয়মিত বা অফার মূল্য অগ্রাধিকার পায়।' : 'Applied to supplier payable to suggest the regular price. An entered regular or offer price takes priority.'}</p>
                   </div>
 
                   <div className="space-y-1">
@@ -2260,6 +2163,30 @@ export function ProductManagementStudioPanel({
                 </div>
               </div>
 
+              <fieldset className="space-y-3 rounded-lg border border-border bg-surface p-4">
+                <legend className="px-1 font-bold text-ink">{isBn ? 'বিক্রির একক ও স্টক' : 'Sales unit & inventory'}</legend>
+                <p className="text-xs text-muted">{isBn ? 'দাম, স্টক ও কার্টের পরিমাণ এই এককে গণনা হবে। কুরিয়ারের প্যাকেটের ওজন আলাদা; একক বদলালে স্টকের সংখ্যা নিজে থেকে রূপান্তর হবে না।' : 'Price, stock and cart quantity count these sellable units. Packed shipping weight is separate. Changing this unit does not convert existing stock.'}</p>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <label className="min-w-0 space-y-1 text-xs font-semibold text-ink">
+                    <span>{isBn ? 'বিক্রির একক' : 'Sales unit'}</span>
+                    <select id={`${idPrefix}-sales-unit`} className={INPUT_CLASS} value={editingProduct.salesUnit} onChange={(event) => setEditingProduct({ ...editingProduct, salesUnit: event.target.value as SalesUnit | '' })}>
+                      {!editingProduct.salesUnit && <option value="">{isBn ? 'আগের পণ্য · একক দেওয়া হয়নি' : 'Legacy product · unit not set'}</option>}
+                      {UNIT_GROUPS.map((group) => <optgroup key={group.en} label={isBn ? group.bn : group.en}>
+                        {group.units.map((unit) => <option key={unit} value={unit}>{salesUnitOption(unit, isBn)}</option>)}
+                      </optgroup>)}
+                    </select>
+                  </label>
+                  <label className="min-w-0 space-y-1 text-xs font-semibold text-ink">
+                    <span>{isBn ? 'প্রদর্শনের লেবেল · ঐচ্ছিক' : 'Display label · optional'}</span>
+                    <input className={INPUT_CLASS} maxLength={32} disabled={!editingProduct.salesUnit} value={editingProduct.salesUnitLabel} placeholder={isBn ? 'যেমন: ১০ পিসের প্যাক' : 'e.g. pack of 10'} onChange={(event) => setEditingProduct({ ...editingProduct, salesUnitLabel: event.target.value })} />
+                  </label>
+                  <label className="min-w-0 space-y-1 text-xs font-semibold text-ink">
+                    <span>{isBn ? 'কম স্টকের সীমা' : 'Low-stock threshold'}</span>
+                    <input className={INPUT_CLASS} type="number" min={0} max={100000} required value={editingProduct.lowStockThreshold} onChange={(event) => setEditingProduct({ ...editingProduct, lowStockThreshold: Number(event.target.value) })} />
+                  </label>
+                </div>
+              </fieldset>
+
               {/* Section 2: Multi-Variant & 3-Tier Poisha Pricing */}
               <div className="space-y-4 pt-4 border-t border-border">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2280,16 +2207,16 @@ export function ProductManagementStudioPanel({
                         whereItWorksEn="Works across the Product Editor variant matrix, storefront product page, and post-delivery vendor escrow ledger."
                         onOffBehaviorBn="• নতুন ভ্যারিয়েন্ট যোগ করলে সাথে সাথে প্রথমিক স্টক বসানো যায়। • ইতিমধ্যে সংরক্ষিত ভ্যারিয়েন্টের স্টক এখান থেকে সরাসরি পাল্টানো লক (Read-only) থাকে যেন স্টকের অডিট ইতিহাস নষ্ট না হয়; স্টক বাড়াতে ভেন্ডর স্টক চালান (Consignment Intake) ব্যবহার করুন।"
                         onOffBehaviorEn="• New variants allow initial stock entry. • Saved variants lock direct stock edits (read-only) to preserve audit integrity; use Consignment Stock Intake to add stock."
-                        formulaBn="সাপ্লায়ার প্রদেয় = (১. সাপ্লায়ার খরচ + ২. সাপ্লায়ার লাভ) | চূড়ান্ত বিক্রয় মূল্য = সাপ্লায়ার প্রদেয় + ৩. প্ল্যাটফর্ম মার্জিন"
-                        formulaEn="Supplier Payable = (1. Supplier Cost + 2. Supplier Profit) | Final Sale Price = Supplier Payable + 3. Platform Margin"
-                        impactBn="প্রতিটি অর্ডারে প্ল্যাটফর্মের নিট লাভ (P&L) এবং ভেন্ডরের এসক্রো ব্যালেন্স ১০০% নির্ভুল রাখে।"
-                        impactEn="Ensures 100% accurate platform P&L and vendor escrow balances on every order."
+                         formulaBn="সাপ্লায়ার প্রদেয় = খরচ + লাভ। বিক্রয় মূল্য = অফার মূল্য থাকলে সেটি, অন্যথায় নিয়মিত মূল্য। প্ল্যাটফর্ম মার্জিন = বিক্রয় মূল্য − সাপ্লায়ার প্রদেয়।"
+                         formulaEn="Supplier payable = cost + profit. Selling price = offer price when set, otherwise regular price. Platform margin = selling price minus supplier payable."
+                         impactBn="অফার মার্জিন কমাতে পারে, তবে সাপ্লায়ারের প্রদেয় কমায় না।"
+                         impactEn="An offer can reduce the margin but does not change the supplier payable."
                       />
                     </h3>
                     <p className="text-[11px] text-muted">
                       {isBn
-                        ? 'মূল্য হিসাব: (সাপ্লায়ার খরচ + লাভ = প্রদেয়) + প্ল্যাটফর্ম মার্জিন = চূড়ান্ত বিক্রয় মূল্য'
-                        : 'Formula: (Supplier Cost + Supplier Profit = Supplier Payable) + Platform Margin = Final Sale Price'}
+                         ? 'সাধারণ পণ্যের জন্য একটি বিক্রির অপশন যথেষ্ট। সাইজ বা রং অনুযায়ী আলাদা SKU, মূল্য বা স্টক দরকার হলে ভ্যারিয়েন্ট যোগ করুন।'
+                         : 'One sellable option is enough for a simple product. Add variants when size or colour needs a separate SKU, price or stock count.'}
                     </p>
                   </div>
                   <button
@@ -2335,7 +2262,9 @@ export function ProductManagementStudioPanel({
                       : previewBp !== null
                         ? productMarginPoisha(variant.supplierCostBdt, variant.supplierProfitBdt, previewBp) / 100
                         : variant.platformMarginBdt;
-                    const finalSalePriceBdt = payableBdt + marginBdt;
+                    const suggestedPrice = Math.round((payableBdt + marginBdt) * 100) / 100;
+                    const finalSalePriceBdt = Number(variant.offerPriceBdt || variant.regularPriceBdt || suggestedPrice);
+                    const unitLabel = salesUnitDisplay({ ...editingProduct, salesUnit: editingProduct.salesUnit || undefined }, locale);
                     const vPrefix = `${idPrefix}-v-${vIdx}`;
 
                     return (
@@ -2452,7 +2381,7 @@ export function ProductManagementStudioPanel({
 
                           <div className="space-y-1">
                             <label htmlFor={`${vPrefix}-weight`} className="block text-[11px] font-semibold text-ink">
-                              {isBn ? 'ওজন *' : 'Weight *'}
+                              {isBn ? 'কুরিয়ার প্যাকেটের ওজন *' : 'Packed shipping weight *'}
                             </label>
                             <WeightUnitInput
                               id={`${vPrefix}-weight`}
@@ -2476,7 +2405,7 @@ export function ProductManagementStudioPanel({
                         </div>
 
                         {/* 3-Tier Pricing Calculator Fields */}
-                        <div className="grid grid-cols-2 gap-2.5 rounded-[var(--radius-md)] border border-border bg-surface p-3 text-xs md:grid-cols-6">
+                         <div className="grid grid-cols-2 gap-2.5 rounded-[var(--radius-md)] border border-border bg-surface p-3 text-xs md:grid-cols-4">
                           <div className="space-y-1">
                             <label htmlFor={`${vPrefix}-cost`} className="block text-[10px] text-muted font-semibold">
                               {isBn ? '১. সাপ্লায়ার খরচ (৳)' : '1. Supplier Cost (৳)'}
@@ -2486,6 +2415,7 @@ export function ProductManagementStudioPanel({
                               type="number"
                               required
                               min={0}
+                               step="0.01"
                               value={variant.supplierCostBdt}
                               onChange={(e) => {
                                 const copy = editingProduct.variants.map((item, idx) =>
@@ -2508,6 +2438,7 @@ export function ProductManagementStudioPanel({
                               type="number"
                               required
                               min={0}
+                              step="0.01"
                               value={variant.supplierProfitBdt}
                               onChange={(e) => {
                                 const copy = editingProduct.variants.map((item, idx) =>
@@ -2531,8 +2462,8 @@ export function ProductManagementStudioPanel({
                           </div>
 
                            <div className="space-y-1">
-                             <span className="block text-[10px] text-ink font-semibold">{isBn ? '৩. প্ল্যাটফর্ম মার্জিন (স্বয়ংক্রিয়)' : '3. Platform margin (automatic)'}</span>
-                             <div className="px-2 py-1.5 bg-bg border border-border text-ink font-mono font-bold">৳{formatLocaleNumber(marginBdt, locale)}</div>
+                              <span className="block text-[10px] text-ink font-semibold">{isBn ? 'প্ল্যাটফর্ম মার্জিন (চার্জের আগে)' : 'Platform margin (before charges)'}</span>
+                             <div className="px-2 py-1.5 bg-bg border border-border text-ink font-mono font-bold">{formatPoishaToBdt(Math.round((finalSalePriceBdt - payableBdt) * 100), locale)}</div>
                            </div>
 
                           <div className="space-y-1">
@@ -2540,35 +2471,41 @@ export function ProductManagementStudioPanel({
                               {isBn ? 'চূড়ান্ত বিক্রয় মূল্য' : 'Final Sale Price'}
                             </span>
                             <div className="rounded-[var(--radius-md)] border border-ink bg-bg px-2 py-1.5 font-mono font-bold text-ink">
-                              ৳{formatLocaleNumber(finalSalePriceBdt, locale)}
+                              {formatPoishaToBdt(Math.round(finalSalePriceBdt * 100), locale)}{unitLabel && ` / ${unitLabel}`}
                             </div>
                           </div>
 
                           <div className="space-y-1">
                             <label htmlFor={`${vPrefix}-mrp`} className="block text-[10px] text-ink font-semibold">
-                              {isBn ? 'আগের মূল্য (৳) · ঐচ্ছিক' : 'Previous price (৳) · optional'}
+                              {isBn ? 'নিয়মিত মূল্য (৳)' : 'Regular price (৳)'}
                             </label>
                             <input
                               id={`${vPrefix}-mrp`}
                               type="number"
                               min={0}
                               step="0.01"
-                              value={variant.mrpPriceBdt || ''}
-                              placeholder={isBn ? 'ছাড় না থাকলে ফাঁকা' : 'Leave blank without discount'}
+                              value={variant.regularPriceBdt}
+                              placeholder={String(suggestedPrice)}
                               onChange={(e) => {
                                 const copy = editingProduct.variants.map((item, idx) =>
-                                  idx === vIdx ? { ...item, mrpPriceBdt: Number(e.target.value) } : item
+                                  idx === vIdx ? { ...item, regularPriceBdt: e.target.value } : item
                                 );
                                 setEditingProduct({ ...editingProduct, variants: copy });
                               }}
                               className="w-full rounded-[var(--radius-md)] border border-border bg-bg px-2 py-1.5 font-mono text-base text-ink lg:text-xs"
                             />
-                            <p className="text-[10px] text-muted">{isBn ? 'বর্তমান মূল্যের বেশি হলে পণ্যে কাটা দাম দেখাবে।' : 'Shown struck through on the product when above the sale price.'}</p>
+                            <p className="text-[10px] text-muted">{isBn ? 'খালি রাখলে কমিশনের নিয়মে হিসাব হবে।' : 'Leave blank to use the commission-based suggestion.'}</p>
                           </div>
+
+                          <label className="min-w-0 space-y-1 text-[10px] font-semibold text-ink">
+                            <span>{isBn ? 'অফার মূল্য (৳) · ঐচ্ছিক' : 'Offer price (৳) · optional'}</span>
+                            <input className={VARIANT_INPUT_CLASS} type="number" min={0.01} step="0.01" value={variant.offerPriceBdt}
+                              onChange={(event) => setEditingProduct({ ...editingProduct, variants: editingProduct.variants.map((item, idx) => idx === vIdx ? { ...item, offerPriceBdt: event.target.value } : item) })} />
+                          </label>
 
                           <div className="space-y-1">
                             <label htmlFor={`${vPrefix}-stock`} className="block text-[10px] text-muted font-semibold">
-                              {isBn ? 'অন-হ্যান্ড স্টক (পিস)' : 'Stock on Hand (units)'}
+                              {isBn ? 'হাতে থাকা স্টক' : 'Stock on hand'}{unitLabel && ` (${unitLabel})`}
                             </label>
                             <input
                               id={`${vPrefix}-stock`}
@@ -2605,8 +2542,9 @@ export function ProductManagementStudioPanel({
                           </p>
                         )}
 
-                        {/* Image URL & Attributes */}
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                         <details className="rounded-md border border-border p-3">
+                           <summary className="cursor-pointer font-semibold text-ink">{isBn ? 'সাইজ, রং ও আলাদা ছবি · ঐচ্ছিক' : 'Size, colour and variant image · optional'}</summary>
+                         <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3">
                           <div className="space-y-1">
                             <label htmlFor={`${vPrefix}-image-url`} className="block text-[11px] font-semibold text-ink">
                               {isBn ? 'ভ্যারিয়েন্ট ছবি' : 'Variant image'}
@@ -2674,6 +2612,8 @@ export function ProductManagementStudioPanel({
                             <input
                               id={`${vPrefix}-size`}
                               type="text"
+                               maxLength={120}
+                               placeholder="S, M, L, XL…"
                               value={variant.size}
                               onChange={(e) => {
                                 const copy = editingProduct.variants.map((item, idx) =>
@@ -2686,11 +2626,12 @@ export function ProductManagementStudioPanel({
                           </div>
                           <div className="space-y-1">
                             <label htmlFor={`${vPrefix}-color`} className="block text-[11px] font-semibold text-ink">
-                              {isBn ? 'রং / শেড' : 'Colour / Shade'}
+                               {isBn ? 'রং / ফিনিশ' : 'Colour / finish'}
                             </label>
                             <input
                               id={`${vPrefix}-color`}
                               type="text"
+                               maxLength={120}
                               value={variant.color}
                               onChange={(e) => {
                                 const copy = editingProduct.variants.map((item, idx) =>
@@ -2700,8 +2641,9 @@ export function ProductManagementStudioPanel({
                               }}
                               className={VARIANT_INPUT_CLASS}
                             />
-                          </div>
-                        </div>
+                           </div>
+                         </div>
+                         </details>
                       </div>
                     );
                   })}

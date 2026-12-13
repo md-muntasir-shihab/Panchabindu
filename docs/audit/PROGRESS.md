@@ -1,8 +1,21 @@
 # Audit Progress
 
-- **Current Phase**: Owner-requested connected Print Engine + Courier 360 audit (2026-12-12), locally implemented and fixture-verified. No production/deployment verification or commit.
-- **Active Branch**: `audit/print-courier-2026-12-12` (`main` untouched; inherited dirty work preserved).
-- **Current evidence**: `f:\CODE\Panchagarh\docs\audit\pages\print-courier-2026-12-12.md`. Historical milestones below describe their original rounds. Courier was code-audited December 8 and has a December 12 isolated browser pass; old M4 QUEUED is superseded for this local scope only.
+## Admin operations desk — 2026-12-13
+
+The Admin landing page now shows active queues, a clickable seven-day order chart, and authorized follow-ups in place of duplicated workspaces. [Navigation and local verification](pages/admin-operations-desk-2026-12-13.md). Product Studio staging checks and vendor reconciliation remain separate.
+
+## Product Studio commerce — 2026-12-13
+
+Local Product Studio update: grouped sales units, regular/offer pricing, optional variant attributes, separate overview and catalog tabs, and a unified product-linked moderation queue. Authenticated fixture results, compatibility decisions, and staging checks are in the [Product Studio report](pages/product-studio-commerce-2026-12-13.md). The Vendors production handoff below remains open.
+
+- **Current Phase**: Vendors fixed unit fee, escrow release, and payout accounting, December 13, 2026. Local implementation and disposable verification complete. [Vendor audit evidence](pages/vendors-fixed-fee-escrow-2026-12-13.md).
+- **Active Branch**: `audit/vendors-fixed-fee-escrow-2026-12-13`. Inherited Dashboard, Finance, RBAC and other working-tree changes preserved. No commit, push, deployment, migration, or real transfer.
+- **Verification**: Typecheck and diff check passed; payout HTTP 13/13, vendor UI/helpers 29/29, commission 12/12, admin contract parity 3/3, isolated audit 26/26 files, and payments domain 5/5 files. Admin Vendors Chromium at 1280 and 360 px and the vendor portal browser matrix passed.
+- **Remaining**: Production reconciliation still needs authorized bank, MFS and courier statements and scrutiny of historical payout holds, refunds and reversals. No production or multi-instance database verification. The independent [RBAC](pages/users-rbac-security-matrix-2026-12-13.md), [Finance](pages/finance-money-map-vat-promo-2026-12-13.md) and [Dashboard](pages/operations-finance-dashboard-2026-12-13.md) handoffs are preserved.
+
+## Connected Print Engine + Courier 360 (2026-12-12)
+
+Locally implemented and fixture-verified on `audit/print-courier-2026-12-12`; no production/deployment verification or commit. [Evidence](pages/print-courier-2026-12-12.md). The old M4 QUEUED status is superseded for that local scope only.
 ## Messaging/courier/auth follow-up (2026-12-11)
 
 Mobile app handoff, explicit SIM recipient-consent evidence, customer-inbox compose navigation, post-persist full-order SMS enqueue and disabled-by-default courier-sync UI corrected in the local working tree. Authenticated disposable HTTP verifies vendor/staff password and role endpoints; live provider delivery and courier auto-sync remain **NOT INTEGRATED**. Historical payout-hold reconciliation still blocked on ledger/bank evidence. Details: `pages/messaging-courier-auth-recheck-2026-12-11.md`. No deployment or real SMS.

@@ -2,10 +2,17 @@
 // direct settlement plus the maker-checker lifecycle (request -> approve -> mark paid),
 // with the money invariants an accountant reconciles against. Real authentication.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import test from 'node:test';
-import { adminRequest, createStaffSession, loginAdmin, readWorkspace, useServer } from './admin-test-helpers.mjs';
+import { adminRequest, createStaffSession, loginAdmin, readWorkspace, startDisposableServer } from './admin-test-helpers.mjs';
 
-const server = useServer({ label: 'admin-payouts-api' });
+const FIXTURE_VENDOR_PASSWORD = 'VendorAudit#2026!Secret99';
+let server;
+test.before(async () => {
+  server = await startDisposableServer({ label: 'admin-payouts-api', vendorPassword: FIXTURE_VENDOR_PASSWORD });
+});
+test.after(async () => { await server?.stop(); });
 const PAYOUTS = '/api/admin/vendor-payouts';
 const WORKSPACE = '/api/admin/workspace';
 
@@ -26,6 +33,87 @@ const pickVendor = (register) => {
 
 const rollupOf = (register, vendorId) =>
   register.vendorRollups.find((vendor) => vendor.vendorId === vendorId);
+
+test('scoped early release requires collection and preserves cash until externally paid', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const staff = await createStaffSession(server.baseUrl, session);
+  const workspace = (body, actor = session, options) => adminRequest(server.baseUrl, actor, 'POST', WORKSPACE, body, options);
+  const vendorSession = await loginAdmin(server.baseUrl, { username: 'rupganj_vendor', password: FIXTURE_VENDOR_PASSWORD });
+  const vendorWorkspace = async () => {
+    const result = await adminRequest(server.baseUrl, vendorSession, 'GET', '/api/vendor/workspace');
+    assert.equal(result.status, 200, result.text);
+    return result.json.workspace;
+  };
+  const orderNo = 'ORD-261106-0001';
+  const vendorId = '00000000-0000-4000-8000-000000000901';
+  const before = (await readRegister(session)).json;
+  const remit = {
+    operation: 'record_manual_courier_remittance', isStandalone: false, orderNo,
+    courierProvider: 'steadfast', settlementRef: 'VENDOR-ESCROW-TEST-1', paymentChannelBn: 'Bank',
+    expectedCodPoisha: 245000, courierFeeDeductedPoisha: 7000, remittedAmountPoisha: 230000,
+  };
+  const partial = await workspace(remit);
+  assert.ok([200, 201].includes(partial.status), partial.text);
+  const pending = (await readWorkspace(server.baseUrl, session)).vendorEscrow;
+  const earning = pending.ledgerEntries.find((row) => row.vendorId === vendorId && row.orderNo === orderNo && row.entryType === 'EARNING_LOCKED');
+  assert.ok(earning);
+  const release = {
+    operation: 'release_order_escrow_early', earlyRelease: { vendorId, orderNo,
+      expectedAmountPoisha: earning.amountPoisha, reasonBn: 'Verified vendor request from support' },
+  };
+  assert.equal((await workspace(release, staff)).status, 403);
+  assert.equal((await workspace({ operation: 'promote_matured_escrow', forcePromoteAllLocked: true })).status, 403);
+  assert.equal((await workspace(release, session, { csrf: false })).status, 403);
+  assert.equal((await workspace(release)).status, 400, 'partial remittance is not enough');
+  const remainder = await workspace({ ...remit, settlementRef: 'VENDOR-ESCROW-TEST-2', expectedCodPoisha: 0, courierFeeDeductedPoisha: 0, remittedAmountPoisha: 8000 });
+  assert.ok([200, 201].includes(remainder.status), remainder.text);
+  const locked = (await readRegister(session)).json;
+  const vendorLocked = await vendorWorkspace();
+  assert.equal((await workspace({ ...release, earlyRelease: { ...release.earlyRelease, expectedAmountPoisha: earning.amountPoisha + 1 } })).status, 400);
+  assert.equal((await workspace({ ...release, earlyRelease: { ...release.earlyRelease, vendorId: '00000000-0000-4000-8000-000000000902' } })).status, 400);
+  const emergency = (active) => adminRequest(server.baseUrl, session, 'POST', '/api/admin/emergency', { active, reason: 'Escrow release fixture check' });
+  assert.equal((await emergency(true)).status, 200);
+  try {
+    const stopped = await workspace(release);
+    assert.equal(stopped.status, 503, stopped.text);
+    assert.equal(stopped.json.code, 'EMERGENCY_STOP');
+  } finally {
+    assert.equal((await emergency(false)).status, 200);
+  }
+  const [one, two] = await Promise.all([workspace(release), workspace(release)]);
+  assert.deepEqual([one.status, two.status].sort(), [200, 400], `${one.text}\n${two.text}`);
+  const released = (await readRegister(session)).json;
+  assert.equal(released.totals.totalDisbursedPoisha, before.totals.totalDisbursedPoisha);
+  assert.equal(rollupOf(released, vendorId).balance.withdrawablePoisha, rollupOf(locked, vendorId).balance.withdrawablePoisha + earning.amountPoisha);
+  assert.equal(rollupOf(released, vendorId).balance.lockedPoisha, rollupOf(locked, vendorId).balance.lockedPoisha - earning.amountPoisha);
+  assert.equal(released.rows.length, locked.rows.length);
+  const vendorReleased = await vendorWorkspace();
+  for (const key of ['pendingPoisha', 'lockedPoisha', 'withdrawablePoisha', 'payoutHoldPoisha']) {
+    assert.equal(vendorReleased.escrow[key], rollupOf(released, vendorId).balance[key], key);
+  }
+  assert.equal(vendorReleased.escrow.totalOwedPoisha, vendorLocked.escrow.totalOwedPoisha);
+  assert.equal(vendorReleased.escrow.totalPaidPoisha, vendorLocked.escrow.totalPaidPoisha);
+  const actualAudit = JSON.parse(await readFile(path.join(server.fixture, '.data', 'erp-admin-store.json'), 'utf8')).auditLogs
+    .filter((row) => row.actionCode === 'VENDOR_ESCROW_EARLY_RELEASE');
+  assert.equal(actualAudit.length, 1);
+  assert.equal(actualAudit[0].actorUsername, session.username);
+  assert.equal(actualAudit[0].metadata.reasonBn, release.earlyRelease.reasonBn);
+  assert.equal(actualAudit[0].metadata.vendorId, vendorId);
+  assert.equal(actualAudit[0].metadata.orderNo, orderNo);
+  assert.equal(actualAudit[0].metadata.totalPromotedPoisha, earning.amountPoisha);
+  const paid = await post(session, {
+    operation: 'direct_payout', vendorId, requestedAmountPoisha: earning.amountPoisha,
+    payoutMethodBn: 'Bank transfer', payoutAccountNo: '0123456789', paymentTrxId: 'VENDOR-ESCROW-TRANSFER',
+  });
+  assert.equal(paid.status, 201, paid.text);
+  assert.equal(paid.json.payout.netPaidPoisha, earning.amountPoisha);
+  assert.equal((await readRegister(session)).json.totals.totalDisbursedPoisha, before.totals.totalDisbursedPoisha + earning.amountPoisha);
+  const vendorPaid = await vendorWorkspace();
+  const vendorReceipt = vendorPaid.payouts.find((row) => row.payoutId === paid.json.payout.payoutId);
+  assert.equal(vendorReceipt?.requestedAmountPoisha, earning.amountPoisha);
+  assert.equal(vendorReceipt?.feePoisha, 0);
+  assert.equal(vendorReceipt?.netPaidPoisha, earning.amountPoisha);
+});
 
 /** Credits a vendor's withdrawable balance through the manual ledger. */
 async function fundVendor(session, vendorId, amountPoisha) {
@@ -273,6 +361,8 @@ test('request -> approve -> mark paid honours maker-checker and the state machin
   });
   assert.equal(paid.status, 200, paid.text);
   assert.equal(paid.json.payout.status, 'paid');
+  assert.equal(paid.json.payout.feePoisha, 0);
+  assert.equal(paid.json.payout.netPaidPoisha, 100000);
 
   register = (await readRegister(session)).json;
   row = register.rows.find((item) => item.payoutId === payoutId);
@@ -293,6 +383,43 @@ test('request -> approve -> mark paid honours maker-checker and the state machin
   });
   assert.equal(again.status, 400);
   assert.equal(again.json.success, false);
+});
+
+test('settling one request and a direct transfer preserve a second hold for the same vendor', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const { vendorId } = pickVendor((await readRegister(session)).json);
+  await fundVendor(session, vendorId, 200000);
+  const balance = async () => rollupOf((await readRegister(session)).json, vendorId).balance;
+  const before = await balance();
+  const hold = async () => {
+    const result = await post(session, { operation: 'create_payout', vendorId, requestedAmountPoisha: 50000 });
+    assert.equal(result.status, 201, result.text);
+    return result.json.payout.payoutId;
+  };
+  const first = await hold();
+  const second = await hold();
+  assert.equal((await balance()).payoutHoldPoisha, before.payoutHoldPoisha + 100000);
+  const resolve = (payoutId, decision, extra = {}) => post(session, {
+    operation: 'resolve_payout', payoutId, decision, ...extra,
+    selfApprovalOverrideReasonBn: 'Isolated payout hold accounting test',
+  });
+  const approved = await resolve(first, 'approve');
+  assert.equal(approved.status, 200, approved.text);
+  const settled = await resolve(first, 'mark_paid', { paymentTrxId: 'HOLD-ISOLATION-REQUEST', feePoisha: 250 });
+  assert.equal(settled.status, 200, settled.text);
+  assert.equal(settled.json.payout.netPaidPoisha, 49750);
+  assert.equal((await balance()).payoutHoldPoisha, before.payoutHoldPoisha + 50000);
+  const direct = await post(session, { operation: 'direct_payout', vendorId, requestedAmountPoisha: 50000,
+    paymentTrxId: 'HOLD-ISOLATION-DIRECT', payoutMethodBn: 'Bank transfer', payoutAccountNo: '0123456789' });
+  assert.equal(direct.status, 201, direct.text);
+  assert.equal((await balance()).payoutHoldPoisha, before.payoutHoldPoisha + 50000);
+  const workspace = await readWorkspace(server.baseUrl, session);
+  assert.deepEqual(workspace.vendorEscrow.vendors.find((row) => row.profile.vendorId === vendorId).balance, await balance());
+  const rejected = await resolve(second, 'reject', { rejectionReasonBn: 'Fixture: release only this reservation' });
+  assert.equal(rejected.status, 200, rejected.text);
+  const after = await balance();
+  assert.equal(after.payoutHoldPoisha, before.payoutHoldPoisha);
+  assert.equal(after.withdrawablePoisha, before.withdrawablePoisha - 100000);
 });
 
 test('rejecting a payout needs a reason and releases the hold', async () => {

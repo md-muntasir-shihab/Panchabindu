@@ -28,7 +28,7 @@ export const WORKSPACE_ACTIONS = {
   submit_consignment_lot: ['inventory', 'create'], review_consignment_lot: ['inventory', 'update'],
   record_admin_consignment_intake: ['inventory', 'update'], set_product_status: ['catalog', 'update'],
   submit_price_proposal: ['vendors', 'update'], resolve_price_proposal: ['vendors', 'update'],
-  create_flash_campaign: ['promos', 'create'], promote_matured_escrow: ['finance', 'update'],
+  create_flash_campaign: ['promos', 'create'], promote_matured_escrow: ['finance', 'update'], release_order_escrow_early: ['finance', 'update'],
   upsert_supplier_offer: ['vendors', 'update'], split_order_fulfillment_groups: ['orders', 'update'],
   create_ledger_reversal: ['finance', 'create'], resolve_ledger_reversal: ['finance', 'update'],
   execute_customer_refund: ['finance', 'update'], resolve_customer_refund: ['finance', 'update'],
@@ -49,6 +49,7 @@ export const WORKSPACE_ACTIONS = {
 export function canExecuteWorkspaceAction(ctx: ActorSecurityContext | null, operation: string): boolean {
   if (!canAccessAdminWorkspace(ctx) || !ctx || !Object.hasOwn(WORKSPACE_ACTIONS, operation)) return false;
   if (['create_flash_campaign', 'promote_matured_escrow', 'run_scheduled_job_now', 'sync_courier_tracking', 'simulate_courier_webhook'].includes(operation)) return false;
+  if (operation === 'release_order_escrow_early' && ctx.roleSlug !== 'super_admin') return false;
   const [module, action] = WORKSPACE_ACTIONS[operation as keyof typeof WORKSPACE_ACTIONS];
   // Catalog editing is cost-bearing; a separate field-safe staff editor remains gated.
   // generate_print_slips enforces server-side Part 3 redaction for non-super_admin roles with print_engine:create.

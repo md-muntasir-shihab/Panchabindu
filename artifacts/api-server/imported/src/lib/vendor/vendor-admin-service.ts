@@ -44,6 +44,7 @@ import {
 import {
   buildCsvDocument,
   computeVendorFinancialTotals,
+  computeVendorBalanceWithPayouts,
   maskPayoutAccount,
   parseBulkCsvRows,
 } from './vendor-financial-core';
@@ -256,7 +257,7 @@ export function getAdminVendorControlSnapshot(): AdminVendorControlSnapshot {
     const entries = p4b.vendorLedger.filter((entry) => entry.vendorId === vendor.vendorId);
     const payouts = p4b.payoutRequests.filter((payout) => payout.vendorId === vendor.vendorId);
     const ownProducts = erp.products.filter((product) => product.vendorId === vendor.vendorId);
-    const balance = computeVendorEscrowBalance(vendor.vendorId, entries);
+    const balance = computeVendorBalanceWithPayouts(vendor.vendorId, entries, payouts);
     const financialTotals = computeVendorFinancialTotals({
       balance,
       entries,
@@ -1353,7 +1354,7 @@ export function adminBulkImportVendorData(
         });
         return;
       }
-      if (feePoisha < 0 || feePoisha > requestedAmountPoisha) {
+      if (feePoisha < 0 || feePoisha >= requestedAmountPoisha) {
         reports.push({
           rowNumber,
           identifier,

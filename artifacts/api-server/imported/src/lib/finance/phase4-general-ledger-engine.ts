@@ -22,9 +22,9 @@ import {
 } from '../admin/admin-store';
 import { readPhase4BStore } from '../admin/phase4b-service';
 import { readErpState } from '../db/repository';
+import { computeVendorBalanceWithPayouts } from '../vendor/vendor-financial-core';
 import {
   assertIntegerPoisha,
-  computeVendorEscrowBalance,
   evaluateFourWayReturn,
 } from '../money';
 
@@ -2031,7 +2031,7 @@ export function runFullFinancialReconciliation(): GLReconciliationReport {
 
   for (const v of p4b.vendors) {
     const vEntries = p4b.vendorLedger.filter((e) => e.vendorId === v.vendorId);
-    const bal = computeVendorEscrowBalance(v.vendorId, vEntries);
+    const bal = computeVendorBalanceWithPayouts(v.vendorId, vEntries, p4b.payoutRequests);
     totalPendingPoisha += bal.pendingPoisha;
     totalLockedPoisha += bal.lockedPoisha;
     totalAvailablePoisha += bal.availablePoisha;

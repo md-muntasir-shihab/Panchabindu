@@ -40,7 +40,7 @@ test('Repository Case 2: getPublicProductBySlug returns sanitized product, revie
   const pdp = getPublicProductBySlug('dhakai-half-silk-jamdani-saree');
   assert.ok(pdp.product);
   assert.equal(pdp.product.slug, 'dhakai-half-silk-jamdani-saree');
-  assert.ok(pdp.reviews.length >= 1);
+  assert.equal(pdp.product.reviewCount, pdp.reviews.length);
   assert.ok(pdp.relatedProducts.length >= 2);
 
   const serialized = JSON.stringify(pdp);
