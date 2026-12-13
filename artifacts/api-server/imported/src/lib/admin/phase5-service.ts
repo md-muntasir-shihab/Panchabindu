@@ -355,6 +355,11 @@ export function getSqlMigrationsManifest(): SqlMigrationManifestItem[] {
       titleBn: 'প্রিন্ট স্ন্যাপশটের অপরিবর্তনীয় সংরক্ষণ', titleEn: 'Append-only print snapshot archive',
       tablesCovered: ['erp_print_snapshot_archive'], rlsEnforced: true, appendOnlyTriggers: true,
     },
+    {
+      migrationId: '0013', fileName: '0013_future_public_objects_least_privilege.sql',
+      titleBn: 'নতুন পাবলিক অবজেক্টে ন্যূনতম ডিফল্ট অনুমতি', titleEn: 'Least-privilege default grants for future public objects',
+      tablesCovered: [], rlsEnforced: false, appendOnlyTriggers: false,
+    },
   ];
 }
 

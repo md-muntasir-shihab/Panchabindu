@@ -99,9 +99,11 @@ describe('Phase 5 — Pre-Launch Readiness, Security Audit & E2E Lifecycle Verif
     );
   });
 
-  it('provides all 12 PostgreSQL migration manifests with RLS enforcement', () => {
+  it('provides every PostgreSQL migration manifest, with RLS on every table migration', () => {
     const migrations = getSqlMigrationsManifest();
-    assert.equal(migrations.length, 12);
-    assert.ok(migrations.every((m) => m.rlsEnforced));
+    assert.equal(migrations.length, 13);
+    assert.equal(migrations[migrations.length - 1]?.migrationId, '0013');
+    // 0013 only changes DEFAULT PRIVILEGES; it creates no tables.
+    assert.ok(migrations.filter((m) => m.tablesCovered.length > 0).every((m) => m.rlsEnforced));
   });
 });

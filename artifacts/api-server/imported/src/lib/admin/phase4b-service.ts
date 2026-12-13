@@ -790,7 +790,8 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
 
   // Fully typed seed agreements: the admin filled these in for each founding vendor and the
   // vendor pressed "Approve" before activation, so `onboardingApprovedAt` is set on the record.
-  // Demo text is realistic Bengali prose, never the question placeholders.
+  // Demo text is realistic Bengali prose, never the question placeholders. The trade licence,
+  // NID and phone numbers below are fictional seed values, not real personal data.
   const rupganjAnswers: Record<string, string> = {
     q1_business_name: 'রূপগঞ্জ উইভার্স; ট্রেড লাইসেন্স TL-2026-04512; মালিকের এনআইডি 1992269000112233।',
     q2_product_category: 'হস্তবোনা শাড়ি ও লুঙ্গি; সম্পূর্ণ নিজস্ব কারখানায় উৎপাদিত, কোনো মধ্যস্বত্বভোগী নেই।',
