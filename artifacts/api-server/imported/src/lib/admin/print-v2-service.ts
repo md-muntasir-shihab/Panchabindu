@@ -168,12 +168,13 @@ function buildPage2Extras(orderNo: string, slip: InternalSlipPart3DTO) {
       feePoisha: record.courierFeeDeductedPoisha, shortPaymentPoisha: record.shortPaymentPoisha,
       adjustmentPoisha: record.adjustmentPoisha, settledAt: record.settledAt ?? record.createdAt,
       recordedBy: record.recordedByUsername, note: record.noteBn,
+      consignmentId: record.consignmentId, proofReference: record.proofUrl,
     })),
     refunds: refunds.map((record) => ({
       code: record.refundCode, amountPoisha: record.refundAmountPoisha, status: record.status,
       channel: record.refundChannel, reference: record.refundTrxId,
       requestedBy: record.requestedByUsername, approvedBy: record.approvedByUsername,
-      createdAt: record.createdAt, resolvedAt: record.resolvedAt,
+      createdAt: record.createdAt, resolvedAt: record.resolvedAt, details: record.reasonBn,
     })),
   };
 }

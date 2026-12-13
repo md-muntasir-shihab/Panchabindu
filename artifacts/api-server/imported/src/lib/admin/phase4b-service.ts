@@ -158,6 +158,7 @@ export interface CustomerSafeSlipPartDTO {
 /** Internal Part 3 (Admin/Accounts & Warehouse Master Copy) — Cost fields stripped for non-Super-Admin roles */
 export interface InternalSlipPart3AccountingSummaryDTO {
   grossMerchandiseSubtotalPoisha: Poisha;
+  netMerchandiseSalesPoisha?: Poisha;
   promoCode: string | null;
   promoDiscountPoisha: Poisha;
   customerDeliveryChargePoisha: Poisha;
@@ -210,7 +211,7 @@ export interface InternalSlipPart3DTO {
   paymentMethod?: string;
   paymentStatus?: string;
   manualPaymentTrxId?: string | null;
-  paymentSubmissions?: Array<{ trxId: string; provider?: string; amountPoisha: number; status: string; reviewNote?: string | null }>;
+  paymentSubmissions?: Array<{ trxId: string; provider?: string; amountPoisha: number; status: string; reviewNote?: string | null; submittedAt?: string; reviewedAt?: string | null; reviewedByUsername?: string | null }>;
   customerName?: string;
   customerPhone?: string;
   customerFullAddressBn?: string;
@@ -1488,6 +1489,7 @@ export function generateOrderPrintSlips(
 
       accountingSummary = {
         grossMerchandiseSubtotalPoisha: financial.sales.totalProductSalesPoisha,
+        netMerchandiseSalesPoisha: financial.sales.netProductSalesPoisha,
         promoCode: (ord as { promoCode?: string | null }).promoCode ?? null,
         promoDiscountPoisha: financial.sales.totalDiscountPoisha,
         customerDeliveryChargePoisha: financial.courier.customerChargePoisha,
@@ -1538,7 +1540,7 @@ export function generateOrderPrintSlips(
         paymentMethod: ord.paymentMethod,
         paymentStatus: ord.paymentStatus,
         manualPaymentTrxId: ord.manualPaymentTrxId,
-        paymentSubmissions: (erpState.manualBkashSubmissions ?? []).filter((submission) => submission.orderNo === ord.orderNo).map((submission) => ({ trxId: submission.trxId, provider: submission.provider, amountPoisha: submission.submittedAmountPoisha, status: submission.status, reviewNote: submission.reviewNoteBn })),
+        paymentSubmissions: (erpState.manualBkashSubmissions ?? []).filter((submission) => submission.orderNo === ord.orderNo).map((submission) => ({ trxId: submission.trxId, provider: submission.provider, amountPoisha: submission.submittedAmountPoisha, status: submission.status, reviewNote: submission.reviewNoteBn, submittedAt: submission.submittedAt, reviewedAt: submission.reviewedAt, reviewedByUsername: submission.reviewedByUsername })),
         customerName: ord.customerName,
         customerPhone: ord.customerPhone,
         customerFullAddressBn: `${ord.upazilaNameBn}, ${ord.districtNameBn} — ${ord.streetAddress}${ord.landmark ? ` (${ord.landmark})` : ''}`,

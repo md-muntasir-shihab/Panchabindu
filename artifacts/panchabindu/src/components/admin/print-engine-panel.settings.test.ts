@@ -69,6 +69,14 @@ function renderPanel(
   );
 }
 
+test('print queue omits explanatory copy cards and the A–Z overview without removing PDF actions', () => {
+  const html = renderPanel('queue');
+  assert.doesNotMatch(html, /What goes on each copy|Invoice and internal report PDF|A–Z order overview/);
+  assert.match(html, /Download PDFs|PDF ডাউনলোড/);
+  assert.match(html, /Download separate PDFs|আলাদা PDF ডাউনলোড করুন/);
+  assert.match(html, /Print history|প্রিন্ট ইতিহাস/);
+});
+
 test('design tab renders label, table, spacing, VAT and custom-field controls', () => {
   const html = renderPanel('templates');
   assert.match(html, /PDF ডিজাইন/);

@@ -279,6 +279,10 @@ export function mapSlipToPage2Input(
           accountingSummary: {
             grossMerchandiseSubtotalPoisha: a.grossMerchandiseSubtotalPoisha,
             promoDiscountPoisha: a.promoDiscountPoisha,
+            netMerchandiseSalesPoisha: a.netMerchandiseSalesPoisha,
+            productDiscountPoisha: a.productDiscountPoisha,
+            couponDiscountPoisha: a.couponDiscountPoisha,
+            additionalChargePoisha: a.additionalChargePoisha,
             customerDeliveryChargePoisha: a.customerDeliveryChargePoisha,
             estimatedActualCourierCostPoisha: a.estimatedActualCourierCostPoisha,
             actualCourierCostPoisha: a.actualCourierCostPoisha,

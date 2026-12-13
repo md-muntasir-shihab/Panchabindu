@@ -27,8 +27,8 @@ import {
 } from './design';
 
 /**
- * Page 1 of the two-page order document: the customer invoice, the cut-off courier sticker and
- * the packaging checklist.
+ * Page 1 of the two-part order document: customer invoice and detachable courier sticker.
+ * Physical inspection checkboxes belong only on the confidential internal report.
  *
  * This module only accepts customer-safe data. Vendor identity, supplier cost, platform
  * margin and internal notes have no field here, so they cannot leak into the file even if a
@@ -186,7 +186,8 @@ export interface InvoicePage1Input {
     bdPostServiceType?: string;
     declaredValuePoisha?: number;
   };
-  packagingChecklistBn: string[];
+   /** Legacy input retained for compatibility; never rendered on a customer/courier copy. */
+   packagingChecklistBn: string[];
   footerNoteBn: string;
 }
 
@@ -747,7 +748,7 @@ function drawTotals(
     { label: 'অতিরিক্ত চার্জ', value: input.totals.additionalChargePoisha },
   ].filter((row) => !(row.negative && row.value === 0));
 
-  const rightHeight = rows.length * 11 + (input.totals.promoCode ? 10 : 0) + 27 + 22 + 6;
+  const rightHeight = rows.length * 11 + (input.totals.promoCode ? 10 : 0) + 27 + 33 + 6;
   const leftHeight = 13 + Math.max(1, wrapText(font, sanitizeText(input.payment.methodBn), 8.5, leftWidth).length) * 12 +
     Math.max(1, wrapText(font, sanitizeText(input.payment.statusBn), 8, leftWidth).length) * 11 +
     (input.payment.reference ? Math.max(1, wrapText(font, sanitizeText(`পেমেন্ট রেফারেন্স: ${input.payment.reference}`), 8, leftWidth).length) * 11 : 0) +
@@ -759,6 +760,7 @@ function drawTotals(
     if (input.totals.promoCode) writer.keyValue('প্রোমো কোড', input.totals.promoCode);
     writer.keyValue(design.labels.page1GrandTotal, money(input.totals.totalPayablePoisha));
     writer.keyValue('অগ্রিম পরিশোধিত', money(input.totals.advancePaidPoisha));
+    writer.keyValue('অবশিষ্ট প্রদেয়', money(input.totals.codCollectablePoisha));
     writer.keyValue('ক্যাশ অন ডেলিভারি (COD)', money(input.totals.codCollectablePoisha));
     writer.keyValue('পেমেন্ট পদ্ধতি', input.payment.methodBn);
     writer.keyValue('পেমেন্ট স্ট্যাটাস', input.payment.statusBn);
@@ -837,6 +839,7 @@ function drawTotals(
     y -= 11;
   };
   smallRow('অগ্রিম পরিশোধিত', money(input.totals.advancePaidPoisha));
+  smallRow('অবশিষ্ট প্রদেয়', money(input.totals.codCollectablePoisha));
   smallRow('ক্যাশ অন ডেলিভারি (COD)', money(input.totals.codCollectablePoisha), true);
 
   // Left column: payment state + notes.
@@ -931,7 +934,7 @@ function drawSticker(
     (input.address.landmark ? 8.5 + Math.max(0, landmark.lines.length - 1) * landmark.size * 1.35 : 0);
   const meta: Array<[string, string]> = [
     ['কুরিয়ার', input.courier.providerBn],
-    ['ওজন', `${toBanglaDigitString((Math.max(1, input.courier.totalWeightGrams) / 1000).toFixed(1))} কেজি`],
+    ['ওজন', input.courier.totalWeightGrams > 0 ? `${toBanglaDigitString((input.courier.totalWeightGrams / 1000).toFixed(2))} কেজি` : '—'],
     ['কনসাইনমেন্ট', input.courier.consignmentId || '—'],
     ['ট্র্যাকিং', input.courier.trackingCode || '—'],
   ];
@@ -1168,49 +1171,6 @@ function drawSticker(
   writer.y = bottom - 10;
 }
 
-function drawPackagingChecklist(
-  writer: PageWriter,
-  input: InvoicePage1Input,
-  design: PdfDesignSettings,
-): void {
-  if (!design.showSection.packaging || !design.showField.packagingChecklist) return;
-  const items = input.packagingChecklistBn.filter((item) => item.trim());
-  if (!items.length) return;
-  const columns = 3;
-  const columnWidth = CONTENT_WIDTH / columns;
-  const drawTitle = () => {
-    drawBanglaText(writer.page, writer.font, design.labels.page1PackagingTitle, {
-      x: M, y: writer.y, fontSize: 8.5, color: INK,
-    });
-    writer.y -= 12;
-  };
-  writer.gap(design.sectionGapPt / 4);
-  const rows = Math.ceil(items.length / columns);
-  const wrappedRows = Array.from({ length: rows }, (_, row) =>
-    items.slice(row * columns, (row + 1) * columns).map((item) => wrapText(writer.font, sanitizeText(item), 7.2, columnWidth - 16)));
-  // Huge individual instructions can span pages using the same checkbox paragraph writer.
-  if (wrappedRows.some((row) => Math.max(...row.map((lines) => lines.length)) * 8.5 > A4.height - 2 * M - 80)) {
-    writer.ensure(20); drawTitle();
-    for (const item of items) writer.paragraph(item, { x: M + 14, width: CONTENT_WIDTH - 14, fontSize: 7.2, checkbox: true });
-    writer.gap(4);
-    return;
-  }
-  writer.ensure(24); drawTitle();
-  for (const row of wrappedRows) {
-    const rowHeight = Math.max(9, Math.max(...row.map((lines) => lines.length)) * 8.5 + 2);
-    writer.ensure(rowHeight + 3, drawTitle);
-    for (const [column, lines] of row.entries()) {
-      const x = M + column * columnWidth;
-      writer.page.drawRectangle({ x, y: writer.y - 1, width: 8, height: 8, borderColor: INK, borderWidth: 0.7, color: WHITE });
-      for (const [index, line] of lines.entries()) {
-        drawBanglaText(writer.page, writer.font, line, { x: x + 12, y: writer.y - index * 8.5, fontSize: 7.2, color: INK });
-      }
-    }
-    writer.y -= rowHeight;
-  }
-  writer.gap(4);
-}
-
 /** Admin-defined static lines on the customer copy (no internal values). */
 function drawCustomFields(writer: PageWriter, design: PdfDesignSettings): void {
   const fields = design.customFields.filter((field) => field.showOnPage1);
@@ -1326,7 +1286,6 @@ export async function buildInvoicePage1Pdf(
     }
   }
   if (design.showSection.sticker) drawSticker(writer, input, codes, courierLogo, options?.observeStickerLine);
-  drawPackagingChecklist(writer, input, design);
   drawCustomFields(writer, design);
   drawFooter(writer, input);
 
