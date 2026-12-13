@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
+import { globSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +21,29 @@ test('vercel.json uses a single string includeFiles glob', async () => {
       'Vercel rejects an array here (schema: includeFiles should be string)',
     );
     assert.doesNotMatch(String(fn.includeFiles), /dist\/\*\.map/, 'sourcemaps must not ship');
+  }
+});
+
+test('includeFiles glob matches the shell and runtime assets', async () => {
+  const config = JSON.parse(await readFile(path.join(repoRoot, 'vercel.json'), 'utf8'));
+  const temp = await mkdtemp(path.join(os.tmpdir(), 'panchabindu-vercel-glob-'));
+  const files = [
+    'artifacts/api-server/dist/app.mjs',
+    'artifacts/api-server/dist/pino-worker.mjs',
+    'artifacts/api-server/dist/harfbuzz.wasm',
+    'artifacts/api-server/dist/assets/fonts/NotoSansBengali-Regular.ttf',
+    'artifacts/api-server/dist/index.html',
+  ];
+  try {
+    for (const file of files) {
+      await mkdir(path.dirname(path.join(temp, file)), { recursive: true });
+      await writeFile(path.join(temp, file), 'fixture');
+    }
+    for (const fn of Object.values(config.functions)) {
+      assert.deepEqual(globSync(fn.includeFiles, { cwd: temp }).sort(), [...files].sort());
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true });
   }
 });
 

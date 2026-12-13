@@ -238,9 +238,9 @@ const routes: Array<[string, Record<string, unknown>]> = [
   ['/api/vendor/price-proposals', vendorPriceProposals], ['/api/vendor/payouts', vendorPayouts],
   ['/api/vendor/profile', vendorProfile], ['/api/vendor/onboarding', vendorOnboarding],
   ['/api/webhooks/courier', webhook], ['/api/cron/courier-status', courierStatusCron],
-  ['/api/brand-icon', { GET: brandIcon }],
+  ['/api/brand-icon', brandIcon],
   ['/api/page-data', { GET: pageData }],
-  ['/__html', { GET: htmlShell }],
+  ['/__html', htmlShell],
   ['/manifest.webmanifest', { GET: manifest }], ['/sitemap.xml', { GET: sitemap }], ['/robots.txt', { GET: robots }],
 ];
 for (const [path, module] of routes) {
