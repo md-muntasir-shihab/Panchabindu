@@ -14,6 +14,6 @@ if (!fs.existsSync(publicIndexPath)) {
 fs.mkdirSync(path.dirname(apiIndexPath), { recursive: true });
 fs.copyFileSync(publicIndexPath, apiIndexPath);
 // Remove index.html from the static outputDirectory on Vercel so CDN static checks
-// never bypass dynamic brand SSR HTML injection via /api/__metadata/__html.
+// never bypass dynamic brand SSR HTML injection via /api/html.
 fs.rmSync(publicIndexPath, { force: true });
 console.log(`Prepared Vercel SSR shell template at ${apiIndexPath}`);

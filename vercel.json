@@ -57,7 +57,7 @@
     },
     {
       "source": "/((?!api/|assets/).*)",
-      "destination": "/api/__metadata/__html?__pb_html_path=/$1"
+      "destination": "/api/html?__pb_html_path=/$1"
     }
   ],
   "headers": [

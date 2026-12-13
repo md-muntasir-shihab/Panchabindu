@@ -47,6 +47,13 @@ test('includeFiles glob matches the shell and runtime assets', async () => {
   }
 });
 
+test('public page rewrite points to an actual serverless function', async () => {
+  const config = JSON.parse(await readFile(path.join(repoRoot, 'vercel.json'), 'utf8'));
+  const route = config.rewrites.find(({ source }) => source === '/((?!api/|assets/).*)');
+  assert.equal(route?.destination, '/api/html?__pb_html_path=/$1');
+  assert.ok(await readFile(path.join(repoRoot, 'api/html.mjs'), 'utf8'));
+});
+
 test('every api entry imports the shared app bundle', async () => {
   const entries = (await readdir(path.join(repoRoot, 'api'), { recursive: true }))
     .filter((file) => file.endsWith('.mjs'));
