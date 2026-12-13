@@ -35,7 +35,8 @@ export interface OwnerInboxItem {
 export interface OwnerNotificationView {
   settings: OwnerNotificationSettings;
   configured: boolean;
-  ready: { pushPublicKey: string | null; resend: boolean; webhook: boolean };
+  ready: { pushPublicKey: string | null; resend: boolean; webhook: boolean; cronAuth: boolean };
+  queue: { pending: number; failed: number; oldestQueuedAt: string | null; issues: string[] };
   devices: Array<{ id: string; label: string; createdAt: string }>;
   history: Array<{ id: string; event: OwnerEvent | 'test'; channel: 'push' | 'email'; at: string; status: DeliveryState; attempts: number; retryable: boolean; target: string; code?: string }>;
   lastRunAt: string | null;

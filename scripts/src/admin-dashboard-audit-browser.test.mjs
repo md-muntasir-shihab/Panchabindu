@@ -59,10 +59,10 @@ test('Operations desk routes each queue to its owner and respects staff visibili
   const admin = await openDashboard(owner, 'bn');
   const { page } = admin;
   const bangla = page.getByRole('region', { name: 'ড্যাশবোর্ড', exact: true });
-  await bangla.getByRole('heading', { name: 'কার্যক্রমের সারাংশ' }).waitFor();
+  await bangla.getByRole('heading', { name: 'ড্যাশবোর্ড' }).waitFor();
   await page.getByRole('button', { name: /^Switch admin language to English:/ }).click();
   const dashboard = page.getByRole('region', { name: 'Dashboard', exact: true });
-  await dashboard.getByRole('heading', { name: 'Operations overview' }).waitFor();
+  await dashboard.getByRole('heading', { name: 'Dashboard', exact: true }).waitFor();
   assert.equal(await dashboard.getByText(/\bLIVE\b/).count(), 0);
   const backToDashboard = async () => {
     const navigation = page.viewportSize().width < 768 ? /Mobile Bottom Navigation/i : /Admin ERP Sidebar/i;
@@ -74,7 +74,7 @@ test('Operations desk routes each queue to its owner and respects staff visibili
   const dhakaToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
   // Contextual (!) help popup: initializes in current admin locale, toggles language cleanly, closes on Escape / outside / X, and restores focus
-  const headerHelpBtn = dashboard.getByRole('button', { name: 'Details about Operations Overview' });
+  const headerHelpBtn = dashboard.getByRole('button', { name: 'Details about Priority Operations' });
   await headerHelpBtn.click();
   const helpDialog = page.getByRole('dialog');
   await helpDialog.waitFor();
@@ -118,7 +118,7 @@ test('Operations desk routes each queue to its owner and respects staff visibili
   await page.getByRole('tab', { name: 'Product Reviews', selected: true }).waitFor();
   await backToDashboard();
 
-  await dashboard.getByRole('button', { name: /^(Out of stock|Low stock) / }).first().click();
+  await dashboard.getByRole('region', { name: 'Operations desk' }).getByRole('button', { name: /^(Out of stock|Low stock) / }).first().click();
   await page.getByRole('tab', { name: 'All Products', selected: true }).waitFor();
   const stockFilter = page.getByRole('checkbox', { name: 'Low or out of stock' });
   assert.equal(await stockFilter.isChecked(), true);
@@ -153,7 +153,7 @@ test('Operations desk routes each queue to its owner and respects staff visibili
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.equal(overflow, 0, `${width}px Dashboard layout overflows by ${overflow}px`);
     if (width === 360) {
-      await dashboard.getByRole('button', { name: 'Details about Operations Overview' }).click();
+      await dashboard.getByRole('button', { name: 'Details about Priority Operations' }).click();
       await helpDialog.waitFor();
       const modalOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       assert.equal(modalOverflow, 0, `360px help popup overflows by ${modalOverflow}px`);

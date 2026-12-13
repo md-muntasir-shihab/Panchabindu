@@ -58,6 +58,9 @@ jobs:
       - name: Serverless gateway and page-data routes
         run: pnpm run test:vercel:routes
 
+      - name: Security baseline contracts
+        run: node --test scripts/src/security-baseline.test.mjs
+
       - name: Vercel bundle budget
         run: pnpm run test:vercel:bundle
 
@@ -96,6 +99,9 @@ jobs:
 
       - name: Operations Desk navigation and staff visibility
         run: pnpm run test:dashboard:api && pnpm run test:dashboard:browser
+
+      - name: Unified Dashboard evidence, responsive charts and owner permissions
+        run: pnpm run test:executive:api && pnpm run test:executive:browser
 
       - name: Vendor money & supply checks
         run: pnpm run test:vendors
@@ -154,3 +160,5 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: .gitleaks.toml
+          # Keep scan failures and job summaries, without accumulating SARIF artifacts.
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"

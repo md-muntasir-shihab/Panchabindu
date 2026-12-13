@@ -78,4 +78,16 @@ Thumbs.db
 
 # Local agent workspace: git worktrees, plans and machine-specific config
 .kilo/
+.local-tools/
+dashboard-preview.png
 
+
+# pnpm is the sole installer in CI and Vercel; avoid stale alternate lockfiles.
+/bun.lock
+/bun.lockb
+
+# Local deployment, test and profiling output
+/playwright-report/
+/test-results/
+*.cpuprofile
+*.heapprofile

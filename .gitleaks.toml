@@ -63,6 +63,7 @@ regexes = [
   '''isolated-[a-z0-9-]+''',
   '''test-credentials-encryption-key-32-chars-min''',
   '''unit-fixture-not-real-secret''',
+  '''owner-alerts-fixture-[a-z-]+''',
   '''synthetic-test-value''',
   '''fixture-resend-key''',
   '''re_test_secret_123456''',

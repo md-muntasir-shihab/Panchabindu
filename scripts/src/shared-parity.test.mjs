@@ -70,6 +70,14 @@ test('client and server SQL migration manifests list the same migrations', async
   const [apiIds, webIds] = await Promise.all([readIds(apiImportedSrc), readIds(webSrc)]);
   assert.ok(apiIds.length > 0, 'server migration manifest must not be empty');
   assert.deepEqual(webIds, apiIds, `Migration manifest drifted: web ${webIds.join(',')} vs api ${apiIds.join(',')}`);
+
+  // The manifest must also cover every real SQL migration, not just match itself.
+  const migrationsDir = path.join(repoRoot, 'artifacts/api-server/supabase/migrations');
+  const sqlIds = (await fs.readdir(migrationsDir))
+    .filter((file) => /^\d{4}_.+\.sql$/.test(file))
+    .map((file) => file.slice(0, 4))
+    .sort();
+  assert.deepEqual(apiIds, sqlIds, `Manifest is missing or misnaming migrations: files ${sqlIds.join(',')}`);
 });
 
 test('non-test artifact source files avoid Math.random()', async () => {
