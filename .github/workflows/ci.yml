@@ -85,6 +85,12 @@ jobs:
       - name: Manual bKash verification and maker-checker
         run: pnpm run test:payments
 
+      - name: Owner notification outbox, provider contracts and worker
+        run: pnpm exec tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/notifications/owner-notifications.test.ts
+
+      - name: Super Admin notification browser regression
+        run: node --test scripts/src/owner-notifications-browser.test.mjs
+
       - name: Admin dashboard render checks
         run: pnpm run test:dashboard
 

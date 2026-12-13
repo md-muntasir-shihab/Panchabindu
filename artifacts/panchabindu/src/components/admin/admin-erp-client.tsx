@@ -3197,6 +3197,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             <AdminNotificationCenter
               locale={locale}
               notifications={allNotifications}
+              ownerInboxEnabled={isSuperAdmin}
               onOpenNotification={(n) => {
                 if (n.targetQueue === 'VENDOR_SUPPORT_INBOX') {
                   setMessagingSubTab('vendor');

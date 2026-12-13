@@ -38,7 +38,7 @@ after(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
   // Leave the fixture before deleting it — Windows refuses to remove a live cwd.
   process.chdir(os.tmpdir());
-  fs.rmSync(fixture, { recursive: true, force: true });
+  fs.rmSync(fixture, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 const { getMaskedCredentialsList, readIntegrationSecret, saveOrRevokeEncryptedCredential } = await import(

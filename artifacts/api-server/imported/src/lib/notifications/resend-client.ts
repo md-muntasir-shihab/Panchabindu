@@ -11,12 +11,14 @@ export interface ResendEmailInput {
   to: string;
   subject: string;
   text: string;
+  idempotencyKey?: string;
 }
 
 export interface ResendEmailResult {
   ok: boolean;
   messageId?: string;
   errorEn?: string;
+  httpStatus?: number;
 }
 
 export function isEmailAddress(value: string): boolean {
@@ -55,7 +57,8 @@ export async function sendResendEmail(input: ResendEmailInput): Promise<ResendEm
   try {
     const response = await fetch(`${baseUrl}/emails`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', ...(input.idempotencyKey ? { 'Idempotency-Key': input.idempotencyKey } : {}) },
+      redirect: 'error',
       body: JSON.stringify({
         from: input.from.trim(),
         to: [recipient],
@@ -75,7 +78,7 @@ export async function sendResendEmail(input: ResendEmailInput): Promise<ResendEm
         ? payload.error.slice(0, 160)
         : null;
 
-    if (!response.ok) return { ok: false, errorEn: describeResendFailure(response.status, providerMessage) };
+    if (!response.ok) return { ok: false, httpStatus: response.status, errorEn: describeResendFailure(response.status, providerMessage) };
     if (typeof payload?.id !== 'string' || !payload.id) {
       return { ok: false, errorEn: 'Resend accepted the request without returning a message id.' };
     }

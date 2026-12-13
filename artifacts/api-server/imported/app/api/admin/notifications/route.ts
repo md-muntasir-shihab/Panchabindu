@@ -1,0 +1,110 @@
+import { z } from 'zod';
+import type { OwnerEvent, OwnerNotificationSettings, OwnerNotificationView } from '../../../../../../../lib/owner-notification-contract.mjs';
+import { getActorSecurityContext } from '@/src/lib/admin/phase4a-service';
+import { appendImmutableAuditLog, readAdminStore, verifyAdminActorTotp, writeAdminStore } from '@/src/lib/admin/admin-store';
+import { readPhase4CStore, writePhase4CStore, readIntegrationSecret } from '@/src/lib/admin/phase4c-service';
+import { getNotificationEmailSettings } from '@/src/lib/notifications/admin-email';
+import { defaultOwnerNotificationSettings, digest, emptyOwnerNotifications, enqueueOwnerSignal, eventNames } from '@/src/lib/notifications/owner-notification-state';
+import { ownerVapid, parsePushSubscription } from '@/src/lib/notifications/owner-web-push';
+import { channelAllowed } from '@/src/lib/notifications/owner-notification-worker';
+import { extractEmailAddress, isEmailAddress } from '@/src/lib/notifications/resend-client';
+import { backendRoute } from '@/src/lib/db/backend-route';
+import type { ApiRequest } from '@/src/lib/http';
+import { encryptSecretAtRest, extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf } from '@/src/lib/security/crypto-session';
+import { canAccessAdminWorkspace } from '@/src/types/permissions';
+
+const key = z.string().regex(/^[a-zA-Z0-9_-]{20,64}$/);
+const mail = z.string().trim().max(254).refine(s => s === '' || (!/[\r\n]/.test(s) && isEmailAddress(s)));
+const actions = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('save'), enabled: z.boolean(), channels: z.object({ inApp: z.boolean(), push: z.boolean(), email: z.boolean() }).strict(),
+    events: z.record(z.string(), z.boolean()), ownerEmail: mail, fromEmail: z.string().trim().max(254).refine(s => s === '' || (!/[\r\n]/.test(s) && isEmailAddress(extractEmailAddress(s)))), recipients: z.array(mail).max(5),
+    reportTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/), totp: z.string().regex(/^\d{6}$/).optional() }).strict(),
+  z.object({ action: z.literal('subscribe'), label: z.string().trim().min(1).max(40).refine(s => Array.from(s).every(c => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127)), endpoint: z.string().max(2048), p256dh: z.string().max(90), auth: z.string().max(24) }).strict(),
+  z.object({ action: z.literal('unsubscribe'), id: key }).strict(),
+  z.object({ action: z.literal('test_email') }).strict(),
+  z.object({ action: z.literal('test_push'), id: key }).strict(),
+  z.object({ action: z.literal('retry'), id: key }).strict(),
+  z.object({ action: z.literal('read'), id: key.optional(), read: z.boolean() }).strict(),
+]);
+function auth(req: ApiRequest) {
+  const session = verifyAdminSessionToken(extractAdminSessionTokenFromRequest(req));
+  const actor = session && session.purpose !== 'enrollment' ? getActorSecurityContext(session.userId) : null;
+  return session?.roleSlug === 'super_admin' && actor?.roleSlug === 'super_admin' && canAccessAdminWorkspace(actor) ? { session, actor } : null;
+}
+const fail = (status: number, code: string) => Response.json({ success: false, code }, { status });
+const masked = (target: string) => target.replace(/^([^@]).*(@.*)$/, '$1•••$2');
+
+export const GET = backendRoute(async (req: ApiRequest) => {
+  const access = auth(req);
+  if (!access) return fail(403, 'FORBIDDEN');
+  const store = readPhase4CStore().ownerNotifications;
+  const inbox = store?.settings.enabled && store.settings.channels.inApp ? store.signals.filter(s => s.event !== 'test' && s.inbox).slice(0, 100)
+    .map(({ id, event, at, ref, detail }) => ({ id, event: event as OwnerEvent, at, ref, detail, read: store.reads[access.actor.userId]?.[id] === true })) : [];
+  if (new URL(req.url).searchParams.get('view') === 'inbox') return Response.json({ inbox });
+  const response: OwnerNotificationView = {
+    configured: !!store, inbox, settings: store?.settings ?? defaultOwnerNotificationSettings(getNotificationEmailSettings()),
+    ready: { pushPublicKey: ownerVapid()?.publicKey ?? null, resend: !!readIntegrationSecret('RESEND_API_KEY'), webhook: !!process.env.RESEND_WEBHOOK_SECRET?.trim() },
+    devices: store?.devices.filter(d => d.userId === access.actor.userId).map(({ id, label, createdAt }) => ({ id, label, createdAt })) ?? [],
+    history: store?.deliveries.slice(0, 100).map(d => ({ id: d.id, event: d.event, channel: d.channel, at: d.at, status: d.status, attempts: d.attempts,
+      retryable: d.status === 'queued' && d.retryable === true && d.nextAt > Date.now(), target: d.channel === 'email' ? masked(d.target) : 'Device', code: d.code })) ?? [],
+    lastRunAt: store?.lastRunAt ?? null,
+  };
+  return Response.json(response);
+});
+
+export const POST = backendRoute(async (req: ApiRequest) => {
+  const access = auth(req);
+  if (!access || !verifyOriginAndCsrf(req, access.session).ok) return fail(403, 'FORBIDDEN');
+  const parsed = actions.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return fail(400, 'INVALID_REQUEST');
+  const input = parsed.data, { actor } = access;
+  const doc = readPhase4CStore();
+  const store = doc.ownerNotifications ?? emptyOwnerNotifications(defaultOwnerNotificationSettings(getNotificationEmailSettings()));
+  const now = Date.now();
+  let targetId = 'settings';
+  if (input.action === 'save') {
+    const { enabled, channels, ownerEmail, fromEmail, recipients, reportTime, events } = input;
+    if (Object.keys(events).length !== eventNames.length || !eventNames.every(n => Object.hasOwn(events, n))) return fail(400, 'INVALID_EVENTS');
+    if (channels.email && (!ownerEmail || !fromEmail)) return fail(422, 'EMAIL_SETTINGS_REQUIRED');
+    const normalized = [...new Set(recipients.filter(Boolean).map(s => s.toLowerCase()))].filter(s => s !== ownerEmail.toLowerCase());
+    if ((actor.require2fa || actor.totpEnrolled) && !verifyAdminActorTotp(actor.userId, input.totp ?? '', { enforceReplayGuard: true }).valid) return fail(403, 'FRESH_TOTP_REQUIRED');
+    store.settings = { enabled, channels, ownerEmail: ownerEmail.toLowerCase(), fromEmail, recipients: normalized, reportTime, events: events as OwnerNotificationSettings['events'] };
+  } else if (!doc.ownerNotifications) return fail(409, 'SAVE_SETTINGS_FIRST');
+  else if (input.action === 'subscribe') {
+    const vapid = ownerVapid(), subscription = parsePushSubscription({ endpoint: input.endpoint, auth: input.auth, p256dh: input.p256dh });
+    if (!vapid || !subscription) return fail(422, 'PUSH_SUBSCRIPTION_UNAVAILABLE');
+    targetId = digest(subscription.endpoint);
+    const previous = store.devices.find(d => d.id === targetId);
+    if (previous && previous.userId !== actor.userId) return fail(409, 'DEVICE_LINKED_TO_ANOTHER_ADMIN');
+    if (!previous && store.devices.length >= 20) return fail(409, 'DEVICE_LIMIT');
+    store.devices = store.devices.filter(d => d.id !== targetId);
+    store.devices.unshift({ id: targetId, userId: actor.userId, label: input.label, secret: encryptSecretAtRest(JSON.stringify(subscription)), keyId: vapid.publicKey, createdAt: previous?.createdAt ?? new Date(now).toISOString() });
+  } else if (input.action === 'unsubscribe') {
+    if (!store.devices.some(d => d.id === input.id && d.userId === actor.userId)) return fail(404, 'NOT_FOUND');
+    targetId = input.id; store.devices = store.devices.filter(d => d.id !== targetId);
+  } else if (input.action === 'test_email' || input.action === 'test_push') {
+    const channel = input.action === 'test_email' ? 'email' : 'push';
+    const target = input.action === 'test_email' ? store.settings.ownerEmail : store.devices.find(d => d.id === input.id && d.userId === actor.userId)?.id;
+    if (!target || (channel === 'email' ? !store.settings.fromEmail || !readIntegrationSecret('RESEND_API_KEY') : !ownerVapid())) return fail(422, 'CHANNEL_NOT_CONFIGURED');
+    if (store.deliveries.some(d => d.event === 'test' && d.channel === channel && d.target === target && now - Date.parse(d.at) < 60_000)) return fail(429, 'TEST_RATE_LIMITED');
+    enqueueOwnerSignal(store, { event: 'test', test: { channel, target } }, now);
+    targetId = store.deliveries[0]!.id;
+  } else if (input.action === 'retry') {
+    const item = store.deliveries.find(d => d.id === input.id);
+    if (!item || item.status !== 'queued' || !item.retryable || item.nextAt <= now || !channelAllowed(store, item)) return fail(409, 'NOT_ELIGIBLE_FOR_RETRY');
+    item.nextAt = now; targetId = input.id;
+  } else if (input.action === 'read') {
+    const items = store.signals.filter(s => s.inbox && (!input.id || s.id === input.id)).slice(0, 100);
+    const reads = store.reads[actor.userId] ??= {};
+    for (const item of items) { if (input.read) reads[item.id] = true; else delete reads[item.id]; }
+  }
+  doc.ownerNotifications = store;
+  writePhase4CStore(doc);
+  if (input.action !== 'read') {
+    const audit = readAdminStore();
+    appendImmutableAuditLog(audit, { actorUserId: actor.userId, actorUsername: actor.username, actorRole: actor.roleSlug, targetType: 'system', targetId,
+      actionCode: `OWNER_NOTIFICATION_${input.action.toUpperCase()}`, metadata: {}, summaryBn: 'অ্যাডমিন নোটিফিকেশন সেটিংস বা ডেলিভারির কার্যক্রম।' });
+    writeAdminStore(audit);
+  }
+  return Response.json({ success: true, ...(input.action.startsWith('test_') ? { status: 'queued' } : {}) });
+});

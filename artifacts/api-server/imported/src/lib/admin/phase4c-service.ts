@@ -248,6 +248,7 @@ interface Phase4CPersistentStore {
     fromEmail: string;
     events?: Record<string, boolean>;
   };
+  ownerNotifications?: import('../notifications/owner-notification-state').OwnerNotificationStore;
   notificationEmailLog?: Array<{
     id: string;
     orderNo: string;

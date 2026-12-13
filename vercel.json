@@ -56,7 +56,7 @@
       "destination": "/api/__metadata/robots.txt"
     },
     {
-      "source": "/((?!api/|assets/).*)",
+      "source": "/((?!api/|assets/|sw\\.js$|favicon-192x192\\.png$).*)",
       "destination": "/api/html?__pb_html_path=/$1"
     }
   ],
