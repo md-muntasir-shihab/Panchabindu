@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, RefreshCw } from 'lucide-react';
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { DashboardCommandOverview } from './dashboard-command-overview';
 import type { ExecutiveAlert, ExecutiveAuditEvent, ExecutiveFindingStatus, ExecutiveModule, ExecutiveRange, ExecutiveResponse } from '../../../../../lib/executive-contract';
 import { adminFetch } from '@/lib/admin/admin-fetch';
 import { formatPoishaToBdt } from '@/lib/money';
@@ -15,7 +15,7 @@ const panel = 'min-w-0 rounded-xl border border-border bg-bg p-4 sm:p-5';
 const control = 'inline-flex min-h-11 max-w-full items-center gap-2 rounded-md border border-border bg-bg px-3 py-2 text-sm font-semibold text-ink hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50';
 const small = 'text-sm leading-relaxed text-muted';
 
-export default function ExecutiveDashboard({ locale, userId, requiresTotp, onOpen }: { locale: 'bn' | 'en'; userId: string; requiresTotp: boolean; onOpen: (target: DashboardDestination) => void }) {
+export default function ExecutiveDashboard({ locale, userId, requiresTotp, onOpen, onRefreshWorkspace, children }: { locale: 'bn' | 'en'; userId: string; requiresTotp: boolean; onOpen: (target: DashboardDestination) => void; onRefreshWorkspace?: () => Promise<unknown>; children?: React.ReactNode }) {
   const t = (bn: string, en: string) => locale === 'bn' ? bn : en;
   const label = (copy: Copy) => t(...copy);
   const lang = locale === 'bn' ? 'bn-BD' : 'en-BD';
@@ -70,14 +70,6 @@ export default function ExecutiveDashboard({ locale, userId, requiresTotp, onOpe
     } catch { setFeedback('failed'); return false; }
     finally { setPosting(false); }
   };
-  const metric = (title: string, value: number | null, target: ExecutiveModule, description: string, isMoney = false, prior?: number | null, navigate?: () => void) => (
-    <div key={title} className="min-w-0 space-y-2 p-4">
-      <button type="button" className="flex min-h-8 w-full items-center justify-between gap-2 text-left text-sm font-semibold text-ink hover:underline focus-visible:outline-2" onClick={navigate ?? (() => module(target))}>{title}<ArrowUpRight className="size-4 shrink-0" aria-hidden="true" /></button>
-      <p className="break-words font-display text-xl font-semibold tabular-nums sm:text-2xl">{isMoney ? bdt(value) : number(value)}</p>
-      {prior !== undefined && <p className="text-xs text-muted">{t('আগের সময়', 'Prior period')}: {isMoney ? bdt(prior) : number(prior)}</p>}
-      <p className="text-xs leading-relaxed text-muted">{description}</p>
-    </div>
-  );
   const evidence = (v: number | null, unit: ExecutiveAlert['unit']) => unit === 'poisha' ? bdt(v) : unit === 'bp' && v !== null ? (v / 10_000).toLocaleString(lang, { style: 'percent', maximumFractionDigits: 2 }) : number(v);
   const history = (events: ExecutiveAuditEvent[]) => events.length ? <ol className="divide-y divide-border">
     {events.map(e => <li key={e.id} className="space-y-1 py-3 text-sm [overflow-wrap:anywhere]">
@@ -93,20 +85,21 @@ export default function ExecutiveDashboard({ locale, userId, requiresTotp, onOpe
     {rows.length ? <ol className="mt-2 divide-y divide-border">{rows.map(r => <li key={r.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><span className="min-w-0 break-words">{t(r.nameBn, r.nameEn)}</span><strong className="tabular-nums">{bdt(r.grossSalesPoisha)}</strong></li>)}</ol> : <p className={small}>{t('র‍্যাংকিংয়ের জন্য ডেলিভার্ড অর্ডার লাইন নেই।', 'No delivered order lines to rank for this period.')}</p>}
   </section>;
 
-  return <section aria-label={t('ব্যবসায়িক বিশ্লেষণ', 'Executive intelligence')} className="min-w-0 space-y-4 text-ink sm:space-y-6">
-    <header className="rounded-xl border border-border bg-surface p-4 sm:p-6">
+  return <section aria-label={t('ড্যাশবোর্ড', 'Dashboard')} className="min-w-0 space-y-4 text-ink">
+    <header className="relative overflow-hidden rounded-2xl border border-emerald-800 bg-[#0c3527] p-5 text-[#f1fff5] sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0"><p className="mb-2 text-xs font-semibold uppercase tracking-widest text-muted">Panchabindu · Asia/Dhaka</p>
-          <h2 className="font-display text-2xl font-bold sm:text-4xl">{t('ব্যবসায়িক বিশ্লেষণ', 'Executive intelligence')}</h2>
-          <p className={`mt-2 ${small}`}>{t('ব্যবসার কার্যক্রম, হিসাবের প্রমাণ এবং পরবর্তী করণীয়।', 'Business performance, reconciliation evidence, and management priorities.')}</p></div>
-        <button type="button" className={control} disabled={query.isFetching || (range === 'custom' && !custom)} onClick={() => void query.refetch()}><RefreshCw aria-hidden="true" className="size-4" />{t('প্রতিবেদন রিফ্রেশ', 'Refresh report')}</button>
+        <div className="min-w-0"><p className="mb-2 text-[10px] font-semibold uppercase tracking-[.22em] text-[#b0e2c5]">Panchabindu · {t('এশিয়া/ঢাকা', 'Asia/Dhaka')}</p>
+          <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">{t('ড্যাশবোর্ড', 'Dashboard')}</h2>
+          <p className="mt-1 text-sm text-[#bfe4ce]">{t('ব্যবসা, কার্যক্রম ও বিশ্লেষণ — এক নজরে।', 'Your business. Every signal. One command center.')}</p></div>
+        <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#5d9776] bg-[#216841] px-4 py-2 text-sm font-semibold text-white hover:bg-[#2a7b4f] disabled:opacity-50" disabled={query.isFetching || (range === 'custom' && !custom)} onClick={() => { void query.refetch(); void onRefreshWorkspace?.(); }}><RefreshCw aria-hidden="true" className={`size-4 ${query.isFetching ? 'motion-safe:animate-spin' : ''}`} />{t('রিফ্রেশ', 'Refresh')}</button>
       </div>
-      <p className="mt-3 text-xs text-muted" role="status">{data ? <>{t('শেষ সফল আপডেট', 'Last successful refresh')}: <time dateTime={data.generatedAt}>{timestamp(data.generatedAt)}</time></> : query.isFetching ? t('প্রতিবেদন লোড হচ্ছে…', 'Loading report…') : null}</p>
+      <p className="mt-3 text-[11px] text-[#bfe4ce]" role="status">{data ? <>{t('শেষ সফল আপডেট', 'Last successful refresh')}: <time dateTime={data.generatedAt}>{timestamp(data.generatedAt)}</time></> : query.isFetching ? t('প্রতিবেদন লোড হচ্ছে…', 'Loading report…') : null}</p>
     </header>
     <nav aria-label={t('বিশ্লেষণের বিভাগ', 'Intelligence sections')} className="flex flex-wrap gap-2">
       {Object.entries(panes).map(([key, copy]) => <button type="button" key={key} className={`${control} ${pane === key ? 'underline underline-offset-4 ring-1 ring-current' : ''}`} aria-pressed={pane === key} onClick={() => { setPane(key as keyof typeof panes); setFeedback(undefined); }}>{label(copy)}</button>)}
     </nav>
     {(pane === 'overview' || pane === 'briefing') && <div className={`${panel} flex flex-wrap items-end gap-3`}>
+      <div className="flex flex-wrap gap-1">{(['today', '7', '30'] as const).map(key => <button key={key} type="button" className={`${control} ${range === key ? '!border-emerald-700 !bg-emerald-800 !text-white' : ''}`} aria-pressed={range === key} onClick={() => { setRange(key); setCustom(undefined); }}>{label(ranges[key])}</button>)}</div>
       <label className="flex flex-col gap-1 text-xs font-semibold">{t('প্রতিবেদনের সময়সীমা', 'Report period')}
         <select className={control} value={range} onChange={e => { setRange(e.target.value as ExecutiveRange); setCustom(undefined); }}>
           {(['today', 'yesterday', '7', '30', '90', 'custom'] as const).map(key => <option key={key} value={key}>{label(ranges[key])}</option>)}
@@ -122,53 +115,9 @@ export default function ExecutiveDashboard({ locale, userId, requiresTotp, onOpe
     </div>}
     {query.isError && <p role="alert" className={panel}>{query.error.message === '400' ? t('সর্বোচ্চ ৯০ দিনের বৈধ অতীত বা বর্তমান সময়সীমা নির্বাচন করুন।', 'Choose a valid date range of up to 90 days ending today or earlier.') : t('তথ্য হালনাগাদ করা যায়নি।', 'Could not refresh intelligence.')}</p>}
     {feedback && <p role="status" className={panel}>{feedback === 'saved' ? t('অডিট লগে নথিভুক্ত হয়েছে।', 'Recorded in the audit log.') : feedback === 'conflict' ? t('প্রমাণ বা পর্যালোচনার অবস্থা বদলেছে।', 'Current evidence or review status changed.') : feedback === 'limited' ? t('আরেকটি স্ন্যাপশটের আগে এক মিনিট অপেক্ষা করুন।', 'Wait one minute before capturing another snapshot.') : feedback === 'denied' ? t('অনুমতি বা যাচাই ব্যর্থ হয়েছে।', 'Authorization or verification failed.') : t('পরিবর্তন সংরক্ষণ করা যায়নি।', 'Could not save the review action.')}</p>}
+    {!data && query.isFetching && <div role="status" className="grid grid-cols-2 gap-3 lg:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <div key={i} className="h-28 rounded-xl border border-border bg-surface motion-safe:animate-pulse" />)}<span className="sr-only">{t('ড্যাশবোর্ড লোড হচ্ছে', 'Loading dashboard')}</span></div>}
 
-    {data && period && previous && pane === 'overview' && <>
-      <section aria-label={t('সময়সীমার সূচক', 'Period indicators')} className="grid min-w-0 grid-cols-1 rounded-xl border border-border bg-bg min-[420px]:grid-cols-2 xl:grid-cols-4">
-        {metric(t('অর্ডার', 'Orders'), period.orders, 'orders', cohortNote, false, previous.orders)}
-        {metric(t('ডেলিভার্ড অর্ডার', 'Delivered orders'), period.delivered, 'orders', t('নির্বাচিত সময়ে তৈরি, বর্তমানে ডেলিভার্ড।', 'Placed in the selected period and currently delivered.'), false, previous.delivered)}
-        {metric(t('ডেলিভার্ড পণ্য বিক্রি', 'Delivered item sales'), period.grossSalesPoisha, 'orders', t('ছাড় ও ডেলিভারি চার্জ বাদ দেওয়ার আগের পণ্য সাবটোটাল।', 'Gross item subtotal, excluding delivery charges and before discounts.'), true, previous.grossSalesPoisha)}
-        {metric(t('মোট প্ল্যাটফর্ম কমিশন', 'Gross platform commission'), period.commissionPoisha, 'finance', t('পণ্য বিক্রি থেকে স্ন্যাপশটের সরবরাহকারী পাওনা বাদ।', 'Delivered item sales less snapshotted supplier principal, before discounts.'), true, previous.commissionPoisha)}
-        {metric(t('ছাড়ের পর প্ল্যাটফর্ম মার্জিন', 'Platform margin after discounts'), period.marginPoisha, 'finance', t('খরচ, ভ্যাট ও রিফান্ডের আগে।', 'Before expenses, VAT and refunds.'), true, previous.marginPoisha)}
-        {metric(t('নথিভুক্ত খরচ', 'Recorded expenses'), period.expensesPoisha, 'finance', t('নির্বাচিত তারিখের খরচের এন্ট্রি; নগদ প্রবাহ নয়।', 'Dated expense entries, not cash flow.'), true, previous.expensesPoisha)}
-        {metric(t('কর-পূর্ব আনুমানিক ফল', 'Estimated pre-VAT result'), period.profitEstimatePoisha, 'finance', t('ছাড়, নথিভুক্ত খরচ ও রিটার্ন রেজল্যুশন ক্ষতি বাদ; ব্যাংকের সঙ্গে মেলানো নয়।', 'Net of discounts, recorded expenses and return resolution losses; not bank-reconciled.'), true, previous.profitEstimatePoisha)}
-        {metric(t('পর্যবেক্ষিত দর্শক', 'Observed visitors'), period.visitors, 'analytics', t('কেবল সম্মতি দেওয়া দর্শক; সংরক্ষিত ইভেন্টের সীমা প্রযোজ্য।', 'Consenting visitors only; retained event coverage applies.'), false, previous.visitors)}
-        {metric(t('চিহ্নিত গ্রাহক', 'Identified customers'), period.identifiedCustomers, 'customers', t('গ্রাহক আইডি যুক্ত অর্ডার; অতিথি অন্তর্ভুক্ত নয়।', 'Distinct linked customer IDs; excludes guest orders.'), false, previous.identifiedCustomers)}
-        {metric(t('ফেরত আসা গ্রাহক', 'Returning customers'), period.returningCustomers, 'customers', t('যাদের ঐ সময়ের আগে অর্ডার ছিল।', 'Linked customers with an earlier recorded order.'), false, previous.returningCustomers)}
-        {metric(t('রিটার্ন / বাতিল', 'Returned or cancelled'), period.returned + period.cancelled, 'orders', t('অর্ডারের বর্তমান অবস্থা।', 'Current status of orders placed in this period.'), false, previous.returned + previous.cancelled)}
-        {metric(t('নথিভুক্ত পেআউট', 'Gross recorded payouts'), data.balances.recordedPayoutPoisha, 'payouts', t('পেমেন্ট তারিখ অনুযায়ী; ব্যাংক যাচাই করা নয়।', 'By recorded payment date; not verified against bank statements.'), true, undefined, () => onOpen({ kind: 'vendor_payouts', status: 'paid' }))}
-      </section>
-      <section className={panel} aria-labelledby="executive-chart-title">
-        <h3 id="executive-chart-title" className="font-display text-lg font-semibold">{t('পণ্য বিক্রি বনাম নথিভুক্ত খরচ', 'Delivered item sales vs recorded expenses')}</h3>
-        <p className={small}>{cohortNote}</p>
-        {data.series.some(s => s.grossSalesPoisha || s.expensesPoisha) ? <div className="mt-4 h-64 min-w-0">
-          <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-            <BarChart data={data.series} accessibilityLayer title={t('দৈনিক বিক্রি ও খরচ', 'Daily item sales and expenses')} margin={{ left: 8, right: 8 }}>
-              <CartesianGrid vertical={false} stroke="var(--color-border)" /><XAxis dataKey="day" tickFormatter={v => v.slice(5)} tick={{ fill: 'var(--color-muted)', fontSize: 11 }} minTickGap={14} />
-              <YAxis width={68} tickFormatter={v => (Number(v) / 100).toLocaleString(lang, { notation: 'compact' })} tick={{ fill: 'var(--color-muted)', fontSize: 11 }} />
-              <Tooltip formatter={v => bdt(Number(v))} contentStyle={{ backgroundColor: 'var(--color-bg)', color: 'var(--color-ink)', borderColor: 'var(--color-border)' }} />
-              <Legend wrapperStyle={{ fontSize: '0.75rem' }} /><Bar dataKey="grossSalesPoisha" name={t('বিক্রি', 'Sales')} fill="var(--color-success)" isAnimationActive={false} /><Bar dataKey="expensesPoisha" name={t('খরচ', 'Expenses')} fill="var(--color-info)" isAnimationActive={false} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div> : <p className={`mt-4 ${small}`}>{t('এই সময়ে চার্টের জন্য বিক্রি বা খরচ রেকর্ড নেই।', 'No nonzero sales or expense values for this range.')}</p>}
-        <details className="mt-3 rounded-md border border-border p-3"><summary className="cursor-pointer text-sm font-semibold">{t('দিনভিত্তিক ডেটা ও অর্ডার খুলুন', 'Daily values and order drill-down')}</summary>
-          <ul className="mt-2 divide-y divide-border">{data.series.map(row => <li key={row.day} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"><bdi>{row.day}</bdi><span>{bdt(row.grossSalesPoisha)} / {bdt(row.expensesPoisha)}</span>{link(t('অর্ডার', 'Orders'), () => module('orders', row.day))}</li>)}</ul></details>
-      </section>
-      <div className="grid gap-4 lg:grid-cols-2">{leaders(data.leaders.products, t('শীর্ষ পণ্য', 'Top products by gross item sales'), 'stock')}{leaders(data.leaders.vendors, t('শীর্ষ ভেন্ডর', 'Top vendors by gross item sales'), 'vendor')}</div>
-      <section className={panel}><h3 className="font-display text-lg font-semibold">{t('বর্তমান স্থিতি', 'Current balances and activity')}</h3>
-        <div className="mt-2 grid gap-1 sm:grid-cols-2 xl:grid-cols-3">
-          {metric(t('ভেন্ডর পাওনা: অপেক্ষমাণ', 'Vendor pending liability'), data.balances.pendingPoisha, 'vendor', t('এখনকার লেজার স্থিতি।', 'Current ledger balance.'), true)}
-          {metric(t('ভেন্ডর পাওনা: লকড', 'Vendor locked liability'), data.balances.lockedPoisha, 'vendor', t('এখনও তোলা যাবে না।', 'Not yet withdrawable.'), true)}
-          {metric(t('ভেন্ডর পাওনা: উত্তোলনযোগ্য', 'Vendor withdrawable liability'), data.balances.availablePoisha, 'vendor', t('ভেন্ডরের পাওনা; প্ল্যাটফর্ম লাভ নয়।', 'Owed to vendors; not platform profit.'), true)}
-          {metric(t('কুরিয়ার সিওডি পাওনা', 'Courier COD receivables'), data.balances.codReceivablePoisha, 'courier', t('কুরিয়ার হিসাবের নিট পাওনা; নগদ নয়।', 'Net receivable per courier accounts; not cash collected.'), true)}
-          {metric(t('আনুমানিক তারল্য', 'Estimated liquidity'), data.balances.estimatedCashPoisha, 'finance', t('মানি ম্যাপের মডেল; ব্যাংক ব্যালান্স বা পেআউট সীমা নয়।', 'Money Map model; not a bank balance or payout budget.'), true)}
-          {metric(t('অপেক্ষমাণ পেআউট', 'Pending payouts'), data.balances.pendingPayouts, 'payouts', t('অনুরোধ করা বা অনুমোদিত, পরিশোধিত নয়।', 'Requested or approved, not paid.'))}
-          {metric(t('ভেন্ডর', 'Vendors'), data.balances.vendors, 'vendor', t('নথিভুক্ত ভেন্ডর প্রোফাইল।', 'Recorded vendor profiles.'))}
-          {metric(t('স্টক কম বা শেষ', 'Low or out of stock'), data.balances.stockLow + data.balances.stockOut, 'stock', t('আর্কাইভ নয় এমন পণ্যের ভ্যারিয়েন্ট।', 'Variants of non-archived products.'))}
-          {metric(t('সক্রিয় সেশন', 'Active sessions'), data.activeSessions, 'analytics', t('শেষ ৫ মিনিটের সম্মতিভিত্তিক হার্টবিট।', 'Consented sessions with a heartbeat in the last five minutes.'))}
-        </div>
-      </section>
-    </>}
+    {data && pane === 'overview' && <DashboardCommandOverview data={data} locale={locale} open={module} inspect={setPane} order={orderNo => onOpen({ kind: 'order_record', orderNo })} />}
 
     {data && pane === 'briefing' && <>
       <section className={panel}>
@@ -261,5 +210,6 @@ export default function ExecutiveDashboard({ locale, userId, requiresTotp, onOpe
       </form>)}
       <section className={panel}><h3 className="font-display text-lg font-semibold">{t('সতর্কতা পর্যালোচনার ইতিহাস', 'Alert review history')}</h3>{history(data.history.filter(e => e.action !== 'capture'))}</section>
     </>}
+    {pane === 'overview' && children}
   </section>;
 }

@@ -97,6 +97,9 @@ jobs:
       - name: Operations Desk navigation and staff visibility
         run: pnpm run test:dashboard:api && pnpm run test:dashboard:browser
 
+      - name: Unified Dashboard evidence, responsive charts and owner permissions
+        run: pnpm run test:executive:api && pnpm run test:executive:browser
+
       - name: Vendor money & supply checks
         run: pnpm run test:vendors
 

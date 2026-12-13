@@ -31,11 +31,11 @@ test('Executive intelligence: real fixture session, evidence actions, responsive
     return { page, context };
   }
   const { page, context } = await open(owner, 'bn');
-  await page.getByRole('button', { name: 'ব্যবসায়িক বিশ্লেষণ', exact: true }).click();
-  const bn = page.getByRole('region', { name: 'ব্যবসায়িক বিশ্লেষণ', exact: true });
-  await bn.getByRole('heading', { name: 'পণ্য বিক্রি বনাম নথিভুক্ত খরচ' }).waitFor();
+  const bn = page.getByRole('region', { name: 'ড্যাশবোর্ড', exact: true });
+  await bn.getByRole('heading', { name: 'বিক্রি বনাম নথিভুক্ত খরচ' }).waitFor();
   await page.getByRole('button', { name: /^Switch admin language to English:/ }).click();
-  const center = page.getByRole('region', { name: 'Executive intelligence', exact: true });
+  const center = page.getByRole('region', { name: 'Dashboard', exact: true });
+  assert.equal(await page.getByRole('button', { name: 'Executive intelligence', exact: true }).count(), 0);
   const chart = center.locator('.recharts-surface').first();
   await chart.waitFor();
   const checkWidth = async width => {
@@ -48,14 +48,16 @@ test('Executive intelligence: real fixture session, evidence actions, responsive
     const box = await chart.boundingBox();
     assert.ok(box && box.width > 120 && box.width <= width);
   }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.screenshot({ path: process.env.DASHBOARD_SCREENSHOT || `${server.fixture}/dashboard.png`, fullPage: true });
   await center.getByLabel('Report period').selectOption('custom');
   await center.getByLabel('From', { exact: true }).fill(today);
   await center.getByLabel('To', { exact: true }).fill(today);
   await center.getByRole('button', { name: 'Apply range' }).click();
   await center.getByText('Last successful refresh', { exact: false }).waitFor();
-  await center.getByRole('region', { name: 'Period indicators' }).getByRole('button', { name: 'Orders', exact: true }).press('Enter');
+  await center.getByRole('region', { name: 'Period indicators' }).getByRole('button', { name: 'Total orders', exact: true }).press('Enter');
   await page.getByText('Order placement range:', { exact: false }).waitFor();
-  await page.getByRole('navigation', { name: /Admin ERP Sidebar/i }).getByRole('button', { name: 'Executive intelligence', exact: true }).click();
+  await page.getByRole('navigation', { name: /Admin ERP Sidebar/i }).getByRole('button', { name: 'Dashboard', exact: true }).click();
   await page.setViewportSize({ width: 360, height: 900 });
   for (const section of ['Overview', 'Executive briefing', 'Reconciliation', 'Alerts']) {
     await center.getByRole('button', { name: section, exact: true }).click();
@@ -63,8 +65,11 @@ test('Executive intelligence: real fixture session, evidence actions, responsive
     await checkWidth(360);
     for (const theme of ['light', 'dark']) {
       await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
-      const result = await new AxeBuilder({ page }).include('section[aria-label="Executive intelligence"]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
-      assert.deepEqual(result.violations.map(v => ({ id: v.id, elements: v.nodes.map(n => n.target) })), [], `${section} ${theme}`);
+      // Theme tokens transition in the shared shell. Audit the settled theme, not
+      // an intermediate frame (dark ink against a transitioning light surface).
+      await page.waitForTimeout(500);
+      const result = await new AxeBuilder({ page }).include('section[aria-label="Dashboard"]').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+      assert.deepEqual(result.violations.map(v => ({ id: v.id, elements: v.nodes.map(n => ({ target: n.target, html: n.html, details: n.failureSummary })) })), [], `${section} ${theme}`);
     }
   }
   await center.getByRole('button', { name: 'Acknowledge', exact: true }).first().click();
@@ -77,6 +82,7 @@ test('Executive intelligence: real fixture session, evidence actions, responsive
   assert.equal(await center.getByLabel('Finding status').inputValue(), 'unverified');
 
   const staff = await open(market, 'en');
+  assert.equal(await staff.page.getByRole('region', { name: 'Period indicators' }).count(), 0);
   assert.equal(await staff.page.getByRole('button', { name: 'Executive intelligence', exact: true }).count(), 0);
   assert.deepEqual(errors, []);
   await Promise.all([staff.context.close(), context.close()]);

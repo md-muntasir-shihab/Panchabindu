@@ -88,6 +88,7 @@ export interface SuperAdminControlCenterPanelProps {
   notificationEmailLogs?: NotificationEmailLogDTO[];
   onRefreshWorkspace: () => Promise<void>;
   locale?: SupportedLocale;
+  initialSection?: 'storefront' | 'operations';
 }
 
 export function SuperAdminControlCenterPanel({
@@ -99,12 +100,13 @@ export function SuperAdminControlCenterPanel({
   notificationEmailLogs = [],
   onRefreshWorkspace,
   locale = 'en',
+  initialSection = 'storefront',
 }: SuperAdminControlCenterPanelProps) {
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
   const [controlSubTab, setControlSubTab] = React.useState<
     'storefront' | 'operations' | 'vault' | 'jobs_backups'
-  >('storefront');
+  >(initialSection);
   const [ownerAlertsConfigured, setOwnerAlertsConfigured] = React.useState(false);
   const [creatingSnapshot, setCreatingSnapshot] = React.useState(false);
   const [feedback, setFeedback] = React.useState<{

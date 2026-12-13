@@ -37,6 +37,13 @@ test('owner report uses Dhaka windows; input is validated, record projections ar
   assert.deepEqual(report.previous, report.yesterday);
   assert.equal(report.period.visitors, null);
   assert.equal(report.activeSessions, null);
+  assert.equal(report.orderStatuses.reduce((sum, row) => sum + row.count, 0), report.period.orders);
+  assert.equal(report.series.reduce((sum, row) => sum + row.orders, 0), report.period.orders);
+  assert.ok(report.series.every(row => row.visitors === null));
+  assert.ok(report.funnel.every(row => row.count === null), 'missing analytics must never turn into fabricated zero conversions');
+  assert.ok(report.recentOrders.length <= 5);
+  assert.equal(report.inventory.lowStock, report.balances.stockLow);
+  assert.equal(report.inventory.outOfStock, report.balances.stockOut);
   assert.equal(report.reconciliation.trialBalance.debitPoisha, null);
   assert.doesNotMatch(response.text, /senderPhone|customerPhone|payoutAccountNo|secureTrackingToken|analyticsEvents/);
   const invalid = ['?range=2', '?range=custom&start=2026-02-30&end=2026-03-02', '?range=custom&start=2001-01-01&end=2001-06-01', '?range=custom&start=2090-01-01&end=2090-01-01', '?page=1.5', '?status=settled'];

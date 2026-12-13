@@ -55,7 +55,11 @@ export interface ExecutiveResponse {
   period: ExecutivePeriod;
   previous: ExecutivePeriod;
   activeSessions: number | null;
-  series: { day: string; orders: number; grossSalesPoisha: number | null; expensesPoisha: number | null }[];
+  series: { day: string; orders: number; visitors: number | null; grossSalesPoisha: number | null; expensesPoisha: number | null; profitEstimatePoisha: number | null }[];
+  orderStatuses: { status: string; count: number }[];
+  inventory: { inStock: number; lowStock: number; outOfStock: number };
+  recentOrders: { orderNo: string; status: string; subtotalPoisha: number; createdAt: string }[];
+  funnel: { step: 'product_view' | 'add_to_cart' | 'checkout_step'; count: number | null }[];
   leaders: { products: ExecutiveLeader[]; vendors: ExecutiveLeader[] };
   balances: { pendingPoisha: number; lockedPoisha: number; availablePoisha: number; holdPoisha: number; estimatedCashPoisha: number; codReceivablePoisha: number; pendingPayouts: number; recordedPayoutPoisha: number | null; vendors: number; stockLow: number; stockOut: number };
   alerts: ExecutiveAlert[];

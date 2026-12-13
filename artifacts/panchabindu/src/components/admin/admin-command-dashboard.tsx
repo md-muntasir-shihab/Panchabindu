@@ -53,6 +53,7 @@ export interface AdminCommandDashboardProps {
   isSuperAdmin: boolean;
   canOpenFinance: boolean;
   roleLabel?: string;
+  embedded?: boolean;
   brandName?: string;
   refreshError?: string | null;
   stockAlertCount?: number;
@@ -171,7 +172,7 @@ function WorkList({
               <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                 <span className="text-sm font-semibold text-ink">{label}</span>
                 {priority && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-danger">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink">
                     <AlertCircle className="size-3 shrink-0" aria-hidden="true" />
                     <span>{bn ? 'জরুরি' : 'Urgent'}</span>
                   </span>
@@ -362,6 +363,7 @@ export function AdminCommandDashboard({
   isSuperAdmin,
   canOpenFinance,
   roleLabel,
+  embedded = false,
   brandName,
   refreshError,
   stockAlertCount,
@@ -622,9 +624,9 @@ export function AdminCommandDashboard({
     : t('স্ন্যাপশট পাওয়া যায়নি', 'Snapshot unavailable');
 
   return (
-    <section aria-label={t('ড্যাশবোর্ড', 'Dashboard')} className="space-y-5 text-ink">
+    <section aria-label={embedded ? t('করণীয় কার্যক্রম', 'Operations desk') : t('ড্যাশবোর্ড', 'Dashboard')} className="space-y-5 text-ink">
       {/* A. Refined Compact Forest-Green Header */}
-      <header className="relative overflow-hidden rounded-xl border border-[#1d4639] bg-[#102f27] p-4 text-[#f4fbf5] sm:p-5">
+      {!embedded && <header className="relative overflow-hidden rounded-xl border border-[#1d4639] bg-[#102f27] p-4 text-[#f4fbf5] sm:p-5">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 right-0 w-2/3 opacity-25 [background:repeating-linear-gradient(135deg,transparent_0px,transparent_19px,#6cae90_20px,transparent_21px)] [mask-image:linear-gradient(to_left,black,transparent)]"
@@ -702,7 +704,7 @@ export function AdminCommandDashboard({
             </button>
           </div>
         </div>
-      </header>
+      </header>}
 
       {/* B. Priority Operations Center + C. Order Activity & D. Follow-ups */}
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">

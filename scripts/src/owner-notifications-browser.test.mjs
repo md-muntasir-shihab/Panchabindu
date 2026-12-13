@@ -31,11 +31,16 @@ test('Super Admin can configure owner alerts and persist an in-app read; service
   await page.getByRole('button', { name: /Control Center.*Store Design|Store Design.*Control Center/i }).first().click({ timeout: 90_000 });
   await page.getByRole('tab', { name: /Branding, Courier & Email/ }).click();
   const panel = page.getByRole('region', { name: 'Owner alerts', exact: true });
+  await panel.getByRole('region', { name: 'Delivery health' }).waitFor();
+  assert.equal(await panel.getByRole('button', { name: 'Process pending alerts now' }).isDisabled(), true);
   await panel.getByLabel('Owner email').fill('owner@example.net');
   await panel.getByLabel('Report time (Asia/Dhaka)').fill('09:30');
   await panel.getByRole('button', { name: 'Save alert settings' }).click();
   await panel.getByText('Settings saved.', { exact: true }).waitFor();
   assert.equal((await adminRequest(base, owner, 'GET', api)).json.settings.reportTime, '09:30');
+  await panel.getByRole('button', { name: 'Process pending alerts now' }).click();
+  await panel.getByText('Delivery attempt completed or safely queued.', { exact: false }).waitFor();
+  assert.ok((await adminRequest(base, owner, 'GET', api)).json.lastRunAt);
 
   const em = await adminRequest(base, owner, 'POST', '/api/admin/emergency', { active: true, reason: 'Owner alert browser smoke test' });
   assert.equal(em.status, 200, em.text);
