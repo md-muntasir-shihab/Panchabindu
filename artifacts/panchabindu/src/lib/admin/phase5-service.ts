@@ -350,6 +350,11 @@ export function getSqlMigrationsManifest(): SqlMigrationManifestItem[] {
       titleBn: 'নতুন অনুমোদিত উপজেলা ও মেট্রোপলিটন থানা সম্প্রসারণ', titleEn: 'Geo upazila and metropolitan thana expansion',
       tablesCovered: ['upazilas'], rlsEnforced: true, appendOnlyTriggers: false,
     },
+    {
+      migrationId: '0012', fileName: '0012_print_snapshot_archive.sql',
+      titleBn: 'প্রিন্ট স্ন্যাপশটের অপরিবর্তনীয় সংরক্ষণ', titleEn: 'Append-only print snapshot archive',
+      tablesCovered: ['erp_print_snapshot_archive'], rlsEnforced: true, appendOnlyTriggers: true,
+    },
   ];
 }
 

@@ -28,14 +28,17 @@ regex = '''(?:PATHAO_CLIENT_SECRET|STEADFAST_SECRET_KEY|STEADFAST_API_KEY|REDX_A
 tags = ["credential"]
 
 [allowlist]
-description = "Placeholders, fixtures and documented examples only"
+# Deliberately narrow. Docs, Markdown and test files are NOT allowlisted by path:
+# a real credential committed there must still be reported. Only generated and
+# placeholder files are skipped, and known-fake values are allowlisted by value.
+description = "Template placeholders, generated output and known-fake fixture values"
 paths = [
   '''\.env\.example''',
-  '''docs/.*''',
-  '''.*\.md''',
-  # Isolated test suites must set dummy credentials to exercise the auth and
-  # courier configuration paths; they are fixtures, never live values.
-  '''.*\.test\.(ts|mjs)''',
+  # Build output and local runtime state are generated, never committed sources.
+  '''(?:^|/)dist/''',
+  '''(?:^|/)\.next/''',
+  '''(?:^|/)\.data/''',
+  '''(?:^|/)\.venv/''',
   # Runtime seed document: demo orders only (tracking tokens, no credentials).
   '''scripts/database/runtime-state-seed\.json''',
 ]
@@ -45,11 +48,26 @@ regexes = [
   '''example\.com''',
   '''<[A-Z_]+>''',
   '''\$\{\{\s*secrets\.''',
-  # Obviously-fake fixture values, allowlisted by VALUE as well as by the test
-  # path above: a real credential in any other file is still reported.
+  # Obviously-fake fixture values, allowlisted by VALUE (test paths are no longer
+  # blanket-exempt): a real credential in any file is still reported.
   '''fixture-not-a-credential''',
   '''isolated-[a-z-]*test-key-not-for-production''',
   # Seeded demo tracking tokens (trk_ + 32 hex) are public sample data, not
   # bearer credentials; the live app mints its own per order.
   '''trk_[0-9a-f]{32}''',
+  # Vendor onboarding question identifiers (`key: 'q3_consignment_agreement'`)
+  # match the generic-api-key heuristic but carry no secret value.
+  '''q[0-9]+_[a-z_]+''',
+  # Exact dummy values used by isolated tests. Listed by value (not by test
+  # path), so a real credential committed next to a test is still reported.
+  '''isolated-[a-z0-9-]+''',
+  '''test-credentials-encryption-key-32-chars-min''',
+  '''unit-fixture-not-real-secret''',
+  '''synthetic-test-value''',
+  '''fixture-resend-key''',
+  '''re_test_secret_123456''',
+  '''idem-[0-9]{8}''',
+  '''fixture-courier''',
+  '''fixture-mail''',
+  '''fixture-cron''',
 ]

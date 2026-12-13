@@ -61,6 +61,17 @@ test('canonical shared client/server files remain byte-for-byte identical', asyn
   }
 });
 
+test('client and server SQL migration manifests list the same migrations', async () => {
+  const manifestPath = 'lib/admin/phase5-service.ts';
+  const readIds = async (root) => {
+    const source = await fs.readFile(path.join(root, manifestPath), 'utf8');
+    return [...source.matchAll(/migrationId: '(\d{4})'/g)].map((match) => match[1]);
+  };
+  const [apiIds, webIds] = await Promise.all([readIds(apiImportedSrc), readIds(webSrc)]);
+  assert.ok(apiIds.length > 0, 'server migration manifest must not be empty');
+  assert.deepEqual(webIds, apiIds, `Migration manifest drifted: web ${webIds.join(',')} vs api ${apiIds.join(',')}`);
+});
+
 test('non-test artifact source files avoid Math.random()', async () => {
   const files = await collectSourceFiles(path.join(repoRoot, 'artifacts'));
   const offenders = [];

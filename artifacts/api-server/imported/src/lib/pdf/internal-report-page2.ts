@@ -24,7 +24,9 @@ import {
  * vendor role. All money figures are printed with their estimated/actual labels preserved.
  */
 
-const M = 34;
+// Same A4 content margin as page 1 (invoice-page1.ts). A tighter value here pushed the
+// internal-report text 2 pt outside the shared print margin contract.
+const M = 36;
 const CONTENT_WIDTH = A4.width - M * 2;
 
 const WARN = rgb(0.78, 0.3, 0.08);

@@ -22,6 +22,11 @@ allowBuilds:
   sharp: true
 
 overrides:
+  # Security patches for transitive dev-only advisories:
+  # cross-spawn 7.0.6 -> GHSA-ghv9-86vm-4v8m (critical) + GHSA-m6qr-m48x-3xhh (high)
+  # minimatch 11.0.9 -> GHSA-3924-r96c-gp9w (low)
+  cross-spawn@^7: ^7.1.1
+  minimatch@^11: ^11.0.10
   body-parser@^2: ^2.4.0
   undici@^7: ^7.30.1
   qs@^6: ^6.16.1

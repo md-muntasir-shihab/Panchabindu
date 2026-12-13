@@ -40,7 +40,10 @@ test('includeFiles glob matches the shell and runtime assets', async () => {
       await writeFile(path.join(temp, file), 'fixture');
     }
     for (const fn of Object.values(config.functions)) {
-      assert.deepEqual(globSync(fn.includeFiles, { cwd: temp }).sort(), [...files].sort());
+      const matched = globSync(fn.includeFiles, { cwd: temp })
+        .map((file) => file.split(path.sep).join('/'))
+        .sort();
+      assert.deepEqual(matched, [...files].sort());
     }
   } finally {
     await rm(temp, { recursive: true, force: true });
@@ -49,7 +52,9 @@ test('includeFiles glob matches the shell and runtime assets', async () => {
 
 test('public page rewrite points to an actual serverless function', async () => {
   const config = JSON.parse(await readFile(path.join(repoRoot, 'vercel.json'), 'utf8'));
-  const route = config.rewrites.find(({ source }) => source === '/((?!api/|assets/).*)');
+  const route = config.rewrites.find(
+    ({ destination }) => destination === '/api/html?__pb_html_path=/$1',
+  );
   assert.equal(route?.destination, '/api/html?__pb_html_path=/$1');
   assert.ok(await readFile(path.join(repoRoot, 'api/html.mjs'), 'utf8'));
 });

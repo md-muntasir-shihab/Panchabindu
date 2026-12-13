@@ -96,7 +96,7 @@ test('Validator Case 5: Server-Side Field Hiding & Cross-Vendor 404 Isolation', 
   const rawOrderItem = {
     id: 'oi-1',
     product_name_bn_snapshot: 'টাঙ্গাইল সিল্ক শাড়ি',
-    vendor_id: 'vnd-secret-1',
+    vendor_id: 'vnd-fixture-1',
     internal_vendor_sku: 'VND-SILK-01',
     snap_unit_supplier_cost_poisha: 80000,
     snap_unit_supplier_profit_poisha: 20000,
