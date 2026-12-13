@@ -29,6 +29,7 @@ import {
 } from '@/lib/admin/product-visibility';
 import { formatIntakeDate } from '@/lib/catalog/product-intake';
 import {
+  countStockAlerts,
   describeVariantAxes,
   summarizeProductStock,
   summarizeVariantStock,
@@ -64,6 +65,9 @@ interface ProductStudioPanelProps {
   orders?: EnrichedOrderRow[];
   districtRates?: DistrictRateOverrideRecord[];
   moderatedReviews?: ModeratedReviewItemDTO[];
+  canModerateReviews?: boolean;
+  initialTab?: 'products' | 'reviews';
+  initialStockAlertFilter?: boolean;
   onRefresh: () => Promise<void>;
   currentUserId: string;
   userRole: string;
@@ -139,6 +143,9 @@ export function ProductManagementStudioPanel({
   categories,
   vendors,
   moderatedReviews = [],
+  canModerateReviews = false,
+  initialTab = 'products',
+  initialStockAlertFilter = false,
   onRefresh,
   userRole,
   locale: propLocale,
@@ -148,15 +155,18 @@ export function ProductManagementStudioPanel({
   const locale = propLocale ?? storeLocale ?? 'en';
   const isBn = locale === 'bn';
   const isSuperAdmin = userRole === 'super_admin';
-  const canModerateReviews = userRole === 'super_admin' || userRole === 'marketing_manager';
-
-  const [activeTab, setActiveTab] = useState<'products' | 'categories' | 'reviews' | 'connectivity'>('products');
-  const [reviewFilter, setReviewFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [activeTab, setActiveTab] = useState<'products' | 'categories' | 'reviews' | 'connectivity'>(
+    canModerateReviews ? initialTab : 'products',
+  );
+  const [reviewFilter, setReviewFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>(
+    initialTab === 'reviews' ? 'pending' : 'all',
+  );
   const [moderatingReviewId, setModeratingReviewId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
   const [selectedVendorFilter, setSelectedVendorFilter] = useState<string>('all');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('all');
+  const [stockAlertsOnly, setStockAlertsOnly] = useState(initialStockAlertFilter);
 
   // Feedback banner
   const [feedbackMsg, setFeedbackMsg] = useState<{
@@ -265,18 +275,20 @@ export function ProductManagementStudioPanel({
     Boolean(searchQuery.trim()) ||
     selectedCategoryFilter !== 'all' ||
     selectedVendorFilter !== 'all' ||
-    selectedStatusFilter !== 'all';
+    selectedStatusFilter !== 'all' || stockAlertsOnly;
 
   const clearFilters = () => {
     setSearchQuery('');
     setSelectedCategoryFilter('all');
     setSelectedVendorFilter('all');
     setSelectedStatusFilter('all');
+    setStockAlertsOnly(false);
   };
 
   // Filtered Products
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
+      if (stockAlertsOnly && countStockAlerts([p]) === 0) return false;
       if (selectedCategoryFilter !== 'all' && p.categoryId !== selectedCategoryFilter) return false;
       if (selectedVendorFilter !== 'all' && p.vendorId !== selectedVendorFilter) return false;
       if (selectedStatusFilter !== 'all' && p.status !== selectedStatusFilter) return false;
@@ -292,7 +304,7 @@ export function ProductManagementStudioPanel({
       }
       return true;
     });
-  }, [products, selectedCategoryFilter, selectedVendorFilter, selectedStatusFilter, searchQuery]);
+  }, [products, selectedCategoryFilter, selectedVendorFilter, selectedStatusFilter, searchQuery, stockAlertsOnly]);
 
   // Storefront coverage at a glance: a draft product simply never reaches /api/storefront.
   const storefrontVisibilitySummary = useMemo(() => {
@@ -1034,7 +1046,7 @@ export function ProductManagementStudioPanel({
               : 'text-muted hover:bg-bg hover:text-ink'
           }`}
         >
-          {isBn ? 'সকল পণ্য ক্যাটালগ' : 'All Products Catalog'} ({formatLocaleNumber(products.length, locale)})
+          {isBn ? 'সকল পণ্য' : 'All Products'} ({formatLocaleNumber(products.length, locale)})
         </button>
         <button
           id={`${idPrefix}-tab-categories`}
@@ -1051,7 +1063,7 @@ export function ProductManagementStudioPanel({
         >
           {isBn ? 'ক্যাটাগরি ম্যানেজার' : 'Category Manager'} ({formatLocaleNumber(categories.length, locale)})
         </button>
-        <button
+        {canModerateReviews && <button
           id={`${idPrefix}-tab-reviews`}
           role="tab"
           type="button"
@@ -1064,8 +1076,8 @@ export function ProductManagementStudioPanel({
               : 'text-muted hover:bg-bg hover:text-ink'
           }`}
         >
-          {isBn ? 'রিভিউ মডারেশন' : 'Review Moderation'} ({formatLocaleNumber(moderatedReviews.length, locale)})
-        </button>
+          {isBn ? 'পণ্যের রিভিউ' : 'Product Reviews'} ({formatLocaleNumber(moderatedReviews.length, locale)})
+        </button>}
         <button
           id={`${idPrefix}-tab-connectivity`}
           role="tab"
@@ -1277,6 +1289,11 @@ export function ProductManagementStudioPanel({
               </select>
             </div>
           </div>
+
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input type="checkbox" checked={stockAlertsOnly} onChange={(event) => setStockAlertsOnly(event.currentTarget.checked)} />
+            {isBn ? 'কম স্টক বা স্টক নেই' : 'Low or out of stock'}
+          </label>
 
           {/* Product Table — one row per product, one sub-row per variant so
               "কোন ভ্যারিয়েন্টের কত পিস আছে" is answered on sight instead of
@@ -1713,7 +1730,7 @@ export function ProductManagementStudioPanel({
       )}
 
       {/* TAB 3: PRODUCT REVIEW MODERATION */}
-      {activeTab === 'reviews' && (
+      {activeTab === 'reviews' && canModerateReviews && (
         <section
           id={`${idPrefix}-panel-reviews`}
           role="tabpanel"

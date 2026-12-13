@@ -88,6 +88,9 @@ jobs:
       - name: Admin dashboard render checks
         run: pnpm run test:dashboard
 
+      - name: Operations Desk navigation and staff visibility
+        run: pnpm run test:dashboard:api && pnpm run test:dashboard:browser
+
       - name: Vendor money & supply checks
         run: pnpm run test:vendors
 

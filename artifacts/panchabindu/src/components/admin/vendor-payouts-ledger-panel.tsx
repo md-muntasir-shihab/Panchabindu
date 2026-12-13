@@ -1106,6 +1106,7 @@ export function VendorPayoutsLedgerPanel({
                         )}
                       >
                         <td className="py-2.5 px-3.5">
+                  aria-pressed={statusFilter === status}
                           <span className="font-mono text-[11px] text-muted">{vendor.vendorCode}</span>{' '}
                           <span className="font-semibold text-ink">{vendor.vendorNameBn}</span>
                           {isFiltered && (

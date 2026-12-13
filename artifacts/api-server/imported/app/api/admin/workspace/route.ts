@@ -92,6 +92,7 @@ import {
 import {
   generateCourierBulkExport,
   generateSystemBackupSnapshot,
+  getModeratedReviewsList,
   getPhase6WorkspaceOverview,
   moderateProductReview,
   parseAndReconcileCourierRemittanceCsv,
@@ -177,9 +178,10 @@ async function handleGET(req: NextRequest) {
   const p4c = readPhase4CStore();
   const adminStore = readAdminStore();
   const erpState = readErpState();
-  const isVendor = snapshot.currentUser.roleSlug !== 'super_admin'; // Sensitive aggregates are admin-only.
-  const isSuperAdmin = snapshot.currentUser.roleSlug === 'super_admin';
-
+  return NextResponse.json({
+  const canReadMarketingFinance = snapshot.currentUser.roleSlug === 'marketing_manager' &&
+  const canModerateProductReviews = canExecuteWorkspaceAction(ctx, 'moderate_product_review');
+    hasModulePermission(ctx, 'expenses', 'read');
   return NextResponse.json({
     ...snapshot,
     csrfToken: session.csrfToken,
@@ -229,15 +231,15 @@ async function handleGET(req: NextRequest) {
     // Two-page PDF design + courier configuration: super admin only.
     printConfigV2: isSuperAdmin ? readPrintDesignSettings() : undefined,
     courierConfigs: isSuperAdmin ? listCourierConfigs() : [],
-    // Packaging workflow is internal; vendors never receive it.
-    orderPackagingRecords: isVendor ? [] : (p4b.orderPackagingRecords ?? []),
-    districtRates: isVendor ? [] : getAllDistrictDeliveryRatesWithOverrides(),
-    courier360: isVendor ? [] : computeCourier360Summary(),
-    manualCourierParcels: isVendor ? [] : (p4b.manualCourierParcels ?? []),
-    courierAccountsSummary: isVendor ? null : computeManualCourierAccountsSummary(),
-    pickupBatches: isVendor ? [] : p4b.pickupBatches,
-    remittanceLedger: isVendor ? [] : p4b.courierRemittanceLedger,
-    courierClaims: isVendor ? [] : p4b.courierClaims,
+    // Company-wide courier and finance records remain Super Admin only.
+    orderPackagingRecords: isSuperAdmin ? (p4b.orderPackagingRecords ?? []) : [],
+    districtRates: isSuperAdmin ? getAllDistrictDeliveryRatesWithOverrides() : [],
+    courier360: isSuperAdmin ? computeCourier360Summary() : [],
+    manualCourierParcels: isSuperAdmin ? (p4b.manualCourierParcels ?? []) : [],
+    courierAccountsSummary: isSuperAdmin ? computeManualCourierAccountsSummary() : null,
+    pickupBatches: isSuperAdmin ? p4b.pickupBatches : [],
+    remittanceLedger: isSuperAdmin ? p4b.courierRemittanceLedger : [],
+    courierClaims: isSuperAdmin ? p4b.courierClaims : [],
     vendorEscrow: ctx && isSuperAdmin
       ? getVendorEscrowOverviewForActor(ctx)
       : {
@@ -253,20 +255,17 @@ async function handleGET(req: NextRequest) {
     // super-admin-only Product 360 aggregate.
     stockIntakeVariants: ctx ? computeStockIntakeVariants(ctx) : [],
     moneyMapPnl:
-      ctx && !isVendor ? computeFinancialMoneyMapAndPnl(ctx) : null,
-    expenses: isVendor
-      ? []
-      : isSuperAdmin
-      ? p4c.expenses
-      : p4c.expenses.filter((e) => e.category === 'ad_spend'),
-    promoCodes: isVendor ? [] : erpState.promoCodes,
-    blacklistedPhones: isVendor ? {} : adminStore.blacklistedPhones,
-    messageTemplates: isVendor ? [] : p4c.messageTemplates,
-    messageLogs: isVendor ? [] : p4c.messageLogs,
+      ctx && (isSuperAdmin || canReadMarketingFinance) ? computeFinancialMoneyMapAndPnl(ctx) : null,
+    expenses: isSuperAdmin ? p4c.expenses : canReadMarketingFinance
+      ? p4c.expenses.filter((e) => e.category === 'ad_spend') : [],
+    promoCodes: isSuperAdmin ? erpState.promoCodes : [],
+    blacklistedPhones: isSuperAdmin ? adminStore.blacklistedPhones : {},
+    messageTemplates: isSuperAdmin ? p4c.messageTemplates : [],
+    messageLogs: isSuperAdmin ? p4c.messageLogs : [],
     automationKillSwitchActive: p4c.automationKillSwitchActive,
-    automationRules: isVendor ? [] : p4c.automationRules,
-    automationLogs: isVendor ? [] : p4c.automationLogs,
-    sheetsSyncHistory: isVendor ? [] : p4c.sheetsSyncHistory,
+    automationRules: isSuperAdmin ? p4c.automationRules : [],
+    automationLogs: isSuperAdmin ? p4c.automationLogs : [],
+    sheetsSyncHistory: isSuperAdmin ? p4c.sheetsSyncHistory : [],
     maskedCredentials: isSuperAdmin ? getMaskedCredentialsList() : [],
     notificationEmailSettings: isSuperAdmin ? getNotificationEmailSettings() : null,
     notificationEmailLogs: isSuperAdmin ? getRecentNotificationEmailLogs(8) : [],
@@ -284,6 +283,11 @@ async function handleGET(req: NextRequest) {
     // Product Studio and Catalog Management
     categories: erpState.categories,
     vendors: isSuperAdmin ? p4b.vendors : [],
+    canModerateProductReviews,
+    // Staff moderation must not unlock the broader Phase 6 CRM and reporting payload.
+    moderatedReviews: !isSuperAdmin && canModerateProductReviews
+      ? getModeratedReviewsList()
+      : undefined,
     vendorSupportTickets: isSuperAdmin
       ? (p4b.supportTickets ?? [])
           .filter((ticket) => ticket.status === 'open')

@@ -41,6 +41,7 @@ type SortOption = 'recent' | 'spend_desc' | 'orders_desc' | 'risk_desc';
 export interface CrmContactsPanelProps {
   locale: 'bn' | 'en';
   isSuperAdmin: boolean;
+  openPendingCarts?: boolean;
   customers360: Customer360ProfileDTO[];
   orders: ContactOrder[];
   inquiries: CustomerInquiryRecord[];
@@ -71,6 +72,7 @@ function toNormalizedPhone(raw: string): string {
 export function CrmContactsPanel({
   locale,
   isSuperAdmin,
+  openPendingCarts = false,
   customers360,
   orders,
   inquiries,
@@ -89,13 +91,13 @@ export function CrmContactsPanel({
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
 
-  const [subTab, setSubTab] = React.useState<CrmSubTab>('directory');
+  const [subTab, setSubTab] = React.useState<CrmSubTab>(openPendingCarts ? 'abandoned' : 'directory');
   const [search, setSearch] = React.useState('');
   const [segment, setSegment] = React.useState<SegmentFilter>('all');
   const [districtFilter, setDistrictFilter] = React.useState<string>('all');
   const [sortBy, setSortBy] = React.useState<SortOption>('recent');
   const [directoryPage, setDirectoryPage] = React.useState<number>(1);
-  const [cartFilter, setCartFilter] = React.useState<'all' | 'pending' | 'recovered'>('all');
+  const [cartFilter, setCartFilter] = React.useState<'all' | 'pending' | 'recovered'>(openPendingCarts ? 'pending' : 'all');
   const [blacklistSearch, setBlacklistSearch] = React.useState<string>('');
   const [selectedPhone, setSelectedPhone] = React.useState<string | null>(null);
   const [busyKey, setBusyKey] = React.useState<string | null>(null);
@@ -1198,6 +1200,7 @@ export function CrmContactsPanel({
                   key={key}
                   type="button"
                   onClick={() => setCartFilter(key)}
+                  aria-pressed={cartFilter === key}
                   className={`min-h-[44px] lg:min-h-[40px] px-3 rounded-[var(--radius-md)] border transition-colors ${
                     cartFilter === key
                       ? 'border-ink bg-ink text-bg font-medium'

@@ -291,7 +291,7 @@ async function main() {
     await page.waitForTimeout(200);
 
     // Tab 3: Review Moderation
-    await page.locator('[role="tab"]', { hasText: /Review Moderation|রিভিউ মডারেশন/i }).click();
+    await page.getByRole('tab', { name: /Product Reviews|পণ্যের রিভিউ/i }).click();
     await page.waitForTimeout(250);
     await runAxe(page, 'tab-review-moderation');
 

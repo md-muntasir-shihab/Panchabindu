@@ -93,6 +93,7 @@ export interface FinanceProduct360AndExpensesPanelProps {
   isSuperAdmin: boolean;
   isVendor: boolean;
   roleSlug: string;
+  initialTab?: FinanceTabId;
   product360?: Product360VariantDTO[];
   /** Optional variant list used only as picker options for Flash Campaigns. */
   stockVariantOptions?: StockIntakeVariantDTO[];
@@ -112,6 +113,7 @@ export function FinanceProduct360AndExpensesPanel({
   isSuperAdmin,
   isVendor,
   roleSlug: _roleSlug,
+  initialTab,
   product360 = [],
   stockVariantOptions,
   moneyMapPnl,
@@ -139,7 +141,7 @@ export function FinanceProduct360AndExpensesPanel({
   );
 
   const [financeTab, setFinanceTab] = React.useState<FinanceTabId>(() =>
-    resolveDefaultFinanceTab(isSuperAdmin),
+    initialTab && visibleTabs.some((tab) => tab.id === initialTab) ? initialTab : resolveDefaultFinanceTab(isSuperAdmin),
   );
 
   React.useEffect(() => {

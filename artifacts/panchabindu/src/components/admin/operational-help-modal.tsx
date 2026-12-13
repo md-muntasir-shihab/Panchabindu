@@ -17,32 +17,30 @@ interface OperationalHelpGuideItem {
 
 export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideItem> = {
   dashboard: {
-    titleBn: 'ড্যাশবোর্ড (অপারেশন ও ফাইন্যান্স কমান্ড)',
-    titleEn: 'Dashboard (Operations & Finance)',
+    titleBn: 'ড্যাশবোর্ড · কার্যক্রমের সারাংশ',
+    titleEn: 'Dashboard · Operations desk',
     purposeBn:
-      'দৈনিক অর্ডার কিউ (কল কনফার্ম, ঠিকানা সংশোধন, বিকাশ যাচাই, প্যাকিং, কুরিয়ার ও লো-স্টক) এবং কোম্পানির আর্থিক হিসাব (লাভ-ক্ষতি, কুরিয়ার সিওডি, ভেন্ডর এসক্রো, খরচ ও প্রবৃদ্ধি) এক সমন্বিত ড্যাশবোর্ডে।',
+      'যে কাজে মনোযোগ দরকার তা এক নজরে দেখুন। প্রতিটি সারি সংশ্লিষ্ট মডিউলে নিয়ে যায়।',
     purposeEn:
-      'Daily operational action queues (calls, address fixes, bKash checks, packing, courier booking, low stock) paired with company money analytics (profit & loss, courier COD, vendor escrow, expenses, and sales momentum) on one unified screen.',
+      'See what needs attention at a glance. Each row opens the workspace that owns the task.',
     workflowBn: [
-      '১. উপরের অপারেশন কিউ কার্ড ও করণীয় তালিকা থেকে পেন্ডিং কল, বিকাশ যাচাই, প্যাকিং ও কুরিয়ার বুকিং সম্পন্ন করুন।',
-      '২. “অর্ডার পাইপলাইন ও স্ট্যাটাস” থেকে যেকোনো স্ট্যাটাসে ক্লিক করে অর্ডার গ্রিডে ফিল্টার করুন।',
-      '৩. “লাভ-ক্ষতির হিসাব”, “টাকা এখন কোথায়”, ও “ভেন্ডর পাওনা ও পেআউট” থেকে আর্থ-হিসাব ও এসক্রো অবস্থা পর্যবেক্ষণ করুন।',
-      '৪. “খরচের বিভাজন”, “চ্যানেলভিত্তিক ROAS” এবং “বিক্রয়ের গতি” চার্ট দিয়ে গ্রোথ ও মার্কেটিং রিটার্ন বিশ্লেষণ করুন।',
+      '১. “করণীয় অর্ডার” থেকে সারি বেছে ফিল্টার করা অর্ডার গ্রিড খুলুন।',
+      '২. “নতুন অর্ডার” চার্টে দিন বেছে সেই দিনের অর্ডার দেখুন।',
+      '৩. স্টক, রিভিউ, বার্তা, কার্ট রিকভারি ও ভেন্ডরের কাজ সংশ্লিষ্ট ট্যাব থেকে করুন। হিসাবের বিস্তারিত ফাইন্যান্সে পাবেন।',
     ],
     workflowEn: [
-      '1. Process pending calls, address fixes, bKash checks, packing, and courier handovers directly from the top queues and attention list.',
-      '2. Click any status in the order pipeline bar to jump straight to that filtered view in Orders Grid.',
-      '3. Inspect delivered P&L, where company cash sits (courier vs vendor escrow vs own cash), and escrow buckets.',
-      '4. Track monthly expenses, channel ROAS, top products/districts, and sales trends below.',
+      '1. Open a row in Orders needing attention to jump to the filtered Orders Grid.',
+      '2. Choose a date in the New orders chart to see orders placed that day.',
+      '3. Handle stock, reviews, inquiries, cart recovery and vendor work in their own tabs. Open Finance for the detailed reports.',
     ],
     rulesBn: [
-      '• সব সংখ্যা রোল-অনুযায়ী ফিল্টার করা ওয়ার্কস্পেস স্ন্যাপশট থেকে; কোনো অনুমানযোগ্য সংখ্যা যোগ করা হয় না।',
-      '• বাতিল ও ফেরত আসা অর্ডার বিক্রির হিসাবে ধরা হয় না; প্রতিটি পেমেন্ট ও স্ট্যাটাস রূপান্তর অডিট-লগড।',
+      '• আপনার রোলে দৃশ্যমান তথ্য থেকেই সব সংখ্যা দেখানো হয়।',
+      '• নতুন অর্ডারের চার্টে ঢাকার সময় অনুযায়ী অর্ডার তৈরির তারিখ ধরা হয়। এটি বিক্রির হিসাব নয়।',
       '• লাভ-ক্ষতির হিসাব শুধু ডেলিভারি হওয়া অর্ডারের টাকা ও খরচ লেজার অনুযায়ী হিসাব করা হয়।',
     ],
     rulesEn: [
-      '• Every figure comes from the role-filtered workspace snapshot; no estimated numbers are invented.',
-      '• Cancelled and returned orders are excluded from revenue totals, and every transition is audit-logged.',
+      '• Counts and totals come from the workspace data visible to your role.',
+      '• The chart counts orders by date created in Dhaka time, not revenue.',
       '• P&L reflects delivered orders and recorded expense ledger entries.',
     ],
   },

@@ -369,7 +369,7 @@ test('admin browser login, reload and logout render without errors', { timeout: 
     await page.getByRole('button', { name: /Product Linkage Review|পণ্য সংযোগ পর্যালোচনা/ }).click();
     await page.getByRole('heading', { name: /Product linkage review|পণ্য সংযোগ পর্যালোচনা/ }).waitFor();
     assert.match(await page.locator('main').innerText(), /not an end-to-end test|পূর্ণাঙ্গ পরীক্ষা নয়/);
-    await page.getByRole('button', { name: /All Products Catalog|সব পণ্য/ }).click();
+    await page.getByRole('button', { name: /All Products|সব পণ্য/ }).click();
     await page.locator('button[title="View product linkage details"], button[title="পণ্যের সংযোগের তথ্য দেখুন"]').first().click();
     const details = page.getByRole('dialog', { name: /Product linkage details|পণ্য সংযোগের তথ্য/ });
     await details.waitFor();
