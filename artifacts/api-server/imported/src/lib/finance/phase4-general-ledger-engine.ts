@@ -1903,8 +1903,14 @@ export function allocatePromoDiscountAcrossVendorLines(params: {
  * Note: When a journal is REVERSED, both the original journal and its offsetting reversal journal
  * have posted lines in the ledger so their net effect is zero while preserving a 100% immutable audit trail.
  */
-export function computeGeneralLedgerTrialBalance(): GLTrialBalanceDTO {
-  const store = readPhase4GLStore();
+/** Reporting must not initialize a missing ledger. */
+export function inspectGeneralLedger() {
+  return readLocalJsonStore<Phase4GLStore>(PHASE4_GL_STORE_PATH, {
+    arrays: ['periods', 'journals', 'disputeHolds', 'reconciliations'],
+  });
+}
+
+export function computeGeneralLedgerTrialBalance(store = readPhase4GLStore()): GLTrialBalanceDTO {
   const activeJournals = store.journals.filter(
     (j) => j.status === 'POSTED' || j.status === 'REVERSED'
   );

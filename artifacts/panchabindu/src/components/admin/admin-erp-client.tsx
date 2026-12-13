@@ -206,6 +206,7 @@ const CourierBulkCsvPanel = lazyWithRetry(() =>
 const AdminCommandDashboard = lazyWithRetry(() =>
   import('./admin-command-dashboard').then((module) => ({ default: module.AdminCommandDashboard })),
 );
+const ExecutiveDashboard = lazyWithRetry(() => import('./executive-dashboard'));
 import {
   OrderDispatchSheet,
   type DispatchSheetMode,
@@ -394,7 +395,7 @@ function getOrderStatusUrl(order: Partial<OrderGridRowDTO>): string {
 // Each existing page has exactly one home in the navigation; role filtering still
 // happens on the original items, not on these presentation groups.
 const ADMIN_NAV_GROUPS: Array<{ id: string; bn: string; en: string; keys: AdminTabKey[] }> = [
-  { id: 'overview', bn: 'ওভারভিউ', en: 'Overview', keys: ['dashboard'] },
+  { id: 'overview', bn: 'ওভারভিউ', en: 'Overview', keys: ['dashboard', 'executive'] },
   { id: 'orders', bn: 'অর্ডার ও ডেলিভারি', en: 'Orders & Delivery', keys: ['orders_grid', 'smart_order_entry', 'courier_360', 'print_engine'] },
   { id: 'catalog', bn: 'পণ্য ও ক্যাটালগ', en: 'Products & Catalog', keys: ['product_studio'] },
   { id: 'vendors', bn: 'ভেন্ডরস', en: 'Vendors', keys: ['vendors'] },
@@ -1237,6 +1238,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   // Orders Grid Filter & Selection State
   const [orderSearch, setOrderSearch] = React.useState('');
   const [orderDate, setOrderDate] = React.useState('');
+  const [orderPeriod, setOrderPeriod] = React.useState<{ start: string; end: string }>();
   const [crmOrderNo, setCrmOrderNo] = React.useState<string | null>(null);
   const [stageFilter, setStageFilter] = React.useState<OrderStageTab>('all');
   const [queueFilter, setQueueFilter] = React.useState<OrderQueueFilter>('ALL');
@@ -2377,6 +2379,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const openOrderQueue = (action: string) => {
     setOrderSearch('');
     setOrderDate('');
+    setOrderPeriod(undefined);
     setStageFilter('all');
     setQueueFilter((action as OrderQueueFilter) || 'ALL');
     setSelectedOrderNos([]);
@@ -2384,6 +2387,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   };
 
   const openDashboardDestination = (target: DashboardDestination) => {
+    if ((target.kind === 'executive_module' || target.kind === 'order_record') && !isSuperAdmin) return;
     if ((target.kind === 'finance' && !canOpenFinance) ||
         (target.kind === 'catalog' && target.view === 'reviews' && !canModerateReviews) ||
         ((target.kind === 'vendor_payouts' || target.kind === 'vendor_approvals') && !isSuperAdmin) ||
@@ -2394,7 +2398,18 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       case 'orders':
         openOrderQueue('ALL');
         setOrderDate(target.date ?? '');
+        setOrderPeriod(target.period);
         break;
+      case 'order_record': {
+        openOrderQueue('ALL');
+        setOrderSearch(target.orderNo);
+        break;
+      }
+      case 'executive_module': {
+        if (target.module === 'vendor') setVendorsSubTab('overview');
+        setActiveTab(({ analytics: 'sync_health', courier: 'courier_360', vendor: 'vendors', customers: 'crm_contacts', notifications: 'control_center', security: 'users_and_rbac' } as const)[target.module]);
+        break;
+      }
       case 'queue':
         openOrderQueue(target.queue);
         break;
@@ -2435,7 +2450,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     stage: stageFilter,
     queueFilter,
     search: orderSearch,
-  }).filter((order) => !orderDate || (order.createdAt && dashboardDayKey(order.createdAt) === orderDate));
+  }).filter((order) => {
+    if (!orderDate && !orderPeriod) return true;
+    const key = order.createdAt ? dashboardDayKey(order.createdAt) : '';
+    return orderDate ? key === orderDate : !!orderPeriod && key >= orderPeriod.start && key <= orderPeriod.end;
+  });
 
   // Smart Order Entry Live Profit & Delivery Calculation
   const allVariantsFlat = products
@@ -2565,6 +2584,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           labelBn: 'ড্যাশবোর্ড',
           labelEn: 'Dashboard',
           icon: <LayoutDashboard className="w-4 h-4 shrink-0" aria-hidden="true" />,
+        },
+        {
+          key: 'executive', hidden: !isSuperAdmin,
+          labelBn: 'ব্যবসায়িক বিশ্লেষণ', labelEn: 'Executive intelligence',
+          icon: <TrendingUp className="size-4 shrink-0" aria-hidden="true" />,
         },
       ],
     },
@@ -3197,6 +3221,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             <AdminNotificationCenter
               locale={locale}
               notifications={allNotifications}
+              ownerInboxEnabled={isSuperAdmin}
               onOpenNotification={(n) => {
                 if (n.targetQueue === 'VENDOR_SUPPORT_INBOX') {
                   setMessagingSubTab('vendor');
@@ -3516,6 +3541,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           </React.Suspense>
         )}
 
+        {activeTab === 'executive' && isSuperAdmin && (
+          <React.Suspense fallback={<p role="status" className="p-4 text-muted">{locale === 'bn' ? 'প্রতিবেদন লোড হচ্ছে…' : 'Loading intelligence…'}</p>}>
+            <ExecutiveDashboard locale={locale} userId={currentUser.userId} requiresTotp={Boolean(currentUser.require2fa || currentUser.totpEnrolled)} onOpen={openDashboardDestination} />
+          </React.Suspense>
+        )}
+
         {/* ==================================================================
             TAB 2: ORDERS MANAGEMENT (MINIMALIST)
            ================================================================== */}
@@ -3562,7 +3593,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             onOpenDetails={(ord) => openOrderDetailsSheet(ord, 'top')}
             onOpenCustomerProfile={(ord) => { if (ord.orderNo && !isVendor) setCrmOrderNo(ord.orderNo); }}
             orderDate={orderDate}
-            onOrderDateChange={(date) => { setOrderDate(date); setSelectedOrderNos([]); }}
+            orderPeriod={orderPeriod}
+            onOrderDateChange={(date) => { setOrderDate(date); setOrderPeriod(undefined); setSelectedOrderNos([]); }}
             onPrintSelected={() => { if (selectedOrderNos.length) setActiveTab('print_engine'); }}
           />
         )}
@@ -4531,6 +4563,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           <SyncHealthPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
+            initialSubTab={dashboardEntry?.kind === 'executive_module' && dashboardEntry.module === 'analytics' ? 'analytics' : undefined}
             sheetsSyncHistory={snapshot.sheetsSyncHistory ?? []}
             products={products}
             orders={orders}

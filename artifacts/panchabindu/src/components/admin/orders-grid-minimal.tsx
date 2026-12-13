@@ -92,6 +92,7 @@ export interface OrdersGridMinimalProps {
   onOpenDetails: (ord: MinimalOrderRow) => void;
   onOpenCustomerProfile: (ord: MinimalOrderRow) => void;
   orderDate: string;
+  orderPeriod?: { start: string; end: string };
   onOrderDateChange: (date: string) => void;
   onPrintSelected: () => void;
 }
@@ -179,6 +180,7 @@ export function OrdersGridMinimal({
   onOpenDetails,
   onOpenCustomerProfile,
   orderDate,
+  orderPeriod,
   onOrderDateChange,
   onPrintSelected,
 }: OrdersGridMinimalProps) {
@@ -671,7 +673,7 @@ export function OrdersGridMinimal({
               </option>
             </select>
 
-            {(stageFilter !== 'all' || queueFilter !== 'ALL' || orderDate || searchQuery.trim()) && (
+            {(stageFilter !== 'all' || queueFilter !== 'ALL' || orderDate || orderPeriod || searchQuery.trim()) && (
               <button
                 type="button"
                 onClick={() => {
@@ -751,7 +753,8 @@ export function OrdersGridMinimal({
       )}
 
       <div className="flex flex-wrap gap-2 items-end rounded-[var(--radius-md)] border border-border bg-bg p-3">
-        <label className="text-xs font-semibold text-ink">{bn ? 'অর্ডারের তারিখ (বাংলাদেশ সময়)' : 'Order date (Bangladesh time)'}<input type="date" value={orderDate} onChange={(event) => onOrderDateChange(event.target.value)} className="block mt-1 min-h-[40px] border border-border rounded px-2 bg-bg text-ink" /></label>
+        <label className="text-xs font-semibold text-ink">{bn ? 'অর্ডারের তারিখ (বাংলাদেশ সময়)' : 'Order date (Bangladesh time)'}<input type="date" value={orderDate} onChange={(event) => onOrderDateChange(event.target.value)} className="block mt-1 min-h-[40px] border border-border rounded px-2 bg-bg text-ink" /></label>
+        {orderPeriod && <p className="text-xs text-muted">{bn ? 'অর্ডারের সময়সীমা' : 'Order placement range'}: <bdi>{orderPeriod.start} → {orderPeriod.end}</bdi></p>}
         <button type="button" onClick={toggleSelectAll} className="min-h-[40px] px-3 rounded border border-border text-xs font-semibold">{allVisibleSelected ? (bn ? 'দৃশ্যমান নির্বাচন বাতিল' : 'Deselect visible') : (bn ? 'দিনের অর্ডার নির্বাচন' : 'Select visible orders')}</button>
         <button type="button" disabled={isVendor || !selectedOrderNos.length} onClick={onPrintSelected} className="min-h-[40px] px-3 rounded border border-border text-xs font-semibold disabled:opacity-50">{bn ? 'নির্বাচিত প্রিন্ট' : 'Print selected'}</button>
       </div>

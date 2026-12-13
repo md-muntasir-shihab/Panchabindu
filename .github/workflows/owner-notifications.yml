@@ -1,0 +1,27 @@
+name: Owner notification queue
+
+on:
+  schedule:
+    - cron: '2-59/5 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: owner-notification-queue
+  cancel-in-progress: false
+
+jobs:
+  delivery:
+    if: ${{ github.ref_name == github.event.repository.default_branch && vars.OWNER_NOTIFICATIONS_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      BASE: ${{ vars.OWNER_NOTIFICATION_BASE_URL }}
+      TOKEN: ${{ secrets.OWNER_NOTIFICATION_CRON_SECRET }}
+    steps:
+      - name: Advance queue and due reports
+        run: |
+          set -euo pipefail
+          [[ "$BASE" == https://* && -n "$TOKEN" ]]
+          curl --silent --show-error --fail --max-time 70 --proto '=https' \
+            -H "Authorization: Bearer $TOKEN" "${BASE%/}/api/cron/owner-notifications"

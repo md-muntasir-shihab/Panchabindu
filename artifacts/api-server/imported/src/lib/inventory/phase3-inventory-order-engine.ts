@@ -304,6 +304,8 @@ function createInitialPhase3Store(): Phase3PersistedStore {
 }
 
 import { trackPostResponseTask } from '../notifications/post-response-tasks';
+import { readRuntimeDocument } from '../db/runtime-persistence';
+import { getOwnerState, notificationDocument } from '../notifications/owner-notification-state';
 import { queueOrderStatusSmsIfEnabled, newOrderStatusEventId } from '../notifications/android-sms-order-status';
 
 export function readPhase3Store(): Phase3PersistedStore {
@@ -1852,7 +1854,7 @@ export function executeOrderStateTransition(params: {
   // Admin inbox alert. The promise starts now but is tracked: the request wrapper awaits
   // the drain before a serverless invocation may freeze. A mail failure can never undo
   // the committed transition.
-  trackPostResponseTask(
+  if (!getOwnerState(readRuntimeDocument(notificationDocument).value)) trackPostResponseTask(
     import('../notifications/admin-email')
       .then((mod) =>
         mod.sendOrderStatusEmail({

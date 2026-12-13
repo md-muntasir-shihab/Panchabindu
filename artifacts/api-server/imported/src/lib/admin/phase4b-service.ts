@@ -2929,12 +2929,21 @@ export function upsertManualCourierParcel(
     };
   }
 
+  // A parcel edit is not remittance evidence. Only the remittance workflow
+  // can mark a linked parcel or its order as settled.
+  if (input.status === 'settled') {
+    return {
+      success: false,
+      errorBn: 'পার্সেল সম্পাদনা থেকে সিওডি নিষ্পত্তি করা যাবে না। কুরিয়ার রেমিট্যান্স রেকর্ড করুন।',
+    };
+  }
+
   const nowIso = new Date().toISOString();
   const dispatchedIso =
     input.dispatchedAt && Number.isFinite(Date.parse(input.dispatchedAt))
       ? new Date(input.dispatchedAt).toISOString()
       : nowIso;
-  const deliveredIso = input.status === 'delivered' || input.status === 'settled'
+  const deliveredIso = input.status === 'delivered'
     ? input.deliveredAt && Number.isFinite(Date.parse(input.deliveredAt))
       ? new Date(input.deliveredAt).toISOString()
       : nowIso
@@ -3110,11 +3119,8 @@ export function upsertManualCourierParcel(
       ) {
         linkedOrder.status = 'out_for_delivery';
       }
-    } else if (record.status === 'delivered' || record.status === 'settled') {
+    } else if (record.status === 'delivered') {
       linkedOrder.status = 'delivered';
-      if (record.status === 'settled') {
-        linkedOrder.paymentStatus = 'remitted';
-      }
     } else if (record.status === 'returned') {
       linkedOrder.status = 'returned';
     }

@@ -13,6 +13,7 @@ import * as smsGatewayDispatch from '../../imported/app/api/admin/sms-gateway/di
 import * as smsGatewayStatus from '../../imported/app/api/admin/sms-gateway/status/route';
 import * as abandoned from '../../imported/app/api/cart/abandoned/route';
 import * as adminAnalytics from '../../imported/app/api/admin/analytics/route';
+import * as adminExecutive from '../../imported/app/api/admin/executive/route';
 import * as adminAnalyticsVisibility from '../../imported/app/api/admin/analytics/visibility/route';
 import * as adminCustomerPrivacy from '../../imported/app/api/admin/customer-privacy/route';
 import * as analyticsIngest from '../../imported/app/api/analytics/ingest/route';
@@ -53,6 +54,10 @@ import * as adminVendorCommissions from '../../imported/app/api/admin/vendor-com
 import * as webhook from '../../imported/app/api/webhooks/courier/route';
 import * as courierStatusCron from '../../imported/app/api/cron/courier-status/route';
 import * as smsGatewayCron from '../../imported/app/api/cron/sms-gateway/route';
+import * as ownerNotifications from '../../imported/app/api/admin/notifications/route';
+import * as ownerNotificationsCron from '../../imported/app/api/cron/owner-notifications/route';
+import * as ownerNotificationIncidents from '../../imported/app/api/cron/owner-notification-incidents/route';
+import * as resendWebhook from '../../imported/app/api/webhooks/resend/route';
 import * as brandIcon from './brand-icon';
 import * as htmlShell from './html-shell';
 import { pageData, manifest, sitemap, robots } from './page-data';
@@ -91,7 +96,8 @@ function platformBodyBytes(req: PlatformRequest): Uint8Array | null {
     if (typeof candidate === 'string') return Buffer.from(candidate);
     if (typeof candidate === 'object') {
       const contentType = String(req.headers['content-type'] || '');
-      // Re-serialising is only lossless for JSON/urlencoded bodies; never rewrite signed bytes.
+      if (req.originalUrl?.split('?')[0] === '/api/webhooks/resend') continue;
+      // Preserve existing parser fallback for legacy unsigned routes.
       if (contentType.includes('application/json')) return Buffer.from(JSON.stringify(candidate));
       if (contentType.includes('application/x-www-form-urlencoded')) {
         return Buffer.from(new URLSearchParams(candidate as Record<string, string>).toString());
@@ -216,9 +222,12 @@ const routes: Array<[string, Record<string, unknown>]> = [
   ['/api/admin/emergency', emergency], ['/api/admin/brand-media', brandMedia], ['/api/admin/workspace', workspace],
   ['/api/admin/system-health', adminSystemHealth], ['/api/admin/analytics', adminAnalytics],
   ['/api/admin/analytics/visibility', adminAnalyticsVisibility],
+  ['/api/admin/executive', adminExecutive],
   ['/api/admin/customer-privacy', adminCustomerPrivacy],
   ['/api/analytics/ingest', analyticsIngest],
   ['/api/cron/analytics-maintenance', analyticsMaintenance], ['/api/cron/sms-gateway', smsGatewayCron],
+  ['/api/admin/notifications', ownerNotifications], ['/api/cron/owner-notifications', ownerNotificationsCron], ['/api/webhooks/resend', resendWebhook],
+  ['/api/cron/owner-notification-incidents', ownerNotificationIncidents],
   ['/api/cart/abandoned', abandoned], ['/api/catalog/import', catalogImport],
   ['/api/media/:assetId', mediaAsset], ['/api/media', media],
   ['/api/orders/cancellation-request', cancellation], ['/api/orders/return-request', returns],

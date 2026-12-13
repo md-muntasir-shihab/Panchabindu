@@ -21,13 +21,15 @@ type Locale = 'bn' | 'en';
 type Queue = Exclude<OrderQueueFilter, 'ALL' | 'MISSING_COURIER' | 'HIGH_RISK' | 'COMPLETED'>;
 
 export type DashboardDestination =
-  | { kind: 'orders'; date?: string }
+  | { kind: 'orders'; date?: string; period?: { start: string; end: string } }
+  | { kind: 'order_record'; orderNo: string }
+  | { kind: 'executive_module'; module: 'analytics' | 'courier' | 'vendor' | 'customers' | 'notifications' | 'security' }
   | { kind: 'queue'; queue: Queue }
   | { kind: 'catalog'; view: 'stock' | 'low_stock' | 'out_of_stock' | 'reviews' }
   | { kind: 'inbox' }
   | { kind: 'cart_recovery' }
   | { kind: 'vendor_approvals'; filter?: 'all' | 'lots' | 'proposals' | 'profile_kyc' }
-  | { kind: 'vendor_payouts'; status: 'requested' | 'approved' }
+  | { kind: 'vendor_payouts'; status: 'requested' | 'approved' | 'paid' }
   | { kind: 'finance'; view: 'pnl' | 'money_map' | 'expenses' };
 
 interface DashboardSnapshot {

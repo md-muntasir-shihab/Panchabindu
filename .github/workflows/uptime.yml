@@ -37,6 +37,20 @@ jobs:
           UPTIME_EXTRA_HOSTS: ${{ vars.UPTIME_EXTRA_HOSTS }}
         run: node scripts/uptime-check.mjs
 
+      - name: Record owner outage incident
+        if: ${{ failure() && steps.probe.outcome == 'failure' && github.ref_name == github.event.repository.default_branch && vars.OWNER_NOTIFICATIONS_ENABLED == 'true' }}
+        continue-on-error: true
+        env:
+          BASE: ${{ vars.OWNER_NOTIFICATION_BASE_URL }}
+          TOKEN: ${{ secrets.OWNER_INCIDENT_SECRET }}
+        run: |
+          if [[ "$BASE" == https://* && -n "$TOKEN" ]]; then
+            curl --silent --show-error --fail --max-time 20 --proto '=https' \
+              -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+              --data "{\"source\":\"production_unhealthy\",\"runId\":\"$GITHUB_RUN_ID\"}" \
+              "${BASE%/}/api/cron/owner-notification-incidents"
+          fi
+
       - name: Open a tracking issue when production is down
         if: failure()
         env:

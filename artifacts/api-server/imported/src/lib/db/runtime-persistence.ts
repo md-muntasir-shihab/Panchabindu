@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
+import { captureOwnerChanges, notificationDocument } from '../notifications/owner-notification-state';
 
 export const RUNTIME_DOCUMENTS = [
   'erp-store.json', 'erp-admin-store.json', 'erp-security-sessions.json',
@@ -268,6 +269,20 @@ function buildRateLimitOnlySecurityDoc(
   return base;
 }
 
+function captureNotifications(before: Documents, transaction: RuntimeTransaction): void {
+  if (!transaction.dirty.size) return;
+  try {
+    const next = captureOwnerChanges(before, transaction.documents, transaction.dirty);
+    if (next) {
+      transaction.documents[notificationDocument] = next;
+      transaction.dirty.add(notificationDocument);
+    }
+  } catch {
+    // A broken notification projection must not block checkout or change accounting.
+    console.error('[owner-notifications] capture failed');
+  }
+}
+
 export async function withRuntimePersistence<T>(operation: () => T | Promise<T>, options?: { commitAuthFailure?: boolean }): Promise<T> {
   if (transactions.getStore()) return operation();
   if (usesPostgresPersistence()) {
@@ -278,7 +293,7 @@ export async function withRuntimePersistence<T>(operation: () => T | Promise<T>,
       ? structuredClone(data.documents['erp-security-sessions.json'] as Record<string, unknown>)
       : null;
     const transaction: RuntimeTransaction = {
-      documents: data.documents,
+      documents: { ...data.documents },
       dirty: new Set(),
       durable: true,
       rollback: [],
@@ -291,6 +306,7 @@ export async function withRuntimePersistence<T>(operation: () => T | Promise<T>,
         const value = await operation();
         const commitAll = options?.commitAuthFailure || await shouldCommit(value);
         if (transaction.dirty.size && commitAll) {
+          captureNotifications(data.documents, transaction);
           const changes = Object.fromEntries([...transaction.dirty].map(name => [name, transaction.documents[name]]));
           const result = await client.rpc(transaction.printArchiveRequired ? 'erp_commit_print_runtime_state' : 'erp_commit_runtime_state', { expected_revision: String(data.revision), changes });
           if (result.error) throw new Error(result.error.message.includes('CONFLICT') ? 'DATABASE_WRITE_CONFLICT' : 'DATABASE_COMMIT_FAILED');
@@ -342,7 +358,7 @@ export async function withRuntimePersistence<T>(operation: () => T | Promise<T>,
         ? structuredClone(documents['erp-security-sessions.json'] as Record<string, unknown>)
         : null;
       const transaction: RuntimeTransaction = {
-        documents,
+        documents: { ...documents },
         dirty: new Set(),
         durable: false,
         rollback: [],
@@ -354,7 +370,10 @@ export async function withRuntimePersistence<T>(operation: () => T | Promise<T>,
         try {
           const value = await operation();
           const commitAll = options?.commitAuthFailure || await shouldCommit(value);
-          if (commitAll) commitLocal(directory, transaction);
+          if (commitAll) {
+            captureNotifications(documents, transaction);
+            commitLocal(directory, transaction);
+          }
           else {
             await rollbackExternalEffects(transaction);
             const isServerFailure = value instanceof Response && value.status >= 500;

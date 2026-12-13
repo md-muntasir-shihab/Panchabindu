@@ -19,6 +19,8 @@
 import * as React from 'react';
 import { ArrowUpRight, Bell, CheckCheck } from 'lucide-react';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
+import { adminFetch } from '@/lib/admin/admin-fetch';
+import { ownerEvents, type OwnerInboxItem } from '../../../../../lib/owner-notification-contract.mjs';
 
 export interface AdminNotificationItem {
   id: string;
@@ -60,6 +62,7 @@ export interface AdminNotificationCenterProps {
   onRefresh?: () => void | Promise<void>;
   /** Auto-refresh interval in ms. 0 disables polling. Defaults to 60000. */
   pollIntervalMs?: number;
+  ownerInboxEnabled?: boolean;
 }
 
 const STORAGE_KEY = 'bg_admin_read_notifications_v2';
@@ -104,23 +107,49 @@ const severityRank: Record<AdminNotificationItem['severity'], number> = {
 
 export function AdminNotificationCenter({
   locale,
-  notifications,
+  notifications: legacyNotifications,
   onOpenNotification,
   onRefresh,
   pollIntervalMs = 60_000,
+  ownerInboxEnabled = false,
 }: AdminNotificationCenterProps) {
   const t = (bn: string, en: string) => (locale === 'bn' ? bn : en);
 
   const [isOpen, setIsOpen] = React.useState(false);
   const [filter, setFilter] = React.useState<NotificationFilterKey>('all');
   const [readIds, setReadIds] = React.useState<string[]>(loadInitialReadIds);
+  const [ownerInbox, setOwnerInbox] = React.useState<OwnerInboxItem[]>([]);
+  const loadOwnerInbox = React.useCallback(async (signal?: AbortSignal) => {
+    if (!ownerInboxEnabled) return;
+    try {
+      const response = await adminFetch('/api/admin/notifications?view=inbox', { signal });
+      if (response.ok) setOwnerInbox((await response.json() as { inbox: OwnerInboxItem[] }).inbox);
+      else if (response.status === 403) setOwnerInbox([]);
+    } catch { /* Preserve the existing bell when the owner feed is unavailable. */ }
+  }, [ownerInboxEnabled]);
+  React.useEffect(() => {
+    const controller = new AbortController();
+    const poll = () => { if (document.visibilityState === 'visible') void loadOwnerInbox(controller.signal); };
+    poll();
+    const timer = window.setInterval(poll, 60_000);
+    document.addEventListener('visibilitychange', poll);
+    return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', poll); };
+  }, [loadOwnerInbox]);
+  const notifications = React.useMemo(() => {
+    if (!ownerInboxEnabled || !ownerInbox.length) return legacyNotifications;
+    const events: AdminNotificationItem[] = ownerInbox.map(item => ({ id: `owner:${item.id}`, type: 'system_alert', titleBn: ownerEvents[item.event][1], titleEn: ownerEvents[item.event][0],
+      descBn: [item.ref, item.detail].filter(Boolean).join(' · '), descEn: [item.ref, item.detail].filter(Boolean).join(' · '),
+      timestampBn: new Date(item.at).toLocaleString('bn-BD'), timestampEn: new Date(item.at).toLocaleString('en-GB'), targetTab: 'control_center',
+      severity: ['security_alert', 'financial_mismatch', 'system_failure'].includes(item.event) ? 'danger' : 'info' }));
+    return [...events, ...legacyNotifications];
+  }, [legacyNotifications, ownerInbox, ownerInboxEnabled]);
 
   // 1. Persist read-state in localStorage (durable across browser restarts).
   // 2. Prune ids that no longer correspond to a live notification so storage
   //    stays bounded and recurring queues (e.g. CALL_TO_CONFIRM) re-badge on reappearance.
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
-    const liveIds = new Set(notifications.map((n) => n.id));
+    const liveIds = new Set(legacyNotifications.map((n) => n.id));
     setReadIds((prev) => {
       const pruned = prev.filter((id) => liveIds.has(id));
       try {
@@ -130,7 +159,7 @@ export function AdminNotificationCenter({
       }
       return pruned.length !== prev.length ? pruned : prev;
     });
-  }, [notifications]);
+  }, [legacyNotifications]);
 
   // Visibility-gated auto-refresh polling: new alerts appear without manual refresh.
   React.useEffect(() => {
@@ -151,7 +180,7 @@ export function AdminNotificationCenter({
     };
   }, [onRefresh, pollIntervalMs]);
 
-  const readSet = React.useMemo(() => new Set(readIds), [readIds]);
+  const readSet = React.useMemo(() => new Set([...readIds, ...(ownerInboxEnabled ? ownerInbox.filter(item => item.read).map(item => `owner:${item.id}`) : [])]), [readIds, ownerInbox, ownerInboxEnabled]);
 
   const unreadCount = React.useMemo(
     () => notifications.filter((n) => !readSet.has(n.id)).length,
@@ -198,15 +227,24 @@ export function AdminNotificationCenter({
     } as Record<NotificationFilterKey, number>;
   }, [notifications, readSet]);
 
-  const markRead = (id: string) =>
-    setReadIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  const setOwnerRead = async (read: boolean, id?: string) => {
+    try {
+      const response = await adminFetch('/api/admin/notifications', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'read', read, id }) });
+      if (response.ok) await loadOwnerInbox();
+    } catch { /* The current server-backed read state remains unchanged. */ }
+  };
+  const markRead = (id: string) => id.startsWith('owner:')
+    ? void setOwnerRead(true, id.slice(6)) : setReadIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
 
-  const toggleRead = (id: string) =>
+  const toggleRead = (id: string) => id.startsWith('owner:') ? void setOwnerRead(!readSet.has(id), id.slice(6)) :
     setReadIds((prev) =>
       prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
     );
 
-  const markAllRead = () => setReadIds(notifications.map((n) => n.id));
+  const markAllRead = () => {
+    setReadIds(legacyNotifications.map((n) => n.id));
+    if (ownerInboxEnabled && ownerInbox.some(item => !item.read)) void setOwnerRead(true);
+  };
 
   const handleOpen = (n: AdminNotificationItem) => {
     markRead(n.id); // Opening counts as reading — the badge settles immediately.
@@ -228,7 +266,7 @@ export function AdminNotificationCenter({
       {/* Bell trigger (header placement) */}
       <button
         type="button"
-        onClick={() => setIsOpen(true)}
+        onClick={() => { setIsOpen(true); void loadOwnerInbox(); }}
         className={`relative min-w-11 min-h-11 flex items-center justify-center rounded-[var(--radius-sm)] border bg-surface text-ink hover:bg-bg transition-colors cursor-pointer ${
           hasUnreadDanger ? 'border-danger/40' : 'border-border'
         }`}

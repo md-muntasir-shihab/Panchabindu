@@ -3,6 +3,7 @@ import { StorefrontContentPanel } from './storefront-content-panel';
 import { localizedField } from '@/lib/i18n/ui-text';
 
 import { LocalizedText } from '@/components/ui/localized-text';
+import { OwnerNotificationsPanel } from './owner-notifications-panel';
 
 
 // src/components/admin/phase4c-panels.tsx
@@ -104,6 +105,7 @@ export function SuperAdminControlCenterPanel({
   const [controlSubTab, setControlSubTab] = React.useState<
     'storefront' | 'operations' | 'vault' | 'jobs_backups'
   >('storefront');
+  const [ownerAlertsConfigured, setOwnerAlertsConfigured] = React.useState(false);
   const [creatingSnapshot, setCreatingSnapshot] = React.useState(false);
   const [feedback, setFeedback] = React.useState<{
     type: 'success' | 'error';
@@ -1047,7 +1049,8 @@ export function SuperAdminControlCenterPanel({
             </form>
           </Card>
 
-          {/* Admin email alerts (Resend) */}
+          <OwnerNotificationsPanel locale={locale} onConfigured={setOwnerAlertsConfigured} />
+          {/* Legacy email history and existing Resend credential control. */}
           <Card surface="surface" padding="md" className="lg:col-span-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
               <h2 className="text-sm font-bold text-ink flex items-center gap-2">
@@ -1063,7 +1066,8 @@ export function SuperAdminControlCenterPanel({
               </Badge>
             </div>
 
-            <form onSubmit={handleSaveNotificationEmail} className="space-y-3 text-xs">
+            {ownerAlertsConfigured && <p className="text-xs text-muted">{t('স্বয়ংক্রিয় ইমেইল এখন মালিকের সতর্কতা থেকে পরিচালিত হয়। নিচে পুরোনো ইতিহাস ও API কী রয়েছে।', 'Automatic delivery is now managed in Owner alerts. The legacy history and Resend credential are below.')}</p>}
+            {!ownerAlertsConfigured && <form onSubmit={handleSaveNotificationEmail} className="space-y-3 text-xs">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <Input
                   label={t('অ্যাডমিন ইমেইল (অ্যালার্ট কোথায় যাবে)', 'Admin Email (Recipient)')}
@@ -1145,7 +1149,7 @@ export function SuperAdminControlCenterPanel({
                   {t('টেস্ট ইমেইল পাঠান', 'Send Test Email')}
                 </Button>
               </div>
-            </form>
+            </form>}
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end border-t border-border pt-3">
               <div className="sm:col-span-8">

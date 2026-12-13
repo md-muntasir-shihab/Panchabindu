@@ -66,6 +66,7 @@ interface SystemHealthPayload {
 export interface SyncHealthPanelProps {
   locale: 'bn' | 'en';
   isSuperAdmin: boolean;
+  initialSubTab?: SyncSubTab;
   sheetsSyncHistory: SheetsSyncJobRecord[];
   products?: AnalyticsProductLookup[];
   orders?: AnalyticsOrderLookup[];
@@ -121,6 +122,7 @@ const APPS_SCRIPT_CODE_GS = `function doPost(e) {
 export function SyncHealthPanel({
   locale,
   isSuperAdmin,
+  initialSubTab,
   sheetsSyncHistory,
   products = [],
   orders = [],
@@ -130,7 +132,7 @@ export function SyncHealthPanel({
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
 
-  const [subTab, setSubTab] = React.useState<SyncSubTab>('health');
+  const [subTab, setSubTab] = React.useState<SyncSubTab>(initialSubTab ?? 'health');
   const [categoryFilter, setCategoryFilter] = React.useState<HealthCategoryFilter>('all');
   const [statusFilter, setStatusFilter] = React.useState<HealthStatusFilter>('all');
   const [searchQuery, setSearchQuery] = React.useState<string>('');

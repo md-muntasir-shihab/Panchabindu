@@ -16,6 +16,14 @@ interface OperationalHelpGuideItem {
 }
 
 export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideItem> = {
+  executive: {
+    titleBn: 'ব্যবসায়িক বিশ্লেষণ', titleEn: 'Executive intelligence',
+    purposeBn: 'ব্যবসার সূচক, দৈনিক ব্রিফিং ও অমিল একসাথে দেখুন।', purposeEn: 'Review business indicators, the daily briefing, and reconciliation evidence in one place.',
+    workflowBn: ['ঢাকার সময়সীমা নির্বাচন করুন।', 'অমিলের প্রমাণ দেখে সংশ্লিষ্ট মডিউল খুলুন।'],
+    workflowEn: ['Select an Asia/Dhaka reporting period.', 'Inspect evidence and open the owning module before acting.'],
+    rulesBn: ['অভ্যন্তরীণ মিল ব্যাংক সেটেলমেন্ট নয়।', 'পর্যালোচনা কোনো আর্থিক রেকর্ড বদলায় না।'],
+    rulesEn: ['An internal match is not bank settlement.', 'Review actions do not alter financial records.'],
+  },
   dashboard: {
     titleBn: 'ড্যাশবোর্ড · কার্যক্রমের সারাংশ',
     titleEn: 'Dashboard · Operations overview',

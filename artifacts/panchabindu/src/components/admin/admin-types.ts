@@ -1,5 +1,6 @@
 export type AdminTabKey =
   | 'dashboard'
+  | 'executive'
   | 'orders_grid'
   | 'smart_order_entry'
   | 'print_engine'
