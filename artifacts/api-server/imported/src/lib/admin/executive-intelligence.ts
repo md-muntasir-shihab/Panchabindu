@@ -111,9 +111,11 @@ export function buildExecutiveIntelligence(ctx: ActorSecurityContext, current: E
   const top = (rows: Map<string, ExecutiveLeader>, invalid: Set<string>) => [...rows.values()].filter(r => !invalid.has(r.id)).sort((a, b) => b.grossSalesPoisha - a.grossSalesPoisha || a.id.localeCompare(b.id)).slice(0, 5);
   let stockLow = 0;
   let stockOut = 0;
+  let stockIn = 0;
   for (const product of erp.products) if (product.status !== 'archived') for (const variant of product.variants) {
     if (variant.stockAvailable <= 0) stockOut++;
     else if (variant.stockAvailable <= (product.lowStockThreshold ?? 5)) stockLow++;
+    else stockIn++;
   }
   const pendingPayouts = vendor.payoutRequests.filter(p => p.status === 'requested' || p.status === 'approved').length;
   const pendingPayments = (erp.manualBkashSubmissions ?? []).filter(p => p.status === 'pending_verification' || p.status === 'under_review').length;
@@ -159,16 +161,25 @@ export function buildExecutiveIntelligence(ctx: ActorSecurityContext, current: E
   alert('reconciliation_gap', reconciliation.counts.unbalanced ? 'critical' : 'high', 'reconciliation', unresolved, 0, 'count', unresolved > 0);
   const apiLimit = threshold('API_FAILURES', 5);
   alert('api_failures', 'medium', 'analytics', Number.isFinite(firstEvent) ? apiFailures : null, apiLimit, 'count', apiFailures >= apiLimit);
-  const failures = getRecentNotificationEmailLogs(100).filter(l => l.status === 'failed' && keyOf(l.createdAt) === today).length +
+  const failures = (accounting.ownerNotifications?.deliveries ?? []).filter(l => ['failed', 'bounced', 'complained', 'unknown'].includes(l.status) && keyOf(l.at) === today).length +
+    getRecentNotificationEmailLogs(100).filter(l => l.status === 'failed' && keyOf(l.createdAt) === today).length +
     (accounting.smsGatewayOutbox ?? []).filter(l => l.status === 'failed' && keyOf(l.updatedAt) === today).length;
   alert('notification_failures', 'medium', 'notifications', failures, 0, 'count', failures > 0);
   const lockouts = admin.auditLogs.filter(e => e.actionCode === 'AUTH_ACCOUNT_LOCKED_5_ATTEMPTS' && keyOf(e.createdAt) === today).length;
   const lockoutLimit = threshold('SECURITY_LOCKOUTS', 1);
   alert('security_lockouts', 'high', 'security', lockouts, lockoutLimit, 'count', lockouts >= lockoutLimit);
   const filtered = findingStatus ? reconciliation.findings.filter(f => f.status === findingStatus) : reconciliation.findings;
+  const selectedOrders = erp.orders.filter(o => inWindow(keyOf(o.createdAt), current));
+  const statuses = new Map<string, number>();
+  for (const order of selectedOrders) statuses.set(order.status, (statuses.get(order.status) ?? 0) + 1);
+  const funnel = (['product_view', 'add_to_cart', 'checkout_step'] as const).map(step => ({ step,
+    count: analyticsFull(current) ? analytics.filter(e => e.type === step && e.ts <= now && inWindow(dayKeyDhaka(e.ts), current)).length : null }));
   return { generatedAt: new Date(now).toISOString(), today: daily, yesterday: prior, period: selected, previous: comparison, balances,
     activeSessions: Number.isFinite(firstEvent) ? active.size : null,
-    series: days(current).map(day => ({ day, orders: (ordersByDate.get(day) ?? []).length, grossSalesPoisha: sumPoisha((ordersByDate.get(day) ?? []).filter(o => o.status === 'delivered').map(o => o.subtotalPoisha)), expensesPoisha: sumPoisha((expensesByDate.get(day) ?? []).map(e => e.amountPoisha)) })),
+    series: days(current).map(day => { const p = period({ start: day, end: day }); return { day, orders: p.orders, visitors: p.visitors, grossSalesPoisha: p.grossSalesPoisha, expensesPoisha: p.expensesPoisha, profitEstimatePoisha: p.profitEstimatePoisha }; }),
+    orderStatuses: [...statuses].map(([status, count]) => ({ status, count })),
+    inventory: { inStock: stockIn, lowStock: stockLow, outOfStock: stockOut }, funnel,
+    recentOrders: [...selectedOrders].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5).map(o => ({ orderNo: o.orderNo, status: o.status, subtotalPoisha: o.subtotalPoisha, createdAt: o.createdAt })),
     leaders: { products: top(productLeaders, invalidProducts), vendors: top(vendorLeaders, invalidVendors) }, alerts, alertCoverageGaps,
     alertOwners: admin.users.filter(u => u.isActive && u.roleSlug === 'super_admin').map(u => ({ id: u.userId, name: u.username })),
     openReviews: [...reviews.current.values()].filter(r => r.action !== 'resolve'), history: reviews.history,

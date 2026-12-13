@@ -71,7 +71,19 @@ export function OwnerNotificationsPanel({ locale, onConfigured }: { locale: stri
       await send({ action: 'subscribe', label: deviceLabel.trim() || tr('This browser', 'এই ব্রাউজার'), endpoint: subscription.endpoint, p256dh: payload.keys?.p256dh, auth: payload.keys?.auth });
     }, tr('Device linked.', 'ডিভাইস যুক্ত হয়েছে।'));
   }
-  const queued = tr('Queued. Refresh delivery history after the scheduler runs.', 'সারিতে যোগ হয়েছে। শিডিউলার চলার পর ডেলিভারি ইতিহাস রিফ্রেশ করুন।');
+  const queued = tr('Delivery attempt completed or safely queued. See Delivery history for the provider result; this is not delivery confirmation.', 'পাঠানোর চেষ্টা সম্পন্ন হয়েছে বা নিরাপদে সারিতে আছে। প্রদানকারীর ফল ডেলিভারি ইতিহাসে দেখুন; এটি ডেলিভারির নিশ্চয়তা নয়।');
+  const issueNames: Record<string, string> = {
+    SAVE_SETTINGS_FIRST: tr('Save your alert settings to start the persistent inbox.', 'স্থায়ী ইনবক্স চালু করতে সতর্কতার সেটিংস সংরক্ষণ করুন।'),
+    ALERTS_DISABLED: tr('Owner alerts are switched off.', 'মালিকের সতর্কতা বন্ধ আছে।'),
+    CRON_AUTH_MISSING: tr('Set CRON_SECRET (24+ characters) in the server environment and configure the matching external scheduler token.', 'সার্ভারে CRON_SECRET (২৪+ অক্ষর) এবং বাহ্যিক শিডিউলারে একই টোকেন কনফিগার করুন।'),
+    RESEND_KEY_MISSING: tr('Resend API key is missing. Configure it in the credential card below.', 'Resend API কী নেই। নিচের ক্রেডেনশিয়াল কার্ডে সেট করুন।'),
+    EMAIL_SETTINGS_REQUIRED: tr('Owner email and a Resend-verified sender are required.', 'মালিকের ইমেইল ও Resend-এ যাচাইকৃত প্রেরক প্রয়োজন।'),
+    WEBHOOK_MISSING: tr('Delivery receipts are unavailable: configure RESEND_WEBHOOK_SECRET and /api/webhooks/resend in Resend.', 'ডেলিভারি রসিদ নেই: RESEND_WEBHOOK_SECRET এবং Resend-এ /api/webhooks/resend কনফিগার করুন।'),
+    VAPID_KEYS_MISSING: tr('Browser push needs stable server VAPID keys.', 'ব্রাউজার পুশের জন্য সার্ভারে স্থায়ী VAPID কী প্রয়োজন।'),
+    NO_PUSH_DEVICES: tr('No push devices linked. Enable push on this browser below.', 'পুশ ডিভাইস নেই। নিচে এই ব্রাউজারে পুশ চালু করুন।'),
+    WORKER_NEVER_RUN: tr('The scheduled/report worker has not run. Process alerts now and configure the scheduler for unattended delivery and reports.', 'শিডিউল/প্রতিবেদন ওয়ার্কার এখনও চলেনি। এখন সারি চালান এবং স্বয়ংক্রিয় ডেলিভারি ও প্রতিবেদনের শিডিউলার সেট করুন।'),
+    WORKER_STALE: tr('No scheduled/manual report-worker activity for 15 minutes. Check the external scheduler.', '১৫ মিনিট ধরে শিডিউল/ম্যানুয়াল প্রতিবেদন ওয়ার্কার চলেনি। বাহ্যিক শিডিউলার পরীক্ষা করুন।'),
+  };
   const initial = !view?.configured;
   if (!view || !settings) return <section className="rounded-xl border border-border p-4 text-sm text-muted">{loadError ? <button className={button} onClick={() => void action(async () => {}, '', true)}>{tr('Notification settings unavailable · Retry', 'নোটিফিকেশন সেটিংস পাওয়া যায়নি · আবার চেষ্টা করুন')}</button> : tr('Loading owner alerts…', 'মালিকের সতর্কতা লোড হচ্ছে…')}</section>;
   return <section className="overflow-hidden rounded-xl border border-border bg-surface text-sm lg:col-span-12" aria-label={tr('Owner alerts', 'মালিকের সতর্কতা')}>
@@ -81,6 +93,11 @@ export function OwnerNotificationsPanel({ locale, onConfigured }: { locale: stri
       <div className="flex gap-1">{(['settings', 'history'] as const).map(tab => <button key={tab} className={button} type="button" aria-pressed={mode === tab} onClick={() => setMode(tab)}>{tab === 'settings' ? tr('Settings', 'সেটিংস') : tr('Delivery history', 'ডেলিভারি ইতিহাস')}</button>)}</div>
     </header>
     {notice && <p role="status" className="border-b border-border px-5 py-3 text-xs text-ink">{notice}</p>}
+    <section className="grid gap-3 border-b border-border bg-emerald-500/5 p-5 sm:grid-cols-3" aria-label={tr('Delivery health', 'ডেলিভারির স্বাস্থ্য')}>
+      {[ [tr('Pending deliveries', 'অপেক্ষমাণ ডেলিভারি'), view.queue.pending], [tr('Failures / unknown outcomes', 'ব্যর্থ / অজানা ফল'), view.queue.failed], [tr('Last worker activity', 'শেষ ওয়ার্কার কার্যক্রম'), view.lastRunAt ? new Date(view.lastRunAt).toLocaleString(bn ? 'bn-BD' : 'en-BD', { timeZone: 'Asia/Dhaka' }) : tr('Never run', 'কখনও চলেনি')] ].map(([label, value]) => <div key={label} className="rounded-lg border border-border bg-surface p-3"><p className="text-xs text-muted">{label}</p><strong className="mt-1 block text-base text-ink">{value}</strong></div>)}
+      {view.queue.issues.length > 0 && <ul className="space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-ink sm:col-span-3">{view.queue.issues.map(code => <li key={code}>• {issueNames[code] ?? code}</li>)}</ul>}
+      <div className="flex flex-wrap items-center gap-3 sm:col-span-3"><button className={`${button} bg-surface`} type="button" disabled={busy || initial} onClick={() => void action(() => send({ action: 'process' }), queued)}>{tr('Process pending alerts now', 'অপেক্ষমাণ সতর্কতা এখন পাঠান')}</button><p className="max-w-2xl text-xs text-muted">{tr('Processes up to 4 due deliveries. Automatic reports and retries need the external scheduler. Never run production with staging credentials.', 'সর্বোচ্চ ৪টি নির্ধারিত ডেলিভারি চালায়। স্বয়ংক্রিয় প্রতিবেদন ও পুনঃচেষ্টার জন্য বাহ্যিক শিডিউলার প্রয়োজন।')}</p></div>
+    </section>
     {mode === 'settings' ? <div className="grid gap-6 p-5 lg:grid-cols-[1.35fr_1fr]">
       <form className="space-y-4" onSubmit={e => { e.preventDefault(); void action(() => send({ action: 'save', ...settings, recipients: recipients.split(/[,\n]/).map(s => s.trim()).filter(Boolean), ...(totp ? { totp } : {}) }), tr('Settings saved.', 'সেটিংস সংরক্ষিত হয়েছে।'), true); }}>
         {initial && <p className="text-xs font-semibold text-muted">{tr('Saving for the first time replaces legacy automatic order emails with the queued system. Configure a scheduler first.', 'প্রথমবার সংরক্ষণ করলে পুরোনো স্বয়ংক্রিয় অর্ডার ইমেইলের বদলে নতুন সারি ব্যবহৃত হবে। আগে শিডিউলার কনফিগার করুন।')}</p>}
@@ -115,7 +132,7 @@ export function OwnerNotificationsPanel({ locale, onConfigured }: { locale: stri
         </li>)}</ul>
         <div className="space-y-2 border-t border-border pt-4"><h3 className="flex items-center gap-2 font-bold"><Mail size={15} aria-hidden />Resend</h3>
           <p className="text-xs text-muted">{view.ready.resend ? tr('API key configured', 'API কী সেট করা') : tr('Configure API key in the legacy card below', 'নিচের কার্ডে API কী কনফিগার করুন')} · {view.ready.webhook ? tr('Webhook secret configured', 'ওয়েবহুক সিক্রেট সেট করা') : tr('No delivery webhook configured', 'ডেলিভারি ওয়েবহুক সেট করা নেই')}</p>
-          <button className={button} disabled={busy || initial || !view.ready.resend || !view.settings.ownerEmail || !view.settings.fromEmail} onClick={() => void action(() => send({ action: 'test_email' }), queued)}>{tr('Queue test email to owner', 'মালিকের পরীক্ষামূলক ইমেইল সারিতে দিন')}</button>
+          <button className={button} disabled={busy || initial || !view.ready.resend || !view.settings.ownerEmail || !view.settings.fromEmail} onClick={() => void action(() => send({ action: 'test_email' }), queued)}>{tr('Send test email to owner', 'মালিককে পরীক্ষামূলক ইমেইল পাঠান')}</button>
         </div>
       </aside>
     </div> : <div className="space-y-3 p-5">

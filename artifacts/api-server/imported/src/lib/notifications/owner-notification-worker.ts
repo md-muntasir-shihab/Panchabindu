@@ -6,7 +6,7 @@ import { dayKeyDhaka } from '../analytics/analytics-maintenance';
 import { computeGeneralLedgerTrialBalance } from '../finance/phase4-general-ledger-engine';
 import { calculateAutoNetProfit } from '../money';
 import { readErpState } from '../db/repository';
-import { withRuntimePersistence } from '../db/runtime-persistence';
+import { readRuntimeDocument, withRuntimePersistence } from '../db/runtime-persistence';
 import { getActorSecurityContext } from '../admin/phase4a-service';
 import { canAccessAdminWorkspace } from '../../types/permissions';
 import { decryptSecretAtRest } from '../security/crypto-session';
@@ -163,6 +163,17 @@ export async function runOwnerWorker(onlyId?: string, now = Date.now()) {
     writePhase4CStore(doc);
   });
   return true;
+}
+
+/** Bounded fast path after a successful HTTP commit; the scheduler handles overflow/reports. */
+export async function dispatchDueOwnerAlerts(limit = 2): Promise<void> {
+  const ids = await withRuntimePersistence(() => {
+    const doc = readRuntimeDocument('erp-phase4c-store.json').value as { emergencyStopActive?: boolean; ownerNotifications?: OwnerNotificationStore } | null;
+    if (!doc?.ownerNotifications || doc.emergencyStopActive) return [];
+    return doc.ownerNotifications.deliveries.filter(d => d.status === 'queued' && d.nextAt <= Date.now())
+      .sort((a, b) => a.nextAt - b.nextAt).slice(0, Math.min(limit, 2)).map(d => d.id);
+  });
+  for (const id of ids) await runOwnerWorker(id);
 }
 
 export function verifyOwnerWebhook(raw: Buffer, headers: Headers, configuredSecret: string, now = Date.now()): boolean {

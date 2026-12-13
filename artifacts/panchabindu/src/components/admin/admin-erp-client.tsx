@@ -395,7 +395,7 @@ function getOrderStatusUrl(order: Partial<OrderGridRowDTO>): string {
 // Each existing page has exactly one home in the navigation; role filtering still
 // happens on the original items, not on these presentation groups.
 const ADMIN_NAV_GROUPS: Array<{ id: string; bn: string; en: string; keys: AdminTabKey[] }> = [
-  { id: 'overview', bn: 'ওভারভিউ', en: 'Overview', keys: ['dashboard', 'executive'] },
+  { id: 'overview', bn: 'ওভারভিউ', en: 'Overview', keys: ['dashboard'] },
   { id: 'orders', bn: 'অর্ডার ও ডেলিভারি', en: 'Orders & Delivery', keys: ['orders_grid', 'smart_order_entry', 'courier_360', 'print_engine'] },
   { id: 'catalog', bn: 'পণ্য ও ক্যাটালগ', en: 'Products & Catalog', keys: ['product_studio'] },
   { id: 'vendors', bn: 'ভেন্ডরস', en: 'Vendors', keys: ['vendors'] },
@@ -598,6 +598,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const [payoutsOpenCreateMode, setPayoutsOpenCreateMode] = React.useState<'request' | 'direct' | null>(null);
   const [messagingSubTab, setMessagingSubTab] = React.useState<MessagingHubSubTab>('customer');
   const [focusedInquiryId, setFocusedInquiryId] = React.useState<string | null>(null);
+  const [controlInitialSection, setControlInitialSection] = React.useState<'storefront' | 'operations'>('storefront');
   const [openNavGroups, setOpenNavGroups] = React.useState<string[]>(['overview', 'settings']);
   React.useEffect(() => {
     const group = ADMIN_NAV_GROUPS.find((entry) => entry.keys.includes(activeTab));
@@ -2585,11 +2586,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           labelEn: 'Dashboard',
           icon: <LayoutDashboard className="w-4 h-4 shrink-0" aria-hidden="true" />,
         },
-        {
-          key: 'executive', hidden: !isSuperAdmin,
-          labelBn: 'ব্যবসায়িক বিশ্লেষণ', labelEn: 'Executive intelligence',
-          icon: <TrendingUp className="size-4 shrink-0" aria-hidden="true" />,
-        },
       ],
     },
     {
@@ -3223,6 +3219,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               notifications={allNotifications}
               ownerInboxEnabled={isSuperAdmin}
               onOpenNotification={(n) => {
+                if (n.targetTab === 'control_center') setControlInitialSection('operations');
                 if (n.targetQueue === 'VENDOR_SUPPORT_INBOX') {
                   setMessagingSubTab('vendor');
                   setActiveTab('messaging_hub');
@@ -3523,7 +3520,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               </div>
             }
           >
-          <AdminCommandDashboard
+          {isSuperAdmin ? <ExecutiveDashboard locale={locale} userId={currentUser.userId} requiresTotp={Boolean(currentUser.require2fa || currentUser.totpEnrolled)} onOpen={openDashboardDestination} onRefreshWorkspace={fetchWorkspace}>
+            <AdminCommandDashboard embedded locale={locale} snapshot={snapshot} loadedAt={snapshotLoadedAt} isSuperAdmin={isSuperAdmin} canOpenFinance={canOpenFinance} stockAlertCounts={summarizeStockAlertCounts(products)} pendingReviewCount={canModerateReviews ? catalogReviews.filter(review => review.moderationStatus === 'pending').length : undefined} onRefresh={fetchWorkspace} onOpen={openDashboardDestination} />
+          </ExecutiveDashboard> : <AdminCommandDashboard
             locale={locale}
             snapshot={snapshot}
             loadedAt={snapshotLoadedAt}
@@ -3537,13 +3536,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             pendingReviewCount={canModerateReviews ? catalogReviews.filter((review) => review.moderationStatus === 'pending').length : undefined}
             onRefresh={fetchWorkspace}
             onOpen={openDashboardDestination}
-          />
-          </React.Suspense>
-        )}
-
-        {activeTab === 'executive' && isSuperAdmin && (
-          <React.Suspense fallback={<p role="status" className="p-4 text-muted">{locale === 'bn' ? 'প্রতিবেদন লোড হচ্ছে…' : 'Loading intelligence…'}</p>}>
-            <ExecutiveDashboard locale={locale} userId={currentUser.userId} requiresTotp={Boolean(currentUser.require2fa || currentUser.totpEnrolled)} onOpen={openDashboardDestination} />
+          />}
           </React.Suspense>
         )}
 
@@ -4578,6 +4571,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         {activeTab === 'control_center' && isSuperAdmin && (
           <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
           <SuperAdminControlCenterPanel
+            initialSection={controlInitialSection}
             siteSettings={snapshot.siteSettings!}
             maskedCredentials={snapshot.maskedCredentials ?? []}
             notificationEmail={snapshot.notificationEmailSettings ?? null}

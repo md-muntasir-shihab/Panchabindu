@@ -1,5 +1,6 @@
 import { withRuntimePersistence, readRuntimeDocument } from './runtime-persistence';
 import { drainPostResponseTasks } from '../notifications/post-response-tasks';
+import { dispatchDueOwnerAlerts } from '../notifications/owner-notification-worker';
 import { uiText } from '../i18n/ui-text';
 import { ApiRequest as NextRequest } from '@/src/lib/http';
 
@@ -122,6 +123,12 @@ export function backendRoute<A extends unknown[]>(handler: (...args: A) => Promi
       // Side effects (e.g. order-status emails) must finish before the serverless
       // invocation may freeze; draining can never fail the request itself.
       await drainPostResponseTasks().catch(() => undefined);
+      const completed = args[0];
+      if (response.ok && completed instanceof Request && !['GET', 'HEAD', 'OPTIONS'].includes(completed.method) &&
+        !['/api/admin/notifications', '/api/webhooks/resend', '/api/analytics/ingest'].includes(new URL(completed.url).pathname)) {
+        // The business write is already durable. Delivery failure must never change its response.
+        await dispatchDueOwnerAlerts().catch(() => console.error('[owner-notifications] post-commit dispatch unavailable'));
+      }
       response.headers.set('Cache-Control', 'private, no-store');
       return await localizedResponse(response, args[0]);
     } catch (error) {

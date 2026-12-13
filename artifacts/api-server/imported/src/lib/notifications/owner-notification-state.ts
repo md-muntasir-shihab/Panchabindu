@@ -20,6 +20,7 @@ export interface OwnerNotificationStore {
   deliveries: OwnerDelivery[];
   reads: Record<string, Record<string, boolean>>;
   lastRunAt?: string;
+  lastManualRunAt?: number;
   reportKeys?: Partial<Record<'daily_report' | 'weekly_report', string>>;
   incidents?: Record<string, boolean>;
   financialCheckedAt?: number;

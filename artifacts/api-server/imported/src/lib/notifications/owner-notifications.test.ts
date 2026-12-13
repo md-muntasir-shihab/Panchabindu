@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createDecipheriv, createECDH, createHmac, createPublicKey, hkdfSync, randomBytes, verify } from 'node:crypto';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
@@ -9,7 +10,7 @@ const home = process.cwd(), fixture = mkdtempSync(path.join(tmpdir(), 'pb-owner-
 process.chdir(fixture);
 process.env.NODE_ENV = 'test'; process.env.PANCHABINDU_PERSISTENCE = 'json';
 mkdirSync('.data');
-after(() => { process.chdir(home); rmSync(fixture, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
+after(async () => { process.chdir(home); await rm(fixture, { recursive: true, force: true, maxRetries: 12, retryDelay: 200 }); });
 
 const { captureOwnerChanges, defaultOwnerNotificationSettings, emptyOwnerNotifications, enqueueOwnerSignal, getOwnerState, notificationDocument } = await import('./owner-notification-state');
 const { claimOwnerDelivery, dueOwnerReports, recordOwnerWebhook, runOwnerWorker, verifyOwnerWebhook } = await import('./owner-notification-worker');
@@ -157,4 +158,67 @@ test('anonymous settings changes, device subscription and cron are denied', asyn
   assert.equal((await getSettings(new ApiRequest('http://local.test/api/admin/notifications'))).status, 403);
   assert.equal((await postSettings(new ApiRequest('http://local.test/api/admin/notifications', { method: 'POST', body: JSON.stringify({ action: 'subscribe' }) }))).status, 403);
   assert.equal((await cron(new ApiRequest('http://local.test/api/cron/owner-notifications'))).status, 401);
+});
+
+test('post-commit fast path sends only after durable success and never rolls back a business write', async t => {
+  const { backendRoute } = await import('../db/backend-route');
+  const { hasActiveRuntimeContext } = await import('../db/runtime-persistence');
+  const state = fresh();
+  writeFileSync('.data/erp-phase4c-store.json', JSON.stringify({ ownerNotifications: state, automationKillSwitchActive: false, expenses: [], messageTemplates: [], messageLogs: [], automationRules: [], automationLogs: [], sheetsSyncHistory: [], scheduledJobs: [], encryptedCredentialsVault: {} }));
+  writeFileSync('.data/erp-store.json', JSON.stringify({ orders: [] }));
+  let sends = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    assert.equal(hasActiveRuntimeContext(), false, 'provider must be outside runtime commit');
+    const persisted = await withRuntimePersistence(() => readRuntimeDocument('erp-store.json').value as { orders: { id: string }[] });
+    assert.equal(persisted.orders[0]?.id, 'fast-order');
+    sends++;
+    return Response.json({ id: 'post-commit-provider' });
+  });
+  const route = backendRoute(async (request: InstanceType<typeof ApiRequest>) => {
+    const body = await request.json() as { ok: boolean };
+    writeRuntimeDocument('erp-store.json', { orders: [{ id: 'fast-order', orderNo: 'ORD-FAST', status: 'confirmed' }] });
+    return Response.json({ success: body.ok }, { status: body.ok ? 201 : 422 });
+  });
+  const request = (ok: boolean) => new ApiRequest('http://local.test/api/orders', { method: 'POST', body: JSON.stringify({ ok }) });
+  assert.equal((await route(request(false))).status, 422); assert.equal(sends, 0);
+  assert.equal((await route(request(true))).status, 201); assert.equal(sends, 1);
+  const stored = await withRuntimePersistence(() => getOwnerState(readRuntimeDocument(notificationDocument).value)!);
+  assert.equal(stored.deliveries[0]?.status, 'accepted');
+  assert.equal((await route(request(true))).status, 201); assert.equal(sends, 1, 'replayed business state must not send twice');
+});
+
+test('authenticated test-send processes immediately after commit, preserves provider rejection and requires CSRF', async t => {
+  process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH = '1';
+  process.env.PANCHABINDU_SANDBOX_DISABLE_2FA = '1';
+  process.env.CREDENTIALS_ENCRYPTION_KEY = 'owner-alerts-fixture-master-key-never-production';
+  process.env.SESSION_SECRET = 'owner-alerts-fixture-session-key-never-production';
+  const { readAdminStore, writeAdminStore } = await import('../admin/admin-store');
+  const { createAdminSession } = await import('../security/crypto-session');
+  const session = await withRuntimePersistence(() => {
+    const admin = readAdminStore();
+    const user = admin.users.find(u => u.roleSlug === 'super_admin')!;
+    user.mustChangePassword = false; user.require2fa = false; user.totpEnrolled = false;
+    writeAdminStore(admin);
+    return createAdminSession({ userId: user.userId, username: user.username, roleSlug: 'super_admin' });
+  });
+  const call = (body: object, csrf = true) => postSettings(new ApiRequest('http://local.test/api/admin/notifications', { method: 'POST', headers: { origin: 'http://local.test', cookie: `bg_admin_session=${session.token}`, ...(csrf ? { 'x-csrf-token': session.csrfToken } : {}) }, body: JSON.stringify(body) }));
+  assert.equal((await call({ action: 'test_email' }, false)).status, 403);
+  let sends = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    assert.equal(hasActiveRuntimeContext(), false);
+    sends++;
+    return Response.json({ message: 'sender domain is not verified' }, { status: 403 });
+  });
+  const response = await call({ action: 'test_email' });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, 'processed');
+  assert.equal(sends, 1);
+  const view = await getSettings(new ApiRequest('http://local.test/api/admin/notifications', { headers: { cookie: `bg_admin_session=${session.token}` } }));
+  const data = await view.json();
+  assert.equal(data.history[0].status, 'failed');
+  assert.equal(data.history[0].code, 'resend_403');
+  assert.ok(data.queue.failed > 0);
+  assert.equal((await call({ action: 'test_email' })).status, 429, 'rate-limit repeated test sends');
+  assert.equal((await call({ action: 'process' })).status, 200);
+  assert.equal((await call({ action: 'process' })).status, 429, 'rate-limit manual queue processing');
 });

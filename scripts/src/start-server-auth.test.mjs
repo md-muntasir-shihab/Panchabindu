@@ -54,7 +54,7 @@ test('root start server ignores auth bypass and rejects anonymous admin access',
         30_000,
       );
       const inspect = () => {
-        if (!stdout.includes(`Server listening on http://0.0.0.0:${port}`)) return;
+        if (!stdout.includes(`Server listening on http://0.0.0.0:${port}`) && !stdout.includes(`Server listening on http://127.0.0.1:${port}`)) return;
         clearTimeout(timer);
         child.off('exit', onExit);
         resolve();

@@ -119,27 +119,29 @@ export function AdminNotificationCenter({
   const [filter, setFilter] = React.useState<NotificationFilterKey>('all');
   const [readIds, setReadIds] = React.useState<string[]>(loadInitialReadIds);
   const [ownerInbox, setOwnerInbox] = React.useState<OwnerInboxItem[]>([]);
+  const [ownerFeedError, setOwnerFeedError] = React.useState(false);
   const loadOwnerInbox = React.useCallback(async (signal?: AbortSignal) => {
     if (!ownerInboxEnabled) return;
     try {
       const response = await adminFetch('/api/admin/notifications?view=inbox', { signal });
-      if (response.ok) setOwnerInbox((await response.json() as { inbox: OwnerInboxItem[] }).inbox);
+      if (response.ok) { setOwnerInbox((await response.json() as { inbox: OwnerInboxItem[] }).inbox); setOwnerFeedError(false); }
       else if (response.status === 403) setOwnerInbox([]);
-    } catch { /* Preserve the existing bell when the owner feed is unavailable. */ }
+      else setOwnerFeedError(true);
+    } catch { if (!signal?.aborted) setOwnerFeedError(true); }
   }, [ownerInboxEnabled]);
   React.useEffect(() => {
     const controller = new AbortController();
     const poll = () => { if (document.visibilityState === 'visible') void loadOwnerInbox(controller.signal); };
     poll();
-    const timer = window.setInterval(poll, 60_000);
+    const timer = window.setInterval(poll, 15_000);
     document.addEventListener('visibilitychange', poll);
     return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', poll); };
   }, [loadOwnerInbox]);
   const notifications = React.useMemo(() => {
     if (!ownerInboxEnabled || !ownerInbox.length) return legacyNotifications;
-    const events: AdminNotificationItem[] = ownerInbox.map(item => ({ id: `owner:${item.id}`, type: 'system_alert', titleBn: ownerEvents[item.event][1], titleEn: ownerEvents[item.event][0],
+    const events: AdminNotificationItem[] = ownerInbox.map(item => ({ id: `owner:${item.id}`, type: ['new_order', 'payment_received', 'payment_verified', 'payment_rejected', 'order_status', 'order_cancelled', 'return_requested', 'courier_problem'].includes(item.event) ? 'order_alert' : ['low_stock', 'out_of_stock'].includes(item.event) ? 'stock_alert' : ['vendor_application', 'payout_request', 'payout_payment'].includes(item.event) ? 'vendor_approval' : item.event === 'important_inquiry' ? 'crm_inbox' : 'system_alert', titleBn: ownerEvents[item.event][1], titleEn: ownerEvents[item.event][0],
       descBn: [item.ref, item.detail].filter(Boolean).join(' · '), descEn: [item.ref, item.detail].filter(Boolean).join(' · '),
-      timestampBn: new Date(item.at).toLocaleString('bn-BD'), timestampEn: new Date(item.at).toLocaleString('en-GB'), targetTab: 'control_center',
+      timestampBn: new Date(item.at).toLocaleString('bn-BD'), timestampEn: new Date(item.at).toLocaleString('en-GB'), targetTab: ['new_order', 'payment_received', 'payment_verified', 'payment_rejected', 'order_status', 'order_cancelled', 'return_requested'].includes(item.event) ? 'orders_grid' : item.event === 'courier_problem' ? 'courier_360' : ['low_stock', 'out_of_stock'].includes(item.event) ? 'product_studio' : ['vendor_application', 'payout_request', 'payout_payment'].includes(item.event) ? 'vendors' : item.event === 'important_inquiry' ? 'messaging_hub' : 'control_center',
       severity: ['security_alert', 'financial_mismatch', 'system_failure'].includes(item.event) ? 'danger' : 'info' }));
     return [...events, ...legacyNotifications];
   }, [legacyNotifications, ownerInbox, ownerInboxEnabled]);
@@ -267,6 +269,7 @@ export function AdminNotificationCenter({
       <button
         type="button"
         onClick={() => { setIsOpen(true); void loadOwnerInbox(); }}
+        aria-label={t('নোটিফিকেশন সেন্টার', 'Notification Center')}
         className={`relative min-w-11 min-h-11 flex items-center justify-center rounded-[var(--radius-sm)] border bg-surface text-ink hover:bg-bg transition-colors cursor-pointer ${
           hasUnreadDanger ? 'border-danger/40' : 'border-border'
         }`}
@@ -293,6 +296,7 @@ export function AdminNotificationCenter({
         title={t('অ্যাডমিন নোটিফিকেশন সেন্টার', 'Admin Notification Center')}
       >
         <div className="space-y-4">
+          {ownerInboxEnabled && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-xs"><p>{ownerFeedError ? t('স্থায়ী ইনবক্স আপডেট হয়নি। আবার চেষ্টা করুন।', 'Persistent inbox could not refresh. Please retry.') : t('মালিকের সতর্কতা সার্ভারে সংরক্ষিত থাকে।', 'Owner alerts and read status are saved on the server.')}</p><button type="button" className="min-h-10 rounded-lg border border-border bg-surface px-3 font-semibold" onClick={() => { onOpenNotification({ id: 'settings', type: 'system_alert', titleBn: '', titleEn: '', descBn: '', descEn: '', timestampBn: '', timestampEn: '', targetTab: 'control_center', severity: 'info' }); setIsOpen(false); }}>{t('সতর্কতা ও ইমেইল সেটিংস', 'Alert & email settings')}</button></div>}
           {/* Filter chips with live unread counts + mark-all-read */}
           <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-bg border border-border rounded-[var(--radius-md)] text-xs">
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t('নোটিফিকেশন ফিল্টার', 'Notification filter')}>

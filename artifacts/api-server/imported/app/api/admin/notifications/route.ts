@@ -6,7 +6,7 @@ import { readPhase4CStore, writePhase4CStore, readIntegrationSecret } from '@/sr
 import { getNotificationEmailSettings } from '@/src/lib/notifications/admin-email';
 import { defaultOwnerNotificationSettings, digest, emptyOwnerNotifications, enqueueOwnerSignal, eventNames } from '@/src/lib/notifications/owner-notification-state';
 import { ownerVapid, parsePushSubscription } from '@/src/lib/notifications/owner-web-push';
-import { channelAllowed } from '@/src/lib/notifications/owner-notification-worker';
+import { channelAllowed, runOwnerWorker } from '@/src/lib/notifications/owner-notification-worker';
 import { extractEmailAddress, isEmailAddress } from '@/src/lib/notifications/resend-client';
 import { backendRoute } from '@/src/lib/db/backend-route';
 import type { ApiRequest } from '@/src/lib/http';
@@ -22,6 +22,7 @@ const actions = z.discriminatedUnion('action', [
   z.object({ action: z.literal('subscribe'), label: z.string().trim().min(1).max(40).refine(s => Array.from(s).every(c => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127)), endpoint: z.string().max(2048), p256dh: z.string().max(90), auth: z.string().max(24) }).strict(),
   z.object({ action: z.literal('unsubscribe'), id: key }).strict(),
   z.object({ action: z.literal('test_email') }).strict(),
+  z.object({ action: z.literal('process') }).strict(),
   z.object({ action: z.literal('test_push'), id: key }).strict(),
   z.object({ action: z.literal('retry'), id: key }).strict(),
   z.object({ action: z.literal('read'), id: key.optional(), read: z.boolean() }).strict(),
@@ -41,9 +42,22 @@ export const GET = backendRoute(async (req: ApiRequest) => {
   const inbox = store?.settings.enabled && store.settings.channels.inApp ? store.signals.filter(s => s.event !== 'test' && s.inbox).slice(0, 100)
     .map(({ id, event, at, ref, detail }) => ({ id, event: event as OwnerEvent, at, ref, detail, read: store.reads[access.actor.userId]?.[id] === true })) : [];
   if (new URL(req.url).searchParams.get('view') === 'inbox') return Response.json({ inbox });
+  const pending = store?.deliveries.filter(d => d.status === 'queued' || d.status === 'sending') ?? [];
+  const issues: string[] = [];
+  if (!store) issues.push('SAVE_SETTINGS_FIRST');
+  if (store && !store.settings.enabled) issues.push('ALERTS_DISABLED');
+  if (store?.settings.enabled && (process.env.CRON_SECRET?.trim().length ?? 0) < 24) issues.push('CRON_AUTH_MISSING');
+  if (store?.settings.channels.email && !readIntegrationSecret('RESEND_API_KEY')) issues.push('RESEND_KEY_MISSING');
+  if (store?.settings.channels.email && (!store.settings.ownerEmail || !store.settings.fromEmail)) issues.push('EMAIL_SETTINGS_REQUIRED');
+  if (store?.settings.channels.email && !process.env.RESEND_WEBHOOK_SECRET?.trim()) issues.push('WEBHOOK_MISSING');
+  if (store?.settings.channels.push && !ownerVapid()) issues.push('VAPID_KEYS_MISSING');
+  if (store?.settings.channels.push && !store.devices.length) issues.push('NO_PUSH_DEVICES');
+  if (store && !store.lastRunAt) issues.push('WORKER_NEVER_RUN');
+  else if (store?.lastRunAt && Date.now() - Date.parse(store.lastRunAt) > 15 * 60_000) issues.push('WORKER_STALE');
   const response: OwnerNotificationView = {
     configured: !!store, inbox, settings: store?.settings ?? defaultOwnerNotificationSettings(getNotificationEmailSettings()),
-    ready: { pushPublicKey: ownerVapid()?.publicKey ?? null, resend: !!readIntegrationSecret('RESEND_API_KEY'), webhook: !!process.env.RESEND_WEBHOOK_SECRET?.trim() },
+    ready: { pushPublicKey: ownerVapid()?.publicKey ?? null, resend: !!readIntegrationSecret('RESEND_API_KEY'), webhook: !!process.env.RESEND_WEBHOOK_SECRET?.trim(), cronAuth: (process.env.CRON_SECRET?.trim().length ?? 0) >= 24 },
+    queue: { pending: pending.length, failed: store?.deliveries.filter(d => ['failed', 'unknown', 'bounced', 'complained'].includes(d.status)).length ?? 0, oldestQueuedAt: pending.map(d => d.at).sort()[0] ?? null, issues },
     devices: store?.devices.filter(d => d.userId === access.actor.userId).map(({ id, label, createdAt }) => ({ id, label, createdAt })) ?? [],
     history: store?.deliveries.slice(0, 100).map(d => ({ id: d.id, event: d.event, channel: d.channel, at: d.at, status: d.status, attempts: d.attempts,
       retryable: d.status === 'queued' && d.retryable === true && d.nextAt > Date.now(), target: d.channel === 'email' ? masked(d.target) : 'Device', code: d.code })) ?? [],
@@ -52,7 +66,7 @@ export const GET = backendRoute(async (req: ApiRequest) => {
   return Response.json(response);
 });
 
-export const POST = backendRoute(async (req: ApiRequest) => {
+const mutate = backendRoute(async (req: ApiRequest) => {
   const access = auth(req);
   if (!access || !verifyOriginAndCsrf(req, access.session).ok) return fail(403, 'FORBIDDEN');
   const parsed = actions.safeParse(await req.json().catch(() => null));
@@ -70,7 +84,10 @@ export const POST = backendRoute(async (req: ApiRequest) => {
     if ((actor.require2fa || actor.totpEnrolled) && !verifyAdminActorTotp(actor.userId, input.totp ?? '', { enforceReplayGuard: true }).valid) return fail(403, 'FRESH_TOTP_REQUIRED');
     store.settings = { enabled, channels, ownerEmail: ownerEmail.toLowerCase(), fromEmail, recipients: normalized, reportTime, events: events as OwnerNotificationSettings['events'] };
   } else if (!doc.ownerNotifications) return fail(409, 'SAVE_SETTINGS_FIRST');
-  else if (input.action === 'subscribe') {
+  else if (input.action === 'process') {
+    if (now - (store.lastManualRunAt ?? 0) < 15_000) return fail(429, 'PROCESS_RATE_LIMITED');
+    store.lastManualRunAt = now;
+  } else if (input.action === 'subscribe') {
     const vapid = ownerVapid(), subscription = parsePushSubscription({ endpoint: input.endpoint, auth: input.auth, p256dh: input.p256dh });
     if (!vapid || !subscription) return fail(422, 'PUSH_SUBSCRIPTION_UNAVAILABLE');
     targetId = digest(subscription.endpoint);
@@ -106,5 +123,23 @@ export const POST = backendRoute(async (req: ApiRequest) => {
       actionCode: `OWNER_NOTIFICATION_${input.action.toUpperCase()}`, metadata: {}, summaryBn: 'অ্যাডমিন নোটিফিকেশন সেটিংস বা ডেলিভারির কার্যক্রম।' });
     writeAdminStore(audit);
   }
-  return Response.json({ success: true, ...(input.action.startsWith('test_') ? { status: 'queued' } : {}) });
+  return Response.json({ success: true, ...(input.action.startsWith('test_') || input.action === 'retry' ? { deliveryId: targetId } : {}), process: input.action === 'process' });
 });
+
+// Never call providers inside the business transaction. The authorized mutation
+// must have committed before a claim is acquired, and serverless must await it.
+export async function POST(req: ApiRequest): Promise<Response> {
+  const response = await mutate(req);
+  if (!response.ok) return response;
+  const result = await response.clone().json() as { deliveryId?: string; process?: boolean };
+  if (!result.deliveryId && !result.process) return response;
+  let processed = 0;
+  try {
+    if (result.deliveryId) processed = Number(await runOwnerWorker(result.deliveryId));
+    else for (let i = 0; i < 4; i++) { if (!await runOwnerWorker()) break; processed++; }
+    return Response.json({ success: true, processed, status: 'processed', deliveryId: result.deliveryId }, { headers: { 'Cache-Control': 'private, no-store' } });
+  } catch {
+    // The durable queue is intact. Do not claim that a provider accepted delivery.
+    return Response.json({ success: true, processed, status: 'queued', code: 'WORKER_UNAVAILABLE' }, { headers: { 'Cache-Control': 'private, no-store' } });
+  }
+}
