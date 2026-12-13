@@ -45,6 +45,8 @@ Full artifact lint: zero errors; existing warnings remain. Theme audits wait for
 
 The first PR CI run passed the repaired Vercel rewrite test, notification contracts/browser regression and operations navigation, then caught a 360px Linux-only intrinsic-width overflow in a Dashboard control. The follow-up adds explicit shrink/wrap constraints to fields, labels and forms, without clipping or weakening the overflow assertion. Overflow diagnostics now identify offending elements in CI logs.
 
+CI run `49141406493` confirmed the fixed Dashboard browser gate passes on Linux, along with typecheck, lint, preview, notification and operations gates. Additional local Node 22 checks: security 17/17 isolated files, payments 5/5 isolated files, and strict-auth preview 4/4. The root-start test had an obsolete readiness string (expected `0.0.0.0` while the strict-auth demo fallback deliberately binds `127.0.0.1`); accepting either documented bind address fixes the harness, without changing the server or bypass policy. The fixed root-start authentication assertions pass.
+
 ## Still required for production sign-off
 
 1. Resolve the Cloudflare build failure using authenticated build logs, or have the owner explicitly determine whether that separate deployment is intended. Do not silently remove its check or merge over failures.
