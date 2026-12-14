@@ -134,7 +134,14 @@ export const POST = backendRoute(async (request: NextRequest) => {
         });
 
         if (!built.generated.length) {
-          send({ type: 'error', code: 'NO_DOCUMENT_GENERATED', failures: [...missingFailures, ...built.failures] });
+          const failures = [...missingFailures, ...built.failures];
+          send({
+            type: 'error',
+            code: built.failures.some((failure) => failure.error.startsWith('PRINT_LAYOUT_OVERFLOW:'))
+              ? 'PRINT_LAYOUT_OVERFLOW'
+              : 'NO_DOCUMENT_GENERATED',
+            failures,
+          });
           return null;
         }
 

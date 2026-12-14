@@ -117,7 +117,9 @@ export const POST = backendRoute(async (request: NextRequest) => {
     return Response.json(
       {
         success: false,
-        code: 'NO_DOCUMENT_GENERATED',
+        code: built.failures.some((failure) => failure.error.startsWith('PRINT_LAYOUT_OVERFLOW:'))
+          ? 'PRINT_LAYOUT_OVERFLOW'
+          : 'NO_DOCUMENT_GENERATED',
         failures: built.failures,
       },
       { status: 422, headers: PDF_HEADERS },

@@ -5,7 +5,7 @@ import { readErpState } from '@/src/lib/db/repository';
 import { checkRateLimit, extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf } from '@/src/lib/security/crypto-session';
 import { getActorSecurityContext, appendImmutableAuditLog, readAdminStore, writeAdminStore } from '@/src/lib/admin/phase4a-service';
 import { generateOrderPrintSlips, recordPrintSnapshot } from '@/src/lib/admin/phase4b-service';
-import { PrintPermissionError, buildSingleOrderPdf } from '@/src/lib/admin/print-v2-service';
+import { PrintLayoutOverflowError, PrintPermissionError, buildSingleOrderPdf } from '@/src/lib/admin/print-v2-service';
 import { hasModulePermission, isFirstLoginGateCleared } from '@/src/types/permissions';
 
 const PRINT_HEADERS = { 'Cache-Control': 'private, no-store' } as const;
@@ -124,6 +124,12 @@ export const POST = backendRoute(async (request: NextRequest, context: { params:
     } catch (error) {
       if (error instanceof PrintPermissionError) {
         return Response.json({ success: false }, { status: 403, headers: PRINT_HEADERS });
+      }
+      if (error instanceof PrintLayoutOverflowError) {
+        return Response.json(
+          { success: false, code: 'PRINT_LAYOUT_OVERFLOW', actualPageCount: error.actualPageCount, requiredPageCount: 2 },
+          { status: 422, headers: PRINT_HEADERS },
+        );
       }
       return Response.json({ success: false, code: 'PRINT_BUILD_FAILED' }, { status: 422, headers: PRINT_HEADERS });
     }

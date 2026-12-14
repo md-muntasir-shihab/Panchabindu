@@ -63,7 +63,7 @@ export async function exportOrderPdfs(options: {
       const reported = result.failures ?? [];
       if (!Array.isArray(reported) || reported.some((failure) => !failure || !batch.includes(failure.orderNo) || typeof failure.error !== 'string')) throw new Error('Invalid failures');
       const succeeded = result.type === 'done' && Array.isArray(result.generated) ? result.generated : [];
-      if (result.type === 'error' && result.code !== 'NO_DOCUMENT_GENERATED') throw new Error('Server error');
+      if (result.type === 'error' && !['NO_DOCUMENT_GENERATED', 'PRINT_LAYOUT_OVERFLOW'].includes(result.code ?? '')) throw new Error('Server error');
       const accounted = [...succeeded, ...reported.map((failure) => failure.orderNo)];
       if (accounted.length !== batch.length || new Set(accounted).size !== batch.length || accounted.some((orderNo) => !batch.includes(orderNo))) throw new Error('Incomplete result');
       if (succeeded.length) {
