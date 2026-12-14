@@ -490,11 +490,26 @@ export async function executeNativeSlipPrint({
     // Apply the same physical layout in the hidden frame and at print time so
     // measurement is meaningful. Each sheet is measured separately; never clip data.
     const sheetScaleRule = supportsZoom
-      ? `width: calc(${paperWidthMm}mm / var(--print-scale, 1)) !important; zoom: var(--print-scale, 1);`
+      ? `width: ${paperWidthMm}mm !important; zoom: var(--print-scale, 1);`
       : `width: ${paperWidthMm}mm !important; transform: scale(var(--print-scale, 1)); transform-origin: top left;`;
     pageStyle.textContent = `@page { size: A4 portrait; margin: 0; }
-      html, body { margin: 0 !important; padding: 0 !important; background: white !important; }
+      @font-face { font-family: PBPrintLatin; src: url('${new URL(`${import.meta.env.BASE_URL}fonts/print/noto-sans-latin.woff2`, document.baseURI).href}') format('woff2'); font-weight: 400; }
+      @font-face { font-family: PBPrintBengali; src: url('${new URL(`${import.meta.env.BASE_URL}fonts/print/noto-sans-bengali.woff2`, document.baseURI).href}') format('woff2'); font-weight: 400; }
+      html, body { margin: 0 !important; padding: 0 !important; background: white !important; font-size: 16px !important; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
       .print-slips { margin: 0 !important; padding: 0 !important; }
+      .print-slips, .print-slips * { font-family: PBPrintLatin, PBPrintBengali, sans-serif !important; }
+      .print-slips > :not(:first-child) { margin-top: 0 !important; }
+      .print-customer-sheet > :not(:first-child) { margin-top: 6px !important; }
+      .print-layout-12 { display: grid !important; grid-template-columns: repeat(12, minmax(0, 1fr)) !important; }
+      .print-col-3 { grid-column: span 3 / span 3 !important; }
+      .print-col-4 { grid-column: span 4 / span 4 !important; }
+      .print-col-5 { grid-column: span 5 / span 5 !important; }
+      .print-col-7 { grid-column: span 7 / span 7 !important; }
+      .print-col-8 { grid-column: span 8 / span 8 !important; }
+      .print-col-12 { grid-column: span 12 / span 12 !important; }
+      .print-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+      .print-brand-title { font-size: 14px !important; }
+      .print-cod-amount { font-size: 18px !important; }
       .print-a4-sheet { box-sizing: border-box; ${sheetScaleRule} max-width: none !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 4mm !important; display: block !important; break-after: page; page-break-after: always; overflow: visible !important; }
       .print-a4-sheet:last-child { break-after: auto; page-break-after: auto; }
       .print-slip-part { box-sizing: border-box; min-height: 0 !important; break-inside: avoid; }
@@ -531,7 +546,20 @@ export async function executeNativeSlipPrint({
     doc.body.appendChild(printContent);
     for (const image of Array.from(doc.images)) image.loading = 'eager';
     await Promise.all(waits);
-    if (doc.fonts) await doc.fonts.ready;
+    if (doc.fonts) {
+      try {
+        const loaded = await Promise.all([
+          doc.fonts.load('12px PBPrintLatin', 'Order 123'),
+          doc.fonts.load('12px PBPrintBengali', 'বাংলা'),
+        ]);
+        if (loaded.some((faces) => faces.length === 0)) throw new Error('Print fonts unavailable');
+        await doc.fonts.ready;
+      } catch {
+        throw new Error(locale === 'bn'
+          ? 'প্রিন্টের ফন্ট লোড হয়নি। ইন্টারনেট সংযোগ যাচাই করে আবার চেষ্টা করুন।'
+          : 'Print fonts could not be loaded. Check your connection and try again.');
+      }
+    }
     await Promise.all(
       Array.from(doc.images).map((image) =>
         image.complete
@@ -685,7 +713,7 @@ export function PrintableSlipsDocument({
                         <LocalizedText source={"A4 Official Copy"} area="admin" />{" "}
                       </span>
                     </div>
-                    <h2 className="text-xs sm:text-sm font-bold text-ink leading-tight mt-0.5">
+                    <h2 className="print-brand-title text-xs sm:text-sm font-bold text-ink leading-tight mt-0.5">
                       {brandName}
                     </h2>
                     <p className="text-[9.5px] text-muted leading-tight">
@@ -709,9 +737,9 @@ export function PrintableSlipsDocument({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-[10.5px]">
+              <div className="print-layout-12 grid grid-cols-1 sm:grid-cols-12 gap-2 text-[10.5px]">
                 {/* Customer Address Box */}
-                <div className="sm:col-span-4 border border-border rounded-[var(--radius-sm)] p-2 bg-surface/50 space-y-0.5">
+                <div className="print-col-4 sm:col-span-4 border border-border rounded-[var(--radius-sm)] p-2 bg-surface/50 space-y-0.5">
                   <p className="text-[9px] font-mono uppercase text-muted font-bold">
                     <LocalizedText source={"গ্রাহকের বিবরণ (BILL & SHIP TO)"} area="admin" />{" "}
                   </p>
@@ -738,7 +766,7 @@ export function PrintableSlipsDocument({
                 </div>
 
                 {/* Customer Itemized Table */}
-                <div className="sm:col-span-8 flex flex-col justify-between">
+                <div className="print-col-8 sm:col-span-8 flex flex-col justify-between">
                   <table className="w-full text-left border-collapse text-[9.5px] tabular-nums">
                     <thead>
                       <tr className="border-b border-border bg-surface text-ink font-bold">
@@ -878,8 +906,8 @@ export function PrintableSlipsDocument({
                 <PrintOrderIdentity orderNo={p12.orderNo} createdAt={p12.createdAt} locale={locale} />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                <div className="sm:col-span-5 text-[10.5px] space-y-0.5 border-r border-border pr-2">
+              <div className="print-layout-12 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                <div className="print-col-5 sm:col-span-5 text-[10.5px] space-y-0.5 border-r border-border pr-2">
                   <p className="text-[8.5px] font-mono uppercase text-muted font-bold">
                     <LocalizedText source={"ডেলিভারি ঠিকানা (DELIVER TO)"} area="admin" />{" "}
                   </p>
@@ -918,7 +946,7 @@ export function PrintableSlipsDocument({
                   )}
                 </div>
 
-                <div className="sm:col-span-4 flex items-center justify-center gap-2.5 py-0.5">
+                <div className="print-col-4 sm:col-span-4 flex items-center justify-center gap-2.5 py-0.5">
                   <div className="text-center">
                     <Code128BarcodeSvg value={validTrackingBarcode ? p12.trackingCode.trim() : p12.orderNo} height={34} />
                     {!validTrackingBarcode && (
@@ -939,11 +967,11 @@ export function PrintableSlipsDocument({
                   })()}
                 </div>
 
-                <div className="sm:col-span-3 border-2 border-ink bg-surface p-1.5 text-center rounded-[var(--radius-sm)]">
+                <div className="print-col-3 sm:col-span-3 border-2 border-ink bg-surface p-1.5 text-center rounded-[var(--radius-sm)]">
                   <p className="text-[8.5px] font-bold uppercase text-muted">
                     <LocalizedText source={"ডেলিভারির সময় প্রদেয় (COD)"} area="admin" />{" "}
                   </p>
-                  <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-ink leading-tight">
+                  <p className="print-cod-amount text-base sm:text-lg font-bold font-mono tabular-nums text-ink leading-tight">
                     {formatPoishaToBdt(p12.codCollectablePoisha, locale)}
                   </p>
                   <p className="text-[8.5px] font-mono text-muted">
@@ -1156,9 +1184,9 @@ export function PrintableSlipsDocument({
 
               {/* Super Admin Complete Financial & Supplier Reconciliation Matrix */}
               {isSuperAdmin && p3.accountingSummary && (
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1 text-[8.5px] font-mono tabular-nums">
+                <div className="print-layout-12 grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1 text-[8.5px] font-mono tabular-nums">
                   {/* Left: Per-Vendor Escrow Payable Breakdown */}
-                  <div className="sm:col-span-5 border border-border rounded-[var(--radius-sm)] p-1.5 bg-bg space-y-1">
+                  <div className="print-col-5 sm:col-span-5 border border-border rounded-[var(--radius-sm)] p-1.5 bg-bg space-y-1">
                     <p className="font-bold text-ink uppercase text-[8px] border-b border-border pb-0.5">
                       <LocalizedText source={"সাপ্লায়ার-ভিত্তিক প্রদেয় ও পেআউট বিভাজন (SUPPLIER ESCROW SPLIT)"} area="admin" />{" "}
                     </p>
@@ -1192,17 +1220,17 @@ export function PrintableSlipsDocument({
                     ))}
                   </div>
 
-                  {(p3.paymentSubmissions ?? []).length > 0 && <div className="sm:col-span-12 border border-border p-2 text-[10px] break-words">
+                  {(p3.paymentSubmissions ?? []).length > 0 && <div className="print-col-12 sm:col-span-12 border border-border p-2 text-[10px] break-words">
                     <strong>{locale === 'bn' ? 'পেমেন্ট জমা ও যাচাই (অভ্যন্তরীণ)' : 'Payment submissions and review (internal)'}</strong>
                     {p3.paymentSubmissions?.map((payment, index) => <p key={`${payment.trxId}-${index}`}>{payment.provider ?? '—'} · {payment.trxId} · {formatPoishaToBdt(payment.amountPoisha, locale)} · {payment.status}{payment.reviewNote ? ` · ${payment.reviewNote}` : ''}{payment.reviewedByUsername ? ` · ${locale === 'bn' ? 'যাচাইকারী' : 'Reviewed by'}: ${payment.reviewedByUsername}` : ''}{payment.reviewedAt ? ` · ${formatAuditTimestamp(payment.reviewedAt, locale)}` : ''}</p>)}
                   </div>}
 
                   {/* Right: Order-Level P&L, Delivery, bKash & Net Profit Ledger */}
-                  <div className="sm:col-span-7 border border-border rounded-[var(--radius-sm)] p-1.5 bg-bg">
+                  <div className="print-col-7 sm:col-span-7 border border-border rounded-[var(--radius-sm)] p-1.5 bg-bg">
                     <p className="font-bold text-ink uppercase text-[8px] border-b border-border pb-0.5 mb-1">
                       <LocalizedText source={"পূর্ণাঙ্গ অর্ডার হিসাব-নিকাশ ও নিট প্ল্যাটফর্ম লাভ (ORDER P&L & LEDGER SUMMARY)"} area="admin" />{" "}
                     </p>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-0.5 leading-snug">
+                    <div className="print-summary-grid grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-0.5 leading-snug">
                       <div className="flex justify-between">
                         <span className="text-muted"><LocalizedText source={"পণ্যের মোট বিক্রয়:"} area="admin" /></span>
                         <span className="font-bold text-ink">
@@ -1273,8 +1301,8 @@ export function PrintableSlipsDocument({
               )}
 
               {/* Warehouse QC Checklist, Staff Notes & 3-Role Signature Strip */}
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1 border-t border-border text-[8.5px] items-end">
-                <div className="sm:col-span-7 space-y-1">
+              <div className="print-layout-12 grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1 border-t border-border text-[8.5px] items-end">
+                <div className="print-col-7 sm:col-span-7 space-y-1">
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
                     {printConfig.checklistItemsBn.filter((chk) => chk.trim()).map((chk, idx) => (
                       <span key={idx} className="inline-flex items-center gap-1 text-ink font-medium">
@@ -1290,7 +1318,7 @@ export function PrintableSlipsDocument({
                   )}
                 </div>
 
-                <div className="sm:col-span-5 grid grid-cols-3 gap-1.5 text-center font-mono text-[8px] pt-2">
+                <div className="print-col-5 sm:col-span-5 grid grid-cols-3 gap-1.5 text-center font-mono text-[8px] pt-2">
                   <div className="border-t border-ink pt-0.5 text-muted">
                     <LocalizedText source={"প্যাকিং অফিসার"} area="admin" />{" "}
                   </div>
