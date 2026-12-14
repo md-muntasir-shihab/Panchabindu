@@ -178,6 +178,8 @@ test('AnalyticsPanel and SyncHealthPanel render cleanly via SSR', () => {
     }),
   );
   assert.ok(analyticsHtml.includes('Visitor &amp; Product Analytics'));
+  assert.ok(analyticsHtml.includes('System &amp; Security · Visitor Insights'));
+  assert.ok(analyticsHtml.includes('Consent-based · First-party'));
   assert.ok(analyticsHtml.includes('Daily Traffic &amp; Add-to-Cart Trend'));
   assert.ok(analyticsHtml.includes('Conversion funnel'));
   // Single-screen contract: the live-visitor board is a section of THIS panel, not a sibling tab.
@@ -202,10 +204,11 @@ test('AnalyticsPanel and SyncHealthPanel render cleanly via SSR', () => {
       onRefreshWorkspace: async () => {},
     }),
   );
-  assert.ok(syncHtml.includes('Sync, Connectivity Health &amp; Visitor Analytics'));
+  assert.ok(syncHtml.includes('Sync &amp; Connectivity Health'));
   assert.ok(syncHtml.includes('Connectivity &amp; Configuration'));
   assert.ok(syncHtml.includes('Google Sheets Mirror'));
-  assert.ok(syncHtml.includes('Visitor &amp; Product Analytics'));
+  assert.ok(!syncHtml.includes('Visitor &amp; Product Analytics'));
+  assert.ok(!syncHtml.includes('Visitor Analytics'));
 });
 
 

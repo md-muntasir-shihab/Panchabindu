@@ -248,20 +248,44 @@ export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideIte
       '• Automation rules default to Dry-Run and can be halted immediately via the global kill-switch.',
     ],
   },
+  visitor_analytics: {
+    titleBn: 'ভিজিটর ও পণ্য অ্যানালিটিক্স',
+    titleEn: 'Visitor & Product Analytics',
+    purposeBn: 'সম্মতিভিত্তিক স্টোরফ্রন্ট ট্রাফিক, পণ্য আগ্রহ, রূপান্তর ফানেল ও ইভেন্ট স্টোরেজ পর্যবেক্ষণ করুন।',
+    purposeEn: 'Review consent-gated storefront traffic, product interest, conversion funnel, and event storage.',
+    workflowBn: [
+      '১. আজ, ৭ দিন বা ৩০ দিনের সময়সীমা বেছে নিয়ে ভিজিটর ও অর্ডার কনভার্সন দেখুন।',
+      '২. ট্রাফিক ট্রেন্ড, শীর্ষ পণ্য, রেফারার, ডিভাইস, লোকেশন ও পিক আওয়ার বিশ্লেষণ করুন।',
+      '৩. ডাউনলোড CSV দিয়ে নির্বাচিত সময়সীমার দৈনিক ট্রাফিক এক্সপোর্ট করুন।',
+    ],
+    workflowEn: [
+      '1. Select Today, 7 days, or 30 days to review visitors and server-backed order conversion.',
+      '2. Explore traffic trends, top products, referrers, devices, geography, and peak hours.',
+      '3. Download a CSV export of daily traffic for the selected period.',
+    ],
+    rulesBn: [
+      '• ভিজিটর সম্মতি না দিলে কোনো অ্যানালিটিক্স ইভেন্ট সংগ্রহ বা তৃতীয়-পক্ষের পিক্সেল চালু হয় না।',
+      '• কনভার্সন ফানেলের অর্ডার সংখ্যা সার্ভারের অর্ডার রেকর্ড থেকে আসে।',
+    ],
+    rulesEn: [
+      '• No analytics events are collected and no third-party pixel runs before visitor consent.',
+      '• Conversion funnel order counts come from server order records.',
+    ],
+  },
   sync_health: {
-    titleBn: 'সিঙ্ক, হেলথ ও অ্যানালিটিক্স (Sync, Health & Analytics)',
-    titleEn: 'Sync, Connectivity Health & Visitor Analytics',
-    purposeBn: 'Supabase, Vercel, কুরিয়ার, স্টোরেজ, API ব্রিজের লাইভ অবস্থা যাচাই, Google Sheets ওয়ান-ওয়ে মিরর সিঙ্ক এবং সম্মতিভিত্তিক ভিজিটর ও পণ্য অ্যানালিটিক্স।',
-    purposeEn: 'Unified System & Security hub combining live infrastructure diagnostics, event storage telemetry, 8-tab Google Sheets mirror sync, and consent-gated visitor & product analytics.',
+    titleBn: 'সিঙ্ক ও কানেক্টিভিটি হেলথ',
+    titleEn: 'Sync & Connectivity Health',
+    purposeBn: 'Supabase, Vercel, কুরিয়ার, স্টোরেজ ও API ব্রিজের লাইভ অবস্থা যাচাই এবং Google Sheets ওয়ান-ওয়ে মিরর সিঙ্ক।',
+    purposeEn: 'System & Security hub for live infrastructure diagnostics, event storage telemetry, and 8-tab Google Sheets mirror sync.',
     workflowBn: [
       '১. লাইভ হেলথ ট্যাবে Supabase RPC ল্যাটেন্সি, Vercel রানটাইম, ইভেন্ট স্টোরেজ ক্যাপাসিটি, JS এরর ও Env ক্রেডেনশিয়াল অবস্থা দেখুন।',
       '২. Google Sheets সিঙ্ক ট্যাবে ইনক্রিমেন্টাল বা ফুল রিসিঙ্ক চালান, ৮-ট্যাব JSON স্ন্যাপশট ডাউনলোড করুন অথবা Code.gs ওয়েবঅ্যাপ সেটআপ করুন।',
-      '৩. অ্যানালিটিক্স ট্যাবে আজ / ৭ দিন / ৩০ দিনের ভিজিটর, শীর্ষ পণ্যের গড় ডুয়েল সময়, কনভার্সন ফানেল ও ২৪ ঘণ্টার হিটম্যাপ বিশ্লেষণ করুন।',
+      '৩. Visitor Analytics মেনু থেকে আজ / ৭ দিন / ৩০ দিনের ভিজিটর, শীর্ষ পণ্যের গড় ডুয়েল সময়, কনভার্সন ফানেল ও ২৪ ঘণ্টার হিটম্যাপ বিশ্লেষণ করুন।',
     ],
     workflowEn: [
       '1. Inspect live Supabase RPC latency, Vercel runtime, event storage cap, JS error count, and env readiness in Live Health.',
       '2. Run Incremental or Full Resync in Google Sheets Sync, download an 8-tab JSON snapshot, or copy Code.gs.',
-      '3. Switch to Visitor & Product Analytics for Today/7d/30d traffic, product dwell stats, server-backed conversion funnel, and Dhaka hourly heatmap.',
+      '3. Open Visitor Analytics from System & Security for Today/7d/30d traffic, product dwell stats, server-backed conversion funnel, and Dhaka hourly heatmap.',
     ],
     rulesBn: [
       '• ডায়াগনস্টিকে কখনোই কোনো API Key বা সিক্রেটের আসল মান দেখানো হয় না এবং গুগল শিট সিঙ্ক strictly One-Way Mirror।',

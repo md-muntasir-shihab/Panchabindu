@@ -716,68 +716,77 @@ export function CrmContactsPanel({
   // ============================================================================
   return (
     <section className="space-y-5">
-      {/* Header + Segmented Mode Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-border pb-4">
-        <div>
-          <div className="flex items-center gap-1.5">
-            <h1 className="text-lg font-bold text-ink tracking-tight">
-              {t('সিআরএম, কন্টাক্ট ডিরেক্টরি ও রিকভারি', 'CRM, Contacts Directory & Recovery')}
-            </h1>
-            <FunctionInfoBadge
-              locale={locale}
-              titleBn="সমন্বিত কাস্টমার ৩৬০ ও ঝুঁকি মডিউল"
-              termEn="CRM & Fraud Guard"
-              explanationBn="গ্রাহক ডিরেক্টরি, রিপিট বায়ার, পরিত্যক্ত কার্ট রিকভারি এবং ফ্রড ব্ল্যাকলিস্ট একত্রে পরিচালনা করে। যেকোনো গ্রাহকে ক্লিক করে A-Z ইতিহাস ও গোপনীয়তা (DSR) নিয়ন্ত্রণ দেখা যায়।"
-              explanationEn="Unifies customer 360 directory, high-risk fraud scoring (>= 60), abandoned cart WhatsApp/SMS recovery, and checkout phone blocking."
-              formula="High Risk = Fraud Score >= 60/100 (Returns + Repeated Cancellations + Blacklist)"
-              impactBn="ব্ল্যাকলিস্টেড নম্বর চেকআউট, স্মার্ট অর্ডার এন্ট্রি এবং কার্ট রিকভারিতে স্বয়ংক্রিয়ভাবে ব্লক বা সতর্ক করা হয়।"
-              impactEn="Blacklisted phones trigger immediate fraud warnings across checkout, manual order entry, and cart recovery."
-            />
+      {/* CRM workspace header and primary navigation */}
+      <header className="overflow-hidden rounded-2xl border border-border bg-surface shadow-[var(--shadow-xs)]">
+        <div className="relative isolate flex flex-col gap-4 overflow-hidden p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+          <div className="pointer-events-none absolute -right-12 -top-20 -z-10 size-56 rounded-full bg-emerald-500/10 blur-3xl" aria-hidden="true" />
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#0c3527] text-white shadow-sm">
+              <Users className="size-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-[.16em] text-muted">
+                {t('কাস্টমার ৩৬০ · সম্পর্ক ও ঝুঁকি', 'Customer 360 · Relationship & Risk')}
+              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <h1 className="text-xl font-bold tracking-tight text-ink sm:text-2xl">
+                  {t('CRM ও কাস্টমার ইন্টেলিজেন্স', 'CRM & Customer Intelligence')}
+                </h1>
+                <FunctionInfoBadge
+                  locale={locale}
+                  titleBn="সমন্বিত কাস্টমার ৩৬০ ও ঝুঁকি মডিউল"
+                  termEn="CRM & Fraud Guard"
+                  explanationBn="গ্রাহক ডিরেক্টরি, রিপিট বায়ার, পরিত্যক্ত কার্ট রিকভারি এবং ফ্রড ব্ল্যাকলিস্ট একত্রে পরিচালনা করে। যেকোনো গ্রাহকে ক্লিক করে A-Z ইতিহাস ও গোপনীয়তা (DSR) নিয়ন্ত্রণ দেখা যায়।"
+                  explanationEn="Unifies customer 360 directory, high-risk fraud scoring (>= 60), abandoned cart WhatsApp/SMS recovery, and checkout phone blocking."
+                  formula="High Risk = Fraud Score >= 60/100 (Returns + Repeated Cancellations + Blacklist)"
+                  impactBn="ব্ল্যাকলিস্টেড নম্বর চেকআউট, স্মার্ট অর্ডার এন্ট্রি এবং কার্ট রিকভারিতে স্বয়ংক্রিয়ভাবে ব্লক বা সতর্ক করা হয়।"
+                  impactEn="Blacklisted phones trigger immediate fraud warnings across checkout, manual order entry, and cart recovery."
+                />
+              </div>
+              <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted">
+                {t(
+                  'কাস্টমার, অর্ডার, পেমেন্ট, কার্ট রিকভারি ও গোপনীয়তার তথ্য একটি প্রোফাইলে দেখুন।',
+                  'Explore customer, order, payment, recovery, and privacy details in one profile.'
+                )}
+              </p>
+            </div>
           </div>
-          <p className="text-xs text-muted mt-0.5">
-            {t(
-              'যেকোনো গ্রাহকের ওপর ক্লিক করে তাঁর সম্পূর্ণ A-Z প্রোফাইল, অর্ডার, পেমেন্ট, কুরিয়ার ও গোপনীয়তা দেখুন।',
-              'Click any customer to open their full A-Z profile, orders, payments, courier details, and DSR privacy controls.'
-            )}
-          </p>
         </div>
-
-        <div
-          className="flex flex-wrap gap-1.5"
-          role="tablist"
-          aria-label={t('সিআরএম বিভাগ', 'CRM sections')}
-        >
-          {(
-            [
-              ['directory', t('সকল কাস্টমার', 'Customers'), unifiedContacts.length],
-              ['abandoned', t('পরিত্যক্ত কার্ট', 'Abandoned Carts'), pendingCarts.length],
-              ['blacklist', t('ব্ল্যাকলিস্ট', 'Blacklist'), blacklistEntries.length],
-            ] as const
-          ).map(([id, label, count]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={subTab === id}
-              onClick={() => setSubTab(id)}
-              className={`min-h-[44px] px-3.5 rounded-[var(--radius-md)] text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
-                subTab === id
-                  ? 'bg-ink text-bg border-ink'
-                  : 'bg-surface text-ink border-border hover:bg-bg'
-              }`}
-            >
-              {label}{' '}
-              <span className="tabular-nums opacity-75">
-                ({formatLocaleNumber(count, locale)})
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
+        <nav className="overflow-x-auto border-t border-border bg-bg/70 px-2 py-2" aria-label={t('সিআরএম বিভাগ', 'CRM sections')}>
+          <div role="tablist" className="flex min-w-max gap-1.5">
+            {(
+              [
+                ['directory', t('কাস্টমার ডিরেক্টরি', 'Customers'), unifiedContacts.length],
+                ['abandoned', t('কার্ট রিকভারি', 'Cart Recovery'), pendingCarts.length],
+                ['blacklist', t('ব্ল্যাকলিস্ট', 'Blacklist'), blacklistEntries.length],
+              ] as const
+            ).map(([id, label, count]) => {
+              const active = subTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSubTab(id)}
+                  className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-3.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink sm:text-sm ${
+                    active ? 'bg-[#0c3527] text-white shadow-sm' : 'text-muted hover:bg-surface hover:text-ink'
+                  }`}
+                >
+                  {label}
+                  <span className={`rounded-full px-2 py-0.5 font-mono text-[10px] tabular-nums ${active ? 'bg-white/15 text-white' : 'bg-surface text-muted'}`}>
+                    {formatLocaleNumber(count, locale)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      </header>
 
       {/* 5-Metric Hairline KPI Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 border border-border rounded-[var(--radius-md)] bg-surface divide-y md:divide-y-0 md:divide-x divide-border">
-        <div className="p-3.5 sm:p-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+        <div className="rounded-2xl border border-border bg-surface p-3.5 shadow-[var(--shadow-xs)] transition-shadow hover:shadow-[var(--shadow-sm)] sm:p-4">
           <div className="flex items-center justify-between text-xs text-muted">
             <span>{t('মোট কাস্টমার', 'Total Customers')}</span>
             <Users className="w-4 h-4" aria-hidden="true" />
@@ -786,7 +795,7 @@ export function CrmContactsPanel({
             {formatLocaleNumber(unifiedContacts.length, locale)}
           </p>
         </div>
-        <div className="p-3.5 sm:p-4">
+        <div className="rounded-2xl border border-border bg-surface p-3.5 shadow-[var(--shadow-xs)] transition-shadow hover:shadow-[var(--shadow-sm)] sm:p-4">
           <div className="flex items-center justify-between text-xs text-muted">
             <span>{t('রিপিট কাস্টমার', 'Repeat Buyers')}</span>
             <UserCheck className="w-4 h-4" aria-hidden="true" />
@@ -795,7 +804,7 @@ export function CrmContactsPanel({
             {formatLocaleNumber(repeatCount, locale)}
           </p>
         </div>
-        <div className="p-3.5 sm:p-4">
+        <div className="rounded-2xl border border-border bg-surface p-3.5 shadow-[var(--shadow-xs)] transition-shadow hover:shadow-[var(--shadow-sm)] sm:p-4">
           <div className="flex items-center justify-between text-xs text-muted">
             <span>{t('উচ্চ ঝুঁকি (৬০+)', 'High Risk (60+)')}</span>
             <ShieldAlert className="w-4 h-4 text-danger" aria-hidden="true" />
@@ -804,7 +813,7 @@ export function CrmContactsPanel({
             {formatLocaleNumber(highRiskCount, locale)}
           </p>
         </div>
-        <div className="p-3.5 sm:p-4">
+        <div className="rounded-2xl border border-border bg-surface p-3.5 shadow-[var(--shadow-xs)] transition-shadow hover:shadow-[var(--shadow-sm)] sm:p-4">
           <div className="flex items-center justify-between text-xs text-muted">
             <span>{t('অপেক্ষমাণ কার্ট', 'Pending Carts')}</span>
             <ShoppingCart className="w-4 h-4 text-warning" aria-hidden="true" />
@@ -816,7 +825,7 @@ export function CrmContactsPanel({
             {formatPoishaToBdt(pendingCartValuePoisha, locale)}
           </p>
         </div>
-        <div className="p-3.5 sm:p-4 col-span-2 md:col-span-1">
+        <div className="rounded-2xl border border-border bg-surface p-3.5 shadow-[var(--shadow-xs)] transition-shadow hover:shadow-[var(--shadow-sm)] sm:p-4">
           <div className="flex items-center justify-between text-xs text-muted">
             <span>{t('মোট গ্রাহক ব্যয়', 'Lifetime Revenue')}</span>
             <TrendingUp className="w-4 h-4 text-success" aria-hidden="true" />
@@ -1188,7 +1197,7 @@ export function CrmContactsPanel({
       {subTab === 'abandoned' && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-border bg-surface p-2 shadow-[var(--shadow-xs)] text-xs">
               {(
                 [
                   ['all', t('সব', 'All'), abandonedCarts.length],
@@ -1201,7 +1210,7 @@ export function CrmContactsPanel({
                   type="button"
                   onClick={() => setCartFilter(key)}
                   aria-pressed={cartFilter === key}
-                  className={`min-h-[44px] lg:min-h-[40px] px-3 rounded-[var(--radius-md)] border transition-colors ${
+                  className={`min-h-[44px] lg:min-h-[40px] px-3 rounded-xl border transition-colors ${
                     cartFilter === key
                       ? 'border-ink bg-ink text-bg font-medium'
                       : 'border-border bg-surface text-muted hover:text-ink'
@@ -1234,7 +1243,7 @@ export function CrmContactsPanel({
               )}
             />
           ) : (
-            <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-surface">
+            <div className="space-y-3">
               {filteredCarts.map((cart) => {
                 const cartNormPhone = toNormalizedPhone(cart.customerPhone);
                 const blEntry = blacklistedPhones[cartNormPhone];
@@ -1242,9 +1251,9 @@ export function CrmContactsPanel({
                 return (
                   <div
                     key={cart.cartId}
-                    className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                    className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-xs)] transition-shadow hover:shadow-[var(--shadow-sm)] md:flex-row md:items-center"
                   >
-                    <div className="space-y-1 min-w-0">
+                    <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
@@ -1371,7 +1380,7 @@ export function CrmContactsPanel({
           </div>
 
           {isSuperAdmin && (
-            <div className="border border-border rounded-[var(--radius-md)] bg-surface p-4">
+            <div className="rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-xs)]">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -1423,14 +1432,14 @@ export function CrmContactsPanel({
               )}
             />
           ) : (
-            <div className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-surface">
+            <div className="space-y-3">
               {filteredBlacklistEntries.map(([phone, entry]) => {
                 const norm = toNormalizedPhone(phone);
                 const matchedContact = contactByPhone.get(norm);
                 return (
                   <div
                     key={phone}
-                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-xs)] transition-shadow hover:shadow-[var(--shadow-sm)] sm:flex-row sm:items-center"
                   >
                     <div className="space-y-1">
                       <div className="flex flex-wrap items-center gap-2">

@@ -80,6 +80,7 @@ import {
   Filter,
   ArrowUpRight,
   Activity,
+  BarChart3,
   ShieldAlert,
   Eye,
   EyeOff,
@@ -176,6 +177,9 @@ const MessagingHubPanel = lazyWithRetry(() =>
 );
 const SyncHealthPanel = lazyWithRetry(() =>
   import('./sync-health-panel').then((m) => ({ default: m.SyncHealthPanel })),
+);
+const AnalyticsPanel = lazyWithRetry(() =>
+  import('./analytics-panel').then((m) => ({ default: m.AnalyticsPanel })),
 );
 const Courier360AndRatesPanel = lazyWithRetry(() =>
   import('./courier-and-escrow-panel').then((m) => ({ default: m.Courier360AndRatesPanel })),
@@ -401,7 +405,7 @@ const ADMIN_NAV_GROUPS: Array<{ id: string; bn: string; en: string; keys: AdminT
   { id: 'vendors', bn: 'ভেন্ডরস', en: 'Vendors', keys: ['vendors'] },
   { id: 'finance', bn: 'ফাইন্যান্স', en: 'Finance', keys: ['finance_product360'] },
   { id: 'operations', bn: 'সিআরএম ও মেসেজিং', en: 'CRM & Messaging', keys: ['crm_contacts', 'messaging_hub'] },
-  { id: 'settings', bn: 'সিস্টেম ও নিরাপত্তা', en: 'System & Security', keys: ['sync_health', 'phase5_readiness', 'users_and_rbac', 'control_center'] },
+  { id: 'settings', bn: 'সিস্টেম ও নিরাপত্তা', en: 'System & Security', keys: ['sync_health', 'visitor_analytics', 'phase5_readiness', 'users_and_rbac', 'control_center'] },
 ];
 
 /**
@@ -2408,7 +2412,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       }
       case 'executive_module': {
         if (target.module === 'vendor') setVendorsSubTab('overview');
-        setActiveTab(({ analytics: 'sync_health', courier: 'courier_360', vendor: 'vendors', customers: 'crm_contacts', notifications: 'control_center', security: 'users_and_rbac' } as const)[target.module]);
+        setActiveTab(({ analytics: 'visitor_analytics', courier: 'courier_360', vendor: 'vendors', customers: 'crm_contacts', notifications: 'control_center', security: 'users_and_rbac' } as const)[target.module]);
         break;
       }
       case 'queue':
@@ -2761,11 +2765,20 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         },
         {
           key: 'sync_health',
-          labelBn: 'সিঙ্ক, হেলথ ও অ্যানালিটিক্স',
-          labelEn: 'Sync, Health & Analytics',
-          fullLabelBn: 'লাইভ হেলথ, Google Sheets সিঙ্ক ও অ্যানালিটিক্স',
-          fullLabelEn: 'Live Health, Google Sheets Sync & Analytics',
+          labelBn: 'সিঙ্ক ও হেলথ',
+          labelEn: 'Sync & Health',
+          fullLabelBn: 'লাইভ হেলথ ও Google Sheets সিঙ্ক',
+          fullLabelEn: 'Live Health & Google Sheets Sync',
           icon: <Activity className="w-4 h-4 shrink-0" aria-hidden="true" />,
+          hidden: !isSuperAdmin,
+        },
+        {
+          key: 'visitor_analytics',
+          labelBn: 'ভিজিটর অ্যানালিটিক্স',
+          labelEn: 'Visitor Analytics',
+          fullLabelBn: 'ভিজিটর ও পণ্য অ্যানালিটিক্স',
+          fullLabelEn: 'Visitor & Product Analytics',
+          icon: <BarChart3 className="w-4 h-4 shrink-0" aria-hidden="true" />,
           hidden: !isSuperAdmin,
         },
       ],
@@ -4556,12 +4569,16 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           <SyncHealthPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
-            initialSubTab={dashboardEntry?.kind === 'executive_module' && dashboardEntry.module === 'analytics' ? 'analytics' : undefined}
             sheetsSyncHistory={snapshot.sheetsSyncHistory ?? []}
-            products={products}
-            orders={orders}
             onRefreshWorkspace={fetchWorkspace}
+            onOpenAnalytics={() => setActiveTab('visitor_analytics')}
           />
+          </React.Suspense>
+        )}
+
+        {activeTab === 'visitor_analytics' && isSuperAdmin && (
+          <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
+            <AnalyticsPanel locale={locale} isSuperAdmin={isSuperAdmin} products={products} orders={orders} />
           </React.Suspense>
         )}
 

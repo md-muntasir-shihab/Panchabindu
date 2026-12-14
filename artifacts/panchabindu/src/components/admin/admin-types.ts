@@ -11,6 +11,7 @@ export type AdminTabKey =
   | 'crm_contacts'
   | 'messaging_hub'
   | 'sync_health'
+  | 'visitor_analytics'
   | 'control_center'
   | 'users_and_rbac'
   | 'phase5_readiness';

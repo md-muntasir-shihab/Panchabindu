@@ -3,6 +3,8 @@
 import * as React from 'react';
 import {
   Check,
+  ChevronDown,
+  ShoppingBag,
   Download,
   ExternalLink,
   MessageSquare,
@@ -427,6 +429,67 @@ export function OrdersGridMinimal({
     return null;
   };
 
+  const editableStatuses = (status: OrderStatus | undefined): OrderStatus[] => {
+    if (!status) return [];
+    const options = new Set<OrderStatus>([status, ...getAllowedSecondaryStatuses(status)]);
+    const primaryNext: Partial<Record<OrderStatus, OrderStatus>> = {
+      pending_confirmation: 'confirmed',
+      confirmed: 'packed',
+      packed: 'shipped',
+      shipped: 'out_for_delivery',
+      out_for_delivery: 'delivered',
+    };
+    const next = primaryNext[status];
+    if (next) options.add(next);
+    if (status === 'return_initiated') options.add('returned');
+    return [...options];
+  };
+
+  const updateOrderStatusFromSelect = (ord: MinimalOrderRow, nextStatus: OrderStatus) => {
+    if (!ord.orderNo || !ord.status || nextStatus === ord.status) return;
+    // Keep courier booking/handover steps in their existing guided sheets.
+    if (ord.status === 'packed' && nextStatus === 'shipped') {
+      onOpenDispatch(ord, 'ship');
+      return;
+    }
+    if (ord.status === 'shipped' && nextStatus === 'out_for_delivery') {
+      onOpenDispatch(ord, 'out_for_delivery');
+      return;
+    }
+    onUpdateStatus([ord.orderNo], nextStatus);
+  };
+
+  const renderStatusDropdown = (ord: MinimalOrderRow, isBusy: boolean) => {
+    const statusMeta = ord.status ? ORDER_STATUS_META[ord.status] : null;
+    if (isVendor || !ord.status || !ord.orderNo) {
+      return (
+        <p className={`text-[11px] font-semibold ${getStatusToneClass(ord.status)}`}>
+          {statusMeta ? (bn ? statusMeta.bn : statusMeta.en) : ord.status ?? '—'}
+        </p>
+      );
+    }
+    return (
+      <label className="block min-w-0 space-y-1">
+        <span className="sr-only">{bn ? `অর্ডার ${ord.orderNo}-এর অবস্থা` : `Status for order ${ord.orderNo}`}</span>
+        <span className="relative block">
+          <select
+            value={ord.status}
+            disabled={isBusy}
+            aria-label={bn ? `অর্ডার ${ord.orderNo}-এর অবস্থা` : `Status for order ${ord.orderNo}`}
+            onChange={(event) => updateOrderStatusFromSelect(ord, event.target.value as OrderStatus)}
+            className={`min-h-10 w-full appearance-none rounded-xl border border-border bg-surface py-2 pl-3 pr-9 text-xs font-semibold shadow-[var(--shadow-xs)] transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-wait disabled:opacity-60 ${getStatusToneClass(ord.status)}`}
+          >
+            {editableStatuses(ord.status).map((status) => {
+              const meta = ORDER_STATUS_META[status];
+              return <option key={status} value={status}>{bn ? meta.bn : meta.en}</option>;
+            })}
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
+        </span>
+      </label>
+    );
+  };
+
   const renderRiskStatus = (ord: MinimalOrderRow, layout: 'card' | 'table') => {
     const risk = resolveOrderRiskSummary(ord);
     const RiskIcon =
@@ -488,9 +551,12 @@ export function OrdersGridMinimal({
 
   return (
     <section className="space-y-4">
-      {/* 1. Minimalist Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-        <div className="flex items-center gap-2">
+      {/* 1. Orders workspace header */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-xs)] sm:p-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#0c3527] text-white shadow-sm"><ShoppingBag className="size-5" aria-hidden="true" /></span>
+          <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-lg sm:text-xl font-bold text-ink tracking-tight">
             {bn ? 'অর্ডার ম্যানেজমেন্ট' : 'Orders'}
           </h1>
@@ -503,13 +569,12 @@ export function OrdersGridMinimal({
             impactBn="প্রতি ধাপের পরিবর্তন স্টক, কুরিয়ার COD ও ভেন্ডর এসক্রো ব্যালেন্সে স্বয়ংক্রিয়ভাবে হিসাব হয়।"
             impactEn="Each transition automatically updates inventory reservation, courier COD, and vendor escrow balances."
           />
-          <span className="text-xs text-muted tabular-nums">
+          </div>
+          <span className="mt-1 inline-flex items-center rounded-full border border-border bg-bg px-2.5 py-1 text-[11px] font-mono font-semibold tabular-nums text-muted">
             {formatLocaleNumber(filteredOrders.length, locale)}
-            {filteredOrders.length !== orders.length
-              ? ` / ${formatLocaleNumber(orders.length, locale)}`
-              : ''}{' '}
-            {bn ? 'টি' : 'total'}
+            {filteredOrders.length !== orders.length ? ` / ${formatLocaleNumber(orders.length, locale)}` : ''} {bn ? 'টি অর্ডার' : 'orders'}
           </span>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -579,7 +644,7 @@ export function OrdersGridMinimal({
         <div
           role="tablist"
           aria-label={bn ? 'অর্ডার ধাপ' : 'Order stages'}
-          className="flex items-center gap-1 overflow-x-auto border-b border-border"
+          className="flex items-center gap-1.5 overflow-x-auto rounded-xl border border-border bg-bg/70 p-1.5"
         >
           {STAGE_TABS.map((tab) => {
             const active = stageFilter === tab.key;
@@ -591,14 +656,12 @@ export function OrdersGridMinimal({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onStageFilterChange(tab.key)}
-                className={`min-h-[44px] md:min-h-[36px] px-3 py-2 text-xs whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-                  active
-                    ? 'border-ink text-ink font-semibold'
-                    : 'border-transparent text-muted hover:text-ink font-medium'
+                className={`min-h-[40px] px-3 rounded-lg text-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-2 ${
+                  active ? 'bg-[#0c3527] text-white font-semibold shadow-sm' : 'text-muted hover:bg-surface hover:text-ink font-medium'
                 }`}
               >
                 <span>{bn ? tab.labelBn : tab.labelEn}</span>
-                <span className="tabular-nums text-[11px] opacity-75">
+                <span className={`rounded-full px-2 py-0.5 tabular-nums text-[10px] ${active ? 'bg-white/15 text-white' : 'bg-surface text-muted'}`}>
                   {formatLocaleNumber(count, locale)}
                 </span>
               </button>
@@ -752,7 +815,7 @@ export function OrdersGridMinimal({
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2 items-end rounded-[var(--radius-md)] border border-border bg-bg p-3">
+      <div className="flex flex-wrap gap-2 items-end rounded-2xl border border-border bg-surface p-3 shadow-[var(--shadow-xs)]">
         <label className="text-xs font-semibold text-ink">{bn ? 'অর্ডারের তারিখ (বাংলাদেশ সময়)' : 'Order date (Bangladesh time)'}<input type="date" value={orderDate} onChange={(event) => onOrderDateChange(event.target.value)} className="block mt-1 min-h-[40px] border border-border rounded px-2 bg-bg text-ink" /></label>
         {orderPeriod && <p className="text-xs text-muted">{bn ? 'অর্ডারের সময়সীমা' : 'Order placement range'}: <bdi>{orderPeriod.start} → {orderPeriod.end}</bdi></p>}
         <button type="button" onClick={toggleSelectAll} className="min-h-[40px] px-3 rounded border border-border text-xs font-semibold">{allVisibleSelected ? (bn ? 'দৃশ্যমান নির্বাচন বাতিল' : 'Deselect visible') : (bn ? 'দিনের অর্ডার নির্বাচন' : 'Select visible orders')}</button>
@@ -780,7 +843,6 @@ export function OrdersGridMinimal({
               const isBusy = Boolean(ord.orderNo && pendingActionOrderNos.includes(ord.orderNo));
               const payment = paymentForOrder(ord);
               const tracking = resolveOrderTrackingDisplay(ord, locale);
-              const statusMeta = ord.status ? ORDER_STATUS_META[ord.status] : null;
               const canEditCourier =
                 !isVendor &&
                 Boolean(ord.status) &&
@@ -792,7 +854,7 @@ export function OrdersGridMinimal({
                 <React.Fragment key={ord.id ?? orderNo}>
                 {first && dayControls(date, index, count, rows)}
                 {(dayOpen[date] ?? index === 0) && <article
-                  className="p-3.5 border border-border rounded-[var(--radius-md)] bg-bg space-y-3 text-xs"
+                  className="rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-xs)] space-y-3 text-xs transition-shadow hover:shadow-[var(--shadow-sm)]"
                 >
                   {/* Card Top: Order No + Status */}
                   <div className="flex items-start justify-between gap-2">
@@ -813,17 +875,7 @@ export function OrdersGridMinimal({
                         {ord.districtNameBn ? ` · ${ord.districtNameBn}` : ''}
                       </p>
                     </div>
-                    <span
-                      className={`text-[11px] font-semibold whitespace-nowrap ${getStatusToneClass(
-                        ord.status
-                      )}`}
-                    >
-                      {statusMeta
-                        ? bn
-                          ? statusMeta.bn
-                          : statusMeta.en
-                        : ord.status}
-                    </span>
+                    <div className="w-40 max-w-[45%] shrink-0">{renderStatusDropdown(ord, isBusy)}</div>
                   </div>
 
                   {/* Risk Status Badge */}
@@ -878,10 +930,10 @@ export function OrdersGridMinimal({
                       <button
                         type="button"
                         onClick={() => onOpenMfs(ord)}
-                        className={`text-[11px] font-semibold underline cursor-pointer text-left ${
+                        className={`inline-flex min-h-10 items-center rounded-lg border px-3 text-[11px] font-semibold transition-colors cursor-pointer text-left ${
                           payment.hasPendingVerification
-                            ? 'text-amber-700 dark:text-amber-400'
-                            : 'text-ink'
+                            ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300'
+                            : 'border-border bg-surface text-ink hover:border-ink'
                         }`}
                       >
                         {payment.hasPendingVerification
@@ -993,7 +1045,7 @@ export function OrdersGridMinimal({
           </div>
 
           {/* Desktop Streamlined 5-Column Table */}
-          <div className="hidden lg:block border border-border rounded-[var(--radius-md)] bg-bg">
+          <div className="hidden lg:block overflow-hidden rounded-2xl border border-border bg-surface shadow-[var(--shadow-xs)]">
             <div tabIndex={0} role="region" className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
@@ -1078,10 +1130,10 @@ export function OrdersGridMinimal({
                           locale={locale}
                           titleBn="অর্ডারের বর্তমান অবস্থা ও পরবর্তী ধাপ"
                           termEn="Status & Next Step CTA"
-                          explanationBn="অর্ডারটি এখন কোন ধাপে আছে তা দেখায় এবং তার ঠিক নিচেই পরবর্তী বৈধ ধাপে নেওয়ার এক-ক্লিক অ্যাকশন বাটন (যেমন: কনফার্ম করুন → প্যাকড করুন → কুরিয়ার ও শিপ → ডেলিভারড) দেয়।"
-                          explanationEn="Displays current order status and provides a one-click button to advance the order to its next valid lifecycle stage."
-                          whereItWorksBn="অর্ডার গ্রিড, স্টক রিজার্ভেশন এবং ভেন্ডর এসক্রো লেজারের সাথে সরাসরি সংযুক্ত।"
-                          onOffBehaviorBn="বাটনে ক্লিক করলে অর্ডার পরবর্তী ধাপে চলে যায়: Confirmed হলে ভেন্ডর এসক্রো Pending হয়, Shipped করতে কুরিয়ার শিট খোলে, আর Delivered হলে ভেন্ডরের টাকা ৭ দিনের রিটার্ন-হোল্ডে (Locked) জমা হয়।"
+                          explanationBn="বর্তমান অবস্থা ড্রপডাউন থেকে অনুমোদিত পরবর্তী স্ট্যাটাস বেছে নেওয়া যায়। নিচের Next Step বাটনটি আগের মতোই গাইডেড কনফার্ম, প্যাকিং, কুরিয়ার ও ডেলিভারি কাজ চালায়।"
+                          explanationEn="Choose an allowed next status from the dropdown, or use the Next Step button for the existing guided confirm, packing, courier, and delivery workflow."
+                          whereItWorksBn="স্ট্যাটাস ড্রপডাউন, অর্ডার গ্রিড, স্টক রিজার্ভেশন, পেমেন্ট হিসাব এবং ভেন্ডর এসক্রো লেজার একসাথে সংযুক্ত।"
+                          onOffBehaviorBn="ড্রপডাউনে শুধু বর্তমান অবস্থা থেকে অনুমোদিত ধাপগুলো থাকে। কুরিয়ার বুকিং বা হস্তান্তরের ধাপ বেছে নিলে আগের কুরিয়ার শিট খোলে; অন্য পরিবর্তনগুলো আগের সার্ভার-ভ্যালিডেটেড আপডেট ব্যবহার করে।"
                           impactBn="ভুল ধাপে অর্ডার চলে যাওয়া রোধ করে এবং প্রতিটি স্ট্যাটাস পরিবর্তনের সাথে স্টক ও হিসাব স্বয়ংক্রিয়ভাবে মিলিয়ে নেয়।"
                         />
                       </span>
@@ -1111,9 +1163,6 @@ export function OrdersGridMinimal({
                     );
                     const payment = paymentForOrder(ord);
                     const tracking = resolveOrderTrackingDisplay(ord, locale);
-                    const statusMeta = ord.status
-                      ? ORDER_STATUS_META[ord.status]
-                      : null;
                     const canEditCourier =
                       !isVendor &&
                       Boolean(ord.status) &&
@@ -1250,7 +1299,7 @@ export function OrdersGridMinimal({
 
                         {/* Column 3: Minimalist Payment Breakdown */}
                         <td className="py-3.5 px-3">
-                          <div className="space-y-1 tabular-nums max-w-[200px]">
+                          <div className="max-w-[220px] space-y-1.5 rounded-xl border border-border bg-bg/70 p-2.5 tabular-nums">
                             <div className="flex items-baseline justify-between gap-3">
                               <span className="text-[11px] text-muted">
                                 {bn ? 'মোট' : 'Total'}
@@ -1298,7 +1347,7 @@ export function OrdersGridMinimal({
                               <button
                                 type="button"
                                 onClick={() => onOpenMfs(ord)}
-                                className="block text-[11px] font-medium text-amber-700 dark:text-amber-400 hover:underline pt-0.5 cursor-pointer text-left"
+                                className="inline-flex min-h-9 items-center rounded-lg border border-amber-300 bg-amber-50 px-2.5 text-[11px] font-semibold text-amber-800 transition-colors hover:bg-amber-100 cursor-pointer text-left dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
                               >
                                 {bn
                                   ? `বিকাশ যাচাই বাকি (${payment.trxId ?? 'TrxID'})`
@@ -1316,7 +1365,7 @@ export function OrdersGridMinimal({
                                 <button
                                   type="button"
                                   onClick={() => onOpenMfs(ord)}
-                                  className="block text-[11px] text-muted hover:text-ink underline pt-0.5 cursor-pointer text-left"
+                                  className="inline-flex min-h-9 items-center rounded-lg border border-border bg-surface px-2.5 text-[11px] font-medium text-ink transition-colors hover:border-ink cursor-pointer text-left"
                                 >
                                   {bn ? '+ বিকাশ / অগ্রিম যাচাই' : '+ Verify bKash / advance'}
                                 </button>
@@ -1340,19 +1389,9 @@ export function OrdersGridMinimal({
 
                         {/* Column 5: Status & Next Step */}
                         <td className="py-3.5 px-3">
-                          <div className="space-y-1.5">
-                            <p
-                              className={`text-[11px] font-semibold ${getStatusToneClass(
-                                ord.status
-                              )}`}
-                            >
-                              {statusMeta
-                                ? bn
-                                  ? statusMeta.bn
-                                  : statusMeta.en
-                                : ord.status}
-                            </p>
-                            {renderPrimaryAction(ord, isBusy, tracking)}
+                          <div className="min-w-[156px] space-y-2 rounded-xl border border-border bg-bg/60 p-2.5">
+                            {renderStatusDropdown(ord, isBusy)}
+                            <div className="min-h-9">{renderPrimaryAction(ord, isBusy, tracking)}</div>
                           </div>
                         </td>
 
