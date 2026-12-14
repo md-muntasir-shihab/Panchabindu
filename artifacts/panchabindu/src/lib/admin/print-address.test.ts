@@ -32,3 +32,8 @@ test('routing hint omits City/Zone phrases already present as complete address w
   assert.equal(formatPrintAddressRouteHint('House 2, Road 1', ['Dhaka', 'Dhanmondi']), 'Dhaka → Dhanmondi');
   assert.equal(formatPrintAddressRouteHint('Dhakkamara, House 2', ['Dhaka']), 'Dhaka', 'substring matches must not hide distinct locality names');
 });
+
+test('repeated comma-separated street fragments are removed without deleting distinct house and road details', () => {
+  assert.equal(formatPrintAddress({ streetAddress: 'House 12, Road 5, ঢাকা, ১২০৫, ঢাকা, 1205', districtNameBn: 'ঢাকা', postCode: '1205' }), 'House 12, Road 5, ঢাকা, ১২০৫');
+  assert.equal(formatPrintAddress({ streetAddress: 'Road 5, Road 50, Dhaka, Dhakkamara' }), 'Road 5, Road 50, Dhaka, Dhakkamara');
+});

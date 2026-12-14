@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
-import { buildInvoicePage1Pdf, buildStickerQrPayload, toBanglaDigitString } from './invoice-page1';
+import { buildInvoicePage1Pdf, buildStickerQrPayload, toBanglaDigitString, formatInvoiceAddress } from './invoice-page1';
 
 const baseInput = () => ({
   orderNo: 'PB-261208-0014',
@@ -380,4 +380,28 @@ test('invoice and detachable sticker show the real order number and Dhaka order 
   assert.ok(lines.some((event) => event.label === 'header-date' && event.text.includes('৯')));
   assert.ok(normalized((sticker.order ?? []).join('')).includes(input.orderNo));
   assert.ok((sticker.date ?? []).join('').includes('৯'));
+});
+
+
+test('customer invoice prints the complete address and avoids repeated locality, postcode and landmark', () => {
+  const input = baseInput().address;
+  const result = formatInvoiceAddress({ ...input, streetAddress: 'বাড়ি ১২, ধানমন্ডি, ঢাকা ১২০৫, মসজিদের পাশে', landmark: 'মসজিদের পাশে', postOffice: '' });
+  assert.equal(result.address, 'বাড়ি ১২, ধানমন্ডি, ঢাকা ১২০৫, মসজিদের পাশে, লেক সার্কাস');
+  assert.equal(result.landmark, '');
+  const distinct = formatInvoiceAddress(input);
+  assert.ok(distinct.address.includes('বাড়ি ১২, রোড ৫'));
+  assert.equal(distinct.landmark, 'মসজিদের পাশে');
+});
+
+test('invoice and sticker remove repeated comma-separated street fragments', async () => {
+  const input = baseInput();
+  input.address.streetAddress = 'Road 5, ঢাকা, ১২০৫, ঢাকা, 1205';
+  input.address.landmark = '';
+  input.address.postOffice = '';
+  const address = formatInvoiceAddress(input.address).address;
+  assert.equal((address.match(/ঢাকা/g) ?? []).length, 1);
+  assert.equal((address.match(/১২০৫/g) ?? []).length, 1);
+  const sticker: Record<string, string[]> = {};
+  await buildInvoicePage1Pdf(input, { observeStickerLine: (field, text) => (sticker[field] ??= []).push(text) });
+  assert.equal((sticker.street?.join('').match(/ঢাকা/g) ?? []).length, 1);
 });

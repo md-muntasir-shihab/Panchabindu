@@ -134,6 +134,10 @@ export interface InternalSlipPart3AccountingSummaryDTO {
   grossPlatformMarginPoisha: Poisha;
   estimatedVatOnMarginPoisha: Poisha;
   netPlatformRetainedProfitPoisha: Poisha;
+  netMerchandiseSalesPoisha?: Poisha;
+  additionalChargePoisha?: Poisha;
+  actualCourierCostPoisha?: Poisha | null;
+  actualNetProfitPoisha?: Poisha | null;
   vendorSplitBreakdown: Array<{
     vendorCode: string;
     vendorNameBn: string;
@@ -164,7 +168,7 @@ export interface InternalSlipPart3DTO {
   paymentMethod?: string;
   paymentStatus?: string;
   manualPaymentTrxId?: string | null;
-  paymentSubmissions?: Array<{ trxId: string; provider?: string; amountPoisha: number; status: string; reviewNote?: string | null }>;
+  paymentSubmissions?: Array<{ trxId: string; provider?: string; amountPoisha: number; status: string; reviewNote?: string | null; submittedAt?: string; reviewedAt?: string | null; reviewedByUsername?: string | null }>;
   customerName?: string;
   customerPhone?: string;
   customerFullAddressBn?: string;

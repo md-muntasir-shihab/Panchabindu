@@ -247,7 +247,8 @@ export async function buildSingleOrderPdf(
       design,
       logoPng,
       courierLogoPng,
-      requireExactlyTwoPages: copy === 'full',
+      // Keep all recorded fields legible on continuation pages instead of rejecting dense orders.
+      requireExactlyTwoPages: false,
     });
   } catch (error) {
     if (error instanceof PrintPageCountError) throw new PrintLayoutOverflowError(error.actualPageCount);
@@ -351,7 +352,7 @@ export async function buildBulkOrderPdf(
     batchNumber: input.batchNumber ?? 1,
     separateOnly: input.separateOnly,
     copy: input.copy,
-    requireExactlyTwoPages: input.copy === 'full',
+    requireExactlyTwoPages: false,
     reprintSeqByOrderNo: input.reprintSeqByOrderNo,
     design,
     logoPng,

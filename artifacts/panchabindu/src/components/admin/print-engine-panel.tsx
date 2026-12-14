@@ -39,7 +39,7 @@ import type {
 import type { OrderPackagingRecord } from '@/types/domain';
 export type PackagingRecordUI = OrderPackagingRecord;
 import { formatPoishaToBdt } from '@/lib/money';
-import { formatPrintAddress, formatPrintAddressRouteHint } from '@/lib/admin/print-address';
+import { formatPrintAddress, formatPrintAddressRouteHint, printAddressContains } from '@/lib/admin/print-address';
 import type { PublicSafeSiteSettingsDTO } from '@/lib/db/repository';
 import { safeStoreUrl } from '@/lib/storefront/storefront-config';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
@@ -621,14 +621,8 @@ export function PrintableSlipsDocument({
           upazilaNameBn: localizedField(p12, 'upazilaNameBn', locale),
         };
         const address = formatPrintAddress(addressFields);
-        const invoiceAddress = visibleParts[1]
-          ? formatPrintAddress({
-              recipientArea: p12.recipientArea,
-              upazilaNameBn: addressFields.upazilaNameBn,
-              districtNameBn: addressFields.districtNameBn,
-              postCode: p12.postCode,
-            })
-          : address;
+        const invoiceAddress = address;
+        const uniqueLandmark = p12.landmark && !printAddressContains(address, p12.landmark) ? p12.landmark : '';
         const uniquePathaoRoute = formatPrintAddressRouteHint(address, [p12.recipientCity, p12.recipientZone]);
         const totalWeightGrams = p12.totalWeightGrams ?? 0;
         const p3 = isSuperAdmin ? slip.internalPart3 : null;
@@ -695,11 +689,6 @@ export function PrintableSlipsDocument({
                   </p>
                   <div className="print-delivery-summary rounded-md border-l-2 px-2 py-1.5">
                     <p className="text-ink text-[10px] leading-snug font-medium">{invoiceAddress}</p>
-                    {visibleParts[1] && address && (
-                      <p className="print-address-note mt-1 text-[8.5px] leading-snug">
-                        {locale === 'bn' ? 'পূর্ণ ঠিকানা পার্ট ২ স্টিকারে দেখুন' : 'Full delivery address is on the Part 2 label'}
-                      </p>
-                    )}
                   </div>
                   {totalWeightGrams > 0 && (
                     <p className="font-mono text-[9px] text-muted">
@@ -709,9 +698,9 @@ export function PrintableSlipsDocument({
                   {p12.specialInstruction && (
                     <p className="text-ink whitespace-pre-wrap"><strong>{locale === 'bn' ? 'নির্দেশনা: ' : 'Instructions: '}</strong>{p12.specialInstruction}</p>
                   )}
-                  {p12.landmark && (
+                  {uniqueLandmark && (
                     <p className="text-muted text-[9.5px]">
-                      <LocalizedText source={"ল্যান্ডমার্ক:"} area="admin" />{" "}{p12.landmark}
+                      <LocalizedText source={"ল্যান্ডমার্ক:"} area="admin" />{" "}{uniqueLandmark}
                     </p>
                   )}
                 </div>
@@ -890,9 +879,9 @@ export function PrintableSlipsDocument({
                   {p12.specialInstruction && (
                     <p className="text-ink whitespace-pre-wrap"><strong>{locale === 'bn' ? 'নির্দেশনা: ' : 'Instructions: '}</strong>{p12.specialInstruction}</p>
                   )}
-                  {p12.landmark && (
+                  {uniqueLandmark && (
                     <p className="text-muted text-[9.5px]">
-                      <LocalizedText source={"ল্যান্ডমার্ক:"} area="admin" />{" "}{p12.landmark}
+                      <LocalizedText source={"ল্যান্ডমার্ক:"} area="admin" />{" "}{uniqueLandmark}
                     </p>
                   )}
                 </div>
@@ -924,6 +913,9 @@ export function PrintableSlipsDocument({
                   </p>
                   <p className="text-base sm:text-lg font-bold font-mono tabular-nums text-ink leading-tight">
                     {formatPoishaToBdt(p12.codCollectablePoisha, locale)}
+                  </p>
+                  <p className="text-[8.5px] font-mono text-muted">
+                    {locale === 'bn' ? 'অগ্রিম' : 'Advance'}: {formatPoishaToBdt(p12.advancePaidPoisha, locale)} · {formatPaymentStatusLabel(p12.paymentStatus, locale)}
                   </p>
                   <p className="text-[8.5px] font-mono text-muted">
                     <LocalizedText source={"পিস:"} area="admin" />{' '}
@@ -1170,7 +1162,7 @@ export function PrintableSlipsDocument({
 
                   {(p3.paymentSubmissions ?? []).length > 0 && <div className="sm:col-span-12 border border-border p-2 text-[10px] break-words">
                     <strong>{locale === 'bn' ? 'পেমেন্ট জমা ও যাচাই (অভ্যন্তরীণ)' : 'Payment submissions and review (internal)'}</strong>
-                    {p3.paymentSubmissions?.map((payment, index) => <p key={`${payment.trxId}-${index}`}>{payment.provider ?? '—'} · {payment.trxId} · {formatPoishaToBdt(payment.amountPoisha, locale)} · {payment.status}{payment.reviewNote ? ` · ${payment.reviewNote}` : ''}</p>)}
+                    {p3.paymentSubmissions?.map((payment, index) => <p key={`${payment.trxId}-${index}`}>{payment.provider ?? '—'} · {payment.trxId} · {formatPoishaToBdt(payment.amountPoisha, locale)} · {payment.status}{payment.reviewNote ? ` · ${payment.reviewNote}` : ''}{payment.reviewedByUsername ? ` · ${locale === 'bn' ? 'যাচাইকারী' : 'Reviewed by'}: ${payment.reviewedByUsername}` : ''}{payment.reviewedAt ? ` · ${formatAuditTimestamp(payment.reviewedAt, locale)}` : ''}</p>)}
                   </div>}
 
                   {/* Right: Order-Level P&L, Delivery, bKash & Net Profit Ledger */}
@@ -1223,7 +1215,7 @@ export function PrintableSlipsDocument({
                         <span>{formatPoishaToBdt(p3.accountingSummary.codCollectablePoisha, locale)}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-muted"><LocalizedText source={"প্যাকিং ও ভ্যাট (৫%):"} area="admin" /></span>
+                        <span className="text-muted"><LocalizedText source={"প্যাকিং ও আনুমানিক ট্যাক্স প্রভিশন:"} area="admin" /></span>
                         <span>
                           -{formatPoishaToBdt(
                             p3.accountingSummary.packagingMaterialCostPoisha +
@@ -1235,9 +1227,9 @@ export function PrintableSlipsDocument({
                     </div>
                     <div className="mt-1 pt-1 border-t border-border flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[8px] text-muted">
-                        <LocalizedText source={"হিসাব সূত্র: গ্রস মার্জিন ("} area="admin" />{" "}
+                        <LocalizedText source={"রেফারেন্স গ্রস মার্জিন ("} area="admin" />{" "}
                         {formatPoishaToBdt(p3.accountingSummary.grossPlatformMarginPoisha, locale)}
-                        <LocalizedText source={") - ছাড় - ডেলিভারি ভর্তুকি - প্যাকিং - ৫% ভ্যাট"} area="admin" />{" "}
+                        <LocalizedText source={") · আনুমানিক লাভ = ছাড়-পরবর্তী পণ্য বিক্রয় + ডেলিভারি ও অতিরিক্ত চার্জ − সাপ্লায়ার প্রদেয় − আনুমানিক কুরিয়ার খরচ − প্যাকিং − ট্যাক্স প্রভিশন"} area="admin" />{" "}
                       </span>
                       <span className="text-[9.5px] font-bold text-success bg-surface px-2 py-0.5 rounded border border-border">
                         <LocalizedText source={"আনুমানিক নিট প্ল্যাটফর্ম লাভ (Estimated Net Profit):"} area="admin" />{' '}
@@ -2452,7 +2444,7 @@ export function PrintEnginePanel({
             <div className="border-b border-border pb-2">
               <h2 className="text-base font-bold text-ink flex items-center gap-2">
                 <SlidersHorizontal className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
-                <span>{bn ? 'PDF ডিজাইন (দুই-পৃষ্ঠা)' : 'PDF design (two pages)'}</span>
+                <span>{bn ? 'PDF ডিজাইন (প্রয়োজনে অতিরিক্ত পৃষ্ঠা)' : 'PDF design (continuation pages as needed)'}</span>
               </h2>
               <p className="text-xs text-muted">
                 {bn
@@ -2614,7 +2606,7 @@ export function PrintEnginePanel({
                     : 'Page 2 tax preview uses this rate. Saved accounting and the ledger do not change.'}
                 </p>
                 <label className="block text-sm font-medium text-ink max-w-xs">
-                  {bn ? 'মার্জিনে VAT (%)' : 'VAT on margin (%)'}
+                  {bn ? 'ট্যাক্স প্রিভিউ হার (%; প্রকৃত হিসাবে পরিবর্তন আনে না)' : 'Tax preview rate (%; does not change accounting)'}
                   <DraftNumberInput
                     min={0}
                     max={25}

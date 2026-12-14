@@ -727,3 +727,25 @@ test('Workspace API: label, custom field, table and VAT settings persist and rel
   });
   assert.equal(tooMany.status, 400);
 });
+
+test('courier metadata saved in admin workspace is reflected in a fresh print preview', async (t) => {
+  if (!serverHandle) return t.skip('mutating sync test runs only against the disposable local fixture');
+  const ctx = await ensureAdminCtx();
+  const updated = await postWorkspace(ctx, {
+    operation: 'update_order_courier_meta', orderNo: ctx.orderNo,
+    streetAddress: 'House 29, Road 8, Dhanmondi', landmark: 'Near market',
+    postCode: '1205', recipientArea: 'Dhanmondi', totalWeightGrams: 1800,
+    specialInstruction: 'Call before delivery',
+  });
+  assert.equal(updated.status, 200, JSON.stringify(updated.data));
+  assert.equal(updated.data.success, true, JSON.stringify(updated.data));
+  const result = await postWorkspace(ctx, { operation: 'generate_print_slips', orderNos: [ctx.orderNo] });
+  assert.equal(result.status, 200);
+  const slip = result.data.slips[0].customerAndCourierPart;
+  assert.equal(slip.streetAddress, 'House 29, Road 8, Dhanmondi');
+  assert.equal(slip.landmark, 'Near market');
+  assert.equal(slip.postCode, '1205');
+  assert.equal(slip.recipientArea, 'Dhanmondi');
+  assert.equal(slip.totalWeightGrams, 1800);
+  assert.match(slip.specialInstruction, /Call before delivery/);
+});

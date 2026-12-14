@@ -59,7 +59,7 @@ test('manifest paginates explicitly and keeps every order exactly once', () => {
   for (const row of rows) assert.equal(html.split(row.orderNo).length - 1, 1);
 });
 
-test('invoice keeps a compact address summary while the courier sticker carries the de-duplicated full address once', () => {
+test('invoice and detachable sticker each carry the complete de-duplicated address', () => {
   const fullAddress = 'House 11, Dhakkamara, Panchagarh Sadar UPO, 5000';
   const slip = {
     orderNo: 'ORD-ADDRESS-1', printCount: 0, printEvents: [],
@@ -93,8 +93,9 @@ test('invoice keeps a compact address summary while the courier sticker carries 
     containerRef: { current: null },
   }));
 
-  assert.equal(html.split(fullAddress).length - 1, 1, 'full street/locality/postcode must only appear on the detachable courier label');
-  assert.match(html, /পূর্ণ ঠিকানা পার্ট ২ স্টিকারে দেখুন/);
+  assert.equal(html.split(fullAddress).length - 1, 2, 'each independently detachable copy needs the full address');
+  assert.doesNotMatch(html, /পূর্ণ ঠিকানা পার্ট ২ স্টিকারে দেখুন/);
+  assert.equal(html.split('Station Road').length - 1, 2, 'distinct landmark appears once on each copy');
   assert.doesNotMatch(html, /Pathao: Panchagarh → Panchagarh Sadar/, 'routing labels already in the full address must not print a second time');
   assert.match(html, /1\.65kg/, 'courier weight remains visible after redundant route text is removed');
   assert.match(html, /print-delivery-summary/);
