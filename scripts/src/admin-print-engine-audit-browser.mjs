@@ -590,6 +590,7 @@ async function main() {  const externalBase = process.env.TEST_BASE_URL || '';
 
     if (failures.length > 0) {
       console.error('\nFAILURES:\n - ' + failures.join('\n - '));
+      if (process.env.GITHUB_ACTIONS) for (const failure of failures) console.error(`::error::${failure.replace(/\n/g, ' ')}`);
       process.exitCode = 1;
     } else {
       console.log('\nALL MULTI-BROWSER PRINT ENGINE RESPONSIVE, SECURITY & AXE CHECKS PASSED!');
@@ -601,5 +602,6 @@ async function main() {  const externalBase = process.env.TEST_BASE_URL || '';
 
 main().catch((err) => {
   console.error(err);
+  if (process.env.GITHUB_ACTIONS) console.error(`::error::${String(err).replace(/\n/g, ' ').slice(0, 3000)}`);
   process.exit(1);
 });
