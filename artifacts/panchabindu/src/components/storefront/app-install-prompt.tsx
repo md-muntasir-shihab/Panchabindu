@@ -7,7 +7,8 @@ import { getStorefrontConfig } from '@/lib/storefront/storefront-config';
 import {
   getInstallPrompt,
   isInstalledApp,
-  isMobileDevice,
+  getInstallPlatform,
+  type InstallPlatform,
   requestAppInstall,
   subscribeInstallPrompt,
 } from '@/lib/pwa/install';
@@ -29,10 +30,11 @@ export function AppInstallPrompt({
   onClose?: () => void;
 }) {
   const [mounted, setMounted] = React.useState(false);
-  const [ready, setReady] = React.useState(false);
+  const [installState, setInstallState] = React.useState({ ready: false, installed: false });
+  const { ready, installed } = installState;
   const [showInstructions, setShowInstructions] = React.useState(false);
   const [dismissed, setDismissed] = React.useState(false);
-  const [ios, setIos] = React.useState(false);
+  const [platform, setPlatform] = React.useState<InstallPlatform>('desktop');
   const [logoFailed, setLogoFailed] = React.useState(false);
 
   const config = React.useMemo(
@@ -47,11 +49,13 @@ export function AppInstallPrompt({
 
   React.useEffect(() => {
     setMounted(true);
-    const sync = () => setReady(Boolean(getInstallPrompt()) && !isInstalledApp());
+    const sync = () => {
+      const installed = isInstalledApp();
+      setInstallState({ ready: Boolean(getInstallPrompt()) && !installed, installed });
+    };
     sync();
     const unsubscribe = subscribeInstallPrompt(sync);
-    const userAgent = navigator.userAgent;
-    setIos(/iPhone|iPad|iPod/i.test(userAgent) || (/Macintosh/i.test(userAgent) && navigator.maxTouchPoints > 1));
+    setPlatform(getInstallPlatform(navigator.userAgent, navigator.maxTouchPoints));
     if (!afterOrder) {
       try {
         if (window.sessionStorage.getItem(SESSION_DISMISSED_KEY) === '1') {
@@ -64,7 +68,6 @@ export function AppInstallPrompt({
     return unsubscribe;
   }, [afterOrder]);
 
-  const mobile = isMobileDevice();
   const hasPendingAfterOrder = (() => {
     if (!mounted || afterOrder) return false;
     try {
@@ -74,11 +77,9 @@ export function AppInstallPrompt({
     }
   })();
 
-  const canShowInstallUi = mounted && !isInstalledApp() && !dismissed && !hasPendingAfterOrder;
-  const visible = canShowInstallUi && (afterOrder || ready || (mobile && ios));
-  // Android browsers sometimes withhold beforeinstallprompt until their own engagement criteria pass.
-  // Keep a small manual-install entry point available during that period.
-  const showFallbackBanner = canShowInstallUi && mobile && !ready && !ios && !afterOrder;
+  const canShowInstallUi = mounted && !installed && !dismissed && !hasPendingAfterOrder;
+  // Show one consistent dialog even on browsers that need manual installation.
+  const visible = canShowInstallUi;
 
   const dismiss = React.useCallback(() => {
     try {
@@ -110,31 +111,19 @@ export function AppInstallPrompt({
 
   const install = async () => {
     if (ready) {
-      const accepted = await requestAppInstall();
-      if (accepted) dismiss();
+      try {
+        const accepted = await requestAppInstall();
+        if (accepted) dismiss();
+      } catch {
+        // The browser may withdraw its install prompt or reject the request.
+        setShowInstructions(true);
+      }
     } else {
       setShowInstructions(true);
     }
   };
 
-  if (!visible && !showFallbackBanner) return null;
-
-  if (showFallbackBanner) {
-    return (
-      <div role="region" aria-label={bn ? 'অ্যাপ ইনস্টল' : 'Install app'} className="border-b border-[var(--store-border)] bg-[var(--store-surface)] px-4 py-3">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3">
-          <img src={logoFailed ? '/favicon-192x192.png' : logoSrc} onError={() => setLogoFailed(true)} width="40" height="40" alt="" className="h-10 w-10 rounded-xl object-contain" />
-          <div className="min-w-0 flex-1">
-            <p className="font-semibold text-ink">{bn ? `ফোনে ${brandName} রাখুন` : `Take ${brandName} with you`}</p>
-            <p className="text-xs text-muted">{bn ? 'দ্রুত খুলতে হোম স্ক্রিনে যোগ করুন।' : 'Add it to your home screen for quick access.'}</p>
-            {showInstructions && <p role="status" className="mt-2 text-xs text-ink">{bn ? 'ব্রাউজারের মেনু (⋮) থেকে Install app বা Add to Home Screen বেছে নিন।' : 'Open your browser menu (⋮) and choose Install app or Add to Home Screen.'}</p>}
-          </div>
-          <button type="button" onClick={() => void install()} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--store-accent)] px-4 text-sm font-semibold text-white"><Download className="h-4 w-4" aria-hidden="true" />{bn ? 'অ্যাপ ইনস্টল করুন' : 'Install app'}</button>
-          <button type="button" onClick={dismiss} aria-label={bn ? 'বন্ধ করুন' : 'Dismiss'} className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted hover:bg-black/5"><X className="h-5 w-5" aria-hidden="true" /></button>
-        </div>
-      </div>
-    );
-  }
+  if (!visible) return null;
 
   return (
     <div
@@ -183,7 +172,7 @@ export function AppInstallPrompt({
                   ? 'অর্ডার সম্পন্ন হয়েছে!'
                   : 'Order placed!'
                 : bn
-                  ? `ফোনে ${brandName} রাখুন`
+                  ? `আপনার ডিভাইসে ${brandName} রাখুন`
                   : `Take ${brandName} with you`}
             </h2>
             <p className="text-sm leading-relaxed text-muted">
@@ -192,8 +181,8 @@ export function AppInstallPrompt({
                   ? `${orderNo ? `${orderNo} নম্বর ` : 'আপনার '}অর্ডার ট্র্যাক করতে ও দ্রুত কেনাকাটায় অ্যাপটি ইনস্টল করুন।`
                   : `Install the app to follow ${orderNo ?? 'your order'} and shop faster next time.`
                 : bn
-                  ? 'দ্রুত খুলতে ও সহজে অর্ডার ট্র্যাক করতে আপনার হোম স্ক্রিনে যোগ করুন।'
-                  : 'Add to your home screen for quick access and easy order tracking.'}
+                  ? 'দ্রুত খুলতে ও সহজে অর্ডার ট্র্যাক করতে অ্যাপটি যোগ করুন।'
+                  : 'Install the app for quick access and easy order tracking.'}
             </p>
           </div>
         </div>
@@ -203,13 +192,25 @@ export function AppInstallPrompt({
             role="status"
             className="mt-4 rounded-xl border border-[var(--store-border)] bg-[var(--store-surface)] px-3.5 py-2.5 text-xs leading-relaxed text-ink"
           >
-            {ios
+            {platform === 'ios'
               ? bn
-                ? 'Safari-তে নিচের Share আইকনে ট্যাপ করে Add to Home Screen বেছে নিন।'
-                : 'In Safari, tap the Share button and choose Add to Home Screen.'
+                ? 'Share বাটনে ট্যাপ করে Add to Home Screen বেছে নিন। অপশনটি না থাকলে Safari-তে খুলে চেষ্টা করুন।'
+                : 'Tap Share and choose Add to Home Screen. If unavailable, open this page in Safari.'
+              : platform === 'android'
+              ? bn
+                ? 'ব্রাউজারের মেনু (⋮) থেকে Install app বা Add to Home Screen বেছে নিন। অপশন না থাকলে Chrome-এ চেষ্টা করুন।'
+                : 'Open the browser menu (⋮) and choose Install app or Add to Home Screen. If unavailable, try Chrome.'
+              : platform === 'mac-safari'
+              ? bn
+                ? 'Safari-র File মেনু থেকে Add to Dock বেছে নিন (macOS Sonoma বা নতুন সংস্করণে)। অপশন না থাকলে Chrome বা Edge ব্যবহার করুন।'
+                : 'In Safari, choose File, then Add to Dock (macOS Sonoma or later). If unavailable, use Chrome or Edge.'
+              : platform === 'desktop-firefox'
+              ? bn
+                ? 'Firefox ডেস্কটপে ওয়েব অ্যাপ ইনস্টল সমর্থিত নয়। Chrome বা Edge-এ সাইটটি খুলে Install app বেছে নিন, অথবা বুকমার্ক করুন।'
+                : 'Firefox desktop does not support installing web apps. Open the site in Chrome or Edge and choose Install app, or bookmark it.'
               : bn
-                ? 'ব্রাউজারের মেনু (⋮) থেকে Install app বা Add to Home Screen বেছে নিন।'
-                : 'Open your browser menu (⋮) and choose Install app or Add to Home Screen.'}
+                ? 'Chrome বা Edge-এর ঠিকানা বারে ইনস্টল আইকন বা ব্রাউজার মেনু থেকে Install app বেছে নিন। অপশনটি ব্রাউজার ও ডিভাইসভেদে ভিন্ন হতে পারে।'
+                : 'In Chrome or Edge, use the install icon in the address bar or choose Install app from the browser menu. Availability depends on your device and browser.'}
           </p>
         )}
 

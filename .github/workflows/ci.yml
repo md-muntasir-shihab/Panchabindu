@@ -117,6 +117,9 @@ jobs:
         run: pnpm run test:order-management
 
       # Renderer checks are not a substitute for role-isolation and deployed PDF tests.
+      - name: PWA install lifecycle
+        run: pnpm run test:pwa:install
+
       - name: Order PDF renderer regression checks
         run: pnpm run test:print:v2 && pnpm run test:order:financials
 
