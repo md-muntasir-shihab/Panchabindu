@@ -140,7 +140,7 @@ async function prepareAdminCredentials(baseUrl) {
 
 async function loginIfRequired(page, baseUrl, password) {
   await page.goto(`${baseUrl}/admin`, { waitUntil: 'domcontentloaded', timeout: 45_000 });
-  const signIn = page.locator('input[placeholder="admin"]');
+  const signIn = page.locator('input[autocomplete="username"]');
   const header = page.locator('header h1').first();
   const state = await Promise.race([
     signIn.waitFor({ state: 'visible', timeout: 30_000 }).then(() => 'login'),
@@ -227,7 +227,7 @@ async function runAxe(page, label) {
       id: v.id,
       impact: v.impact,
       count: v.nodes.length,
-      sample: v.nodes.slice(0, 2).map((n) => n.target.join(' ')),
+      sample: v.nodes.slice(0, 2).map((n) => ({ target: n.target.join(' '), html: n.html })),
     }));
     throw new Error(`Axe violations on ${label}: ${JSON.stringify(summary, null, 2)}`);
   }
@@ -257,6 +257,12 @@ function attachIframePrintSpy(page, forceNoZoomSupport = false) {
                 w.__printPatched = true;
                 w.print = () => {
                   window.__printedFrames += 1;
+                  const internalRow = w.document.querySelector('.print-internal-sheet tbody tr');
+                  window.__printDetails = {
+                    title: w.document.title,
+                    parentTitle: document.title,
+                    internalDisplay: internalRow ? w.getComputedStyle(internalRow).display : null,
+                  };
                   setTimeout(() => w.onafterprint?.(), 20);
                 };
               } catch {
@@ -447,6 +453,11 @@ async function main() {  const externalBase = process.env.TEST_BASE_URL || '';
         console.log(`  [PASS] executeNativeSlipPrint transform fallback invoked print() (${printedFallbackCount}x)`);
       }
 
+      const printDetails = await page.evaluate(() => window.__printDetails);
+      if (printDetails && !/^PB_\d{8}_(?:ORDER-|ORDERS-)/.test(printDetails.title)) failures.push('Print PDF title does not identify its order or batch');
+      if (printDetails && printDetails.parentTitle !== printDetails.title) failures.push('Browser print title does not match iframe title');
+      if (printDetails?.internalDisplay && printDetails.internalDisplay !== 'grid') failures.push('Internal accounting rows did not reflow for readable print');
+
       // The queue is A4-only since the thermal layouts were retired: exercise the sort
       // and courier filters instead, then re-run Axe on the filtered queue.
       assert.equal(
@@ -579,6 +590,7 @@ async function main() {  const externalBase = process.env.TEST_BASE_URL || '';
 
     if (failures.length > 0) {
       console.error('\nFAILURES:\n - ' + failures.join('\n - '));
+      if (process.env.GITHUB_ACTIONS) for (const failure of failures) console.error(`::error::${failure.replace(/\n/g, ' ')}`);
       process.exitCode = 1;
     } else {
       console.log('\nALL MULTI-BROWSER PRINT ENGINE RESPONSIVE, SECURITY & AXE CHECKS PASSED!');
@@ -590,5 +602,6 @@ async function main() {  const externalBase = process.env.TEST_BASE_URL || '';
 
 main().catch((err) => {
   console.error(err);
+  if (process.env.GITHUB_ACTIONS) console.error(`::error::${String(err).replace(/\n/g, ' ').slice(0, 3000)}`);
   process.exit(1);
 });

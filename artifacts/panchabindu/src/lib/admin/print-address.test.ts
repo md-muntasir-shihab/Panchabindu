@@ -37,3 +37,11 @@ test('repeated comma-separated street fragments are removed without deleting dis
   assert.equal(formatPrintAddress({ streetAddress: 'House 12, Road 5, ঢাকা, ১২০৫, ঢাকা, 1205', districtNameBn: 'ঢাকা', postCode: '1205' }), 'House 12, Road 5, ঢাকা, ১২০৫');
   assert.equal(formatPrintAddress({ streetAddress: 'Road 5, Road 50, Dhaka, Dhakkamara' }), 'Road 5, Road 50, Dhaka, Dhakkamara');
 });
+
+test('removes repeated partial address across compound fields', () => {
+  assert.equal(formatPrintAddress({
+    streetAddress: 'সিএন্ডবি মোড়, পুরাতন পঞ্চগড়, Dhakkamara',
+    recipientArea: 'সিএন্ডবি মোড়,পুরাতন পঞ্চগড়, পঞ্চগড় সদর, রংপুর',
+    postOffice: 'Panchagarh Sadar UPO', postCode: '5000',
+  }), 'সিএন্ডবি মোড়, পুরাতন পঞ্চগড়, Dhakkamara, পঞ্চগড় সদর, রংপুর, Panchagarh Sadar UPO, 5000');
+});

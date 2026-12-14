@@ -269,7 +269,8 @@ export function AdminNotificationCenter({
       <button
         type="button"
         onClick={() => { setIsOpen(true); void loadOwnerInbox(); }}
-        aria-label={t('নোটিফিকেশন সেন্টার', 'Notification Center')}
+        aria-label={`${t('নোটিফিকেশন সেন্টার', 'Notification Center')}${unreadCount > 0 ? ` ${unreadCount > 99 ? '99+' : unreadCount}` : ''}`}
+        aria-description={unreadCount > 0 ? `${unreadCount} ${t('টি অপঠিত', 'unread')}` : undefined}
         className={`relative min-w-11 min-h-11 flex items-center justify-center rounded-[var(--radius-sm)] border bg-surface text-ink hover:bg-bg transition-colors cursor-pointer ${
           hasUnreadDanger ? 'border-danger/40' : 'border-border'
         }`}
@@ -279,7 +280,7 @@ export function AdminNotificationCenter({
         <Bell className="w-4 h-4" aria-hidden="true" />
         {unreadCount > 0 && (
           <span
-            role="status"
+            aria-hidden="true"
             className={`absolute -top-1 -right-1 min-w-[18px] h-4 px-1 rounded-full bg-danger text-white text-[10px] font-bold flex items-center justify-center leading-none ${
               hasUnreadDanger ? 'motion-safe:animate-pulse' : ''
             }`}

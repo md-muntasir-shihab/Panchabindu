@@ -412,3 +412,10 @@ test('courier label barcode uses a valid tracking ID or identifies an order fall
   assert.deepEqual(stickerBarcodeValue('ORD-1', ''), { value: 'ORD-1', kind: 'order' });
   assert.deepEqual(stickerBarcodeValue('ORD-1', 'invalid\ntracking'), { value: 'ORD-1', kind: 'order' });
 });
+
+test('invoice address removes repeated partial address across compound fields', () => {
+  const address = { ...baseInput().address, streetAddress: 'সিএন্ডবি মোড়, পুরাতন পঞ্চগড়, Dhakkamara',
+    recipientArea: 'সিএন্ডবি মোড়,পুরাতন পঞ্চগড়, পঞ্চগড় সদর, রংপুর',
+    upazilaNameBn: '', districtNameBn: '', divisionNameBn: '', postOffice: 'Panchagarh Sadar UPO', postCode: '5000', landmark: '' };
+  assert.equal(formatInvoiceAddress(address).address, 'সিএন্ডবি মোড়, পুরাতন পঞ্চগড়, Dhakkamara, পঞ্চগড় সদর, রংপুর, Panchagarh Sadar UPO, ৫০০০');
+});

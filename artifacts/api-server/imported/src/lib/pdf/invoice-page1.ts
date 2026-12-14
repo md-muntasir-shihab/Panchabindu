@@ -358,10 +358,12 @@ function uniqueAddressParts(parts: Array<string | undefined>, alreadyPresent = '
   const seen = [alreadyPresent];
   const result: string[] = [];
   for (const raw of parts) {
-    const part = raw?.trim();
-    if (!part || seen.some((existing) => addressContainsFragment(existing, part))) continue;
-    result.push(part);
-    seen.push(part);
+    for (const fragment of (raw ?? '').split(/[,，]/u)) {
+      const part = fragment.trim();
+      if (!part || seen.some((existing) => addressContainsFragment(existing, part))) continue;
+      result.push(part);
+      seen.push(part);
+    }
   }
   return result;
 }

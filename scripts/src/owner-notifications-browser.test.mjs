@@ -48,7 +48,7 @@ test('Super Admin can configure owner alerts and persist an in-app read; service
   const item = data.json.inbox.find(entry => entry.event === 'security_alert');
   assert.ok(item); assert.equal(item.read, false);
   assert.equal((await adminRequest(base, owner, 'POST', '/api/admin/emergency', { active: false, reason: 'Owner alert browser smoke test complete' })).status, 200);
-  await page.getByRole('button', { name: 'Notification Center', exact: true }).click();
+  await page.getByRole('button', { name: /^Notification Center(?: \d+\+?)?$/ }).click();
   const list = page.getByRole('heading', { name: 'Admin security alert', exact: true });
   await list.waitFor();
   await Promise.all([
