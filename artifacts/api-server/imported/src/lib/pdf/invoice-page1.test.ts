@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
-import { buildInvoicePage1Pdf, buildStickerQrPayload, toBanglaDigitString, formatInvoiceAddress } from './invoice-page1';
+import { buildInvoicePage1Pdf, buildStickerQrPayload, toBanglaDigitString, formatInvoiceAddress, stickerBarcodeValue } from './invoice-page1';
 
 const baseInput = () => ({
   orderNo: 'PB-261208-0014',
@@ -404,4 +404,11 @@ test('invoice and sticker remove repeated comma-separated street fragments', asy
   const sticker: Record<string, string[]> = {};
   await buildInvoicePage1Pdf(input, { observeStickerLine: (field, text) => (sticker[field] ??= []).push(text) });
   assert.equal((sticker.street?.join('').match(/ঢাকা/g) ?? []).length, 1);
+});
+
+
+test('courier label barcode uses a valid tracking ID or identifies an order fallback', () => {
+  assert.deepEqual(stickerBarcodeValue('ORD-1', 'SF-982341'), { value: 'SF-982341', kind: 'tracking' });
+  assert.deepEqual(stickerBarcodeValue('ORD-1', ''), { value: 'ORD-1', kind: 'order' });
+  assert.deepEqual(stickerBarcodeValue('ORD-1', 'invalid\ntracking'), { value: 'ORD-1', kind: 'order' });
 });

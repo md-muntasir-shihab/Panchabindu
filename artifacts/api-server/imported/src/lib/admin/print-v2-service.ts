@@ -207,7 +207,7 @@ function buildPageInputs(
     roleSlug: ctx.roleSlug,
     brandNameBn: bundle.customerAndCourierPart.senderBrandNameBn,
     orderCreatedAt: bundle.customerAndCourierPart.createdAt,
-    checklistItemsBn: config.packaging.checklistItemsBn,
+    checklistItemsBn: bundle.internalPart3?.checklistItemsBn ?? [],
     ...(bundle.internalPart3 ? buildPage2Extras(bundle.customerAndCourierPart.orderNo, bundle.internalPart3) : {}),
   });
   return { page1, page2 };

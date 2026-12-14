@@ -624,6 +624,7 @@ export function PrintableSlipsDocument({
         const invoiceAddress = address;
         const uniqueLandmark = p12.landmark && !printAddressContains(address, p12.landmark) ? p12.landmark : '';
         const uniquePathaoRoute = formatPrintAddressRouteHint(address, [p12.recipientCity, p12.recipientZone]);
+        const validTrackingBarcode = /^[\x20-\x7e]{1,80}$/.test((p12.trackingCode || '').trim());
         const totalWeightGrams = p12.totalWeightGrams ?? 0;
         const p3 = isSuperAdmin ? slip.internalPart3 : null;
 
@@ -830,8 +831,8 @@ export function PrintableSlipsDocument({
                     <LocalizedText source={"PART 2 ·"} area="admin" />{" "}{localizedField(printConfig, "part2TitleBn", locale)}
                   </span>
                   <span className="text-[10px] font-bold text-ink">
-                    <LocalizedText source={"প্রেরক:"} area="admin" />{" "}{brandName}{" "}
-                    <LocalizedText source={"(হেল্পলাইন:"} area="admin" />{' '}{siteSettings.supportPhone})
+                    <LocalizedText source={"প্রেরক:"} area="admin" />{" "}{(locale === 'bn' ? p12.senderBrandNameBn : p12.senderBrandNameEn) || brandName}{" "}
+                    <LocalizedText source={"(হেল্পলাইন:"} area="admin" />{' '}{p12.senderSupportPhone || siteSettings.supportPhone})
                   </span>
                 </div>
                 <div className="text-right font-mono text-[10px] tabular-nums">
@@ -888,8 +889,8 @@ export function PrintableSlipsDocument({
 
                 <div className="sm:col-span-4 flex items-center justify-center gap-2.5 py-0.5">
                   <div className="text-center">
-                    <Code128BarcodeSvg value={p12.trackingCode || p12.orderNo} height={34} />
-                    {!p12.trackingCode && (
+                    <Code128BarcodeSvg value={validTrackingBarcode ? p12.trackingCode.trim() : p12.orderNo} height={34} />
+                    {!validTrackingBarcode && (
                       <p className="text-[9px] text-muted">
                         {locale === 'bn' ? 'অর্ডার বারকোড' : 'Order barcode'}
                       </p>
@@ -2448,8 +2449,8 @@ export function PrintEnginePanel({
               </h2>
               <p className="text-xs text-muted">
                 {bn
-                  ? 'ব্র্যান্ড রঙ, লোগোর অবস্থান, লেখার আকার এবং কোন তথ্য ছাপা হবে তা নির্ধারণ করুন। গ্রাহকের নাম, ফোন, ঠিকানা, অঙ্ক ও কুরিয়ার কোড বাধ্যতামূলক — লুকানো যাবে না। বাংলা লেখার জন্য একটি ফন্ট ব্যবহার হয়, তাই পরিবর্তন করা যায় শুধু আকার ও বোল্ড।'
-                  : 'Set the brand colour, logo position, text size and which fields print. Customer name, phone, address, amounts and the courier code are mandatory and cannot be hidden. One Bangla font is used, so only size and bold can change.'}
+                  ? 'এই ডিজাইন সেটিংস ডাউনলোড করা PDF-এ প্রযোজ্য; ব্রাউজারের সরাসরি প্রিন্টে নয়। গ্রাহকের নাম, ফোন, ঠিকানা ও অঙ্ক বাধ্যতামূলক। বাংলা ফন্টের আকার ও বোল্ড পরিবর্তন করা যায়।'
+                  : 'These design settings apply to downloaded PDFs, not direct browser printing. Customer name, phone, address and amounts are mandatory. Bangla font size and bold can be changed.'}
               </p>
             </div>
             <form onSubmit={handleSaveDesign} className="space-y-3">

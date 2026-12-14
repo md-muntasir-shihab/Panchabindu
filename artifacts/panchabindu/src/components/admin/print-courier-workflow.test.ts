@@ -71,7 +71,7 @@ test('invoice and detachable sticker each carry the complete de-duplicated addre
       divisionNameBn: 'Rangpur', postOffice: 'Panchagarh Sadar UPO', postCode: '5000',
       recipientCity: 'Panchagarh', recipientZone: 'Panchagarh Sadar', landmark: 'Station Road',
       courierProvider: 'pathao', consignmentId: 'PATHAO-123', trackingCode: 'PATHAO-123', trackingUrl: '',
-      totalWeightGrams: 1650, senderAddressBn: 'Dhaka', senderPostCode: '1205',
+      totalWeightGrams: 1650, senderBrandNameBn: 'বিশেষ প্রেরক', senderBrandNameEn: 'Special Sender', senderSupportPhone: '01719990000', senderAddressBn: 'Dhaka', senderPostCode: '1205',
       specialInstruction: 'Call before delivery', paymentMethod: 'cod', paymentStatus: 'pending',
       paymentReference: null, items: [], subtotalPoisha: 100000, discountPoisha: 0,
       deliveryChargePoisha: 0, totalPayablePoisha: 100000, advancePaidPoisha: 0,
@@ -100,6 +100,8 @@ test('invoice and detachable sticker each carry the complete de-duplicated addre
   assert.match(html, /1\.65kg/, 'courier weight remains visible after redundant route text is removed');
   assert.match(html, /print-delivery-summary/);
   assert.match(html, /print-full-address/);
+  assert.match(html, /বিশেষ প্রেরক/);
+  assert.match(html, /01719990000/);
 });
 
 test('operations summary is admin-only and is outside customer/courier print content', () => {

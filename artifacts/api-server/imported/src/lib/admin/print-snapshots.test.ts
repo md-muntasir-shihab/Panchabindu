@@ -273,6 +273,11 @@ test('order amendment syncs customer, courier, supplier and totals into regenera
   assert.equal(internal.lines[0]?.lineSupplierPayableTotalPoisha, savedLine.snapSupplierPayablePoisha * savedLine.quantity);
   assert.equal(internal.accountingSummary?.totalSupplierPayableEscrowPoisha, slip.internalPart3?.accountingSummary?.totalSupplierPayableEscrowPoisha);
   assert.equal(internal.accountingSummary?.netPlatformRetainedProfitPoisha, slip.internalPart3?.accountingSummary?.netPlatformRetainedProfitPoisha);
+  const template = service.updatePrintTemplateConfig(ctx, { checklistItemsBn: ['Sync-specific QC check'], footerNoteBn: 'Sync customer policy note' });
+  assert.equal(template.success, true, JSON.stringify(template));
+  const templatePdf = await buildSingleOrderPdf(ctx, order.orderNo, 'full');
+  assert.deepEqual(templatePdf.document.page2?.checklistItemsBn, ['Sync-specific QC check']);
+  assert.equal(templatePdf.document.page1.footerNoteBn, 'Sync customer policy note');
   const settings = service.updatePrintDesignSettings(ctx, { accentHex: '#13579b', fontScale: 1.05, vatOnMarginBps: 700, labels: { page2Accounting: 'Sync accounting label' } });
   assert.equal(settings.success, true, JSON.stringify(settings));
   const designed = await buildSingleOrderPdf(ctx, order.orderNo, 'full');
@@ -305,4 +310,10 @@ test('multi-supplier order slip and PDF agree on per-vendor amounts and customer
   assert.equal(summary.vendorSplitBreakdown.reduce((sum, vendor) => sum + vendor.supplierPayablePoisha, 0), summary.totalSupplierPayableEscrowPoisha);
   assert.equal(summary.vendorSplitBreakdown.length, new Set(lines.map((line) => line.vendorId)).size);
   assert.deepEqual(summary.vendorSplitBreakdown, slip.internalPart3?.accountingSummary?.vendorSplitBreakdown);
+});
+
+
+test('internal print address keeps details without repeating street, locality, landmark or postcode', () => {
+  assert.equal(service.formatInternalPrintAddress(['House 1, ঢাকা, ১২০৫, ঢাকা', 'ধানমন্ডি', 'ঢাকা', '1205', 'House 1']), 'House 1, ঢাকা, ১২০৫, ধানমন্ডি');
+  assert.equal(service.formatInternalPrintAddress(['Road 5, Road 50', 'Dhaka', 'Dhakkamara']), 'Road 5, Road 50, Dhaka, Dhakkamara');
 });

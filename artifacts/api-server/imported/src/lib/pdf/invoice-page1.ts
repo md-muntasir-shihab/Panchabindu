@@ -919,6 +919,14 @@ function fitBanglaSize(
   return { size: current, lines };
 }
 
+/** Only a printable courier tracking ID is eligible; fallback is explicitly an order barcode. */
+export function stickerBarcodeValue(orderNo: string, trackingCode: string): { value: string; kind: 'tracking' | 'order' } {
+  const tracking = trackingCode.trim();
+  return /^[\x20-\x7e]{1,80}$/.test(tracking)
+    ? { value: tracking, kind: 'tracking' }
+    : { value: orderNo.trim(), kind: 'order' };
+}
+
 interface StickerCodes {
   barcodePng: PDFImage | null;
   qrPng: PDFImage | null;
@@ -1166,6 +1174,9 @@ function drawSticker(
   // Bottom band: barcode + order number
   if (codes.barcodePng) {
     page.drawImage(codes.barcodePng, { x: M + 8, y: bottom + 8, width: 170, height: 24 });
+    page.drawText(stickerBarcodeValue(input.orderNo, input.courier.trackingCode).kind === 'tracking' ? 'TRACKING BARCODE' : 'ORDER BARCODE', {
+      x: M + 8, y: bottom + 2, size: 5, font: writer.latin, color: MUTED,
+    });
   } else {
     page.drawText(sanitizeText(input.orderNo), {
       x: M + 8,
@@ -1262,11 +1273,12 @@ export async function buildInvoicePage1Pdf(
   if (design.showSection.totals) drawTotals(writer, input, design);
 
   const codes: StickerCodes = { barcodePng: null, qrPng: null };
-  if (input.orderNo.trim()) {
+  const barcodeValue = stickerBarcodeValue(input.orderNo, input.courier.trackingCode);
+  if (barcodeValue.value) {
     try {
       const barcode = await bwipjs.toBuffer({
         bcid: 'code128',
-        text: sanitizeText(input.orderNo),
+        text: barcodeValue.value,
         scale: 3,
         height: 10,
         includetext: false,

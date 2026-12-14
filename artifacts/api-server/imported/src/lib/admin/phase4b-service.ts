@@ -1051,6 +1051,22 @@ export function writePhase4BStore(store: Phase4BPersistentStore): void {
  *   - Courier sender name is ALWAYS the Platform Brand Name.
  *   - Part 3 (Internal Copy) strips buying cost & margin for non-Super-Admin roles.
  */
+/** Preserve the customer's details while suppressing repeated address components in internal reports. */
+export function formatInternalPrintAddress(parts: Array<string | undefined | null>): string {
+  const normalize = (text: string) => text.replace(/[০-৯]/gu, (digit) => String('০১২৩৪৫৬৭৮৯'.indexOf(digit)))
+    .normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+  const result: string[] = [];
+  for (const raw of parts) {
+    for (const fragment of (raw ?? '').split(/[,，]/u)) {
+      const part = fragment.trim();
+      const key = normalize(part);
+      if (!key || result.some((existing) => ` ${normalize(existing)} `.includes(` ${key} `))) continue;
+      result.push(part);
+    }
+  }
+  return result.join(', ');
+}
+
 export function generateOrderPrintSlips(
   ctx: ActorSecurityContext,
   input: {
@@ -1544,7 +1560,7 @@ export function generateOrderPrintSlips(
         paymentSubmissions: (erpState.manualBkashSubmissions ?? []).filter((submission) => submission.orderNo === ord.orderNo).map((submission) => ({ trxId: submission.trxId, provider: submission.provider, amountPoisha: submission.submittedAmountPoisha, status: submission.status, reviewNote: submission.reviewNoteBn, submittedAt: submission.submittedAt, reviewedAt: submission.reviewedAt, reviewedByUsername: submission.reviewedByUsername })),
         customerName: ord.customerName,
         customerPhone: ord.customerPhone,
-        customerFullAddressBn: `${ord.upazilaNameBn}, ${ord.districtNameBn} — ${ord.streetAddress}${ord.landmark ? ` (${ord.landmark})` : ''}`,
+        customerFullAddressBn: formatInternalPrintAddress([ord.streetAddress, recipientArea, ord.upazilaNameBn, ord.districtNameBn, ord.divisionNameBn, postOffice, postCode, ord.landmark]),
         postCode,
         recipientCity,
         recipientZone,
