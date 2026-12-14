@@ -776,3 +776,9 @@
     transition: none;
   }
 }
+
+/* Indeterminate request activity, tied to the button's real loading state. */
+.admin-save-progress { position: absolute; inset-inline: 0; bottom: 0; height: 3px; overflow: hidden; background: color-mix(in srgb, currentColor 20%, transparent); pointer-events: none; }
+.admin-save-progress::after { content: ''; display: block; width: 40%; height: 100%; background: currentColor; animation: admin-save-progress 1.05s ease-in-out infinite; }
+@keyframes admin-save-progress { from { transform: translateX(-110%); } to { transform: translateX(350%); } }
+@media (prefers-reduced-motion: reduce) { .admin-save-progress::after { animation: none; width: 100%; } }

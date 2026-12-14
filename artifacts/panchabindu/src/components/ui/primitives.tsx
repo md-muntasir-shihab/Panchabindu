@@ -33,6 +33,12 @@ import { cn } from '@/lib/utils';
 export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'lg' | 'icon';
 
+/** Indeterminate activity indicator: response confirmation, not a guessed percentage. */
+export function SaveProgress({ active }: { active: boolean }) {
+  if (!active) return null;
+  return <span className="admin-save-progress" role="progressbar" aria-label="Processing" />;
+}
+
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
@@ -84,13 +90,14 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         disabled={disabled || isLoading}
         aria-busy={isLoading || undefined}
         className={cn(
-          'inline-flex items-center justify-center gap-2 transition-[transform,background-color,border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50 disabled:pointer-events-none disabled:shadow-none cursor-pointer select-none',
+          'relative overflow-hidden inline-flex items-center justify-center gap-2 transition-[transform,background-color,border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-50 disabled:pointer-events-none disabled:shadow-none cursor-pointer select-none',
           variantStyles[variant],
           sizeStyles[size],
           className
         )}
         {...props}
       >
+        <SaveProgress active={isLoading} />
         {isLoading ? (
           <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
         ) : (

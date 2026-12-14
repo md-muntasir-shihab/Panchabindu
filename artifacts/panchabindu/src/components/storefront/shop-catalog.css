@@ -1,0 +1,25 @@
+/* Scoped to the catalog so other storefront cards keep their own layout. */
+.shop-catalog__hero {
+  position:relative; isolation:isolate; overflow:hidden; min-width:0;
+  padding:clamp(1.5rem,4vw,3.5rem); min-height:220px;
+  border:1px solid #d3e2d3; border-radius:1.5rem;
+  background:linear-gradient(115deg,#e9f2e8 0%,#f6f7ed 58%,#e2eee0 100%);
+}
+.shop-catalog__hero::before { content:''; position:absolute; z-index:-1; inset:0; opacity:.35; pointer-events:none; background-image:radial-gradient(#7ca28a 0.7px,transparent 0.7px); background-size:13px 13px; mask-image:linear-gradient(100deg,transparent 25%,#000); }
+.shop-catalog__hero-copy { min-width:0; position:relative; z-index:1; }
+.shop-catalog__eyebrow { color:#426a50; line-height:1.5; }
+.shop-catalog__title { color:#173e2b; line-height:1.15; overflow-wrap:anywhere; }
+.shop-catalog__subtitle { color:#496351; max-width:35rem; white-space:pre-wrap; overflow-wrap:anywhere; }
+.shop-catalog__hero-stat { display:flex; flex-direction:column; gap:.2rem; border-left:1px solid #aac9ad; padding-left:1rem; flex:none; }
+.shop-catalog__hero-stat strong { font-family:serif; font-size:2rem; line-height:1; font-weight:500; }
+.shop-catalog__hero-stat span { max-width:6rem; font-size:.6rem; font-weight:700; letter-spacing:.08em; line-height:1.5; }
+.shop-catalog__filters { background:#fffefb; border-color:#e1e8dd; box-shadow:0 10px 35px #1c432a08; }
+.shop-catalog__toolbar { background:#fffefb; border-color:#e1e8dd; box-shadow:0 6px 22px #1c432a08; }
+.shop-catalog__result { display:flex; align-items:center; gap:.5rem; }
+.shop-catalog__result::before { content:''; width:.5rem; height:.5rem; flex:none; border-radius:50%; background:#6d9f75; }
+.shop-catalog__grid article { border:1px solid #e9ede5; padding:.4rem; border-radius:1.3rem; background:#fffefb; box-shadow:0 4px 20px #1b43320a; }
+.shop-catalog__grid .store-product-media { border-radius:1rem; }
+.shop-catalog__grid article > div:not(:first-child) { padding-inline:.25rem; }
+.shop-catalog__categories button { min-height:44px; border-radius:999px; }
+@media (max-width:767px) { .shop-catalog__hero { min-height:0; } .shop-catalog__hero-stat { padding-left:.75rem; } .shop-catalog__hero-stat strong { font-size:1.4rem; } }
+@media (prefers-reduced-motion:no-preference) { .shop-catalog__grid article { transition:box-shadow .25s, transform .25s; } @media (hover:hover) { .shop-catalog__grid article:hover { box-shadow:0 14px 32px #1b43321a; transform:translateY(-3px); } } }

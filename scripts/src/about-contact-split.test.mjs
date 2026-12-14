@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { adminRequest, loginAdmin, readWorkspace, useServer } from './admin-test-helpers.mjs';
+const server = useServer({ label: 'about-contact-split' });
+test('split pages and editable story content follow admin settings', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const workspace = await readWorkspace(server.baseUrl, session);
+  const page = async path => (await (await fetch(`${server.baseUrl}/api/page-data?${new URLSearchParams({pagePath:path})}`)).json()).data;
+  let about=await page('/about'), contact=await page('/contact');
+  assert.equal(about.page,'about'); assert.equal(about.props.mode,'about');
+  assert.equal(contact.page,'contact'); assert.equal(contact.props.mode,'contact');
+  const nav=about.props.siteSettings.storefront.navigation;
+  const index=nav.findIndex(item=>item.href==='/about');
+  assert.ok(index>=0); assert.equal(nav[index+1].href,'/contact');
+  const content={...about.props.siteSettings,maintenanceMessageEn:workspace.siteSettings.maintenanceMessageEn ?? 'Please try again later.',promoCampaign:{...about.props.siteSettings.promoCampaign,enabled:false},storefront:{...about.props.siteSettings.storefront,aboutStorySections:[{id:'story1',titleBn:'আমাদের যাত্রা',titleEn:'Our journey',contentBn:'পরীক্ষামূলক লেখা।',contentEn:'Test story.',enabled:true},{id:'story2',titleBn:'অদৃশ্য',titleEn:'Hidden',contentBn:'গোপন',contentEn:'Hidden',enabled:false}]}};
+  let result=await adminRequest(server.baseUrl,session,'POST','/api/admin/workspace',{operation:'update_storefront_content',content});
+  assert.equal(result.status,200,result.text);
+  about=await page('/about');contact=await page('/contact');
+  assert.deepEqual(about.props.siteSettings.storefront.aboutStorySections,content.storefront.aboutStorySections);
+  assert.deepEqual(contact.props.siteSettings.storefront.aboutStorySections,content.storefront.aboutStorySections);
+  assert.deepEqual((await readWorkspace(server.baseUrl,session)).siteSettings.storefront.aboutStorySections,content.storefront.aboutStorySections);
+});

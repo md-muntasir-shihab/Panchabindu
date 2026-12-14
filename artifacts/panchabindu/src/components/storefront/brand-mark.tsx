@@ -30,8 +30,8 @@ export function BrandMark({ settings, compact = false }: { settings: PublicSafeS
           height={48}
           referrerPolicy="no-referrer"
           onError={() => setLogoError(true)}
-          className="max-h-12 max-w-[min(35vw,120px)] sm:max-w-[200px] shrink-0 object-contain"
-          style={{ width: config.logoWidth, height: 'auto', objectFit: 'contain' }}
+          className="shrink-0 object-contain"
+          style={{ width: 'auto', height: 'auto', maxWidth: `min(${config.logoWidth}px, 35vw)`, maxHeight: 48, objectFit: 'contain' }}
           loading="eager"
           decoding="async"
         />

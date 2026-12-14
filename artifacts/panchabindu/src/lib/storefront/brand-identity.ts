@@ -40,6 +40,12 @@ export function resolveBrandIconSource(settings: BrandIdentityInput): string {
   return cleanImageUrl(config.logoUrl) || cleanImageUrl(config.faviconUrl);
 }
 
+/** Browser tabs use the dedicated favicon when present; app icons keep their existing logo priority. */
+export function resolveBrowserIconSource(settings: BrandIdentityInput): string {
+  const config = getStorefrontConfig(settings);
+  return cleanImageUrl(config.faviconUrl) || cleanImageUrl(config.logoUrl);
+}
+
 /** Deterministic FNV-1a cache-busting hash over all brand identity & icon fields. */
 export function computeBrandAssetVersion(settings: BrandIdentityInput): string {
   const config = getStorefrontConfig(settings);
@@ -69,10 +75,12 @@ export function computeBrandAssetVersion(settings: BrandIdentityInput): string {
 export function buildBrandIconUrl(options: {
   size: BrandIconSize;
   maskable?: boolean;
+  browser?: boolean;
   version?: string;
 }): string {
   const params = new URLSearchParams({ size: String(options.size) });
   if (options.maskable) params.set('maskable', '1');
+  if (options.browser) params.set('browser', '1');
   if (options.version) params.set('v', options.version);
   return `/api/brand-icon?${params.toString()}`;
 }

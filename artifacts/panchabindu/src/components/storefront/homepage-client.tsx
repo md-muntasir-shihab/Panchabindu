@@ -1,5 +1,6 @@
 'use client';
-import { getStorefrontConfig } from '@/lib/storefront/storefront-config';
+import { getStorefrontConfig, safeStoreUrl } from '@/lib/storefront/storefront-config';
+import './homepage-categories.css';
 import { uiText } from '@/lib/i18n/ui-text';
 import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
 
@@ -82,6 +83,7 @@ export function HomepageClient({
   const [maxPriceBdt, setMaxPriceBdt] = React.useState<number>(budgetLimit);
   const [isFilterOpen, setIsFilterOpen] = React.useState(false);
   const [copiedPromo, setCopiedPromo] = React.useState(false);
+  const [promoCopyFailed, setPromoCopyFailed] = React.useState(false);
   const maxBudgetInputId = React.useId();
   const prevBudgetLimitRef = React.useRef(budgetLimit);
 
@@ -172,14 +174,19 @@ export function HomepageClient({
     setSortBy('popular');
   };
 
-  const handleCopyPromoCode = () => {
+  const handleCopyPromoCode = async () => {
     const code = siteSettings.promoCampaign?.code;
     if (!code) return;
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(code);
+    setCopiedPromo(false);
+    setPromoCopyFailed(false);
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(code);
+      setCopiedPromo(true);
+      window.setTimeout(() => setCopiedPromo(false), 1800);
+    } catch {
+      setPromoCopyFailed(true);
     }
-    setCopiedPromo(true);
-    window.setTimeout(() => setCopiedPromo(false), 1800);
   };
 
   const browsing = !searchQuery.trim() && !activeCategorySlug;
@@ -292,6 +299,10 @@ export function HomepageClient({
                   <Copy className="w-3.5 h-3.5 opacity-75" aria-hidden="true" />
                 )}
               </button>
+              {promoCopyFailed && <div role="status" className="w-full text-xs text-ink/80 space-y-1.5">
+                <p>{locale === 'bn' ? 'স্বয়ংক্রিয়ভাবে কপি করা যায়নি। নিচের কোডটি নির্বাচন করে কপি করুন।' : 'Could not copy automatically. Select and copy the code below.'}</p>
+                <input aria-label={locale === 'bn' ? 'কপি করার কুপন কোড' : 'Coupon code to copy'} readOnly value={siteSettings.promoCampaign.code} onFocus={event => event.currentTarget.select()} className="w-full max-w-64 min-h-11 rounded-lg border border-border bg-bg px-3 text-sm text-ink" />
+              </div>}
             </div>
           </section>
         )}
@@ -492,8 +503,8 @@ export function HomepageClient({
         )}
 
         {/* 5. EDITORIAL CATEGORY SHOWCASE */}
-        {browsing && visible('categories') && categories.length > 0 && (
-          <section style={position('categories')} className="space-y-5 sm:space-y-7">
+        {browsing && visible('categories') && categories.some(category => !category.parentId) && (
+          <section style={position('categories')} className="home-categories space-y-5 sm:space-y-7">
             <div className="flex items-end justify-between gap-4 border-b border-border pb-4">
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-2">
@@ -521,25 +532,25 @@ export function HomepageClient({
               </Link>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5 sm:gap-5">
+            <div className={`home-categories__grid ${categories.filter(category => !category.parentId).length <= 2 ? `home-categories__grid--${categories.filter(category => !category.parentId).length}` : ''}`}>
               {categories
                 .filter((c) => !c.parentId)
                 .map((category) => {
                   const categoryProducts = products.filter((p) => p.categoryId === category.id);
-                  const image = categoryProducts[0]?.images[0];
+                  const image = category.imageUrl && !category.imageUrl.startsWith('#') && safeStoreUrl(category.imageUrl) ? category.imageUrl : categoryProducts[0]?.images[0];
                   const catName = text(category.nameBn, category.nameEn);
                   return (
                     <Link
                       key={category.id}
                       href={`/category/${category.slug}`}
-                      className="group flex flex-col justify-between rounded-2xl border border-border bg-surface p-2.5 sm:p-3 shadow-[var(--store-shadow-card)] hover:border-accent transition-all min-w-0"
+                      className="home-categories__card group min-w-0"
                     >
-                      <div className="relative aspect-[4/5] bg-bg rounded-xl overflow-hidden border border-border/70">
+                      <div className="home-categories__media">
                         {image ? (
                           <img
                             src={productImageUrl(image)}
                             onError={productImageFallback}
-                            alt={catName}
+                            alt=""
                             referrerPolicy="no-referrer"
                             className="object-cover transition-transform duration-500 group-hover:scale-105"
                             loading="lazy"
@@ -553,23 +564,23 @@ export function HomepageClient({
                             }}
                           />
                         ) : (
-                          <span className="flex h-full items-center justify-center font-display text-4xl text-[var(--store-accent)]">
+                          <span className="home-categories__placeholder">
                             {Array.from(catName)[0]}
                           </span>
                         )}
                       </div>
 
-                      <div className="pt-2.5 sm:pt-3 px-0.5 flex items-center justify-between gap-1.5 min-w-0">
+                      <div className="home-categories__details">
                         <div className="min-w-0">
-                          <p className="text-xs sm:text-sm font-semibold text-ink truncate group-hover:text-[var(--store-terracotta)] transition-colors">
+                          <p className="home-categories__name">
                             {catName}
                           </p>
-                          <p className="font-mono text-[10px] text-ink/75 tabular-nums">
+                          <p className="home-categories__count">
                             {formatLocaleNumber(categoryProducts.length, locale)}{' '}
                             {locale === 'bn' ? 'টি পণ্য' : 'items'}
                           </p>
                         </div>
-                        <span className="w-7 h-7 rounded-full border border-border bg-bg flex items-center justify-center shrink-0 text-ink group-hover:bg-[var(--store-accent)] group-hover:text-white group-hover:border-[var(--store-accent)] transition-colors">
+                        <span className="home-categories__arrow">
                           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                         </span>
                       </div>

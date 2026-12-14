@@ -1253,6 +1253,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
       descriptionBn: z.string().trim().min(1, 'বিবরণ আবশ্যক।').max(2000),
       descriptionEn: z.string().trim().max(2000).optional(),
       iconName: z.string().trim().max(40).regex(/^[A-Za-z0-9_-]+$/, 'আইকন নাম বৈধ নয়।').optional(),
+      imageUrl: z.string().trim().max(2048).refine(v => !v || (!v.startsWith('#') && safeStoreUrl(v)), 'সঠিক HTTPS ছবির লিংক দিন।').optional(),
       sortOrder: z.number().int().min(0).max(9999).optional(),
       isActive: z.boolean().optional(),
     }).strict(),

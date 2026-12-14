@@ -7,7 +7,7 @@ import {
   buildBrandManifestUrl,
   computeBrandAssetVersion,
   resolveBrandDisplayNames,
-  resolveBrandIconSource,
+  resolveBrowserIconSource,
 } from './brand-identity';
 
 export async function getStoreMetadata(pageTitle?: string, privatePage = false): Promise<Metadata> {
@@ -16,7 +16,7 @@ export async function getStoreMetadata(pageTitle?: string, privatePage = false):
   const names = resolveBrandDisplayNames(siteSettings);
   const title = pageTitle ? `${pageTitle} | ${names.bn}` : config.seoTitleBn || names.fullName;
   const description = config.seoDescriptionBn || siteSettings.taglineBn;
-  const customIcon = resolveBrandIconSource(siteSettings);
+  const customIcon = resolveBrowserIconSource(siteSettings);
   const version = computeBrandAssetVersion(siteSettings);
 
   return {
@@ -28,11 +28,11 @@ export async function getStoreMetadata(pageTitle?: string, privatePage = false):
     icons: customIcon
       ? {
           icon: [
-            { url: buildBrandIconUrl({ size: 32, version }), sizes: '32x32', type: 'image/png' },
-            { url: buildBrandIconUrl({ size: 16, version }), sizes: '16x16', type: 'image/png' },
-            { url: buildBrandIconUrl({ size: 192, version }), sizes: '192x192', type: 'image/png' },
+            { url: buildBrandIconUrl({ size: 32, version, browser: true }), sizes: '32x32', type: 'image/png' },
+            { url: buildBrandIconUrl({ size: 16, version, browser: true }), sizes: '16x16', type: 'image/png' },
+            { url: buildBrandIconUrl({ size: 192, version, browser: true }), sizes: '192x192', type: 'image/png' },
           ],
-          shortcut: { url: buildBrandIconUrl({ size: 32, version }), type: 'image/png' },
+          shortcut: { url: buildBrandIconUrl({ size: 32, version, browser: true }), type: 'image/png' },
           apple: [{ url: buildBrandIconUrl({ size: 180, version }), sizes: '180x180', type: 'image/png' }],
         }
       : {

@@ -468,6 +468,7 @@ export function buildStorefrontSitemapEntries(baseUrl: string): Array<{
       changeFrequency: 'monthly' as const,
       priority: 0.7,
     },
+    { url: `${baseUrl}/about`, changeFrequency: 'monthly' as const, priority: 0.6 },
     {
       url: `${baseUrl}/contact`,
       changeFrequency: 'monthly' as const,

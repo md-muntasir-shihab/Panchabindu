@@ -302,7 +302,7 @@ function CustomerInquiryDetail({
         </label>
 
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" size="sm" variant="primary" disabled={saving}>
+          <Button type="submit" size="sm" variant="primary" disabled={saving} isLoading={saving}>
             {saving ? t('সংরক্ষণ হচ্ছে...', 'Saving...') : t('সংরক্ষণ করুন', 'Save changes')}
           </Button>
           {feedback && (

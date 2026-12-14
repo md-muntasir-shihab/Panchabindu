@@ -111,19 +111,20 @@ function renderPage(data: PageDataPayload): ReactNode {
           <CheckoutClient {...(p as ComponentProps<typeof CheckoutClient>)} />
         </Suspense>
       );
+    case 'about':
     case 'contact':
       return (
         <Suspense fallback={<LoadingPage />}>
           <ContactClient {...(p as ComponentProps<typeof ContactClient>)} />
         </Suspense>
       );
-    case 'search':
     case 'reset-password':
       return (
         <Suspense fallback={<LoadingPage />}>
           <ResetPasswordPage />
         </Suspense>
       );
+    case 'search':
     case 'shop':
       return (
         <Suspense fallback={<LoadingPage />}>
@@ -241,6 +242,7 @@ function Router() {
         <Route path="/admin" component={KeyedPage} />
         <Route path="/categories"><Redirect to="/shop" /></Route>
         <Route path="/checkout" component={KeyedPage} />
+        <Route path="/about" component={KeyedPage} />
         <Route path="/contact" component={KeyedPage} />
         <Route path="/search" component={KeyedPage} />
         <Route path="/reset-password" component={KeyedPage} />

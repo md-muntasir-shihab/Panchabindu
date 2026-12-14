@@ -5,7 +5,7 @@ import { writeFile, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { generateBrandIconPng, renderPngIconFromBytes, resolveBrandAddress } from './brand-icon-generator';
 import { getStorefrontConfig } from '../../imported/src/lib/storefront/storefront-config';
-import { computeBrandAssetVersion, resolveBrandIconSource } from '../../imported/src/lib/storefront/brand-identity';
+import { computeBrandAssetVersion, resolveBrandIconSource, resolveBrowserIconSource } from '../../imported/src/lib/storefront/brand-identity';
 
 test('local SVG with a normal SVG namespace generates the actual logo in all install sizes', async () => {
   const logo = '/favicon.svg';
@@ -21,6 +21,8 @@ test('installed icon uses the admin logo first, and a new logo changes its cache
   const a = { storefront: { ...storefront, logoUrl: '/a.png', faviconUrl: '/b.png' } };
   const b = { storefront: { ...storefront, logoUrl: '/c.png', faviconUrl: '/b.png' } };
   assert.equal(resolveBrandIconSource(a), '/a.png');
+  assert.equal(resolveBrowserIconSource(a), '/b.png');
+  assert.equal(resolveBrowserIconSource({ storefront: { ...storefront, logoUrl: '/a.png', faviconUrl: '' } }), '/a.png');
   assert.notEqual(computeBrandAssetVersion(a), computeBrandAssetVersion(b));
 });
 test('default icon is the same geometric emblem as the header fallback', async () => {

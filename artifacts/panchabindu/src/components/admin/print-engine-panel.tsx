@@ -2868,7 +2868,7 @@ export function PrintEnginePanel({
                   type="submit"
                   variant="primary"
                   size="md"
-                  disabled={savingDesign}
+                  disabled={savingDesign} isLoading={savingDesign}
                   className="min-h-[44px] lg:min-h-[38px]"
                 >
                   {savingDesign
@@ -2967,7 +2967,7 @@ export function PrintEnginePanel({
                 variant="primary"
                 size="md"
                 onClick={handleSaveCourier}
-                disabled={savingCourier}
+                disabled={savingCourier} isLoading={savingCourier}
                 className="min-h-[44px] lg:min-h-[38px]"
               >
                 {savingCourier
@@ -3172,7 +3172,7 @@ export function PrintEnginePanel({
                   type="submit"
                   variant="primary"
                   size="md"
-                  disabled={savingConfig}
+                  disabled={savingConfig} isLoading={savingConfig}
                   className="min-h-[44px] lg:min-h-[38px]"
                 >
                   {savingConfig

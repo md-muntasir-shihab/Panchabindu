@@ -55,7 +55,7 @@ export const pageData = backendRoute(async (request: ApiRequest) => {
   const titles: Record<string, string> = {
     account: 'অ্যাকাউন্ট ও অর্ডার', categories: 'ক্যাটাগরি', checkout: 'চেকআউট',
     'reset-password': 'পাসওয়ার্ড রিসেট',
-    contact: 'যোগাযোগ', search: 'পণ্য অনুসন্ধান', shop: 'সকল পণ্য',
+    about: 'আমাদের পরিচিতি', contact: 'যোগাযোগ', search: 'পণ্য অনুসন্ধান', shop: 'সকল পণ্য',
     tracking: 'অর্ডার ট্র্যাকিং',
   };
   if (['product', 'category', 'legal'].includes(page) && parts.length !== 2) page = 'not-found';
@@ -82,7 +82,9 @@ export const pageData = backendRoute(async (request: ApiRequest) => {
       }
       break;
     }
-    case 'contact': case 'admin': props = common; break;
+    case 'about': props = { ...common, mode: 'about' }; break;
+    case 'contact': props = { ...common, mode: 'contact' }; break;
+    case 'admin': props = common; break;
     case 'vendor': props = { brand: buildPublicBrandSummary(siteSettings) }; break;
     case 'shop': case 'search':
       props = { ...props, mode: page, initialQuery: url.searchParams.get('q') || '', initialCategorySlug: url.searchParams.get('category') || null };
