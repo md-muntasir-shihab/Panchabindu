@@ -155,6 +155,8 @@ export function OrderPrintPreviewSheet({
       await executeNativeSlipPrint({
         printableEl: printableRef.current,
         locale,
+        orderNos: [freshSlip.orderNo],
+        includeInternal: isSuperAdmin,
       });
 
       setFeedback(

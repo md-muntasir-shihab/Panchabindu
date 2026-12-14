@@ -257,6 +257,12 @@ function attachIframePrintSpy(page, forceNoZoomSupport = false) {
                 w.__printPatched = true;
                 w.print = () => {
                   window.__printedFrames += 1;
+                  const internalRow = w.document.querySelector('.print-internal-sheet tbody tr');
+                  window.__printDetails = {
+                    title: w.document.title,
+                    parentTitle: document.title,
+                    internalDisplay: internalRow ? w.getComputedStyle(internalRow).display : null,
+                  };
                   setTimeout(() => w.onafterprint?.(), 20);
                 };
               } catch {
@@ -446,6 +452,11 @@ async function main() {  const externalBase = process.env.TEST_BASE_URL || '';
       } else {
         console.log(`  [PASS] executeNativeSlipPrint transform fallback invoked print() (${printedFallbackCount}x)`);
       }
+
+      const printDetails = await page.evaluate(() => window.__printDetails);
+      if (printDetails && !/^PB_\d{8}_(?:ORDER-|ORDERS-)/.test(printDetails.title)) failures.push('Print PDF title does not identify its order or batch');
+      if (printDetails && printDetails.parentTitle !== printDetails.title) failures.push('Browser print title does not match iframe title');
+      if (printDetails?.internalDisplay && printDetails.internalDisplay !== 'grid') failures.push('Internal accounting rows did not reflow for readable print');
 
       // The queue is A4-only since the thermal layouts were retired: exercise the sort
       // and courier filters instead, then re-run Axe on the filtered queue.

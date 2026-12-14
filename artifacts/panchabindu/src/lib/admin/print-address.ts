@@ -33,12 +33,15 @@ function uniqueAddressParts(parts: Array<string | undefined>, priorText = ''): s
   const kept: string[] = [];
   const alreadyPrinted = [priorText];
   for (const raw of parts) {
-    const part = raw?.trim();
-    if (!part) continue;
-    const normalized = normalizeAddressFragment(part);
-    if (!normalized || alreadyPrinted.some((text) => printAddressContains(text, part))) continue;
-    kept.push(part);
-    alreadyPrinted.push(part);
+    // Fields sometimes contain a complete comma-separated address, not one locality.
+    // Compare each fragment across fields so a partial repeated address is removed.
+    for (const fragment of (raw ?? '').split(/[,，]/u)) {
+      const part = fragment.trim();
+      const normalized = normalizeAddressFragment(part);
+      if (!normalized || alreadyPrinted.some((text) => printAddressContains(text, part))) continue;
+      kept.push(part);
+      alreadyPrinted.push(part);
+    }
   }
   return kept;
 }

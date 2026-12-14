@@ -1,4 +1,5 @@
 'use client';
+import { nativePrintName } from '@/lib/admin/native-print-name';
 import { localizedField } from '@/lib/i18n/ui-text';
 import { LocalizedText } from '@/components/ui/localized-text';
 
@@ -413,10 +414,17 @@ function DraftNumberInput({
 export async function executeNativeSlipPrint({
   printableEl,
   locale,
+  orderNos = [],
+  includeInternal = false,
 }: {
   printableEl: HTMLElement;
   locale: 'bn' | 'en';
+  orderNos?: string[];
+  includeInternal?: boolean;
 }): Promise<void> {
+  const printTitle = nativePrintName(orderNos, includeInternal);
+  const originalTitle = document.title;
+  let titleChanged = false;
   let frame: HTMLIFrameElement | null = null;
   let cleanupTimer: ReturnType<typeof setTimeout> | null = null;
   const cleanup = () => {
@@ -424,6 +432,8 @@ export async function executeNativeSlipPrint({
       clearTimeout(cleanupTimer);
       cleanupTimer = null;
     }
+    if (titleChanged && document.title === printTitle) document.title = originalTitle;
+    titleChanged = false;
     frame?.remove();
     frame = null;
   };
@@ -460,6 +470,7 @@ export async function executeNativeSlipPrint({
       }</head><body></body></html>`
     );
     doc.close();
+    doc.title = printTitle;
     const styles = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'));
     const waits = styles.map((node) => {
       const clone = node.cloneNode(true) as HTMLElement;
@@ -491,6 +502,24 @@ export async function executeNativeSlipPrint({
       .print-slips table { width: 100% !important; table-layout: fixed; overflow-wrap: anywhere; }
       .print-slips td, .print-slips th { overflow-wrap: anywhere; word-break: break-word; }
       .print-slips img { max-width: 100%; }
+      /* The internal accounting table is too narrow to read as ten A4 columns.
+         Reflow each line into a labelled card, without hiding accounting values. */
+      .print-internal-sheet table, .print-internal-sheet tbody { display: block; }
+      .print-internal-sheet thead { display: none; }
+      .print-internal-sheet tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2mm; border-bottom: 1px solid #aab8b0; padding: 2mm 0; break-inside: avoid; }
+      .print-internal-sheet tbody td { display: block; text-align: left !important; font-size: 10px !important; padding: 0 !important; }
+      .print-internal-sheet tbody td * { font-size: inherit !important; }
+      .print-internal-sheet tbody td::before { display: block; color: #45574e; font-size: 9px; font-weight: 600; }
+      .print-internal-sheet tbody td:nth-child(1)::before { content: '#'; }
+      .print-internal-sheet tbody td:nth-child(2)::before { content: '${locale === 'bn' ? 'সাপ্লায়ার ও লট' : 'Supplier & lot'}'; }
+      .print-internal-sheet tbody td:nth-child(3)::before { content: '${locale === 'bn' ? 'পণ্য ও SKU' : 'Product & SKUs'}'; }
+      .print-internal-sheet tbody td:nth-child(4)::before { content: '${locale === 'bn' ? 'পরিমাণ' : 'Quantity'}'; }
+      .print-internal-sheet tbody td:nth-child(5)::before { content: '${locale === 'bn' ? 'সাপ্লায়ার খরচ' : 'Supplier cost'}'; }
+      .print-internal-sheet tbody td:nth-child(6)::before { content: '${locale === 'bn' ? 'সাপ্লায়ার লাভ' : 'Supplier profit'}'; }
+      .print-internal-sheet tbody td:nth-child(7)::before { content: '${locale === 'bn' ? 'সাপ্লায়ার প্রদেয়' : 'Supplier payable'}'; }
+      .print-internal-sheet tbody td:nth-child(8)::before { content: '${locale === 'bn' ? 'কমিশন ও গ্রস মার্জিন' : 'Commission & gross margin'}'; }
+      .print-internal-sheet tbody td:nth-child(9)::before { content: '${locale === 'bn' ? 'ছাড় ও নিট মার্জিন' : 'Discount & net margin'}'; }
+      .print-internal-sheet tbody td:nth-child(10)::before { content: '${locale === 'bn' ? 'বিক্রয়মূল্য' : 'Sale price'}'; }
       @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }`;
     doc.head.appendChild(pageStyle);
     const printContent = printableEl.cloneNode(true) as HTMLElement;
@@ -558,6 +587,8 @@ export async function executeNativeSlipPrint({
       }
     }
     win.onafterprint = cleanup;
+    document.title = printTitle;
+    titleChanged = true;
     win.focus();
     win.print();
     cleanupTimer = setTimeout(cleanup, 120000);
@@ -1907,6 +1938,8 @@ export function PrintEnginePanel({
       await executeNativeSlipPrint({
         printableEl: printableRef.current,
         locale,
+        orderNos: activeSlipsToPrint.map((slip) => slip.orderNo),
+        includeInternal: isSuperAdmin,
       });
       // Browsers do not report whether the dialog was cancelled or paper was printed.
       setFeedback({
