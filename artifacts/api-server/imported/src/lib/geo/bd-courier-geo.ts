@@ -801,7 +801,7 @@ export const UPAZILA_COURIER_OVERRIDES: Record<
   5061: { postCode: '1230', pathaoZone: 'Dakshinkhan', pathaoArea: 'Dakshinkhan' },
   5062: { postCode: '1216', pathaoZone: 'Darus Salam', pathaoArea: 'Technical' },
   5063: { postCode: '1360', pathaoZone: 'Demra', pathaoArea: 'Demra' },
-  5064: { postCode: '1205', pathaoZone: 'Dhanmondi', pathaoArea: 'Dhanmondi' },
+  5064: { postCode: '1209', pathaoZone: 'Dhanmondi', pathaoArea: 'Dhanmondi' },
   5065: { postCode: '1204', pathaoZone: 'Gandaria', pathaoArea: 'Gandaria' },
   5066: { postCode: '1212', pathaoZone: 'Gulshan', pathaoArea: 'Gulshan 1' },
   5067: { postCode: '1217', pathaoZone: 'Hatirjheel', pathaoArea: 'Moghbazar' },

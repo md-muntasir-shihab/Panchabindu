@@ -1256,6 +1256,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const [stageFilter, setStageFilter] = React.useState<OrderStageTab>('all');
   const [queueFilter, setQueueFilter] = React.useState<OrderQueueFilter>('ALL');
   const [showBulkCsvModal, setShowBulkCsvModal] = React.useState(false);
+  const [bulkCsvSession, setBulkCsvSession] = React.useState(0);
   const [selectedOrderNos, setSelectedOrderNos] = React.useState<string[]>([]);
   const [detailsSheetState, setDetailsSheetState] = React.useState<{
     orderNo: string;
@@ -3585,7 +3586,10 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             isSyncingTracking={isSyncingTracking}
             onSyncTracking={() => void handleSyncCourierTracking()}
             onExportOrders={handleExportOrders}
-            onOpenBulkCsv={() => setShowBulkCsvModal(true)}
+            onOpenBulkCsv={() => {
+              setBulkCsvSession((session) => session + 1);
+              setShowBulkCsvModal(true);
+            }}
             onNewOrder={() => setActiveTab('smart_order_entry')}
             onUpdateStatus={(orderNos, newStatus) =>
               void executeGridAction({
@@ -4828,8 +4832,10 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       >
         <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
         <CourierBulkCsvPanel
+          key={bulkCsvSession}
           products={products.flatMap((product) => product.productId ? [{ productId: product.productId, variants: (product.variants ?? []).map((variant) => ({ variantId: variant.variantId, weightGrams: variant.weightGrams })) }] : [])}
-          orders={selectedOrderNos.length ? filteredOrders.filter((order) => order.orderNo && selectedOrderNos.includes(order.orderNo)) : filteredOrders}
+          orders={selectedOrderNos.length ? orders.filter((order) => order.orderNo && selectedOrderNos.includes(order.orderNo)) : filteredOrders}
+          initialStatuses={selectedOrderNos.length ? [...new Set(orders.filter((order) => order.orderNo && selectedOrderNos.includes(order.orderNo)).map((order) => order.status).filter((status): status is OrderStatus => Boolean(status)))] : undefined}
           siteSettings={siteSettings}
           onOpenOrderEditor={(orderNo) => {
             setShowBulkCsvModal(false);

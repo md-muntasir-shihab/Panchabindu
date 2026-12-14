@@ -57,6 +57,8 @@ export interface CourierBulkCsvPanelProps {
   siteSettings?: ExporterSiteSettingsInput;
   onExecuteOperation: (payload: Record<string, unknown>) => Promise<void>;
   onOpenOrderEditor?: (orderNo: string) => void;
+  /** Initial status scope when launching from explicitly selected order rows. */
+  initialStatuses?: OrderStatus[];
   compact?: boolean;
 }
 
@@ -65,7 +67,11 @@ const ALL_STATUSES: Array<{ value: OrderStatus; labelBn: string }> = [
   { value: 'confirmed', labelBn: 'কনফার্মড (Confirmed)' },
   { value: 'packed', labelBn: 'প্যাকড (Packed)' },
   { value: 'shipped', labelBn: 'শিপড (Shipped)' },
+  { value: 'out_for_delivery', labelBn: 'ডেলিভারির পথে (Out for delivery)' },
   { value: 'delivered', labelBn: 'ডেলিভারড (Delivered)' },
+  { value: 'return_initiated', labelBn: 'রিটার্ন শুরু (Return initiated)' },
+  { value: 'returned', labelBn: 'রিটার্ন সম্পন্ন (Returned)' },
+  { value: 'cancelled', labelBn: 'বাতিল (Cancelled)' },
 ];
 
 /** Customer-visible courier instructions must never inherit a private staff note. */
@@ -79,12 +85,15 @@ export function CourierBulkCsvPanel({
   siteSettings,
   onExecuteOperation,
   onOpenOrderEditor,
+  initialStatuses,
   compact = false,
 }: CourierBulkCsvPanelProps) {
   const [format, setFormat] = useState<CourierBulkExportFormat>('pathao');
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
-  const [selectedStatuses, setSelectedStatuses] = useState<OrderStatus[]>(['confirmed', 'packed']);
+  const [selectedStatuses, setSelectedStatuses] = useState<OrderStatus[]>(() =>
+    initialStatuses?.length ? [...new Set(initialStatuses)] : ['confirmed', 'packed']
+  );
   const [providerFilter, setProviderFilter] = useState<CourierProvider | 'all'>('all');
   const [storeNameOverride, setStoreNameOverride] = useState<string>(
     siteSettings?.pathaoDefaultStoreName || ''
@@ -642,6 +651,7 @@ export function CourierBulkCsvPanel({
                 <button
                   key={st.value}
                   type="button"
+                  aria-pressed={active}
                   onClick={() => toggleStatus(st.value)}
                   className={`border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
                     active

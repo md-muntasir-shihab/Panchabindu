@@ -17,6 +17,7 @@ import {
   sanitizeText,
   formatOrderDate,
   PageWriter,
+  type DensityProfile,
   type LayoutEvent,
   type PdfPalette,
 } from './layout';
@@ -205,6 +206,8 @@ export interface InvoicePage1Options {
   courierLogoPng?: Uint8Array;
   /** Test hook: every drawn text line is reported here. */
   observeLine?: (event: LayoutEvent) => void;
+  /** Fixed-page print can request a denser layout while preserving all text. */
+  density?: DensityProfile;
   /** Private test diagnostics; callers must not log sticker data. */
   observeStickerLine?: (field: string, text: string) => void;
 }
@@ -597,23 +600,28 @@ async function drawItems(
 
     const hasThumbnail = Boolean(item.imagePng && design.showField.itemThumbnail);
     const textWidth = ITEM_TEXT_WIDTH - (hasThumbnail ? 24 : 0);
-    const nameLines = wrapText(font, name, 8.5, textWidth);
-    const variantLines = variant ? wrapText(font, variant, 7.5, textWidth) : [];
+    const nameSize = writer.size(8.2);
+    const variantSize = writer.size(7.2);
+    const skuSize = writer.size(6.2);
+    const nameLineHeight = nameSize * 1.16;
+    const variantLineHeight = variantSize * 1.12;
+    const nameLines = wrapText(font, name, nameSize, textWidth);
+    const variantLines = variant ? wrapText(font, variant, variantSize, textWidth) : [];
     // Admin row padding adds equally above and below the baseline block.
     const paddingExtra = Math.max(0, (design.table.rowPaddingPt - DEFAULT_PDF_DESIGN.table.rowPaddingPt) * 2);
     // A short SKU shares the last text line. A long one gets its own line, so the two never overlap.
     const lastLine = variantLines.length ? variantLines[variantLines.length - 1]! : nameLines[nameLines.length - 1];
-    const lastLineSize = variantLines.length ? 7.2 : 8.2;
-    const skuFits = !sku || (/^[\x20-\x7e]+$/.test(sku) && writer.latin.widthOfTextAtSize(sku, 6.2) <= textWidth);
+    const lastLineSize = variantLines.length ? variantSize : nameSize;
+    const skuFits = !sku || (/^[\x20-\x7e]+$/.test(sku) && writer.latin.widthOfTextAtSize(sku, skuSize) <= textWidth);
     const skuInline = Boolean(
       sku &&
         skuFits &&
         lastLine &&
-        measureLine(font, lastLine, lastLineSize) + 8 + measureLine(font, sku, 6.2) <= ITEM_TEXT_WIDTH,
+        measureLine(font, lastLine, lastLineSize) + 8 + writer.latin.widthOfTextAtSize(sku, skuSize) <= ITEM_TEXT_WIDTH,
     );
     const rowHeight = Math.max(
-      ITEM_MIN_ROW_HEIGHT + paddingExtra,
-      8 + paddingExtra + nameLines.length * 9.5 + variantLines.length * 8 + (sku && !skuInline ? 7 : 0),
+      writer.size(ITEM_MIN_ROW_HEIGHT) + paddingExtra,
+      5 + paddingExtra + nameLines.length * nameLineHeight + variantLines.length * variantLineHeight + (sku && !skuInline ? skuSize * 1.25 : 0),
     );
     if (rowHeight + TABLE_HEADER_HEIGHT + 4 > A4.height - 2 * M - 54 || !skuFits) {
       // Break an exceptionally long item into field rows across pages; never truncate.
@@ -639,12 +647,12 @@ async function drawItems(
     const page = writer.page;
 
     const top = writer.y;
-    let baseline = top - 8.5;
+    let baseline = top - writer.size(8.5);
 
     drawBanglaText(page, font, toBanglaDigitString(index + 1), {
       x: M + 4,
       y: baseline,
-      fontSize: 7.5,
+      fontSize: writer.size(7.5),
       color: MUTED,
     });
 
@@ -666,21 +674,21 @@ async function drawItems(
     let lastLineWidth = 0;
     for (const line of nameLines) {
       lastBaseline = baseline;
-      lastLineWidth = measureLine(font, line, 8.2);
-      drawBanglaText(page, font, line, { x: textX, y: baseline, fontSize: 8.2, color: INK });
-      baseline -= 9.5;
+      lastLineWidth = measureLine(font, line, nameSize);
+      drawBanglaText(page, font, line, { x: textX, y: baseline, fontSize: nameSize, color: INK });
+      baseline -= nameLineHeight;
     }
     for (const line of variantLines) {
       lastBaseline = baseline;
-      lastLineWidth = measureLine(font, line, 7.2);
-      drawBanglaText(page, font, line, { x: textX, y: baseline, fontSize: 7.2, color: MUTED });
-      baseline -= 8;
+      lastLineWidth = measureLine(font, line, variantSize);
+      drawBanglaText(page, font, line, { x: textX, y: baseline, fontSize: variantSize, color: MUTED });
+      baseline -= variantLineHeight;
     }
     if (sku) {
       page.drawText(sku, {
         x: skuInline ? textX + lastLineWidth + 8 : textX,
         y: skuInline ? lastBaseline : baseline - 0.5,
-        size: 6.2,
+        size: skuSize,
         font: writer.latin,
         color: MUTED,
       });
@@ -690,22 +698,23 @@ async function drawItems(
     const unitX = qtyX + COL.qty + 2;
     drawBanglaText(page, font, toBanglaDigitString(item.quantity), {
       x: qtyX,
-      y: top - 8.5,
-      fontSize: 8,
+      y: top - writer.size(8.5),
+      fontSize: writer.size(8),
       color: INK,
     });
     drawBanglaText(page, font, money(item.unitPricePoisha), {
       x: unitX,
-      y: top - 8.5,
-      fontSize: 8,
+      y: top - writer.size(8.5),
+      fontSize: writer.size(8),
       color: INK,
     });
     const total = money(item.lineTotalPoisha);
-    const totalWidth = measureLine(font, total, 8);
+    const totalSize = writer.size(8);
+    const totalWidth = measureLine(font, total, totalSize);
     drawBanglaText(page, font, total, {
       x: A4.width - M - totalWidth - 6,
-      y: top - 9,
-      fontSize: 8,
+      y: top - totalSize - 1,
+      fontSize: totalSize,
       color: INK,
     });
 
@@ -1223,6 +1232,7 @@ export async function buildInvoicePage1Pdf(
     orderCreatedAt: input.createdAtIso,
     palette: buildPalette(design.accentHex),
     fontScale: design.fontScale,
+    density: options?.density,
     observeLine: options?.observeLine,
   });
   writer.newPage();

@@ -126,7 +126,7 @@ test('buildInvoicePage1Pdf paginates a very long item list without dropping data
   }));
   const result = await buildInvoicePage1Pdf(input);
   const doc = await PDFDocument.load(result.bytes);
-  assert.ok(doc.getPageCount() >= 3, `expected >=3 pages, got ${doc.getPageCount()}`);
+  assert.ok(doc.getPageCount() >= 2, `expected at least one continuation page, got ${doc.getPageCount()}`);
   // Inspect each content stream: page count alone does not prove that continuation
   // rows were drawn on the new page rather than accidentally on the first page.
   const streams = doc.getPages().map((page) => {

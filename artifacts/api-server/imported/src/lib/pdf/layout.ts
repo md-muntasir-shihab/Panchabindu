@@ -139,6 +139,8 @@ export interface PageWriterOptions {
   palette?: PdfPalette;
   /** Admin-controlled text scale (0.85–1.15). Applied to the writer's own text helpers. */
   fontScale?: number;
+  /** Compact fit profile used only when a caller needs a fixed page budget. */
+  density?: DensityProfile;
 }
 
 /**
@@ -163,6 +165,7 @@ export class PageWriter {
   private readonly orderCreatedAt: string;
   private readonly _palette: PdfPalette;
   private readonly _fontScale: number;
+  private readonly _density: DensityFactors;
 
   constructor(
     doc: PDFDocument,
@@ -184,6 +187,7 @@ export class PageWriter {
     this._palette = options.palette ?? DEFAULT_PALETTE;
     const scale = options.fontScale ?? 1;
     this._fontScale = Number.isFinite(scale) ? Math.min(1.15, Math.max(0.85, scale)) : 1;
+    this._density = DENSITY_PROFILES[options.density ?? 'comfortable'];
   }
 
   get palette(): PdfPalette {
@@ -196,7 +200,7 @@ export class PageWriter {
 
   /** Scales an admin-facing font size. Never below a legible floor. */
   size(points: number): number {
-    return Math.round(points * this._fontScale * 100) / 100;
+    return Math.round(points * this._fontScale * this._density.fontSizeFactor * 100) / 100;
   }
 
   get contentWidth(): number {
@@ -241,7 +245,12 @@ export class PageWriter {
   }
 
   gap(height: number): void {
-    this.y -= height;
+    this.y -= height * this._density.lineGapFactor;
+  }
+
+  /** Reports a rendered label/value line to in-process layout diagnostics only. */
+  recordLine(kind: LayoutEvent['kind'], label: string | undefined, text: string, x: number, y: number): void {
+    this.observeLine?.({ kind, ...(label ? { label } : {}), text, page: this.pageCount, x, y });
   }
 
   /** Draws wrapped Bangla text at the cursor; returns the widest line (points). */
@@ -300,22 +309,25 @@ export class PageWriter {
 
   sectionTitle(text: string, color: Color, bandColor: Color): void {
     this.ensure(38);
+    const rowScale = this._density.lineGapFactor;
+    const bandHeight = 16 * rowScale;
+    const titleY = this.y - 11.5 * rowScale;
     this.page.drawRectangle({
       x: this.margin,
-      y: this.y - 16,
+      y: this.y - bandHeight,
       width: this.contentWidth,
-      height: 16,
+      height: bandHeight,
       color: bandColor,
     });
     const title = sanitizeText(text).slice(0, 120);
     drawBanglaText(this.page, this.font, title, {
       x: this.margin + 8,
-      y: this.y - 11.5,
+      y: titleY,
       fontSize: this.size(8.5),
       color,
     });
-    this.observeLine?.({ kind: 'label', label: title, text: title, page: this.pageCount, x: this.margin + 8, y: this.y - 11.5 });
-    this.y -= 20;
+    this.observeLine?.({ kind: 'label', label: title, text: title, page: this.pageCount, x: this.margin + 8, y: titleY });
+    this.y -= 20 * rowScale;
   }
 
   keyValue(label: string, value: string, valueColor: Color = INK): void {
@@ -324,6 +336,7 @@ export class PageWriter {
     const labels = wrapText(this.font, sanitizeText(label).slice(0, 80), labelSize, 150);
     const values = wrapText(this.font, sanitizeText(value) || '—', valueSize, this.contentWidth - 160);
     const count = Math.max(labels.length, values.length);
+    const lineStep = 13 * this._density.lineGapFactor;
     for (let i = 0; i < count; i += 1) {
       this.ensure(15);
       if (labels[i]) {
@@ -334,7 +347,7 @@ export class PageWriter {
         drawBanglaText(this.page, this.font, values[i]!, { x: this.margin + 156, y: this.y, fontSize: valueSize, color: valueColor });
         this.observeLine?.({ kind: 'value', label, text: values[i]!, page: this.pageCount, x: this.margin + 156, y: this.y });
       }
-      this.y -= 13;
+      this.y -= lineStep;
     }
   }
 
@@ -365,7 +378,7 @@ export class PageWriter {
         color: options.color,
       });
       this.observeLine?.({ kind: 'paragraph', text: line, page: this.pageCount, x, y: this.y });
-      this.y -= fontSize * 1.35 + 2;
+      this.y -= (fontSize * 1.35 + 2) * this._density.lineGapFactor;
     }
   }
 }

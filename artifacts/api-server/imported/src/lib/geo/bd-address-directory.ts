@@ -11,6 +11,7 @@ import {
   type BdDistrict,
   type BdUpazila,
 } from './bd-geocode';
+import { COURIER_MASTER_AREA_SUGGESTIONS } from './bd-courier-address-areas';
 
 export interface BdDivision {
   id: number;
@@ -1066,6 +1067,13 @@ export function getAreasForGeo(params: {
         areaSet.add(area);
       }
     }
+  }
+
+  // Supplement the curated address directory with locality names from the
+  // uploaded Bangladesh master. These are suggestions only; its postal codes
+  // are deliberately not used to overwrite the vetted postcode index.
+  for (const area of COURIER_MASTER_AREA_SUGGESTIONS[params.upazilaId] ?? []) {
+    areaSet.add(area);
   }
 
   if (areaSet.size === 0) {

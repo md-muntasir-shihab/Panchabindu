@@ -589,8 +589,8 @@ export function OrdersGridMinimal({
             locale={locale}
             titleBn="অর্ডার টুলবার বাটনসমূহ"
             termEn="Toolbar Actions"
-            explanationBn="• সিঙ্ক: কুরিয়ারের লাইভ ট্র্যাকিং আপডেট আনে। • অর্ডার CSV: ব্যাকআপের জন্য সব অর্ডার ডাউনলোড করে। • কুরিয়ার CSV: Pathao/Steadfast/BD Post-এর ফরম্যাটে বাল্ক শিপমেন্ট ফাইল তৈরি করে। • নতুন অর্ডার: Facebook/WhatsApp/ফোন অর্ডার ম্যানুয়ালি এন্ট্রি করে।"
-            explanationEn="• Sync: refreshes courier tracking. • Export CSV: downloads full order backup. • Courier CSV: builds Pathao/Steadfast/BD Post bulk files. • New Order: creates manual Facebook/WhatsApp/phone orders."
+            explanationBn="• সিঙ্ক: কুরিয়ারের লাইভ ট্র্যাকিং আপডেট আনে। • অর্ডার CSV: ব্যাকআপের জন্য অর্ডার ডাউনলোড করে। • পাঠাও CSV এক্সপোর্ট: নির্বাচিত অর্ডার থাকলে সেগুলো, নইলে দৃশ্যমান অর্ডারগুলো Pathao ফরম্যাটে খোলে; চাইলে প্যানেলে Steadfast/BD Post বেছে নিতে পারবেন। • নতুন অর্ডার: Facebook/WhatsApp/ফোন অর্ডার ম্যানুয়ালি এন্ট্রি করে।"
+            explanationEn="• Sync: refreshes courier tracking. • Order backup CSV: downloads orders for backup. • Pathao CSV Export: opens selected orders (or visible orders when none are selected) in the Pathao format; Steadfast and BD Post remain available in the panel. • New Order: creates manual Facebook/WhatsApp/phone orders."
           />
           {trackingSyncAvailable && (
             <button
@@ -630,7 +630,7 @@ export function OrdersGridMinimal({
                 className="min-h-[44px] md:min-h-[36px] px-3 py-1.5 border border-border bg-bg hover:bg-surface text-ink font-medium rounded-[var(--radius-sm)] inline-flex items-center gap-1.5 text-xs transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Truck className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
-                <span>{bn ? 'কুরিয়ার ইমপোর্ট CSV' : 'Courier import CSV'}</span>
+                <span>{bn ? 'পাঠাও CSV এক্সপোর্ট' : 'Pathao CSV Export'}</span>
               </button>
 
               <button
