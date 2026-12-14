@@ -98,6 +98,13 @@ test('a super admin bulk upload auto-approves every file and binds variant image
       assert.match(result.url ?? '', /public-catalog-media/);
     }
 
+    // Staged metadata records the processed portrait dimensions for every result.
+    // Find by product and approved status rather than relying on storage transport encoding.
+    const approvedAssets = (readErpState().mediaAssets ?? []).filter(asset =>
+      asset.productId === product.productId && asset.variantId === variant.variantId && asset.status === 'approved');
+    assert.ok(approvedAssets.length >= 2);
+    assert.ok(approvedAssets.slice(-2).every(asset => asset.width === 1080 && asset.height === 1350));
+
     const after = readErpState().products.find(item => item.productId === product.productId)!;
     const urls = body.results.map(result => result.url!);
     // The variant image is bound, and both shots join the gallery without reordering it.

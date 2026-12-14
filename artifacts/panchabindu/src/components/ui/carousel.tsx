@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import useEmblaCarousel, {
   type UseEmblaCarouselType,
-} from 'embla-carousel-react';
+} from '@animate-ui/react/primitives/carousel';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 
 type CarouselApi = UseEmblaCarouselType[1];
@@ -113,7 +113,8 @@ const Carousel = React.forwardRef<
       api.on('select', onSelect);
 
       return () => {
-        api?.off('select', onSelect);
+        api.off('select', onSelect);
+        api.off('reInit', onSelect);
       };
     }, [api, onSelect]);
 
@@ -133,6 +134,7 @@ const Carousel = React.forwardRef<
       >
         <div
           ref={ref}
+          data-slot="carousel"
           onKeyDownCapture={handleKeyDown}
           className={cn('relative', className)}
           role="region"
@@ -200,6 +202,7 @@ const CarouselPrevious = React.forwardRef<
   return (
     <Button
       ref={ref}
+      data-slot="carousel-previous"
       variant={variant}
       size={size}
       className={cn(
@@ -229,6 +232,7 @@ const CarouselNext = React.forwardRef<
   return (
     <Button
       ref={ref}
+      data-slot="carousel-next"
       variant={variant}
       size={size}
       className={cn(

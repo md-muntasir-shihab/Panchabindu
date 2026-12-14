@@ -2595,6 +2595,9 @@ export function ProductManagementStudioPanel({
                                 >
                                   {isBn ? 'এই ভ্যারিয়েন্টের ছবি আপলোড' : "Upload this variant's image"}
                                 </label>
+                                <p className="text-[10px] text-muted">
+                                  {isBn ? 'প্রস্তাবিত: ১০৮০ × ১৩৫০ পিক্সেল (৪:৫)। অন্য অনুপাতের ছবির বাড়তি অংশ মাঝখান থেকে কেটে ফ্রেম ভরা হবে।' : 'Recommended: 1080 × 1350 px (4:5). Other aspect ratios are centre-cropped to fill the frame.'}
+                                </p>
                                 {(!editingProduct.productId || !variant.variantId) && (
                                   <p className="text-[10px] text-muted">
                                     {isBn
@@ -2683,6 +2686,9 @@ export function ProductManagementStudioPanel({
                       : isBn
                       ? 'JPEG, PNG বা WebP; প্রতি ফাইল সর্বোচ্চ ৫ MB, একবারে সর্বোচ্চ ১২টি। আপনার আপলোড সঙ্গে সঙ্গে প্রকাশিত হয়; ভেন্ডরের আপলোডে অনুমোদন প্রয়োজন।'
                       : 'JPEG, PNG or WebP; up to 5 MB each, 12 at a time. Your uploads go live instantly; vendor uploads need approval.'}
+                  </p>
+                  <p className="text-xs text-muted">
+                    {isBn ? 'প্রস্তাবিত: ১০৮০ × ১৩৫০ পিক্সেল (৪:৫, ফেসবুক পোর্ট্রেট পোস্ট)। অন্য অনুপাতের ছবির বাড়তি অংশ মাঝখান থেকে কেটে ফ্রেম ভরা হবে; মূল ফাইল নিজের কাছে রাখুন। ছোট ছবি বড় করলে মান কমতে পারে।' : 'Recommended: 1080 × 1350 px (4:5, Facebook portrait). Other aspect ratios are centre-cropped to fill the frame; keep your original file. Small images may lose quality when enlarged.'}
                   </p>
                   {uploadQueue.length > 0 && (
                     <ul className="space-y-1 text-xs" aria-live="polite">

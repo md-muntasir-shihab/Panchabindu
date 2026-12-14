@@ -35,8 +35,10 @@ export const GET = async (request: ApiRequest): Promise<Response> => {
     const publicData = await withRuntimePersistence(() => getPublicStorefrontData());
     siteSettings = publicData.siteSettings;
   } catch {
-    // Graceful fallback when database is unconfigured (health/cold checks).
-    siteSettings = {};
+    // Unknown settings must not silently become a permanently installed default logo.
+    return ApiResponse.json({ success: false, code: 'BRAND_SETTINGS_UNAVAILABLE' }, {
+      status: 503, headers: { 'Cache-Control': 'no-store, max-age=0' },
+    });
   }
 
   const config = getStorefrontConfig(siteSettings);
@@ -50,6 +52,14 @@ export const GET = async (request: ApiRequest): Promise<Response> => {
     size,
     maskable,
   });
+
+  // Never serve a different logo as if it were the configured one. A transient
+  // storage failure should be retried, not cached as the installed app icon.
+  if (iconUrl && isFallback) {
+    return ApiResponse.json({ success: false, code: 'BRAND_ICON_SOURCE_UNAVAILABLE' }, {
+      status: 503, headers: { 'Cache-Control': 'no-store, max-age=0' },
+    });
+  }
 
   const canCacheImmutable = Boolean(requestedVersion && requestedVersion === currentVersion && !isFallback);
   return new Response(new Uint8Array(bytes), {

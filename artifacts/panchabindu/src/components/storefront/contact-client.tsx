@@ -30,6 +30,10 @@ import type {
 } from '@/lib/db/repository';
 import { useLocaleStore } from '@/store/use-locale-store';
 import { StorefrontShell } from './storefront-shell';
+import { ContactSocialLinks } from './contact-social-links';
+import './contact-social-links.css';
+import { ContactAlbum } from './contact-album';
+import { getStorefrontConfig } from '@/lib/storefront/storefront-config';
 
 export interface ContactClientProps {
   siteSettings: PublicSafeSiteSettingsDTO;
@@ -45,6 +49,7 @@ export function ContactClient({
     locale === 'bn' ? siteSettings.brandNameBn : siteSettings.brandNameEn;
 
   const aboutSettings = siteSettings.aboutContactPage;
+  const storefront = getStorefrontConfig(siteSettings);
 
   const titleText =
     locale === 'bn'
@@ -137,6 +142,8 @@ export function ContactClient({
   return (
     <StorefrontShell siteSettings={siteSettings} categories={categories}>
       <div className="max-w-7xl mx-auto px-3.5 sm:px-4 py-5 sm:py-12 space-y-8 sm:space-y-12">
+        <ContactAlbum locale={locale} items={storefront.contactAlbum.length ? storefront.contactAlbum : siteSettings.heroBanners.map(banner => ({ id: banner.id, imageUrl: banner.imageUrl, labelBn: banner.titleBn, labelEn: banner.titleEn, enabled: true }))} />
+
         {/* Breadcrumb & Title */}
         <div className="space-y-2 border-b border-[#E4E2DC] pb-5 sm:pb-6">
           <Link
@@ -160,6 +167,8 @@ export function ContactClient({
             </p>
           </div>
         </div>
+
+        <ContactSocialLinks links={storefront.socialLinks} locale={locale} />
 
         {/* 2-Column Split: Left Story / Right Form */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-10 lg:gap-14 items-start">

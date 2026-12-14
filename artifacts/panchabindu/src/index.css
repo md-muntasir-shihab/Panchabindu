@@ -515,7 +515,17 @@
   border-bottom-color: var(--store-border);
   box-shadow: none;
 }
-.storefront-main { width: 100%; }
+.storefront-main { width: 100%; position: relative; isolation: isolate; }
+/* A viewport-sized decorative layer: cards and forms retain their solid surfaces. */
+.storefront-wave-background {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 72% 18%, #f0f7dd 0%, #f8faf3 50%, #fcfbf8 100%);
+}
+.storefront-wave-background canvas { display: block; width: 100%; height: 100%; }
+@media print { .storefront-wave-background { display: none; } }
 .storefront-inner > div.max-w-7xl { max-width: 1440px; }
 .storefront-home-content { max-width: 1440px; }
 .storefront-page-intro {
@@ -575,7 +585,7 @@
 
 /* Account: gallery-style identity, legible actions and clear section hierarchy.
    All controls retain their existing state handlers and API requests. */
-.storefront-account { background: var(--store-bg); }
+.storefront-account { background: transparent; }
 .account-eyebrow {
   color: var(--store-terracotta);
   font-size: .7rem;

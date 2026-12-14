@@ -53,6 +53,7 @@ import { Button, Input } from '../ui/primitives';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
 import { ProductCard } from './product-card';
 import { StorefrontShell } from './storefront-shell';
+import DepthCarousel from './vendor/react-bits/DepthCarousel';
 import { trackProductView } from '@/lib/analytics/tracker';
 
 export interface ProductDetailClientProps {
@@ -87,6 +88,15 @@ export function ProductDetailClient({
     product.variants[0]?.variantId ?? ''
   );
   const [selectedImageIdx, setSelectedImageIdx] = React.useState(0);
+  React.useEffect(() => setSelectedImageIdx(0), [product.productId]);
+  const allImages = React.useMemo(
+    () => product.images.length ? product.images.map(productImageUrl) : ['/assets/product-placeholder.svg'],
+    [product.images]
+  );
+  const galleryItems = React.useMemo(
+    () => allImages.map((image, index) => ({ image, alt: `${locale === 'bn' ? product.nameBn : product.nameEn} — ${index + 1}` })),
+    [allImages, locale, product.nameBn, product.nameEn]
+  );
   const [quantity, setQuantity] = React.useState(1);
   const [estimatorDistrictId, setEstimatorDistrictId] = React.useState<number>(47); // Default Dhaka (47)
   const [justAdded, setJustAdded] = React.useState(false);
@@ -121,13 +131,6 @@ export function ProductDetailClient({
   const isOutOfStock = selectedVariant.stockAvailable <= 0;
   const isLowStock =
     !isOutOfStock && selectedVariant.stockAvailable <= product.lowStockThreshold;
-
-  const allImages =
-    product.images.length > 0
-      ? product.images.map(productImageUrl)
-      : ['/assets/product-placeholder.svg'];
-  const activeImageUrl =
-    allImages[selectedImageIdx] ?? productImageUrl(selectedVariant.imageUrl);
 
   const category = categories.find((c) => c.id === product.categoryId);
   const displayName = locale === 'bn' ? product.nameBn : product.nameEn;
@@ -261,14 +264,21 @@ export function ProductDetailClient({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-10 lg:gap-12 items-start">
           {/* Left: 4:5 Portrait Product Image Gallery */}
           <div className="lg:col-span-6 min-w-0 space-y-3">
-            <div className="relative aspect-[4/5] w-full border border-border rounded-2xl overflow-hidden bg-surface store-product-media">
-              <img
-                src={activeImageUrl}
-                alt={displayName}
-                referrerPolicy="no-referrer"
-                onError={productImageFallback}
-                className="object-cover" loading="eager" fetchPriority="high" decoding="async" style={{ position: 'absolute', height: '100%', width: '100%', inset: 0, color: 'transparent' }} />
-              <div className="absolute top-3.5 left-3.5 flex flex-col gap-1.5">
+            <div className="relative aspect-[4/5] w-full rounded-2xl bg-surface/40">
+              <DepthCarousel
+                key={product.productId}
+                items={galleryItems}
+                activeIndex={selectedImageIdx}
+                onChange={setSelectedImageIdx}
+                labels={locale === 'bn'
+                  ? { gallery: 'পণ্যের ছবির গ্যালারি', previous: 'আগের ছবি', next: 'পরের ছবি', slides: 'ছবি নির্বাচন', image: 'ছবি' }
+                  : { gallery: 'Product image gallery', previous: 'Previous image', next: 'Next image', slides: 'Choose image', image: 'Image' }}
+                cardWidth={500} cardHeight={625} radius={20}
+                depth={360} spread={90} tilt={22} tiltDirection="right"
+                perspective={1400} visibleCards={4} falloff={0.24} blur={5}
+                autoplay autoplayDelay={5000} loop duration={500} ease="power2.inOut"
+              />
+              <div className="absolute z-[3001] top-3.5 left-3.5 flex flex-col gap-1.5 pointer-events-none">
                 {isOutOfStock ? (
                   <span className="px-3 py-1 text-xs font-semibold bg-bg/95 text-danger rounded-md border border-border">
                     {dict.common.outOfStock}
@@ -291,10 +301,11 @@ export function ProductDetailClient({
               <div className="flex items-center gap-2.5 sm:gap-3 overflow-x-auto scrollbar-none pb-1">
                 {allImages.map((imgUrl, idx) => (
                   <button
-                    key={imgUrl}
+                    key={`${imgUrl}-${idx}`}
                     type="button"
                     onClick={() => setSelectedImageIdx(idx)}
-                    aria-label={`View image ${idx + 1}`}
+                    aria-label={locale === 'bn' ? `ছবি ${idx + 1} দেখুন` : `View image ${idx + 1}`}
+                    aria-pressed={selectedImageIdx === idx}
                     className={`relative w-16 h-20 sm:w-20 sm:h-24 rounded-xl border overflow-hidden shrink-0 cursor-pointer transition-all ${
                       selectedImageIdx === idx
                         ? 'border-accent ring-2 ring-[var(--store-accent)]/20'

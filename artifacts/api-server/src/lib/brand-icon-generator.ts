@@ -1,9 +1,11 @@
 import fs from 'node:fs/promises';
 import https from 'node:https';
+import { lookup as dnsLookup } from 'node:dns/promises';
+import { fileURLToPath } from 'node:url';
 import { isIP } from 'node:net';
 import path from 'node:path';
 import sharp from 'sharp';
-import { isSafePng, resolvePublicAddress } from '../../imported/src/lib/pdf/safe-media';
+import { isPublicAddress } from '../../imported/src/lib/pdf/safe-media';
 import type { BrandIconSize } from '../../imported/src/lib/storefront/brand-identity';
 
 const MAX_ICON_FETCH_BYTES = 5 * 1024 * 1024;
@@ -34,12 +36,22 @@ export function buildDefaultEmblemSvg(accentColor?: string): Buffer {
 }
 
 function isSafeSvgBuffer(bytes: Uint8Array): boolean {
-  const sample = Buffer.from(bytes.subarray(0, Math.min(bytes.byteLength, 256_000))).toString('utf8');
-  if (!/<svg[\s>]/i.test(sample)) return false;
-  if (/<script\b|<foreignObject\b|\bon[a-z]+\s*=|javascript:|https?:\/\//i.test(sample)) {
-    return false;
-  }
-  return true;
+  // Allow the standard SVG namespace, but no XML entities, external resources,
+  // scripting, CSS, animation or references. Never pass active SVG to Sharp.
+  const svg = Buffer.from(bytes).toString('utf8');
+  if (!/<svg[\s>]/i.test(svg)) return false;
+  const withoutNamespace = svg.replace(/\s+xmlns=(['"])http:\/\/www\.w3\.org\/2000\/svg\1/gi, '');
+  return !/<(?:script|foreignObject|image|use|style|animate|set)\b|<!|<\?|\bon[a-z]+\s*=|\b(?:href|src)\s*=|url\s*\(|@import|[&\\]|(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(withoutNamespace);
+}
+
+// Prefer IPv4 when available: some serverless environments resolve IPv6 but
+// cannot reach it. Reject every mixed public/private DNS answer before pinning.
+export async function resolveBrandAddress(hostname: string, resolve = dnsLookup) {
+  try {
+    const answers = await resolve(hostname, { all: true, verbatim: true });
+    if (!answers.length || answers.some(answer => !isPublicAddress(answer.address))) return null;
+    return answers.find(answer => answer.family === 4) ?? answers[0] ?? null;
+  } catch { return null; }
 }
 
 function hasSupportedImageSignature(bytes: Uint8Array): boolean {
@@ -118,6 +130,8 @@ async function readLocalPublicAsset(rawPath: string): Promise<Uint8Array | null>
   }
   const candidateRoots = [
     path.resolve(process.cwd(), 'artifacts/panchabindu/public'),
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../panchabindu/public'),
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../panchabindu/public'),
     path.resolve(process.cwd(), 'dist'),
     path.resolve(process.cwd(), 'artifacts/panchabindu/dist/public'),
   ];
@@ -138,7 +152,7 @@ async function readLocalPublicAsset(rawPath: string): Promise<Uint8Array | null>
 
 async function fetchRemoteIconBytes(
   rawUrl: string,
-  resolveAddress = resolvePublicAddress,
+  resolveAddress = resolveBrandAddress,
 ): Promise<Uint8Array | null> {
   if (!rawUrl || rawUrl.length > 2048 || [...rawUrl].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127)) {
     return null;
@@ -239,10 +253,6 @@ async function loadSourceBytes(iconUrl: string, accentColor?: string): Promise<{
       ? await readLocalPublicAsset(clean)
       : await fetchRemoteIconBytes(clean);
     if (fetched) return { bytes: fetched, isFallback: false };
-  }
-  const localDefault = await readLocalPublicAsset('/favicon-512x512.png');
-  if (localDefault && isSafePng(localDefault)) {
-    return { bytes: localDefault, isFallback: true };
   }
   return { bytes: buildDefaultEmblemSvg(accentColor), isFallback: true };
 }

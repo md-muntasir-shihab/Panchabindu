@@ -5,6 +5,9 @@
  */
 export const MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024;
 
+/** Recommended 4:5 portrait product frame (also suitable for Facebook posts). */
+export const PRODUCT_IMAGE_SPEC = { width: 1080, height: 1350 } as const;
+
 export const HERO_IMAGE_SPEC = {
   preferredWidth: 1600,
   preferredHeight: 900,

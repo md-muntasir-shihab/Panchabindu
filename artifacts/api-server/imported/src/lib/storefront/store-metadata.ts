@@ -43,7 +43,7 @@ export async function getStoreMetadata(pageTitle?: string, privatePage = false):
             { url: '/favicon.svg', type: 'image/svg+xml' },
           ],
           shortcut: '/favicon.ico',
-          apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+          apple: [{ url: buildBrandIconUrl({ size: 180, version }), sizes: '180x180', type: 'image/png' }],
         },
     openGraph: { title, description, type: 'website', images: config.socialImageUrl ? [config.socialImageUrl] : [] },
     twitter: { card: config.socialImageUrl ? 'summary_large_image' : 'summary', title, description, images: config.socialImageUrl ? [config.socialImageUrl] : [] },

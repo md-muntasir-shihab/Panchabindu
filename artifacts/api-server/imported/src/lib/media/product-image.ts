@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { HERO_IMAGE_SPEC, precheckProductImage, validateHeroDimensions } from './product-image-precheck';
+import { HERO_IMAGE_SPEC, PRODUCT_IMAGE_SPEC, precheckProductImage, validateHeroDimensions } from './product-image-precheck';
 
 export async function processProductImage(bytes: Uint8Array, name: string, mime: string) {
   const precheck = precheckProductImage({ filename: name, declaredMime: mime, sizeBytes: bytes.byteLength, header: bytes.subarray(0, 16) });
@@ -9,7 +9,12 @@ export async function processProductImage(bytes: Uint8Array, name: string, mime:
   if (!metadata.width || !metadata.height || metadata.width < 32 || metadata.height < 32 || (metadata.pages ?? 1) !== 1) {
     throw new Error('INVALID_IMAGE_DIMENSIONS');
   }
-  const { data, info } = await image.rotate().resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true })
+  const { width, height } = PRODUCT_IMAGE_SPEC;
+  // Preserve proportions and fill the 4:5 frame. Non-matching images are
+  // centre-cropped; the source is re-encoded and EXIF metadata is stripped.
+  const { data, info } = await image.rotate()
+    .flatten({ background: '#ffffff' })
+    .resize(width, height, { fit: 'cover', position: 'centre' })
     .webp({ quality: 85 }).toBuffer({ resolveWithObject: true });
   return { bytes: data, width: info.width, height: info.height, mime: 'image/webp' as const };
 }
