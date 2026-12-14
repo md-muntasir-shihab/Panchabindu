@@ -79,12 +79,14 @@ const { createServer } = await import(pathToFileURL(require.resolve('vite')).hre
 // Windows paths (F:\...) are invalid ESM URL schemes; always import via file:// URL.
 const { default: app } = await import(pathToFileURL(path.join(root, 'artifacts/api-server/src/app.ts')).href);
 const server = http.createServer(app);
-const vite = await createServer({
+const built = process.env.PANCHABINDU_TEST_BUILT === '1';
+const vite = built ? null : await createServer({
   configFile: path.join(web, 'vite.config.ts'),
   envFile: false,
   cacheDir: path.join(fixture, 'vite-cache'),
   server: { middlewareMode: true, hmr: { server }, watch: null },
 });
+if (built) app.get('/_vercel/speed-insights/script.js', (_req, res) => res.type('js').send(''));
 const DYNAMIC_METADATA_PATHS = new Set(['/manifest.webmanifest', '/sitemap.xml', '/robots.txt']);
 app.use(async (req, res, next) => {
   if (
@@ -99,21 +101,26 @@ app.use(async (req, res, next) => {
     return next();
   }
   try {
-    const template = await fs.promises.readFile(path.join(web, 'index.html'), 'utf8');
+    const builtIndex = path.join(web, 'dist/public/index.html');
+    const template = await fs.promises.readFile(built ? (fs.existsSync(builtIndex) ? builtIndex : path.join(root, 'artifacts/api-server/dist/index.html')) : path.join(web, 'index.html'), 'utf8');
     const source = preview
       ? template.replace(
           '<div id="root">',
           '<div role="status" style="position:sticky;top:0;z-index:99999;text-align:center;padding:8px 12px;background:#fff3c4;color:#382a00;font:600 13px/1.4 system-ui,sans-serif">ডেমো প্রিভিউ — নমুনা তথ্য; কোনো অর্ডার বা পেমেন্ট বাস্তব নয়। / Demo preview — sample data; no real orders or payments.</div><div id="root">',
         )
       : template;
-    const transformed = await vite.transformIndexHtml(req.originalUrl, source);
+    const transformed = vite ? await vite.transformIndexHtml(req.originalUrl, source) : source;
     const html = app.locals?.renderBrandedHtml
       ? await app.locals.renderBrandedHtml(transformed, req.path)
       : transformed;
     res.status(200).setHeader('Cache-Control', 'no-store, max-age=0').type('html').send(html);
   } catch (error) { next(error); }
 });
-app.use(vite.middlewares);
+if (vite) app.use(vite.middlewares);
+else {
+  const { default: express } = await import(pathToFileURL(createRequire(path.join(root, 'artifacts/api-server/package.json')).resolve('express')).href);
+  app.use(express.static(path.join(web, 'dist/public')));
+}
 await new Promise((resolve, reject) => {
   server.once('error', reject);
   const host = preview && process.env.PANCHABINDU_PREVIEW_HOST === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1';
@@ -124,7 +131,7 @@ process.send({ type: 'ready', port: server.address().port, address: server.addre
 
 async function shutdown() {
   server.closeAllConnections();
-  await Promise.all([vite.close(), new Promise((resolve) => server.close(resolve))]);
+  await Promise.all([vite?.close(), new Promise((resolve) => server.close(resolve))]);
   process.exit(0);
 }
 process.once('SIGTERM', shutdown);

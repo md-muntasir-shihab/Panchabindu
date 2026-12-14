@@ -471,16 +471,25 @@ export async function executeNativeSlipPrint({
     );
     doc.close();
     doc.title = printTitle;
+    // Production uses linked, cacheable CSS; development injects <style> tags.
+    // Never print a partially styled document if a production stylesheet is slow
+    // or fails. External font CSS is unnecessary: the print faces are local below.
     const styles = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'));
     const waits = styles.map((node) => {
       const clone = node.cloneNode(true) as HTMLElement;
+      if (clone instanceof HTMLLinkElement) {
+        const source = node as HTMLLinkElement;
+        if (new URL(source.href, document.baseURI).origin !== location.origin || source.disabled) return Promise.resolve();
+        clone.href = source.href;
+        return new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('Print stylesheet timed out')), 15000);
+          clone.addEventListener('load', () => { clearTimeout(timer); resolve(); }, { once: true });
+          clone.addEventListener('error', () => { clearTimeout(timer); reject(new Error('Print stylesheet failed')); }, { once: true });
+          doc.head.appendChild(clone);
+        });
+      }
       doc.head.appendChild(clone);
-      if (clone.tagName !== 'LINK') return Promise.resolve();
-      return new Promise<void>((resolve) => {
-        clone.addEventListener('load', () => resolve(), { once: true });
-        clone.addEventListener('error', () => resolve(), { once: true });
-        setTimeout(resolve, 2500);
-      });
+      return Promise.resolve();
     });
     const pageStyle = doc.createElement('style');
     const paperWidthMm = 210;
@@ -498,8 +507,9 @@ export async function executeNativeSlipPrint({
       html, body { margin: 0 !important; padding: 0 !important; background: white !important; font-size: 16px !important; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
       .print-slips { margin: 0 !important; padding: 0 !important; }
       .print-slips, .print-slips * { font-family: PBPrintLatin, PBPrintBengali, sans-serif !important; }
-      .print-slips > :not(:first-child) { margin-top: 0 !important; }
-      .print-customer-sheet > :not(:first-child) { margin-top: 6px !important; }
+      .print-slips > * { margin-block: 0 !important; }
+      .print-customer-sheet > * { margin-block: 0 !important; }
+      .print-customer-sheet > :not(:first-child) { margin-block-start: 6px !important; }
       .print-layout-12 { display: grid !important; grid-template-columns: repeat(12, minmax(0, 1fr)) !important; }
       .print-col-3 { grid-column: span 3 / span 3 !important; }
       .print-col-4 { grid-column: span 4 / span 4 !important; }
@@ -510,7 +520,7 @@ export async function executeNativeSlipPrint({
       .print-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
       .print-brand-title { font-size: 14px !important; }
       .print-cod-amount { font-size: 18px !important; }
-      .print-a4-sheet { box-sizing: border-box; ${sheetScaleRule} max-width: none !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 4mm !important; display: block !important; break-after: page; page-break-after: always; overflow: visible !important; }
+      .print-a4-sheet { box-sizing: border-box; ${sheetScaleRule} max-width: none !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 4mm !important; border: 0 !important; display: block !important; break-after: page; page-break-after: always; overflow: visible !important; }
       .print-a4-sheet:last-child { break-after: auto; page-break-after: auto; }
       .print-slip-part { box-sizing: border-box; min-height: 0 !important; break-inside: avoid; }
       .print-slips .overflow-x-auto { overflow: visible !important; }
@@ -545,7 +555,13 @@ export async function executeNativeSlipPrint({
     });
     doc.body.appendChild(printContent);
     for (const image of Array.from(doc.images)) image.loading = 'eager';
-    await Promise.all(waits);
+    try {
+      await Promise.all(waits);
+    } catch {
+      throw new Error(locale === 'bn'
+        ? 'প্রিন্টের স্টাইল লোড হয়নি। ইন্টারনেট সংযোগ যাচাই করে আবার চেষ্টা করুন।'
+        : 'Print styles could not be loaded. Check your connection and try again.');
+    }
     if (doc.fonts) {
       try {
         const loaded = await Promise.all([
