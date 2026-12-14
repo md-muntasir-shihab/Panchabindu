@@ -234,8 +234,8 @@ async function runAxe(page, label) {
   console.log(`  [PASS] Axe WCAG 2.1 AA (${label}): 0 violations`);
 }
 
-function attachIframePrintSpy(page, forceNoZoomSupport = false) {
-  return page.addInitScript((disableZoom) => {
+function attachIframePrintSpy(page, forceNoZoomSupport = false, retainForInspection = false) {
+  return page.addInitScript(({ disableZoom, retain }) => {
     window.__printedFrames = 0;
     if (disableZoom && typeof CSS !== 'undefined' && typeof CSS.supports === 'function') {
       const origSupports = CSS.supports.bind(CSS);
@@ -263,7 +263,7 @@ function attachIframePrintSpy(page, forceNoZoomSupport = false) {
                     parentTitle: document.title,
                     internalDisplay: internalRow ? w.getComputedStyle(internalRow).display : null,
                   };
-                  setTimeout(() => w.onafterprint?.(), 20);
+                  if (!retain) setTimeout(() => w.onafterprint?.(), 20);
                 };
               } catch {
                 // ignore
@@ -275,7 +275,7 @@ function attachIframePrintSpy(page, forceNoZoomSupport = false) {
       }
       return el;
     };
-  }, forceNoZoomSupport);
+  }, { disableZoom: forceNoZoomSupport, retain: retainForInspection });
 }
 
 // The queue's native-print trigger reads "Print A4 (n)" / "A4 প্রিন্ট (n)" and
@@ -387,6 +387,45 @@ async function main() {  const externalBase = process.env.TEST_BASE_URL || '';
         );
         await context.close();
       }
+
+      // Compare the actual cloned print iframe in print media, not the responsive screen preview.
+      console.log('2) Mobile and desktop A4 print geometry comparison...');
+      const printMetrics = [];
+      for (const config of [
+        { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 },
+        { viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 },
+      ]) {
+        const context = await chromBrowser.newContext(config);
+        await context.route('**/*', (route) => new URL(route.request().url()).origin === baseUrl ? route.continue() : route.abort());
+        const parityPage = await context.newPage();
+        await attachIframePrintSpy(parityPage, false, true);
+        await navigateToPrintEngine(parityPage, baseUrl, adminPassword, config.isMobile);
+        await triggerQueuePrint(parityPage);
+        await parityPage.waitForFunction(() => window.__printedFrames > 0, null, { timeout: 15_000 });
+        await parityPage.emulateMedia({ media: 'print' });
+        const metrics = await parityPage.evaluate(() => {
+          const frame = document.querySelector('iframe[title="Print preview"]');
+          const doc = frame.contentDocument, win = frame.contentWindow;
+          const sheet = doc.querySelector('.print-customer-sheet');
+          const grids = Array.from(sheet.querySelectorAll('.print-layout-12'));
+          const widths = grids.map((grid) => Array.from(grid.children).map((child) => Math.round(child.getBoundingClientRect().width * 10) / 10));
+          return {
+            widths,
+            font: win.getComputedStyle(sheet).fontFamily,
+            fontLatin: doc.fonts.check('12px PBPrintLatin', 'Order'),
+            fontBengali: doc.fonts.check('12px PBPrintBengali', 'বাংলা'),
+            sheetWidth: Math.round(sheet.getBoundingClientRect().width * 10) / 10,
+            columns: grids.map((grid) => win.getComputedStyle(grid).gridTemplateColumns.split(' ').length),
+          };
+        });
+        printMetrics.push(metrics);
+        await context.close();
+      }
+      const [mobilePrint, desktopPrint] = printMetrics;
+      if (!mobilePrint.fontLatin || !mobilePrint.fontBengali || !desktopPrint.fontLatin || !desktopPrint.fontBengali) failures.push('Local A4 print fonts did not load on both viewports');
+      if (JSON.stringify(mobilePrint.columns) !== JSON.stringify(desktopPrint.columns) || mobilePrint.columns.some((count) => count !== 12)) failures.push(`A4 print grid differs between devices: ${JSON.stringify(printMetrics)}`);
+      if (mobilePrint.font !== desktopPrint.font || Math.abs(mobilePrint.sheetWidth - desktopPrint.sheetWidth) > 2 || mobilePrint.widths.some((row, i) => row.some((width, j) => Math.abs(width - desktopPrint.widths[i][j]) > 2))) failures.push(`A4 print dimensions differ between devices: ${JSON.stringify(printMetrics)}`);
+      if (failures.length === 0) console.log('  [PASS] Mobile and desktop A4 print grids and fonts match');
 
       // 2. Desktop Functional + Bilingual + Template Editing + History Filter Reset + OrderPrintPreviewSheet + Axe
       console.log('2) Desktop 1440x900 Functional + Bilingual + Axe WCAG 2.1 AA checks...');
