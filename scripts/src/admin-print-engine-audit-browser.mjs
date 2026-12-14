@@ -63,6 +63,7 @@ async function startDisposableServer() {
       TSX_TSCONFIG_PATH: path.join(root, 'artifacts/api-server/tsconfig.json'),
       PANCHABINDU_SANDBOX_FIXTURE: fixture,
       PANCHABINDU_ISOLATED_PREVIEW: '1',
+      PANCHABINDU_TEST_BUILT: process.env.PANCHABINDU_TEST_BUILT || '0',
       PANCHABINDU_PREVIEW_PORT: freePort,
       PANCHABINDU_PERSISTENCE: 'json',
       PANCHABINDU_ENABLE_SANDBOX_AUTH: '1',
@@ -402,6 +403,7 @@ async function main() {  const externalBase = process.env.TEST_BASE_URL || '';
         await navigateToPrintEngine(parityPage, baseUrl, adminPassword, config.isMobile);
         await triggerQueuePrint(parityPage);
         await parityPage.waitForFunction(() => window.__printedFrames > 0, null, { timeout: 15_000 });
+        const screenHeights = await parityPage.evaluate(() => Array.from(document.querySelector('iframe[title="Print preview"]').contentDocument.querySelectorAll('.print-a4-sheet')).map((el) => el.getBoundingClientRect().height));
         await parityPage.emulateMedia({ media: 'print' });
         const metrics = await parityPage.evaluate(() => {
           const frame = document.querySelector('iframe[title="Print preview"]');
@@ -415,9 +417,27 @@ async function main() {  const externalBase = process.env.TEST_BASE_URL || '';
             fontLatin: doc.fonts.check('12px PBPrintLatin', 'Order'),
             fontBengali: doc.fonts.check('12px PBPrintBengali', 'বাংলা'),
             sheetWidth: Math.round(sheet.getBoundingClientRect().width * 10) / 10,
+            sheetHeights: Array.from(doc.querySelectorAll('.print-a4-sheet')).map((el) => el.getBoundingClientRect().height),
             columns: grids.map((grid) => win.getComputedStyle(grid).gridTemplateColumns.split(' ').length),
           };
         });
+        assert.ok(metrics.sheetHeights.every((height, i) => Math.abs(height - screenHeights[i]) < 2), `Print media changed sheet heights after fitting: ${screenHeights} -> ${metrics.sheetHeights}`);
+        // Materialize the prepared print document as an A4 PDF, not only DOM geometry.
+        const sheetCount = await parityPage.evaluate(() => document.querySelector('iframe[title="Print preview"]').contentDocument.querySelectorAll('.print-a4-sheet').length);
+        const markup = await parityPage.evaluate(() => '<!doctype html>' + document.querySelector('iframe[title="Print preview"]').contentDocument.documentElement.outerHTML);
+        const pdfPage = await context.newPage();
+        await pdfPage.goto(baseUrl + '/admin', { waitUntil: 'domcontentloaded' });
+        await pdfPage.setContent(markup, { waitUntil: 'load' });
+        await pdfPage.evaluate(() => document.fonts.ready);
+        const bytes = await pdfPage.pdf({ preferCSSPageSize: true, printBackground: true });
+        const apiRequire = createRequire(path.join(root, 'artifacts/api-server/package.json'));
+        const { PDFDocument } = apiRequire('pdf-lib');
+        const pdf = await PDFDocument.load(bytes);
+        assert.equal(pdf.getPageCount(), sheetCount, 'Each selected sheet must occupy exactly one PDF page');
+        for (const outputPage of pdf.getPages()) {
+          const { width, height } = outputPage.getSize();
+          assert.ok(Math.abs(width - 595.28) < 1 && Math.abs(height - 841.89) < 1, 'Print PDF must have A4 pages');
+        }
         printMetrics.push(metrics);
         await context.close();
       }
@@ -426,6 +446,36 @@ async function main() {  const externalBase = process.env.TEST_BASE_URL || '';
       if (JSON.stringify(mobilePrint.columns) !== JSON.stringify(desktopPrint.columns) || mobilePrint.columns.some((count) => count !== 12)) failures.push(`A4 print grid differs between devices: ${JSON.stringify(printMetrics)}`);
       if (mobilePrint.font !== desktopPrint.font || Math.abs(mobilePrint.sheetWidth - desktopPrint.sheetWidth) > 2 || mobilePrint.widths.some((row, i) => row.some((width, j) => Math.abs(width - desktopPrint.widths[i][j]) > 2))) failures.push(`A4 print dimensions differ between devices: ${JSON.stringify(printMetrics)}`);
       if (failures.length === 0) console.log('  [PASS] Mobile and desktop A4 print grids and fonts match');
+
+      if (process.env.PANCHABINDU_TEST_BUILT === '1') {
+        console.log('2b) Production stylesheet slow/failure handling...');
+        for (const mode of ['slow', 'fail']) {
+          const context = await chromBrowser.newContext({ viewport: { width: 1440, height: 900 } });
+          await context.route('**/*', (route) => new URL(route.request().url()).origin === baseUrl ? route.continue() : route.abort());
+          const page = await context.newPage();
+          await attachIframePrintSpy(page);
+          await navigateToPrintEngine(page, baseUrl, adminPassword, false);
+          let intercepted = 0;
+          await page.route('**/*.css', async (route) => {
+            intercepted++;
+            if (mode === 'fail') return route.abort();
+            await new Promise((resolve) => setTimeout(resolve, 3200));
+            return route.continue();
+          });
+          const start = Date.now();
+          await triggerQueuePrint(page);
+          if (mode === 'slow') {
+            await page.waitForFunction(() => window.__printedFrames > 0, null, { timeout: 20000 });
+            assert.ok(Date.now() - start >= 3000, 'Must wait for slow production stylesheet');
+          } else {
+            await page.getByRole('alert').filter({ hasText: /প্রিন্টের স্টাইল লোড হয়নি|Print styles could not be loaded/ }).waitFor({ timeout: 20000 });
+            assert.equal(await page.evaluate(() => window.__printedFrames), 0, 'Must not print without production CSS');
+          }
+          assert.ok(intercepted > 0, 'Built stylesheet must be intercepted in print iframe');
+          await context.close();
+          console.log(`  [PASS] ${mode} production stylesheet`);
+        }
+      }
 
       // 2. Desktop Functional + Bilingual + Template Editing + History Filter Reset + OrderPrintPreviewSheet + Axe
       console.log('2) Desktop 1440x900 Functional + Bilingual + Axe WCAG 2.1 AA checks...');
