@@ -140,7 +140,7 @@ async function prepareAdminCredentials(baseUrl) {
 
 async function loginIfRequired(page, baseUrl, password) {
   await page.goto(`${baseUrl}/admin`, { waitUntil: 'domcontentloaded', timeout: 45_000 });
-  const signIn = page.locator('input[placeholder="admin"]');
+  const signIn = page.locator('input[autocomplete="username"]');
   const header = page.locator('header h1').first();
   const state = await Promise.race([
     signIn.waitFor({ state: 'visible', timeout: 30_000 }).then(() => 'login'),
