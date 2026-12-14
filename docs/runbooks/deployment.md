@@ -6,6 +6,37 @@ Production requires reviewed Postgres runtime migrations and initialized ten-doc
 
 Before any separately authorized production deployment: restore-test a verified backup; reconcile runtime revision and records; review migrations and rollback; verify real Postgres concurrency/RLS and tenant isolation; test safe credential recovery and MFA; validate storage policies, CSRF, account/session flows, integration fail-closed states, security headers, browser journeys and monitoring. No production SQL, secrets, deployment or money actions are authorized merely by this document. Do not claim relational migration or Supabase Auth is complete.
 
+## Required Postgres migrations (0012, 0013)
+
+CI does not apply migrations. `scripts/database/free_tier_ecommerce_setup.sql` does not contain
+`0012` or `0013`. An operator must apply them by hand, in filename order, before a deploy that
+uses them:
+
+| File | What it does |
+| --- | --- |
+| `artifacts/api-server/supabase/migrations/0012_print_snapshot_archive.sql` | Creates `erp_print_snapshot_archive` (append-only, RLS, deny-all policy), backfills the snapshots that are still in the runtime document, and adds the archive functions and triggers. Apply **before** deploying the API that writes snapshots. |
+| `artifacts/api-server/supabase/migrations/0013_future_public_objects_least_privilege.sql` | Revokes the default `PUBLIC`/`anon`/`authenticated` grants on future public tables and sequences owned by `postgres`. |
+
+Apply with the Supabase SQL editor or `psql` against the production database:
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f artifacts/api-server/supabase/migrations/0012_print_snapshot_archive.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f artifacts/api-server/supabase/migrations/0013_future_public_objects_least_privilege.sql
+```
+
+Both files run in one transaction, so a failure leaves no half-applied state. They are **not**
+`IF NOT EXISTS`-guarded: apply each file once. To confirm `0012` is present:
+
+```sql
+SELECT to_regclass('public.erp_print_snapshot_archive') IS NOT NULL AS print_archive;
+```
+
+To confirm `0013` is present, check that the public table/sequence defaults list only `postgres`
+and `service_role` for the `postgres` role. `docs/runbooks/security-baseline.md` records the
+previous defaults and the exact rollback. The sandbox tests `scripts/src/print-snapshot-migration.test.mjs`
+and `scripts/src/security-baseline.test.mjs` prove the SQL parses and behaves in pglite; they do
+not prove that production has applied it.
+
 ## Build quota and branch policy
 
 `vercel.json` pins `git.deploymentEnabled` to `{ "*": false, "main": true }`. Vercel's documented semantics: an unspecified branch defaults to `true`, and a branch that matches several rules deploys if **any** matching rule is `true`. So the only automatic build is a push or merge to `main` (production); feature, agent and Dependabot branches no longer start one.

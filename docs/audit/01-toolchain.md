@@ -54,6 +54,14 @@
 | `.\.venv\Scripts\semgrep.exe --version` & smoke scan | `0` | `1.187.0`; `semgrep --metrics=off --config p/typescript artifacts/panchabindu/src/lib/money.ts` ran `74` rules, `0` findings. |
 | `.\.venv\Scripts\schemathesis.exe --version` | `0` | `4.34.4`. |
 
+## 1C. Accepted Dependency Risk — 2026-12-14
+
+| Advisory | Package | State | Decision |
+| --- | --- | --- | --- |
+| GHSA-c6wh-w8c3-cv3g (glob absolute `ignore` bypass when `root`/`cwd` contains braces) | `glob@7.2.3` (transitive, dev-only) | In the affected range (`<=14.0.5`) | Accepted. Path: `@lhci/cli` → `chrome-launcher@0.13.4` → `rimraf@3.0.2` → `glob@7`. `rimraf@3` is the only consumer and needs `glob@^7`; an override to v10+ breaks its API. The exploit needs a brace-containing `root` plus an absolute ignore pattern, and neither occurs in this tree. No runtime path. Revisit with a `@lhci/cli` upgrade that drops `rimraf@3`. |
+| GHSA-ghv9-86vm-4v8m / GHSA-m6qr-m48x-3xhh (cross-spawn command injection) | `cross-spawn@7.1.2` | Fixed versions are 7.1.0 / 6.0.7 | Closed. The workspace override `cross-spawn@^7: ^7.1.1` leaves exactly one version in the lockfile. The 2026-12-01 baseline record of `cross-spawn@7.0.6` is historical. |
+| `glob@14.0.6` | direct dependency | Patched version of the advisory above | Clean. |
+
 ## 2. Blocked External Tools (Not Installed on Host)
 
 The following Docker-based external tools remain `[BLOCKED]` on this Windows host because Docker Engine is not installed (`where.exe docker` failed, `wsl -l -q` reports no installed distributions `[EXECUTED]`). Run them in an environment with Docker Desktop / Docker Engine if needed:

@@ -1,0 +1,121 @@
+{
+  "audit": "Panchabindu read-only A-O",
+  "date": "2026-12-14",
+  "pinned_commit": "6c1a672",
+  "pinned_tree": "70ff7bec62fb13c7f5c33ab80b0471246027839d",
+  "local_head": "89f5943f760adc1c7faf919ea8ae794881bf4bfc",
+  "local_tree_matches_pinned": true,
+  "scanned_files": { "text": 803, "binary_excluded": 22 },
+  "findings": [
+    {
+      "id": "F-01",
+      "severity": "HIGH",
+      "status": "OPEN_REPOSITORY_SETTINGS",
+      "area": "J",
+      "title": "Backup and owner-notification safety net are both inert",
+      "evidence": "Backup run 49088012066 produced zero artifacts (S3_BUCKET_NAME and S3_UPLOAD_FOLDER empty). owner-notifications.yml run 49212749295 skipped on main, so vars.OWNER_NOTIFICATIONS_ENABLED is not 'true'.",
+      "fix": "Set OWNER_NOTIFICATIONS_ENABLED=true and the two S3 variables.",
+      "rollback": "Delete the variables.",
+      "authorization": "repository settings access required"
+    },
+    {
+      "id": "F-02",
+      "severity": "MEDIUM",
+      "status": "FIXED_IN_CODE",
+      "area": "K",
+      "title": "Uptime classified a 429 Security Checkpoint as down",
+      "evidence": "scripts/uptime-check.mjs now returns state 'challenge' for 429; scripts/src/uptime-check.test.mjs covers it.",
+      "fix": "Classify 429 as challenge, which never pages.",
+      "rollback": "git revert",
+      "authorization": "applied"
+    },
+    {
+      "id": "F-03",
+      "severity": "MEDIUM",
+      "status": "FIXED_IN_DOCS",
+      "area": "G",
+      "title": "Migrations 0012 and 0013 were not referenced in the runbook",
+      "evidence": "docs/runbooks/deployment.md now has apply, verify and rollback steps; CI and the setup SQL still do not apply them by design.",
+      "fix": "Document manual apply steps.",
+      "rollback": "Doc revert",
+      "authorization": "applied"
+    },
+    {
+      "id": "F-04",
+      "severity": "NONE",
+      "status": "CLOSED",
+      "area": "E",
+      "title": "All snapshot gitleaks matches are synthetic fixtures or empty templates",
+      "evidence": "Direct reads on tree 70ff7bec: .env.example has empty KEY= lines; the 32-byte test key appears in admin-auth-csrf-abuse.test.mjs, customer-privacy-auth.test.mjs and password-reset.test.ts.",
+      "fix": "Value-allowlist the two synthetic key strings.",
+      "rollback": "Revert .gitleaks.toml",
+      "authorization": "applied"
+    },
+    {
+      "id": "F-05",
+      "severity": "INFO",
+      "status": "CONFIRMED",
+      "area": "F",
+      "title": "Dependency advisories resolved from primary sources",
+      "evidence": "cross-spawn 7.1.2 is a single lockfile version and outside GHSA-ghv9-86vm-4v8m and GHSA-m6qr-m48x-3xhh. Direct glob 14.0.6 is the patched version of GHSA-c6wh-w8c3-cv3g. Transitive dev-only glob 7.2.3 is in range but unexploitable.",
+      "fix": "Documented in docs/audit/01-toolchain.md.",
+      "authorization": "applied"
+    },
+    {
+      "id": "F-06",
+      "severity": "INFO",
+      "status": "CLOSED",
+      "area": "D",
+      "title": "Nine SHA-256 manifest records are rotated historical values",
+      "evidence": "Full-history gitleaks scan (411 commits, 11 findings). No current-tree occurrence of a real credential.",
+      "fix": "None; already rotated.",
+      "authorization": "none"
+    },
+    {
+      "id": "F-07",
+      "severity": "INFO",
+      "status": "FIXED",
+      "area": "B",
+      "title": "Local Node 26.13.1 against declared 22.x",
+      "evidence": ".node-version now pins 22.",
+      "fix": "Pin the local runtime.",
+      "rollback": "Delete .node-version",
+      "authorization": "applied"
+    },
+    {
+      "id": "F-08",
+      "severity": "NONE",
+      "status": "CLOSED",
+      "area": "H",
+      "title": "Security flows reviewed clean",
+      "evidence": "RBAC, RLS on 57 tables, maker-checker payouts, manual bKash idempotency, fail-closed courier webhook with 503, safe media and diagnostics.",
+      "fix": "None.",
+      "authorization": "none"
+    }
+  ],
+  "not_verified": [
+    "Final conclusion of uptime run 49145968181 (API channel unavailable; 429 logs recovered)",
+    "Production Postgres state: whether 0012 and 0013 are applied (no database access by design)",
+    "Local full test suite, typecheck and performance runs (remote CI green on the pinned commit)"
+  ],
+  "remediation": [
+    "P1 set OWNER_NOTIFICATIONS_ENABLED=true",
+    "P1 set S3_BUCKET_NAME and S3_UPLOAD_FOLDER",
+    "P2 uptime 429 handling (done)",
+    "P2 runbook 0012/0013 steps (done)",
+    "P2 re-check uptime run 49145968181 when the API is reachable",
+    "P3 gitleaks value-allowlist (done)",
+    "P3 glob 7.2.3 acceptance note (done)",
+    "P3 Node 22 pin (done)"
+  ],
+  "files_edited": [
+    "scripts/uptime-check.mjs",
+    "scripts/src/uptime-check.test.mjs",
+    ".gitleaks.toml",
+    ".node-version",
+    "docs/runbooks/deployment.md",
+    "docs/audit/01-toolchain.md",
+    "docs/audit/a-o-audit-2026-12-14.md",
+    "docs/audit/a-o-audit-2026-12-14.json"
+  ]
+}

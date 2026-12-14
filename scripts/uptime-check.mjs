@@ -12,7 +12,9 @@ import { createHash } from 'node:crypto';
  *   UPTIME_EXTRA_HOSTS   comma-separated hostnames probed informationally, e.g. panchabindu.com
  *
  * Exit code 0 = healthy, 1 = unhealthy. A 401/403 is reported as "protected" and does not page,
- * because Vercel deployment protection answers that way for preview URLs.
+ * because Vercel deployment protection answers that way for preview URLs. A 429 is reported as
+ * "challenge" and also does not page: Vercel's Security Checkpoint rate-limits automated traffic,
+ * and counting that as "down" produced false outage issues.
  *
  * A hostname that does not resolve at all (ENOTFOUND / EAI_AGAIN / ECONNREFUSED) is NEVER fatal:
  * it means the domain is not attached to this deployment (or has lapsed and is now registered by
@@ -93,6 +95,11 @@ async function probe(check) {
     if (response.status === 401 || response.status === 403) {
       return { ...check, url, status: response.status, elapsed, state: 'protected', digest };
     }
+    // 429 is rate limiting or a bot challenge, not a production outage. Vercel's Security
+    // Checkpoint answers 429 to the Actions runner, so this must never open a tracking issue.
+    if (response.status === 429) {
+      return { ...check, url, status: response.status, elapsed, state: 'challenge', digest, note: 'rate limited or challenged' };
+    }
     if (!response.ok) {
       return { ...check, url, status: response.status, elapsed, state: 'down', digest, note: snippet(body) };
     }
@@ -142,7 +149,7 @@ const keepAliveNote = keepAliveDetail(keepAlive);
 const keepAliveFailed = keepAlive.state !== 'up';
 
 for (const result of results) {
-  const badge = result.state === 'up' ? '✅' : result.state === 'protected' ? '🔒' : '❌';
+  const badge = result.state === 'up' ? '✅' : result.state === 'protected' ? '🔒' : result.state === 'challenge' ? '🛡️' : '❌';
   console.log(`${badge} ${result.name.padEnd(12)} ${String(result.status).padStart(3)} ${String(result.elapsed).padStart(6)}ms  ${result.url}${result.note ? `  (${result.note})` : ''}`);
 }
 
@@ -154,7 +161,7 @@ if (keepAliveFailed) {
   console.warn('Keep-alive probe did not succeed; this is reported only and does not fail the run.');
 }
 for (const result of extra) {
-  const badge = result.state === 'up' ? '✅' : result.state === 'protected' ? '🔒' : '⚠️';
+  const badge = result.state === 'up' ? '✅' : result.state === 'protected' ? '🔒' : result.state === 'challenge' ? '🛡️' : '⚠️';
   console.log(
     `${badge} ${result.name.padEnd(28)} ${String(result.status).padStart(3)} ${String(result.elapsed).padStart(6)}ms  ${result.url}` +
       `  (${result.state === 'unreachable' ? 'host not attached to this deployment' : result.state}${result.note ? `, ${result.note}` : ''})`,

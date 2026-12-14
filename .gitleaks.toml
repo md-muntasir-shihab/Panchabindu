@@ -67,6 +67,9 @@ regexes = [
   '''synthetic-test-value''',
   '''fixture-resend-key''',
   '''re_test_secret_123456''',
+  # Deterministic 32-byte synthetic key used by isolated tests (json persistence, no real data).
+  '''0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef''',
+  '''test-key-0123456789abcdef0123456789abcdef''',
   '''idem-[0-9]{8}''',
   '''fixture-courier''',
   '''fixture-mail''',
