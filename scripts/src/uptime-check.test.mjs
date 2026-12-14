@@ -110,6 +110,18 @@ test('an extra hostname that does not resolve never fails the run or pages', asy
   });
 });
 
+// Vercel's Security Checkpoint answers 429 to automated traffic. That is not an outage, so it must
+// not open a tracking issue every 15 minutes.
+test('a 429 rate limit or bot challenge does not fail the run', async () => {
+  await withSite(async ({ state, base }) => {
+    state.healthz = 429;
+    const { stdout } = await run(process.execPath, [SCRIPT], { env: probeEnv(base) });
+    assert.match(stdout, /health.*challenge/s);
+    assert.match(stdout, /All checks healthy/);
+    assert.doesNotMatch(stdout, /Unhealthy:/);
+  });
+});
+
 test('a genuine failure of the configured base URL still fails the run', async () => {
   await withSite(async ({ state, base }) => {
     state.healthz = 503;
