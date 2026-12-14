@@ -1,5 +1,5 @@
 import type { StorefrontConfig } from '../storefront/storefront-config';
-import { getStorefrontConfig } from '../storefront/storefront-config';
+import { getStorefrontConfig, safeStoreUrl } from '../storefront/storefront-config';
 import { queueOrderStatusSmsIfEnabled } from '../notifications/android-sms-order-status';
 // src/lib/db/repository.ts
 // Enforces:
@@ -108,6 +108,7 @@ export interface CategoryRecord {
   descriptionBn: string;
   descriptionEn: string;
   iconName: string;
+  imageUrl?: string;
   sortOrder: number;
   isActive: boolean;
 }
@@ -1442,7 +1443,7 @@ function pickFields<T, K extends keyof T>(value: T, keys: readonly K[]): Pick<T,
 }
 
 function mapPublicCategory(value: CategoryRecord): CategoryRecord {
-  return pickFields(value, ['id', 'parentId', 'slug', 'nameBn', 'nameEn', 'descriptionBn', 'descriptionEn', 'iconName', 'sortOrder', 'isActive']);
+  return pickFields(value, ['id', 'parentId', 'slug', 'nameBn', 'nameEn', 'descriptionBn', 'descriptionEn', 'iconName', 'imageUrl', 'sortOrder', 'isActive']);
 }
 
 /**
@@ -3141,6 +3142,7 @@ export function upsertAdminCategory(input: {
   descriptionBn: string;
   descriptionEn?: string;
   iconName?: string;
+  imageUrl?: string;
   sortOrder?: number;
   isActive?: boolean;
 }): { success: boolean; errorBn?: string; category?: CategoryRecord } {
@@ -3199,6 +3201,11 @@ export function upsertAdminCategory(input: {
     return { success: false, errorBn: 'এই ক্যাটাগরির slug ইতিমধ্যে ব্যবহৃত হয়েছে। অন্য নাম বা slug দিন।' };
   }
 
+  const imageUrl = input.imageUrl === undefined ? (existingCategory?.imageUrl ?? '') : input.imageUrl.trim();
+  if (imageUrl.length > 2048 || (imageUrl && (imageUrl.startsWith('#') || !safeStoreUrl(imageUrl)))) {
+    return { success: false, errorBn: 'ছবির জন্য নিরাপদ HTTPS বা সাইটের আপেক্ষিক লিংক দিন।' };
+  }
+
   const catRecord: CategoryRecord = {
     id: categoryId,
     parentId: null,
@@ -3208,6 +3215,7 @@ export function upsertAdminCategory(input: {
     descriptionBn: descriptionBn || 'প্রিমিয়াম কালেকশন।',
     descriptionEn: descriptionEn || descriptionBn,
     iconName: rawIcon,
+    imageUrl,
     sortOrder,
     isActive: input.isActive ?? true,
   };

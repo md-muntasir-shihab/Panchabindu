@@ -31,9 +31,11 @@ export const storefrontConfigSchema = z.object({
   ga4MeasurementId: z.string().trim().transform(v => v.toUpperCase()).refine(v => v === '' || /^G-[A-Z0-9]{6,16}$/.test(v), 'GA4 Measurement ID must look like G-XXXXXXXXXX').default(''),
   // How long each homepage hero banner stays before the next one fades in.
   heroRotateSeconds: z.number().int().min(2).max(15).default(5),
-  navigation: z.array(link).max(8).refine(uniqueIds, 'Link IDs must be unique'),
+  navigation: z.array(link).max(12).refine(uniqueIds, 'Link IDs must be unique'),
   footerLinks: z.array(link).max(12).refine(uniqueIds, 'Link IDs must be unique'),
   socialLinks: z.array(link.extend({ href: url })).max(8).refine(uniqueIds, 'Link IDs must be unique'),
+  aboutStorySections: z.array(z.object({ id: text.min(1), titleBn: text, titleEn: text, contentBn: longText, contentEn: longText, enabled: z.boolean() })).max(20).refine(uniqueIds, 'Story IDs must be unique').default([]),
+  contactVendors: z.array(z.object({ id: text.min(1), nameBn: text, nameEn: text, titleBn: text, titleEn: text, descriptionBn: text, descriptionEn: text, imageUrl, enabled: z.boolean() })).max(30).refine(uniqueIds, 'Vendor IDs must be unique').default([]),
   contactAlbum: z.array(z.object({ id: text.min(1), imageUrl, labelBn: text, labelEn: text, enabled: z.boolean() })).max(20).refine(uniqueIds, 'Album IDs must be unique').default([]),
 });
 export type StorefrontConfig = z.infer<typeof storefrontConfigSchema>;
@@ -61,13 +63,25 @@ export function getStorefrontConfig(settings: { storefront?: StorefrontConfig; t
       { id: 'account', labelBn: 'অ্যাকাউন্ট ও অর্ডার', labelEn: 'Account & orders', href: '/account', enabled: true },
       { id: 'order-tracking', labelBn: 'অর্ডার ট্র্যাকিং', labelEn: 'Order Tracking', href: '/order-tracking', enabled: true },
       { id: 'contact', labelBn: 'যোগাযোগ', labelEn: 'Contact', href: '/contact', enabled: true },
-    ], socialLinks: [], ...settings.storefront,
+    ], socialLinks: [], aboutStorySections: [], ...settings.storefront,
   };
   const parsed = storefrontConfigSchema.parse(config);
   const isRemovedCategoryPage = (href: string) => /^\/categories\/?(?:[?#]|$)/i.test(href);
+  // Upgrade the original combined About/Contact link without discarding edited menus.
+  // Once saved, the two independent links can be edited, disabled or removed normally.
+  const navigation = parsed.navigation.flatMap(link => {
+    const legacyStory = link.id === 'contact' && link.href === '/contact' &&
+      (link.labelEn.trim().toLowerCase() === 'our story' || link.labelBn.trim() === 'আমাদের পরিচিতি');
+    if (!legacyStory || parsed.navigation.some(other => other.href === '/about')) return [link];
+    const about = { ...link, href: '/about' };
+    if (parsed.navigation.length >= 12 || parsed.navigation.some(other => other !== link && other.href === '/contact')) return [about];
+    let id = 'contact-page';
+    while (parsed.navigation.some(other => other.id === id)) id += '-new';
+    return [about, { id, labelBn: 'যোগাযোগ', labelEn: 'Contact', href: '/contact', enabled: link.enabled }];
+  });
   return {
     ...parsed,
-    navigation: parsed.navigation.filter(link => !isRemovedCategoryPage(link.href)),
+    navigation: navigation.filter(link => !isRemovedCategoryPage(link.href)),
     footerLinks: parsed.footerLinks.filter(link => !isRemovedCategoryPage(link.href)),
   };
 }

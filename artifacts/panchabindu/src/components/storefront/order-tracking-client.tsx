@@ -160,6 +160,13 @@ export function OrderTrackingClient({
 
   const [lookupInput, setLookupInput] = React.useState(initialOrderNo);
   const [copiedTracking, setCopiedTracking] = React.useState(false);
+  const [guestLink, setGuestLink] = React.useState('');
+  const [guestCopyStatus, setGuestCopyStatus] = React.useState<'idle' | 'copied' | 'failed'>('idle');
+  React.useEffect(() => {
+    setGuestLink(!signedIn && order && initialOrderNo.startsWith('trk_') && new URLSearchParams(window.location.search).get('guest') === '1'
+      ? `${window.location.origin}/order-tracking/${encodeURIComponent(initialOrderNo)}` : '');
+    setGuestCopyStatus('idle');
+  }, [initialOrderNo, order, signedIn]);
   const [justOrdered, setJustOrdered] = React.useState<string | null>(null);
   const [suppressShellInstall, setSuppressShellInstall] = React.useState(false);
   React.useEffect(() => {
@@ -313,6 +320,27 @@ export function OrderTrackingClient({
             </section>
           ) : (
             <div className="space-y-6">
+              {guestLink && (
+                <section aria-labelledby="guest-tracking-heading" className="rounded-xl border border-[#bdd9c2] bg-[#f0f8ef] p-5 sm:p-6 space-y-3">
+                  <h2 id="guest-tracking-heading" className="text-base font-bold text-[#173524]">
+                    {locale === 'bn' ? 'ট্র্যাকিং লিংকটি সংরক্ষণ করুন' : 'Save your tracking link'}
+                  </h2>
+                  <p className="text-sm leading-relaxed text-[#405b48]">
+                    {locale === 'bn' ? 'আপনি অতিথি হিসেবে অর্ডার করেছেন। পরে অর্ডারের অবস্থা দেখতে এই লিংকটি কপি করে নিরাপদে সংরক্ষণ করুন। লিংকটি ব্যক্তিগত—অন্যের সঙ্গে শেয়ার করবেন না।' : 'You placed this order as a guest. Copy and save this link securely to check your order later. Keep it private and do not share it.'}
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input aria-label={locale === 'bn' ? 'আপনার ট্র্যাকিং লিংক' : 'Your tracking link'} readOnly value={guestLink} onFocus={e => e.currentTarget.select()} className="min-w-0 w-full min-h-[44px] px-3 rounded-lg border border-[#bdd9c2] bg-white text-sm text-[#173524]" />
+                    <button type="button" onClick={async () => {
+                      try { await navigator.clipboard.writeText(guestLink); setGuestCopyStatus('copied'); }
+                      catch { setGuestCopyStatus('failed'); }
+                    }} className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#245c39] px-4 text-sm font-semibold text-white hover:bg-[#17452a] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#245c39]">
+                      {guestCopyStatus === 'copied' ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+                      {guestCopyStatus === 'copied' ? (locale === 'bn' ? 'কপি হয়েছে' : 'Copied') : (locale === 'bn' ? 'লিংক কপি করুন' : 'Copy link')}
+                    </button>
+                  </div>
+                  <p role="status" className="text-xs text-[#405b48]">{guestCopyStatus === 'failed' ? (locale === 'bn' ? 'স্বয়ংক্রিয়ভাবে কপি করা যায়নি। উপরের লিংকটি নির্বাচন করে কপি করুন।' : 'Could not copy automatically. Select and copy the link above.') : guestCopyStatus === 'copied' ? (locale === 'bn' ? 'লিংক কপি হয়েছে। নিরাপদ জায়গায় সংরক্ষণ করুন।' : 'Link copied. Save it somewhere safe.') : ''}</p>
+                </section>
+              )}
               {/* 2. Order Masthead & 5-Step Architectural Timeline */}
               <section className="bg-[var(--atelier-surface)] border border-[var(--atelier-border)] rounded-xl overflow-hidden">
                 <div className="p-5 sm:p-8 border-b border-[var(--atelier-border)] flex flex-wrap items-start justify-between gap-4">

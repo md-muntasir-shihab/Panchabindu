@@ -46,7 +46,7 @@ import { formatPoishaToBdt, parseTakaStringToPoisha } from '@/lib/money';
 import { productCommissionBp, productMarginPoisha } from '@/lib/admin/product-commission';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
-import { FunctionInfoBadge } from '../ui/primitives';
+import { FunctionInfoBadge, SaveProgress } from '../ui/primitives';
 
 interface EnrichedOrderRow extends Partial<OrderGridRowDTO> {
   items?: Array<{
@@ -228,6 +228,8 @@ export function ProductManagementStudioPanel({
   // Category Editor Modal State
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [isSavingCategory, setIsSavingCategory] = useState(false);
+  const [isUploadingCategory, setIsUploadingCategory] = useState(false);
+  const [categoryUploadNotice, setCategoryUploadNotice] = useState('');
   const [categoryError, setCategoryError] = useState<string | null>(null);
   const [categoryFormData, setCategoryFormData] = useState({
     id: '',
@@ -236,6 +238,7 @@ export function ProductManagementStudioPanel({
     descriptionBn: '',
     descriptionEn: '',
     iconName: 'Package',
+    imageUrl: '',
     sortOrder: 1,
     isActive: true,
   });
@@ -272,7 +275,7 @@ export function ProductManagementStudioPanel({
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       if (archiveTarget && !isArchiving) setArchiveTarget(null);
-      else if (isCategoryModalOpen && !isSavingCategory) setIsCategoryModalOpen(false);
+      else if (isCategoryModalOpen && !isSavingCategory && !isUploadingCategory) setIsCategoryModalOpen(false);
       else if (inspectProduct) setInspectProduct(null);
       else if (isEditorOpen && !isSaving) setIsEditorOpen(false);
     };
@@ -284,6 +287,7 @@ export function ProductManagementStudioPanel({
     isArchiving,
     isCategoryModalOpen,
     isSavingCategory,
+    isUploadingCategory,
     inspectProduct,
     isEditorOpen,
     isSaving,
@@ -858,6 +862,7 @@ export function ProductManagementStudioPanel({
 
   const openCategoryModal = (cat?: CategoryRecord) => {
     setCategoryError(null);
+    setCategoryUploadNotice('');
     if (cat) {
       setCategoryFormData({
         id: cat.id,
@@ -866,6 +871,7 @@ export function ProductManagementStudioPanel({
         descriptionBn: cat.descriptionBn,
         descriptionEn: cat.descriptionEn,
         iconName: cat.iconName,
+        imageUrl: cat.imageUrl || '',
         sortOrder: cat.sortOrder,
         isActive: cat.isActive,
       });
@@ -877,6 +883,7 @@ export function ProductManagementStudioPanel({
         descriptionBn: '',
         descriptionEn: '',
         iconName: 'Package',
+        imageUrl: '',
         sortOrder: categories.length + 1,
         isActive: true,
       });
@@ -884,9 +891,29 @@ export function ProductManagementStudioPanel({
     setIsCategoryModalOpen(true);
   };
 
+  const uploadCategoryImage = async (file: File) => {
+    setCategoryError(null);
+    setCategoryUploadNotice('');
+    setIsUploadingCategory(true);
+    try {
+      const form = new FormData();
+      form.set('purpose', 'category');
+      form.set('file', file);
+      const response = await fetch('/api/admin/brand-media', { method: 'POST', body: form });
+      const result = await response.json();
+      if (!response.ok || !result.success || typeof result.url !== 'string') {
+        throw new Error((isBn ? result.errorBn : result.errorEn) || (isBn ? 'ছবি আপলোড করা যায়নি।' : 'Image upload failed.'));
+      }
+      setCategoryFormData(current => ({ ...current, imageUrl: result.url }));
+      setCategoryUploadNotice(isBn ? 'ছবি আপলোড হয়েছে। প্রকাশ করতে ক্যাটাগরি সেভ করুন।' : 'Image uploaded. Save the category to publish it.');
+    } catch (error) {
+      setCategoryError(error instanceof Error ? error.message : (isBn ? 'ছবি আপলোড করা যায়নি।' : 'Image upload failed.'));
+    } finally { setIsUploadingCategory(false); }
+  };
+
   const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSavingCategory) return;
+    if (isSavingCategory || isUploadingCategory) return;
     setIsSavingCategory(true);
     setCategoryError(null);
     setFeedbackMsg(null);
@@ -903,7 +930,8 @@ export function ProductManagementStudioPanel({
             descriptionBn: categoryFormData.descriptionBn,
             descriptionEn: categoryFormData.descriptionEn || categoryFormData.descriptionBn,
             iconName: categoryFormData.iconName,
-            sortOrder: Number(categoryFormData.sortOrder) || 1,
+            imageUrl: categoryFormData.imageUrl.trim(),
+            sortOrder: Number(categoryFormData.sortOrder),
             isActive: categoryFormData.isActive,
           },
         }),
@@ -2933,8 +2961,10 @@ export function ProductManagementStudioPanel({
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="min-h-11 px-6 py-2 bg-ink text-bg font-bold border border-ink hover:opacity-90 disabled:opacity-50 transition-opacity"
+                  aria-busy={isSaving || undefined}
+                  className="relative overflow-hidden min-h-11 px-6 py-2 bg-ink text-bg font-bold border border-ink hover:opacity-90 disabled:opacity-50 transition-opacity"
                 >
+                  <SaveProgress active={isSaving} />
                   {isSaving
                     ? isBn
                       ? 'সংরক্ষণ হচ্ছে...'
@@ -3133,7 +3163,7 @@ export function ProductManagementStudioPanel({
               </h2>
               <button
                 type="button"
-                disabled={isSavingCategory}
+                disabled={isSavingCategory || isUploadingCategory}
                 onClick={() => setIsCategoryModalOpen(false)}
                 aria-label={isBn ? 'ক্যাটাগরি মডাল বন্ধ করুন' : 'Close category modal'}
                 className="min-h-11 min-w-11 flex items-center justify-center text-muted hover:text-ink"
@@ -3152,6 +3182,17 @@ export function ProductManagementStudioPanel({
             )}
 
             <form onSubmit={handleSaveCategory} className="space-y-4 text-xs">
+              <div className="space-y-1.5">
+                <label htmlFor={`${idPrefix}-category-image`} className="block font-semibold text-ink">{isBn ? 'হোমপেজ ক্যাটাগরির ছবির লিংক (ঐচ্ছিক)' : 'Homepage category image URL (optional)'}</label>
+                <input id={`${idPrefix}-category-image`} type="text" maxLength={2048} value={categoryFormData.imageUrl} onChange={(e) => setCategoryFormData({ ...categoryFormData, imageUrl: e.target.value })} placeholder="https://…" className="w-full min-h-11 rounded-lg border border-border bg-bg px-3 text-sm text-ink" />
+                <p className="text-muted leading-relaxed">{isBn ? 'প্রস্তাবিত মাপ ১২০০ × ৯০০ পিক্সেল (৪:৩)। JPG, PNG বা WebP, সর্বোচ্চ ৫ এমবি। ছবি ফ্রেম ভরতে প্রয়োজনমতো মাঝখান থেকে কাটা হবে; ঝাপসা ব্যাকগ্রাউন্ড যোগ করা হবে না। খালি রাখলে প্রথম প্রকাশিত পণ্যের ছবি দেখাবে।' : 'Recommended: 1200 × 900 pixels (4:3). JPG, PNG or WebP, up to 5 MB. Images are centre-cropped to fill the frame without a blurred background. If empty, the first published product image is used.'}</p>
+                {categoryFormData.imageUrl && <img src={productImageUrl(categoryFormData.imageUrl)} onError={productImageFallback} alt={isBn ? 'ক্যাটাগরি ছবির পূর্বরূপ' : 'Category image preview'} className="w-40 aspect-[4/3] object-cover rounded-xl border border-border" />}
+                <label className="inline-flex min-h-11 items-center rounded-lg border border-border bg-surface px-4 font-semibold cursor-pointer hover:border-accent">
+                  {isUploadingCategory ? (isBn ? 'আপলোড হচ্ছে…' : 'Uploading…') : (isBn ? 'ছবি আপলোড করুন' : 'Upload image')}
+                  <input type="file" accept="image/jpeg,image/png,image/webp" disabled={isUploadingCategory || isSavingCategory} className="sr-only" onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (file) void uploadCategoryImage(file); }} />
+                </label>
+                {categoryUploadNotice && <p role="status" className="text-success">{categoryUploadNotice}</p>}
+              </div>
               <div className="space-y-1">
                 <label htmlFor={`${idPrefix}-cat-name-bn`} className="block font-semibold text-ink">
                   {isBn ? 'ক্যাটাগরি নাম (বাংলা) *' : 'Category Name (Bangla) *'}
@@ -3283,7 +3324,7 @@ export function ProductManagementStudioPanel({
               <div className="pt-4 border-t border-border flex justify-end gap-2">
                 <button
                   type="button"
-                  disabled={isSavingCategory}
+                  disabled={isSavingCategory || isUploadingCategory}
                   onClick={() => setIsCategoryModalOpen(false)}
                   className="min-h-11 px-4 py-2 bg-surface text-ink border border-border"
                 >
@@ -3291,9 +3332,11 @@ export function ProductManagementStudioPanel({
                 </button>
                 <button
                   type="submit"
-                  disabled={isSavingCategory}
-                  className="min-h-11 px-4 py-2 bg-ink text-bg font-bold border border-ink disabled:opacity-50"
+                  disabled={isSavingCategory || isUploadingCategory}
+                  aria-busy={isSavingCategory || undefined}
+                  className="relative overflow-hidden min-h-11 px-4 py-2 bg-ink text-bg font-bold border border-ink disabled:opacity-50"
                 >
+                  <SaveProgress active={isSavingCategory} />
                   {isSavingCategory
                     ? isBn
                       ? 'সংরক্ষণ হচ্ছে...'

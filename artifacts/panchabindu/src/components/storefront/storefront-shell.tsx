@@ -56,7 +56,6 @@ import type { StorefrontProductDTO } from '@/types/domain';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
-import { openConsentSettings } from '@/lib/analytics/consent-banner';
 import {
   calculateCartFreeDeliveryProgress,
   useCartStore,
@@ -65,6 +64,7 @@ import { useWishlistStore } from '@/store/use-wishlist-store';
 import { Button, EmptyState } from '../ui/primitives';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
 import { AppInstallPrompt } from './app-install-prompt';
+import { StorefrontFooter } from './storefront-footer';
 
 export interface StorefrontShellProps {
   siteSettings: PublicSafeSiteSettingsDTO;
@@ -1064,118 +1064,7 @@ export function StorefrontShell({
         />
       </div>{children}</main>
 
-      {/* 4. Editorial Linen Footer (Variation 2) */}
-      <footer className="border-t border-border bg-surface mt-7 sm:mt-20">
-        <div className="max-w-[1600px] mx-auto px-3.5 sm:px-8 lg:px-10 py-5 sm:py-14 grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-10">
-          <div className="md:col-span-5 space-y-2.5 sm:space-y-4">
-            <Link href="/" aria-label={brandName}>
-              <BrandMark settings={siteSettings} compact />
-            </Link>
-            <p className="text-xs sm:text-sm text-ink/80 leading-relaxed sm:leading-7 max-w-sm whitespace-pre-line line-clamp-2 sm:line-clamp-none">
-              {text(config.footerTextBn, config.footerTextEn)}
-            </p>
-            <div className="flex flex-wrap sm:flex-col gap-x-4 gap-y-1 text-[11px] sm:text-xs font-mono text-ink/85">
-              {safeSupportPhoneHref && (
-                <a href={`tel:${safeSupportPhoneHref}`} className="hover:text-ink break-all">
-                  {siteSettings.supportPhone}
-                </a>
-              )}
-              {siteSettings.supportEmail && (
-                <a href={`mailto:${siteSettings.supportEmail}`} className="hover:text-ink break-all">
-                  {siteSettings.supportEmail}
-                </a>
-              )}
-              {text(siteSettings.aboutContactPage?.helplineHoursBn ?? '', siteSettings.aboutContactPage?.helplineHoursEn ?? '') && (
-                <p className="w-full font-sans text-[11px] sm:text-xs text-ink/75">
-                  {text(siteSettings.aboutContactPage?.helplineHoursBn ?? '', siteSettings.aboutContactPage?.helplineHoursEn ?? '')}
-                </p>
-              )}
-            </div>
-            {config.socialLinks.some(link => link.enabled && !!link.href && safeStoreUrl(link.href)) && (
-              <div className="flex flex-wrap gap-3.5 sm:gap-4 text-[11px] sm:text-xs font-mono uppercase tracking-[0.08em]">
-                {config.socialLinks.filter(link => link.enabled && !!link.href && safeStoreUrl(link.href)).map(link => (
-                  <a
-                    key={link.id}
-                    href={link.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-ink/85 hover:text-ink underline underline-offset-4"
-                  >
-                    {text(link.labelBn, link.labelEn)}
-                  </a>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 md:contents gap-4 sm:gap-6">
-            <div className="md:col-span-3">
-              <h2 className="font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.12em] text-ink/80 mb-1.5 sm:mb-4">
-                {text('সাথে থাকুন', 'Explore')}
-              </h2>
-              <ul className="space-y-0.5 sm:space-y-2.5 text-xs sm:text-sm text-ink/85">
-                {config.footerLinks.filter(link => link.enabled).map(link => (
-                  <li key={link.id}>
-                    <Link className="inline-flex min-h-[34px] py-1 sm:min-h-[36px] items-center hover:text-ink hover:underline underline-offset-4" href={link.href}>
-                      {text(link.labelBn, link.labelEn)}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="md:col-span-4">
-              <h2 className="font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.12em] text-ink/80 mb-1.5 sm:mb-4">
-                {text('নীতিমালা', 'Useful information')}
-              </h2>
-              <ul className="space-y-0.5 sm:space-y-2.5 text-xs sm:text-sm text-ink/85">
-                {Object.entries(siteSettings.legalPages).map(([slug, page]) => (
-                  <li key={slug}>
-                    <Link href={`/legal/${slug}`} className="inline-flex min-h-[34px] py-1 sm:min-h-[36px] items-center hover:text-ink hover:underline underline-offset-4">
-                      {text(page.titleBn, page.titleEn)}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        </div>
-
-        <div className="storefront-footer-bottom border-t border-border px-3.5 sm:px-8 lg:px-10 py-3.5 sm:py-5">
-          <div className="max-w-[1600px] mx-auto flex flex-wrap justify-between items-center gap-3 text-[11px] text-ink/80">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span>
-                {text(config.copyrightBn, config.copyrightEn)
-                  .replaceAll('{year}', String(new Date().getFullYear()))
-                  .replaceAll('{brand}', brandName)}
-              </span>
-              {text(config.footerNoteBn, config.footerNoteEn) && (
-                <span className="text-ink/80">
-                  {text(config.footerNoteBn, config.footerNoteEn)}
-                </span>
-              )}
-            </div>
-            <div className="hidden sm:flex flex-wrap items-center gap-x-5 gap-y-1">
-              {Object.entries(siteSettings.legalPages).slice(0, 3).map(([slug, page]) => (
-                <Link
-                  key={slug}
-                  href={`/legal/${slug}`}
-                  className="whitespace-nowrap transition-colors hover:text-ink"
-                >
-                  {text(page.titleBn, page.titleEn)}
-                </Link>
-              ))}
-              <button
-                type="button"
-                onClick={openConsentSettings}
-                className="whitespace-nowrap underline decoration-ink/25 underline-offset-2 transition-colors hover:text-ink hover:decoration-ink cursor-pointer"
-              >
-                {text('কুকি সেটিংস', 'Cookie settings')}
-              </button>
-            </div>
-          </div>
-        </div>
-      </footer>
+      <StorefrontFooter siteSettings={siteSettings} />
 
       {config.showWhatsApp && whatsappDigits && (
         <a

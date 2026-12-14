@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { boundedFormData, processHeroImage, processProductImage } from './product-image';
+import { boundedFormData, processBrandImage, processCategoryImage, processHeroImage, processProductImage } from './product-image';
 
 test('uploaded images are decoded, resized, re-encoded and stripped of metadata', async () => {
   const input = await sharp({ create: { width: 3000, height: 1000, channels: 3, background: '#237b57' } }).withMetadata().jpeg().toBuffer();
@@ -86,4 +86,36 @@ test('hero upload fills 1600 by 900 canvas edge-to-edge and rejects invalid rati
   await assert.rejects(processHeroImage(await image(700, 400), 'hero.png', 'image/png'), /INVALID_HERO_DIMENSIONS/);
   await assert.rejects(processHeroImage(await image(800, 250), 'hero.png', 'image/png'), /INVALID_HERO_DIMENSIONS/);
   await assert.rejects(processHeroImage(await image(3000, 300), 'hero.png', 'image/png'), /INVALID_HERO_DIMENSIONS/);
+});
+
+
+test('category images fill the recommended 4:3 frame and reject invalid input', async () => {
+  const source = await sharp({ create: { width: 600, height: 1200, channels: 3, background: '#226644' } }).png().toBuffer();
+  const result = await processCategoryImage(source, 'category.png', 'image/png');
+  assert.equal(result.width, 1200);
+  assert.equal(result.height, 900);
+  const metadata = await sharp(result.bytes).metadata();
+  assert.equal(metadata.format, 'webp');
+  assert.equal(metadata.width, 1200);
+  assert.equal(metadata.height, 900);
+  await assert.rejects(processCategoryImage(Buffer.from('not an image'), 'bad.png', 'image/png'));
+  await assert.rejects(processCategoryImage(Buffer.alloc(6 * 1024 * 1024), 'large.png', 'image/png'));
+});
+
+
+test('brand uploads retain whole artwork, original proportions and transparent background', async () => {
+  const input = await sharp({ create: { width: 800, height: 300, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+    .composite([{ input: { create: { width: 80, height: 100, channels: 4, background: '#e00000' } }, left: 0, top: 100 },
+      { input: { create: { width: 80, height: 100, channels: 4, background: '#0000e0' } }, left: 720, top: 100 }]).png().toBuffer();
+  const logo = await processBrandImage(input, 'brand.png', 'image/png', 'logo');
+  assert.equal(logo.width, 800); assert.equal(logo.height, 300);
+  const { data, info } = await sharp(logo.bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const at = (x: number, y: number) => [...data.subarray((y * info.width + x) * 4, (y * info.width + x) * 4 + 4)];
+  assert.equal(at(400, 20)[3], 0); assert.ok(at(40, 150)[0] > 180); assert.ok(at(760, 150)[2] > 180);
+  const favicon = await processBrandImage(input, 'brand.png', 'image/png', 'favicon');
+  assert.equal(favicon.width, 512); assert.equal(favicon.height, 512);
+  const icon = await sharp(favicon.bytes).ensureAlpha().raw().toBuffer();
+  assert.equal(icon[3], 0);
+  await assert.rejects(processBrandImage(Buffer.from('invalid'), 'bad.png', 'image/png', 'logo'));
+  await assert.rejects(processBrandImage(Buffer.alloc(6 * 1024 * 1024), 'large.png', 'image/png', 'favicon'));
 });

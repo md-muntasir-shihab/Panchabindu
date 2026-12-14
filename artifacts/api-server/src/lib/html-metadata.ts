@@ -5,7 +5,7 @@ import {
   buildBrandManifestUrl,
   computeBrandAssetVersion,
   resolveBrandDisplayNames,
-  resolveBrandIconSource,
+  resolveBrowserIconSource,
   type BrandIdentityInput,
 } from '../../imported/src/lib/storefront/brand-identity';
 import { getStorefrontConfig, safeStoreUrl } from '../../imported/src/lib/storefront/storefront-config';
@@ -28,6 +28,7 @@ const ROUTE_TITLES_BN: Record<string, string> = {
   admin: 'অ্যাডমিন প্যানেল',
   vendor: 'ভেন্ডর পোর্টাল',
   checkout: 'চেকআউট',
+  about: 'আমাদের পরিচিতি',
   contact: 'যোগাযোগ',
   search: 'পণ্য অনুসন্ধান',
   shop: 'সকল পণ্য',
@@ -75,7 +76,7 @@ export function buildHeadMetaMarkup(siteSettings: BrandIdentityInput, pathname: 
     (siteSettings.taglineBn ?? '').trim() ||
     'বাংলাদেশের কারিগরদের হাতে তৈরি হস্তশিল্প ও লাইফস্টাইল পণ্য।';
 
-  const customIcon = resolveBrandIconSource(siteSettings);
+  const customIcon = resolveBrowserIconSource(siteSettings);
   const version = computeBrandAssetVersion(siteSettings);
   const manifestHref = buildBrandManifestUrl(siteSettings);
   const themeColor = /^#[0-9a-fA-F]{6}$/.test(config.accentColor) ? config.accentColor : '#1B4332';
@@ -87,10 +88,10 @@ export function buildHeadMetaMarkup(siteSettings: BrandIdentityInput, pathname: 
 
   const iconTags = customIcon
     ? [
-        `<link rel="icon" type="image/png" sizes="32x32" href="${escapeHtmlAttr(buildBrandIconUrl({ size: 32, version }))}" />`,
-        `<link rel="icon" type="image/png" sizes="16x16" href="${escapeHtmlAttr(buildBrandIconUrl({ size: 16, version }))}" />`,
-        `<link rel="icon" type="image/png" sizes="192x192" href="${escapeHtmlAttr(buildBrandIconUrl({ size: 192, version }))}" />`,
-        `<link rel="shortcut icon" type="image/png" href="${escapeHtmlAttr(buildBrandIconUrl({ size: 32, version }))}" />`,
+        `<link rel="icon" type="image/png" sizes="32x32" href="${escapeHtmlAttr(buildBrandIconUrl({ size: 32, version, browser: true }))}" />`,
+        `<link rel="icon" type="image/png" sizes="16x16" href="${escapeHtmlAttr(buildBrandIconUrl({ size: 16, version, browser: true }))}" />`,
+        `<link rel="icon" type="image/png" sizes="192x192" href="${escapeHtmlAttr(buildBrandIconUrl({ size: 192, version, browser: true }))}" />`,
+        `<link rel="shortcut icon" type="image/png" href="${escapeHtmlAttr(buildBrandIconUrl({ size: 32, version, browser: true }))}" />`,
         `<link rel="apple-touch-icon" sizes="180x180" href="${escapeHtmlAttr(buildBrandIconUrl({ size: 180, version }))}" />`,
       ]
     : [

@@ -47,6 +47,7 @@ import { Button, EmptyState } from '../ui/primitives';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
 import { ProductCard } from './product-card';
 import { StorefrontShell } from './storefront-shell';
+import './shop-catalog.css';
 
 const CARD_ENTRY_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 const CARD_ENTRY_DURATION = 0.24;
@@ -428,7 +429,7 @@ export function ShopCatalogClient({
       activeCategorySlug={selectedCategorySlug}
       onSelectCategory={setSelectedCategorySlug}
     >
-      <div className="max-w-7xl mx-auto px-3.5 sm:px-4 py-5 sm:py-10 space-y-5 sm:space-y-8">
+      <div className="shop-catalog max-w-7xl mx-auto px-3.5 sm:px-4 py-5 sm:py-10 space-y-5 sm:space-y-8">
         {/* 1. Category Breadcrumb */}
         <nav
           aria-label={uiText("Breadcrumb", locale)}
@@ -468,9 +469,9 @@ export function ShopCatalogClient({
         </nav>
 
         {/* 2. Shop / Search Hero Banner */}
-        <div className="storefront-page-intro p-4 sm:p-8 rounded-2xl border border-[#E4E2DC] bg-[#F2EFE9] flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
-          <div className="space-y-1.5 sm:space-y-2 max-w-2xl">
-            <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-[var(--store-accent)] uppercase tracking-wider">
+        <div className="shop-catalog__hero flex flex-col md:flex-row md:items-center justify-between gap-5 sm:gap-8">
+          <div className="shop-catalog__hero-copy space-y-3 max-w-2xl">
+            <span className="shop-catalog__eyebrow inline-flex items-center gap-2 text-[10px] sm:text-xs font-semibold uppercase tracking-wider">
               <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               {mode === 'search'
                 ? locale === 'bn'
@@ -480,7 +481,7 @@ export function ShopCatalogClient({
                 ? siteSettings.taglineBn
                 : siteSettings.taglineEn}
             </span>
-            <h1 className="font-display text-3xl sm:text-5xl font-semibold text-ink tracking-tight [text-wrap:balance]">
+            <h1 className="shop-catalog__title font-display text-3xl sm:text-5xl font-semibold tracking-tight [text-wrap:balance]">
               {mode === 'search'
                 ? searchQuery.trim()
                   ? locale === 'bn'
@@ -497,7 +498,7 @@ export function ShopCatalogClient({
                 ? 'সকল পণ্য ও কারুশিল্প'
                 : 'All Authentic Products'}
             </h1>
-            <p className="text-xs sm:text-sm text-[#5A655D] leading-relaxed">
+            <p className="shop-catalog__subtitle text-xs sm:text-sm leading-relaxed">
               {activeCategoryObj
                 ? locale === 'bn'
                   ? activeCategoryObj.descriptionBn
@@ -508,6 +509,7 @@ export function ShopCatalogClient({
             </p>
           </div>
 
+          {mode === 'shop' && <div className="shop-catalog__hero-stat"><strong>{formatLocaleNumber(products.length, locale)}</strong><span>{locale === 'bn' ? 'মোট পণ্য' : 'Total products'}</span></div>}
           {/* Search refinement stays on the search-results page; Shop uses the header. */}
           {mode === 'search' && <div className="w-full md:w-80 space-y-2">
             <div className="relative">
@@ -546,7 +548,7 @@ export function ShopCatalogClient({
         </div>
 
         {/* Mobile Horizontal Category Quick Bar (< lg) */}
-        <div className="lg:hidden flex items-center gap-2 overflow-x-auto scrollbar-none pb-1">
+        <div className="shop-catalog__categories lg:hidden flex items-center gap-2 overflow-x-auto scrollbar-none pb-1">
           <button
             type="button"
             onClick={() => {
@@ -586,14 +588,14 @@ export function ShopCatalogClient({
         {/* 3. Main 2-Column Layout: Left Sidebar Filters + Right Product Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
           {/* Desktop Left Filter Sidebar */}
-          <aside className="hidden lg:block lg:col-span-3 p-5 rounded-2xl border border-[#E4E2DC] bg-[#FAF9F5]">
+          <aside className="shop-catalog__filters hidden lg:block lg:col-span-3 p-5 rounded-2xl border border-[#E4E2DC] bg-[#FAF9F5]">
             {filterControlsContent}
           </aside>
 
           {/* Right Product Grid & Toolbar */}
           <div className="lg:col-span-9 space-y-5 sm:space-y-6 min-w-0">
             {/* Top Toolbar: Mobile Filter Trigger, Count, and Sorting */}
-            <div className="p-3 sm:p-3.5 rounded-xl border border-[#E4E2DC] bg-[#F2EFE9] flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+            <div className="shop-catalog__toolbar p-3 sm:p-3.5 rounded-xl border border-[#E4E2DC] flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <button
                   type="button"
@@ -612,7 +614,7 @@ export function ShopCatalogClient({
                   </span>
                 </button>
 
-                <span className="text-xs font-semibold text-[#162119] truncate">
+                <span className="shop-catalog__result text-xs font-semibold text-[#162119] truncate" aria-live="polite">
                   {locale === 'bn'
                     ? `মোট ${formatLocaleNumber(
                         queryResult.totalMatched,
@@ -799,7 +801,7 @@ export function ShopCatalogClient({
               <>
                 <div
                   key={catalogGridKey}
-                  className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-x-3 sm:gap-x-5 gap-y-6 sm:gap-y-8"
+                  className="shop-catalog__grid grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-x-3 sm:gap-x-5 gap-y-6 sm:gap-y-8"
                 >
                   {queryResult.items.map((product, index) => (
                     <motion.div

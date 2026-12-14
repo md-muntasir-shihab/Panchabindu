@@ -101,6 +101,7 @@ export function ProductDetailClient({
   const [estimatorDistrictId, setEstimatorDistrictId] = React.useState<number>(47); // Default Dhaka (47)
   const [justAdded, setJustAdded] = React.useState(false);
   const [copiedLink, setCopiedLink] = React.useState(false);
+  const [shareCopyFailed, setShareCopyFailed] = React.useState(false);
 
 
   // Review Submission Sheet State
@@ -487,12 +488,15 @@ export function ProductDetailClient({
 
                 <button
                   type="button"
-                  onClick={() => {
-                    if (typeof window !== 'undefined' && navigator.clipboard) {
-                      void navigator.clipboard.writeText(window.location.href);
+                  onClick={async () => {
+                    setCopiedLink(false);
+                    setShareCopyFailed(false);
+                    try {
+                      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+                      await navigator.clipboard.writeText(window.location.href);
                       setCopiedLink(true);
                       window.setTimeout(() => setCopiedLink(false), 1500);
-                    }
+                    } catch { setShareCopyFailed(true); }
                   }}
                   className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 text-xs sm:text-sm font-medium rounded-xl border border-border bg-bg text-ink hover:border-accent transition-colors cursor-pointer"
                 >
@@ -512,6 +516,10 @@ export function ProductDetailClient({
                   </span>
                 </button>
               </div>
+              {shareCopyFailed && <div role="status" className="mt-2 space-y-1.5 text-xs text-ink/80">
+                <p>{locale === 'bn' ? 'লিংক কপি করা যায়নি। নিচের লিংকটি নির্বাচন করে কপি করুন।' : 'Could not copy the link. Select and copy it below.'}</p>
+                <input aria-label={locale === 'bn' ? 'শেয়ার করার লিংক' : 'Link to share'} readOnly value={typeof window !== 'undefined' ? window.location.href : ''} onFocus={event => event.currentTarget.select()} className="w-full min-h-11 rounded-lg border border-border bg-bg px-3 text-sm text-ink" />
+              </div>}
 
 <div className="product-purchase-actions grid grid-cols-2 gap-2.5 sm:gap-3">
                   <button

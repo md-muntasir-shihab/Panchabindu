@@ -104,6 +104,7 @@ export interface CategoryRecord {
   descriptionBn: string;
   descriptionEn: string;
   iconName: string;
+  imageUrl?: string;
   sortOrder: number;
   isActive: boolean;
 }

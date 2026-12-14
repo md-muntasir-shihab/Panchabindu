@@ -33,16 +33,20 @@ import { StorefrontShell } from './storefront-shell';
 import { ContactSocialLinks } from './contact-social-links';
 import './contact-social-links.css';
 import { ContactAlbum } from './contact-album';
+import { ContactVendors } from './contact-vendors';
+import './contact-vendors.css';
 import { getStorefrontConfig } from '@/lib/storefront/storefront-config';
 
 export interface ContactClientProps {
   siteSettings: PublicSafeSiteSettingsDTO;
   categories: CategoryRecord[];
+  mode?: 'about' | 'contact';
 }
 
 export function ContactClient({
   siteSettings,
   categories,
+  mode = 'contact',
 }: ContactClientProps) {
   const locale = useLocaleStore((s) => s.locale);
   const brandName =
@@ -50,11 +54,13 @@ export function ContactClient({
 
   const aboutSettings = siteSettings.aboutContactPage;
   const storefront = getStorefrontConfig(siteSettings);
+  const hasVendors = storefront.contactVendors.some(vendor => vendor.enabled && (vendor.nameBn.trim() || vendor.nameEn.trim()));
 
-  const titleText =
-    locale === 'bn'
-      ? aboutSettings?.titleBn || 'যোগাযোগ ও আমাদের পরিচিতি'
-      : aboutSettings?.titleEn || 'Contact & About Us';
+  const savedAboutTitle = locale === 'bn' ? aboutSettings?.titleBn?.trim() : aboutSettings?.titleEn?.trim();
+  const legacyAboutTitle = locale === 'bn' ? 'যোগাযোগ ও আমাদের পরিচিতি' : 'Contact & About Us';
+  const titleText = mode === 'about'
+    ? (savedAboutTitle && savedAboutTitle !== legacyAboutTitle ? savedAboutTitle : (locale === 'bn' ? 'আমাদের পরিচিতি' : 'Our Story'))
+    : (locale === 'bn' ? 'যোগাযোগ' : 'Contact Us');
 
   const subtitleText =
     locale === 'bn'
@@ -142,10 +148,10 @@ export function ContactClient({
   return (
     <StorefrontShell siteSettings={siteSettings} categories={categories}>
       <div className="max-w-7xl mx-auto px-3.5 sm:px-4 py-5 sm:py-12 space-y-8 sm:space-y-12">
-        <ContactAlbum locale={locale} items={storefront.contactAlbum.length ? storefront.contactAlbum : siteSettings.heroBanners.map(banner => ({ id: banner.id, imageUrl: banner.imageUrl, labelBn: banner.titleBn, labelEn: banner.titleEn, enabled: true }))} />
+        {mode === 'about' && <ContactAlbum locale={locale} items={storefront.contactAlbum.length ? storefront.contactAlbum : siteSettings.heroBanners.map(banner => ({ id: banner.id, imageUrl: banner.imageUrl, labelBn: banner.titleBn, labelEn: banner.titleEn, enabled: true }))} />}
 
         {/* Breadcrumb & Title */}
-        <div className="space-y-2 border-b border-[#E4E2DC] pb-5 sm:pb-6">
+        <div className="space-y-3 rounded-3xl border border-[#dce9dd] bg-gradient-to-br from-[#f3faf1] via-[#fbfcf7] to-[#f8f4ea] p-5 sm:p-8 shadow-[0_14px_45px_rgba(27,67,50,0.05)]">
           <Link
             href="/"
             className="inline-flex items-center gap-1.5 text-xs text-[#5A655D] hover:text-[var(--store-accent)] transition-colors"
@@ -156,48 +162,52 @@ export function ContactClient({
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 sm:gap-4">
             <div>
               <p className="text-[11px] sm:text-xs font-semibold text-[var(--store-accent)] uppercase tracking-wider">
-                {locale === 'bn' ? 'আমাদের পরিচয় ও গ্রাহক সেবা' : 'About Us & Support'}
+                {mode === 'about' ? (locale === 'bn' ? 'আমাদের গল্প' : 'Our story') : (locale === 'bn' ? 'আমরা আছি আপনার পাশে' : 'We are here to help')}
               </p>
               <h1 className="text-2xl sm:text-4xl font-bold text-[#162119] tracking-tight mt-1 [text-wrap:balance]">
                 {titleText}
               </h1>
             </div>
             <p className="text-xs sm:text-sm text-[#5A655D] max-w-md">
-              {subtitleText}
+              {mode === 'about' ? subtitleText : (locale === 'bn' ? 'প্রশ্ন বা মতামত থাকলে আমাদের সঙ্গে যোগাযোগ করুন।' : 'Have a question or feedback? Get in touch with us.')}
             </p>
           </div>
         </div>
 
-        <ContactSocialLinks links={storefront.socialLinks} locale={locale} />
+        {mode === 'contact' && <ContactSocialLinks links={storefront.socialLinks} locale={locale} />}
 
-        {/* 2-Column Split: Left Story / Right Form */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-10 lg:gap-14 items-start">
-          {/* Left Column: About Our Heritage & Consignment Model (7 cols) */}
-          <div className="lg:col-span-7 space-y-6 sm:space-y-8 min-w-0">
-            {/* Story Card */}
-            <div className="p-4 sm:p-8 rounded-2xl border border-[#E4E2DC] bg-[#F2EFE9] space-y-3.5 sm:space-y-4">
+        {/* Story and vendor profiles form an independent row. */}
+        {mode === 'about' && <div className={`grid grid-cols-1 ${hasVendors ? 'md:grid-cols-2' : ''} gap-5 sm:gap-7 lg:gap-9 items-start`}>
+            <section aria-labelledby="contact-story-heading" className="min-w-0 p-5 sm:p-8 rounded-3xl border border-[#e2e9df] bg-[#fffdf8] shadow-[0_14px_40px_rgba(27,67,50,0.05)] space-y-4 sm:space-y-5">
               <span className="text-xs font-semibold text-[var(--store-accent)] tracking-wide">
                 {locale === 'bn' ? 'আমাদের গল্প ও দর্শন' : 'Our Story & Heritage'}
               </span>
-              <h2 className="text-lg sm:text-2xl font-bold text-[#162119] leading-snug">
+              <h2 id="contact-story-heading" className="text-lg sm:text-2xl font-bold text-[#162119] leading-snug [overflow-wrap:anywhere]">
                 {storyTitle}
               </h2>
-              <p className="text-sm text-[#5A655D] leading-relaxed">
+              <p className="text-sm text-[#5A655D] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {storyP1}
               </p>
-              <p className="text-sm text-[#5A655D] leading-relaxed">
+              <p className="text-sm text-[#5A655D] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {storyP2}
               </p>
 
               {/* Trust Pillars Inside Story */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">{siteSettings.trustBadges.map(badge => <div key={badge.id} className="p-3.5 rounded-xl border border-[#E4E2DC] bg-[#FAF9F5]"><ShieldCheck className="w-4 h-4 text-[var(--store-accent)]" /><p className="text-xs font-bold mt-2">{locale === 'bn' ? badge.labelBn : badge.labelEn}</p><p className="text-[11px] text-[#5A655D] mt-1">{locale === 'bn' ? badge.descBn : badge.descEn}</p></div>)}</div>
-            </div>
+            </section>
+            {hasVendors && <ContactVendors items={storefront.contactVendors} locale={locale} />}
+        </div>}
+        {mode === 'about' && storefront.aboutStorySections.filter(section => section.enabled && (section.titleBn.trim() || section.titleEn.trim() || section.contentBn.trim() || section.contentEn.trim())).map(section => <section key={section.id} className="rounded-3xl border border-[#e2e9df] bg-[#fffdf8] p-5 sm:p-8 shadow-[0_14px_40px_rgba(27,67,50,0.05)] min-w-0">
+          {(section.titleBn || section.titleEn) && <h2 className="text-lg sm:text-2xl font-bold text-[#162119] [overflow-wrap:anywhere]">{locale === 'bn' ? section.titleBn || section.titleEn : section.titleEn || section.titleBn}</h2>}
+          <p className="mt-3 text-sm leading-relaxed text-[#5A655D] whitespace-pre-wrap [overflow-wrap:anywhere]">{locale === 'bn' ? section.contentBn || section.contentEn : section.contentEn || section.contentBn}</p>
+        </section>)}
 
-            {/* Direct Contact Channels Card */}
-            <div className="p-4 sm:p-8 rounded-2xl border border-[#E4E2DC] bg-[#FAF9F5] space-y-4">
-              <h3 className="text-base font-bold text-[#162119]">
+        {/* Contact methods and inquiry form form a separate responsive row. */}
+        {mode === 'contact' && <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-7 lg:gap-9 items-start">
+            <section aria-labelledby="contact-channels-heading" className="min-w-0 p-5 sm:p-8 rounded-3xl border border-[#e2e9df] bg-[#f8faf5] shadow-[0_14px_40px_rgba(27,67,50,0.04)] space-y-5">
+              <h2 id="contact-channels-heading" className="text-lg sm:text-xl font-bold text-[#162119]">
                 {locale === 'bn' ? 'সরাসরি যোগাযোগের ঠিকানা ও মাধ্যম' : 'Contact Channels & Hub'}
-              </h3>
+              </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-xs">
                 <a href={`tel:${siteSettings.supportPhone}`} className="flex items-start gap-3 p-3.5 rounded-xl border border-[#E4E2DC] bg-[#F2EFE9] hover:border-[var(--store-accent)] transition-colors min-w-0">
                   <PhoneCall className="w-4 h-4 text-[var(--store-accent)] shrink-0 mt-0.5" />
@@ -255,21 +265,18 @@ export function ContactClient({
                   </div>
                 </Link>
               </div>
-            </div>
-          </div>
+            </section>
 
-          {/* Right Column: Customer Message & Inquiry Form (5 cols) */}
-          <div className="lg:col-span-5 min-w-0">
-            <div className="p-4 sm:p-8 rounded-2xl border border-[#E4E2DC] bg-[#F2EFE9] space-y-5">
+          <section aria-labelledby="contact-message-heading" className="min-w-0 p-5 sm:p-8 rounded-3xl border border-[#e2e9df] bg-[#fffdf8] shadow-[0_14px_40px_rgba(27,67,50,0.05)] space-y-5">
               <div>
                 <p className="text-xs font-semibold text-[var(--store-accent)]">
                   {locale === 'bn' ? 'বার্তা পাঠান' : 'Send a Message'}
                 </p>
-                <h3 className="text-lg sm:text-xl font-bold text-[#162119] mt-0.5">
+                <h2 id="contact-message-heading" className="text-lg sm:text-xl font-bold text-[#162119] mt-0.5">
                   {locale === 'bn'
                     ? 'আপনার জিজ্ঞাসা বা মতামত জানান'
                     : 'Customer Inquiry / Feedback'}
-                </h3>
+                </h2>
                 <p className="text-xs text-[#5A655D] mt-1 leading-relaxed">
                   {locale === 'bn'
                     ? 'যেকোনো পণ্য, কাস্টম অর্ডার বা ডেলিভারি বিষয়ে জানতে নিচের ফর্মটি পূরণ করুন।'
@@ -296,12 +303,13 @@ export function ContactClient({
 
               <form onSubmit={handleSubmit} className="space-y-4 text-xs">
                 <div>
-                  <label className="block font-semibold text-[#162119] mb-1">
+                  <label htmlFor="inquiry-name" className="block font-semibold text-[#162119] mb-1">
                     {locale === 'bn' ? 'আপনার নাম *' : 'Your Name *'}
                   </label>
                   <input
                     type="text"
                     required minLength={2} maxLength={100}
+                    id="inquiry-name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder={locale === 'bn' ? 'যেমন: তানভীর আহমেদ' : 'e.g. Tanvir Ahmed'}
@@ -310,12 +318,13 @@ export function ContactClient({
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-[#162119] mb-1">
+                  <label htmlFor="inquiry-phone" className="block font-semibold text-[#162119] mb-1">
                     {locale === 'bn' ? 'মোবাইল নম্বর *' : 'Phone Number *'}
                   </label>
                   <input
                     type="tel"
                     required
+                    id="inquiry-phone"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="017XXXXXXXX"
@@ -324,11 +333,12 @@ export function ContactClient({
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-[#162119] mb-1">
+                  <label htmlFor="inquiry-subject" className="block font-semibold text-[#162119] mb-1">
                     {locale === 'bn' ? 'বিষয়' : 'Subject'}
                   </label>
                   <input
                     type="text" maxLength={200}
+                    id="inquiry-subject"
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
                     placeholder={locale === 'bn' ? 'যেমন: পণ্য সম্পর্কে জিজ্ঞাসা' : 'e.g. Product inquiry'}
@@ -337,12 +347,13 @@ export function ContactClient({
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-[#162119] mb-1">
+                  <label htmlFor="inquiry-message" className="block font-semibold text-[#162119] mb-1">
                     {locale === 'bn' ? 'আপনার বার্তা *' : 'Your Message *'}
                   </label>
                   <textarea
                     required minLength={5} maxLength={2000}
                     rows={4}
+                    id="inquiry-message"
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder={
@@ -371,9 +382,8 @@ export function ContactClient({
                   </span>
                 </button>
               </form>
-            </div>
-          </div>
-        </div>
+          </section>
+        </div>}
       </div>
     </StorefrontShell>
   );

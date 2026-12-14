@@ -72,6 +72,7 @@ import { ForgotPasswordForm } from '@/components/auth/forgot-password';
 import { useCartStore } from '@/store/use-cart-store';
 import { useWishlistStore } from '@/store/use-wishlist-store';
 import { EmptyState } from '../ui/primitives';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../ui/dialog';
 import { BangladeshAddressPicker } from '../geo/bangladesh-address-picker';
 import { ProductCard } from './product-card';
 import { StorefrontShell } from './storefront-shell';
@@ -241,6 +242,9 @@ export function AccountClient({
   const [verifiedPhone, setVerifiedPhone] = React.useState<string | null>(null);
   // Signed-in state must not depend on a phone number: email accounts have no phone yet.
   const [isAuthenticated, setIsAuthenticated] = React.useState(false);
+  const [accountPromptOpen, setAccountPromptOpen] = React.useState(false);
+  const [showAuthForm, setShowAuthForm] = React.useState(() => Boolean(new URLSearchParams(searchString).get('returnTo')));
+  const [pendingTab, setPendingTab] = React.useState<'tracking' | 'orders' | 'addresses'>('orders');
   const [authBypassed, setAuthBypassed] = React.useState(false);
   const [totpEnabled, setTotpEnabled] = React.useState(false);
   const [mfaChallengeToken, setMfaChallengeToken] = React.useState<string | null>(null);
@@ -349,7 +353,18 @@ export function AccountClient({
           orders?: PublicOrderTrackingDTO[];
         };
         if (controller.signal.aborted) return;
-        if (data.authenticated && typeof data.customerPhone === 'string') {
+        if (!data.authenticated) {
+          // A session may have expired since this page was last loaded. Never
+          // keep showing the previous customer's data after the server says guest.
+          setVerifiedPhone(null);
+          setIsAuthenticated(false);
+          setCustomerOrders([]);
+          setDeliveryProfile(null);
+          setAuthBypassed(false);
+          setTotpEnabled(false);
+          return;
+        }
+        if (typeof data.customerPhone === 'string') {
           setVerifiedPhone(data.identifier || data.customerPhone);
           setIsAuthenticated(true);
           setAuthBypassed(Boolean(data.authBypassed));
@@ -409,6 +424,29 @@ export function AccountClient({
     return () => { disposed = true; window.clearTimeout(sessionTimer); controller.abort(); window.cancelAnimationFrame(frame); };
   }, [sessionRetry, locale]);
 
+  React.useEffect(() => {
+    if (sessionLoading || isAuthenticated) return;
+    const tab = new URLSearchParams(searchString).get('tab');
+    if (tab === 'tracking' || tab === 'orders' || tab === 'addresses') {
+      setPendingTab(tab);
+      setActiveTab('wishlist');
+      setShowAuthForm(false);
+      setAccountPromptOpen(true);
+    } else if (!new URLSearchParams(searchString).get('returnTo')) {
+      setActiveTab('wishlist');
+    }
+  }, [searchString, sessionLoading, isAuthenticated]);
+
+  const selectAccountTab = (tab: 'tracking' | 'orders' | 'addresses' | 'wishlist') => {
+    if (tab === 'wishlist') { setShowAuthForm(false); setActiveTab(tab); return; }
+    if (!isAuthenticated) {
+      if (!sessionLoading) { setPendingTab(tab); setAccountPromptOpen(true); }
+      return;
+    }
+    setShowAuthForm(false);
+    setActiveTab(tab);
+  };
+
   const handleCopyUserId = async () => {
     if (!verifiedPhone) return;
     try {
@@ -435,6 +473,8 @@ export function AccountClient({
       queryClient.removeQueries({ predicate: query => query.queryKey[0] === 'page-data' && String(query.queryKey[1]).startsWith('/order-tracking') });
       setVerifiedPhone(null);
       setIsAuthenticated(false);
+      setActiveTab('wishlist');
+      setShowAuthForm(false);
       setAuthBypassed(false);
       setTotpEnabled(false);
       setMfaChallengeToken(null);
@@ -505,6 +545,9 @@ export function AccountClient({
         queryClient.removeQueries({ predicate: query => query.queryKey[0] === 'page-data' && String(query.queryKey[1]).startsWith('/order-tracking') });
         setVerifiedPhone(data.identifier || identifier);
         setIsAuthenticated(true);
+        setAccountPromptOpen(false);
+        setShowAuthForm(false);
+        setActiveTab(pendingTab);
         setTotpEnabled(Boolean(data.totpEnabled));
         setMfaChallengeToken(null);
         setMfaCode('');
@@ -946,9 +989,9 @@ export function AccountClient({
       : padded;
   };
 
-  const displayPhone = deliveryProfile?.customerPhone || profPhone || '';
-  const displayEmail = deliveryProfile?.customerEmail || profEmail || '';
-  const displayName = deliveryProfile?.customerName || profName || '';
+  const displayPhone = isAuthenticated ? deliveryProfile?.customerPhone || profPhone || '' : '';
+  const displayEmail = isAuthenticated ? deliveryProfile?.customerEmail || profEmail || '' : '';
+  const displayName = isAuthenticated ? deliveryProfile?.customerName || profName || '' : '';
 
   const editorialFieldLabel =
     'block text-[11px] uppercase font-semibold tracking-[0.06em] text-ink/80';
@@ -964,7 +1007,17 @@ export function AccountClient({
     'w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-full border border-border bg-surface text-accent flex items-center justify-center';
 
   return (
-    <StorefrontShell siteSettings={siteSettings} categories={categories}>
+    <StorefrontShell siteSettings={siteSettings} categories={categories} hideInstallPrompt={accountPromptOpen}>
+      <Dialog open={accountPromptOpen} onOpenChange={setAccountPromptOpen}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-md rounded-2xl bg-[#fffdf8] p-6 sm:p-8">
+          <DialogTitle className="pr-8 text-xl text-[#173524]">{locale === 'bn' ? 'আপনার অ্যাকাউন্ট তৈরি করুন' : 'Create your account'}</DialogTitle>
+          <DialogDescription className="text-sm leading-relaxed text-[#506357]">{locale === 'bn' ? 'অর্ডার স্ট্যাটাস, হিস্ট্রি এবং প্রোফাইল ও ঠিকানা দেখতে অ্যাকাউন্ট তৈরি করুন বা লগইন করুন। গেস্ট হিসেবে করা অর্ডার স্বয়ংক্রিয়ভাবে অ্যাকাউন্টে যুক্ত হয় না। আপনার উইশলিস্ট গেস্ট হিসেবেও দেখতে পারবেন।' : 'Create an account or sign in to view order status, history, profile and addresses. Guest orders are not linked automatically. Your wishlist is available without signing in.'}</DialogDescription>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <button type="button" className="min-h-[44px] rounded-xl bg-[#245c39] px-4 text-sm font-semibold text-white" onClick={() => { setRegistering(true); setAuthError(null); setAccountPromptOpen(false); setShowAuthForm(true); setActiveTab('orders'); }}>{locale === 'bn' ? 'অ্যাকাউন্ট তৈরি করুন' : 'Create account'}</button>
+            <button type="button" className="min-h-[44px] rounded-xl border border-[#a8c4ae] px-4 text-sm font-semibold text-[#245c39]" onClick={() => { setRegistering(false); setAuthError(null); setAccountPromptOpen(false); setShowAuthForm(true); setActiveTab('orders'); }}>{locale === 'bn' ? 'লগইন করুন' : 'Sign in'}</button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <div className="account-page max-w-[1440px] min-w-0 mx-auto px-3.5 sm:px-8 lg:px-10 py-6 sm:py-12 pb-10 md:pb-20">
         <div className="account-intro mb-6 sm:mb-10">
           <span className="account-eyebrow">{locale === 'bn' ? 'আপনার ব্যক্তিগত স্থান' : 'YOUR PERSONAL SPACE'}</span>
@@ -983,7 +1036,7 @@ export function AccountClient({
                 aria-hidden="true"
                 className="w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-accent text-white flex items-center justify-center font-display text-2xl sm:text-3xl font-semibold leading-none mb-3 sm:mb-4 select-none"
               >
-                {avatarInitial}
+                {isAuthenticated ? avatarInitial : (locale === 'bn' ? 'গে' : 'G')}
               </div>
 
               <span className="block font-mono text-[10px] uppercase tracking-[0.12em] text-ink/60 mb-1">
@@ -1127,7 +1180,7 @@ export function AccountClient({
 
                 <div className="text-center p-2 rounded-lg bg-bg border border-border/70">
                   <span className="block font-display text-xl sm:text-2xl font-semibold text-ink tabular-nums leading-none">
-                    {formatPaddedStat(savedAddresses.length + (deliveryProfile?.streetAddress ? 1 : 0))}
+                    {isAuthenticated ? formatPaddedStat(savedAddresses.length + (deliveryProfile?.streetAddress ? 1 : 0)) : '—'}
                   </span>
                   <span className="block font-mono text-[10px] uppercase tracking-[0.06em] text-ink/55 mt-1.5">
                     {locale === 'bn' ? 'ঠিকানা' : 'Address'}
@@ -1146,7 +1199,7 @@ export function AccountClient({
             >
               <button
                 type="button"
-                onClick={() => setActiveTab('tracking')}
+                onClick={() => selectAccountTab('tracking')}
                 aria-current={activeTab === 'tracking' ? 'page' : undefined}
                 className={`min-h-[44px] inline-flex items-center shrink-0 py-2.5 bg-transparent border-0 font-mono text-xs uppercase tracking-[0.1em] whitespace-nowrap cursor-pointer relative transition-opacity ${
                   activeTab === 'tracking'
@@ -1159,8 +1212,8 @@ export function AccountClient({
 
               <button
                 type="button"
-                onClick={() => setActiveTab('orders')}
-                aria-current={activeTab === 'orders' ? 'page' : undefined}
+                onClick={() => selectAccountTab('orders')}
+                aria-current={isAuthenticated && activeTab === 'orders' ? 'page' : undefined}
                 className={`min-h-[44px] inline-flex items-center shrink-0 py-2.5 bg-transparent border-0 font-mono text-xs uppercase tracking-[0.1em] whitespace-nowrap cursor-pointer relative transition-opacity ${
                   activeTab === 'orders'
                     ? 'opacity-100 text-ink after:content-[""] after:absolute after:bottom-0 after:left-0 after:w-full after:h-[2px] after:bg-accent'
@@ -1174,7 +1227,7 @@ export function AccountClient({
 
               <button
                 type="button"
-                onClick={() => setActiveTab('addresses')}
+                onClick={() => selectAccountTab('addresses')}
                 aria-current={activeTab === 'addresses' ? 'page' : undefined}
                 className={`min-h-[44px] inline-flex items-center shrink-0 py-2.5 bg-transparent border-0 font-mono text-xs uppercase tracking-[0.1em] whitespace-nowrap cursor-pointer relative transition-opacity ${
                   activeTab === 'addresses'
@@ -1187,7 +1240,7 @@ export function AccountClient({
 
               <button
                 type="button"
-                onClick={() => setActiveTab('wishlist')}
+                onClick={() => selectAccountTab('wishlist')}
                 aria-current={activeTab === 'wishlist' ? 'page' : undefined}
                 className={`min-h-[44px] inline-flex items-center shrink-0 py-2.5 bg-transparent border-0 font-mono text-xs uppercase tracking-[0.1em] whitespace-nowrap cursor-pointer relative transition-opacity ${
                   activeTab === 'wishlist'
@@ -1202,7 +1255,7 @@ export function AccountClient({
             </nav>
 
             {/* 3. Tab Panel 1: Order Lookup */}
-            {activeTab === 'tracking' && (
+            {isAuthenticated && activeTab === 'tracking' && (
               <section className="bg-white p-4 sm:p-8 rounded-xl border border-border shadow-[0_8px_24px_rgba(27,67,50,0.03)] space-y-5 sm:space-y-6">
                 <div className="flex flex-wrap items-baseline justify-between gap-3">
                   <h2 className="font-display text-2xl sm:text-[1.75rem] font-semibold text-ink">
@@ -1273,7 +1326,7 @@ export function AccountClient({
             )}
 
             {/* 4. Tab Panel 2: Account Order History & Auth */}
-            {activeTab === 'orders' && (
+            {(isAuthenticated || showAuthForm) && activeTab === 'orders' && (
               <div className="space-y-5 sm:space-y-6">
                 <section className="bg-white p-4 sm:p-8 rounded-xl border border-border shadow-[0_8px_24px_rgba(27,67,50,0.03)] space-y-5 sm:space-y-6">
                   <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -2153,7 +2206,7 @@ export function AccountClient({
             )}
 
             {/* 5. Tab Panel 3: Dedicated Personal Profile + Clean Addresses (Zero Duplication) */}
-            {activeTab === 'addresses' && (
+            {isAuthenticated && activeTab === 'addresses' && (
               <div className="flex flex-col gap-5 sm:gap-6">
                 {verifiedPhone ? (
                   <>
@@ -2450,7 +2503,7 @@ export function AccountClient({
                     </div>
                     <button
                       type="button"
-                      onClick={() => setActiveTab('orders')}
+                      onClick={() => selectAccountTab('orders')}
                       className={`${primaryEditorialBtn} w-full sm:w-auto`}
                     >
                       {locale === 'bn' ? 'লগইন করুন' : 'Sign In'}

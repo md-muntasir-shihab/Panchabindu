@@ -5,6 +5,7 @@ import {
   ALLOWED_BRAND_ICON_SIZES,
   computeBrandAssetVersion,
   resolveBrandIconSource,
+  resolveBrowserIconSource,
   type BrandIconSize,
   type BrandIdentityInput,
 } from '../../imported/src/lib/storefront/brand-identity';
@@ -42,7 +43,7 @@ export const GET = async (request: ApiRequest): Promise<Response> => {
   }
 
   const config = getStorefrontConfig(siteSettings);
-  const iconUrl = resolveBrandIconSource(siteSettings);
+  const iconUrl = url.searchParams.get('browser') === '1' ? resolveBrowserIconSource(siteSettings) : resolveBrandIconSource(siteSettings);
   const currentVersion = computeBrandAssetVersion(siteSettings);
   const requestedVersion = url.searchParams.get('v')?.trim() ?? '';
 

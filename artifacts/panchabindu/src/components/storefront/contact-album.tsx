@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CarouselCounter, CarouselDots } from '@animate-ui/react/primitives/carousel';
-import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious, type CarouselApi } from '@/components/ui/carousel';
+import { Carousel, CarouselContent, CarouselItem, type CarouselApi } from '@/components/ui/carousel';
 import { productImageFallback } from '@/lib/storefront/product-image';
 import { safeStoreUrl, type StorefrontConfig } from '@/lib/storefront/storefront-config';
 
@@ -37,8 +37,6 @@ function AlbumCarousel({ photos, locale }: { photos: AlbumItem[]; locale: 'bn' |
         </CarouselItem>)}
       </CarouselContent>
       {photos.length > 1 && <>
-        <CarouselPrevious aria-label={locale === 'bn' ? 'আগের ছবি' : 'Previous image'} className="left-1 sm:left-3 h-11 w-11 bg-white/90 text-[#1b4332] shadow-md hover:bg-white" />
-        <CarouselNext aria-label={locale === 'bn' ? 'পরের ছবি' : 'Next image'} className="right-1 sm:right-3 h-11 w-11 bg-white/90 text-[#1b4332] shadow-md hover:bg-white" />
         <div className="mt-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[#315b43]">
           {repeated ? <div className="flex items-center" role="group" aria-label={locale === 'bn' ? 'ছবি নির্বাচন' : 'Choose image'}>
             {photos.map((photo, index) => <button key={photo.id} type="button" className="grid h-10 w-8 place-items-center" aria-label={locale === 'bn' ? `ছবি ${index + 1} দেখুন` : `View image ${index + 1}`} aria-current={current === index ? 'true' : undefined}

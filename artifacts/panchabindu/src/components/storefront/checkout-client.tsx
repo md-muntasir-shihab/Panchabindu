@@ -519,7 +519,8 @@ export function CheckoutClient({
         window.sessionStorage.setItem('pb_install_after_order', JSON.stringify({ trackingRef, orderNo: result.order.orderNo }));
       } catch { /* Private browsing may block storage; checkout must still succeed. */ }
       clearCart();
-      navigate(`/order-tracking/${encodeURIComponent(trackingRef)}`);
+      const guestReminder = sessionStatus === 'anonymous' && Boolean(result.order.secureTrackingToken) ? '?guest=1' : '';
+      navigate(`/order-tracking/${encodeURIComponent(trackingRef)}${guestReminder}`);
     } catch (error) {
       setSubmitError(isTimeoutError(error)
         ? 'সার্ভার সময়মতো সাড়া দেয়নি। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।'

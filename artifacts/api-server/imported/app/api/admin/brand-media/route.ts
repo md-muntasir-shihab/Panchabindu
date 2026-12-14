@@ -6,7 +6,7 @@ import { createSupabaseAdminClient, isSupabaseAdminConfigured } from '@/src/lib/
 import { extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf, checkRateLimit } from '@/src/lib/security/crypto-session';
 import { getActorSecurityContext, appendImmutableAuditLog, readAdminStore, writeAdminStore } from '@/src/lib/admin/phase4a-service';
 import { isFirstLoginGateCleared } from '@/src/types/permissions';
-import { boundedFormData, processHeroImage, processProductImage } from '@/src/lib/media/product-image';
+import { boundedFormData, processBrandImage, processCategoryImage, processHeroImage, processProductImage } from '@/src/lib/media/product-image';
 
 export const runtime = 'nodejs';
 export const POST = backendRoute(async (request: NextRequest) => {
@@ -23,7 +23,10 @@ export const POST = backendRoute(async (request: NextRequest) => {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const isHero = form.get('purpose') === 'hero';
     const processedHero = isHero ? await processHeroImage(bytes, file.name, file.type) : null;
-    const processed = processedHero ?? (await processProductImage(bytes, file.name, file.type));
+    const purpose = form.get('purpose');
+    const processed = processedHero ?? (purpose === 'logo' || purpose === 'favicon' || purpose === 'album'
+      ? await processBrandImage(bytes, file.name, file.type, purpose === 'album' ? 'logo' : purpose)
+      : purpose === 'category' ? await processCategoryImage(bytes, file.name, file.type) : await processProductImage(bytes, file.name, file.type));
     const assetId = crypto.randomUUID();
     const path = `brand/${assetId}.webp`;
     const bucket = createSupabaseAdminClient().storage.from('public-catalog-media');

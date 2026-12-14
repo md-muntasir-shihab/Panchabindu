@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { adminRequest, loginAdmin, readWorkspace, useServer } from './admin-test-helpers.mjs';
+
+const server = useServer({ label: 'home-categories' });
+test('category and homepage section changes publish, sort and hide correctly', async () => {
+  const session = await loginAdmin(server.baseUrl);
+  const workspace = await readWorkspace(server.baseUrl, session);
+  const category = workspace.categories.find(c => c.isActive && !c.parentId);
+  assert.ok(category);
+  const page = async () => (await (await fetch(`${server.baseUrl}/api/page-data?pagePath=%2F`)).json()).data.props;
+  const post = body => adminRequest(server.baseUrl, session, 'POST', '/api/admin/workspace', body);
+  const changed = { id: category.id, nameBn: 'পরীক্ষা বিভাগ', nameEn: 'Audit Category', descriptionBn: 'পরীক্ষামূলক বিবরণ', descriptionEn: 'Test description', iconName: category.iconName, sortOrder: 0, isActive: true, imageUrl: '/assets/hero-handloom.jpg' };
+  let result = await post({ operation:'upsert_category', category: changed });
+  assert.equal(result.status,200,result.text);
+  let data = await page();
+  assert.equal(data.categories[0].id, category.id);
+  assert.equal(data.categories[0].nameBn, changed.nameBn);
+  assert.equal(data.categories[0].imageUrl, changed.imageUrl);
+  assert.equal((await readWorkspace(server.baseUrl, session)).categories.find(c=>c.id===category.id).imageUrl,changed.imageUrl);
+  result = await post({ operation:'upsert_category', category:{...changed,imageUrl:'javascript:alert(1)'} });
+  assert.equal(result.status,400);
+  result = await post({ operation:'upsert_category', category:{...changed,isActive:false} });
+  assert.equal(result.status,200,result.text);
+  data = await page(); assert.equal(data.categories.some(c=>c.id===category.id),false);
+  result = await post({ operation:'upsert_category', category:{...changed,isActive:true,imageUrl:''} });
+  assert.equal(result.status,200,result.text);
+  data = await page(); assert.equal(data.categories.find(c=>c.id===category.id).imageUrl,'');
+  const content = { ...data.siteSettings, maintenanceMessageEn: workspace.siteSettings.maintenanceMessageEn ?? 'Please try again later.', promoCampaign: { ...data.siteSettings.promoCampaign, enabled:false }, homepageSections: data.siteSettings.homepageSections.map(s=>s.type==='categories'?{...s,titleBn:'বিভাগ পরীক্ষা',enabled:false}:s) };
+  result = await post({operation:'update_storefront_content',content}); assert.equal(result.status,200,result.text);
+  data = await page(); let section=data.siteSettings.homepageSections.find(s=>s.type==='categories');
+  assert.equal(section.enabled,false); assert.equal(section.titleBn,'বিভাগ পরীক্ষা');
+});

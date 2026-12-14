@@ -193,6 +193,7 @@ export function SuperAdminControlCenterPanel({
     React.useState<IntegrationCredentialKey>('STEADFAST_API_KEY');
   const [rawSecretInput, setRawSecretInput] = React.useState('');
   const [savingCred, setSavingCred] = React.useState(false);
+  const [credentialAction, setCredentialAction] = React.useState<'save' | 'revoke' | null>(null);
 
   const handleSaveAboutPage = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -289,6 +290,7 @@ export function SuperAdminControlCenterPanel({
   };
 
   const handleSaveOrRevokeCredential = async (action: 'save' | 'revoke') => {
+    setCredentialAction(action);
     setSavingCred(true);
     setFeedback(null);
     try {
@@ -324,6 +326,7 @@ export function SuperAdminControlCenterPanel({
       }
     } finally {
       setSavingCred(false);
+      setCredentialAction(null);
     }
   };
 
@@ -531,7 +534,7 @@ export function SuperAdminControlCenterPanel({
               <Badge status={maintenanceMode ? 'danger' : 'success'}>
                 {maintenanceMode
                   ? t('মেইনটেন্যান্স চালু', 'Maintenance ON')
-                  : t('স্টোরফ্রন্ট লাইভ', 'Storefront Live')}
+                  : t('মেইনটেন্যান্স বন্ধ', 'Maintenance off')}
               </Badge>
             </div>
             <p className="text-xs text-muted mt-1 max-w-2xl">
@@ -565,7 +568,7 @@ export function SuperAdminControlCenterPanel({
                 : 'text-emerald-700 dark:text-emerald-400'
             }`}
           >
-            {maintenanceMode ? t('মেইনটেন্যান্স মোড', 'Maintenance Mode') : t('লাইভ ও সক্রিয়', 'Live & Active')}
+            {maintenanceMode ? t('মেইনটেন্যান্স মোড', 'Maintenance Mode') : t('মেইনটেন্যান্স বন্ধ', 'Maintenance off')}
           </p>
           <p className="text-[11px] font-mono text-muted tabular-nums">
             {t('ফ্রি ডেলিভারি:', 'Free del:')} ৳{freeDeliveryTaka || 0} · {escrowHoldDays}d Escrow
@@ -606,7 +609,7 @@ export function SuperAdminControlCenterPanel({
             {scheduledJobs.length} {t('জব', 'Jobs')} · {backupSnapshots.length} {t('স্ন্যাপশট', 'Snapshots')}
           </p>
           <p className="text-[11px] text-muted">
-            {t('SHA-256 অখণ্ডতা যাচাইকৃত', 'SHA-256 integrity verified')}
+            {t('স্ন্যাপশটে SHA-256 চেকসাম থাকে', 'Snapshots include SHA-256 checksums')}
           </p>
         </div>
       </div>
@@ -695,11 +698,11 @@ export function SuperAdminControlCenterPanel({
       </div>
 
       {/* SUB-TAB 1: STORE DESIGN, CONTENT & ABOUT PAGE EDITOR */}
-      {controlSubTab === 'storefront' && (
+      <div hidden={controlSubTab !== 'storefront'}>
         <div className="space-y-6">
           <StorefrontContentPanel siteSettings={siteSettings} onRefresh={onRefreshWorkspace} />
 
-          <Card surface="surface" padding="md" className="space-y-4">
+          <div id="store-about-editor" className="scroll-mt-24"><Card surface="surface" padding="md" className="space-y-4">
             <div className="border-b border-border pb-3">
               <h2 className="text-sm font-bold text-ink flex items-center gap-2">
                 <Settings className="w-4 h-4 text-muted" aria-hidden="true" />
@@ -712,8 +715,8 @@ export function SuperAdminControlCenterPanel({
               </h2>
               <p className="text-xs text-muted mt-0.5">
                 {t(
-                  'স্টোরফ্রন্টের "যোগাযোগ ও পরিচিতি" পেজের সকল টেক্সট, হেডলাইন, ঠিকানা ও হেল্পলাইন আওয়ার্স সরাসরি সম্পাদনা করুন।',
-                  'Edit headlines, brand story, warehouse address, and helpline hours for the storefront Contact & About page.'
+                  'আলাদা পরিচিতি ও যোগাযোগ পেজের মূল লেখা, ঠিকানা ও হেল্পলাইন সময় এখানে সম্পাদনা করুন। এই অংশের আলাদা সেভ বাটন আছে।',
+                  'Edit the main story, address and helpline hours for the separate About and Contact pages. This editor has its own save button.'
                 )}
               </p>
             </div>
@@ -852,21 +855,22 @@ export function SuperAdminControlCenterPanel({
                 />
               </div>
 
+              {feedback && <div role={feedback.type === 'error' ? 'alert' : 'status'} className={`rounded-lg border p-3 text-xs font-medium ${feedback.type === 'error' ? 'border-danger text-danger' : 'border-success text-success'}`}>{feedback.text}</div>}
               <Button
                 type="submit"
                 variant="primary"
                 size="sm"
-                disabled={savingAboutPage}
+                disabled={savingAboutPage} isLoading={savingAboutPage}
                 className="w-full md:w-auto"
               >
                 {savingAboutPage
                   ? t('সংরক্ষণ হচ্ছে...', 'Saving...')
-                  : t('কন্টাক্ট পেজ কনটেন্ট সেভ করুন', 'Save Contact Page Content')}
+                  : t('পরিচিতি ও যোগাযোগের লেখা সেভ করুন', 'Save About & Contact Content')}
               </Button>
             </form>
-          </Card>
+          </Card></div>
         </div>
-      )}
+      </div>
 
       {/* SUB-TAB 2: BRANDING, COURIER DEFAULTS, THRESHOLDS & EMAIL ALERTS */}
       {controlSubTab === 'operations' && (
@@ -1038,7 +1042,7 @@ export function SuperAdminControlCenterPanel({
                 type="submit"
                 variant="primary"
                 size="sm"
-                disabled={savingSettings}
+                disabled={savingSettings} isLoading={savingSettings}
                 className="w-full"
               >
                 {savingSettings
@@ -1138,7 +1142,7 @@ export function SuperAdminControlCenterPanel({
               </fieldset>
 
               <div className="flex flex-wrap gap-2">
-                <Button type="submit" variant="primary" size="sm" disabled={savingEmailSettings}>
+                <Button type="submit" variant="primary" size="sm" disabled={savingEmailSettings} isLoading={savingEmailSettings}>
                   {t('ইমেইল সেটিংস সংরক্ষণ', 'Save Email Settings')}
                 </Button>
                 <Button
@@ -1169,7 +1173,7 @@ export function SuperAdminControlCenterPanel({
                   variant="primary"
                   size="sm"
                   className="w-full"
-                  disabled={savingResendKey || resendKeyInput.trim().length < 6}
+                  disabled={savingResendKey || resendKeyInput.trim().length < 6} isLoading={savingResendKey}
                   onClick={() => void handleSaveResendKey()}
                 >
                   {t('কী সংরক্ষণ করুন', 'Save Key')}
@@ -1275,7 +1279,7 @@ export function SuperAdminControlCenterPanel({
                 variant="primary"
                 size="sm"
                 className="flex-1"
-                disabled={savingCred}
+                disabled={savingCred} isLoading={savingCred && credentialAction === 'save'}
                 onClick={() => void handleSaveOrRevokeCredential('save')}
               >
                 {t('সংরক্ষণ', 'Save')}
@@ -1285,7 +1289,7 @@ export function SuperAdminControlCenterPanel({
                 variant="outline"
                 size="sm"
                 className="flex-1"
-                disabled={savingCred}
+                disabled={savingCred} isLoading={savingCred && credentialAction === 'revoke'}
                 onClick={() => void handleSaveOrRevokeCredential('revoke')}
               >
                 {t('প্রত্যাহার', 'Revoke')}
