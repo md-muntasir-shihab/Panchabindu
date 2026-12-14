@@ -227,7 +227,7 @@ async function runAxe(page, label) {
       id: v.id,
       impact: v.impact,
       count: v.nodes.length,
-      sample: v.nodes.slice(0, 2).map((n) => n.target.join(' ')),
+      sample: v.nodes.slice(0, 2).map((n) => ({ target: n.target.join(' '), html: n.html })),
     }));
     throw new Error(`Axe violations on ${label}: ${JSON.stringify(summary, null, 2)}`);
   }
