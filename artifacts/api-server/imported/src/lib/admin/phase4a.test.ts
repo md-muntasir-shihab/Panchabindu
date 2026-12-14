@@ -261,6 +261,42 @@ test('Phase 4A Case 3: Smart Order Entry 24h Duplicate Guard & Override Reason',
   assert.ok(allowedDup.orderNo);
 });
 
+test('smart order entry saves multiple selected catalog variants into the order and order snapshot', async () => {
+  const actor = getActorSecurityContext('usr-super-admin')!;
+  const created = createSmartAdminOrder(actor, {
+    idempotencyKey: `multi-item-${Date.now()}`,
+    customerName: 'Multiple item buyer', customerPhone: '01715550123',
+    districtId: 47, upazilaId: 365,
+    streetAddress: 'House 27, Road 4, Dhanmondi residential area',
+    source: 'instagram', deliveryMethod: 'courier', paymentMethod: 'cod',
+    advancePaidPoisha: 0, customerNote: '', internalStaffNote: '',
+    items: [
+      { productId: '00000000-0000-4000-8000-000000000101', variantId: '00000000-0000-4000-8000-000000000201', quantity: 1 },
+      { productId: '00000000-0000-4000-8000-000000000102', variantId: '00000000-0000-4000-8000-000000000203', quantity: 2 },
+    ],
+  });
+  assert.equal(created.success, true, created.errorBn);
+  const order = readErpState().orders.find((entry) => entry.orderNo === created.orderNo);
+  assert.ok(order);
+  const storedLines = readErpState().orderLines.filter((line) => line.orderId === order.id);
+  assert.equal(storedLines.length, 2);
+  assert.deepEqual(
+    storedLines.map((line) => [line.productId, line.variantId, line.quantity]),
+    [
+      ['00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000201', 1],
+      ['00000000-0000-4000-8000-000000000102', '00000000-0000-4000-8000-000000000203', 2],
+    ],
+  );
+  const snapshotOrder = getAdminWorkspaceSnapshot('usr-super-admin').orders?.find((entry) => entry.orderNo === created.orderNo);
+  assert.equal(snapshotOrder?.items?.length, 2, 'Orders receives both item rows for downstream details and print');
+  const { generateOrderPrintSlips } = await import('./phase4b-service');
+  const printBundle = generateOrderPrintSlips(actor, { orderNos: [created.orderNo!], customerCopyOnly: true });
+  assert.equal(printBundle.success, true);
+  const printableItems = printBundle.slips[0]?.customerAndCourierPart.items ?? [];
+  assert.equal(printableItems.length, 2, 'both saved catalog lines automatically reach the invoice/label data');
+  assert.ok(printableItems.every((item) => item.imageUrl.startsWith('https://')), 'catalog product images automatically reach printable order lines');
+});
+
 test('Phase 4A Case 4: Orders Grid One-Click Actions, Today Queue Sync & Immutable Audit Log Recording', () => {
   const adminCtx = getActorSecurityContext('usr-super-admin')!;
   const beforeSnap = getAdminWorkspaceSnapshot('usr-super-admin');

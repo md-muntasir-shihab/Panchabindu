@@ -103,6 +103,35 @@ test('buildInvoicePage1Pdf fits the invoice and the sticker on one A4 page', asy
   assert.equal(result.warnings.length, 0, JSON.stringify(result.warnings));
 });
 
+test('invoice and sticker suppress duplicate address fragments and repeated routing values', async () => {
+  const base = baseInput();
+  const input = {
+    ...base,
+    address: {
+      ...base.address,
+      streetAddress: 'House 11, Dhakkamara, Panchagarh Sadar UPO, 5000',
+      recipientArea: 'Dhakkamara', recipientZone: 'Panchagarh Sadar', recipientCity: 'Panchagarh',
+      upazilaNameBn: 'Panchagarh Sadar', districtNameBn: 'Panchagarh', divisionNameBn: 'Rangpur',
+      postOffice: 'Panchagarh Sadar UPO', postCode: '5000', landmark: 'Dhakkamara',
+    },
+  };
+  const stickerLines: Record<string, string[]> = {};
+  const result = await buildInvoicePage1Pdf(input, {
+    pageSize: 'A4',
+    observeStickerLine: (field, text) => (stickerLines[field] ??= []).push(text),
+  });
+  if (process.env.PRINT_ADDRESS_RENDER_PATH) {
+    await fs.promises.writeFile(process.env.PRINT_ADDRESS_RENDER_PATH, result.bytes);
+  }
+
+  const stickerText = Object.values(stickerLines).flat().join(' ');
+  assert.equal((stickerText.match(/Dhakkamara/g) ?? []).length, 1);
+  assert.equal((stickerText.match(/Panchagarh Sadar/g) ?? []).length, 1);
+  assert.deepEqual(stickerLines.landmark, undefined, 'landmark repeated in the street address is omitted');
+  assert.equal(stickerLines.street?.join(' '), 'House 11, Dhakkamara, Panchagarh Sadar UPO, 5000');
+  assert.doesNotMatch(stickerLines.region?.join(' ') ?? '', /৫০০০/, 'Bangla postcode variant is not printed again beside the street address');
+});
+
 test('customer-facing invoice and sticker never render internal physical QC checklist', async () => {
   const input = baseInput();
   input.packagingChecklistBn = ['PRIVATE-QC-ONLY'];

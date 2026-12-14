@@ -9,9 +9,48 @@ export interface PrintAddressFields {
   postCode?: string;
 }
 
-/** Keep every available address component; do not synthesize missing values. */
+function normalizeAddressFragment(value: string): string {
+  const latinDigits = value.replace(/[০-৯]/gu, (digit) => String('০১২৩৪৫৬৭৮৯'.indexOf(digit)));
+  return latinDigits
+    .normalize('NFKC')
+    .toLocaleLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+/** Match a complete word/phrase, not a substring (e.g. Dhaka must not match Dhakkamara). */
+export function printAddressContains(address: string, fragment: string | undefined): boolean {
+  const normalizedAddress = normalizeAddressFragment(address);
+  const normalizedFragment = fragment ? normalizeAddressFragment(fragment) : '';
+  return Boolean(
+    normalizedAddress && normalizedFragment &&
+    ` ${normalizedAddress} `.includes(` ${normalizedFragment} `),
+  );
+}
+
+function uniqueAddressParts(parts: Array<string | undefined>, priorText = ''): string[] {
+  const kept: string[] = [];
+  const alreadyPrinted = [priorText];
+  for (const raw of parts) {
+    const part = raw?.trim();
+    if (!part) continue;
+    const normalized = normalizeAddressFragment(part);
+    if (!normalized || alreadyPrinted.some((text) => printAddressContains(text, part))) continue;
+    kept.push(part);
+    alreadyPrinted.push(part);
+  }
+  return kept;
+}
+
+/** Add only routing labels that are not already visible in the customer's address. */
+export function formatPrintAddressRouteHint(address: string, parts: Array<string | undefined>): string {
+  return uniqueAddressParts(parts, address).join(' → ');
+}
+
+/** Keep stored address details but avoid printing the same locality/postcode twice. */
 export function formatPrintAddress(address: PrintAddressFields): string {
-  return [
+  return uniqueAddressParts([
     address.streetAddress,
     address.recipientArea,
     address.upazilaNameBn,
@@ -19,5 +58,5 @@ export function formatPrintAddress(address: PrintAddressFields): string {
     address.divisionNameBn,
     address.postOffice,
     address.postCode,
-  ].map((part) => part?.trim()).filter(Boolean).join(', ');
+  ]).join(', ');
 }
