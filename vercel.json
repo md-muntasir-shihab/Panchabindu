@@ -10,10 +10,10 @@
   "outputDirectory": "artifacts/panchabindu/dist/public",
   "functions": {
     "api/*.mjs": {
-      "includeFiles": "artifacts/api-server/dist/{*.mjs,harfbuzz.wasm,assets/fonts/NotoSansBengali-Regular.ttf,index.html}"
+      "includeFiles": "{artifacts/api-server/dist/{*.mjs,harfbuzz.wasm,assets/fonts/NotoSansBengali-Regular.ttf,index.html},artifacts/panchabindu/public/**}"
     },
     "api/**/*.mjs": {
-      "includeFiles": "artifacts/api-server/dist/{*.mjs,harfbuzz.wasm,assets/fonts/NotoSansBengali-Regular.ttf,index.html}"
+      "includeFiles": "{artifacts/api-server/dist/{*.mjs,harfbuzz.wasm,assets/fonts/NotoSansBengali-Regular.ttf,index.html},artifacts/panchabindu/public/**}"
     }
   },
   "crons": [

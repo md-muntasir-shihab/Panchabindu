@@ -19,6 +19,8 @@ export interface ResponsiveSheetProps {
   size?: 'default' | 'wide';
   children: React.ReactNode;
   footer?: React.ReactNode;
+  contentClassName?: string;
+  contentStyle?: React.CSSProperties;
 }
 
 export function ResponsiveSheet({
@@ -29,6 +31,8 @@ export function ResponsiveSheet({
   size = 'default',
   children,
   footer,
+  contentClassName,
+  contentStyle,
 }: ResponsiveSheetProps) {
   const isMobile = useIsMobile();
   const descriptionId = React.useId();
@@ -75,19 +79,19 @@ export function ResponsiveSheet({
           className="fixed top-[var(--preview-banner-h,0px)] inset-x-0 bottom-0 z-[70] bg-ink/40"
         />
         <Drawer.Content
-          style={sheetBannerStyle}
+          style={{ ...sheetBannerStyle, ...contentStyle }}
           aria-describedby={description ? descriptionId : undefined}
           className={
-            isMobile
+            (isMobile
               ? 'fixed inset-x-0 bottom-0 z-[70] mt-4 flex max-h-[calc(100dvh-var(--preview-banner-h,0px)-max(1.25rem,var(--safe-top)))] flex-col rounded-t-[var(--radius-lg)] border-t border-border bg-bg text-ink focus:outline-none safe-bottom pl-[var(--safe-left)] pr-[var(--safe-right)]'
-              : `fixed top-[var(--preview-banner-h,0px)] bottom-0 right-0 z-[70] flex w-full ${desktopWidthClass} min-w-0 flex-col border-l border-border bg-bg text-ink focus:outline-none pt-[var(--safe-top)] pb-[var(--safe-bottom)] pr-[var(--safe-right)]`
+              : `fixed top-[var(--preview-banner-h,0px)] bottom-0 right-0 z-[70] flex w-full ${desktopWidthClass} min-w-0 flex-col border-l border-border bg-bg text-ink focus:outline-none pt-[var(--safe-top)] pb-[var(--safe-bottom)] pr-[var(--safe-right)]`) + (contentClassName ? ` ${contentClassName}` : '')
           }
         >
           {isMobile && (
             <div className="mx-auto mt-3 h-1.5 w-12 shrink-0 rounded-[var(--radius-sm)] bg-border" />
           )}
 
-          <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3.5 sm:px-6">
+          <div className="responsive-sheet__header flex items-center justify-between gap-3 border-b border-border px-4 py-3.5 sm:px-6">
             <div className="min-w-0">
               <Drawer.Title className="text-base font-semibold text-ink">
                 {title}
@@ -109,7 +113,7 @@ export function ResponsiveSheet({
             </Button>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">{children}</div>
+          <div className="responsive-sheet__body min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">{children}</div>
 
           {footer && (
             <div className="border-t border-border bg-surface/50 p-4 sm:px-6">

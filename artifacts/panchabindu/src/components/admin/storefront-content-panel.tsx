@@ -53,6 +53,7 @@ const labels: Record<string, [string, string]> = {
   navigation: ['প্রধান মেনু', 'Main menu'],
   footerLinks: ['ফুটারের লিংক', 'Footer links'],
   socialLinks: ['সামাজিক যোগাযোগের লিংক', 'Social links'],
+  contactAlbum: ['যোগাযোগ পেজের অ্যালবাম', 'Contact page album'],
   enabled: ['চালু', 'Enabled'],
   href: ['লিংক', 'Link'],
   ctaHref: ['বাটনের লিংক', 'Button link'],
@@ -101,9 +102,11 @@ const bilingual = (stems: string[]) =>
 
 const makeItem = (key: string) => {
   const id = crypto.randomUUID();
-  if (['navigation', 'footerLinks', 'socialLinks'].includes(key)) {
+  if (key === 'socialLinks') return { id, labelBn: 'নতুন লিংক', labelEn: 'New link', href: '', enabled: true };
+  if (['navigation', 'footerLinks'].includes(key)) {
     return { id, labelBn: 'নতুন লিংক', labelEn: 'New link', href: '/shop', enabled: true };
   }
+  if (key === 'contactAlbum') return { id, imageUrl: '', labelBn: '', labelEn: '', enabled: true };
   if (key === 'heroBanners') {
     return {
       id,
@@ -116,6 +119,12 @@ const makeItem = (key: string) => {
   if (key === 'trustBadges') return { id, ...bilingual(['label', 'desc']) };
   return { id, type: 'hero', enabled: false, order: 0, titleBn: '', titleEn: '' };
 };
+
+const socialPresets = [
+  ['ফেসবুক', 'Facebook'], ['ইনস্টাগ্রাম', 'Instagram'], ['এক্স', 'X'],
+  ['লিংকডইন', 'LinkedIn'], ['হোয়াটসঅ্যাপ চ্যানেল', 'WhatsApp Channel'],
+  ['টেলিগ্রাম', 'Telegram'], ['থ্রেডস', 'Threads'],
+] as const;
 
 const hiddenTopKeys = new Set(['delayBanner']);
 const hiddenNestedKeys = new Set(['showSupportPhone', 'badgeBn', 'badgeEn']);
@@ -296,6 +305,13 @@ export function StorefrontContentPanel({
               ({formatLocaleNumber(value.length, locale)})
             </span>
           </legend>
+          {key === 'socialLinks' && <div className="space-y-2">
+            <p className="text-xs leading-relaxed text-muted">{bn ? 'প্ল্যাটফর্মগুলো লিংক ছাড়াও দেখা যায়। লিংক দিতে বা কোনো প্ল্যাটফর্ম লুকাতে নিচে সেটি যোগ করুন, প্রয়োজনমতো লিংক দিন বা বন্ধ করুন, তারপর সেভ করুন। সর্বোচ্চ ৮টি লিংক।' : 'Platforms appear even without links. Add one below to set its link or turn it off, then save. Up to 8 links.'}</p>
+            <div className="flex flex-wrap gap-2">{socialPresets.map(([labelBn, labelEn]) => <button key={labelEn} type="button" disabled={value.length >= 8 || value.some(item => item.labelEn === labelEn)} onClick={() => change(path, [...value, { id: crypto.randomUUID(), labelBn, labelEn, href: '', enabled: true }])} className="min-h-[40px] rounded-lg border border-border bg-surface px-3 text-xs font-semibold hover:border-ink disabled:opacity-40 disabled:cursor-not-allowed">+ {bn ? labelBn : labelEn}</button>)}</div>
+          </div>}
+          {key === 'contactAlbum' && (
+            <p className="text-xs leading-relaxed text-muted">{bn ? 'সর্বোচ্চ ২০টি ছবি যোগ বা আপলোড করুন। সংরক্ষণের পর যোগাযোগ পেজে দেখাবে। কোনো আইটেম না থাকলে হোমপেজের ব্যানার দেখাবে; অ্যালবাম লুকাতে একটি আইটেম রেখে বন্ধ করুন।' : 'Add or upload up to 20 images and save to publish. With no items, homepage banners are shown; to hide the album, keep an item and turn it off.'}</p>
+          )}
           {key === 'heroBanners' && (
             <p className="text-xs leading-relaxed text-muted">
               {bn
@@ -333,6 +349,7 @@ export function StorefrontContentPanel({
           <button
             type="button"
             className="min-h-[44px] lg:min-h-[40px] inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-bg hover:border-ink px-3 py-1.5 text-xs font-semibold text-ink cursor-pointer transition-colors"
+            disabled={(key === 'contactAlbum' && value.length >= 20) || (key === 'socialLinks' && value.length >= 8)}
             onClick={() => change(path, [...value, makeItem(key)])}
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />

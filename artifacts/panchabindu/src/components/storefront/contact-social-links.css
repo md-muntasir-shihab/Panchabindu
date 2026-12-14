@@ -1,0 +1,31 @@
+.contact-social-link {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  transition: transform 220ms ease, box-shadow 220ms ease, border-color 220ms ease, background-color 220ms ease;
+}
+.contact-social-link::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(115deg, transparent 25%, rgba(181, 224, 196, .48) 50%, transparent 75%);
+  background-size: 250% 100%;
+  background-position: 100% 0;
+}
+.contact-social-link__icon { transition: transform 240ms ease, background-color 240ms ease, box-shadow 240ms ease; }
+a.contact-social-link { cursor: pointer; }
+a.contact-social-link:hover, a.contact-social-link:focus-visible { border-color: var(--store-accent); background-color: #f7fbf8; }
+@media (prefers-reduced-motion: no-preference) {
+  .contact-social-link { animation: contact-social-enter 520ms cubic-bezier(.2,.8,.2,1) both; }
+  .contact-social-link::before { animation: contact-social-shimmer 7s ease-in-out infinite; }
+  .contact-social-link__icon { animation: contact-social-float 4s ease-in-out infinite; }
+  .contact-social-link:nth-child(2n)::before, .contact-social-link:nth-child(2n) .contact-social-link__icon { animation-delay: -2s; }
+  a.contact-social-link:hover, a.contact-social-link:focus-visible { transform: translateY(-4px); box-shadow: 0 10px 22px #1b433224; }
+  a.contact-social-link:hover .contact-social-link__icon, a.contact-social-link:focus-visible .contact-social-link__icon { animation-play-state: paused; transform: rotate(-9deg) scale(1.12); box-shadow: 0 3px 10px #1b43321a; }
+  @keyframes contact-social-enter { from { opacity: 0; transform: translateY(12px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+  @keyframes contact-social-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -3px; } }
+  @keyframes contact-social-shimmer { 0%, 18% { background-position: 100% 0; } 55%, 100% { background-position: 0 0; } }
+}
+@media (prefers-reduced-motion: reduce) { .contact-social-link, .contact-social-link__icon { transition: none; } }

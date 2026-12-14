@@ -99,7 +99,7 @@ export function buildHeadMetaMarkup(siteSettings: BrandIdentityInput, pathname: 
         '<link rel="icon" type="image/png" sizes="192x192" href="/favicon-192x192.png" />',
         '<link rel="icon" type="image/svg+xml" href="/favicon.svg" />',
         '<link rel="shortcut icon" href="/favicon.ico" />',
-        '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />',
+        `<link rel="apple-touch-icon" sizes="180x180" href="${escapeHtmlAttr(buildBrandIconUrl({ size: 180, version }))}" />`,
       ];
 
   const lines = [

@@ -8,9 +8,36 @@ test('uploaded images are decoded, resized, re-encoded and stripped of metadata'
   const processed = await processProductImage(input, 'photo.jpg', 'image/jpeg');
   const output = await sharp(processed.bytes).metadata();
   assert.equal(output.format, 'webp');
-  assert.equal(output.width, 2400);
+  assert.equal(output.width, 1080);
+  assert.equal(output.height, 1350);
   assert.equal(output.exif, undefined);
   assert.equal(output.icc, undefined);
+});
+
+test('product upload centre-crops a wide photo to fill the 4:5 frame', async () => {
+  const input = await sharp({ create: { width: 600, height: 300, channels: 3, background: '#e30000' } })
+    .composite([{ input: { create: { width: 100, height: 300, channels: 3, background: '#0020e0' } }, left: 0, top: 0 }])
+    .png().toBuffer();
+  const out = await processProductImage(input, 'wide.png', 'image/png');
+  assert.equal(out.width, 1080);
+  assert.equal(out.height, 1350);
+  const { data, info } = await sharp(out.bytes).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const pixel = (x: number, y: number) => [...data.subarray((y * info.width + x) * info.channels, (y * info.width + x) * info.channels + 3)];
+  // A 600x300 image is centre-cropped to 240x300; the blue left edge is excluded.
+  for (const [x, y] of [[20, 20], [540, 675], [1060, 1330]]) {
+    const p = pixel(x, y);
+    assert.ok(p[0] > p[2] * 2 && p[0] > 150, `unexpected padding or crop at ${x},${y}: ${p}`);
+  }
+});
+
+test('a matching 4:5 product image keeps its edges', async () => {
+  const input = await sharp({ create: { width: 400, height: 500, channels: 3, background: '#e30000' } })
+    .composite([{ input: { create: { width: 80, height: 500, channels: 3, background: '#0020e0' } }, left: 0, top: 0 }])
+    .png().toBuffer();
+  const out = await processProductImage(input, 'portrait.png', 'image/png');
+  const { data, info } = await sharp(out.bytes).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const x = 50, y = 675, i = (y * info.width + x) * info.channels;
+  assert.ok(data[i + 2] > data[i] * 2, 'edge should remain visible');
 });
 
 test('forged, truncated, oversized and excessive-pixel images are rejected', async () => {

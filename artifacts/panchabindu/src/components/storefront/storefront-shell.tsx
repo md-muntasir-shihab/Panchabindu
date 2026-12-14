@@ -2,6 +2,8 @@
 import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
 import { getStorefrontConfig, safeStoreUrl } from '@/lib/storefront/storefront-config';
 import { BrandMark } from './brand-mark';
+import PatternWaves from './vendor/react-bits/PatternWaves';
+import './storefront-menu.css';
 import { uiText } from '@/lib/i18n/ui-text';
 
 import { LocalizedText } from '@/components/ui/localized-text';
@@ -42,6 +44,9 @@ import {
   CircleUserRound,
   TrendingUp,
   ArrowUpRight,
+  ContactRound,
+  Compass,
+  Languages,
 } from 'lucide-react';
 import type {
   CategoryRecord,
@@ -477,12 +482,6 @@ export function StorefrontShell({
                               )}
                               {isTrackingLink ? (
                                 <>
-                                  <Package
-                                    className={`relative z-10 w-3.5 h-3.5 shrink-0 transition-transform duration-200 ease-out group-hover/nav:-translate-y-px group-hover/nav:scale-105 ${
-                                      isActive ? 'text-white' : 'text-[var(--store-accent)]'
-                                    }`}
-                                    aria-hidden="true"
-                                  />
                                   <span className="relative z-10">
                                     {text(link.labelBn, link.labelEn)}
                                   </span>
@@ -1041,7 +1040,29 @@ export function StorefrontShell({
       {!hideInstallPrompt && <AppInstallPrompt locale={locale} siteSettings={siteSettings} />}
 
       {/* 3. Main Content */}
-      <main className={`storefront-main flex-1 min-w-0 ${pathname === '/' ? 'storefront-home' : pathname === '/account' ? 'storefront-account' : 'storefront-inner'}`}>{children}</main>
+      <main className={`storefront-main flex-1 min-w-0 ${pathname === '/' ? 'storefront-home' : pathname === '/account' ? 'storefront-account' : 'storefront-inner'}`}><div className="storefront-wave-background" aria-hidden="true">
+        <PatternWaves
+          preset="silk"
+          color="#10b981"
+          backgroundColor="#ffffff"
+          opacity={0.4}
+          fade="edges"
+          interactive
+          cursorSize={85}
+          cursorStrength={0.4}
+          pattern="glyph"
+          spacing={22}
+          markSize={0.4}
+          depth={1.35}
+          light={47}
+          shine={2}
+          contrast={1.3}
+          speed={2}
+          scale={0.3}
+          direction={292}
+          fadeSize={0.4}
+        />
+      </div>{children}</main>
 
       {/* 4. Editorial Linen Footer (Variation 2) */}
       <footer className="border-t border-border bg-surface mt-7 sm:mt-20">
@@ -1070,9 +1091,9 @@ export function StorefrontShell({
                 </p>
               )}
             </div>
-            {config.socialLinks.some(link => link.enabled && safeStoreUrl(link.href)) && (
+            {config.socialLinks.some(link => link.enabled && !!link.href && safeStoreUrl(link.href)) && (
               <div className="flex flex-wrap gap-3.5 sm:gap-4 text-[11px] sm:text-xs font-mono uppercase tracking-[0.08em]">
-                {config.socialLinks.filter(link => link.enabled && safeStoreUrl(link.href)).map(link => (
+                {config.socialLinks.filter(link => link.enabled && !!link.href && safeStoreUrl(link.href)).map(link => (
                   <a
                     key={link.id}
                     href={link.href}
@@ -1437,13 +1458,19 @@ export function StorefrontShell({
         onOpenChange={setIsMenuOpen}
         title={locale === 'bn' ? 'মেনু' : 'Menu'}
         description={brandName}
+        contentClassName="storefront-menu-panel"
+        contentStyle={{ '--store-accent': config.accentColor } as React.CSSProperties}
       >
         <motion.div
           initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          className="space-y-5 pb-3"
+          className="storefront-menu space-y-5 pb-3"
         >
+          <div className="storefront-menu__intro">
+            <span className="storefront-menu__intro-mark" aria-hidden="true"><Compass size={18} /></span>
+            <div className="min-w-0"><p className="storefront-menu__eyebrow">{locale === 'bn' ? 'এক নজরে' : 'EXPLORE'}</p><p className="storefront-menu__intro-title">{locale === 'bn' ? 'কোথায় যেতে চান?' : 'Where would you like to go?'}</p></div>
+          </div>
           {/* 1. Primary Order Tracking Action */}
           <div className="space-y-2.5">
             <Link
@@ -1454,7 +1481,7 @@ export function StorefrontShell({
                   : undefined
               }
               onClick={() => setIsMenuOpen(false)}
-              className="group/track flex min-h-[64px] items-center justify-between gap-3 rounded-2xl bg-[var(--store-accent)] px-4 py-3.5 text-white shadow-[var(--store-shadow-card)] transition-[background-color,transform] duration-150 hover:bg-[var(--store-accent-hover)] active:scale-[0.99]"
+              className="storefront-menu__tracking group/track flex min-h-[72px] items-center justify-between gap-3 rounded-2xl bg-[var(--store-accent)] px-4 py-3.5 text-white shadow-[var(--store-shadow-card)] transition-[background-color,transform] duration-150 hover:bg-[var(--store-accent-hover)] active:scale-[0.99]"
             >
               <div className="flex items-center gap-3.5 min-w-0">
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/15 text-white">
@@ -1496,12 +1523,12 @@ export function StorefrontShell({
             });
             if (drawerLinks.length === 0) return null;
             return (
-              <div className={`${hasMobileVisibleLink ? 'block' : 'hidden md:block'} space-y-2`}>
+              <div className={`${hasMobileVisibleLink ? 'block' : 'hidden md:block'} storefront-menu__section space-y-2`}>
                 <p className="px-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/55">
                   <span className="md:hidden">{locale === 'bn' ? 'আরও জানুন' : 'Explore'}</span>
                   <span className="hidden md:inline">{locale === 'bn' ? 'নেভিগেশন' : 'Navigation'}</span>
                 </p>
-                <div className="overflow-hidden rounded-2xl border border-border bg-bg divide-y divide-border/80">
+                <div className="storefront-menu__card overflow-hidden rounded-2xl border border-border bg-bg divide-y divide-border/80">
                   {drawerLinks.map((link) => {
                     const cleanHref = link.href.split(/[?#]/)[0]?.replace(/\/+$/, '') || '/';
                     const isInMobileBottomBar = cleanHref === '/' || cleanHref === '/shop';
@@ -1516,18 +1543,16 @@ export function StorefrontShell({
                         onClick={() => setIsMenuOpen(false)}
                         className={`${
                           isInMobileBottomBar ? 'hidden md:flex' : 'flex'
-                        } group/link min-h-[50px] items-center justify-between gap-3 px-4 py-3 text-sm transition-colors hover:bg-surface/75 ${
+                        } storefront-menu__link group/link min-h-[56px] items-center justify-between gap-3 px-4 py-3 text-sm transition-colors hover:bg-surface/75 ${
                           isActive
                             ? 'bg-[var(--store-accent-soft)]/50 font-semibold text-[var(--store-accent)]'
                             : 'font-medium text-ink'
                         }`}
                       >
                         <span className="inline-flex items-center gap-3 min-w-0">
-                          {cleanHref === '/' ? (
-                            <Home className="h-4 w-4 shrink-0 text-ink/55" aria-hidden="true" />
-                          ) : cleanHref === '/shop' ? (
-                            <Grid className="h-4 w-4 shrink-0 text-ink/55" aria-hidden="true" />
-                          ) : null}
+                          <span className="storefront-menu__icon" aria-hidden="true">
+                            {cleanHref === '/' ? <Home /> : cleanHref === '/shop' ? <Grid /> : cleanHref === '/contact' ? <ContactRound /> : <Compass />}
+                          </span>
                           <span className="truncate">{text(link.labelBn, link.labelEn)}</span>
                         </span>
                         <ChevronRight
@@ -1544,19 +1569,14 @@ export function StorefrontShell({
                     href="/account?tab=wishlist"
                     aria-current={pathname === '/account' && isWishlistTab ? 'page' : undefined}
                     onClick={() => setIsMenuOpen(false)}
-                    className={`hidden md:flex group/wish min-h-[50px] items-center justify-between gap-3 px-4 py-3 text-sm transition-colors hover:bg-surface/75 ${
+                    className={`hidden md:flex storefront-menu__link group/wish min-h-[56px] items-center justify-between gap-3 px-4 py-3 text-sm transition-colors hover:bg-surface/75 ${
                       pathname === '/account' && isWishlistTab
                         ? 'bg-[var(--store-accent-soft)]/50 font-semibold text-[var(--store-accent)]'
                         : 'font-medium text-ink'
                     }`}
                   >
                     <span className="inline-flex items-center gap-3 truncate">
-                      <Heart
-                        className={`h-4 w-4 text-[var(--store-terracotta)] shrink-0 ${
-                          pathname === '/account' && isWishlistTab ? 'fill-current' : ''
-                        }`}
-                        aria-hidden="true"
-                      />
+                      <span className="storefront-menu__icon" aria-hidden="true"><Heart className={pathname === '/account' && isWishlistTab ? 'fill-current' : ''} /></span>
                       <span className="truncate">{dict.common.wishlist}</span>
                     </span>
                     <span className="inline-flex items-center gap-2 shrink-0">
@@ -1577,13 +1597,13 @@ export function StorefrontShell({
           })()}
 
           {/* 3. Preferences & Support Grouped Card */}
-          <div className="space-y-2">
+          <div className="storefront-menu__section space-y-2">
             <p className="px-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink/55">
               {locale === 'bn' ? 'সেটিংস ও সহায়তা' : 'Preferences & Support'}
             </p>
-            <div className="overflow-hidden rounded-2xl border border-border bg-surface/65 divide-y divide-border/80">
+            <div className="storefront-menu__card overflow-hidden rounded-2xl border border-border bg-surface/65 divide-y divide-border/80">
               <div className="flex min-h-[54px] items-center justify-between gap-3 px-4 py-2.5">
-                <span className="text-xs font-semibold text-ink">
+                <span className="inline-flex items-center gap-3 text-xs font-semibold text-ink"><span className="storefront-menu__icon" aria-hidden="true"><Languages /></span>
                   {locale === 'bn' ? 'ভাষা' : 'Language'}
                 </span>
                 <button
@@ -1616,7 +1636,7 @@ export function StorefrontShell({
               {safeSupportPhoneHref && (
                 <a
                   href={`tel:${safeSupportPhoneHref}`}
-                  className="flex min-h-[54px] items-center justify-between gap-3 px-4 py-3 text-xs transition-colors hover:bg-bg"
+                  className="storefront-menu__link flex min-h-[60px] items-center justify-between gap-3 px-4 py-3 text-xs transition-colors hover:bg-bg"
                 >
                   <span className="inline-flex items-center gap-3 font-medium text-ink">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--store-accent-soft)] text-[var(--store-accent)]">
@@ -1635,7 +1655,7 @@ export function StorefrontShell({
                   href={`https://wa.me/${whatsappDigits}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="group/mwa flex min-h-[54px] items-center justify-between gap-3 px-4 py-3 text-xs font-semibold text-ink transition-colors hover:bg-bg"
+                  className="storefront-menu__link group/mwa flex min-h-[60px] items-center justify-between gap-3 px-4 py-3 text-xs font-semibold text-ink transition-colors hover:bg-bg"
                 >
                   <span className="inline-flex items-center gap-3">
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--store-accent)] text-white">
@@ -1658,6 +1678,7 @@ export function StorefrontShell({
               )}
             </div>
           </div>
+          <p className="storefront-menu__signoff"><span aria-hidden="true">✦</span> {locale === 'bn' ? `${brandName}-এর সঙ্গে থাকুন` : `Stay connected with ${brandName}`}</p>
         </motion.div>
       </ResponsiveSheet>
     </div>

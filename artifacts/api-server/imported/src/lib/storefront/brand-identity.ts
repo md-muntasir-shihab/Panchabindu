@@ -44,6 +44,7 @@ export function resolveBrandIconSource(settings: BrandIdentityInput): string {
 export function computeBrandAssetVersion(settings: BrandIdentityInput): string {
   const config = getStorefrontConfig(settings);
   const input = [
+    'brand-icon-v2',
     settings.brandNameBn ?? '',
     settings.brandNameEn ?? '',
     settings.taglineBn ?? '',

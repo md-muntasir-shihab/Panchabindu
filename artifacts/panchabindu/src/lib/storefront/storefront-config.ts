@@ -33,7 +33,8 @@ export const storefrontConfigSchema = z.object({
   heroRotateSeconds: z.number().int().min(2).max(15).default(5),
   navigation: z.array(link).max(8).refine(uniqueIds, 'Link IDs must be unique'),
   footerLinks: z.array(link).max(12).refine(uniqueIds, 'Link IDs must be unique'),
-  socialLinks: z.array(link).max(8).refine(uniqueIds, 'Link IDs must be unique'),
+  socialLinks: z.array(link.extend({ href: url })).max(8).refine(uniqueIds, 'Link IDs must be unique'),
+  contactAlbum: z.array(z.object({ id: text.min(1), imageUrl, labelBn: text, labelEn: text, enabled: z.boolean() })).max(20).refine(uniqueIds, 'Album IDs must be unique').default([]),
 });
 export type StorefrontConfig = z.infer<typeof storefrontConfigSchema>;
 
