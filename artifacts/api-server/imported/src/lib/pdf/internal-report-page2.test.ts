@@ -119,7 +119,8 @@ test('long private fields wrap over continuation pages without dropping text or 
   const paras = events.filter((e) => e.kind === 'paragraph').map((e) => e.text).join('');
   assert.ok(paras.includes(note));
   assert.ok(paras.includes(checklist));
-  assert.ok(events.every((e) => e.kind === 'identity' || (e.y >= 54 && e.y <= 808)), 'all observed baselines fit inside page margins');
+  const outOfBounds = events.filter((e) => e.kind !== 'identity' && (e.y < 54 || e.y > 808));
+  assert.ok(!outOfBounds.length, `all observed baselines fit inside page margins: ${JSON.stringify(outOfBounds.slice(0, 8))}`);
   const addressPages = new Set(events.filter((e) => e.kind === 'value' && e.label === 'পূর্ণ ঠিকানা').map((e) => e.page));
   assert.ok(addressPages.size > 1, 'long address must continue on later pages');
 });

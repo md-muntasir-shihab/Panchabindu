@@ -639,24 +639,45 @@ export function buildCourierBulkExportBundle(params: {
 
   const allPreviewRows: CourierPreviewRow[] = filtered.map((order) => {
     const lines = orderLines.filter((l) => l.orderId === order.id);
+    // Use the existing saved values when present, but fill missing Pathao routing
+    // fields from the canonical district/upazila directory before readiness checks
+    // and before building CSV cells. Previously defaults appeared only in the edit
+    // drawer, so valid orders were flagged and exported with blank City/Zone values.
+    const geoDefaults = resolveGeoCourierDefaults({
+      districtId: order.districtId,
+      upazilaId: order.upazilaId,
+      streetAddress: order.streetAddress,
+      landmark: order.landmark,
+      existingPostCode: order.postCode,
+      existingCity: order.recipientCity,
+      existingZone: order.recipientZone,
+      existingArea: order.recipientArea,
+    });
+    const resolvedOrder: ExporterOrderInput = {
+      ...order,
+      postCode: order.postCode?.trim() || geoDefaults.postCode,
+      recipientCity: order.recipientCity?.trim() || geoDefaults.recipientCity,
+      recipientZone: order.recipientZone?.trim() || geoDefaults.recipientZone,
+      recipientArea: order.recipientArea?.trim() || geoDefaults.recipientArea,
+    };
     const readiness = evaluateOrderCourierReadiness({
-      order,
+      order: resolvedOrder,
       orderLines: lines,
       products,
       siteSettings,
       format,
       storeNameOverride,
     });
-    const weightGrams = computeOrderWeightGrams(order, lines, products);
+    const weightGrams = computeOrderWeightGrams(resolvedOrder, lines, products);
     const weightKg = gramsToKgString(weightGrams);
-    const { quantity, desc } = buildOrderItemSummary(order, lines);
+    const { quantity, desc } = buildOrderItemSummary(resolvedOrder, lines);
     const normalizedPhone = normalizeBdPhone(order.customerPhone) ?? order.customerPhone.trim();
     const codBdt = Math.max(0, Math.round((order.codCollectablePoisha ?? 0) / 100));
     const declaredBdt = Math.max(
       0,
       Math.round((order.bdPostDeclaredValuePoisha ?? order.totalPayablePoisha ?? order.subtotalPoisha ?? 0) / 100)
     );
-    const fullAddress = buildFullAddressString(order);
+    const fullAddress = buildFullAddressString(resolvedOrder);
     const note = Array.from(new Set([order.specialInstruction?.trim(), order.customerNote?.trim()].filter((value): value is string => Boolean(value)))).join('\n');
     const district = getDistrictById(order.districtId);
     const upazila = getUpazilaById(order.upazilaId);
@@ -677,9 +698,9 @@ export function buildCourierBulkExportBundle(params: {
         'RecipientName(*)': order.customerName.trim(),
         'RecipientPhone(*)': normalizedPhone,
         'RecipientAddress(*)': fullAddress,
-        'RecipientCity(*)': (order.recipientCity ?? '').trim(),
-        'RecipientZone(*)': (order.recipientZone ?? '').trim(),
-        RecipientArea: (order.recipientArea ?? '').trim(),
+        'RecipientCity(*)': resolvedOrder.recipientCity ?? '',
+        'RecipientZone(*)': resolvedOrder.recipientZone ?? '',
+        RecipientArea: resolvedOrder.recipientArea ?? '',
         'AmountToCollect(*)': String(codBdt),
         ItemQuantity: String(quantity),
         ItemWeight: weightKg,
@@ -709,7 +730,7 @@ export function buildCourierBulkExportBundle(params: {
         Recipient_Address: fullAddress,
         Upazila_Thana: upazila?.name_en ?? order.upazilaNameBn ?? '',
         District: district?.name_en ?? order.districtNameBn ?? '',
-        Post_Code: (order.postCode ?? '').trim(),
+        Post_Code: (resolvedOrder.postCode ?? '').trim(),
         Weight_KG: weightKg,
         Item_Count: String(quantity),
         Item_Description: desc,
@@ -718,14 +739,6 @@ export function buildCourierBulkExportBundle(params: {
         Special_Note: note,
       };
     }
-
-    const geoDefaults = resolveGeoCourierDefaults({
-      districtId: order.districtId,
-      upazilaId: order.upazilaId,
-      streetAddress: order.streetAddress,
-      landmark: order.landmark,
-      existingPostCode: order.postCode,
-    });
 
     return {
       orderId: order.id,

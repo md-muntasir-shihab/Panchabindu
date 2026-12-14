@@ -73,6 +73,25 @@ test('All 64 districts and 607 upazilas resolve valid 4-digit postCode, recipien
   assert.equal(resolveDefaultPostCode(dhakaDist.id, uttaraUpz.id), '1230');
 });
 
+test('Pathao export fills canonical city, zone, area and postal address from selected district/thana', () => {
+  const result = buildCourierBulkExportBundle({
+    orders: [{
+      id: 'pathao-geo-fallback', orderNo: 'PB-GEO-1', customerName: 'Fixture Customer',
+      customerPhone: '01711000000', districtId: 47, upazilaId: 5064,
+      streetAddress: 'House 24, Road 7/A', status: 'confirmed', courierProvider: 'manual',
+      codCollectablePoisha: 123400, createdAt: '2026-12-12T10:00:00Z', items: [],
+    }],
+    orderLines: [], products: [], format: 'pathao',
+    siteSettings: { pathaoDefaultStoreName: 'Panchabindu' },
+  });
+  const row = result.previewRows[0]!;
+  assert.equal(row.isReady, true, `computed Pathao routing should be ready: ${row.missingFields.map((field) => field.columnName).join(', ')}`);
+  assert.equal(row.values['RecipientCity(*)'], 'Dhaka');
+  assert.equal(row.values['RecipientZone(*)'], 'Dhanmondi');
+  assert.match(row.values['RecipientAddress(*)']!, /1209/);
+  assert.equal(row.editSeed.postCode, '1209');
+});
+
 test('Pathao 14-column, Steadfast 6-column, and BD Post 18-column CSV schemas & formula-injection escaping', () => {
   const erp = readErpState();
 
@@ -131,6 +150,17 @@ test('Pathao 14-column, Steadfast 6-column, and BD Post 18-column CSV schemas & 
   assert.equal(bdPostResult.headers.length, 18);
   assert.equal(bdPostResult.headers[0], 'Order_No');
   assert.equal(bdPostResult.headers[11], 'Post_Code');
+  const fallbackBdPost = buildCourierBulkExportBundle({
+    orders: [{
+      id: 'bdpost-geo-fallback', orderNo: 'PB-BDPOST-GEO', customerName: 'Fixture Customer',
+      customerPhone: '01711000000', districtId: 47, upazilaId: 5064,
+      streetAddress: 'House 24, Road 7/A', postCode: '', status: 'confirmed', courierProvider: 'manual',
+      codCollectablePoisha: 123400, createdAt: '2026-12-12T10:00:00Z', items: [],
+    }],
+    orderLines: [], products: [], format: 'bd_post',
+    siteSettings: { courierSenderNameBn: 'Panchabindu', courierSenderPhone: '01711111111', courierSenderAddressBn: 'Dhaka', courierSenderPostCode: '1205' },
+  });
+  assert.equal(fallbackBdPost.previewRows[0]?.values.Post_Code, '1209');
 
   // Backwards-compatible 0-arg generateBulkCourierBookingCsv()
   const legacyCsv = generateBulkCourierBookingCsv();

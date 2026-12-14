@@ -17,6 +17,7 @@ test('Dhaka-day groups, CRM role boundary and completed payment actions', () => 
   assert.match(html, /aria-expanded="true"/);
   assert.match(html, /aria-expanded="false"/);
   assert.match(html, /CRM customer profile/);
+  assert.match(html, /Pathao CSV Export/);
   assert.match(html, /Status for order TEST-1/);
   assert.match(html, /value="confirmed"/);
   assert.match(html, /value="packed"/);

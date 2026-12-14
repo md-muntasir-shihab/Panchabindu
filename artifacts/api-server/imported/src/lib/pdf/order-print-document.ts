@@ -48,6 +48,7 @@ export async function buildOrderPrintDocumentPdf(
   }
   const page1Result = await buildInvoicePage1Pdf(input.page1, {
     design: options?.design,
+    density: options?.requireExactlyTwoPages ? 'dense' : 'comfortable',
     logoPng: options?.logoPng,
     courierLogoPng: options?.courierLogoPng,
   });
@@ -57,6 +58,7 @@ export async function buildOrderPrintDocumentPdf(
   if (includePage2 && input.page2) {
     const page2Result = await buildInternalReportPage2Pdf(input.page2, {
       design: options?.design,
+      density: options?.requireExactlyTwoPages ? 'dense' : 'comfortable',
     });
     const second = await PDFDocument.load(page2Result.bytes);
     const copied = await merged.copyPages(second, second.getPageIndices());

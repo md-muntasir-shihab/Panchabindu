@@ -21,6 +21,7 @@ import {
   deriveCourierFieldsFromAddress,
   extractLocalityArea,
 } from './bd-courier-geo';
+import { getAreasForGeo } from './bd-address-directory';
 
 const officialUpazilas = BD_UPAZILAS.filter((row) => !row.is_metropolitan_thana);
 const metroThanas = BD_UPAZILAS.filter((row) => row.is_metropolitan_thana);
@@ -86,6 +87,15 @@ test('Dhaka metro customers can pick a metropolitan thana, not only the 5 upazil
   assert.equal(searchThanasByDistrict(53, '').length, 5, 'Panchagarh rural districts keep 5 upazilas');
 });
 
+test('uploaded courier master adds locality suggestions without changing stable geo ids or postcode routing', () => {
+  const baruraAreas = getAreasForGeo({ districtId: 1, upazilaId: 2, postCode: '3560' });
+  assert.ok(baruraAreas.includes('Adda'), 'SQL master locality suggestions are available in the address picker');
+  assert.ok(baruraAreas.includes('Payalgacha'));
+  assert.equal(getUpazilaById(2)?.name_en, 'Barura', 'existing ids and labels remain authoritative');
+  assert.equal(deriveCourierFieldsFromAddress({ districtId: 1, upazilaId: 2 }).postCode, '3560', 'SQL suggestions do not override courier postcode mappings');
+  assert.equal(deriveCourierFieldsFromAddress({ districtId: 47, upazilaId: 5064 }).postCode, '1209', 'Dhanmondi postcode aligns with the uploaded Bangladesh master');
+});
+
 test('district rates still match the seeded Dhaka/outside-Dhaka split', () => {
   assert.deepEqual(getDistrictDeliveryRates(47), {
     isInsideDhaka: true,
@@ -145,6 +155,25 @@ test('generated geo artifacts stay identical across api, web, JSON and SQL seeds
     apiCourierGeo,
     'bd-courier-geo.ts must remain identical across api and web'
   );
+
+  const apiAddressDirectory = fs.readFileSync(
+    new URL('./bd-address-directory.ts', import.meta.url),
+    'utf8'
+  );
+  const webAddressDirectory = fs.readFileSync(
+    new URL('../../../../../panchabindu/src/lib/geo/bd-address-directory.ts', import.meta.url),
+    'utf8'
+  );
+  assert.equal(webAddressDirectory, apiAddressDirectory, 'address directory must remain identical across api and web');
+  const apiCourierAreas = fs.readFileSync(
+    new URL('./bd-courier-address-areas.ts', import.meta.url),
+    'utf8'
+  );
+  const webCourierAreas = fs.readFileSync(
+    new URL('../../../../../panchabindu/src/lib/geo/bd-courier-address-areas.ts', import.meta.url),
+    'utf8'
+  );
+  assert.equal(webCourierAreas, apiCourierAreas, 'courier area suggestions must remain identical across api and web');
 });
 
 test('composeCourierRecipientArea combines Area + Street cleanly with deduplication and length cap', () => {

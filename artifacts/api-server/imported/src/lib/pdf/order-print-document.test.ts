@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PDFDocument } from 'pdf-lib';
-import { buildOrderPrintDocumentPdf, PrintPageCountError } from './order-print-document';
+import { buildOrderPrintDocumentPdf } from './order-print-document';
 
 const invoice = () => ({
   orderNo: 'PB-1', createdAtIso: '2026-12-08T10:15:00+06:00',
@@ -87,8 +87,10 @@ test('dense invoices can continue before the internal report', async () => {
   assert.ok(full.pageCount > customer.pageCount, 'the internal report follows all customer continuation pages');
   assert.equal(full.includedPage2, true);
   assert.equal((await PDFDocument.load(full.bytes)).getPageCount(), full.pageCount);
-  await assert.rejects(
-    buildOrderPrintDocumentPdf({ page1, page2: reprintInternal, copy: 'full' }, { requireExactlyTwoPages: true }),
-    (error: unknown) => error instanceof PrintPageCountError && error.actualPageCount === full.pageCount && /exactly 2 A4 pages/.test(error.message),
+  const strict = await buildOrderPrintDocumentPdf(
+    { page1, page2: reprintInternal, copy: 'full' },
+    { requireExactlyTwoPages: true },
   );
+  assert.equal(strict.pageCount, 2, 'dense but readable layout fits exactly two pages without dropping data');
+  assert.equal((await PDFDocument.load(strict.bytes)).getPageCount(), 2);
 });
