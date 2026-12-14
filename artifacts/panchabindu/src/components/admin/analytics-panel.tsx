@@ -9,7 +9,9 @@ import { motion, useReducedMotion } from 'motion/react';
 import {
   Activity,
   AlertTriangle,
+  BarChart3,
   Clock,
+  ShieldCheck,
   Download,
   Eye,
   Filter,
@@ -42,7 +44,7 @@ import {
   buildHourlyActivityMetrics,
 } from '@/lib/admin/sync-health-analytics';
 import { VisitorVisibilityPanel } from './visitor-visibility-panel';
-import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
+import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { Badge, Button, Card } from '../ui/primitives';
 
 type Locale = 'bn' | 'en';
@@ -353,12 +355,42 @@ export function AnalyticsPanel({
   }
 
   return (
-    <div className={embedded ? 'space-y-5' : 'space-y-6'}>
+    <div className={embedded ? 'space-y-5' : 'space-y-5'}>
+      {!embedded && (
+        <header className="relative isolate overflow-hidden rounded-2xl border border-border bg-surface p-5 shadow-[var(--shadow-xs)] sm:p-7">
+          <div className="pointer-events-none absolute -right-14 -top-20 -z-10 h-64 w-64 rounded-full bg-emerald-500/10 blur-3xl" aria-hidden="true" />
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-4">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-ink text-bg shadow-sm">
+                <BarChart3 className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0 space-y-1.5">
+                <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">
+                  {bn ? 'সিস্টেম ও নিরাপত্তা · ভিজিটর ইনসাইটস' : 'System & Security · Visitor Insights'}
+                </p>
+                <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">{t('title', locale)}</h1>
+                <p className="max-w-3xl text-sm leading-relaxed text-muted">{t('subtitle', locale)}</p>
+              </div>
+            </div>
+            <div className="flex w-fit shrink-0 items-center gap-2 rounded-full border border-emerald-700/20 bg-emerald-700/5 px-3 py-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              {bn ? 'সম্মতিভিত্তিক · ফার্স্ট-পার্টি' : 'Consent-based · First-party'}
+            </div>
+          </div>
+        </header>
+      )}
+
       {/* Controls bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border bg-surface p-3.5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-3.5 shadow-[var(--shadow-xs)]">
         <div>
-          {!embedded && <h2 className="text-base font-bold text-ink">{t('title', locale)}</h2>}
-          <p className="text-xs text-muted">{t('subtitle', locale)}</p>
+          <p className="text-xs font-semibold text-ink">
+            {embedded ? t('subtitle', locale) : (bn ? 'রিপোর্টের সময়সীমা' : 'Report period')}
+          </p>
+          {!embedded && data?.generatedAt && (
+            <p className="mt-1 text-[11px] text-muted">
+              {bn ? 'সর্বশেষ আপডেট' : 'Last updated'} · {formatLocaleDateTime(data.generatedAt, locale)}
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -464,7 +496,7 @@ export function AnalyticsPanel({
 
           {/* 6 KPI Telemetry Cards */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <Card surface="surface" padding="md" className="space-y-1.5">
+            <Card surface="surface" padding="md" className="space-y-1.5 transition-shadow duration-200 hover:shadow-[var(--shadow-sm)]">
               <div className="flex items-center justify-between text-[11px] text-muted">
                 <span>{t('liveNow', locale)}</span>
                 <Activity className="w-3.5 h-3.5 text-success" aria-hidden="true" />
@@ -477,7 +509,7 @@ export function AnalyticsPanel({
               </p>
             </Card>
 
-            <Card surface="surface" padding="md" className="space-y-1.5">
+            <Card surface="surface" padding="md" className="space-y-1.5 transition-shadow duration-200 hover:shadow-[var(--shadow-sm)]">
               <div className="flex items-center justify-between text-[11px] text-muted">
                 <span>{t('views', locale)}</span>
                 <Eye className="w-3.5 h-3.5 text-ink" aria-hidden="true" />
@@ -490,7 +522,7 @@ export function AnalyticsPanel({
               </p>
             </Card>
 
-            <Card surface="surface" padding="md" className="space-y-1.5">
+            <Card surface="surface" padding="md" className="space-y-1.5 transition-shadow duration-200 hover:shadow-[var(--shadow-sm)]">
               <div className="flex items-center justify-between text-[11px] text-muted">
                 <span>{t('visitors', locale)}</span>
                 <Users className="w-3.5 h-3.5 text-info" aria-hidden="true" />
@@ -503,7 +535,7 @@ export function AnalyticsPanel({
               </p>
             </Card>
 
-            <Card surface="surface" padding="md" className="space-y-1.5">
+            <Card surface="surface" padding="md" className="space-y-1.5 transition-shadow duration-200 hover:shadow-[var(--shadow-sm)]">
               <div className="flex items-center justify-between text-[11px] text-muted">
                 <span>
                   {t('newVisitors', locale)} / {t('returning', locale)}
@@ -526,7 +558,7 @@ export function AnalyticsPanel({
               </div>
             </Card>
 
-            <Card surface="surface" padding="md" className="space-y-1.5">
+            <Card surface="surface" padding="md" className="space-y-1.5 transition-shadow duration-200 hover:shadow-[var(--shadow-sm)]">
               <div className="flex items-center justify-between text-[11px] text-muted">
                 <span>{t('atc', locale)}</span>
                 <ShoppingCart className="w-3.5 h-3.5 text-warning" aria-hidden="true" />
@@ -539,7 +571,7 @@ export function AnalyticsPanel({
               </p>
             </Card>
 
-            <Card surface="surface" padding="md" className="space-y-1.5">
+            <Card surface="surface" padding="md" className="space-y-1.5 transition-shadow duration-200 hover:shadow-[var(--shadow-sm)]">
               <div className="flex items-center justify-between text-[11px] text-muted">
                 <span>{t('errors', locale)}</span>
                 <AlertTriangle

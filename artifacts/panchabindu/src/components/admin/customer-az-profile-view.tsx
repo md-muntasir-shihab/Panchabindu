@@ -2,14 +2,19 @@
 
 import * as React from 'react';
 import {
+  Activity,
   ArrowLeft,
   Ban,
+  Clock3,
+  ContactRound,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   ExternalLink,
   MessageSquare,
   Phone,
+  ShieldCheck,
+  ShoppingBag,
 } from 'lucide-react';
 import type { CustomerInquiryRecord } from '@/lib/db/repository';
 import type { ManagedAbandonedCartRecord } from '@/lib/admin/phase6-service';
@@ -104,6 +109,7 @@ export interface CustomerAZProfile {
 }
 
 type ProfileTab = 'overview' | 'orders' | 'timeline' | 'messages' | 'privacy';
+const PROFILE_TAB_ICONS = { overview: ContactRound, orders: ShoppingBag, timeline: Clock3, messages: MessageSquare, privacy: ShieldCheck } as const;
 type OrderFilter = 'all' | 'active' | 'delivered' | 'returned_cancelled';
 type TimelineFilter = 'all' | 'orders' | 'payments' | 'comms' | 'audit';
 
@@ -225,6 +231,13 @@ function statusToneTextClass(tone: 'neutral' | 'success' | 'warning' | 'danger')
   if (tone === 'warning') return 'text-warning';
   if (tone === 'danger') return 'text-danger';
   return 'text-ink';
+}
+
+function statusToneDotClass(tone: 'neutral' | 'success' | 'warning' | 'danger'): string {
+  if (tone === 'success') return 'bg-emerald-600';
+  if (tone === 'warning') return 'bg-amber-500';
+  if (tone === 'danger') return 'bg-rose-600';
+  return 'bg-slate-400';
 }
 
 function getOrderStatusMeta(status: string | undefined, bn: boolean) {
@@ -590,10 +603,10 @@ export function CustomerAZProfileView({
           : { text: t('সাধারণ গ্রাহক', 'Standard'), cls: 'text-muted' };
 
   return (
-    <section className="space-y-6" aria-label={t('গ্রাহকের সম্পূর্ণ প্রোফাইল', 'Customer A-Z profile')}>
+    <section className="space-y-5" aria-label={t('গ্রাহকের সম্পূর্ণ প্রোফাইল', 'Customer A-Z profile')}>
       {/* Top Full-Screen Profile Header & Back Bar */}
-      <div className="space-y-4 border-b border-border pb-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-[var(--shadow-xs)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-5">
           <button
             type="button"
             onClick={onBack}
@@ -653,42 +666,25 @@ export function CustomerAZProfileView({
           </div>
         </div>
 
-        {/* Customer Identity Title + Clean Unboxed Metadata */}
-        <div className="space-y-1.5">
-          <h1 className="text-xl sm:text-2xl font-bold text-ink tracking-tight">
-            {customer.name}
-          </h1>
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted">
-            <span className="font-mono text-ink tabular-nums">{customer.displayPhone}</span>
-            {customer.emails[0] && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>{customer.emails[0]}</span>
-              </>
-            )}
-            <span aria-hidden="true">·</span>
-            <span>
-              {customer.upazilaNameBn && customer.upazilaNameBn !== '—'
-                ? `${customer.upazilaNameBn}, ${customer.districtNameBn}`
-                : customer.districtNameBn}
-            </span>
-            {customer.firstSeenAt && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums">
-                  {t('প্রথম রেকর্ড', 'First seen')}: {formatLocaleDateTime(customer.firstSeenAt, locale)}
-                </span>
-              </>
-            )}
-            <span aria-hidden="true">·</span>
-            <span className={riskLabel.cls}>{riskLabel.text}</span>
+        {/* Customer identity — primary fields and trust state are easy to scan */}
+        <div className="flex items-start gap-3 px-4 py-4 sm:gap-4 sm:px-6">
+          <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-[#0c3527] text-lg font-bold text-white shadow-sm" aria-hidden="true">
+            {customer.name.trim().slice(0, 1).toLocaleUpperCase() || 'C'}
           </div>
-
-          {customer.isBlacklisted && customer.blacklistReasonBn && (
-            <p className="text-xs text-danger pt-1">
-              {t('ব্ল্যাকলিস্টের কারণ', 'Blacklist reason')}: {customer.blacklistReasonBn}
-            </p>
-          )}
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="break-words text-xl font-bold tracking-tight text-ink sm:text-2xl">{customer.name}</h1>
+              <span className={`inline-flex items-center rounded-full border border-border bg-bg px-2.5 py-1 text-[11px] font-semibold ${riskLabel.cls}`}>{riskLabel.text}</span>
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg px-2.5 py-1.5 font-mono tabular-nums text-ink"><Phone className="size-3.5 text-muted" aria-hidden="true" />{customer.displayPhone}</span>
+              {customer.emails[0] && <span className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border bg-bg px-2.5 py-1.5 text-ink"><span className="truncate">{customer.emails[0]}</span></span>}
+              <span className="inline-flex items-center rounded-lg border border-border bg-bg px-2.5 py-1.5 text-muted">{customer.upazilaNameBn && customer.upazilaNameBn !== '—' ? `${customer.upazilaNameBn}, ${customer.districtNameBn}` : customer.districtNameBn}</span>
+              {customer.firstSeenAt && <span className="inline-flex items-center rounded-lg border border-border bg-bg px-2.5 py-1.5 tabular-nums text-muted">{t('প্রথম রেকর্ড', 'First seen')} · {formatLocaleDateTime(customer.firstSeenAt, locale)}</span>}
+            </div>
+            {customer.alternateNames.length > 0 && <p className="text-xs text-muted">{t('অন্য ব্যবহৃত নাম', 'Other names used')}: <span className="text-ink">{customer.alternateNames.join(' · ')}</span></p>}
+            {customer.isBlacklisted && customer.blacklistReasonBn && <p className="rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-xs text-danger">{t('ব্ল্যাকলিস্টের কারণ', 'Blacklist reason')}: {customer.blacklistReasonBn}</p>}
+          </div>
         </div>
 
         {/* Inline Blacklist Reason Form */}
@@ -701,7 +697,7 @@ export function CustomerAZProfileView({
                 setBlacklistReason('');
               });
             }}
-            className="pt-3 border-t border-border flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center max-w-2xl"
+            className="mx-4 mb-4 flex max-w-3xl flex-col items-stretch gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30 sm:mx-6 sm:flex-row sm:items-center"
           >
             <input
               type="text"
@@ -713,7 +709,7 @@ export function CustomerAZProfileView({
                 'ব্ল্যাকলিস্ট করার কারণ লিখুন (যেমন: বারবার ফেক অর্ডার বা পার্সেল রিজেক্ট)...',
                 'Reason for blacklisting (e.g., repeated fake orders or parcel refusals)...'
               )}
-              className="flex-1 min-h-[44px] px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs text-ink focus:outline-none focus:border-ink"
+              className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-border bg-surface px-3 text-xs text-ink focus:border-ink focus:outline-none"
             />
             <div className="flex gap-2 shrink-0">
               <Button
@@ -740,10 +736,10 @@ export function CustomerAZProfileView({
 
         {/* Minimal 4-Tab Underline Navigation */}
         <nav
-          className="overflow-x-auto pt-2 -mb-5"
+          className="overflow-x-auto border-t border-border bg-bg/70 px-2 py-2"
           aria-label={t('কাস্টমার প্রোফাইল বিভাগ', 'Customer profile sections')}
         >
-          <div role="tablist" className="flex items-center gap-1">
+          <div role="tablist" className="flex min-w-max items-center gap-1.5">
           {(
             [
               ['overview', t('সংক্ষিপ্ত তথ্য', 'Overview'), null],
@@ -754,6 +750,7 @@ export function CustomerAZProfileView({
             ] as const
           ).map(([id, label, count]) => {
             const active = activeTab === id;
+            const Icon = PROFILE_TAB_ICONS[id];
             return (
               <button
                 key={id}
@@ -761,16 +758,16 @@ export function CustomerAZProfileView({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setActiveTab(id)}
-                className={`min-h-[44px] px-4 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'border-ink text-ink'
-                    : 'border-transparent text-muted hover:text-ink'
+                aria-label={count === null ? label : `${label} (${formatLocaleNumber(count, locale)})`}
+                className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink sm:px-3.5 sm:text-sm ${
+                  active ? 'bg-[#0c3527] text-white shadow-sm' : 'text-muted hover:bg-surface hover:text-ink'
                 }`}
               >
+                <Icon className="size-4 shrink-0" aria-hidden="true" />
                 {label}
                 {count !== null && (
-                  <span className="ml-1.5 text-xs tabular-nums opacity-70">
-                    ({formatLocaleNumber(count, locale)})
+                  <span aria-hidden="true" className={`rounded-full px-2 py-0.5 font-mono text-[10px] tabular-nums ${active ? 'bg-white/15 text-white' : 'bg-surface text-muted'}`}>
+                    {formatLocaleNumber(count, locale)}
                   </span>
                 )}
               </button>
@@ -799,8 +796,8 @@ export function CustomerAZProfileView({
       {activeTab === 'overview' && (
         <div className="space-y-6">
           {/* 4-Metric Hairline Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 border border-border rounded-[var(--radius-md)] bg-surface divide-y sm:divide-y-0 sm:divide-x divide-border">
-            <div className="p-4 space-y-1">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-xs)]">
               <p className="text-xs text-muted">{t('মোট ক্রয় (LTV)', 'Lifetime Spend')}</p>
               <p className="text-lg sm:text-xl font-bold text-ink tabular-nums">
                 {formatPoishaToBdt(customer.lifetimeSpendPoisha, locale)}
@@ -809,7 +806,7 @@ export function CustomerAZProfileView({
                 {t('গড় অর্ডার', 'Avg order')}: {formatPoishaToBdt(customer.averageOrderValuePoisha, locale)}
               </p>
             </div>
-            <div className="p-4 space-y-1">
+            <div className="rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-xs)]">
               <p className="text-xs text-muted">{t('মোট অর্ডার', 'Total Orders')}</p>
               <p className="text-lg sm:text-xl font-bold text-ink tabular-nums">
                 {formatLocaleNumber(customer.totalOrders, locale)}
@@ -820,7 +817,7 @@ export function CustomerAZProfileView({
                 {formatLocaleNumber(customer.returnedOrders + customer.cancelledOrders, locale)} {t('রিটার্ন/বাতিল', 'ret/canc')}
               </p>
             </div>
-            <div className="p-4 space-y-1">
+            <div className="rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-xs)]">
               <p className="text-xs text-muted">{t('ডেলিভারি সফলতা ও ঝুঁকি', 'Delivery & Risk')}</p>
               <p className="text-lg sm:text-xl font-bold text-ink tabular-nums">
                 {formatLocaleNumber(deliveryRatePct, locale)}%
@@ -831,7 +828,7 @@ export function CustomerAZProfileView({
                 </span>
               </p>
             </div>
-            <div className="p-4 space-y-1">
+            <div className="rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-xs)]">
               <p className="text-xs text-muted">{t('অগ্রিম বনাম বাকি COD', 'Paid vs Pending COD')}</p>
               <p className="text-lg sm:text-xl font-bold text-ink tabular-nums">
                 {formatPoishaToBdt(customer.totalAdvancePaidPoisha, locale)}
@@ -846,7 +843,7 @@ export function CustomerAZProfileView({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left Column: Identity + Delivery Addresses */}
             <div className="lg:col-span-7 space-y-6">
-              <div className="border border-border rounded-[var(--radius-md)] bg-surface p-5 space-y-4">
+              <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--shadow-xs)] space-y-4">
                 <h2 className="text-sm font-semibold text-ink">
                   {t('পরিচিতি ও যোগাযোগের তথ্য', 'Identity & Contact Details')}
                 </h2>
@@ -890,7 +887,7 @@ export function CustomerAZProfileView({
                 </dl>
               </div>
 
-              <div className="border border-border rounded-[var(--radius-md)] bg-surface p-5 space-y-4">
+              <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--shadow-xs)] space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-sm font-semibold text-ink">
                     {t('ডেলিভারি ঠিকানাসমূহ', 'Recorded Delivery Addresses')}
@@ -943,7 +940,7 @@ export function CustomerAZProfileView({
 
             {/* Right Column: Preferences + Manual Payments + Returns/Refunds */}
             <div className="lg:col-span-5 space-y-6">
-              <div className="border border-border rounded-[var(--radius-md)] bg-surface p-5 space-y-4">
+              <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--shadow-xs)] space-y-4">
                 <h2 className="text-sm font-semibold text-ink">
                   {t('অর্ডারিং ও পেমেন্ট আচরণ', 'Ordering & Payment Profile')}
                 </h2>
@@ -991,7 +988,7 @@ export function CustomerAZProfileView({
               </div>
 
               {/* Manual Payments & Returns/Refunds Snapshot */}
-              <div className="border border-border rounded-[var(--radius-md)] bg-surface p-5 space-y-4">
+              <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--shadow-xs)] space-y-4">
                 <h2 className="text-sm font-semibold text-ink">
                   {t('পেমেন্ট ভেরিফিকেশন, রিটার্ন ও রিফান্ড', 'Payments, Returns & Refunds')}
                 </h2>
@@ -1157,7 +1154,7 @@ export function CustomerAZProfileView({
                 return (
                   <article
                     key={orderKey}
-                    className="border border-border rounded-[var(--radius-md)] bg-surface overflow-hidden"
+                    className="rounded-2xl border border-border bg-surface shadow-[var(--shadow-xs)] overflow-hidden"
                   >
                     {/* Order Summary Trigger Row */}
                     <button
@@ -1537,13 +1534,13 @@ export function CustomerAZProfileView({
               )}
             />
           ) : (
-            <div className="border border-border rounded-[var(--radius-md)] bg-surface p-5">
+            <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--shadow-xs)]">
               <ol className="relative border-l border-border ml-2 pl-6 space-y-5">
                 {filteredTimeline.map((entry) => (
-                  <li key={entry.id} className="relative space-y-1">
+                  <li key={entry.id} className="relative space-y-1 rounded-xl border border-border bg-bg p-3">
                     <span
                       aria-hidden="true"
-                      className="absolute -left-[29px] top-1.5 w-2 h-2 rounded-full bg-border border border-surface"
+                      className={`absolute -left-[29px] top-1.5 size-2 rounded-full border border-surface ${statusToneDotClass(entry.tone)}`}
                     />
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex flex-wrap items-center gap-2">
@@ -1579,7 +1576,7 @@ export function CustomerAZProfileView({
       {activeTab === 'messages' && (
         <div className="space-y-6">
           {/* Storefront Inquiries */}
-          <div className="border border-border rounded-[var(--radius-md)] bg-surface p-5 space-y-4">
+          <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--shadow-xs)] space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-ink">
                 {t('গ্রাহকের ইনকোয়ারি ও মেসেজ', 'Storefront Inquiries')}
@@ -1633,7 +1630,7 @@ export function CustomerAZProfileView({
           </div>
 
           {/* Outbound Dispatched Messages */}
-          <div className="border border-border rounded-[var(--radius-md)] bg-surface p-5 space-y-4">
+          <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--shadow-xs)] space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-ink">
                 {t('পাঠানো মেসেজ ও অটোমেশন লগ', 'Outbound Message Logs')}
@@ -1670,7 +1667,7 @@ export function CustomerAZProfileView({
           </div>
 
           {/* Customer's Abandoned Carts */}
-          <div className="border border-border rounded-[var(--radius-md)] bg-surface p-5 space-y-4">
+          <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--shadow-xs)] space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-ink">
                 {t('গ্রাহকের পরিত্যক্ত কার্ট', 'Customer Abandoned Carts')}
@@ -1757,16 +1754,17 @@ export function CustomerAZProfileView({
          ==================================================================== */}
       {activeTab === 'privacy' && (
         <div className="space-y-4">
-          <div className="space-y-2">
-            <h3 className="text-sm font-semibold">
-              {t('আচরণ-অ্যাক্টিভিটি (সম্মতিসাপেক্ষ)', 'Behavior activity (consent-gated)')}
-            </h3>
+          <section className="rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-xs)] sm:p-5">
+            <div className="mb-3 flex items-start gap-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-emerald-700/10 text-emerald-800 dark:text-emerald-300"><Activity className="size-4" aria-hidden="true" /></span>
+              <div><h3 className="text-sm font-semibold text-ink">{t('আচরণ-অ্যাক্টিভিটি', 'Behavior activity')}</h3><p className="mt-1 text-xs leading-relaxed text-muted">{t('শুধু গ্রাহকের সম্মতি থাকা লিংক করা ভিজিটর ইভেন্ট এখানে দেখানো হয়।', 'Only events from a linked visitor with customer consent appear here.')}</p></div>
+            </div>
             {privacyLoading && !privacyData ? (
-              <p className="text-xs text-muted">{t('লোড হচ্ছে…', 'Loading…')}</p>
+              <div aria-busy="true" className="space-y-2"><div className="h-12 animate-pulse rounded-xl bg-bg" /><div className="h-12 animate-pulse rounded-xl bg-bg" /><span className="sr-only">{t('লোড হচ্ছে…', 'Loading…')}</span></div>
             ) : (
               <CustomerActivitySection events={privacyData?.activity ?? []} locale={locale} />
             )}
-          </div>
+          </section>
 
           <CustomerPrivacySection
             phoneKey={customer.phoneKey}

@@ -78,9 +78,9 @@ export function CustomerPrivacySection({
   const [anonymized, setAnonymized] = React.useState<number | null>(null);
 
   return (
-    <div className="space-y-4">
+    <div className="grid gap-3 lg:grid-cols-2">
       {/* Consent record */}
-      <div className="border border-border rounded-[var(--radius-md)] bg-surface p-5 space-y-2">
+      <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--shadow-xs)] space-y-2">
         <p className="text-xs font-semibold flex items-center gap-1.5">
           <ShieldCheck className="w-4 h-4" aria-hidden="true" />
           {t('অ্যানালিটিক্স সম্মতি', 'Analytics consent', locale)}
@@ -102,7 +102,7 @@ export function CustomerPrivacySection({
       </div>
 
       {/* Masked-by-default reveal */}
-      <div className="border border-border rounded-[var(--radius-md)] bg-surface p-5 space-y-2">
+      <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--shadow-xs)] space-y-2">
         <p className="text-xs font-semibold">{t('ফোন নম্বর', 'Phone number', locale)}</p>
         <div className="flex items-center gap-2 flex-wrap">
           <span className="font-mono text-sm tabular-nums">{revealed ?? displayPhone}</span>
@@ -139,7 +139,7 @@ export function CustomerPrivacySection({
       </div>
 
       {/* DSR export */}
-      <div className="border border-border rounded-[var(--radius-md)] bg-surface p-5 space-y-2">
+      <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--shadow-xs)] space-y-2">
         <p className="text-xs font-semibold">
           {t('নিজের তথ্য এক্সপোর্ট (DSR)', 'Export my data (DSR)', locale)}
         </p>
@@ -166,7 +166,7 @@ export function CustomerPrivacySection({
       </div>
 
       {/* Anonymise (erasure) — irreversible, so it asks for a second click */}
-      <div className="border border-danger/40 rounded-[var(--radius-md)] bg-surface p-5 space-y-2">
+      <div className="rounded-2xl border border-danger/40 bg-surface p-5 shadow-[var(--shadow-xs)] space-y-2">
         <p className="text-xs font-semibold text-danger">
           {t('পরিচয় মুছুন (Anonymise)', 'Erase identity (anonymise)', locale)}
         </p>
@@ -272,7 +272,8 @@ export function CustomerActivitySection({
     );
   }
   return (
-    <ol className="relative border-l border-border ml-2 pl-6 space-y-4">
+    <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--shadow-xs)]">
+      <ol className="relative ml-2 space-y-4 border-l border-border pl-6">
       {events.map((e, i) => (
         <li key={`${e.ts}-${i}`} className="relative space-y-0.5">
           <span
@@ -291,6 +292,7 @@ export function CustomerActivitySection({
           </time>
         </li>
       ))}
-    </ol>
+      </ol>
+    </div>
   );
 }

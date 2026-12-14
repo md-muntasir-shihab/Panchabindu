@@ -6,7 +6,6 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
-  BarChart3,
   CheckCircle2,
   Clock3,
   Cloud,
@@ -36,12 +35,7 @@ import {
 } from '@/lib/admin/sync-health-analytics';
 import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { Badge, Button, Card, EmptyState, FunctionInfoBadge, Skeleton } from '../ui/primitives';
-import {
-  AnalyticsPanel,
-  type AnalyticsOrderLookup,
-  type AnalyticsOverviewDTO,
-  type AnalyticsProductLookup,
-} from './analytics-panel';
+import type { AnalyticsOverviewDTO } from './analytics-panel';
 
 interface SystemHealthPayload {
   success: boolean;
@@ -66,14 +60,12 @@ interface SystemHealthPayload {
 export interface SyncHealthPanelProps {
   locale: 'bn' | 'en';
   isSuperAdmin: boolean;
-  initialSubTab?: SyncSubTab;
   sheetsSyncHistory: SheetsSyncJobRecord[];
-  products?: AnalyticsProductLookup[];
-  orders?: AnalyticsOrderLookup[];
   onRefreshWorkspace: () => Promise<void>;
+  onOpenAnalytics?: () => void;
 }
 
-type SyncSubTab = 'health' | 'sheets' | 'analytics';
+type SyncSubTab = 'health' | 'sheets';
 
 const MIRROR_TABS: ReadonlyArray<{ key: string; labelBn: string; labelEn: string }> = [
   { key: 'Orders', labelBn: 'অর্ডার', labelEn: 'Orders' },
@@ -122,17 +114,15 @@ const APPS_SCRIPT_CODE_GS = `function doPost(e) {
 export function SyncHealthPanel({
   locale,
   isSuperAdmin,
-  initialSubTab,
   sheetsSyncHistory,
-  products = [],
-  orders = [],
   onRefreshWorkspace,
+  onOpenAnalytics,
 }: SyncHealthPanelProps) {
   const prefersReduced = useReducedMotion();
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
 
-  const [subTab, setSubTab] = React.useState<SyncSubTab>(initialSubTab ?? 'health');
+  const [subTab, setSubTab] = React.useState<SyncSubTab>('health');
   const [categoryFilter, setCategoryFilter] = React.useState<HealthCategoryFilter>('all');
   const [statusFilter, setStatusFilter] = React.useState<HealthStatusFilter>('all');
   const [searchQuery, setSearchQuery] = React.useState<string>('');
@@ -143,7 +133,7 @@ export function SyncHealthPanel({
   const [clientBridgeMs, setClientBridgeMs] = React.useState<number | null>(null);
   const [clientBridgeOk, setClientBridgeOk] = React.useState<boolean | null>(null);
 
-  const [analyticsDays, setAnalyticsDays] = React.useState<number>(7);
+  const analyticsDays = 7;
   const analyticsRequest = React.useRef(0);
   const [analyticsData, setAnalyticsData] = React.useState<AnalyticsOverviewDTO | null>(null);
   const [analyticsState, setAnalyticsState] = React.useState<'loading' | 'ready' | 'error'>(
@@ -344,12 +334,6 @@ export function SyncHealthPanel({
       icon: FileSpreadsheet,
       count: sheetsSyncHistory.length,
     },
-    {
-      id: 'analytics',
-      label: t('ভিজিটর ও পণ্য অ্যানালিটিক্স', 'Visitor & Product Analytics'),
-      icon: BarChart3,
-      count: analyticsData ? analyticsData.views : null,
-    },
   ];
 
   const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, currentIdx: number) => {
@@ -382,20 +366,20 @@ export function SyncHealthPanel({
             <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-xl sm:text-2xl font-bold text-ink tracking-tight">
                 {t(
-                  'সিস্টেম সিঙ্ক, হেলথ ও ভিজিটর অ্যানালিটিক্স',
-                  'Sync, Connectivity Health & Visitor Analytics',
+                  'সিস্টেম সিঙ্ক ও কানেক্টিভিটি হেলথ',
+                  'Sync & Connectivity Health',
                 )}
               </h1>
               <FunctionInfoBadge
                 locale={locale}
-                titleBn="লাইভ সিস্টেম হেলথ, Google Sheets মিরর ও ভিজিটর অ্যানালিটিক্স"
-                titleEn="Live System Health, Google Sheets Mirror & Visitor Analytics"
+                titleBn="লাইভ সিস্টেম হেলথ ও Google Sheets মিরর"
+                titleEn="Live System Health & Google Sheets Mirror"
                 descriptionBn="API ও ডাটাবেজের সংযোগ পরীক্ষা করে। কুরিয়ার, মেসেজিং, স্টোরেজ ও Sheets-এর জন্য শুধু কনফিগারেশন দেখায়।"
                 descriptionEn="Checks API and database reachability. Courier, messaging, storage and Sheets entries show configuration, not tested connectivity."
-                whereItWorksBn="১. সংযোগ ও কনফিগারেশন: API ও নির্বাচিত ডাটাবেজ RPC-এর উত্তর পরীক্ষা করে; কুরিয়ার ও অটোমেশনের তথ্য লাইভ প্রোব নয়। ২. Google Sheets ওয়ান-ওয়ে মিরর: কনফিগার থাকলে ৮-ট্যাব স্ন্যাপশট পুশ করে অথবা JSON ডাউনলোড দেয়। ৩. ভিজিটর ও পণ্য অ্যানালিটিক্স: ৭/৩০ দিনের পেজ ভিউ, রূপান্তর হার ও স্টোরেজ বাজেট দেখায়।"
-                whereItWorksEn="1. Connectivity & Configuration: checks API reachability and the configured database RPC; courier and automation entries are not live probes. 2. Google Sheets Mirror: pushes 8-tab ERP snapshots when configured or exports JSON. 3. Visitor & Product Analytics: shows 7/30-day traffic, conversion funnel, and storage budget."
-                onOffBehaviorBn="• 'সব রিফ্রেশ করুন' চাপলে হেলথ তথ্য ও অ্যানালিটিক্স রিলোড হয়। • উভয় সিঙ্ক মোডে বর্তমানে ৮টি ট্যাবের সম্পূর্ণ স্ন্যাপশট পাঠানো হয় এবং ট্যাবের কনটেন্ট পুনর্লিখিত হয়।"
-                onOffBehaviorEn="• Refresh All reloads health information and analytics. • Both sync modes currently send a full snapshot and rewrite the contents of all 8 tabs."
+                whereItWorksBn="১. সংযোগ ও কনফিগারেশন: API ও নির্বাচিত ডাটাবেজ RPC-এর উত্তর পরীক্ষা করে; কুরিয়ার ও অটোমেশনের তথ্য লাইভ প্রোব নয়। ২. Google Sheets ওয়ান-ওয়ে মিরর: কনফিগার থাকলে ৮-ট্যাব স্ন্যাপশট পুশ করে অথবা JSON ডাউনলোড দেয়। বিস্তারিত ভিজিটর তথ্য আলাদা Visitor Analytics পেজে পাওয়া যাবে।"
+                whereItWorksEn="1. Connectivity & Configuration: checks API reachability and the configured database RPC; courier and automation entries are not live probes. 2. Google Sheets Mirror: pushes 8-tab ERP snapshots when configured or exports JSON. Detailed visitor data is available on the separate Visitor Analytics page."
+                onOffBehaviorBn="• 'সব রিফ্রেশ করুন' চাপলে হেলথ তথ্য ও ইভেন্ট স্টোরেজ টেলিমেট্রি রিলোড হয়। • উভয় সিঙ্ক মোডে বর্তমানে ৮টি ট্যাবের সম্পূর্ণ স্ন্যাপশট পাঠানো হয় এবং ট্যাবের কনটেন্ট পুনর্লিখিত হয়।"
+                onOffBehaviorEn="• Refresh All reloads health information and event storage telemetry. • Both sync modes currently send a full snapshot and rewrite the contents of all 8 tabs."
                 impactBn="সিস্টেমের ডাউনটাইম শনাক্তকরণ, অফলাইন হিসাব সংরক্ষণ এবং মার্কেটিং সিদ্ধান্তে সরাসরি সহায়তা করে।"
                 impactEn="Supports downtime detection, external spreadsheet auditing, and data-driven marketing decisions."
               />
@@ -419,8 +403,8 @@ export function SyncHealthPanel({
             </div>
             <p className="text-xs text-muted max-w-2xl">
               {t(
-                'API ও ডাটাবেজের সংযোগ, প্রোভাইডারের কনফিগারেশন, ৮-ট্যাব Sheets মিরর এবং সম্মতিভিত্তিক ভিজিটর অ্যানালিটিক্স।',
-                'API and database reachability, provider configuration, an 8-tab Sheets mirror, and consent-based visitor analytics.',
+                'API ও ডাটাবেজের সংযোগ, প্রোভাইডারের কনফিগারেশন এবং ৮-ট্যাব Sheets মিরর.',
+                'API and database reachability, provider configuration, and an 8-tab Sheets mirror.',
               )}
             </p>
           </div>
@@ -712,7 +696,7 @@ export function SyncHealthPanel({
                       type="button"
                       size="sm"
                       variant="outline"
-                      onClick={() => setSubTab('analytics')}
+                      onClick={() => onOpenAnalytics?.()}
                     >
                       {t('বিস্তারিত অ্যানালিটিক্স দেখুন', 'Open Visitor Analytics')}
                     </Button>
@@ -1178,23 +1162,6 @@ export function SyncHealthPanel({
             </>
           )}
 
-          {/* ================================================================
-              TAB 3: CONSENT-GATED VISITOR & PRODUCT ANALYTICS
-             ================================================================ */}
-          {subTab === 'analytics' && (
-            <AnalyticsPanel
-              locale={locale}
-              isSuperAdmin={isSuperAdmin}
-              embedded
-              products={products}
-              orders={orders}
-              rangeDays={analyticsDays}
-              onRangeDaysChange={setAnalyticsDays}
-              externalData={analyticsData}
-              externalState={analyticsState}
-              onExternalReload={loadAnalytics}
-            />
-          )}
 
         </motion.div>
       </AnimatePresence>

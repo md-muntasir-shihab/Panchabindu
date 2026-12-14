@@ -35,7 +35,8 @@ const ALL_ADMIN_TABS = [
   { key: 'crm_contacts', groupId: 'operations', titleEn: 'CRM & Contacts', titleBn: 'সিআরএম ও কন্টাক্টস', axe: true, mobileCheck: true },
   { key: 'messaging_hub', groupId: 'operations', titleEn: 'Messaging', titleBn: 'মেসেজিং', axe: true, mobileCheck: true },
   { key: 'print_engine', groupId: 'orders', titleEn: 'Print & Invoice', titleBn: 'প্রিন্ট ও ইনভয়েস', axe: false, mobileCheck: false },
-  { key: 'sync_health', groupId: 'settings', titleEn: 'Sync, Health & Analytics', titleBn: 'সিঙ্ক, হেলথ ও অ্যানালিটিক্স', axe: true, mobileCheck: true },
+  { key: 'sync_health', groupId: 'settings', titleEn: 'Sync & Health', titleBn: 'সিঙ্ক ও হেলথ', axe: true, mobileCheck: true },
+  { key: 'visitor_analytics', groupId: 'settings', titleEn: 'Visitor Analytics', titleBn: 'ভিজিটর অ্যানালিটিক্স', axe: true, mobileCheck: true },
   { key: 'phase5_readiness', groupId: 'settings', titleEn: 'Audit Reports', titleBn: 'অডিট রিপোর্ট', axe: true, mobileCheck: true },
   { key: 'users_and_rbac', groupId: 'settings', titleEn: 'Users & Roles', titleBn: 'ইউজার ও রোল', axe: true, mobileCheck: true },
   { key: 'control_center', groupId: 'settings', titleEn: 'Control Center & Store Design', titleBn: 'কন্ট্রোল সেন্টার ও স্টোর ডিজাইন', axe: true, mobileCheck: true },
@@ -298,7 +299,7 @@ async function runFullAdminSweep() {
       try {
       await openSidebarAndSelectTab(page, tab);
       // Wait slightly longer on async tabs (sync_health/analytics & phase5 auto-fetch)
-      if (tab.key === 'sync_health' || tab.key === 'phase5_readiness') {
+      if (tab.key === 'sync_health' || tab.key === 'visitor_analytics' || tab.key === 'phase5_readiness') {
         await page.waitForTimeout(700);
       }
       const m = await collectViewportMetrics(page, false);

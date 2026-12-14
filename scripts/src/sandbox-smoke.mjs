@@ -220,15 +220,16 @@ test('admin settings panels distinguish failed checks and ignore a late role res
     assert.equal(await displayed.isVisible(), true);
     assert.equal(await page.getByRole('heading', { name: /vendor\)/ }).count(), 0);
     await page.route(`${base}/api/admin/system-health`, route => route.fulfill({ status: 503, json: { success: false } }), { times: 1 });
-    await nav.getByTitle('Sync, Health & Analytics', { exact: true }).click();
+    await nav.getByTitle('Sync & Health', { exact: true }).click();
     const alert = page.getByRole('alert').filter({ hasText: /Could not load system health/ });
     await alert.getByRole('button', { name: 'Retry' }).click();
     await page.getByLabel('Search diagnostics').waitFor();
     assert.equal(await alert.count(), 0);
     await page.locator('#sync-tab-sheets').click();
     await page.locator('#sync-panel-sheets').waitFor();
-    await page.locator('#sync-tab-analytics').click();
-    await page.getByText('Active sessions (5 min)', { exact: true }).waitFor();
+    await nav.getByTitle('Visitor Analytics', { exact: true }).click();
+    await page.getByRole('heading', { name: 'Visitor & Product Analytics', exact: true }).waitFor();
+    await page.getByText('Consent-based · First-party', { exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 });
