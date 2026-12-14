@@ -143,6 +143,9 @@
 .print-courier-part { border-color: #84a9c5; border-top: 3px solid #256391; background: #fff; }
 .print-internal-part { border-color: #b68a43; border-top: 3px solid #a86a11; background: #fffaf0; }
 .print-customer-part thead tr { background: #eaf5ee; }
+.print-delivery-summary { border-color: #18724e; background: #f3f8f4; }
+.print-address-note { color: #52635c; }
+.print-full-address { border-color: #256391; background: #f1f7fb; }
 .print-courier-part .bg-surface { background: #eef6fc; }
 .print-internal-part .bg-surface { background: #fff4df; }
 

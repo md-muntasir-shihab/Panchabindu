@@ -4,6 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { pdfBatchOrderNos, selectedVisibleOrders } from './print-queue';
 import { CourierManifestDocument } from './courier-manifest';
+import { PrintableSlipsDocument } from './print-engine-panel';
 import { OrderOperationsSummary } from './order-operations-summary';
 import type { OrderPrintSlipBundle } from '@/lib/admin/phase4b-service';
 import { buildCourierBulkExportBundle } from '@/lib/courier/bulk-csv-exporter';
@@ -56,6 +57,48 @@ test('manifest paginates explicitly and keeps every order exactly once', () => {
   }));
   assert.equal((html.match(/class="print-a4-sheet/g) ?? []).length, 3);
   for (const row of rows) assert.equal(html.split(row.orderNo).length - 1, 1);
+});
+
+test('invoice keeps a compact address summary while the courier sticker carries the de-duplicated full address once', () => {
+  const fullAddress = 'House 11, Dhakkamara, Panchagarh Sadar UPO, 5000';
+  const slip = {
+    orderNo: 'ORD-ADDRESS-1', printCount: 0, printEvents: [],
+    customerAndCourierPart: {
+      orderNo: 'ORD-ADDRESS-1', createdAt: '2026-12-12T10:00:00Z',
+      customerName: 'Test recipient', customerPhone: '01711000000',
+      streetAddress: fullAddress, recipientArea: 'Dhakkamara',
+      upazilaNameBn: 'Panchagarh Sadar', districtNameBn: 'Panchagarh',
+      divisionNameBn: 'Rangpur', postOffice: 'Panchagarh Sadar UPO', postCode: '5000',
+      recipientCity: 'Panchagarh', recipientZone: 'Panchagarh Sadar', landmark: 'Station Road',
+      courierProvider: 'pathao', consignmentId: 'PATHAO-123', trackingCode: 'PATHAO-123', trackingUrl: '',
+      totalWeightGrams: 1650, senderAddressBn: 'Dhaka', senderPostCode: '1205',
+      specialInstruction: 'Call before delivery', paymentMethod: 'cod', paymentStatus: 'pending',
+      paymentReference: null, items: [], subtotalPoisha: 100000, discountPoisha: 0,
+      deliveryChargePoisha: 0, totalPayablePoisha: 100000, advancePaidPoisha: 0,
+      codCollectablePoisha: 100000,
+    },
+    internalPart3: null,
+  } as unknown as OrderPrintSlipBundle;
+  const html = renderToStaticMarkup(React.createElement(PrintableSlipsDocument, {
+    slips: [slip], visibleParts: [true, true, false],
+    printConfig: {
+      defaultMode: 'a4_3part', part1TitleBn: 'গ্রাহক কপি', part1TitleEn: 'Customer Invoice',
+      part2TitleBn: 'কুরিয়ার স্টিকার', part2TitleEn: 'Courier Box Sticker',
+      part3TitleBn: 'অভ্যন্তরীণ কপি', part3TitleEn: 'Internal Copy',
+      part1HeightMm: 98, part2HeightMm: 98, part3HeightMm: 98,
+      checklistItemsBn: [], footerNoteBn: 'Thank you',
+    },
+    siteSettings: { brandNameBn: 'পঞ্চবিন্দু', brandNameEn: 'Panchabindu', supportPhone: '01713138570' } as never,
+    locale: 'bn', isSuperAdmin: false, isVendor: false,
+    containerRef: { current: null },
+  }));
+
+  assert.equal(html.split(fullAddress).length - 1, 1, 'full street/locality/postcode must only appear on the detachable courier label');
+  assert.match(html, /পূর্ণ ঠিকানা পার্ট ২ স্টিকারে দেখুন/);
+  assert.doesNotMatch(html, /Pathao: Panchagarh → Panchagarh Sadar/, 'routing labels already in the full address must not print a second time');
+  assert.match(html, /1\.65kg/, 'courier weight remains visible after redundant route text is removed');
+  assert.match(html, /print-delivery-summary/);
+  assert.match(html, /print-full-address/);
 });
 
 test('operations summary is admin-only and is outside customer/courier print content', () => {

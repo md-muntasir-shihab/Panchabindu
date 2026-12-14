@@ -39,7 +39,7 @@ import type {
 import type { OrderPackagingRecord } from '@/types/domain';
 export type PackagingRecordUI = OrderPackagingRecord;
 import { formatPoishaToBdt } from '@/lib/money';
-import { formatPrintAddress } from '@/lib/admin/print-address';
+import { formatPrintAddress, formatPrintAddressRouteHint } from '@/lib/admin/print-address';
 import type { PublicSafeSiteSettingsDTO } from '@/lib/db/repository';
 import { safeStoreUrl } from '@/lib/storefront/storefront-config';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
@@ -614,12 +614,23 @@ export function PrintableSlipsDocument({
     <div ref={containerRef} className="print-slips space-y-6 print:space-y-0">
       {slips.map((slip) => {
         const p12 = slip.customerAndCourierPart;
-        const address = formatPrintAddress({
+        const addressFields = {
           ...p12,
           divisionNameBn: localizedField(p12, 'divisionNameBn', locale),
           districtNameBn: localizedField(p12, 'districtNameBn', locale),
           upazilaNameBn: localizedField(p12, 'upazilaNameBn', locale),
-        });
+        };
+        const address = formatPrintAddress(addressFields);
+        const invoiceAddress = visibleParts[1]
+          ? formatPrintAddress({
+              recipientArea: p12.recipientArea,
+              upazilaNameBn: addressFields.upazilaNameBn,
+              districtNameBn: addressFields.districtNameBn,
+              postCode: p12.postCode,
+            })
+          : address;
+        const uniquePathaoRoute = formatPrintAddressRouteHint(address, [p12.recipientCity, p12.recipientZone]);
+        const totalWeightGrams = p12.totalWeightGrams ?? 0;
         const p3 = isSuperAdmin ? slip.internalPart3 : null;
 
         // A4: customer and courier first, restricted internal report second.
@@ -682,13 +693,17 @@ export function PrintableSlipsDocument({
                   <p className="font-mono font-bold text-ink text-[10.5px]">
                     <LocalizedText source={"মোবাইল:"} area="admin" />{" "}{p12.customerPhone}
                   </p>
-                  <p className="text-ink text-[10px] leading-snug">
-                    {address}
-                  </p>
-                  {(p12.recipientCity || p12.recipientZone) && (
+                  <div className="print-delivery-summary rounded-md border-l-2 px-2 py-1.5">
+                    <p className="text-ink text-[10px] leading-snug font-medium">{invoiceAddress}</p>
+                    {visibleParts[1] && address && (
+                      <p className="print-address-note mt-1 text-[8.5px] leading-snug">
+                        {locale === 'bn' ? 'পূর্ণ ঠিকানা পার্ট ২ স্টিকারে দেখুন' : 'Full delivery address is on the Part 2 label'}
+                      </p>
+                    )}
+                  </div>
+                  {totalWeightGrams > 0 && (
                     <p className="font-mono text-[9px] text-muted">
-                      Zone: {p12.recipientCity} → {p12.recipientZone}
-                      {p12.totalWeightGrams ? ` · ${(p12.totalWeightGrams / 1000).toFixed(2)}kg` : ''}
+                      {locale === 'bn' ? 'ওজন:' : 'Weight:'} {(totalWeightGrams / 1000).toFixed(2)}kg
                     </p>
                   )}
                   {p12.specialInstruction && (
@@ -853,17 +868,18 @@ export function PrintableSlipsDocument({
                   <p className="font-mono font-bold text-ink text-[11px]">
                     <LocalizedText source={"ফোন:"} area="admin" />{" "}{p12.customerPhone}
                   </p>
-                  <p className="text-ink text-[10px] leading-snug font-medium">
+                  <p className="print-full-address rounded-md border-l-2 px-2 py-1.5 text-ink text-[10px] leading-snug font-semibold">
                     {address}
                   </p>
-                  {p12.courierProvider === 'pathao' && (p12.recipientCity || p12.recipientZone) && (
+                  {p12.courierProvider === 'pathao' && (uniquePathaoRoute || totalWeightGrams > 0) && (
                     <p className="font-mono text-[9px] text-ink">
-                      Pathao: {p12.recipientCity} → {p12.recipientZone}
-                      {p12.totalWeightGrams ? ` · ${(p12.totalWeightGrams / 1000).toFixed(2)}kg` : ''}
+                      {uniquePathaoRoute ? `Pathao: ${uniquePathaoRoute}` : ''}
+                      {uniquePathaoRoute && totalWeightGrams > 0 ? ' · ' : ''}
+                      {totalWeightGrams > 0 ? `${(totalWeightGrams / 1000).toFixed(2)}kg` : ''}
                     </p>
                   )}
-                  {p12.courierProvider !== 'pathao' && p12.totalWeightGrams ? (
-                    <p className="font-mono text-[9px] text-ink">{(p12.totalWeightGrams / 1000).toFixed(2)}kg</p>
+                  {p12.courierProvider !== 'pathao' && totalWeightGrams > 0 ? (
+                    <p className="font-mono text-[9px] text-ink">{(totalWeightGrams / 1000).toFixed(2)}kg</p>
                   ) : null}
                   {p12.senderAddressBn && (
                     <p className="text-muted text-[8.5px]">

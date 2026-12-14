@@ -342,6 +342,30 @@ function drawPlainHeader(writer: PageWriter, input: InvoicePage1Input): void {
   writer.gap(8);
 }
 
+function normalizeAddressFragment(value: string): string {
+  const latinDigits = value.replace(/[০-৯]/gu, (digit) => String('০১২৩৪৫৬৭৮৯'.indexOf(digit)));
+  return latinDigits.normalize('NFKC').toLocaleLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+}
+
+function addressContainsFragment(address: string, fragment: string): boolean {
+  const whole = normalizeAddressFragment(address);
+  const part = normalizeAddressFragment(fragment);
+  return Boolean(whole && part && ` ${whole} `.includes(` ${part} `));
+}
+
+function uniqueAddressParts(parts: Array<string | undefined>, alreadyPresent = ''): string[] {
+  const seen = [alreadyPresent];
+  const result: string[] = [];
+  for (const raw of parts) {
+    const part = raw?.trim();
+    if (!part || seen.some((existing) => addressContainsFragment(existing, part))) continue;
+    result.push(part);
+    seen.push(part);
+  }
+  return result;
+}
+
 function drawCustomerBlock(
   writer: PageWriter,
   input: InvoicePage1Input,
@@ -354,20 +378,16 @@ function drawCustomerBlock(
 
   // Measured first, so a long name or address grows the box instead of spilling out of it.
   const a = input.address;
-  const region = [a.divisionNameBn, a.districtNameBn, a.upazilaNameBn].filter(Boolean).join(' › ');
-  const postal = [a.postOffice, a.postCode ? `পোস্ট কোড ${toBanglaDigitString(a.postCode)}` : '']
-    .filter(Boolean)
-    .join(' · ');
-  const route = [a.recipientArea, a.recipientZone, a.recipientCity].filter(Boolean).join(' · ');
+  const region = uniqueAddressParts([a.divisionNameBn, a.districtNameBn, a.upazilaNameBn]).join(' › ');
+  const postal = uniqueAddressParts([a.postOffice, a.postCode ? `পোস্ট কোড ${toBanglaDigitString(a.postCode)}` : '']).join(' · ');
+  const addressNote = a.streetAddress || a.recipientArea || a.landmark ? 'পূর্ণ ঠিকানা কুরিয়ার স্টিকারে দেখুন' : '';
   const lines = (text: string, size: number) =>
     text ? wrapText(font, sanitizeText(text), size, cardWidth).length : 0;
   const addressHeight =
     13 +
     lines(region, 9) * 10 +
     lines(postal, 7.8) * 9.5 +
-    lines(a.streetAddress, 8.2) * 10.5 +
-    lines(route, 7.8) * 9.5 +
-    lines(a.landmark, 7.6) * 9.5;
+    lines(addressNote, 7) * 8.5;
 
   const alternate = design.showField.customerAlternatePhone ? input.customer.alternatePhone : undefined;
   const phoneLine = alternate
@@ -402,9 +422,7 @@ function drawCustomerBlock(
     }
     writer.keyValue('এলাকা', region);
     if (postal) writer.keyValue('ডাকঘর', postal);
-    if (a.streetAddress) writer.keyValue('ঠিকানা', a.streetAddress);
-    if (route) writer.keyValue('গন্তব্য', route);
-    if (a.landmark) writer.keyValue('চিহ্ন', a.landmark);
+    if (addressNote) writer.keyValue('বিস্তারিত', addressNote);
     writer.gap(10);
     return;
   }
@@ -507,34 +525,12 @@ function drawCustomerBlock(
     });
     y = postalDraw.lastBaselineY;
   }
-  if (a.streetAddress) {
-    y -= 10.5;
-    const streetDraw = drawBanglaText(page, font, sanitizeText(a.streetAddress), {
-      x: innerX,
-      y,
-      fontSize: 8.2,
-      color: INK,
-      maxWidth: addrWidth,
-    });
-    y = streetDraw.lastBaselineY;
-  }
-  if (route) {
+  if (addressNote) {
     y -= 9.5;
-    const routeDraw = drawBanglaText(page, font, route, {
+    drawBanglaText(page, font, addressNote, {
       x: innerX,
       y,
-      fontSize: 7.8,
-      color: MUTED,
-      maxWidth: addrWidth,
-    });
-    y = routeDraw.lastBaselineY;
-  }
-  if (a.landmark) {
-    y -= 9.5;
-    drawBanglaText(page, font, sanitizeText(a.landmark), {
-      x: innerX,
-      y,
-      fontSize: 7.6,
+      fontSize: 7,
       color: MUTED,
       maxWidth: addrWidth,
     });
@@ -932,15 +928,24 @@ function drawSticker(
   const font = writer.font;
   const name = fitBanglaSize(font, sanitizeText(input.customer.name), 210, 10.5, 2, 10.5);
   const street = fitBanglaSize(font, sanitizeText(input.address.streetAddress), 210, 8, 2, 8);
-  const landmark = fitBanglaSize(font, sanitizeText(input.address.landmark), 210, 7, 2, 7);
   const phoneLines = wrapText(font, sanitizeText(input.customer.phone), 9.5, 210);
-  const regionText = [input.address.upazilaNameBn, input.address.districtNameBn,
-    input.address.postCode ? toBanglaDigitString(input.address.postCode) : ''].filter(Boolean).join(', ');
+  const regionText = uniqueAddressParts([
+    input.address.recipientArea,
+    input.address.upazilaNameBn,
+    input.address.districtNameBn,
+    input.address.divisionNameBn,
+    input.address.postOffice,
+    input.address.postCode ? toBanglaDigitString(input.address.postCode) : '',
+  ], input.address.streetAddress).join(', ');
   const regionLines = wrapText(font, regionText, 8, 210);
+  const uniqueLandmark = input.address.landmark && !addressContainsFragment(
+    [input.address.streetAddress, regionText].join(' '), input.address.landmark,
+  ) ? input.address.landmark : '';
+  const landmark = fitBanglaSize(font, sanitizeText(uniqueLandmark), 210, 7, 2, 7);
   const recipientDepth = 49 + Math.max(0, name.lines.length - 1) * name.size * 1.35 + 22 +
     Math.max(0, phoneLines.length - 1) * 9.5 * 1.35 +
     Math.max(0, street.lines.length - 1) * street.size * 1.35 + 9 + Math.max(0, regionLines.length - 1) * 8 * 1.35 +
-    (input.address.landmark ? 8.5 + Math.max(0, landmark.lines.length - 1) * landmark.size * 1.35 : 0);
+    (uniqueLandmark ? 8.5 + Math.max(0, landmark.lines.length - 1) * landmark.size * 1.35 : 0);
   const meta: Array<[string, string]> = [
     ['কুরিয়ার', input.courier.providerBn],
     ['ওজন', input.courier.totalWeightGrams > 0 ? `${toBanglaDigitString((input.courier.totalWeightGrams / 1000).toFixed(2))} কেজি` : '—'],
@@ -1064,13 +1069,7 @@ function drawSticker(
     onLine: (line) => observe?.('street', line),
   });
   y = streetDraw.lastBaselineY - 9;
-  const region = [
-    input.address.upazilaNameBn,
-    input.address.districtNameBn,
-    input.address.postCode ? toBanglaDigitString(input.address.postCode) : '',
-  ]
-    .filter(Boolean)
-    .join(', ');
+  const region = regionText;
   const regionDraw = drawBanglaText(page, font, region, {
     x: leftX,
     y,
@@ -1080,12 +1079,12 @@ function drawSticker(
     onLine: (line) => observe?.('region', line),
   });
   y = regionDraw.lastBaselineY;
-  if (input.address.landmark) {
+  if (uniqueLandmark) {
     y -= 8.5;
-    drawBanglaText(page, font, sanitizeText(input.address.landmark), {
+    drawBanglaText(page, font, sanitizeText(uniqueLandmark), {
       x: leftX,
       y,
-      fontSize: fitBanglaSize(font, sanitizeText(input.address.landmark), leftWidth, 7, 2, 7).size,
+      fontSize: landmark.size,
       color: MUTED,
       maxWidth: leftWidth,
       onLine: (line) => observe?.('landmark', line),
