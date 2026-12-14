@@ -22,7 +22,7 @@ import {
   type PrintDocumentCopy,
 } from '../pdf/naming';
 import { mapSlipToPage1Input, mapSlipToPage2Input } from '../pdf/order-document-mapper';
-import { buildOrderPrintDocumentPdf, type OrderPrintDocumentInput } from '../pdf/order-print-document';
+import { buildOrderPrintDocumentPdf, PrintPageCountError, type OrderPrintDocumentInput } from '../pdf/order-print-document';
 import { buildOrderPrintBulkPdf } from '../pdf/order-print-bulk';
 import { summarizePrintedCourierSettlement } from './print-courier-settlement';
 
@@ -72,6 +72,13 @@ export class PrintBuildError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'PrintBuildError';
+  }
+}
+
+export class PrintLayoutOverflowError extends PrintBuildError {
+  constructor(readonly actualPageCount: number) {
+    super(new PrintPageCountError(actualPageCount).message);
+    this.name = 'PrintLayoutOverflowError';
   }
 }
 
@@ -233,12 +240,19 @@ export async function buildSingleOrderPdf(
   const document = buildPageInputs(ctx, bundle, copy, design, config, itemImages);
   const logoPng = (await loadBrandLogoPng()) ?? undefined;
   const courierLogoPng = loadCourierLogoPng(config, bundle.customerAndCourierPart.courierProvider);
-  const rendered = await buildOrderPrintDocumentPdf(document, {
-    copy,
-    design,
-    logoPng,
-    courierLogoPng,
-  });
+  let rendered;
+  try {
+    rendered = await buildOrderPrintDocumentPdf(document, {
+      copy,
+      design,
+      logoPng,
+      courierLogoPng,
+      requireExactlyTwoPages: copy === 'full',
+    });
+  } catch (error) {
+    if (error instanceof PrintPageCountError) throw new PrintLayoutOverflowError(error.actualPageCount);
+    throw error;
+  }
   const batchDate = options.batchDate ?? dhakaBatchDate();
   const fileName = buildPbDocumentName(orderNo, batchDate, copy, options.reprintSeq);
   return {
@@ -337,6 +351,7 @@ export async function buildBulkOrderPdf(
     batchNumber: input.batchNumber ?? 1,
     separateOnly: input.separateOnly,
     copy: input.copy,
+    requireExactlyTwoPages: input.copy === 'full',
     reprintSeqByOrderNo: input.reprintSeqByOrderNo,
     design,
     logoPng,

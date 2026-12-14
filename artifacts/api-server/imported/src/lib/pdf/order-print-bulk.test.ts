@@ -109,6 +109,22 @@ test('bulk rejects invalid date, batch and oversized requests', async () => {
   await assert.rejects(buildOrderPrintBulkPdf({ batchDate: '20261208', orders: Array(51).fill({}) }));
 });
 
+test('strict full batch reports rather than emits an order that exceeds two pages', async () => {
+  const result = await buildOrderPrintBulkPdf({
+    batchDate: '20261208', separateOnly: true, requireExactlyTwoPages: true,
+    orders: [{
+      orderNo: 'PB-1',
+      document: {
+        page1: tinyPage1,
+        page2: { ...page2('PB-1'), checklistItemsBn: Array.from({ length: 180 }, (_, index) => `QC ${index} ` + 'দীর্ঘ যাচাই নির্দেশনা '.repeat(5)) },
+      },
+    }],
+  });
+  assert.equal(result.generated.length, 0);
+  assert.equal(result.failures.length, 1);
+  assert.match(result.failures[0]!.error, /PRINT_LAYOUT_OVERFLOW.*exactly 2 A4 pages/i);
+});
+
 test('an oversized sticker fails only that order rather than printing overlapping data', async () => {
   const result = await buildOrderPrintBulkPdf({
     batchDate: '20261208', separateOnly: true,

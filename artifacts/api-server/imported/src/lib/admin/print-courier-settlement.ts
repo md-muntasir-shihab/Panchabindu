@@ -2,7 +2,10 @@ import type { CourierRemittanceLedgerRecord } from './phase4b-service';
 
 /** Include every order-linked remittance; never assign a standalone batch to an order. */
 export function summarizePrintedCourierSettlement(orderNo: string, ledger: CourierRemittanceLedgerRecord[]) {
-  const records = ledger.filter((record) => record.orderNo === orderNo);
+  const normalizedOrderNo = orderNo.trim().toUpperCase();
+  const records = ledger.filter(
+    (record) => !record.isStandalone && (record.orderNo ?? '').trim().toUpperCase() === normalizedOrderNo,
+  );
   if (!records.length) return undefined;
   const sum = (key: 'expectedCodPoisha' | 'remittedAmountPoisha' | 'shortPaymentPoisha' | 'courierFeeDeductedPoisha') =>
     records.reduce((total, record) => total + record[key], 0);

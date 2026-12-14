@@ -21,6 +21,15 @@ export interface OrderPrintDocumentOptions {
   design?: PdfDesignSettings;
   logoPng?: Uint8Array;
   courierLogoPng?: Uint8Array;
+  /** Reject full documents that cannot honor the physical two-page contract. */
+  requireExactlyTwoPages?: boolean;
+}
+
+export class PrintPageCountError extends Error {
+  constructor(readonly actualPageCount: number) {
+    super(`PRINT_LAYOUT_OVERFLOW: full order document needs ${actualPageCount} pages; exactly 2 A4 pages are allowed. Reduce optional content or review the order data before printing.`);
+    this.name = 'PrintPageCountError';
+  }
 }
 
 export interface OrderPrintDocumentResult {
@@ -54,10 +63,14 @@ export async function buildOrderPrintDocumentPdf(
     for (const page of copied) merged.addPage(page);
   }
 
+  const pageCount = merged.getPageCount();
+  if (options?.requireExactlyTwoPages && includePage2 && pageCount !== 2) {
+    throw new PrintPageCountError(pageCount);
+  }
   const bytes = await merged.save();
   return {
     bytes,
-    pageCount: merged.getPageCount(),
+    pageCount,
     warnings: page1Result.warnings,
     includedPage2: includePage2,
   };

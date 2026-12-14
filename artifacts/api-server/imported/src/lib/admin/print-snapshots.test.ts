@@ -143,10 +143,10 @@ test('packaging updates reject unknown statuses and non-boolean checks', () => {
   assert.equal(service.updateOrderPackaging(marketingManager, 'ORD-9', { status: 'processing' }).success, false);
 });
 
-test('full PDF uses all retained order audit entries and customer PDF excludes them', async () => {
+test('full PDF rejects audit-heavy overflow and customer PDF excludes internal audit data', async () => {
   const { readErpState } = await import('../db/repository');
   const { readAdminStore, writeAdminStore, appendImmutableAuditLog } = await import('./admin-store');
-  const { buildSingleOrderPdf } = await import('./print-v2-service');
+  const { buildSingleOrderPdf, PrintLayoutOverflowError } = await import('./print-v2-service');
   const orderNo = readErpState().orders[0]!.orderNo;
   const admin = readAdminStore();
   for (let index = 0; index < 55; index++) {
@@ -161,13 +161,10 @@ test('full PDF uses all retained order audit entries and customer PDF excludes t
     actionCode: 'OTHER_ORDER_PRIVATE_TEST', targetType: 'order', targetId: 'OTHER-ORDER', summaryBn: 'Other order',
   });
   writeAdminStore(admin);
-  const full = await buildSingleOrderPdf(ctx, orderNo, 'full');
-  const activities = full.document.page2?.activityLog ?? [];
-  assert.equal(activities.filter((event) => event.actionCode.startsWith('ACTIVITY_TEST_')).length, 55);
-  assert.equal(activities[0]?.actionCode, 'ACTIVITY_TEST_54');
-  assert.ok(activities.some((event) => event.actionCode === 'ACTIVITY_TEST_0'));
-  assert.ok(!activities.some((event) => event.actionCode === 'OTHER_ORDER_PRIVATE_TEST'));
-  assert.ok(full.pageCount > 2);
+  await assert.rejects(
+    buildSingleOrderPdf(ctx, orderNo, 'full'),
+    (error: unknown) => error instanceof PrintLayoutOverflowError && error.actualPageCount > 2 && /PRINT_LAYOUT_OVERFLOW/.test(error.message),
+  );
   const customer = await buildSingleOrderPdf(ctx, orderNo, 'customer');
   assert.equal(customer.document.page2, undefined);
   assert.equal(customer.includedPage2, false);
@@ -175,11 +172,11 @@ test('full PDF uses all retained order audit entries and customer PDF excludes t
 
 test('order PDF uses linked remittance records without mixing batch or parcel estimates', async () => {
   const { readErpState } = await import('../db/repository');
-  const { recordManualCourierRemittance, readPhase4BStore, writePhase4BStore } = await import('./phase4b-service');
-  const { buildSingleOrderPdf } = await import('./print-v2-service');
+  const { recordManualCourierRemittance, readPhase4BStore, writePhase4BStore, orderLinkedRemittances, generateOrderPrintSlips } = await import('./phase4b-service');
+  const { summarizePrintedCourierSettlement } = await import('./print-courier-settlement');
   const orderNo = readErpState().orders[0]!.orderNo;
-  const before = await buildSingleOrderPdf(ctx, orderNo, 'full');
-  assert.equal(before.document.page2?.accountingSummary?.actualCourierCostPoisha, null, 'expected COD or parcel status must not imply a recorded fee');
+  const before = generateOrderPrintSlips(ctx, { orderNos: [orderNo], recordPrint: false });
+  assert.equal(before.slips[0]?.internalPart3?.accountingSummary?.actualCourierCostPoisha, null, 'expected COD or parcel status must not imply a recorded fee');
   const first = recordManualCourierRemittance(ctx, {
     isStandalone: false, orderNo, courierProvider: 'steadfast', settlementRef: 'TEST-PART-1',
     paymentChannelBn: 'bank', expectedCodPoisha: 81000, courierFeeDeductedPoisha: 13000,
@@ -197,13 +194,15 @@ test('order PDF uses linked remittance records without mixing batch or parcel es
   const store = readPhase4BStore();
   store.courierRemittanceLedger.unshift({ ...first.record!, id: 'batch-test', settlementRef: 'BATCH-TEST', isStandalone: true, courierFeeDeductedPoisha: 99999, remittedAmountPoisha: 99999 });
   writePhase4BStore(store);
-  const full = await buildSingleOrderPdf(ctx, orderNo, 'full');
-  const page = full.document.page2!;
-  const settlements = page.courierSettlements!;
-  assert.ok(settlements.some((row) => row.reference === 'TEST-PART-1' && row.shortPaymentPoisha === 3000));
-  assert.ok(settlements.some((row) => row.reference === 'TEST-PART-2' && row.remittedPoisha === 3000));
-  assert.ok(!settlements.some((row) => row.reference === 'BATCH-TEST'));
-  assert.equal(page.accountingSummary?.actualCourierCostPoisha, 13000);
+  const after = generateOrderPrintSlips(ctx, { orderNos: [orderNo], recordPrint: false });
+  const internal = after.slips[0]?.internalPart3;
+  assert.equal(internal?.accountingSummary?.actualCourierCostPoisha, 13000);
+  const settlements = orderLinkedRemittances(orderNo, readPhase4BStore().courierRemittanceLedger);
+  assert.ok(settlements.some((row) => row.settlementRef === 'TEST-PART-1' && row.shortPaymentPoisha === 3000));
+  assert.ok(settlements.some((row) => row.settlementRef === 'TEST-PART-2' && row.remittedAmountPoisha === 3000));
+  assert.ok(!settlements.some((row) => row.settlementRef === 'BATCH-TEST'));
+  assert.equal(summarizePrintedCourierSettlement(orderNo, readPhase4BStore().courierRemittanceLedger).feePoisha, 13000);
+  const { buildSingleOrderPdf } = await import('./print-v2-service');
   const customer = await buildSingleOrderPdf(ctx, orderNo, 'customer');
   assert.equal(customer.document.page2, undefined);
 });

@@ -18,6 +18,8 @@ export interface BulkOrderPrintInput {
   batchDate: string; // YYYYMMDD
   batchNumber?: number;
   copy?: PrintDocumentCopy;
+  /** Enforce exactly two A4 pages for each full document. */
+  requireExactlyTwoPages?: boolean;
   /** Optional reprint sequence per order number (2 = _REPRINT-02). */
   reprintSeqByOrderNo?: Record<string, number>;
   design?: PdfDesignSettings;
@@ -96,6 +98,7 @@ export async function buildOrderPrintBulkPdf(
         design: input.design,
         logoPng: input.logoPng,
         courierLogoPng: order.courierLogoPng ?? input.courierLogoPng,
+        requireExactlyTwoPages: input.requireExactlyTwoPages === true && copy === 'full',
       });
       if (result.includedPage2) includedPage2 = true;
       if (!input.separateOnly) {

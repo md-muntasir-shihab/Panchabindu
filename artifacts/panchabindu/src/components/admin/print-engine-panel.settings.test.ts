@@ -108,13 +108,11 @@ test('stored label overrides, table values and custom fields reach the rendered 
   assert.match(html, /value="7\.5"/);
 });
 
-test('queue waits for role-safe loaded slips before exposing packaging actions', () => {
+test('print queue waits for loaded orders and omits the removed warehouse workflow', () => {
   const html = renderPanel('queue');
-  assert.match(html, /প্যাকেজিং ওয়ার্কফ্লো/);
-  assert.match(html, /ORD-TEST-0001/);
-  assert.match(html, /প্যাকেজিং সেভ করুন/);
-  assert.match(html, /পণ্য সংগ্রহ/);
   assert.match(html, /আলাদা PDF ডাউনলোড করুন/);
+  assert.doesNotMatch(html, /ORD-TEST-0001/);
+  assert.doesNotMatch(html, /Warehouse Packing & Quality Checks|প্যাকেজিং ওয়ার্কফ্লো|প্যাকেজিং সেভ করুন/);
   // Progress rows only exist while a download runs; the aria-live region is conditional.
   assert.doesNotMatch(html, /অর্ডারভিত্তিক অগ্রগতি/);
 });

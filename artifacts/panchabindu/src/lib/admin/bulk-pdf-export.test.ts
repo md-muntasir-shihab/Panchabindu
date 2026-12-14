@@ -52,6 +52,17 @@ test('does not accept a ZIP entry belonging to another order', async () => {
   assert.equal(result.failures[0]?.kind, 'uncertain'); assert.equal(result.files.length, 0);
 });
 
+test('two-page overflow is reported as a definite order failure, not an uncertain commit', async () => {
+  const orders = ['O1', 'O2'];
+  const result = await run(orders, async () => new Response(JSON.stringify({
+    type: 'error', code: 'PRINT_LAYOUT_OVERFLOW',
+    failures: orders.map((orderNo) => ({ orderNo, error: 'PRINT_LAYOUT_OVERFLOW: needs 3 pages' })),
+  })));
+  assert.equal(result.generated.length, 0);
+  assert.deepEqual(result.failures.map((failure) => failure.kind), ['failed', 'failed']);
+  assert.match(result.failures[0]!.error, /needs 3 pages/);
+});
+
 test('all failed batch does not prevent next batch', async () => {
   const orders = Array.from({length: 51}, (_, i) => `O${i}`);
   let calls = 0;
