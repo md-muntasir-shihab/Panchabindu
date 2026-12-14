@@ -137,6 +137,10 @@ test('packaging updates reject unknown statuses and non-boolean checks', () => {
       .success,
     false,
   );
+  const packagingManager = { ...ctx, roleSlug: 'packaging_manager' } as typeof ctx;
+  assert.equal(service.updateOrderPackaging(packagingManager, 'ORD-9', { status: 'processing' }).success, true);
+  const marketingManager = { ...ctx, roleSlug: 'marketing_manager' } as typeof ctx;
+  assert.equal(service.updateOrderPackaging(marketingManager, 'ORD-9', { status: 'processing' }).success, false);
 });
 
 test('full PDF uses all retained order audit entries and customer PDF excludes them', async () => {

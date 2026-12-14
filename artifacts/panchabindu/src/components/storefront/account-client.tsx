@@ -80,6 +80,13 @@ type CustomerAccountOrder = PublicOrderTrackingDTO & {
   reviewProducts?: Array<{ slug: string; name: string }>;
   streetAddress?: string;
   landmark?: string | null;
+  paymentTransactions?: Array<{
+    trxId: string;
+    provider: string;
+    amountPoisha: number;
+    status: string;
+    submittedAt: string;
+  }>;
 };
 
 function getAccountOrderStatusMeta(
@@ -1864,6 +1871,43 @@ export function AccountClient({
                                           );
                                         })}
                                       </div>
+
+                                      {/* Customer-owned transaction receipts: never exposed on public tracking or courier data. */}
+                                      <section className="border-t border-border/70 px-4 py-4 sm:px-6" aria-label={locale === 'bn' ? 'লেনদেনের ইতিহাস' : 'Transaction history'}>
+                                        <div className="mb-2 flex items-center justify-between gap-3">
+                                          <h3 className="text-xs font-bold text-ink">{locale === 'bn' ? 'লেনদেনের ইতিহাস' : 'Transaction history'}</h3>
+                                          <span className="text-[10px] font-medium text-muted">{locale === 'bn' ? 'আপনার অ্যাকাউন্টে সীমাবদ্ধ' : 'Private to your account'}</span>
+                                        </div>
+                                        {ord.paymentTransactions?.length ? (
+                                          <ul className="divide-y divide-border rounded-xl border border-border bg-surface/50">
+                                            {ord.paymentTransactions.map((transaction, transactionIndex) => {
+                                              const statusLabel = transaction.status === 'approved'
+                                                ? (locale === 'bn' ? 'অনুমোদিত' : 'Approved')
+                                                : transaction.status === 'rejected'
+                                                  ? (locale === 'bn' ? 'প্রত্যাখ্যাত' : 'Rejected')
+                                                  : transaction.status === 'reversed'
+                                                    ? (locale === 'bn' ? 'রিভার্সড' : 'Reversed')
+                                                    : transaction.status === 'under_review'
+                                                      ? (locale === 'bn' ? 'যাচাই চলছে' : 'Under review')
+                                                      : (locale === 'bn' ? 'যাচাই বাকি' : 'Pending review');
+                                              return (
+                                                <li key={`${transaction.trxId}-${transactionIndex}`} className="flex flex-wrap items-center justify-between gap-2 p-3">
+                                                  <div className="min-w-0 space-y-1">
+                                                    <p className="text-[11px] text-muted">{formatLocaleDateTime(transaction.submittedAt, locale)} · {transaction.provider.toUpperCase()}</p>
+                                                    <p className="break-all font-mono text-xs font-semibold text-ink">TrxID: {transaction.trxId}</p>
+                                                  </div>
+                                                  <div className="flex items-center gap-2">
+                                                    <span className="font-display text-sm font-bold tabular-nums text-ink">{formatPoishaToBdt(transaction.amountPoisha, locale)}</span>
+                                                    <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${transaction.status === 'approved' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200' : transaction.status === 'rejected' ? 'bg-danger/10 text-danger' : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200'}`}>{statusLabel}</span>
+                                                  </div>
+                                                </li>
+                                              );
+                                            })}
+                                          </ul>
+                                        ) : (
+                                          <p className="rounded-xl border border-dashed border-border px-3 py-2 text-xs text-muted">{locale === 'bn' ? 'এখনো কোনো মোবাইল ফাইন্যান্স লেনদেন জমা হয়নি।' : 'No mobile-finance transaction has been submitted yet.'}</p>
+                                        )}
+                                      </section>
 
                                       {/* Quiet Financial & Delivery Strip */}
                                       <div className="px-4 sm:px-6 py-2.5 bg-surface/35 border-t border-border/70 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted">

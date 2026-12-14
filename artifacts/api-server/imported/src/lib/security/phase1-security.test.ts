@@ -45,6 +45,8 @@ import {
 import {
   createStorefrontOrder,
   getPublicOrderTrackingByToken,
+  getAuthenticatedCustomerOrdersByPhone,
+  readErpState,
   submitManualBkashPayment,
 } from '../db/repository';
 import { reviewManualBkashSubmission } from '../finance/manual-bkash-review';
@@ -400,6 +402,13 @@ test('Phase 1 Security 4.3 & 4.7: Manual bKash Financial Safety, Over-Balance Gu
   const trackBeforeApprove = getPublicOrderTrackingByToken(
     orderRes.order!.secureTrackingToken
   );
+  assert.equal('paymentTransactions' in (trackBeforeApprove.order ?? {}), false);
+  const persistedCustomerPhone = readErpState().orders.find((order) => order.orderNo === orderRes.order!.orderNo)!.customerPhone;
+  const customerOrder = getAuthenticatedCustomerOrdersByPhone(persistedCustomerPhone)
+    .find((order) => order.orderNo === orderRes.order!.orderNo);
+  assert.equal(customerOrder?.paymentTransactions[0]?.trxId, validTrx);
+  assert.equal(customerOrder?.paymentTransactions[0]?.amountPoisha, 10000);
+  assert.ok(customerOrder?.paymentTransactions[0]?.submittedAt);
   assert.equal(trackBeforeApprove.order?.advancePaidPoisha, 0);
   assert.equal(
     trackBeforeApprove.order?.codCollectablePoisha,

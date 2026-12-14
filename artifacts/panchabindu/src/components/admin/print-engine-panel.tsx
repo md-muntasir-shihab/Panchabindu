@@ -22,7 +22,6 @@ import {
   Scissors,
   Sliders,
   AlertTriangle,
-  CheckSquare,
   RefreshCw,
   Search,
   ArrowUpDown,
@@ -37,6 +36,8 @@ import type {
   OrderPrintSlipBundle,
   PrintTemplateConfig,
 } from '@/lib/admin/phase4b-service';
+import type { OrderPackagingRecord } from '@/types/domain';
+export type PackagingRecordUI = OrderPackagingRecord;
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatPrintAddress } from '@/lib/admin/print-address';
 import type { PublicSafeSiteSettingsDTO } from '@/lib/db/repository';
@@ -148,44 +149,6 @@ export interface PdfDesignConfigUI {
   vatOnMarginBps: number;
 }
 
-export interface PackagingRecordUI {
-  orderNo: string;
-  status: 'pending' | 'processing' | 'packed' | 'ready_for_dispatch' | 'shipped';
-  productCollected: boolean;
-  quantityVerified: boolean;
-  variantVerified: boolean;
-  qualityChecked: boolean;
-  accessoriesIncluded: boolean;
-  customerNotesChecked: boolean;
-  invoiceIncluded: boolean;
-  packagingCompleted: boolean;
-  finalInspection: boolean;
-  packingOfficerUsername?: string | null;
-  qcReviewerUsername?: string | null;
-  financialReviewerUsername?: string | null;
-  noteBn?: string;
-  updatedAt: string;
-}
-
-const PACKAGING_CHECKS: Array<{ key: keyof PackagingRecordUI; labelBn: string; labelEn: string }> = [
-  { key: 'productCollected', labelBn: 'পণ্য সংগ্রহ', labelEn: 'Product collected' },
-  { key: 'quantityVerified', labelBn: 'পরিমাণ যাচাই', labelEn: 'Quantity verified' },
-  { key: 'variantVerified', labelBn: 'ভ্যারিয়েন্ট যাচাই', labelEn: 'Variant verified' },
-  { key: 'qualityChecked', labelBn: 'কোয়ালিটি চেক', labelEn: 'Quality checked' },
-  { key: 'accessoriesIncluded', labelBn: 'অ্যাকসেসরিজ', labelEn: 'Accessories included' },
-  { key: 'customerNotesChecked', labelBn: 'গ্রাহক নোট যাচাই', labelEn: 'Customer notes checked' },
-  { key: 'invoiceIncluded', labelBn: 'ইনভয়েস অন্তর্ভুক্ত', labelEn: 'Invoice included' },
-  { key: 'packagingCompleted', labelBn: 'প্যাকেজিং সম্পন্ন', labelEn: 'Packaging completed' },
-  { key: 'finalInspection', labelBn: 'চূড়ান্ত পরিদর্শন', labelEn: 'Final inspection' },
-];
-
-const PACKAGING_STATUS_OPTIONS: Array<{ value: PackagingRecordUI['status']; labelBn: string }> = [
-  { value: 'pending', labelBn: 'অপেক্ষমাণ' },
-  { value: 'processing', labelBn: 'প্রসেসিং' },
-  { value: 'packed', labelBn: 'প্যাকড' },
-  { value: 'ready_for_dispatch', labelBn: 'ডিসপ্যাচের জন্য প্রস্তুত' },
-  { value: 'shipped', labelBn: 'শিপড' },
-];
 
 export interface CourierConfigUI {
   provider: string;
@@ -1275,7 +1238,7 @@ export function PrintableSlipsDocument({
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
                     {printConfig.checklistItemsBn.filter((chk) => chk.trim()).map((chk, idx) => (
                       <span key={idx} className="inline-flex items-center gap-1 text-ink font-medium">
-                        <CheckSquare className="w-2.5 h-2.5 text-ink shrink-0" aria-hidden="true" />
+                        <span className="inline-block size-2.5 shrink-0 border border-ink" aria-hidden="true" />
                         <span>{chk}</span>
                       </span>
                     ))}
@@ -1318,7 +1281,6 @@ export interface PrintEnginePanelProps {
   initialPrintConfig: PrintTemplateConfig;
   initialPrintDesign?: PdfDesignConfigDTO;
   initialCourierConfigs?: CourierConfigUI[];
-  initialPackagingRecords?: PackagingRecordUI[];
   siteSettings: PublicSafeSiteSettingsDTO;
   onRefreshWorkspace: () => Promise<void>;
   onOpenOrder?: (orderNo: string) => void;
@@ -1389,7 +1351,6 @@ export function PrintEnginePanel({
   initialPrintConfig,
   initialPrintDesign,
   initialCourierConfigs,
-  initialPackagingRecords,
   siteSettings,
   onRefreshWorkspace,
   onOpenOrder,
@@ -1450,8 +1411,6 @@ export function PrintEnginePanel({
   const [pdfProgress, setPdfProgress] = React.useState<
     Array<{ orderNo: string; status: 'queued' | 'rendering' | 'done' | 'failed'; error?: string }>
   >([]);
-  const [packagingDrafts, setPackagingDrafts] = React.useState<Record<string, PackagingRecordUI>>({});
-  const [savingPackaging, setSavingPackaging] = React.useState(false);
   const [slips, setSlips] = React.useState<OrderPrintSlipBundle[]>([]);
   const [loadingSlips, setLoadingSlips] = React.useState(false);
   const [feedback, setFeedback] = React.useState<{
@@ -1848,84 +1807,6 @@ export function PrintEnginePanel({
     } finally { setDownloadingPdf(false); }
   };
 
-  // Packaging checklist for the first selected order (packaging staff use this too).
-  // Packaging work can start before the slower print-slip fetch finishes: any order the admin
-  // already selected and can see is a valid target, but a filtered-out order never is.
-  const packagingTarget =
-    activeSlipsToPrint[0]?.orderNo ??
-    (slips.length === 0 ? retainAvailablePrintSelection(selectedOrderNos, availableOrderNos)[0] ?? '' : '');
-  const storedPackaging =
-    packagingDrafts[packagingTarget] ??
-    initialPackagingRecords?.find((record) => record.orderNo === packagingTarget);
-  const packagingForm: PackagingRecordUI = storedPackaging ?? {
-    orderNo: packagingTarget,
-    status: 'pending',
-    productCollected: false,
-    quantityVerified: false,
-    variantVerified: false,
-    qualityChecked: false,
-    accessoriesIncluded: false,
-    customerNotesChecked: false,
-    invoiceIncluded: false,
-    packagingCompleted: false,
-    finalInspection: false,
-    updatedAt: '',
-  };
-
-  const patchPackaging = (patch: Partial<PackagingRecordUI>) => {
-    if (!packagingTarget) return;
-    setPackagingDrafts((drafts) => ({
-      ...drafts,
-      [packagingTarget]: { ...packagingForm, ...patch, orderNo: packagingTarget },
-    }));
-  };
-
-  const handleSavePackaging = async () => {
-    if (savingPackaging || !packagingTarget) return;
-    setFeedback(null);
-    setSavingPackaging(true);
-    try {
-      const res = await fetch('/api/admin/workspace', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          operation: 'update_order_packaging',
-          orderNo: packagingTarget,
-          patch: {
-            status: packagingForm.status,
-            productCollected: packagingForm.productCollected,
-            quantityVerified: packagingForm.quantityVerified,
-            variantVerified: packagingForm.variantVerified,
-            qualityChecked: packagingForm.qualityChecked,
-            accessoriesIncluded: packagingForm.accessoriesIncluded,
-            customerNotesChecked: packagingForm.customerNotesChecked,
-            invoiceIncluded: packagingForm.invoiceIncluded,
-            packagingCompleted: packagingForm.packagingCompleted,
-            finalInspection: packagingForm.finalInspection,
-          },
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(
-          data.errorBn || (bn ? 'প্যাকেজিং সেভ করা সম্ভব হয়নি।' : 'Could not save the packaging state.'),
-        );
-      }
-      setFeedback({
-        type: 'success',
-        message: bn ? 'প্যাকেজিং অবস্থা সেভ হয়েছে।' : 'Packaging state saved.',
-      });
-      await onRefreshWorkspace();
-    } catch (error) {
-      setFeedback({
-        type: 'error',
-        message: error instanceof Error ? error.message : bn ? 'সংযোগ ব্যর্থ হয়েছে।' : 'Connection failed.',
-      });
-    } finally {
-      setSavingPackaging(false);
-    }
-  };
-
   const handleSelectAll = () => {
     const allFilteredNos = filteredAndSortedSlips.map((s) => s.orderNo);
     setSelectedOrderNos(allFilteredNos);
@@ -2278,70 +2159,6 @@ export function PrintEnginePanel({
               </div>
             )}
           </Card>
-
-          {packagingTarget && (
-            <Card surface="bg" padding="md" className="space-y-3 print:hidden">
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-2">
-                <div>
-                  <h2 className="text-sm font-bold text-ink flex items-center gap-2">
-                    <CheckSquare className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
-                    {bn ? 'প্যাকেজিং ওয়ার্কফ্লো' : 'Packaging workflow'}
-                  </h2>
-                  <p className="mt-1 text-xs text-muted">
-                    {bn ? 'নির্বাচিত প্রথম অর্ডার: ' : 'First selected order: '}
-                    <span className="font-mono">{packagingTarget}</span>
-                  </p>
-                </div>
-                <label className="text-sm font-medium text-ink">
-                  {bn ? 'অবস্থা' : 'Status'}
-                  <select
-                    className="block w-full mt-1 min-h-[44px] lg:min-h-[38px] text-base lg:text-sm border border-border rounded-[var(--radius-sm)] p-2 bg-bg text-ink"
-                    value={packagingForm.status}
-                    onChange={(e) =>
-                      patchPackaging({ status: e.target.value as PackagingRecordUI['status'] })
-                    }
-                  >
-                    {PACKAGING_STATUS_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {bn ? option.labelBn : option.value}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2 text-sm text-ink">
-                {PACKAGING_CHECKS.map((check) => (
-                  <label key={String(check.key)} className="flex items-center gap-2 min-h-[44px]">
-                    <input
-                      type="checkbox"
-                      className="h-5 w-5"
-                      checked={Boolean(packagingForm[check.key])}
-                      onChange={(e) => patchPackaging({ [check.key]: e.target.checked })}
-                    />
-                    {bn ? check.labelBn : check.labelEn}
-                  </label>
-                ))}
-              </div>
-              <div className="flex justify-end pt-2 border-t border-border">
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="md"
-                  onClick={handleSavePackaging}
-                  disabled={savingPackaging}
-                  className="min-h-[44px] lg:min-h-[38px]"
-                >
-                  {savingPackaging
-                    ? bn
-                      ? 'সেভ হচ্ছে…'
-                      : 'Saving…'
-                    : bn
-                    ? 'প্যাকেজিং সেভ করুন'
-                    : 'Save packaging'}
-                </Button>
-              </div>
-            </Card>
-          )}
 
           {/* Controls Bar: Search, Sort, Filter, Mode & Action Buttons */}
           <div className="print:hidden space-y-3">

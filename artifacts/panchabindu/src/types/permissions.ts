@@ -20,6 +20,7 @@ export type PermissionModuleKey =
   | 'today_screen'
   | 'orders'
   | 'print_engine'
+  | 'packaging'
   | 'couriers'
   | 'vendors'
   | 'vendor_ledger'
@@ -270,6 +271,7 @@ export const DEFAULT_ROLE_MODULE_PERMISSIONS: Record<
     today_screen: { read: true, create: true, update: true, delete: true },
     orders: { read: true, create: true, update: true, delete: true },
     print_engine: { read: true, create: true, update: true, delete: true },
+    packaging: { read: true, create: true, update: true, delete: false },
     couriers: { read: true, create: true, update: true, delete: true },
     vendors: { read: true, create: true, update: true, delete: true },
     vendor_ledger: { read: true, create: true, update: true, delete: true },
@@ -290,6 +292,7 @@ export const DEFAULT_ROLE_MODULE_PERMISSIONS: Record<
     today_screen: { read: true, create: false, update: false, delete: false },
     orders: { read: true, create: false, update: false, delete: false },
     print_engine: { read: true, create: true, update: false, delete: false },
+    packaging: { read: false, create: false, update: false, delete: false },
     couriers: { read: false, create: false, update: false, delete: false },
     vendors: { read: true, create: false, update: false, delete: false },
     vendor_ledger: { read: true, create: false, update: false, delete: false },
@@ -310,6 +313,7 @@ export const DEFAULT_ROLE_MODULE_PERMISSIONS: Record<
     today_screen: { read: true, create: true, update: true, delete: false },
     orders: { read: true, create: true, update: true, delete: false },
     print_engine: { read: true, create: false, update: false, delete: false },
+    packaging: { read: false, create: false, update: false, delete: false },
     couriers: { read: true, create: false, update: false, delete: false },
     vendors: { read: false, create: false, update: false, delete: false },
     vendor_ledger: { read: false, create: false, update: false, delete: false },
@@ -330,6 +334,7 @@ export const DEFAULT_ROLE_MODULE_PERMISSIONS: Record<
     today_screen: { read: true, create: false, update: true, delete: false },
     orders: { read: true, create: false, update: true, delete: false },
     print_engine: { read: true, create: true, update: false, delete: false },
+    packaging: { read: true, create: false, update: true, delete: false },
     couriers: { read: true, create: true, update: true, delete: false },
     vendors: { read: false, create: false, update: false, delete: false },
     vendor_ledger: { read: false, create: false, update: false, delete: false },

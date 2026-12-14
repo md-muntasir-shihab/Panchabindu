@@ -67,6 +67,7 @@ import {
   KeyRound,
   LayoutDashboard,
   Package,
+  PackageCheck,
   Store,
   Printer,
   TrendingUp,
@@ -112,7 +113,8 @@ import type {
   VendorPayoutRequestRecord,
   VendorProfileRecord,
 } from '@/lib/admin/phase4b-service';
-import type { PdfDesignConfigDTO, CourierConfigUI, PackagingRecordUI } from './print-engine-panel';
+import type { PdfDesignConfigDTO, CourierConfigUI } from './print-engine-panel';
+import type { OrderPackagingRecord } from '@/types/domain';
 import type {
   AutomationExecutionLogRecord,
   AutomationRuleRecord,
@@ -168,6 +170,9 @@ import { OperationalHelpModal } from './operational-help-modal';
 import { AdminNotificationCenter } from './admin-notification-center';
 const PrintEnginePanel = lazyWithRetry(() =>
   import('./print-engine-panel').then((m) => ({ default: m.PrintEnginePanel })),
+);
+const PackagingWorkflowPanel = lazyWithRetry(() =>
+  import('./packaging-workflow-panel').then((m) => ({ default: m.PackagingWorkflowPanel })),
 );
 const CrmContactsPanel = lazyWithRetry(() =>
   import('./crm-contacts-panel').then((m) => ({ default: m.CrmContactsPanel })),
@@ -255,6 +260,13 @@ type EnrichedOrderRow = Partial<OrderGridRowDTO> & {
     | 'call_back_requested';
   callStatusNote?: string;
   internalStaffNote?: string;
+  paymentTransactions?: Array<{
+    trxId: string;
+    provider: 'bkash' | 'nagad' | 'rocket';
+    amountPoisha: number;
+    status: string;
+    submittedAt: string;
+  }>;
   items?: Array<{
     productId: string;
     variantId: string;
@@ -295,7 +307,7 @@ interface WorkspaceSnapshotResponse {
   printConfig?: PrintTemplateConfig;
   printConfigV2?: PdfDesignConfigDTO;
   courierConfigs?: CourierConfigUI[];
-  orderPackagingRecords?: PackagingRecordUI[];
+  orderPackagingRecords?: OrderPackagingRecord[];
   districtRates?: DistrictRateOverrideRecord[];
   courier360?: Courier360ProviderSummary[];
   manualCourierParcels?: ManualCourierParcelRecord[];
@@ -400,7 +412,7 @@ function getOrderStatusUrl(order: Partial<OrderGridRowDTO>): string {
 // happens on the original items, not on these presentation groups.
 const ADMIN_NAV_GROUPS: Array<{ id: string; bn: string; en: string; keys: AdminTabKey[] }> = [
   { id: 'overview', bn: 'ওভারভিউ', en: 'Overview', keys: ['dashboard'] },
-  { id: 'orders', bn: 'অর্ডার ও ডেলিভারি', en: 'Orders & Delivery', keys: ['orders_grid', 'smart_order_entry', 'courier_360', 'print_engine'] },
+  { id: 'orders', bn: 'অর্ডার ও ডেলিভারি', en: 'Orders & Delivery', keys: ['orders_grid', 'smart_order_entry', 'courier_360', 'packaging', 'print_engine'] },
   { id: 'catalog', bn: 'পণ্য ও ক্যাটালগ', en: 'Products & Catalog', keys: ['product_studio'] },
   { id: 'vendors', bn: 'ভেন্ডরস', en: 'Vendors', keys: ['vendors'] },
   { id: 'finance', bn: 'ফাইন্যান্স', en: 'Finance', keys: ['finance_product360'] },
@@ -2563,6 +2575,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     snapshot?.product360
   );
 
+  const packagingPermission = snapshot.activeRole?.permissions?.packaging;
+  const canReadPackaging = isSuperAdmin || (packagingPermission
+    ? packagingPermission.canRead
+    : currentUser.roleSlug === 'packaging_manager');
+  const canUpdatePackaging = isSuperAdmin || (packagingPermission
+    ? packagingPermission.canUpdate
+    : currentUser.roleSlug === 'packaging_manager');
+
   const NAV_SECTIONS: Array<{
     groupLabelBn: string;
     groupLabelEn: string;
@@ -2712,6 +2732,17 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           fullLabelEn: 'Courier 360, Manifest & Rates',
           icon: <Truck className="w-4 h-4 shrink-0" aria-hidden="true" />,
           hidden: isVendor,
+        },
+        {
+          key: 'packaging',
+          labelBn: 'প্যাকেজিং ও QC',
+          labelEn: 'Packaging & QC',
+          fullLabelBn: 'ওয়্যারহাউস প্যাকিং ও কোয়ালিটি চেক',
+          fullLabelEn: 'Warehouse Packing & Quality Checks',
+          icon: <PackageCheck className="w-4 h-4 shrink-0" aria-hidden="true" />,
+          hidden: !canReadPackaging,
+          badge: snapshot.orderPackagingRecords?.filter((record) => record.status !== 'shipped').length || undefined,
+          badgeStatus: 'warning',
         },
       ],
     },
@@ -4323,6 +4354,32 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           </React.Suspense>
         )}
 
+        {activeTab === 'packaging' && canReadPackaging && (
+          <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
+            <PackagingWorkflowPanel
+              locale={locale}
+              orders={orders.filter((order) => order.orderNo && order.createdAt).map((order) => ({
+                orderNo: order.orderNo!,
+                customerName: order.customerName || '',
+                createdAt: order.createdAt!,
+                status: String(order.status || ''),
+                districtNameBn: order.districtNameBn,
+                upazilaNameBn: order.upazilaNameBn,
+                customerNote: order.customerNote,
+                items: (order.items ?? []).map((item) => ({
+                  productNameBn: item.productNameBn,
+                  variantTitleBn: item.variantTitleBn,
+                  publicSku: item.publicSku,
+                  quantity: item.quantity,
+                })),
+              }))}
+              initialPackagingRecords={snapshot.orderPackagingRecords ?? []}
+              canUpdate={canUpdatePackaging}
+              onRefreshWorkspace={fetchWorkspace}
+            />
+          </React.Suspense>
+        )}
+
         {/* ==================================================================
             TAB 5: PHASE 4B — A4 ORDER PRINT ENGINE (MODULE B & O)
            ================================================================== */}
@@ -4337,7 +4394,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             initialPrintConfig={snapshot.printConfig}
             initialPrintDesign={snapshot.printConfigV2}
             initialCourierConfigs={snapshot.courierConfigs}
-            initialPackagingRecords={snapshot.orderPackagingRecords}
             siteSettings={siteSettings}
             onRefreshWorkspace={fetchWorkspace}
             onOpenOrder={(orderNo) => setDetailsSheetState({ orderNo, initialFocus: 'top' })}

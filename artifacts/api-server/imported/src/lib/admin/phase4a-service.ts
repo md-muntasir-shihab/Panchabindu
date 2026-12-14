@@ -424,6 +424,13 @@ export function getSanitizedOrdersForActor(
       unitSalePricePoisha: Poisha;
       lineSubtotalPoisha: Poisha;
     }>;
+    paymentTransactions?: Array<{
+      trxId: string;
+      provider: 'bkash' | 'nagad' | 'rocket';
+      amountPoisha: Poisha;
+      status: string;
+      submittedAt: string;
+    }>;
   }
 > {
   const erpState = readErpState();
@@ -559,6 +566,18 @@ export function getSanitizedOrdersForActor(
       addressOverrideReason: meta.addressOverrideReason ?? null,
       duplicateOverrideReason: meta.duplicateOverrideReason ?? null,
       items: orderItems,
+      ...(ctx.roleSlug !== 'vendor' && hasModulePermission(ctx, 'finance', 'read') ? {
+        paymentTransactions: (erpState.manualBkashSubmissions ?? [])
+          .filter((submission) => submission.orderNo === ord.orderNo)
+          .map((submission) => ({
+            trxId: submission.trxId,
+            provider: submission.provider ?? 'bkash',
+            amountPoisha: submission.submittedAmountPoisha,
+            status: submission.status,
+            submittedAt: submission.submittedAt,
+          }))
+          .sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt)),
+      } : {}),
     };
 
     const sanitized = sanitizeRecordForRole(enriched, ctx.roleSlug, {
@@ -579,6 +598,13 @@ export function getSanitizedOrdersForActor(
         quantity: number;
         unitSalePricePoisha: Poisha;
         lineSubtotalPoisha: Poisha;
+      }>;
+      paymentTransactions?: Array<{
+        trxId: string;
+        provider: 'bkash' | 'nagad' | 'rocket';
+        amountPoisha: Poisha;
+        status: string;
+        submittedAt: string;
       }>;
     };
   });
