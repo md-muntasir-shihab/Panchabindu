@@ -27,7 +27,7 @@ test('footer paints above the animated storefront background and shop count has 
       // pointer-events-none WebGL layer previously painted over a visible footer.
       const screen=await page.screenshot();
       const pixel=await sharp(screen).extract({left:width-10,top:Math.floor(box.y)+8,width:1,height:1}).removeAlpha().raw().toBuffer();
-      assert.deepEqual([...pixel],[244,246,239]);
+      assert.deepEqual([...pixel],[18,46,34]);
       await page.goto(`${server.baseUrl}/shop`);
       await page.locator('.shop-catalog__hero-stat').waitFor();
       assert.equal(await page.locator('.shop-catalog__ornament').count(),0);

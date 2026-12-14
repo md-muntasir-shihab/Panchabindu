@@ -107,13 +107,13 @@ test('autoplay continues on mouse hover and the navigation chrome is absent', ()
   assert.match(carousel, /tabIndex=\{0\}/);
 });
 
-test('the action has a fixed separate slot and the admin validates landscape ratio and size upload', () => {
+test('the action has a fixed separate slot and the admin accepts varied image ratios with a recommended size', () => {
   const admin = fs.readFileSync(path.join(root, 'artifacts/panchabindu/src/components/admin/storefront-content-panel.tsx'), 'utf8');
   const route = fs.readFileSync(path.join(root, 'artifacts/api-server/imported/app/api/admin/brand-media/route.ts'), 'utf8');
   assert.match(styles, /\.hero-carousel \.hero-cta \{ flex: none; margin-top: auto;/);
-  assert.match(admin, /validateHeroDimensions\(dimensions\.width, dimensions\.height\)/);
+  assert.match(admin, /dimensions\.width < 32/);
   assert.match(admin, /form\.set\('purpose', 'hero'\)/);
   assert.match(admin, /১৬০০ × ৯০০ \(১৬:৯\) ফ্রেমে পূর্ণভাবে ফিট করা হয়/);
-  assert.match(admin, /Direct URLs are not size-checked/);
+  assert.match(admin, /Direct URLs and previously saved images are not reprocessed/);
   assert.match(route, /processHeroImage/);
 });

@@ -1,5 +1,6 @@
 'use client';
 import { StorefrontContentPanel } from './storefront-content-panel';
+import './control-center.css';
 import { localizedField } from '@/lib/i18n/ui-text';
 
 import { LocalizedText } from '@/components/ui/localized-text';
@@ -24,7 +25,6 @@ import {
   Lock,
   Mail,
   Palette,
-  Sliders,
   Database,
   Clock3,
 } from 'lucide-react';
@@ -503,21 +503,12 @@ export function SuperAdminControlCenterPanel({
   const configuredCredCount = maskedCredentials.filter((c) => c.isConfigured).length;
 
   return (
-    <section className="space-y-5 pb-6 scroll-mt-24">
+    <section className="control-center space-y-5 pb-6 scroll-mt-24">
       {/* 1. Executive Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border pb-4">
+      <div className="control-center__intro flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-[var(--radius-md)] border border-border bg-surface flex items-center justify-center shrink-0">
-            <Sliders className="w-5 h-5 text-ink" aria-hidden="true" />
-          </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg sm:text-xl font-bold text-ink tracking-tight">
-                {t(
-                  'স্টোর ডিজাইন, কনটেন্ট ও কন্ট্রোল সেন্টার',
-                  'Store Design, Content & Control Center'
-                )}
-              </h1>
               <FunctionInfoBadge
                 locale={locale}
                 titleBn="স্টোর ডিজাইন, ব্র্যান্ডিং, ক্রেডেনশিয়াল ভল্ট ও ব্যাকআপ কন্ট্রোল সেন্টার"
@@ -558,7 +549,7 @@ export function SuperAdminControlCenterPanel({
       </div>
 
       {/* 2. Control Center Status KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="control-center__stats grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="p-4 border border-border rounded-[var(--radius-md)] bg-surface space-y-1">
           <span className="text-xs text-muted">{t('স্টোরফ্রন্ট অবস্থা', 'Storefront Status')}</span>
           <p
@@ -645,7 +636,7 @@ export function SuperAdminControlCenterPanel({
       <div
         role="tablist"
         aria-label={t('কন্ট্রোল সেন্টার সেকশন', 'Control center sections')}
-        className="border-b border-border flex items-center gap-1 overflow-x-auto"
+        className="control-center__tabs flex items-center gap-2 overflow-x-auto"
       >
         {(
           [
@@ -684,10 +675,8 @@ export function SuperAdminControlCenterPanel({
               role="tab"
               aria-selected={active}
               onClick={() => setControlSubTab(tab.key)}
-              className={`min-h-[44px] px-3.5 py-2 text-xs whitespace-nowrap shrink-0 border-b-2 -mb-px transition-colors cursor-pointer inline-flex items-center gap-2 ${
-                active
-                  ? 'border-ink text-ink font-semibold'
-                  : 'border-transparent text-muted hover:text-ink font-medium'
+              className={`control-center__tab min-h-[44px] px-4 py-2 text-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-2 ${
+                active ? 'is-active font-semibold' : 'text-muted font-medium'
               }`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />

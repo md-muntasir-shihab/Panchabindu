@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { CATEGORY_IMAGE_SPEC, HERO_IMAGE_SPEC, PRODUCT_IMAGE_SPEC, precheckProductImage, validateHeroDimensions } from './product-image-precheck';
+import { CATEGORY_IMAGE_SPEC, HERO_IMAGE_SPEC, PRODUCT_IMAGE_SPEC, precheckProductImage } from './product-image-precheck';
 
 export async function processProductImage(bytes: Uint8Array, name: string, mime: string) {
   const precheck = precheckProductImage({ filename: name, declaredMime: mime, sizeBytes: bytes.byteLength, header: bytes.subarray(0, 16) });
@@ -47,7 +47,31 @@ export async function processCategoryImage(bytes: Uint8Array, name: string, mime
   return { bytes: data, width: info.width, height: info.height, mime: 'image/webp' as const };
 }
 
-/** Hero uploads validate landscape size & ratio, then auto-fill the 1600 × 900 (16:9) frame edge-to-edge without empty bars. */
+/** Remove symmetric near-black letterbox bars only when both edges have clear bands.
+ * The deliberately conservative check avoids treating normal dark photos as bars. */
+async function heroLetterboxCrop(oriented: ReturnType<typeof sharp>, width: number, height: number) {
+  const sampleWidth = 200, sampleHeight = 200;
+  const sample = await oriented.clone().resize(sampleWidth, sampleHeight, { fit: 'fill' })
+    .flatten({ background: '#ffffff' }).toColourspace('srgb').removeAlpha().raw().toBuffer();
+  const darkRow = (y: number) => {
+    let dark = 0;
+    for (let x = 0; x < sampleWidth; x++) {
+      const i = (y * sampleWidth + x) * 3;
+      if (sample[i] <= 18 && sample[i + 1] <= 18 && sample[i + 2] <= 18) dark++;
+    }
+    return dark >= sampleWidth * 0.99;
+  };
+  let top = 0, bottom = 0;
+  while (top < sampleHeight / 5 && darkRow(top)) top++;
+  while (bottom < sampleHeight / 5 && darkRow(sampleHeight - 1 - bottom)) bottom++;
+  // Require noticeable, similarly sized bars on both edges and non-black content.
+  if (top < 3 || bottom < 3 || Math.abs(top - bottom) > Math.max(2, Math.min(top, bottom) * 0.25) || darkRow(Math.floor(sampleHeight / 2))) return null;
+  const cutTop = Math.floor(top * height / sampleHeight);
+  const cutBottom = Math.floor(bottom * height / sampleHeight);
+  return { left: 0, top: cutTop, width, height: height - cutTop - cutBottom };
+}
+
+/** Valid photos of any orientation fill the 1600 × 900 frame; excess edges may be cropped. */
 export async function processHeroImage(bytes: Uint8Array, name: string, mime: string) {
   const precheck = precheckProductImage({ filename: name, declaredMime: mime, sizeBytes: bytes.byteLength, header: bytes.subarray(0, 16) });
   if (!precheck.ok) throw new Error('INVALID_IMAGE');
@@ -56,15 +80,14 @@ export async function processHeroImage(bytes: Uint8Array, name: string, mime: st
   const swapped = (metadata.orientation ?? 1) >= 5 && (metadata.orientation ?? 1) <= 8;
   const width = swapped ? metadata.height : metadata.width;
   const height = swapped ? metadata.width : metadata.height;
-  if (!width || !height || (metadata.pages ?? 1) !== 1) {
+  if (!width || !height || width < 32 || height < 32 || (metadata.pages ?? 1) !== 1) {
     throw new Error('INVALID_HERO_DIMENSIONS');
   }
-  const validation = validateHeroDimensions(width, height);
-  if (!validation.ok) {
-    throw new Error('INVALID_HERO_DIMENSIONS');
-  }
-  const { data, info } = await image
-    .rotate()
+  const preferredRatioMatch = Math.abs(width / height - HERO_IMAGE_SPEC.preferredRatio) <= 0.08;
+  const preferredSizeMatch = width >= HERO_IMAGE_SPEC.preferredWidth && height >= HERO_IMAGE_SPEC.preferredHeight;
+  const oriented = image.rotate();
+  const crop = await heroLetterboxCrop(oriented, width, height);
+  const { data, info } = await (crop ? oriented.extract(crop) : oriented)
     .flatten({ background: '#172b22' })
     .resize({
       width: HERO_IMAGE_SPEC.preferredWidth,
@@ -80,8 +103,8 @@ export async function processHeroImage(bytes: Uint8Array, name: string, mime: st
     height: info.height,
     sourceWidth: width,
     sourceHeight: height,
-    preferredRatioMatch: validation.preferredRatioMatch,
-    preferredSizeMatch: validation.preferredSizeMatch,
+    preferredRatioMatch,
+    preferredSizeMatch,
     mime: 'image/webp' as const,
   };
 }

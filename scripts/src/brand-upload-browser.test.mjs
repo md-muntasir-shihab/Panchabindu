@@ -19,6 +19,12 @@ test('logo and favicon uploads are labelled, sent with their own purposes and sa
     assert.match(await section.innerText(),/800 × 300|৮০০ × ৩০০/);
     assert.match(await section.innerText(),/512 × 512|৫১২ × ৫১২/);
     assert.match(await section.innerText(),/32–200|৩২–২০০/);
+    for (const [id, size] of [['logoUrl','800 × 300 px'],['faviconUrl','512 × 512 px']]) {
+      const field=section.locator(`#store-storefront-${id}`).locator('xpath=..');
+      assert.equal(await field.locator(`#store-storefront-${id}-guide`).isVisible(), true);
+      assert.match(await field.locator(`#store-storefront-${id}-guide`).innerText(),new RegExp(size));
+      assert.equal(await field.locator('input[type=file]').getAttribute('aria-describedby'), `store-storefront-${id}-guide`);
+    }
     const calls=[];
     await page.route('**/api/admin/brand-media',async route=>{
       const body=route.request().postData(); const purpose=/name="purpose"\r\n\r\n(\w+)/.exec(body)?.[1]; calls.push(purpose);

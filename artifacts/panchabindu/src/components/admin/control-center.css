@@ -1,0 +1,38 @@
+/* Scoped to the control center: reuse theme tokens in both light and dark modes. */
+.control-center { min-width: 0; }
+.control-center__intro {
+  padding: 1.15rem 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: 1rem;
+  background: linear-gradient(115deg, color-mix(in srgb, var(--store-accent) 9%, var(--color-surface)), var(--color-surface) 70%);
+}
+.control-center__intro p { line-height: 1.7; }
+.control-center__stats > div {
+  min-width: 0;
+  border-radius: 1rem;
+  box-shadow: 0 5px 20px color-mix(in srgb, var(--color-ink) 4%, transparent);
+}
+.control-center__stats p { overflow-wrap: anywhere; }
+.control-center__tabs {
+  padding: .4rem;
+  border: 1px solid var(--color-border);
+  border-radius: 1rem;
+  background: var(--color-surface);
+  scrollbar-width: thin;
+}
+.control-center__tab { border-radius: .7rem; }
+.control-center__tab:hover { background: var(--color-bg); color: var(--color-ink); }
+.control-center__tab.is-active { background: var(--color-ink); color: var(--color-bg); }
+.control-center__tab:focus-visible, .control-center__shortcuts a:focus-visible {
+  outline: 2px solid var(--store-accent);
+  outline-offset: 2px;
+}
+.control-center__editor { box-shadow: 0 12px 35px color-mix(in srgb, var(--color-ink) 5%, transparent); }
+.control-center__shortcuts { background: color-mix(in srgb, var(--store-accent) 5%, var(--color-bg)); }
+.control-center__shortcuts a { transition: border-color .2s, background .2s; }
+.control-center__shortcuts a:hover { background: var(--color-bg); }
+.control-center__savebar { z-index: 10; box-shadow: 0 8px 26px color-mix(in srgb, var(--color-ink) 10%, transparent); }
+@media (max-width: 400px) {
+  .control-center__stats { grid-template-columns: 1fr; }
+  .control-center__intro { padding: 1rem; }
+}

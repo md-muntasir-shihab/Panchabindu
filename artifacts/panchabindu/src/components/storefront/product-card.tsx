@@ -18,7 +18,8 @@ import { formatPoishaToBdt } from '@/lib/money';
 import { salesUnitDisplay } from '@/lib/catalog/sales-unit-display';
 import { formatLocaleNumber, toBanglaDigits } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
-import { useCartStore } from '@/store/use-cart-store';
+import { useCartStore, useCartStoreBase } from '@/store/use-cart-store';
+import { prepareFlyToControl } from '@/lib/storefront/fly-to-control';
 import { useWishlistStore } from '@/store/use-wishlist-store';
 
 export interface ProductCardProps {
@@ -73,7 +74,7 @@ export function ProductCard({ product }: ProductCardProps) {
   const displayName = locale === 'bn' ? product.nameBn : product.nameEn;
   const ratingValue = (product.ratingAvgBp / 100).toFixed(1);
 
-  const handleQuickAdd = (e: React.MouseEvent) => {
+  const handleQuickAdd = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
     e.stopPropagation();
     if (isOutOfStock) return;
@@ -81,6 +82,8 @@ export function ProductCard({ product }: ProductCardProps) {
     const targetVariant =
       product.variants.find((v) => v.stockAvailable > 0) ?? primaryVariant;
 
+    const fly = prepareFlyToControl(e.currentTarget, 'cart', primaryImage);
+    const before = useCartStoreBase.getState().items.find(item => item.variantId === targetVariant.variantId)?.quantity ?? 0;
     addItem(
       {
         productId: product.productId,
@@ -103,6 +106,9 @@ export function ProductCard({ product }: ProductCardProps) {
       1
     );
 
+    const after = useCartStoreBase.getState().items.find(item => item.variantId === targetVariant.variantId)?.quantity ?? 0;
+    if (after <= before) return;
+    fly();
     setJustAdded(true);
     if (addedTimerRef.current !== null) {
       window.clearTimeout(addedTimerRef.current);
@@ -115,13 +121,13 @@ export function ProductCard({ product }: ProductCardProps) {
 
   return (
     <article
-      className="group flex flex-col justify-between bg-transparent min-w-0"
+      className="store-product-card group flex flex-col justify-between bg-transparent min-w-0"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
       <div className="min-w-0">
         {/* 4:5 Editorial Portrait Image Canvas */}
-        <div className="relative aspect-[4/5] w-full overflow-hidden rounded-2xl bg-surface border border-border store-product-media">
+        <div className="relative aspect-[4/5] w-full overflow-hidden rounded-2xl bg-surface store-product-media">
           <Link
             href={`/product/${product.slug}`}
             className="block w-full h-full relative"
@@ -166,7 +172,8 @@ export function ProductCard({ product }: ProductCardProps) {
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              toggleWishlist(product.productId);
+              const fly = prepareFlyToControl(e.currentTarget, 'wishlist', primaryImage);
+              if (toggleWishlist(product.productId)) fly();
             }}
             aria-label={
               isWishlisted
@@ -255,7 +262,7 @@ export function ProductCard({ product }: ProductCardProps) {
           </Link>
 
           {/* Price Row */}
-          <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 pt-0.5 border-t border-border/60 tabular-nums">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 pt-0.5 tabular-nums">
             <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
               <span className="text-[15px] sm:text-lg font-bold text-ink tracking-tight">
                 {formatPoishaToBdt(primaryVariant.salePricePoisha, locale)}
