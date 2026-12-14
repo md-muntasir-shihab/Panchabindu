@@ -782,3 +782,12 @@
 .admin-save-progress::after { content: ''; display: block; width: 40%; height: 100%; background: currentColor; animation: admin-save-progress 1.05s ease-in-out infinite; }
 @keyframes admin-save-progress { from { transform: translateX(-110%); } to { transform: translateX(350%); } }
 @media (prefers-reduced-motion: reduce) { .admin-save-progress::after { animation: none; width: 100%; } }
+
+/* Decorative fly-to-cart / wishlist, independent of the actual store update. */
+.store-flying-item { position: fixed; z-index: 10000; width: 50px; height: 50px; border-radius: 16px; overflow: hidden; pointer-events: none; box-shadow: 0 8px 24px #173e2b55; border: 2px solid #fff; }
+.store-flying-item img { width: 100%; height: 100%; object-fit: cover; }
+@media (prefers-reduced-motion: no-preference) {
+  .store-product-card .store-product-media { transition: box-shadow .25s ease, transform .25s ease; }
+  .store-product-card button[aria-pressed="true"] svg { animation: store-heart-pop .35s ease both; }
+  @keyframes store-heart-pop { 0% { transform: scale(.7); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
+}

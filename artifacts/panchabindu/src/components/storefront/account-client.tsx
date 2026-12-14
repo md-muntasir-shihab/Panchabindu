@@ -42,6 +42,7 @@ import {
   XCircle,
   Search,
   FileText,
+  UserRound,
 } from 'lucide-react';
 import { AccountSecurity } from '@/components/security/account-security';
 import type {
@@ -973,15 +974,6 @@ export function AccountClient({
     }
   };
 
-  const avatarInitial = React.useMemo(() => {
-    const source =
-      profName.trim() ||
-      deliveryProfile?.customerName?.trim() ||
-      (locale === 'bn' ? siteSettings.brandNameBn : siteSettings.brandNameEn) ||
-      'P';
-    return Array.from(source)[0]?.toUpperCase() || 'P';
-  }, [profName, deliveryProfile?.customerName, locale, siteSettings.brandNameBn, siteSettings.brandNameEn]);
-
   const formatPaddedStat = (count: number) => {
     const padded = String(count).padStart(2, '0');
     return locale === 'bn'
@@ -1036,7 +1028,7 @@ export function AccountClient({
                 aria-hidden="true"
                 className="w-12 h-12 sm:w-16 sm:h-16 rounded-full bg-accent text-white flex items-center justify-center font-display text-2xl sm:text-3xl font-semibold leading-none mb-3 sm:mb-4 select-none"
               >
-                {isAuthenticated ? avatarInitial : (locale === 'bn' ? 'গে' : 'G')}
+                <UserRound className="h-7 w-7 sm:h-9 sm:w-9" strokeWidth={1.7} />
               </div>
 
               <span className="block font-mono text-[10px] uppercase tracking-[0.12em] text-ink/60 mb-1">

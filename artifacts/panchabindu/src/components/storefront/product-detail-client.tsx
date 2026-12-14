@@ -47,7 +47,8 @@ import { calculateDeliveryCharge, formatPoishaToBdt } from '@/lib/money';
 import { salesUnitDisplay } from '@/lib/catalog/sales-unit-display';
 import { formatLocaleNumber, toBanglaDigits } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
-import { useCartStore } from '@/store/use-cart-store';
+import { useCartStore, useCartStoreBase } from '@/store/use-cart-store';
+import { prepareFlyToControl } from '@/lib/storefront/fly-to-control';
 import { useWishlistStore } from '@/store/use-wishlist-store';
 import { Button, Input } from '../ui/primitives';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
@@ -196,8 +197,10 @@ export function ProductDetailClient({
     (siteSettings.freeDeliveryThresholdPoisha > 0 &&
       lineSubtotalPoisha >= siteSettings.freeDeliveryThresholdPoisha);
 
-  const handleAddToCart = (openCheckout: boolean) => {
+  const handleAddToCart = (openCheckout: boolean, source: HTMLButtonElement) => {
     if (isOutOfStock) return;
+    const fly = openCheckout ? () => {} : prepareFlyToControl(source, 'cart', productImageUrl(selectedVariant.imageUrl ?? allImages[0]));
+    const before = useCartStoreBase.getState().items.find(item => item.variantId === selectedVariant.variantId)?.quantity ?? 0;
     addItem(
       {
         productId: product.productId,
@@ -220,6 +223,8 @@ export function ProductDetailClient({
       quantity
     );
 
+    const after = useCartStoreBase.getState().items.find(item => item.variantId === selectedVariant.variantId)?.quantity ?? 0;
+    if (after > before) fly();
     if (openCheckout) {
       setDrawerOpen(false);
       navigate('/checkout');
@@ -474,7 +479,8 @@ export function ProductDetailClient({
 
                 <button
                   type="button"
-                  onClick={() => toggleWishlist(product.productId)}
+                  onClick={(event) => { const fly = prepareFlyToControl(event.currentTarget, 'wishlist', productImageUrl(selectedVariant.imageUrl ?? allImages[0])); if (toggleWishlist(product.productId)) fly(); }}
+                  aria-pressed={isWishlisted}
                   className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 text-xs sm:text-sm font-medium rounded-xl border border-border bg-bg text-ink hover:border-accent transition-colors cursor-pointer"
                 >
                   <Heart
@@ -525,7 +531,7 @@ export function ProductDetailClient({
                   <button
                     type="button"
                     disabled={isOutOfStock}
-                    onClick={() => handleAddToCart(false)}
+                    onClick={(event) => handleAddToCart(false, event.currentTarget)}
                     className="min-h-[48px] px-3 sm:px-5 py-3 rounded-xl border border-accent bg-bg text-accent hover:bg-accent-soft text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 sm:gap-2 transition-colors cursor-pointer whitespace-nowrap"
                   >
                     {justAdded ? (
@@ -545,7 +551,7 @@ export function ProductDetailClient({
                   <button
                     type="button"
                     disabled={isOutOfStock}
-                    onClick={() => handleAddToCart(true)}
+                    onClick={(event) => handleAddToCart(true, event.currentTarget)}
                     className="min-h-[48px] px-3 sm:px-5 py-3 rounded-xl bg-[var(--store-accent)] text-white hover:bg-[var(--store-accent-hover)] hover:shadow-[var(--store-shadow-card)] active:scale-[0.98] text-xs sm:text-sm font-semibold flex items-center justify-center transition-all cursor-pointer whitespace-nowrap"
                   >
                     {dict.common.buyNow}

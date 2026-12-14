@@ -1,27 +1,55 @@
-.store-footer { position:relative; z-index:1; margin-top:2.5rem; border-top:1px solid #dce5d8; background:#f4f6ef; color:#193a2b; }
-.store-footer__inner { max-width:1600px; margin:auto; padding:1.5rem clamp(1rem,3.2vw,3rem) 1rem; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-areas:'brand brand' 'explore explore' 'contact legal' 'copyright copyright'; gap:1.15rem 1rem; }
-.store-footer__main,.store-footer__lower { display:contents; }
-.store-footer__brand { grid-area:brand; min-width:0; }
-.store-footer__explore { grid-area:explore; min-width:0; }
-.store-footer__contact { grid-area:contact; min-width:0; display:flex; flex-wrap:wrap; gap:.15rem .75rem; color:#506557; font-size:.8rem; }
-.store-footer__legal { grid-area:legal; min-width:0; }
-.store-footer__copyright { grid-area:copyright; display:flex; flex-wrap:wrap; justify-content:space-between; gap:.3rem 1rem; border-top:1px solid #cfddd0; padding-top:.8rem; font-size:.72rem; line-height:1.6; color:#637669; overflow-wrap:anywhere; }
-.store-footer__description { max-width:27rem; margin-top:.5rem; font-size:.8rem; line-height:1.6; color:#506557; white-space:pre-wrap; overflow-wrap:anywhere; }
-.store-footer__eyebrow { color:#65796a; font-size:.68rem; font-weight:700; letter-spacing:.1em; text-transform:uppercase; margin-bottom:.35rem; }
-.store-footer__socials { display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.65rem; }
-.store-footer__socials a { width:44px; height:44px; display:grid; place-items:center; border:1px solid #cbdacd; background:#fffefb; color:var(--store-accent); border-radius:50%; }
-.store-footer__explore ul { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 1rem; }
-.store-footer__large-link { display:flex; align-items:center; justify-content:space-between; gap:.5rem; min-height:44px; padding:.4rem 0; border-bottom:1px solid #d5e1d4; color:#173e2b; font-size:.9rem; font-weight:700; line-height:1.35; overflow-wrap:anywhere; }
-.store-footer__large-link span { min-width:0; }
-.store-footer__large-link svg { flex:none; width:15px; height:15px; color:#70947a; }
-.store-footer__contact .store-footer__eyebrow { flex-basis:100%; }
-.store-footer__contact a { display:inline-flex; min-height:44px; align-items:center; gap:.4rem; color:#234c34; overflow-wrap:anywhere; min-width:0; }
-.store-footer__contact span { flex-basis:100%; line-height:1.6; overflow-wrap:anywhere; }
-.store-footer__contact svg { flex:none; }
-.store-footer__legal div { display:flex; flex-wrap:wrap; gap:0 1rem; }
-.store-footer__legal a,.store-footer__legal button { display:inline-flex; align-items:center; min-height:44px; text-align:left; font-size:.8rem; color:#506557; overflow-wrap:anywhere; }
-.store-footer a:focus-visible,.store-footer button:focus-visible { outline:2px solid var(--store-accent); outline-offset:3px; border-radius:3px; }
-.store-footer__socials a:hover { background:var(--store-accent); color:white; }
-.store-footer__large-link:hover,.store-footer__legal a:hover,.store-footer__legal button:hover,.store-footer__contact a:hover { color:var(--store-accent); text-decoration:underline; text-underline-offset:4px; }
-@media (min-width:768px) { .store-footer__inner { grid-template-columns:minmax(0,1.1fr) minmax(0,1.1fr) minmax(0,.85fr) minmax(0,1fr); grid-template-areas:'brand explore contact legal' 'copyright copyright copyright copyright'; gap:1.25rem clamp(1rem,2vw,2rem); padding-top:2rem; } .store-footer__explore ul { grid-template-columns:1fr; } }
-@media (prefers-reduced-motion:no-preference) { .store-footer__socials a,.store-footer__large-link svg { transition:transform .2s,background .2s,color .2s; } .store-footer__large-link:hover svg { transform:translate(3px,-3px); } }
+/* Compact, accessible footer; all content continues to come from store settings. */
+.store-footer {
+  position: relative;
+  z-index: 1;
+  margin-top: 2.5rem;
+  background: #122e22;
+  color: #f5f7f1;
+}
+.store-footer__inner {
+  max-width: 1440px;
+  margin: auto;
+  padding: 1.6rem clamp(1rem, 3.2vw, 3rem) 1rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas: 'brand brand' 'explore explore' 'contact legal' 'copyright copyright';
+  gap: 1.15rem 1rem;
+}
+.store-footer__main, .store-footer__lower { display: contents; }
+.store-footer__brand { grid-area: brand; min-width: 0; }
+.store-footer__brand > a { display: inline-flex; max-width: 100%; }
+.store-footer__brand .text-ink { color: #f5f7f1; }
+.store-footer__brand .text-ink\/60 { color: #b6c8bc; }
+.store-footer__description { max-width: 24rem; margin-top: .45rem; color: #b9ccbf; font-size: .8rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.store-footer__eyebrow { margin: 0 0 .35rem; color: #a9bfaf; font-size: .68rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.store-footer__socials { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .75rem; }
+.store-footer__socials a { width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid #456252; background: #1a3c2c; color: #e6f1e8; border-radius: 50%; }
+.store-footer__explore { grid-area: explore; min-width: 0; }
+.store-footer__explore ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 .9rem; }
+.store-footer__large-link { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 44px; padding: .35rem 0; border-bottom: 1px solid #355445; color: #f4f7f1; font-size: .88rem; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.store-footer__large-link span { min-width: 0; }
+.store-footer__large-link svg { flex: none; width: 15px; height: 15px; color: #97bba4; }
+.store-footer__contact { grid-area: contact; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 .85rem; align-content: start; color: #bdd0c1; font-size: .8rem; }
+.store-footer__contact .store-footer__eyebrow { flex-basis: 100%; }
+.store-footer__contact a { display: inline-flex; min-height: 44px; align-items: center; gap: .45rem; color: #e0ece3; overflow-wrap: anywhere; min-width: 0; }
+.store-footer__contact span { flex-basis: 100%; line-height: 1.5; overflow-wrap: anywhere; }
+.store-footer__contact svg { flex: none; color: #9abca5; }
+.store-footer__legal { grid-area: legal; min-width: 0; }
+.store-footer__legal div { display: flex; flex-wrap: wrap; gap: 0 1rem; }
+.store-footer__legal a, .store-footer__legal button { display: inline-flex; align-items: center; min-height: 44px; text-align: left; font-size: .78rem; color: #d0dfd3; overflow-wrap: anywhere; }
+.store-footer__copyright { grid-area: copyright; display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; border-top: 1px solid #355445; padding-top: .75rem; font-size: .72rem; line-height: 1.55; color: #a9bfaf; overflow-wrap: anywhere; }
+.store-footer a:focus-visible, .store-footer button:focus-visible { outline: 2px solid #bce6c4; outline-offset: 3px; border-radius: 3px; }
+.store-footer__socials a:hover { background: #d6ead9; border-color: #d6ead9; color: #173c29; }
+.store-footer__large-link:hover, .store-footer__legal a:hover, .store-footer__legal button:hover, .store-footer__contact a:hover { color: #fff; text-decoration: underline; text-underline-offset: 4px; }
+@media (min-width: 768px) {
+  .store-footer__inner { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.25fr) minmax(0, .85fr); grid-template-areas: 'brand explore contact' 'legal legal legal' 'copyright copyright copyright'; gap: 1.1rem clamp(1.25rem, 3vw, 3rem); padding-top: 1.8rem; }
+  .store-footer__contact { display: flex; flex-direction: column; align-items: flex-start; gap: 0; }
+  .store-footer__contact .store-footer__eyebrow, .store-footer__contact span { flex-basis: auto; }
+  .store-footer__legal { display: flex; align-items: center; gap: 1.5rem; border-top: 1px solid #355445; padding-top: .4rem; }
+  .store-footer__legal .store-footer__eyebrow { margin: 0; flex: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .store-footer__socials a, .store-footer__large-link svg { transition: transform .2s, background .2s, color .2s; }
+  .store-footer__socials a:hover { transform: translateY(-2px); }
+  .store-footer__large-link:hover svg { transform: translate(3px, -3px); }
+}

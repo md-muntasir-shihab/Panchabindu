@@ -20,7 +20,6 @@ import {
   type StorefrontContent,
 } from '@/lib/storefront/storefront-config';
 import { adminFetch } from '@/lib/admin/admin-fetch';
-import { validateHeroDimensions } from '@/lib/media/product-image-precheck';
 import { useLocaleStore } from '@/store/use-locale-store';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { Badge, SaveProgress } from '../ui/primitives';
@@ -241,27 +240,8 @@ export function StorefrontContentPanel({
           image.onerror = () => { URL.revokeObjectURL(url); reject(new Error(bn ? 'বৈধ ছবি নির্বাচন করুন।' : 'Choose a valid image.')); };
           image.src = url;
         });
-        const check = validateHeroDimensions(dimensions.width, dimensions.height);
-        if (!check.ok) {
-          if (check.reason === 'not_landscape') {
-            throw new Error(
-              bn
-                ? `হিরো ছবিটি অবশ্যই আড়াআড়ি (width > height) হতে হবে। নির্বাচিত ছবি: ${dimensions.width} × ${dimensions.height}।`
-                : `Hero image must be landscape (width > height). Selected: ${dimensions.width} × ${dimensions.height}.`
-            );
-          }
-          if (check.reason === 'ratio_out_of_range') {
-            throw new Error(
-              bn
-                ? `ছবির অনুপাত ১.২৫:১ থেকে ২.৭৫:১-এর মধ্যে হতে হবে (আদর্শ ১৬:৯ বা ১৬০০ × ৯০০)। নির্বাচিত ছবি: ${dimensions.width} × ${dimensions.height}।`
-                : `Hero image aspect ratio must be between 1.25:1 and 2.75:1 (ideal 16:9 / 1600 × 900). Selected: ${dimensions.width} × ${dimensions.height}.`
-            );
-          }
-          throw new Error(
-            bn
-              ? `হিরো ছবিটি কমপক্ষে ৮০০ × ৩০০ পিক্সেল হতে হবে (আদর্শ ১৬০০ × ৯০০)। নির্বাচিত ছবি: ${dimensions.width} × ${dimensions.height}।`
-              : `Hero image must be at least 800 × 300 pixels (ideal 1600 × 900). Selected: ${dimensions.width} × ${dimensions.height}.`
-          );
+        if (dimensions.width < 32 || dimensions.height < 32) {
+          throw new Error(bn ? 'ছবি কমপক্ষে ৩২ × ৩২ পিক্সেল হতে হবে।' : 'Image must be at least 32 × 32 pixels.');
         }
       }
       const form = new FormData();
@@ -523,13 +503,24 @@ export function StorefrontContentPanel({
           />
         )}
         {key === 'imageUrl' && path.includes('contactAlbum') && <p className="text-xs text-muted">{bn ? 'JPG, PNG, WebP · সর্বোচ্চ ৫ MB · প্রস্তাবিত ১২০০ × ১২০০ px। অ্যালবামের বর্গাকার ফ্রেমে বাড়তি অংশ কাটা হতে পারে।' : 'JPG, PNG, WebP · max 5 MB · 1200 × 1200 px recommended. The square album frame may crop the edges.'}</p>}
-        {key === 'logoUrl' && <p className="text-xs leading-relaxed text-muted">{bn ? 'প্রস্তাবিত: স্বচ্ছ ব্যাকগ্রাউন্ডের PNG বা WebP, প্রায় ৮০০ × ৩০০ পিক্সেল (অনুপাত বাধ্যতামূলক নয়)। JPG-ও গ্রহণযোগ্য; সর্বোচ্চ ৫ MB, ন্যূনতম ৩২ × ৩২। সম্পূর্ণ লোগো না কেটে অনুপাত ও স্বচ্ছতা রেখে WebP হিসেবে সংরক্ষিত হবে। আগের কাটা লোগো ঠিক করতে মূল ফাইল আবার আপলোড করুন।' : 'Recommended: transparent PNG or WebP, approximately 800 × 300 px (ratio is flexible). JPG is also accepted; max 5 MB, minimum 32 × 32. The full logo is saved as WebP without cropping, preserving proportions and transparency. Re-upload the original if an earlier upload was cropped.'}</p>}
-        {key === 'faviconUrl' && <p className="text-xs leading-relaxed text-muted">{bn ? 'ব্রাউজার ট্যাবের জন্য বর্গাকার আইকন দিন: প্রস্তাবিত ৫১২ × ৫১২ পিক্সেল, স্বচ্ছ PNG বা WebP; JPG-ও গ্রহণযোগ্য। সর্বোচ্চ ৫ MB, ন্যূনতম ৩২ × ৩২। না কেটে ৫১২ × ৫১২ স্বচ্ছ ফ্রেমে ফিট করা হয়। ছোট মাপে পরিষ্কার বোঝা যায় এমন চিহ্ন ব্যবহার করুন। অ্যাপ ইনস্টল আইকনে আগের মতো লোগো ব্যবহৃত হবে।' : 'For browser tabs, use a square icon: 512 × 512 px recommended, transparent PNG or WebP; JPG also accepted. Max 5 MB, minimum 32 × 32. It is fitted without cropping into a transparent 512 × 512 frame. Use a simple mark that remains legible at small sizes. App install icons continue to use the logo.'}</p>}
+        {(key === 'logoUrl' || key === 'faviconUrl') && (
+          <div id={`${inputId}-guide`} className="rounded-lg border border-border bg-surface p-3 space-y-2 text-xs leading-relaxed">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold text-ink">{key === 'logoUrl' ? (bn ? 'লোগোর প্রস্তাবিত মাপ' : 'Recommended logo size') : (bn ? 'ফেভিকনের প্রস্তাবিত মাপ' : 'Recommended favicon size')}</span>
+              <strong className="rounded-md border border-border bg-bg px-2 py-1 text-ink">{key === 'logoUrl' ? '800 × 300 px' : '512 × 512 px'}</strong>
+              <span className="text-muted">{key === 'logoUrl' ? (bn ? 'আড়াআড়ি' : 'Landscape') : (bn ? 'বর্গাকার · 1:1' : 'Square · 1:1')}</span>
+            </div>
+            <p className="text-muted">{bn ? 'স্বচ্ছ PNG বা WebP সবচেয়ে ভালো; JPG-ও গ্রহণযোগ্য। সর্বোচ্চ ৫ MB, ন্যূনতম ৩২ × ৩২ px।' : 'Transparent PNG or WebP is recommended; JPG is also accepted. Max 5 MB; minimum 32 × 32 px.'}</p>
+            <p className="text-muted">{key === 'logoUrl'
+              ? (bn ? 'অন্য অনুপাতও দেওয়া যায়। লোগো না কেটে অনুপাত ও স্বচ্ছতা রেখে WebP হিসেবে সংরক্ষণ হবে। আগে কাটা হয়ে থাকলে মূল ছবিটি আবার আপলোড করুন।' : 'Other aspect ratios are accepted. The logo is saved as WebP without cropping, preserving proportions and transparency. Re-upload the original if an earlier upload was cropped.')
+              : (bn ? 'ব্রাউজার ট্যাবের ছোট আকারে স্পষ্ট দেখা যায় এমন সহজ চিহ্ন ব্যবহার করুন। অন্য মাপও নেওয়া হয়; ছবি না কেটে ৫১২ × ৫১২ ফ্রেমে বসানো হয়। ইনস্টল করা অ্যাপের আইকনে আগের মতো লোগো ব্যবহৃত হয়।' : 'Use a simple mark that remains clear in a small browser tab. Other sizes are accepted and fitted without cropping into a 512 × 512 frame. Installed app icons continue to use the logo.')}</p>
+          </div>
+        )}
         {key === 'logoWidth' && <p className="text-xs leading-relaxed text-muted">{bn ? 'হেডারে লোগোর সর্বোচ্চ প্রস্থ ৩২–২০০ px। মোবাইল ও হেডারের উচ্চতা অনুযায়ী এটি ছোট হতে পারে; ছবির অনুপাত অক্ষুণ্ণ থাকে।' : 'Header logo width: 32–200 px. It may appear smaller on mobile or to fit the header height; proportions are preserved.'}</p>}
         {isHeroImage && (
           <div className="flex items-start gap-1.5 text-xs text-muted leading-relaxed">
             <CircleAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>{bn ? 'আড়াআড়ি (landscape) ছবি দিন — কমপক্ষে ৮০০ × ৩০০ পিক্সেল, অনুপাত ১.২৫:১ থেকে ২.৭৫:১ (আদর্শ ১৬০০ × ৯০০ বা ১৬:৯), JPG, PNG বা WebP এবং সর্বোচ্চ ৫ MB। আপলোডের সময় ছবিটি স্বয়ংক্রিয়ভাবে ১৬০০ × ৯০০ (১৬:৯) ফ্রেমে পূর্ণভাবে ফিট করা হয় যাতে কোনো খালি বর্ডার না থাকে। সরাসরি URL দিলে মাপ যাচাই করা হয় না।' : 'Choose a landscape image at least 800 × 300 pixels with aspect ratio 1.25:1 to 2.75:1 (1600 × 900 / 16:9 recommended), JPG, PNG or WebP, max 5 MB. Uploads are automatically fitted edge-to-edge into a 1600 × 900 (16:9) frame so no empty gaps appear. Direct URLs are not size-checked.'}</span>
+            <span>{bn ? 'আদর্শ ১৬০০ × ৯০০ (১৬:৯); JPG, PNG বা WebP, সর্বোচ্চ ৫ MB এবং ন্যূনতম ৩২ × ৩২ px। অন্য অনুপাতের ছবিও স্বয়ংক্রিয়ভাবে ১৬০০ × ৯০০ (১৬:৯) ফ্রেমে পূর্ণভাবে ফিট করা হয়; প্রান্তের কিছু অংশ কাটা যেতে পারে। স্পষ্ট কালো উপর-নিচের সমান বার শনাক্ত হলে সরানো হয়। পুরোনো বা সরাসরি URL-এর ছবি প্রসেস হয় না—প্রয়োজনে মূল ছবি আবার আপলোড করুন।' : 'Recommended 1600 × 900 (16:9); JPG, PNG or WebP, max 5 MB, minimum 32 × 32 px. Any aspect ratio is fitted edge-to-edge into the frame; some edges may be cropped. Obvious symmetric black bars are removed. Direct URLs and previously saved images are not reprocessed; re-upload the original if needed.'}</span>
           </div>
         )}
         {isHeroImage && heroUploadError?.path === path.join('.') && (
@@ -545,7 +536,8 @@ export function StorefrontContentPanel({
               <span>{bn ? 'ছবি আপলোড করুন' : 'Upload image'}</span>
               <input
                 className="sr-only"
-                aria-label={bn ? 'ছবি নির্বাচন করুন' : 'Choose image'}
+                aria-label={key === 'logoUrl' ? (bn ? 'লোগোর ছবি নির্বাচন করুন' : 'Choose logo image') : key === 'faviconUrl' ? (bn ? 'ফেভিকনের ছবি নির্বাচন করুন' : 'Choose favicon image') : (bn ? 'ছবি নির্বাচন করুন' : 'Choose image')}
+                aria-describedby={key === 'logoUrl' || key === 'faviconUrl' ? `${inputId}-guide` : undefined}
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 disabled={busy}

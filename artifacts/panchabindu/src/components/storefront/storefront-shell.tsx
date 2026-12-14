@@ -869,6 +869,7 @@ export function StorefrontShell({
               {/* Minimal Wishlist Icon Trigger */}
               <Link
                 href="/account?tab=wishlist"
+                data-fly-target="wishlist"
                 aria-label={dict.common.wishlist}
                 className="relative w-11 h-11 hidden sm:inline-flex items-center justify-center rounded-full border border-border/80 bg-surface/70 text-ink hover:border-[var(--store-accent)] hover:bg-bg transition-colors"
                 title={dict.common.wishlist}
@@ -885,6 +886,7 @@ export function StorefrontShell({
               <button
                 type="button"
                 onClick={() => setCartOpen(true)}
+                data-fly-target="cart"
                 aria-label={dict.common.cart}
                 className="hidden md:inline-flex items-center justify-center gap-1.5 sm:gap-2 min-h-[44px] px-3 sm:px-4 rounded-full bg-[var(--store-accent)] text-white hover:bg-[var(--store-accent-hover)] font-mono text-[11px] uppercase tracking-[0.08em] tabular-nums cursor-pointer transition-colors whitespace-nowrap shrink-0 shadow-[var(--store-shadow-card)]"
               >
@@ -1124,6 +1126,7 @@ export function StorefrontShell({
 
           <Link
             href="/account?tab=wishlist"
+            data-fly-target="wishlist"
             aria-label={dict.common.wishlist}
             aria-current={pathname === '/account' && isWishlistTab ? 'page' : undefined}
             className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold leading-none active:scale-95 transition-[color,transform] duration-150 ${pathname === '/account' && isWishlistTab ? 'text-[var(--store-accent)]' : 'text-ink/75 hover:text-ink'}`}
@@ -1150,6 +1153,7 @@ export function StorefrontShell({
               setIsMenuOpen(false);
               setCartOpen(true);
             }}
+            data-fly-target="cart"
             data-active={isCartOpen ? 'true' : undefined}
             aria-expanded={isCartOpen}
             aria-label={dict.common.cart}

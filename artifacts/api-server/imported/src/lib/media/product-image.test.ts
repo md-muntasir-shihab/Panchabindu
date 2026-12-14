@@ -80,12 +80,12 @@ test('hero upload fills 1600 by 900 canvas edge-to-edge and rejects invalid rati
   assert.equal(aliasProcessed.width, 1600);
   assert.equal(aliasProcessed.height, 900);
 
-  // Portrait, square, under-minimum, and ultra-thin strips must all be refused.
-  await assert.rejects(processHeroImage(await image(900, 1600), 'hero.png', 'image/png'), /INVALID_HERO_DIMENSIONS/);
-  await assert.rejects(processHeroImage(await image(800, 800), 'hero.png', 'image/png'), /INVALID_HERO_DIMENSIONS/);
-  await assert.rejects(processHeroImage(await image(700, 400), 'hero.png', 'image/png'), /INVALID_HERO_DIMENSIONS/);
-  await assert.rejects(processHeroImage(await image(800, 250), 'hero.png', 'image/png'), /INVALID_HERO_DIMENSIONS/);
-  await assert.rejects(processHeroImage(await image(3000, 300), 'hero.png', 'image/png'), /INVALID_HERO_DIMENSIONS/);
+  // Portrait, square and wide photographs all fill the frame; only truly tiny images are rejected.
+  for (const [w, h] of [[900,1600], [800,800], [700,400], [800,250], [3000,300]]) {
+    const fitted = await processHeroImage(await image(w,h), 'hero.png', 'image/png');
+    assert.equal(fitted.width,1600); assert.equal(fitted.height,900);
+  }
+  await assert.rejects(processHeroImage(await image(31,32), 'hero.png', 'image/png'), /INVALID_HERO_DIMENSIONS/);
 });
 
 
@@ -118,4 +118,16 @@ test('brand uploads retain whole artwork, original proportions and transparent b
   assert.equal(icon[3], 0);
   await assert.rejects(processBrandImage(Buffer.from('invalid'), 'bad.png', 'image/png', 'logo'));
   await assert.rejects(processBrandImage(Buffer.alloc(6 * 1024 * 1024), 'large.png', 'image/png', 'favicon'));
+});
+
+
+test('hero processing removes symmetric black bars but preserves a dark full-frame image', async () => {
+  const source = await sharp({ create: { width: 1600, height: 900, channels: 3, background: '#000000' } })
+    .composite([{ input: { create: { width: 1600, height: 700, channels: 3, background: '#55a144' } }, left: 0, top: 100 }]).png().toBuffer();
+  const result = await processHeroImage(source, 'letterboxed.png', 'image/png');
+  const { data, info } = await sharp(result.bytes).raw().toBuffer({ resolveWithObject: true });
+  for (const y of [10, 450, 890]) { const i = (y * info.width + 800) * info.channels; assert.ok(data[i + 1] > 100, `black bar remained at ${y}`); }
+  const dark = await sharp({ create: { width: 1600, height: 900, channels: 3, background: '#080808' } }).png().toBuffer();
+  const darkResult = await processHeroImage(dark, 'dark.png', 'image/png');
+  assert.equal(darkResult.width,1600); assert.equal(darkResult.height,900);
 });

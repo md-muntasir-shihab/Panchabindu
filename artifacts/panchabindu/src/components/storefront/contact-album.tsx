@@ -25,14 +25,14 @@ function AlbumCarousel({ photos, locale }: { photos: AlbumItem[]; locale: 'bn' |
   // albums visually, while keeping the controls tied to the original images.
   const repeated = photos.length > 1 && photos.length < 5;
   const slides = repeated ? Array.from({ length: Math.ceil(5 / photos.length) }, () => photos).flat() : photos;
-  const visible = photos.length > 1 ? 3 : 1;
-  return <section className="mx-auto w-full max-w-5xl" aria-label={locale === 'bn' ? 'আমাদের ছবির অ্যালবাম' : 'Our photo album'}>
-    <Carousel setApi={setApi} opts={{ loop: photos.length > 1, align: 'center', containScroll: false, scale: 0.8, visible }} aria-label={locale === 'bn' ? 'আমাদের ছবির অ্যালবাম' : 'Our photo album'}>
+  const multiple = photos.length > 1;
+  return <section className={`mx-auto w-full ${multiple ? 'max-w-7xl' : 'max-w-xl'}`} aria-label={locale === 'bn' ? 'আমাদের ছবির অ্যালবাম' : 'Our photo album'}>
+    <Carousel setApi={setApi} opts={{ loop: multiple, align: 'center', containScroll: false, scale: 0.9 }} aria-label={locale === 'bn' ? 'আমাদের ছবির অ্যালবাম' : 'Our photo album'}>
       <CarouselContent className="-ml-2">
-        {slides.map((photo, index) => <CarouselItem key={`${photo.id}-${index}`}  className={`pl-2 ${visible === 3 ? 'basis-1/3' : 'basis-full'}`} aria-label={`${index % photos.length + 1} / ${photos.length}`}>
-          <div className="aspect-square overflow-hidden rounded-xl bg-surface">
+        {slides.map((photo, index) => <CarouselItem key={`${photo.id}-${index}`}  className={`pl-2 ${multiple ? 'basis-[78%] sm:basis-[45%] lg:basis-[40%]' : 'basis-full'}`} aria-label={`${index % photos.length + 1} / ${photos.length}`}>
+          <div className="relative aspect-square overflow-hidden rounded-xl bg-surface">
             <img src={photo.imageUrl} alt={(locale === 'bn' ? photo.labelBn || photo.labelEn : photo.labelEn || photo.labelBn) || (locale === 'bn' ? `অ্যালবামের ছবি ${index % photos.length + 1}` : `Album photo ${index % photos.length + 1}`)}
-              referrerPolicy="no-referrer" onError={productImageFallback} className="h-full w-full object-cover" loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />
+              referrerPolicy="no-referrer" onError={productImageFallback} className="absolute inset-0 h-full w-full object-cover" loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />
           </div>
         </CarouselItem>)}
       </CarouselContent>
