@@ -36,6 +36,7 @@
     "test:home:browser": "node scripts/src/home-audit-browser.mjs",
     "test:orders:api": "node --test scripts/src/admin-orders-audit-api.test.mjs scripts/src/crm-blacklist-enforcement.test.mjs",
     "test:orders:browser": "node scripts/src/admin-orders-audit-browser.mjs",
+    "test:pwa:install": "tsx --tsconfig artifacts/panchabindu/tsconfig.json --test artifacts/panchabindu/src/lib/pwa/install.test.ts",
     "test:print:api": "node --test scripts/src/admin-print-engine-audit-api.test.mjs",
     "test:print:browser": "node scripts/src/admin-print-engine-audit-browser.mjs",
     "test:catalog:api": "node --test scripts/src/admin-product-studio-audit-api.test.mjs",
