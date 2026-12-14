@@ -59,7 +59,7 @@ test('manifest paginates explicitly and keeps every order exactly once', () => {
   for (const row of rows) assert.equal(html.split(row.orderNo).length - 1, 1);
 });
 
-test('invoice keeps a compact address summary while the courier sticker carries the de-duplicated full address once', () => {
+test('invoice and detachable sticker each carry the complete de-duplicated address', () => {
   const fullAddress = 'House 11, Dhakkamara, Panchagarh Sadar UPO, 5000';
   const slip = {
     orderNo: 'ORD-ADDRESS-1', printCount: 0, printEvents: [],
@@ -71,7 +71,7 @@ test('invoice keeps a compact address summary while the courier sticker carries 
       divisionNameBn: 'Rangpur', postOffice: 'Panchagarh Sadar UPO', postCode: '5000',
       recipientCity: 'Panchagarh', recipientZone: 'Panchagarh Sadar', landmark: 'Station Road',
       courierProvider: 'pathao', consignmentId: 'PATHAO-123', trackingCode: 'PATHAO-123', trackingUrl: '',
-      totalWeightGrams: 1650, senderAddressBn: 'Dhaka', senderPostCode: '1205',
+      totalWeightGrams: 1650, senderBrandNameBn: 'বিশেষ প্রেরক', senderBrandNameEn: 'Special Sender', senderSupportPhone: '01719990000', senderAddressBn: 'Dhaka', senderPostCode: '1205',
       specialInstruction: 'Call before delivery', paymentMethod: 'cod', paymentStatus: 'pending',
       paymentReference: null, items: [], subtotalPoisha: 100000, discountPoisha: 0,
       deliveryChargePoisha: 0, totalPayablePoisha: 100000, advancePaidPoisha: 0,
@@ -93,12 +93,15 @@ test('invoice keeps a compact address summary while the courier sticker carries 
     containerRef: { current: null },
   }));
 
-  assert.equal(html.split(fullAddress).length - 1, 1, 'full street/locality/postcode must only appear on the detachable courier label');
-  assert.match(html, /পূর্ণ ঠিকানা পার্ট ২ স্টিকারে দেখুন/);
+  assert.equal(html.split(fullAddress).length - 1, 2, 'each independently detachable copy needs the full address');
+  assert.doesNotMatch(html, /পূর্ণ ঠিকানা পার্ট ২ স্টিকারে দেখুন/);
+  assert.equal(html.split('Station Road').length - 1, 2, 'distinct landmark appears once on each copy');
   assert.doesNotMatch(html, /Pathao: Panchagarh → Panchagarh Sadar/, 'routing labels already in the full address must not print a second time');
   assert.match(html, /1\.65kg/, 'courier weight remains visible after redundant route text is removed');
   assert.match(html, /print-delivery-summary/);
   assert.match(html, /print-full-address/);
+  assert.match(html, /বিশেষ প্রেরক/);
+  assert.match(html, /01719990000/);
 });
 
 test('operations summary is admin-only and is outside customer/courier print content', () => {

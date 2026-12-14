@@ -185,6 +185,9 @@ test('admin labels, custom fields and the VAT formula reach the rendered page', 
     { design, observeLine: (event) => events.push(event) },
   );
   const labels = events.filter((event) => event.kind === 'label').map((event) => event.label);
+  const fieldValue = (label: string) => events.filter((event) => event.kind === 'value' && event.label?.includes(label)).map((event) => event.text).join('');
+  assert.match(fieldValue('নথিভুক্ত আনুমানিক ট্যাক্স প্রভিশন'), /২২[.,]৫০/, 'recorded provision remains the financial engine value');
+  assert.match(fieldValue('ট্যাক্স প্রিভিউ (১০.০০%)'), /১০০(?:[.,]০০)?/, 'preview rate is calculated separately and does not replace the recorded amount');
   assert.ok(labels.includes('কাস্টম হিসাব শিরোনাম'), 'admin label must replace the section title');
   assert.ok(labels.includes('কাস্টম তথ্য'), 'custom field heading must print');
   assert.ok(labels.includes('স্বাক্ষর অংশ'), 'renamed sign-off section must print');

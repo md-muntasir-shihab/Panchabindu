@@ -391,7 +391,8 @@ function drawAccounting(writer: PageWriter, input: InternalReportPage2Input, des
     { label: 'প্ল্যাটফর্ম গ্রস মার্জিন', value: a.grossPlatformMarginPoisha },
     { label: 'কুরিয়ার সাবসিডি (আনুমানিক)', value: -a.deliverySubsidyPoisha, negative: true },
     { label: 'প্যাকেজিং খরচ', value: -a.packagingMaterialCostPoisha, negative: true },
-    { label: `ট্যাক্স প্রিভিউ (${toBn((design.financial.vatOnMarginBps / 100).toFixed(2))}%) · নথিভুক্ত প্রভিশন`, value: -a.estimatedVatOnMarginPoisha, negative: true },
+    { label: 'নথিভুক্ত আনুমানিক ট্যাক্স প্রভিশন', value: -a.estimatedVatOnMarginPoisha, negative: true },
+    { label: `ট্যাক্স প্রিভিউ (${toBn((design.financial.vatOnMarginBps / 100).toFixed(2))}%) · লাভে অন্তর্ভুক্ত নয়`, value: -Math.round(Math.max(0, (a.netMerchandiseSalesPoisha ?? Math.max(0, a.grossMerchandiseSubtotalPoisha - a.promoDiscountPoisha)) - a.totalSupplierPayableEscrowPoisha) * design.financial.vatOnMarginBps / 10000), negative: true },
     { label: 'আনুমানিক নেট লাভ (হিসাব অনুযায়ী)', value: a.netPlatformRetainedProfitPoisha, strong: true },
   ];
   if (a.actualCourierCostPoisha != null) {

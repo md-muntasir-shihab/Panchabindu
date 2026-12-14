@@ -143,10 +143,10 @@ test('packaging updates reject unknown statuses and non-boolean checks', () => {
   assert.equal(service.updateOrderPackaging(marketingManager, 'ORD-9', { status: 'processing' }).success, false);
 });
 
-test('full PDF rejects audit-heavy overflow and customer PDF excludes internal audit data', async () => {
+test('full PDF continues audit-heavy reports and customer PDF excludes internal audit data', async () => {
   const { readErpState } = await import('../db/repository');
   const { readAdminStore, writeAdminStore, appendImmutableAuditLog } = await import('./admin-store');
-  const { buildSingleOrderPdf, PrintLayoutOverflowError } = await import('./print-v2-service');
+  const { buildSingleOrderPdf } = await import('./print-v2-service');
   const orderNo = readErpState().orders[0]!.orderNo;
   const admin = readAdminStore();
   for (let index = 0; index < 55; index++) {
@@ -161,10 +161,11 @@ test('full PDF rejects audit-heavy overflow and customer PDF excludes internal a
     actionCode: 'OTHER_ORDER_PRIVATE_TEST', targetType: 'order', targetId: 'OTHER-ORDER', summaryBn: 'Other order',
   });
   writeAdminStore(admin);
-  await assert.rejects(
-    buildSingleOrderPdf(ctx, orderNo, 'full'),
-    (error: unknown) => error instanceof PrintLayoutOverflowError && error.actualPageCount > 2 && /PRINT_LAYOUT_OVERFLOW/.test(error.message),
-  );
+  const full = await buildSingleOrderPdf(ctx, orderNo, 'full');
+  assert.ok(full.pageCount > 2, 'long reports continue rather than dropping private audit data');
+  const activity = full.document.page2?.activityLog ?? [];
+  assert.equal(activity.filter((entry) => entry.actionCode.startsWith('ACTIVITY_TEST_')).length, 55);
+  assert.ok(!activity.some((entry) => entry.actionCode === 'OTHER_ORDER_PRIVATE_TEST'));
   const customer = await buildSingleOrderPdf(ctx, orderNo, 'customer');
   assert.equal(customer.document.page2, undefined);
   assert.equal(customer.includedPage2, false);
@@ -219,4 +220,100 @@ test('only super admin may build full PDFs, even with print and finance override
     await assert.rejects(buildSingleOrderPdf(staff, orderNo, 'full'), PrintPermissionError);
     await assert.rejects(buildBulkOrderPdf(staff, { orderNos: [orderNo], copy: 'full', format: 'zip' }), PrintPermissionError);
   }
+});
+
+test('order amendment syncs customer, courier, supplier and totals into regenerated PDF inputs', async () => {
+  const { createSmartAdminOrder, updateFullOrderDetails } = await import('./phase4a-service');
+  const { withRuntimePersistence } = await import('../db/runtime-persistence');
+  const { readErpState } = await import('../db/repository');
+  const { buildSingleOrderPdf } = await import('./print-v2-service');
+  const productId = '00000000-0000-4000-8000-000000000101';
+  const variantId = '00000000-0000-4000-8000-000000000201';
+  const created = await withRuntimePersistence(() => createSmartAdminOrder(ctx, {
+    idempotencyKey: 'print-sync-integration-order', customerName: 'Sync Test Buyer', customerPhone: '01719998877',
+    districtId: 47, upazilaId: 365, streetAddress: 'House 18, Road 9, Dhanmondi residential area',
+    landmark: 'Near school', source: 'facebook', deliveryMethod: 'courier', paymentMethod: 'cod',
+    advancePaidPoisha: 0, customerNote: '', internalStaffNote: '', duplicateOverrideReason: 'Isolated sync test',
+    items: [{ productId, variantId, quantity: 1 }],
+  }));
+  assert.equal(created.success, true, JSON.stringify(created));
+  const beforeState = readErpState();
+  const order = beforeState.orders.find((o) => o.orderNo === created.orderNo)!;
+  const line = beforeState.orderLines.find((l) => l.orderId === order.id)!;
+  const before = await buildSingleOrderPdf(ctx, order.orderNo, 'full');
+  const changed = await withRuntimePersistence(() => updateFullOrderDetails(ctx, {
+    ...order, customerName: 'Sync Updated Buyer', streetAddress: 'House 42, Road 5, Dhanmondi',
+    landmark: 'Near market', specialInstruction: 'Call before delivery', postCode: '1205',
+    deliveryChargePoisha: 8000, discountPoisha: 0,
+    items: [{ productId, variantId, quantity: 2, unitSalePricePoisha: line.snapUnitSalePricePoisha }],
+  }));
+  assert.equal(changed.success, true, JSON.stringify(changed));
+  const afterState = readErpState();
+  const saved = afterState.orders.find((o) => o.orderNo === order.orderNo)!;
+  const savedLine = afterState.orderLines.find((l) => l.orderId === order.id)!;
+  const slipResult = service.generateOrderPrintSlips(ctx, { orderNos: [order.orderNo], recordPrint: false });
+  assert.equal(slipResult.success, true);
+  const slip = slipResult.slips[0]!;
+  const after = await buildSingleOrderPdf(ctx, order.orderNo, 'full');
+  const customer = after.document.page1;
+  const internal = after.document.page2!;
+  assert.notEqual(before.document.page1.customer.name, customer.customer.name);
+  assert.equal(customer.customer.name, saved.customerName);
+  assert.equal(customer.address.streetAddress, saved.streetAddress);
+  assert.equal(customer.address.landmark, saved.landmark);
+  assert.equal(customer.notesBn, saved.specialInstruction);
+  const { courierProviderLabelBn } = await import('../pdf/order-document-mapper');
+  assert.equal(customer.courier.providerBn, courierProviderLabelBn(saved.courierProvider));
+  assert.equal(customer.items[0]?.quantity, savedLine.quantity);
+  assert.equal(customer.items[0]?.lineTotalPoisha, savedLine.lineSubtotalPoisha);
+  assert.equal(customer.totals.subtotalPoisha, saved.subtotalPoisha);
+  assert.equal(customer.totals.deliveryChargePoisha, saved.deliveryChargePoisha);
+  assert.equal(customer.totals.codCollectablePoisha, saved.codCollectablePoisha);
+  assert.equal(internal.lines[0]?.quantity, savedLine.quantity);
+  assert.equal(internal.lines[0]?.lineSupplierPayableTotalPoisha, savedLine.snapSupplierPayablePoisha * savedLine.quantity);
+  assert.equal(internal.accountingSummary?.totalSupplierPayableEscrowPoisha, slip.internalPart3?.accountingSummary?.totalSupplierPayableEscrowPoisha);
+  assert.equal(internal.accountingSummary?.netPlatformRetainedProfitPoisha, slip.internalPart3?.accountingSummary?.netPlatformRetainedProfitPoisha);
+  const template = service.updatePrintTemplateConfig(ctx, { checklistItemsBn: ['Sync-specific QC check'], footerNoteBn: 'Sync customer policy note' });
+  assert.equal(template.success, true, JSON.stringify(template));
+  const templatePdf = await buildSingleOrderPdf(ctx, order.orderNo, 'full');
+  assert.deepEqual(templatePdf.document.page2?.checklistItemsBn, ['Sync-specific QC check']);
+  assert.equal(templatePdf.document.page1.footerNoteBn, 'Sync customer policy note');
+  const settings = service.updatePrintDesignSettings(ctx, { accentHex: '#13579b', fontScale: 1.05, vatOnMarginBps: 700, labels: { page2Accounting: 'Sync accounting label' } });
+  assert.equal(settings.success, true, JSON.stringify(settings));
+  const designed = await buildSingleOrderPdf(ctx, order.orderNo, 'full');
+  assert.equal(designed.design.accentHex, '#13579b');
+  assert.equal(designed.design.fontScale, 1.05);
+  assert.equal(designed.design.financial.vatOnMarginBps, 700);
+  assert.equal(designed.design.labels.page2Accounting, 'Sync accounting label');
+  assert.equal(designed.document.page2?.accountingSummary?.netPlatformRetainedProfitPoisha, internal.accountingSummary?.netPlatformRetainedProfitPoisha, 'PDF preview settings must not mutate the accounting result');
+  const safe = await buildSingleOrderPdf(ctx, order.orderNo, 'customer');
+  assert.equal(safe.document.page2, undefined);
+  assert.equal(safe.document.page1.customer.name, customer.customer.name);
+  assert.equal(JSON.stringify(safe.document.page1).includes('snapSupplierCostPoisha'), false);
+});
+
+test('multi-supplier order slip and PDF agree on per-vendor amounts and customer COD', async () => {
+  const { readErpState } = await import('../db/repository');
+  const { buildSingleOrderPdf } = await import('./print-v2-service');
+  const state = readErpState();
+  const order = state.orders.find((item) => item.orderNo === 'ORD-261106-0002')!;
+  const lines = state.orderLines.filter((line) => line.orderId === order.id);
+  assert.ok(new Set(lines.map((line) => line.vendorId)).size > 1, 'fixture must cover multiple suppliers');
+  const result = service.generateOrderPrintSlips(ctx, { orderNos: [order.orderNo], recordPrint: false });
+  assert.equal(result.success, true);
+  const slip = result.slips[0]!;
+  const pdf = await buildSingleOrderPdf(ctx, order.orderNo, 'full');
+  const summary = pdf.document.page2!.accountingSummary!;
+  assert.equal(pdf.document.page1.totals.codCollectablePoisha, order.codCollectablePoisha);
+  assert.equal(summary.codCollectablePoisha, order.codCollectablePoisha);
+  assert.equal(summary.totalSupplierPayableEscrowPoisha, lines.reduce((sum, line) => sum + line.snapSupplierPayablePoisha * line.quantity, 0));
+  assert.equal(summary.vendorSplitBreakdown.reduce((sum, vendor) => sum + vendor.supplierPayablePoisha, 0), summary.totalSupplierPayableEscrowPoisha);
+  assert.equal(summary.vendorSplitBreakdown.length, new Set(lines.map((line) => line.vendorId)).size);
+  assert.deepEqual(summary.vendorSplitBreakdown, slip.internalPart3?.accountingSummary?.vendorSplitBreakdown);
+});
+
+
+test('internal print address keeps details without repeating street, locality, landmark or postcode', () => {
+  assert.equal(service.formatInternalPrintAddress(['House 1, ঢাকা, ১২০৫, ঢাকা', 'ধানমন্ডি', 'ঢাকা', '1205', 'House 1']), 'House 1, ঢাকা, ১২০৫, ধানমন্ডি');
+  assert.equal(service.formatInternalPrintAddress(['Road 5, Road 50', 'Dhaka', 'Dhakkamara']), 'Road 5, Road 50, Dhaka, Dhakkamara');
 });

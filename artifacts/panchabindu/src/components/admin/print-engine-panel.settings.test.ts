@@ -82,7 +82,7 @@ test('design tab renders label, table, spacing, VAT and custom-field controls', 
   assert.match(html, /PDF ডিজাইন/);
   assert.match(html, /সেকশন ও ফিল্ডের নাম/);
   assert.match(html, /টেবিল ও স্পেসিং/);
-  assert.match(html, /মার্জিনে VAT/);
+  assert.match(html, /ট্যাক্স প্রিভিউ হার/);
   assert.match(html, /কাস্টম ফিল্ড/);
   // Default label values are shown as editable input values.
   assert.match(html, /value="A\. অর্ডার ও গ্রাহক তথ্য"/);

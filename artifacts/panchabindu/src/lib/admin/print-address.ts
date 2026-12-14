@@ -43,6 +43,17 @@ function uniqueAddressParts(parts: Array<string | undefined>, priorText = ''): s
   return kept;
 }
 
+/** Remove exact repeated comma-separated fragments, preserving all other address text. */
+export function deduplicateStreetAddress(value: string | undefined): string {
+  const seen = new Set<string>();
+  return (value ?? '').split(/[,，]/u).map((part) => part.trim()).filter((part) => {
+    const key = normalizeAddressFragment(part);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).join(', ');
+}
+
 /** Add only routing labels that are not already visible in the customer's address. */
 export function formatPrintAddressRouteHint(address: string, parts: Array<string | undefined>): string {
   return uniqueAddressParts(parts, address).join(' → ');
@@ -51,7 +62,7 @@ export function formatPrintAddressRouteHint(address: string, parts: Array<string
 /** Keep stored address details but avoid printing the same locality/postcode twice. */
 export function formatPrintAddress(address: PrintAddressFields): string {
   return uniqueAddressParts([
-    address.streetAddress,
+    deduplicateStreetAddress(address.streetAddress),
     address.recipientArea,
     address.upazilaNameBn,
     address.districtNameBn,

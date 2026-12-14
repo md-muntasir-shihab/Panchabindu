@@ -366,6 +366,26 @@ function uniqueAddressParts(parts: Array<string | undefined>, alreadyPresent = '
   return result;
 }
 
+/** Remove exact repeated comma-separated fragments without altering the saved order. */
+function deduplicateStreetAddress(value: string): string {
+  const seen = new Set<string>();
+  return value.split(/[,，]/u).map((part) => part.trim()).filter((part) => {
+    const key = normalizeAddressFragment(part);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).join(', ');
+}
+
+/** Full customer address, without repeating stored locality or landmark fields. */
+export function formatInvoiceAddress(a: InvoicePage1Input['address']): { address: string; landmark: string } {
+  const address = uniqueAddressParts([
+    deduplicateStreetAddress(a.streetAddress), a.recipientArea, a.upazilaNameBn, a.districtNameBn,
+    a.divisionNameBn, a.postOffice, a.postCode ? toBanglaDigitString(a.postCode) : '',
+  ]).join(', ');
+  return { address, landmark: a.landmark && !addressContainsFragment(address, a.landmark) ? a.landmark : '' };
+}
+
 function drawCustomerBlock(
   writer: PageWriter,
   input: InvoicePage1Input,
@@ -377,16 +397,14 @@ function drawCustomerBlock(
   const cardWidth = showCustomer ? half - 20 : CONTENT_WIDTH - 20;
 
   // Measured first, so a long name or address grows the box instead of spilling out of it.
-  const a = input.address;
-  const region = uniqueAddressParts([a.divisionNameBn, a.districtNameBn, a.upazilaNameBn]).join(' › ');
-  const postal = uniqueAddressParts([a.postOffice, a.postCode ? `পোস্ট কোড ${toBanglaDigitString(a.postCode)}` : '']).join(' · ');
-  const addressNote = a.streetAddress || a.recipientArea || a.landmark ? 'পূর্ণ ঠিকানা কুরিয়ার স্টিকারে দেখুন' : '';
+  const formattedAddress = formatInvoiceAddress(input.address);
+  const region = formattedAddress.address;
+  const addressNote = formattedAddress.landmark ? `ল্যান্ডমার্ক: ${formattedAddress.landmark}` : '';
   const lines = (text: string, size: number) =>
     text ? wrapText(font, sanitizeText(text), size, cardWidth).length : 0;
   const addressHeight =
     13 +
     lines(region, 9) * 10 +
-    lines(postal, 7.8) * 9.5 +
     lines(addressNote, 7) * 8.5;
 
   const alternate = design.showField.customerAlternatePhone ? input.customer.alternatePhone : undefined;
@@ -421,7 +439,6 @@ function drawCustomerBlock(
       if (badge) writer.keyValue('গ্রাহকের ধরন', badge);
     }
     writer.keyValue('এলাকা', region);
-    if (postal) writer.keyValue('ডাকঘর', postal);
     if (addressNote) writer.keyValue('বিস্তারিত', addressNote);
     writer.gap(10);
     return;
@@ -514,17 +531,6 @@ function drawCustomerBlock(
     maxWidth: addrWidth,
   });
   y = regionDraw.lastBaselineY;
-  if (postal) {
-    y -= 9.5;
-    const postalDraw = drawBanglaText(page, font, postal, {
-      x: innerX,
-      y,
-      fontSize: 7.8,
-      color: MUTED,
-      maxWidth: addrWidth,
-    });
-    y = postalDraw.lastBaselineY;
-  }
   if (addressNote) {
     y -= 9.5;
     drawBanglaText(page, font, addressNote, {
@@ -913,6 +919,14 @@ function fitBanglaSize(
   return { size: current, lines };
 }
 
+/** Only a printable courier tracking ID is eligible; fallback is explicitly an order barcode. */
+export function stickerBarcodeValue(orderNo: string, trackingCode: string): { value: string; kind: 'tracking' | 'order' } {
+  const tracking = trackingCode.trim();
+  return /^[\x20-\x7e]{1,80}$/.test(tracking)
+    ? { value: tracking, kind: 'tracking' }
+    : { value: orderNo.trim(), kind: 'order' };
+}
+
 interface StickerCodes {
   barcodePng: PDFImage | null;
   qrPng: PDFImage | null;
@@ -927,7 +941,8 @@ function drawSticker(
 ): void {
   const font = writer.font;
   const name = fitBanglaSize(font, sanitizeText(input.customer.name), 210, 10.5, 2, 10.5);
-  const street = fitBanglaSize(font, sanitizeText(input.address.streetAddress), 210, 8, 2, 8);
+  const streetAddress = deduplicateStreetAddress(input.address.streetAddress);
+  const street = fitBanglaSize(font, sanitizeText(streetAddress), 210, 8, 2, 8);
   const phoneLines = wrapText(font, sanitizeText(input.customer.phone), 9.5, 210);
   const regionText = uniqueAddressParts([
     input.address.recipientArea,
@@ -936,10 +951,10 @@ function drawSticker(
     input.address.divisionNameBn,
     input.address.postOffice,
     input.address.postCode ? toBanglaDigitString(input.address.postCode) : '',
-  ], input.address.streetAddress).join(', ');
+  ], streetAddress).join(', ');
   const regionLines = wrapText(font, regionText, 8, 210);
   const uniqueLandmark = input.address.landmark && !addressContainsFragment(
-    [input.address.streetAddress, regionText].join(' '), input.address.landmark,
+    [streetAddress, regionText].join(' '), input.address.landmark,
   ) ? input.address.landmark : '';
   const landmark = fitBanglaSize(font, sanitizeText(uniqueLandmark), 210, 7, 2, 7);
   const recipientDepth = 49 + Math.max(0, name.lines.length - 1) * name.size * 1.35 + 22 +
@@ -951,6 +966,9 @@ function drawSticker(
     ['ওজন', input.courier.totalWeightGrams > 0 ? `${toBanglaDigitString((input.courier.totalWeightGrams / 1000).toFixed(2))} কেজি` : '—'],
     ['কনসাইনমেন্ট', input.courier.consignmentId || '—'],
     ['ট্র্যাকিং', input.courier.trackingCode || '—'],
+    ['পিস', toBanglaDigitString(String(input.items.reduce((sum, item) => sum + item.quantity, 0)))],
+    ['অগ্রিম', money(input.totals.advancePaidPoisha)],
+    ['পেমেন্ট অবস্থা', input.payment.statusBn || '—'],
   ];
   const sender = `${input.branding.senderAddressBn} · ${toBanglaDigitString(input.branding.supportPhone)}`;
   const senderWidth = CONTENT_WIDTH - 160 - (courierLogo ? 28 : 0);
@@ -1059,8 +1077,8 @@ function drawSticker(
     onLine: (line) => observe?.('phone', line),
   });
   y = phoneDraw.lastBaselineY - 11;
-  const streetFit = fitBanglaSize(font, sanitizeText(input.address.streetAddress), leftWidth, 8, 2, 8);
-  const streetDraw = drawBanglaText(page, font, sanitizeText(input.address.streetAddress), {
+  const streetFit = fitBanglaSize(font, sanitizeText(streetAddress), leftWidth, 8, 2, 8);
+  const streetDraw = drawBanglaText(page, font, sanitizeText(streetAddress), {
     x: leftX,
     y,
     fontSize: streetFit.size,
@@ -1156,6 +1174,9 @@ function drawSticker(
   // Bottom band: barcode + order number
   if (codes.barcodePng) {
     page.drawImage(codes.barcodePng, { x: M + 8, y: bottom + 8, width: 170, height: 24 });
+    page.drawText(stickerBarcodeValue(input.orderNo, input.courier.trackingCode).kind === 'tracking' ? 'TRACKING BARCODE' : 'ORDER BARCODE', {
+      x: M + 8, y: bottom + 2, size: 5, font: writer.latin, color: MUTED,
+    });
   } else {
     page.drawText(sanitizeText(input.orderNo), {
       x: M + 8,
@@ -1252,11 +1273,12 @@ export async function buildInvoicePage1Pdf(
   if (design.showSection.totals) drawTotals(writer, input, design);
 
   const codes: StickerCodes = { barcodePng: null, qrPng: null };
-  if (input.orderNo.trim()) {
+  const barcodeValue = stickerBarcodeValue(input.orderNo, input.courier.trackingCode);
+  if (barcodeValue.value) {
     try {
       const barcode = await bwipjs.toBuffer({
         bcid: 'code128',
-        text: sanitizeText(input.orderNo),
+        text: barcodeValue.value,
         scale: 3,
         height: 10,
         includetext: false,
