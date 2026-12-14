@@ -127,7 +127,7 @@ test('Operations desk routes each queue to its owner and respects staff visibili
   await backToDashboard();
 
   await dashboard.getByRole('button', { name: /^Unrecovered abandoned carts/ }).click();
-  await page.getByRole('tab', { name: /^Abandoned Carts/, selected: true }).waitFor();
+  await page.getByRole('tab', { name: /^Cart Recovery/, selected: true }).waitFor();
   await page.getByRole('button', { name: /^Pending \(/, pressed: true }).waitFor();
   await backToDashboard();
 

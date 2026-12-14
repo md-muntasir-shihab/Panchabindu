@@ -120,14 +120,14 @@ export default function ExecutiveDashboard({ locale, userId, requiresTotp, onOpe
         const Icon = paneIcons[key as keyof typeof panes];
         const selected = pane === key;
         const count = key === 'alerts' ? data?.alerts.length : key === 'reconciliation' ? data?.reconciliation.total : undefined;
-        return <button type="button" key={key} className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${selected ? 'bg-[#0c3527] text-white shadow-sm' : 'text-muted hover:bg-bg hover:text-ink'}`} aria-label={label(copy)} aria-pressed={selected} onClick={() => { setPane(key as keyof typeof panes); setFeedback(undefined); }}>
+        return <button type="button" key={key} className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-3.5 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink ${selected ? 'bg-[#0c3527] text-white shadow-sm' : 'text-muted hover:bg-bg hover:text-ink'}`} aria-pressed={selected} onClick={() => { setPane(key as keyof typeof panes); setFeedback(undefined); }}>
           <Icon className="size-4" aria-hidden="true" />{label(copy)}{count !== undefined && <span aria-hidden="true" className={`rounded-full px-2 py-0.5 font-mono text-[10px] tabular-nums ${selected ? 'bg-white/15 text-white' : 'bg-bg text-muted'}`}>{number(count)}</span>}
         </button>;
       })}
     </nav>
     <section aria-label={t('ড্যাশবোর্ড রিপোর্ট নিয়ন্ত্রণ', 'Dashboard reporting controls')} className={`${panel} flex flex-wrap items-center justify-between gap-4`}>
       <div className="flex items-start gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-700/10 text-emerald-800 dark:text-emerald-300"><CalendarDays className="size-5" aria-hidden="true" /></span>
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-700/10 text-success-ink"><CalendarDays className="size-5" aria-hidden="true" /></span>
         <div><p className="text-sm font-semibold text-ink">{t('সময়সীমা ও তুলনা', 'Reporting window')}</p>
           <p className="mt-0.5 text-xs text-muted">{period && previous ? <><bdi>{period.dates.start} → {period.dates.end}</bdi> · {t('আগের সময়', 'Previous')}: <bdi>{previous.dates.start} → {previous.dates.end}</bdi></> : t('রিপোর্টের সময়সীমা নির্বাচন করুন।', 'Choose a reporting window.')}</p>
         </div>
@@ -159,7 +159,7 @@ export default function ExecutiveDashboard({ locale, userId, requiresTotp, onOpe
       <section className={`${panel} overflow-hidden`}>
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
           <div className="flex items-start gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-700/10 text-emerald-800 dark:text-emerald-300"><ClipboardList className="size-5" aria-hidden="true" /></span>
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-700/10 text-success-ink"><ClipboardList className="size-5" aria-hidden="true" /></span>
             <div><p className="font-mono text-[10px] font-semibold uppercase tracking-[.16em] text-muted">{t('মালিকের দৈনিক সারাংশ', 'Owner briefing')}</p>
               <h3 className="mt-1 font-display text-xl font-semibold text-ink">{t('দৈনিক ব্যবসায়িক ব্রিফিং', 'Executive briefing')}</h3>
               <p className={`mt-1 ${small}`}>{cohortNote}</p>
@@ -182,7 +182,7 @@ export default function ExecutiveDashboard({ locale, userId, requiresTotp, onOpe
                 [t('নথিভুক্ত খরচ', 'Recorded expenses'), bdt(p.expensesPoisha)],
                 [t('আনুমানিক ফল', 'Estimated result'), bdt(p.profitEstimatePoisha)],
               ].map(([name, value], i) => <div key={name} className={`${metricCard} ${i === 5 ? 'border-emerald-700/20 bg-emerald-700/5' : ''}`}>
-                <p className="text-xs text-muted">{name}</p><p className={`mt-1 break-words text-base font-bold tabular-nums ${i === 5 ? 'text-emerald-800 dark:text-emerald-300' : 'text-ink'}`}>{value}</p>
+                <p className="text-xs text-muted">{name}</p><p className={`mt-1 break-words text-base font-bold tabular-nums ${i === 5 ? 'text-success-ink' : 'text-ink'}`}>{value}</p>
               </div>)}
             </div>
             <div className="mt-3">{link(t('এই দিনের অর্ডার খুলুন', 'Open this day’s orders'), () => module('orders', p.dates.start))}</div>
@@ -249,10 +249,10 @@ export default function ExecutiveDashboard({ locale, userId, requiresTotp, onOpe
             [t('মোট ডেবিট', 'Total debits'), bdt(data.reconciliation.trialBalance.debitPoisha)],
             [t('মোট ক্রেডিট', 'Total credits'), bdt(data.reconciliation.trialBalance.creditPoisha)],
             [t('মিল পাওয়া রেকর্ড', 'Reconciliation findings'), number(data.reconciliation.total)],
-          ].map(([title, value], i) => <article key={title} className={metricCard}><p className="text-xs text-muted">{title}</p><p className={`mt-1 break-words text-lg font-bold tabular-nums ${i === 3 && data.reconciliation.total > 0 ? 'text-amber-800 dark:text-amber-300' : 'text-ink'}`}>{value}</p></article>)}
+          ].map(([title, value], i) => <article key={title} className={metricCard}><p className="text-xs text-muted">{title}</p><p className={`mt-1 break-words text-lg font-bold tabular-nums ${i === 3 && data.reconciliation.total > 0 ? 'text-warning-ink' : 'text-ink'}`}>{value}</p></article>)}
         </div>
         <div className="mt-3 rounded-xl border border-border bg-bg p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-semibold text-ink">{t('অভ্যন্তরীণ মিলের অনুপাত', 'Internal match ratio')}</p><p className="font-mono text-sm font-bold tabular-nums text-emerald-800 dark:text-emerald-300">{number(matchedCount)} / {number(findingCountTotal)} · {number(matchPercent)}%</p></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-semibold text-ink">{t('অভ্যন্তরীণ মিলের অনুপাত', 'Internal match ratio')}</p><p className="font-mono text-sm font-bold tabular-nums text-success-ink">{number(matchedCount)} / {number(findingCountTotal)} · {number(matchPercent)}%</p></div>
           <div className="mt-2 h-2 overflow-hidden rounded-full bg-surface" role="progressbar" aria-label={t('অভ্যন্তরীণ মিলের অনুপাত', 'Internal match ratio')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={matchPercent}><div className="h-full rounded-full bg-emerald-700 transition-[width] duration-300" style={{ width: `${matchPercent}%` }} /></div>
           <p className="mt-2 text-[11px] leading-relaxed text-muted">{t('এটি কেবল অভ্যন্তরীণ রেকর্ডের তুলনা; ব্যাংক বা এমএফএস সেটেলমেন্ট নিশ্চিত করে না।', 'This compares internal records only; it does not confirm bank or MFS settlement.')}</p>
         </div>
@@ -284,7 +284,7 @@ export default function ExecutiveDashboard({ locale, userId, requiresTotp, onOpe
     {data && pane === 'alerts' && <div className="space-y-4">
       <section className={panel}>
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
-          <div className="flex items-start gap-3"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-700/10 text-amber-800 dark:text-amber-300"><ShieldAlert className="size-5" aria-hidden="true" /></span>
+          <div className="flex items-start gap-3"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-700/10 text-warning-ink"><ShieldAlert className="size-5" aria-hidden="true" /></span>
             <div><p className="font-mono text-[10px] font-semibold uppercase tracking-[.16em] text-muted">{t('পর্যালোচনা ও দায়িত্ব', 'Review & ownership')}</p><h3 className="mt-1 font-display text-xl font-semibold">{t('প্রমাণভিত্তিক সতর্কতা', 'Evidence-based alerts')}</h3><p className={`mt-1 ${small}`}>{t('সতর্কতাগুলো পর্যালোচনার জন্য। এগুলো স্বয়ংক্রিয়ভাবে পেমেন্ট বা ব্যবসায়িক রেকর্ড বদলায় না।', 'Alerts are for review only. They do not initiate payments or change business records.')}</p></div>
           </div>
           <div className="flex flex-wrap gap-2"><span className="rounded-full border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">{t('সক্রিয় সতর্কতা', 'Active alerts')}: {number(data.alerts.length)}</span><span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{t('প্রমাণ ঘাটতি', 'Coverage gaps')}: {number(data.alertCoverageGaps.length)}</span></div>
