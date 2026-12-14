@@ -79,6 +79,7 @@ const MODULE_META: Array<{
   { key: 'today_screen', labelBn: 'টুডে ড্যাশবোর্ড', labelEn: 'Today Dashboard' },
   { key: 'orders', labelBn: 'অর্ডার ম্যানেজমেন্ট', labelEn: 'Orders Grid & Entry' },
   { key: 'print_engine', labelBn: 'প্রিন্ট ও ইনভয়েস', labelEn: 'Print & Invoices' },
+  { key: 'packaging', labelBn: 'প্যাকেজিং ও QC', labelEn: 'Packaging & QC' },
   { key: 'couriers', labelBn: 'কুরিয়ার ও রেট', labelEn: 'Couriers & Rates' },
   { key: 'vendors', labelBn: 'ভেন্ডর ডিরেক্টরি', labelEn: 'Vendors Directory' },
   { key: 'vendor_ledger', labelBn: 'ভেন্ডর লেজার', labelEn: 'Vendor Ledger', immutableDelete: true },

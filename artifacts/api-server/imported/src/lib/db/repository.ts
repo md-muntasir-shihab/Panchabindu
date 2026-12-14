@@ -325,6 +325,14 @@ export interface AuthenticatedCustomerOrderDTO extends PublicOrderTrackingDTO {
   reviewProducts?: Array<{ slug: string; name: string }>;
   streetAddress: string;
   landmark: string | null;
+  /** Transaction submissions visible only after the account is verified as this order's owner. */
+  paymentTransactions: Array<{
+    trxId: string;
+    provider: 'bkash' | 'nagad' | 'rocket';
+    amountPoisha: Poisha;
+    status: ManualBkashSubmissionStatus;
+    submittedAt: string;
+  }>;
 }
 
 export type ManualBkashSubmissionStatus =
@@ -2459,6 +2467,16 @@ export function getAuthenticatedCustomerOrdersByPhone(
       customerName: o.customerName,
       streetAddress: o.streetAddress,
       landmark: o.landmark || null,
+      paymentTransactions: (state.manualBkashSubmissions ?? [])
+        .filter((submission) => submission.orderNo === o.orderNo)
+        .map((submission) => ({
+          trxId: submission.trxId,
+          provider: submission.provider ?? 'bkash',
+          amountPoisha: submission.submittedAmountPoisha,
+          status: submission.status,
+          submittedAt: submission.submittedAt,
+        }))
+        .sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt)),
     };
   });
 }
@@ -2484,9 +2502,19 @@ export function getAuthenticatedCustomerOrders(sessionToken: string | undefined)
         const product = state.products.find((p) => p.productId === productId);
         return product ? [{ slug: product.slug, name: product.nameBn }] : [];
       }) : [],
-      streetAddress: o.streetAddress,
-      landmark: o.landmark || null,
-    }));
+    streetAddress: o.streetAddress,
+    landmark: o.landmark || null,
+    paymentTransactions: (state.manualBkashSubmissions ?? [])
+      .filter((submission) => submission.orderNo === o.orderNo)
+      .map((submission) => ({
+        trxId: submission.trxId,
+        provider: submission.provider ?? 'bkash',
+        amountPoisha: submission.submittedAmountPoisha,
+        status: submission.status,
+        submittedAt: submission.submittedAt,
+      }))
+      .sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt)),
+  }));
 }
 
 /** Checkout details are derived from the signed-in principal's saved default delivery profile

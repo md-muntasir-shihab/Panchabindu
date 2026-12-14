@@ -319,6 +319,14 @@ export interface AuthenticatedCustomerOrderDTO extends PublicOrderTrackingDTO {
   reviewProducts?: Array<{ slug: string; name: string }>;
   streetAddress: string;
   landmark: string | null;
+  /** Transaction submissions visible only after the account is verified as this order's owner. */
+  paymentTransactions: Array<{
+    trxId: string;
+    provider: 'bkash' | 'nagad' | 'rocket';
+    amountPoisha: Poisha;
+    status: ManualBkashSubmissionStatus;
+    submittedAt: string;
+  }>;
 }
 
 export type ManualBkashSubmissionStatus =
@@ -2263,6 +2271,16 @@ export function getAuthenticatedCustomerOrdersByPhone(
       customerName: o.customerName,
       streetAddress: o.streetAddress,
       landmark: o.landmark || null,
+      paymentTransactions: (state.manualBkashSubmissions ?? [])
+        .filter((submission) => submission.orderNo === o.orderNo)
+        .map((submission) => ({
+          trxId: submission.trxId,
+          provider: submission.provider ?? 'bkash',
+          amountPoisha: submission.submittedAmountPoisha,
+          status: submission.status,
+          submittedAt: submission.submittedAt,
+        }))
+        .sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt)),
     };
   });
 }
@@ -2279,6 +2297,16 @@ export function getAuthenticatedCustomerOrders(sessionToken: string | undefined)
     ...mapOrderRowToPublicTrackingDTO(o, state.orderLines.filter((l) => l.orderId === o.id)),
     streetAddress: o.streetAddress,
     landmark: o.landmark || null,
+    paymentTransactions: (state.manualBkashSubmissions ?? [])
+      .filter((submission) => submission.orderNo === o.orderNo)
+      .map((submission) => ({
+        trxId: submission.trxId,
+        provider: submission.provider ?? 'bkash',
+        amountPoisha: submission.submittedAmountPoisha,
+        status: submission.status,
+        submittedAt: submission.submittedAt,
+      }))
+      .sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt)),
   }));
 }
 

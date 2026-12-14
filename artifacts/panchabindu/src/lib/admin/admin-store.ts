@@ -132,6 +132,7 @@ export const ALL_MODULES: PermissionModuleKey[] = [
   'today_screen',
   'orders',
   'print_engine',
+  'packaging',
   'couriers',
   'vendors',
   'vendor_ledger',

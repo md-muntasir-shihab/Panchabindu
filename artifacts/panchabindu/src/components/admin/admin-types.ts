@@ -4,6 +4,7 @@ export type AdminTabKey =
   | 'orders_grid'
   | 'smart_order_entry'
   | 'print_engine'
+  | 'packaging'
   | 'courier_360'
   | 'vendors'
   | 'product_studio'

@@ -234,7 +234,7 @@ async function handleGET(req: NextRequest) {
     printConfigV2: isSuperAdmin ? readPrintDesignSettings() : undefined,
     courierConfigs: isSuperAdmin ? listCourierConfigs() : [],
     // Company-wide courier and finance records remain Super Admin only.
-    orderPackagingRecords: isSuperAdmin ? (p4b.orderPackagingRecords ?? []) : [],
+    orderPackagingRecords: ctx && hasModulePermission(ctx, 'packaging', 'read') ? (p4b.orderPackagingRecords ?? []) : [],
     districtRates: isSuperAdmin ? getAllDistrictDeliveryRatesWithOverrides() : [],
     courier360: isSuperAdmin ? computeCourier360Summary() : [],
     manualCourierParcels: isSuperAdmin ? (p4b.manualCourierParcels ?? []) : [],
@@ -1796,6 +1796,9 @@ async function handlePOST(req: NextRequest) {
     }
 
     if (payload.operation === 'update_order_packaging') {
+      if (!hasModulePermission(ctx, 'packaging', 'update')) {
+        return NextResponse.json({ success: false, errorBn: 'প্যাকেজিং তথ্য আপডেট করার অনুমতি নেই।' }, { status: 403 });
+      }
       const knownOrder = readErpState().orders.some((order) => order.orderNo === payload.orderNo);
       if (!knownOrder) {
         return NextResponse.json({ success: false, errorBn: 'অর্ডারটি পাওয়া যায়নি।' }, { status: 400 });

@@ -51,6 +51,13 @@ export type MinimalOrderRow = Partial<OrderGridRowDTO> & {
     | 'call_back_requested';
   callStatusNote?: string;
   internalStaffNote?: string;
+  paymentTransactions?: Array<{
+    trxId: string;
+    provider: 'bkash' | 'nagad' | 'rocket';
+    amountPoisha: number;
+    status: string;
+    submittedAt: string;
+  }>;
   items?: Array<{
     productId: string;
     variantId: string;

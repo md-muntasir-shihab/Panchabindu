@@ -2033,7 +2033,8 @@ export function OrderDetailsSheet({
                 </div>
 
                 {orderSubmissions.length === 0 ? (
-                  <div className="py-3 px-3 border border-border/80 rounded-[var(--radius-sm)] bg-surface/50 text-muted text-[11px] flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-2">
+                    <div className="py-3 px-3 border border-border/80 rounded-[var(--radius-sm)] bg-surface/50 text-muted text-[11px] flex flex-wrap items-center justify-between gap-2">
                     <span>
                       {verifiedAdvancePoisha > 0
                         ? bn
@@ -2053,15 +2054,36 @@ export function OrderDetailsSheet({
                                 ? ` (TrxID: ${order.manualPaymentTrxId})`
                                 : ''
                             }.`
-                        : bn
-                        ? 'এই অর্ডারে এখনো কোনো অগ্রিম পেমেন্ট জমা হয়নি (সম্পূর্ণ COD)।'
-                        : 'No advance payment recorded yet (full COD).'}
+                        : order.paymentTransactions?.length
+                          ? bn
+                            ? 'লেনদেন জমা হয়েছে, যাচাই সম্পন্ন হলে অগ্রিম হিসাবে গণ্য হবে।'
+                            : 'Transaction submitted; it will count as advance after verification.'
+                          : bn
+                            ? 'এই অর্ডারে এখনো কোনো অগ্রিম পেমেন্ট জমা হয়নি (সম্পূর্ণ COD)।'
+                            : 'No advance payment recorded yet (full COD).'}
                     </span>
                     {order.manualPaymentTrxId && verifiedAdvancePoisha === 0 && (
                       <span className="font-mono text-amber-700 dark:text-amber-400">
                         TrxID: {order.manualPaymentTrxId}
                       </span>
                     )}
+                    </div>
+                    {order.paymentTransactions?.length ? (
+                      <div className="divide-y divide-border border border-border rounded-[var(--radius-sm)] bg-surface/40">
+                        {order.paymentTransactions.map((transaction, index) => (
+                          <div key={`${transaction.trxId}-${index}`} className="flex flex-wrap items-center justify-between gap-2 p-3 text-[11px]">
+                            <div className="min-w-0 space-y-1">
+                              <p className="font-mono font-semibold text-ink">TrxID: {transaction.trxId}</p>
+                              <p className="text-muted">{transaction.provider.toUpperCase()} · {bn ? 'জমা:' : 'Submitted:'} {formatDateTime(transaction.submittedAt, locale)}</p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono font-bold text-ink">{formatPoishaToBdt(transaction.amountPoisha, locale)}</span>
+                              <span className="rounded-full border border-border px-2 py-1 text-[10px] text-muted">{SUBMISSION_STATUS_LABELS[transaction.status]?.[bn ? 'bn' : 'en'] ?? transaction.status}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
                 ) : (
                   <div className="divide-y divide-border border border-border rounded-[var(--radius-sm)] bg-surface/40">

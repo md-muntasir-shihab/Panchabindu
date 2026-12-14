@@ -296,6 +296,32 @@ export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideIte
       '• Analytics collects nothing without visitor consent and funnel orders/revenue come strictly from server order records.',
     ],
   },
+  packaging: {
+    titleBn: 'প্যাকেজিং ও QC ওয়ার্কফ্লো',
+    titleEn: 'Packaging & QC Workflow',
+    purposeBn: 'অর্ডারের পণ্য বাছাই, পরিমাণ ও ভ্যারিয়েন্ট যাচাই, QC চেকলিস্ট সম্পন্ন এবং ডিসপ্যাচ প্রস্তুতি নথিভুক্ত করুন।',
+    purposeEn: 'Pick order items, verify quantities and variants, record QC checklist progress, and prepare the order for dispatch.',
+    workflowBn: [
+      '১. প্যাকিং কিউ থেকে সক্রিয় অর্ডার বেছে নিন।',
+      '২. অর্ডারের পণ্য, ভ্যারিয়েন্ট, পরিমাণ ও গ্রাহকের নির্দেশনা মিলিয়ে প্রতিটি চেক সম্পন্ন করুন।',
+      '৩. প্যাকেজিং অবস্থা আপডেট করে QC অগ্রগতি সেভ করুন।',
+      '৪. কাগজের চেকলিস্ট দরকার হলে আলাদা প্রিন্ট ও ইনভয়েস অংশ থেকে সেটি প্রিন্ট করুন।',
+    ],
+    workflowEn: [
+      '1. Choose an active order from the packing queue.',
+      '2. Verify each item, variant, quantity, and customer instruction against the checklist.',
+      '3. Update the packing status and save QC progress.',
+      '4. Print a paper checklist separately from Print & Invoice when needed.',
+    ],
+    rulesBn: [
+      '• প্যাকেজিং ও QC সেভ করা প্রিন্ট কিউ বা প্রিন্ট অ্যাকশনের ওপর নির্ভরশীল নয়।',
+      '• এই অংশে শুধু অপারেশনাল অর্ডার তথ্য দেখানো হয়; পেমেন্ট TrxID এখানে থাকে না।',
+    ],
+    rulesEn: [
+      '• Packaging and QC updates do not depend on the print queue or any print action.',
+      '• This workspace shows operational order data only; payment TrxIDs are not shown here.',
+    ],
+  },
   print_engine: {
     titleBn: 'প্রিন্ট ইঞ্জিন ও ইনভয়েস স্টুডিও (Print Engine & Invoice Studio)',
     titleEn: 'Print Engine & Invoice Studio (A4)',
@@ -313,11 +339,13 @@ export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideIte
     ],
     rulesBn: [
       '• গ্রাহক কপিতে ইন্টারনাল ভেন্ডর SKU এবং সাপ্লায়ার কেনা দাম সম্পূর্ণ গোপন থাকবে।',
-      '• ইন্টারনাল SKU ও হিসাব কপি কেবল সুপার অ্যাডমিন দেখতে পারবেন।',
+      '• ইন্টারনাল SKU, হিসাব কপি ও কাগজে টিক দেওয়ার খালি প্যাকিং চেকলিস্ট কেবল সুপার অ্যাডমিনের অভ্যন্তরীণ কপিতে থাকবে।',
+      '• ডিজিটাল প্যাকেজিং ও QC কাজ আলাদা প্যাকেজিং ওয়ার্কফ্লোতে করুন; সেটি প্রিন্ট কিউ থেকে স্বাধীন।',
     ],
     rulesEn: [
       '• Customer copy strictly redacts internal vendor SKUs and supplier cost fields.',
-      '• Internal SKUs and accounting information are restricted to Super Admin.',
+      '• Internal SKUs, accounting information, and the blank paper packing checklist stay on the Super Admin internal copy.',
+      '• Record digital packing and QC in the separate Packaging workflow; it is independent of the print queue.',
     ],
   },
   phase5_readiness: {

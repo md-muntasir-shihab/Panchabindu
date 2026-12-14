@@ -4170,8 +4170,8 @@ export function updateOrderPackaging(
   orderNo: string,
   patch: Partial<OrderPackagingRecord>
 ): { success: boolean; errorBn?: string } {
-  if (ctx.roleSlug === 'vendor') {
-    return { success: false, errorBn: 'Vendors cannot update packaging status.' };
+  if (!hasModulePermission(ctx, 'packaging', 'update')) {
+    return { success: false, errorBn: 'প্যাকেজিং তথ্য আপডেট করার অনুমতি নেই।' };
   }
   const trimmedOrderNo = orderNo.trim();
   if (!trimmedOrderNo || trimmedOrderNo.length > 64) {
