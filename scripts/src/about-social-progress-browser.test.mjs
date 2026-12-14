@@ -24,6 +24,9 @@ test('about album upload, permanent social examples and real save progress', {ti
     await page.getByRole('status').filter({hasText:/Image uploaded|ছবি আপলোড হয়েছে/}).waitFor(); assert.equal(purpose,'album');
     const social=page.locator('#store-socials');
     for(const platform of ['Facebook','Instagram','X','LinkedIn','WhatsApp Channel','Telegram','Threads']) assert.equal(await social.locator(`[id="social-preset-${platform}"]`).count(),1);
+    // A mismatched URL must not make the same saved item appear in two presets.
+    await social.locator('[id="social-preset-Facebook"]').fill('https://instagram.com/mismatched');
+    assert.equal(await social.locator('[id="social-preset-Instagram"]').inputValue(),'');
     await social.locator('[id="social-preset-Facebook"]').fill('https://facebook.com/panchabindu.test');
     let failSave=false;
     await page.route('**/api/admin/workspace', async route=>{

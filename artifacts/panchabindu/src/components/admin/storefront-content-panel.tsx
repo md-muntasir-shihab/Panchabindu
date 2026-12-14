@@ -144,6 +144,23 @@ function matchesSocialPreset(item: { labelEn?: string; href?: string }, preset: 
   } catch { return false; }
 }
 
+// A saved link can have a label and URL from different platforms. Give each
+// record to at most one preset, preferring its explicit label over its URL.
+function socialPresetIndexes(items: Array<{ labelEn?: string; href?: string }>): number[] {
+  const used = new Set<number>();
+  const result = socialPresets.map(([, preset]) => {
+    const index = items.findIndex((item, i) => !used.has(i) && (item.labelEn ?? '').trim().toLowerCase() === preset.toLowerCase());
+    if (index >= 0) used.add(index);
+    return index;
+  });
+  socialPresets.forEach(([, preset], presetIndex) => {
+    if (result[presetIndex] >= 0) return;
+    const index = items.findIndex((item, i) => !used.has(i) && matchesSocialPreset(item, preset));
+    if (index >= 0) { result[presetIndex] = index; used.add(index); }
+  });
+  return result;
+}
+
 const hiddenTopKeys = new Set(['delayBanner']);
 const hiddenNestedKeys = new Set(['showSupportPhone', 'badgeBn', 'badgeEn']);
 
@@ -307,6 +324,7 @@ export function StorefrontContentPanel({
     }
 
     if (Array.isArray(value)) {
+      const presetIndexes = key === 'socialLinks' ? socialPresetIndexes(value) : [];
       return (
         <fieldset
           key={inputId}
@@ -322,8 +340,8 @@ export function StorefrontContentPanel({
           {key === 'homepageSections' && <p className="text-xs leading-relaxed text-muted">{bn ? 'ক্যাটাগরি সেকশনের শিরোনাম, দৃশ্যমানতা ও অবস্থান এখানে নিয়ন্ত্রণ করুন। ক্যাটাগরির নাম, ছবি, ক্রম ও সক্রিয় অবস্থা প্রোডাক্ট স্টুডিওর ক্যাটাগরি ম্যানেজমেন্টে পরিবর্তন করুন।' : 'Control the category section title, visibility and position here. Edit category names, images, order and active state in Product Studio’s Category Management.'}</p>}
           {key === 'socialLinks' && <div className="space-y-3">
             <p className="text-xs leading-relaxed text-muted">{bn ? 'প্রতিটি প্ল্যাটফর্মের ঘরে সরাসরি লিংক দিন। ফাঁকা ঘর ডেমো হিসেবে থাকে, কোনো ভুয়া লিংক প্রকাশ হবে না। সেভ করলে পরিবর্তন প্রকাশ হবে। সর্বোচ্চ ৮টি সংরক্ষিত লিংক।' : 'Enter links directly for each platform. Empty rows are examples only; no fake links are published. Save to publish changes. Up to 8 saved links.'}</p>
-            <div className="grid gap-2 md:grid-cols-2">{socialPresets.map(([labelBn, labelEn]) => {
-              const index = value.findIndex(item => matchesSocialPreset(item, labelEn));
+            <div className="grid gap-2 md:grid-cols-2">{socialPresets.map(([labelBn, labelEn], presetIndex) => {
+              const index = presetIndexes[presetIndex];
               const item = index < 0 ? null : value[index];
               const full = !item && value.length >= 8;
               const update = (patch: Record<string, unknown>) => {
@@ -350,7 +368,7 @@ export function StorefrontContentPanel({
                 : 'Every banner you add here rotates automatically on the homepage, in this order. Set how many seconds each one stays in the “Logo, design, menus & SEO” section below (default 5 seconds). Each banner can have its own image, copy, button link and image-click link.'}
             </p>
           )}
-          {value.map((item, index) => key === 'socialLinks' && socialPresets.some(([, en]) => value.findIndex(entry => matchesSocialPreset(entry, en)) === index) ? null : (
+          {value.map((item, index) => key === 'socialLinks' && presetIndexes.includes(index) ? null : (
             <div
               key={item.id ?? index}
               className="space-y-3 rounded-[var(--radius-md)] border border-border bg-bg p-3.5"
@@ -414,8 +432,12 @@ export function StorefrontContentPanel({
             >
               <legend className="text-xs font-mono font-bold text-ink px-2">/{slug}</legend>
               <a href={slug === 'about' ? '/about' : `/legal/${encodeURIComponent(slug)}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-accent underline underline-offset-2">{bn ? 'পাবলিক পেজ দেখুন' : 'View public page'} <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /></a>
-              {slug === 'about' && <p className="text-xs leading-relaxed text-muted">{bn ? 'এই পুরোনো পেজের লেখা সরানো হয়নি। ফুটারের লিংক এখন আলাদা পরিচিতি পেজ খোলে; সে পেজের গল্প এখানে পরিবর্তন হয় না।' : 'This legacy page content is retained. The footer now opens the separate About page; its story is not edited here.'}</p>}
-              {renderField(page, [...path, slug])}
+              {slug === 'about' ? <>
+                <p className="text-xs leading-relaxed text-muted">{bn ? 'এখানে শুধু ফুটারের পরিচিতি লিংকের নাম বদলাবে। পেজের মূল লেখা এক জায়গায় সম্পাদনা করুন। পুরোনো পেজের লেখা নিরাপদে সংরক্ষিত আছে।' : 'Only the footer link label is edited here. Edit the page content in one place. The old page text remains preserved.'}</p>
+                <a href="#store-about-editor" className="inline-flex min-h-11 items-center text-xs font-semibold text-accent underline underline-offset-2">{bn ? 'পরিচিতির মূল লেখা সম্পাদনা করুন' : 'Edit About page content'}</a>
+                <div className="grid gap-3.5 sm:grid-cols-2">{renderField((page as Record<string, unknown>).titleBn, [...path, slug, 'titleBn'])}{renderField((page as Record<string, unknown>).titleEn, [...path, slug, 'titleEn'])}</div>
+                <details className="rounded-lg border border-border bg-surface p-3 text-xs text-muted"><summary className="cursor-pointer font-semibold">{bn ? 'সংরক্ষিত পুরোনো পেজের লেখা দেখুন' : 'View archived legacy page text'}</summary><p className="mt-2 whitespace-pre-wrap">{String((page as Record<string, unknown>).contentBn ?? '')}</p><p className="mt-2 whitespace-pre-wrap">{String((page as Record<string, unknown>).contentEn ?? '')}</p><a href="/legal/about" target="_blank" rel="noopener noreferrer" className="mt-2 inline-block underline">{bn ? 'পুরোনো পেজ দেখুন' : 'View legacy page'}</a></details>
+              </> : renderField(page, [...path, slug])}
               <button
                 type="button"
                 className="inline-flex items-center gap-1 min-h-[44px] text-rose-700 dark:text-rose-400 hover:underline text-xs font-medium cursor-pointer"
@@ -604,7 +626,7 @@ export function StorefrontContentPanel({
     .sort(([a], [b]) => (sectionOrder.indexOf(a) < 0 ? 99 : sectionOrder.indexOf(a)) - (sectionOrder.indexOf(b) < 0 ? 99 : sectionOrder.indexOf(b)));
 
   return (
-    <section className="rounded-[var(--radius-md)] border border-border bg-surface p-4 sm:p-6 space-y-5">
+    <section className="control-center__editor rounded-2xl border border-border bg-surface p-4 sm:p-6 space-y-5">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4">
         <div className="flex items-start gap-3">
@@ -641,7 +663,7 @@ export function StorefrontContentPanel({
         </Link>
       </div>
 
-      <div className="rounded-xl border border-border bg-bg p-4 space-y-3">
+      <div className="control-center__shortcuts rounded-xl border border-border bg-bg p-4 space-y-3">
         <div><h3 className="text-sm font-bold text-ink">{bn ? 'কী পরিবর্তন করতে চান?' : 'What would you like to edit?'}</h3><p className="text-xs text-muted mt-1">{bn ? 'বিভাগ নির্বাচন করে সম্পাদনা করুন। সব পরিবর্তন একসাথে নিচের সেভ বাটনে প্রকাশ হবে।' : 'Choose a section to edit. Publish all changes together with the save button below.'}</p></div>
         <div className="flex flex-wrap gap-2">
           {objectEntries.map(([key]) => <a key={key} href={`#store-section-${key}`} onClick={() => { const node = document.getElementById(`store-section-${key}`); if (node instanceof HTMLDetailsElement) node.open = true; }} className="inline-flex min-h-10 items-center rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-ink hover:border-ink">{label(key)}</a>)}
@@ -747,7 +769,7 @@ export function StorefrontContentPanel({
         </fieldset>
 
         {/* Sticky Publish Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 sticky bottom-16 md:bottom-3 bg-bg border border-border p-3.5 rounded-[var(--radius-md)]">
+        <div className="control-center__savebar flex flex-wrap items-center justify-between gap-3 sticky bottom-16 md:bottom-3 bg-bg border border-border p-3.5 rounded-xl">
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="submit"
