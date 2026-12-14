@@ -269,7 +269,7 @@ export function AdminNotificationCenter({
       <button
         type="button"
         onClick={() => { setIsOpen(true); void loadOwnerInbox(); }}
-        aria-label={t('নোটিফিকেশন সেন্টার', 'Notification Center')}
+        aria-label={`${t('নোটিফিকেশন সেন্টার', 'Notification Center')}${unreadCount > 0 ? ` ${unreadCount > 99 ? '99+' : unreadCount}` : ''}`}
         aria-description={unreadCount > 0 ? `${unreadCount} ${t('টি অপঠিত', 'unread')}` : undefined}
         className={`relative min-w-11 min-h-11 flex items-center justify-center rounded-[var(--radius-sm)] border bg-surface text-ink hover:bg-bg transition-colors cursor-pointer ${
           hasUnreadDanger ? 'border-danger/40' : 'border-border'
