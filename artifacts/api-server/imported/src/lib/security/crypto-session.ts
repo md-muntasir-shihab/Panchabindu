@@ -1067,11 +1067,24 @@ export function loginPasswordCustomer(
 }
 
 export function completeCustomerMfaLogin(challengeToken: string, totpCode: string) {
+  const challengeHash = crypto.createHash('sha256').update(challengeToken).digest('hex').slice(0, 24);
+  if (!checkRateLimit(`customer-mfa-challenge:${challengeHash}`, 5, 15 * 60_000).allowed) {
+    return {
+      success: false as const,
+      errorBn: 'অনেকবার ভুল 2FA কোড দেওয়া হয়েছে। আবার পাসওয়ার্ড দিয়ে লগইন করুন।',
+    };
+  }
   const customerId = verifyCustomerMfaChallenge(challengeToken);
   if (!customerId) {
     return {
       success: false as const,
       errorBn: '2FA চ্যালেঞ্জের মেয়াদ শেষ বা অবৈধ। আবার পাসওয়ার্ড দিয়ে লগইন করুন।',
+    };
+  }
+  if (!checkRateLimit(`customer-mfa-customer:${customerId}`, 10, 15 * 60_000).allowed) {
+    return {
+      success: false as const,
+      errorBn: 'অনেকবার ভুল 2FA চেষ্টা হয়েছে। ১৫ মিনিট পর আবার চেষ্টা করুন।',
     };
   }
   const store = readSessionStore();
@@ -1161,10 +1174,32 @@ export function anonymizeCustomerPrincipals(phone: string, placeholderPhone: str
   return targets.length;
 }
 
-export function changeCustomerPassword(session: CustomerSessionRecord, currentPassword: string, newPassword: string): boolean {
+export function changeCustomerPassword(
+  session: CustomerSessionRecord,
+  currentPassword: string,
+  newPassword: string,
+  totpCode?: string
+): boolean {
   const store = readSessionStore();
   const principal = store.customerPrincipals.find(p => p.customerId === session.customerId && p.authMethod === 'password' && p.isActive);
   if (!principal || !verifyPassword(currentPassword, principal.passwordHash)) return false;
+  if (principal.totpEnabled && principal.totpSecretEncrypted) {
+    if (!totpCode?.trim()) return false;
+    const check = verifyTotpWithReplayGuard({
+      base32Secret: decryptSecretAtRest(principal.totpSecretEncrypted),
+      token: totpCode.trim(),
+      lastUsedStep: principal.lastUsedTotpStep,
+      backupCodeHashes: principal.backupCodeHashes,
+    });
+    if (!check.valid) return false;
+    if (check.usedBackupCodeHash) {
+      principal.backupCodeHashes = (principal.backupCodeHashes ?? []).filter(
+        (h) => h !== check.usedBackupCodeHash
+      );
+    } else if (check.matchedStep !== undefined) {
+      principal.lastUsedTotpStep = check.matchedStep;
+    }
+  }
   principal.passwordHash = hashPassword(newPassword);
   for (const current of store.customerSessions) if (current.customerId === principal.customerId) current.revokedAt = new Date().toISOString();
   writeSessionStore(store);

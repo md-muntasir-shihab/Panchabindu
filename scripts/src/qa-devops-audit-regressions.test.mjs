@@ -71,3 +71,15 @@ test('REG-059: lighthouserc.json is valid and sandbox-smoke.mjs does not uncondi
   const sandbox = await read('scripts/src/sandbox-smoke.mjs');
   assert.doesNotMatch(sandbox, /executablePath:\s*process\.env\.CHROMIUM_PATH\s*\|\|\s*'\/repl\/tools\/bin\/chromium'/);
 });
+
+test('CI build order builds storefront and prepares Vercel SSR + static shells before vercel-handler.test.mjs', async () => {
+  const ci = await read('.github/workflows/ci.yml');
+  const storefrontIdx = ci.indexOf('pnpm --filter @workspace/panchabindu run build');
+  const stageIdx = ci.indexOf('scripts/src/stage-dist.mjs');
+  const ssrIdx = ci.indexOf('scripts/src/prepare-vercel-ssr.mjs');
+  const handlerTestIdx = ci.indexOf('scripts/src/vercel-handler.test.mjs');
+  assert.ok(storefrontIdx !== -1 && stageIdx !== -1 && ssrIdx !== -1 && handlerTestIdx !== -1);
+  assert.ok(storefrontIdx < handlerTestIdx, 'storefront must build before vercel-handler.test.mjs');
+  assert.ok(stageIdx < handlerTestIdx, 'stage-dist.mjs must run before vercel-handler.test.mjs');
+  assert.ok(ssrIdx < handlerTestIdx, 'prepare-vercel-ssr.mjs must run before vercel-handler.test.mjs');
+});

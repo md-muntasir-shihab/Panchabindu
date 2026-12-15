@@ -1,10 +1,10 @@
 # Known limitations — 2026-12-15 (Updated from 2026-11-13)
 
-## 2026-12-15 Full-System Audit Boundaries (`panchabindu_full_system_audit` @ `446a5db`)
+## 2026-12-15 Full-System Audit Boundaries (`panchabindu_full_system_audit` @ `2f01c8a`)
 - **Production Database (`[BLOCKED-AUTH]`):** Migrations `0012`, `0013`, and new `0014_audit_hardening.sql` were verified in disposable PGlite only (`test:db:hardening`, `test:print:archive`), not against live production Supabase. Production RLS, Security/Performance Advisors, and live Storage buckets remain unverified (`REG-030`).
-- **GitHub Actions & Backup Secrets (`[BLOCKED-AUTH]`):** `backup.yml` now fails non-zero when secrets are missing on scheduled default-branch runs, but live repository secrets (`BACKUP_DATABASE_URL`, `BACKUP_AGE_RECIPIENT`, `OWNER_INCIDENT_SECRET`) and `OWNER_NOTIFICATIONS_ENABLED=true` require operator configuration (`REG-024`, `REG-063`).
+- **GitHub Actions & Backup Secrets (`[BLOCKED-AUTH]`):** `backup.yml` now fails non-zero when secrets are missing on scheduled default-branch runs, but live repository secrets (`BACKUP_DATABASE_URL`, `BACKUP_AGE_RECIPIENT`, `OWNER_INCIDENT_SECRET`, `OWNER_NOTIFICATION_CRON_SECRET`) and variables (`OWNER_NOTIFICATION_BASE_URL`, `OWNER_NOTIFICATIONS_ENABLED=true`) require operator configuration (`REG-024`, `REG-063`).
 - **External Financial & Provider Boundaries:** No live bank, bKash, courier, SMS, or email calls were made. Historical production payouts, payout holds, remittances, and balances still require authorized reconciliation against external statements. Live courier tracking/remittance adapters remain fail-closed (`503 NOT_INTEGRATED`), and Nagad/Rocket remain excluded from accounting.
-- **Wave 2 Code Backlog:** 3 partial items (`REG-011` Finance UI unverified cash subtitle, `REG-024` remote GH settings, `REG-046` `phase4c-service.ts:856` `writeAdminStore`) plus 23 P2 and 15 P3 items (incl. `REG-060` 596 kB admin chunk / 968 KB hero JPG, `REG-085` storefront axe contrast/label violations, `REG-054` SHA-pinning GH Actions) remain tracked in [`swarm-2026-12-15/MASTER-REGISTRY.md`](swarm-2026-12-15/MASTER-REGISTRY.md).
+- **Deferred Code Backlog:** 1 operational partial (`REG-024` remote GH settings) plus 8 deferred non-critical P2s (`REG-008`, `REG-031`, `REG-054`, `REG-057`, `REG-060`, `REG-077`, `REG-079`, `REG-085`) and 15 P3s are tracked with effort estimates in [`release-candidate-2026-12-15.md`](release-candidate-2026-12-15.md) and [`swarm-2026-12-15/MASTER-REGISTRY.md`](swarm-2026-12-15/MASTER-REGISTRY.md).
 
 ---
 

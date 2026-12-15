@@ -1,4 +1,5 @@
 import type { OrderGridRowDTO } from '@/types/domain';
+import { tryParseNonNegativeTakaToPoisha } from '../../lib/admin/money-input';
 
 export type CourierOrder = Partial<OrderGridRowDTO> & {
   items?: Array<{ productNameBn?: string; productNameEn?: string; variantTitleBn?: string; variantTitleEn?: string; quantity?: number; publicSku?: string }>;
@@ -34,12 +35,8 @@ export function canSelectParcelStatus(
 }
 /** Parses a taka input into integer poisha; blank, negative or non-finite input is rejected (null). */
 export function parseRateTakaToPoisha(value: string): number | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const taka = Number(trimmed);
-  if (!Number.isFinite(taka) || taka < 0) return null;
-  const poisha = Math.round(taka * 100);
-  return Number.isSafeInteger(poisha) ? poisha : null;
+  if (!value.trim()) return null;
+  return tryParseNonNegativeTakaToPoisha(value);
 }
 /** A gross order COD projection, never a verified courier balance. Refuse unsafe totals. */
 export function summarizeCourierOrders(orders: CourierOrder[], allOrders: CourierOrder[] = orders) {

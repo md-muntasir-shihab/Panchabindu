@@ -56,13 +56,23 @@ export function calculateCartFreeDeliveryProgress(
   const allItemsHaveProductFreeDelivery =
     items.length > 0 && items.every((i) => i.isFreeDeliveryProduct);
 
-  if (globalFreeDelivery || allItemsHaveProductFreeDelivery || freeDeliveryThresholdPoisha === 0) {
+  if (globalFreeDelivery || allItemsHaveProductFreeDelivery) {
     return {
       subtotalPoisha,
       thresholdPoisha: freeDeliveryThresholdPoisha,
       remainingForFreeDeliveryPoisha: 0,
       progressPercent: 100,
       isQualifiedForFreeDelivery: items.length > 0,
+    };
+  }
+
+  if (freeDeliveryThresholdPoisha <= 0) {
+    return {
+      subtotalPoisha,
+      thresholdPoisha: 0,
+      remainingForFreeDeliveryPoisha: 0,
+      progressPercent: 0,
+      isQualifiedForFreeDelivery: false,
     };
   }
 

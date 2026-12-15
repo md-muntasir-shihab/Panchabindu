@@ -582,7 +582,8 @@ export function StorefrontShell({
                                   type="button"
                                   onClick={() => {
                                     onSearchChange?.('');
-                                    onSelectCategory?.(c.slug);
+                                    if (onSelectCategory) onSelectCategory(c.slug);
+                                    else navigate(`/category/${encodeURIComponent(c.slug)}`);
                                     setIsSearchFocused(false);
                                   }}
                                   className="min-h-[36px] text-xs font-medium text-ink underline underline-offset-4 decoration-border hover:decoration-accent transition-colors cursor-pointer"
@@ -723,7 +724,8 @@ export function StorefrontShell({
                                 key={c.id}
                                 type="button"
                                 onClick={() => {
-                                  onSelectCategory?.(c.slug);
+                                  if (onSelectCategory) onSelectCategory(c.slug);
+                                  else navigate(`/category/${encodeURIComponent(c.slug)}`);
                                   setIsSearchFocused(false);
                                 }}
                                 className="flex items-center justify-between p-2 text-xs font-medium border border-border bg-surface hover:border-accent text-left text-ink transition-colors cursor-pointer rounded-lg"
@@ -1221,6 +1223,8 @@ export function StorefrontShell({
       >
         <div className="space-y-4">
           {/* Free Delivery Threshold Progress Booster */}
+          {(freeDeliveryProgress.isQualifiedForFreeDelivery ||
+            freeDeliveryProgress.thresholdPoisha > 0) && (
           <div className="p-3.5 border border-border rounded-xl bg-surface space-y-2">
             <div className="flex items-center justify-between text-xs font-medium">
               {freeDeliveryProgress.isQualifiedForFreeDelivery ? (
@@ -1249,6 +1253,7 @@ export function StorefrontShell({
               />
             </div>
           </div>
+          )}
 
           {/* Undo Remove Banner */}
           {lastRemovedItem && (

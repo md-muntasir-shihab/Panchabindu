@@ -11,7 +11,14 @@ import {
 import { normalizeBdPhone } from '@/src/lib/validators';
 import { linkVisitorOnSignIn } from '@/src/lib/analytics/analytics-link';
 
-const password = z.string().min(10, 'পাসওয়ার্ড কমপক্ষে ১০ অক্ষরের হতে হবে।').max(128);
+const password = z
+  .string()
+  .min(10, 'পাসওয়ার্ড কমপক্ষে ১০ অক্ষরের হতে হবে।')
+  .max(128)
+  .refine(
+    (v) => new Set(v).size >= 4 && ((/[a-zA-Z]/.test(v) && /\d/.test(v)) || v.length >= 12),
+    'দুর্বল পাসওয়ার্ড। কমপক্ষে ১০ অক্ষরে অক্ষর ও সংখ্যা দিন অথবা কমপক্ষে ১২ অক্ষরের নিরাপদ পাসফ্রেজ দিন।'
+  );
 const schema = z.discriminatedUnion('action', [
   // `vid` is the anonymous analytics visitor id from the browser. It is a linkage key only:
   // it grants nothing, and it is used only when the request carries an explicit consent cookie.
@@ -250,7 +257,9 @@ async function handlePOST(req: NextRequest) {
     const session = verifyCustomerSessionToken(token);
     if (!session) return NextResponse.json({ success: false, errorBn: 'অ্যাকাউন্টে লগইন করুন।' }, { status: 401 });
     if (!checkRateLimit(`customer-password-change:${session.customerId}`, 5, 15 * 60_000).allowed) return NextResponse.json({ success: false, errorBn: 'অনেক চেষ্টা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' }, { status: 429 });
-    if (!changeCustomerPassword(session, data.currentPassword, data.newPassword)) return NextResponse.json({ success: false, errorBn: 'বর্তমান পাসওয়ার্ড সঠিক নয়।' }, { status: 401 });
+    if (!changeCustomerPassword(session, data.currentPassword, data.newPassword, data.totpCode)) {
+      return NextResponse.json({ success: false, errorBn: 'বর্তমান পাসওয়ার্ড বা 2FA কোড সঠিক নয়।' }, { status: 401 });
+    }
     const res = NextResponse.json({ success: true }); res.cookies.delete(CUSTOMER_SESSION_COOKIE_NAME); return res;
   }
   if (data.action === 'verify_mfa_login') {

@@ -175,13 +175,15 @@ test('order PDF uses linked remittance records without mixing batch or parcel es
   const { readErpState } = await import('../db/repository');
   const { recordManualCourierRemittance, readPhase4BStore, writePhase4BStore, orderLinkedRemittances, generateOrderPrintSlips } = await import('./phase4b-service');
   const { summarizePrintedCourierSettlement } = await import('./print-courier-settlement');
-  const orderNo = readErpState().orders[0]!.orderNo;
+  const order = readErpState().orders[0]!;
+  const orderNo = order.orderNo;
+  const expectedCodPoisha = order.codCollectablePoisha;
   const before = generateOrderPrintSlips(ctx, { orderNos: [orderNo], recordPrint: false });
   assert.equal(before.slips[0]?.internalPart3?.accountingSummary?.actualCourierCostPoisha, null, 'expected COD or parcel status must not imply a recorded fee');
   const first = recordManualCourierRemittance(ctx, {
     isStandalone: false, orderNo, courierProvider: 'steadfast', settlementRef: 'TEST-PART-1',
-    paymentChannelBn: 'bank', expectedCodPoisha: 81000, courierFeeDeductedPoisha: 13000,
-    adjustmentPoisha: 0, remittedAmountPoisha: 65000,
+    paymentChannelBn: 'bank', expectedCodPoisha, courierFeeDeductedPoisha: 13000,
+    adjustmentPoisha: 0, remittedAmountPoisha: expectedCodPoisha - 13000 - 3000,
   });
   assert.equal(first.success, true, first.errorBn);
   assert.equal(first.record?.shortPaymentPoisha, 3000);

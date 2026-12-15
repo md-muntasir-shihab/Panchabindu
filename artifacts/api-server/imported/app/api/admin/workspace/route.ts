@@ -1,3 +1,4 @@
+import { parseTakaStringToPoisha } from '@/src/lib/money';
 import { getStorefrontConfig, storefrontContentSchema, safeStoreUrl } from '@/src/lib/storefront/storefront-config';
 import { updateStorefrontContent } from '@/src/lib/admin/storefront-settings-service';
 import {
@@ -2408,7 +2409,27 @@ async function handlePOST(req: NextRequest) {
       }
 
       const idempKey = `admin_mfs_${payload.orderNo}_${payload.trxId.trim()}`;
-      const amountPoisha = Math.round(payload.amountTaka * 100);
+      let amountPoisha: number;
+      try {
+        amountPoisha = parseTakaStringToPoisha(String(payload.amountTaka));
+      } catch {
+        return NextResponse.json(
+          {
+            success: false,
+            errorBn: 'সঠিক টাকার পরিমাণ দিন (সর্বোচ্চ ২ দশমিক পয়সা)।',
+          },
+          { status: 400 }
+        );
+      }
+      if (amountPoisha <= 0) {
+        return NextResponse.json(
+          {
+            success: false,
+            errorBn: 'সঠিক টাকার পরিমাণ দিন (সর্বোচ্চ ২ দশমিক পয়সা)।',
+          },
+          { status: 400 }
+        );
+      }
       const subRes = submitManualBkashPayment({
         orderNo: payload.orderNo,
         senderPhone: normPhone,
@@ -2501,13 +2522,27 @@ async function handlePOST(req: NextRequest) {
     }
 
     if (payload.operation === 'verify_advance') {
+      let amountPoisha: number | undefined;
+      if (typeof payload.amountTaka === 'number') {
+        try {
+          amountPoisha = parseTakaStringToPoisha(String(payload.amountTaka));
+        } catch {
+          return NextResponse.json(
+            { success: false, errorBn: 'সঠিক টাকার পরিমাণ দিন (সর্বোচ্চ ২ দশমিক পয়সা)।' },
+            { status: 400 }
+          );
+        }
+        if (amountPoisha <= 0) {
+          return NextResponse.json(
+            { success: false, errorBn: 'সঠিক টাকার পরিমাণ দিন (সর্বোচ্চ ২ দশমিক পয়সা)।' },
+            { status: 400 }
+          );
+        }
+      }
       const res = verifyAdvancePayment(ctx, {
         orderNo: payload.orderNo,
         trxId: payload.trxId,
-        amountPoisha:
-          typeof payload.amountTaka === 'number'
-            ? Math.round(payload.amountTaka * 100)
-            : undefined,
+        amountPoisha,
         senderPhone: payload.senderPhone,
         reasonBn: payload.reasonBn,
       });

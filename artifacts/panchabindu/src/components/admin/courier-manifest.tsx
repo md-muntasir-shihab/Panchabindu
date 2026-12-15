@@ -2,6 +2,7 @@ import * as React from 'react';
 import type { CourierBulkExportFormat } from '@/types/domain';
 import type { CourierPreviewRow } from '@/lib/courier/bulk-csv-exporter';
 import { formatPoishaToBdt } from '@/lib/money';
+import { tryParseNonNegativeTakaToPoisha } from '@/lib/admin/money-input';
 
 /** Deliberately accepts courier-safe preview rows, never whole orders or finance DTOs. */
 export function CourierManifestDocument({ rows, locale, brandName, format }: {
@@ -50,7 +51,7 @@ export function CourierManifestDocument({ rows, locale, brandName, format }: {
                     {!row.isReady && <p className="mt-1 font-bold">{bn ? 'অসম্পূর্ণ তথ্য — আগে যাচাই করুন' : 'Incomplete details — verify before handover'}</p>}
                   </td>
                   <td style={{ padding: '10px 4px', textAlign: 'right' }}>
-                    <p className="font-bold">{formatPoishaToBdt(Number(row.values[amountKey] ?? 0) * 100, locale)}</p>
+                    <p className="font-bold">{formatPoishaToBdt(tryParseNonNegativeTakaToPoisha(String(row.values[amountKey] ?? '0')) ?? 0, locale)}</p>
                     <p>{(row.editSeed.totalWeightGrams / 1000).toFixed(2)} kg</p>
                   </td>
                 </tr>
@@ -58,7 +59,7 @@ export function CourierManifestDocument({ rows, locale, brandName, format }: {
             </tbody>
           </table>
           <p className="mt-4 text-right font-bold">
-            {bn ? 'এই পাতার সংগ্রহযোগ্য COD' : 'Collectable COD on this page'}: {formatPoishaToBdt(pageRows.reduce((total, row) => total + Number(row.values[amountKey] ?? 0) * 100, 0), locale)}
+            {bn ? 'এই পাতার সংগ্রহযোগ্য COD' : 'Collectable COD on this page'}: {formatPoishaToBdt(pageRows.reduce((total, row) => total + (tryParseNonNegativeTakaToPoisha(String(row.values[amountKey] ?? '0')) ?? 0), 0), locale)}
           </p>
           <footer className="mt-10 grid grid-cols-2 gap-12 text-xs">
             <p className="border-t border-ink pt-2">{bn ? 'হস্তান্তরকারী / তারিখ' : 'Handed over by / Date'}</p>

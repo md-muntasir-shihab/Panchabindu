@@ -1,16 +1,16 @@
 # Repair matrix — 2026-12-15 (Updated from 2026-11-13)
 
-## Wave 1 Full-System Audit Repairs — 2026-12-15 (`panchabindu_full_system_audit` @ `446a5db`)
+## Full-System Audit Repairs (Phase 2 + Phase 4) — 2026-12-15 (`panchabindu_full_system_audit` @ `2f01c8a`)
 
 | Area | Fixed-Verified | Partial | Blocked | Verification Evidence |
 |---|---|---|---|---|
-| **Finance (`REG-001..005,010..014,035,036,038,039,044`)** | 14 (incl. 2 P0) | 1 (`REG-011` UI copy) | 0 | `test:fin:regressions` (6/6), `test:parity` (5/5), 12 finance suites PASS `[EXECUTED]` |
+| **Finance (`REG-001..007,010..016,018,035,036,038,039,044,046`)** | 20 (incl. 2 P0) | 0 | 0 | `test:fin:regressions` (7/7), `test:parity` (5/5), 12 finance suites PASS `[EXECUTED]` |
 | **Database (`REG-020..022,025,026,028,045,052`)** | 8 | 0 | 1 (`REG-030` prod DB) | `test:db:hardening` (1/1 PGlite), `test:print:archive`, `test:quarantine`, `test:audit` (26/26) PASS `[EXECUTED]` |
-| **Backend (`REG-027,029,037,040..042,049,050`)** | 8 | 1 (`REG-046` `phase4c-service`) | 0 | `test:be:regressions` (7/7), `customer-invoice-access` (3/3), 16 API/security suites PASS `[EXECUTED]` |
-| **Frontend (`REG-017,064..074,076,084`)** | 14 | 0 | 0 | `test:fe:regressions` (13/13), `build`, 6/6 browser suites PASS `[EXECUTED]` |
+| **Backend (`REG-027,029,037,040..043,047..051`)** | 12 | 0 | 0 | `test:be:regressions` (11/11), `customer-invoice-access` (3/3), 16 API/security suites PASS `[EXECUTED]` |
+| **Frontend (`REG-017,064..076,078,080..084`)** | 21 | 0 | 0 | `test:fe:regressions` (21/21), `test:contracts` (10/10), `build`, 6/6 browser suites PASS `[EXECUTED]` |
 | **QA/DevOps (`REG-023,024,055,058,059`)** | 4 | 1 (`REG-024` GH secrets) | 1 (`REG-063` remote `gh`) | `test:qa:regressions` (7/7), `audit:gitleaks:tree` (0 leaks), `typecheck`, `lint`, `test:print:courier:browser` PASS `[EXECUTED]` |
 
-Full issue-by-issue matrix: [`swarm-2026-12-15/MASTER-REGISTRY.md`](swarm-2026-12-15/MASTER-REGISTRY.md) and [`a-o-audit-2026-12-15.md`](a-o-audit-2026-12-15.md).
+Full issue-by-issue matrix: [`swarm-2026-12-15/MASTER-REGISTRY.md`](swarm-2026-12-15/MASTER-REGISTRY.md), [`a-o-audit-2026-12-15.md`](a-o-audit-2026-12-15.md), and [`release-candidate-2026-12-15.md`](release-candidate-2026-12-15.md).
 
 ---
 

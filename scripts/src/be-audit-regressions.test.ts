@@ -407,7 +407,172 @@ test('REG-035 & REG-040: workspace blocks rejected->approved bKash resurrection 
   assert.equal(parcelJson.courierAccountsSummary, undefined);
 });
 
+test('REG-043: authenticateAdminUser returns uniform error across unknown user, wrong password, and lockout', async () => {
+  const { authenticateAdminUser } = await import(
+    '../../artifacts/api-server/imported/src/lib/admin/phase4a-service'
+  );
+  const unknownRes = authenticateAdminUser({ username: 'nonexistent_ghost_user', password: 'WrongPassword123!' });
+  assert.equal(unknownRes.success, false);
+
+  const superAdmin = readAdminStore().users.find((u) => u.roleSlug === 'super_admin')!;
+  const wrongPwRes = authenticateAdminUser({ username: superAdmin.username, password: 'WrongPassword123!' });
+  assert.equal(wrongPwRes.success, false);
+  assert.equal(wrongPwRes.errorBn, unknownRes.errorBn);
+  assert.doesNotMatch(wrongPwRes.errorBn ?? '', /\d+\/৫|ব্যর্থ চেষ্টা/);
+
+  // Trigger lockout and verify lockout response does not disclose remaining minutes or username existence
+  for (let i = 0; i < 5; i++) {
+    authenticateAdminUser({ username: superAdmin.username, password: 'WrongPassword123!' });
+  }
+  const lockedRes = authenticateAdminUser({ username: superAdmin.username, password: 'WrongPassword123!' });
+  assert.equal(lockedRes.success, false);
+  assert.equal(lockedRes.errorBn, unknownRes.errorBn);
+});
+
+test('REG-047: customer change_password requires TOTP when 2FA enabled and verify_mfa_login locks out after 5 bad attempts', async () => {
+  const {
+    registerPasswordCustomer,
+    startCustomerMfaSetup,
+    enableCustomerMfa,
+    loginPasswordCustomer,
+    changeCustomerPassword,
+    completeCustomerMfaLogin,
+    generateTotpCode,
+  } = await import('../../artifacts/api-server/imported/src/lib/security/crypto-session');
+
+  const reg = registerPasswordCustomer({
+    email: 'reg047@example.test',
+    phone: '01755556666',
+    password: 'CustomerPass123',
+  });
+  assert.equal(reg.success, true);
+  if (!reg.success) return;
+
+  const started = startCustomerMfaSetup(reg.session, { currentPassword: 'CustomerPass123' });
+  assert.equal(started.success, true);
+  if (!started.success || !started.manualSecret) return;
+  const code = generateTotpCode(started.manualSecret);
+  const enabled = enableCustomerMfa(reg.session, { currentPassword: 'CustomerPass123', totpCode: code });
+  assert.equal(enabled.success, true);
+
+  // Without totpCode, changeCustomerPassword must fail when 2FA is enabled
+  const noTotp = changeCustomerPassword(reg.session, 'CustomerPass123', 'NewCustomerPass456');
+  assert.equal(noTotp, false);
+
+  // Per-challenge lockout on completeCustomerMfaLogin after 5 invalid attempts
+  const loginRes = loginPasswordCustomer('reg047@example.test', 'CustomerPass123');
+  assert.equal('requiresTotp' in loginRes && loginRes.requiresTotp, true);
+  if (!('mfaChallengeToken' in loginRes) || !loginRes.mfaChallengeToken) return;
+  const challengeToken = loginRes.mfaChallengeToken;
+  for (let i = 0; i < 5; i++) {
+    const attempt = completeCustomerMfaLogin(challengeToken, '000000');
+    assert.equal(attempt.success, false);
+  }
+  const sixth = completeCustomerMfaLogin(challengeToken, '000000');
+  assert.equal(sixth.success, false);
+  assert.match(sixth.errorBn ?? '', /অনেকবার ভুল 2FA/);
+});
+
+test('REG-048: customer return request persists reason/details and cancellation decrements totalSoldCount', async () => {
+  const { submitCustomerReturnRequest } = await import(
+    '../../artifacts/api-server/imported/src/lib/storefront/phase6-storefront-engine'
+  );
+  const { requestOrderCancellation } = await import(
+    '../../artifacts/api-server/imported/src/lib/db/repository'
+  );
+
+  const erp = readErpState();
+  const deliveredOrder = erp.orders[0]!;
+  deliveredOrder.status = 'delivered';
+  writeErpState(erp);
+
+  const retRes = submitCustomerReturnRequest({
+    orderNo: deliveredOrder.orderNo,
+    secureTrackingToken: deliveredOrder.secureTrackingToken,
+    reasonCode: 'damaged_in_transit',
+    detailsBn: 'প্যাকেট ছেঁড়া অবস্থায় এসেছে',
+  });
+  assert.equal(retRes.success, true);
+  const updatedDelivered = readErpState().orders.find((o) => o.orderNo === deliveredOrder.orderNo) as
+    | (typeof deliveredOrder & { customerReturnRequest?: { reasonCode: string; detailsBn: string } })
+    | undefined;
+  assert.equal(updatedDelivered?.customerReturnRequest?.reasonCode, 'damaged_in_transit');
+  assert.equal(updatedDelivered?.customerReturnRequest?.detailsBn, 'প্যাকেট ছেঁড়া অবস্থায় এসেছে');
+
+  // Cancellation decrements totalSoldCount
+  const erp2 = readErpState();
+  const cancelOrd = erp2.orders.find((o) => o.orderNo !== deliveredOrder.orderNo) ?? erp2.orders[0]!;
+  cancelOrd.status = 'pending_confirmation';
+  const line = erp2.orderLines.find((l) => l.orderId === cancelOrd.id)!;
+  const prod = erp2.products.find((p) => p.variants.some((v) => v.variantId === line.variantId))!;
+  const variant = prod.variants.find((v) => v.variantId === line.variantId)!;
+  variant.stockReserved = Math.max(variant.stockReserved, line.quantity);
+  prod.totalSoldCount = 10;
+  writeErpState(erp2);
+
+  const cancelRes = requestOrderCancellation({
+    orderNo: cancelOrd.orderNo,
+    customerPhone: cancelOrd.customerPhone,
+    reasonBn: 'মতামত পরিবর্তন',
+  });
+  assert.equal(cancelRes.success, true, cancelRes.errorBn);
+  const prodAfter = readErpState().products.find((p) => p.productId === prod.productId)!;
+  assert.equal(prodAfter.totalSoldCount, 10 - line.quantity);
+});
+
+test('REG-051 & REG-018: system-health reports real managed bucket names and remittance CSV rejects malformed amounts', async () => {
+  const { GET: systemHealthGET } = await import(
+    '../../artifacts/api-server/imported/app/api/admin/system-health/route'
+  );
+  const { parseAndReconcileCourierRemittanceCsv } = await import(
+    '../../artifacts/api-server/imported/src/lib/admin/phase6-service'
+  );
+
+  const prevUrl = process.env.SUPABASE_URL;
+  const prevKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.SUPABASE_URL = 'https://example.supabase.co';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'isolated-health-key-2026';
+  try {
+    const adminStore = readAdminStore();
+    const superAdmin = adminStore.users.find((u) => u.roleSlug === 'super_admin')!;
+    const sess = createAdminSession({
+      userId: superAdmin.userId,
+      username: superAdmin.username,
+      roleSlug: superAdmin.roleSlug,
+    });
+    const res = await systemHealthGET(
+      new ApiRequest('http://localhost/api/admin/system-health', {
+        headers: { cookie: `${ADMIN_SESSION_COOKIE_NAME}=${sess.token}` },
+      })
+    );
+    assert.equal(res.status, 200);
+    const json = (await res.json()) as { checks?: Array<{ key: string; detailEn?: string }> };
+    const mediaCheck = json.checks?.find((c) => c.key === 'media_storage');
+    assert.match(mediaCheck?.detailEn ?? '', /public-catalog-media/);
+    assert.match(mediaCheck?.detailEn ?? '', /product-staging/);
+    assert.match(mediaCheck?.detailEn ?? '', /private-ops-evidence/);
+  } finally {
+    if (prevUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevUrl;
+    if (prevKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
+  }
+
+  // REG-018: malformed CSV amount must fail closed instead of silently coercing to 0
+  const actor = getSuperAdminActor();
+  const badCsv = parseAndReconcileCourierRemittanceCsv(actor, {
+    provider: 'pathao',
+    settlementBatchRef: 'BATCH-REG018-BAD',
+    csvText: 'order_no,consignment_id,remitted_bdt,courier_fee_bdt\nORD-1,CN-1,not-a-number,70',
+  });
+  assert.equal(badCsv.success, false);
+});
+
 test.after(() => {
   process.chdir(originalCwd);
-  fs.rmSync(fixtureDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  try {
+    fs.rmSync(fixtureDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  } catch {
+    // Ignore transient Windows handle lock on OS temp dir cleanup
+  }
 });

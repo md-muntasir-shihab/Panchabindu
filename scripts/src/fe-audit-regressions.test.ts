@@ -9,6 +9,9 @@ import {
   tryParseNonNegativeTakaToPoisha,
 } from '../../artifacts/panchabindu/src/lib/admin/money-input';
 import { buildCashflowPipeline } from '../../artifacts/panchabindu/src/lib/admin/finance-analytics';
+import { parseRateTakaToPoisha } from '../../artifacts/panchabindu/src/components/admin/courier-receivables';
+import { calculateCartFreeDeliveryProgress } from '../../artifacts/panchabindu/src/store/use-cart-store';
+import { parseTaka as parseVendorTaka } from '../../artifacts/panchabindu/src/components/vendor/vendor-tabs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -186,4 +189,83 @@ test('REG-084: ResetPasswordPage strips token_hash and access_token from window.
   const src = readSrc('artifacts/panchabindu/src/pages/reset-password.tsx');
   assert.match(src, /'access_token', 'token_hash', 'error', 'error_description'/);
   assert.match(src, /params\.delete\(key\)/);
+});
+
+test('REG-011: Finance Cash Received card subtitle clarifies verified advances + unverified manual remittances net of refunds', () => {
+  const src = readSrc('artifacts/panchabindu/src/components/admin/finance-panel.tsx');
+  assert.match(src, /Verified bKash advances \+ recorded \(unverified\) manual courier remittances, net of disbursed refunds\./);
+});
+
+test('REG-018: Admin courier & payout Taka parsers use exact integer-poisha math (Bangla digits & commas)', () => {
+  assert.equal(parseRateTakaToPoisha('1,500'), 150000);
+  assert.equal(parseRateTakaToPoisha('1.005'), null);
+  assert.equal(parseRateTakaToPoisha('19.99'), 1999);
+  assert.equal(parseRateTakaToPoisha('১২০'), 12000);
+  assert.equal(parseRateTakaToPoisha('-10'), null);
+  assert.equal(parseRateTakaToPoisha(''), null);
+
+  for (const rel of [
+    'artifacts/panchabindu/src/components/admin/courier-receivables-panel.tsx',
+    'artifacts/panchabindu/src/components/admin/courier-manifest.tsx',
+    'artifacts/panchabindu/src/components/admin/vendor-payouts-ledger-panel.tsx',
+  ]) {
+    const src = readSrc(rel);
+    assert.match(src, /tryParseNonNegativeTakaToPoisha/);
+    assert.doesNotMatch(src, /Math\.round\([^)]*\*\s*100\)/);
+  }
+});
+
+test('REG-075: Courier360AndRatesPanel allows non-super_admin staff to access Bulk CSV while gating financial tabs', () => {
+  const src = readSrc('artifacts/panchabindu/src/components/admin/courier-and-escrow-panel.tsx');
+  assert.match(src, /isSuperAdmin \? 'overview' : 'bulk_csv'/);
+  assert.match(src, /const effectiveSubTab = isSuperAdmin \? subTab : 'bulk_csv'/);
+  assert.match(src, /\{isSuperAdmin && effectiveSubTab === 'overview' &&/);
+  assert.match(src, /\{effectiveSubTab === 'district_rates' && isSuperAdmin &&/);
+});
+
+test('REG-078: calculateCartFreeDeliveryProgress treats freeDeliveryThresholdPoisha <= 0 as disabled (matching money.ts)', () => {
+  const items = [{ unitSalePricePoisha: 50_000, quantity: 1, isFreeDeliveryProduct: false }] as Parameters<typeof calculateCartFreeDeliveryProgress>[0];
+  const disabled = calculateCartFreeDeliveryProgress(items, 0, false);
+  assert.equal(disabled.isQualifiedForFreeDelivery, false);
+  assert.equal(disabled.progressPercent, 0);
+
+  const globalFree = calculateCartFreeDeliveryProgress(items, 0, true);
+  assert.equal(globalFree.isQualifiedForFreeDelivery, true);
+  assert.equal(globalFree.progressPercent, 100);
+});
+
+test('REG-080: Vendor ProfileTab onboarding submit merges untouched pre-filled answers', () => {
+  const src = readSrc('artifacts/panchabindu/src/components/vendor/vendor-tabs.tsx');
+  assert.match(src, /const mergedAnswers: Record<string, string> = \{\};/);
+  assert.match(src, /send\('\/api\/vendor\/onboarding', \{ answers15: mergedAnswers \}/);
+});
+
+test('REG-081: Vendor ProductEditor locks price by variantId (not product) and parseTaka supports Bangla digits', () => {
+  assert.equal(parseVendorTaka('৫০০'), 50000);
+  assert.equal(parseVendorTaka('৫০০.৫০'), 50050);
+  assert.equal(parseVendorTaka('99999999999999999'), null);
+  assert.equal(parseVendorTaka(''), null);
+
+  const src = readSrc('artifacts/panchabindu/src/components/vendor/vendor-tabs.tsx');
+  assert.match(src, /disabled=\{Boolean\(variant\.variantId\)\}/);
+  assert.doesNotMatch(src, /disabled=\{Boolean\(product\)\}/);
+});
+
+test('REG-082: CommissionHistoryTab uses authoritative history.totals when unfiltered', () => {
+  const src = readSrc('artifacts/panchabindu/src/components/vendor/commission-history-tab.tsx');
+  assert.match(src, /!filtered && history\?\.totals \? history\.totals : summarizeCommission\(visible\)/);
+});
+
+test('REG-083: CategoryDetailClient computes dynamic budgetLimit, facets fix Bangla size key, and search dropdown navigates', () => {
+  const catSrc = readSrc('artifacts/panchabindu/src/components/storefront/category-detail-client.tsx');
+  assert.match(catSrc, /const budgetLimit = React\.useMemo/);
+  assert.doesNotMatch(catSrc, /useState<number>\(10000\)/);
+  assert.doesNotMatch(catSrc, /max=\{15000\}/);
+
+  const facetSrc = readSrc('artifacts/panchabindu/src/lib/storefront/phase6-catalog-facets.ts');
+  assert.doesNotMatch(facetSrc, /' সাইজ'/);
+  assert.match(facetSrc, /keyLower === 'সাইজ'/);
+
+  const shellSrc = readSrc('artifacts/panchabindu/src/components/storefront/storefront-shell.tsx');
+  assert.match(shellSrc, /else navigate\(`\/category\/\$\{encodeURIComponent\(c\.slug\)\}`\)/);
 });

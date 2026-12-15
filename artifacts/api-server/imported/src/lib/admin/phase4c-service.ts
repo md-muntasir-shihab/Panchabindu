@@ -855,6 +855,7 @@ export function receiveConsignmentStockWithQc(
       });
 
       writeErpState(erpState);
+      writeAdminStore(adminStore);
       return {
         success: true,
         newStockAvailable: variant.stockAvailable,
@@ -1131,16 +1132,29 @@ export function computeFinancialMoneyMapAndPnl(
     vendorAvailablePoisha -
     vendorPayoutHoldPoisha;
 
-  // Channel ROAS Calculation
-  const sources: OrderSource[] = ['facebook', 'instagram', 'whatsapp', 'storefront'];
+  // Channel ROAS Calculation (REG-015): recognized delivered orders only, include phone_call/other when active, exact BigInt CPO.
+  const baseSources: OrderSource[] = ['facebook', 'instagram', 'whatsapp', 'storefront'];
+  const extraSources: OrderSource[] = (['phone_call', 'other'] as OrderSource[]).filter(
+    (src) =>
+      erpState.orders.some((o) => o.source === src && o.status === 'delivered') ||
+      p4cStore.expenses.some((e) => e.category === 'ad_spend' && e.sourceChannel === src)
+  );
+  const sources: OrderSource[] = [...baseSources, ...extraSources];
   const channelRoas = sources.map((source) => {
-    const chOrders = erpState.orders.filter((o) => o.source === source);
-    const revenuePoisha = chOrders.reduce((s, o) => s + o.subtotalPoisha, 0);
+    const chOrders = erpState.orders.filter(
+      (o) => o.source === source && o.status === 'delivered'
+    );
+    const revenuePoisha = chOrders.reduce(
+      (s, o) => s + Math.max(0, o.subtotalPoisha - o.discountPoisha),
+      0
+    );
     const adSpendPoisha = p4cStore.expenses
       .filter((e) => e.category === 'ad_spend' && e.sourceChannel === source)
       .reduce((s, e) => s + e.amountPoisha, 0);
     const cpoPoisha =
-      chOrders.length > 0 ? Math.round(adSpendPoisha / chOrders.length) : 0;
+      chOrders.length > 0
+        ? Number((BigInt(adSpendPoisha) + BigInt(Math.floor(chOrders.length / 2))) / BigInt(chOrders.length))
+        : 0;
     const roasMultiple =
       adSpendPoisha > 0
         ? `${(revenuePoisha / adSpendPoisha).toFixed(2)}x`

@@ -3750,10 +3750,40 @@ export function requestOrderCancellation(input: {
           };
           variant.stockReserved -= line.quantity;
           variant.stockAvailable = variant.stockOnHand - variant.stockReserved;
+          prod.totalSoldCount = Math.max(0, (prod.totalSoldCount ?? 0) - line.quantity);
         }
       }
     }
     targetOrder.status = 'cancelled';
+
+    // REG-048: Release matching Phase-3 stock reservations so reservation ledger stays in sync.
+    try {
+      const p3File = path.join(process.cwd(), '.data', 'erp-phase3-store.json');
+      const p3 = readLocalJsonStore<{
+        stockReservations?: Array<{
+          orderNo?: string;
+          status?: string;
+          releasedAt?: string | null;
+        }>;
+      }>(p3File, { optionalArrays: ['stockReservations'] });
+      if (p3 && Array.isArray(p3.stockReservations)) {
+        const nowIso = new Date().toISOString();
+        let mutated = false;
+        for (const resv of p3.stockReservations) {
+          if (
+            resv.orderNo?.toUpperCase() === targetOrder.orderNo.toUpperCase() &&
+            resv.status === 'active'
+          ) {
+            resv.status = 'released';
+            resv.releasedAt = nowIso;
+            mutated = true;
+          }
+        }
+        if (mutated) writeLocalJsonStore(p3File, p3);
+      }
+    } catch {
+      // Non-fatal if Phase-3 store is not initialized in minimal fixtures.
+    }
   }
 
   writeErpState(state);

@@ -2,10 +2,10 @@
 
 ## Full-System 6-Agent Audit & Wave 1 Repairs — 2026-12-15
 
-- **Branch / Merged Code HEAD:** `panchabindu_full_system_audit` @ `446a5db4d0f5736d84fa156de7f5069ab4516be0` (baseline `3b96763`).
-- **Results:** 91 unique findings consolidated (`2 P0`, `28 P1`, `45 P2`, `16 P3`). Wave 1 fixed and independently verified **48 issues** (`2/2 P0`, `26/28 P1`, `20 P2`), with 3 partial (`REG-011`, `REG-024`, `REG-046`), 38 Wave 2 backlog (`23 P2`, `15 P3`), and 2 `[BLOCKED]` (`REG-030`, `REG-063`).
-- **Verification:** **51/51 integrated suites PASS** (`typecheck`, `lint`, `build`, `build:vercel`, `audit:gitleaks:tree` 0 leaks, 5 new audit regression suites incl. PGlite `test:db:hardening`, 28 domain/API/DB suites incl. `test:audit` 26/26, and 6/6 browser suites incl. fixed `test:print:courier:browser`).
-- **Verdict:** **Conditionally ready for staging / NOT production-certified** (live Supabase `0012`/`0013`/`0014` deployment, GitHub backup/notification secrets, and historical bank/MFS/courier statement reconciliation remain `[BLOCKED-AUTH]`). Full report: [`a-o-audit-2026-12-15.md`](a-o-audit-2026-12-15.md) & [`MASTER-REGISTRY.md`](swarm-2026-12-15/MASTER-REGISTRY.md).
+- **Branch / Merged Code HEAD:** `panchabindu_full_system_audit` @ `2f01c8af3d3a0ea85c793cd531d81a6a929f260d` (baseline `3b96763`; Phase 3 `495cf50` + Phase 4 P2 wave).
+- **Results:** 91 unique findings consolidated (`2 P0`, `28 P1`, `45 P2`, `16 P3`). Fixed and independently verified **65 issues** (`2/2 P0`, `27/28 P1`, `36/45 P2`), with 1 partial (`REG-024` remote GH secrets `[BLOCKED-AUTH]`), 23 deferred backlog (`8 P2`, `15 P3`), and 2 `[BLOCKED]` (`REG-030`, `REG-063`).
+- **Verification:** **51/51 Phase 3 + 27/27 Phase 4 integrated suites PASS** (`typecheck`, `lint`, `build`, `build:vercel`, `audit:gitleaks:tree` 0 leaks, `test:parity`, `test:contracts`, all 5 audit regression suites: `fin` 7/7, `be` 11/11, `fe` 21/21, `db` 1/1 PGlite, `qa` 7/7, `test:audit` 26/26, `test:security` 17/17, and 6/6 browser suites).
+- **Verdict:** **Release candidate ready for staging / NOT production-certified** (live Supabase `0012`/`0013`/`0014`, 6 GitHub secrets/vars, and historical bank/MFS/courier reconciliation remain `[BLOCKED-AUTH]`). Reports: [`a-o-audit-2026-12-15.md`](a-o-audit-2026-12-15.md), [`release-candidate-2026-12-15.md`](release-candidate-2026-12-15.md), [`MASTER-REGISTRY.md`](swarm-2026-12-15/MASTER-REGISTRY.md).
 
 ## Admin operations desk — 2026-12-13
 

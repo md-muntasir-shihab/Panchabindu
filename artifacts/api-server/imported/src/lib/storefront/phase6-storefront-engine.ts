@@ -344,6 +344,17 @@ export function submitCustomerReturnRequest(
   const orderStatusBeforeReturnRequest = order.status;
   order.status = 'return_initiated';
   order.nextBestAction = 'PROCESS_PENDING_RETURN';
+  (order as typeof order & {
+    customerReturnRequest?: {
+      reasonCode: string;
+      detailsBn: string;
+      requestedAt: string;
+    };
+  }).customerReturnRequest = {
+    reasonCode: input.reasonCode,
+    detailsBn: (input.detailsBn ?? '').trim().slice(0, 1000),
+    requestedAt: new Date().toISOString(),
+  };
   writeErpState(state);
   queueOrderStatusSmsIfEnabled({ orderNo: order.orderNo, previousStatus: orderStatusBeforeReturnRequest, nextStatus: order.status, eventId: `customer-return-${order.orderNo}` });
 

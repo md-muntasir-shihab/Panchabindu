@@ -182,9 +182,10 @@ export const GET = backendRoute(async (req: ApiRequest) => {
       : `The Express API (${nodeEnv}) answered this request.`,
   });
 
-  // 3. Media Storage (Supabase Storage vs Local)
-  const publicBucket = process.env.SUPABASE_MEDIA_BUCKET || 'product-media';
-  const privateBucket = process.env.SUPABASE_PRIVATE_BUCKET || 'vendor-private';
+  // 3. Media Storage (Supabase Storage vs Local — bucket names match 0010_managed_media_storage.sql & vendor-kyc.ts)
+  const publicBucket = process.env.SUPABASE_MEDIA_BUCKET || 'public-catalog-media';
+  const stagingBucket = process.env.SUPABASE_STAGING_BUCKET || 'product-staging';
+  const privateBucket = process.env.SUPABASE_PRIVATE_BUCKET || 'private-ops-evidence';
   checks.push({
     key: 'media_storage',
     labelBn: 'মিডিয়া ও KYC প্রাইভেট স্টোরেজ',
@@ -192,10 +193,10 @@ export const GET = backendRoute(async (req: ApiRequest) => {
     category: 'infrastructure',
     status: supabaseConfigured ? 'unverified' : 'not_configured',
     detailBn: supabaseConfigured
-      ? `বাকেটের নাম: ${publicBucket}, ${privateBucket}। অস্তিত্ব বা অ্যাক্সেস পরীক্ষা করা হয়নি।`
+      ? `বাকেটের নাম: ${publicBucket}, ${stagingBucket}, ${privateBucket}। অস্তিত্ব বা অ্যাক্সেস পরীক্ষা করা হয়নি।`
       : 'Supabase স্টোরেজের সার্ভার কনফিগারেশন নেই।',
     detailEn: supabaseConfigured
-      ? `Bucket names: ${publicBucket}, ${privateBucket}. Existence and access were not tested.`
+      ? `Bucket names: ${publicBucket}, ${stagingBucket}, ${privateBucket}. Existence and access were not tested.`
       : 'Supabase server configuration is absent.',
     actionHintBn: supabaseConfigured
       ? undefined

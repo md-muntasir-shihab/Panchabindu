@@ -42,12 +42,14 @@ export function CommissionHistoryTab({
     () => filterCommissionEntries(allEntries, filters),
     [allEntries, filters]
   );
-  const totals = React.useMemo(() => summarizeCommission(visible), [visible]);
-  const productRows = React.useMemo(() => summarizeCommissionByProduct(visible), [visible]);
-
   const months = history?.months?.map((row) => row.month) ?? [];
   const productOptions = history?.products ?? [];
   const filtered = JSON.stringify(filters) !== JSON.stringify(EMPTY_COMMISSION_FILTERS);
+  const totals = React.useMemo(
+    () => (!filtered && history?.totals ? history.totals : summarizeCommission(visible)),
+    [filtered, history?.totals, visible]
+  );
+  const productRows = React.useMemo(() => summarizeCommissionByProduct(visible), [visible]);
 
   const kpis: Array<{ label: string; value: string; hint: string; icon: React.ReactNode }> = [
     {

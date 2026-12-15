@@ -20,7 +20,10 @@ async function loadIndexTemplate(): Promise<string | null> {
     path.resolve(runtimeDir, 'index.html'),
     path.resolve(process.cwd(), 'dist/index.html'),
     path.resolve(process.cwd(), 'artifacts/panchabindu/dist/public/index.html'),
-    path.resolve(process.cwd(), 'artifacts/panchabindu/index.html'),
+    // Never fall back to the unbuilt Vite dev entry (/src/main.tsx) in production.
+    ...(process.env.NODE_ENV === 'production'
+      ? []
+      : [path.resolve(process.cwd(), 'artifacts/panchabindu/index.html')]),
   ];
 
   for (const candidate of candidates) {
