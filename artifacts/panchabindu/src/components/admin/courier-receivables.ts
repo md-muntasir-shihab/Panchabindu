@@ -1,5 +1,5 @@
 import type { OrderGridRowDTO } from '@/types/domain';
-import { tryParseNonNegativeTakaToPoisha } from '@/lib/admin/money-input';
+import { tryParseNonNegativeTakaToPoisha } from '../../lib/admin/money-input';
 
 export type CourierOrder = Partial<OrderGridRowDTO> & {
   items?: Array<{ productNameBn?: string; productNameEn?: string; variantTitleBn?: string; variantTitleEn?: string; quantity?: number; publicSku?: string }>;

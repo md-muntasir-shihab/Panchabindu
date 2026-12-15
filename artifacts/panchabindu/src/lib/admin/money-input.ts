@@ -1,4 +1,4 @@
-import { parseTakaStringToPoisha } from '@/lib/money';
+import { parseTakaStringToPoisha } from '../money';
 
 /**
  * Formats an integer poisha value as an exact decimal Taka string for form inputs
