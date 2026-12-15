@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { isSafeProofHref } from '@/lib/security/safe-url';
 import {
   Banknote,
   CheckCircle2,
@@ -640,7 +641,7 @@ export function CourierReceivablesPanel({
           <p className="font-mono tabular-nums text-lg font-bold text-success">
             {formatPoishaToBdt(totals.totalReceivedPoisha, locale)}
           </p>
-          <p className="text-[11px] text-muted">{t('প্রমাণসহ ব্যাংক/বিকাশ/ক্যাশ জমা', 'Verified receipts with proof')}</p>
+          <p className="text-[11px] text-muted">{t('নথিভুক্ত কুরিয়ার জমা (ব্যাংক/এমএফএস যাচাই আলাদা)', 'Recorded courier receipts (bank/MFS verification separate)')}</p>
         </Card>
 
         <Card surface="bg" padding="sm" className="space-y-1 border-ink">
@@ -1365,11 +1366,11 @@ export function CourierReceivablesPanel({
                       <dt className="text-muted">{t('প্রমাণ ও নোট', 'Proof & Note')}</dt>
                       <dd className="text-ink mt-0.5 space-y-0.5">
                         <span className="font-mono block">{p.proofRef || '—'}</span>
-                        {p.proofUrl && (
+                        {isSafeProofHref(p.proofUrl) && (
                           <a
                             href={p.proofUrl}
                             target="_blank"
-                            rel="noreferrer"
+                            rel="noopener noreferrer"
                             className="inline-flex items-center gap-1 underline text-ink"
                           >
                             <ExternalLink className="w-3 h-3" aria-hidden="true" />
@@ -1527,11 +1528,11 @@ export function CourierReceivablesPanel({
                     </td>
                     <td className="p-2 font-sans">
                       <span className="block">{r.paymentChannelBn || '—'}</span>
-                      {r.proofUrl && (
+                      {isSafeProofHref(r.proofUrl) && (
                         <a
                           href={r.proofUrl}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 underline text-ink text-[11px]"
                         >
                           <ExternalLink className="w-3 h-3" aria-hidden="true" />

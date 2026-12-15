@@ -2309,8 +2309,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 />
               </div>}
 
-              <ForgotPasswordForm scope="staff" locale={locale} />
-
               {loginError && (
                 <div
                   role="alert"
@@ -2343,6 +2341,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   : 'Log in to Admin ERP'}
               </Button>
             </form>
+
+            <ForgotPasswordForm scope="staff" locale={locale} />
 
             <div className="pt-2 border-t border-border flex items-center justify-between text-xs text-muted">
               <span><LocalizedText source={"৫ বার ভুল চেষ্টায় ৩০ মিনিট অটো-লকআউট"} area="admin" /></span>
@@ -4745,11 +4745,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         aria-label={uiText("Admin Mobile Bottom Navigation", locale)}
         className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-border bg-bg safe-bottom"
       >
-        <div className="grid grid-cols-5 h-14 text-[11px]">
+        <div className="flex h-14 text-[11px]">
           <button
             type="button"
             onClick={() => setActiveTab('dashboard')}
-            className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
+            className={`flex-1 flex flex-col items-center justify-center gap-1 cursor-pointer ${
               activeTab === 'dashboard'
                 ? 'text-ink font-bold'
                 : 'text-muted'
@@ -4761,7 +4761,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           <button
             type="button"
             onClick={() => setActiveTab('orders_grid')}
-            className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
+            className={`flex-1 flex flex-col items-center justify-center gap-1 cursor-pointer ${
               activeTab === 'orders_grid' ? 'text-ink font-bold' : 'text-muted'
             }`}
           >
@@ -4771,7 +4771,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           <button
             type="button"
             onClick={() => setActiveTab('print_engine')}
-            className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
+            className={`flex-1 flex flex-col items-center justify-center gap-1 cursor-pointer ${
               activeTab === 'print_engine'
                 ? 'text-ink font-bold'
                 : 'text-muted'
@@ -4784,7 +4784,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             <button
               type="button"
               onClick={() => setActiveTab('courier_360')}
-              className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
+              className={`flex-1 flex flex-col items-center justify-center gap-1 cursor-pointer ${
                 activeTab === 'courier_360'
                   ? 'text-ink font-bold'
                   : 'text-muted'
@@ -4794,18 +4794,20 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               <span>{locale === 'bn' ? 'কুরিয়ার' : 'Courier'}</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setActiveTab('vendors')}
-            className={`flex flex-col items-center justify-center gap-1 cursor-pointer ${
-              activeTab === 'vendors'
-                ? 'text-ink font-bold'
-                : 'text-muted'
-            }`}
-          >
-            <Store className="w-4 h-4" aria-hidden="true" />
-            <span>{locale === 'bn' ? 'ভেন্ডরস' : 'Vendors'}</span>
-          </button>
+          {!isVendor && (isSuperAdmin || Boolean(snapshot.vendorEscrow)) && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('vendors')}
+              className={`flex-1 flex flex-col items-center justify-center gap-1 cursor-pointer ${
+                activeTab === 'vendors'
+                  ? 'text-ink font-bold'
+                  : 'text-muted'
+              }`}
+            >
+              <Store className="w-4 h-4" aria-hidden="true" />
+              <span>{locale === 'bn' ? 'ভেন্ডরস' : 'Vendors'}</span>
+            </button>
+          )}
         </div>
       </nav>
 

@@ -214,6 +214,12 @@ export function StorefrontShell({
     } catch {
       // Ignore: the menu is reset either way so a stale session cannot trap the shopper.
     } finally {
+      try {
+        window.localStorage.removeItem('bg_recent_orders');
+        window.localStorage.removeItem('bg_saved_addresses');
+      } catch {
+        // ignore storage errors
+      }
       setAccountBusy(false);
       setAccountMenuOpen(false);
       setAccountIdentifier(null);
