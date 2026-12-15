@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
@@ -68,7 +69,11 @@ export function onRuntimeRollback(operation: () => Promise<unknown>): void {
 }
 
 async function rollbackExternalEffects(transaction: RuntimeTransaction): Promise<void> {
-  for (const operation of transaction.rollback.reverse()) await operation().catch(() => undefined);
+  for (const operation of transaction.rollback.reverse()) {
+    await operation().catch(() => {
+      console.error('[runtime-persistence] EXTERNAL_ROLLBACK_FAILED');
+    });
+  }
 }
 
 function documentName(file: string): DocumentName {
@@ -287,49 +292,62 @@ export async function withRuntimePersistence<T>(operation: () => T | Promise<T>,
   if (transactions.getStore()) return operation();
   if (usesPostgresPersistence()) {
     const client = databaseClient();
-    const { data, error } = await client.rpc('erp_read_runtime_state');
-    if (error || !data?.documents || !data?.revision) throw new Error('DATABASE_INITIALIZATION_REQUIRED');
-    const initialSecurityDoc = data.documents['erp-security-sessions.json']
-      ? structuredClone(data.documents['erp-security-sessions.json'] as Record<string, unknown>)
-      : null;
-    const transaction: RuntimeTransaction = {
-      documents: { ...data.documents },
-      dirty: new Set(),
-      durable: true,
-      rollback: [],
-      initialSecurityDoc,
-      rateLimitPatch: null,
-      printArchiveRequired: false,
-    };
-    return transactions.run(transaction, async () => {
+    const maxConflictRetries = 2;
+    for (let attempt = 0; ; attempt++) {
+      const { data, error } = await client.rpc('erp_read_runtime_state');
+      if (error) throw new Error('DATABASE_READ_FAILED');
+      if (!data?.documents || !data?.revision) throw new Error('DATABASE_INITIALIZATION_REQUIRED');
+      const initialSecurityDoc = data.documents['erp-security-sessions.json']
+        ? structuredClone(data.documents['erp-security-sessions.json'] as Record<string, unknown>)
+        : null;
+      const transaction: RuntimeTransaction = {
+        documents: { ...data.documents },
+        dirty: new Set(),
+        durable: true,
+        rollback: [],
+        initialSecurityDoc,
+        rateLimitPatch: null,
+        printArchiveRequired: false,
+      };
       try {
-        const value = await operation();
-        const commitAll = options?.commitAuthFailure || await shouldCommit(value);
-        if (transaction.dirty.size && commitAll) {
-          captureNotifications(data.documents, transaction);
-          const changes = Object.fromEntries([...transaction.dirty].map(name => [name, transaction.documents[name]]));
-          const result = await client.rpc(transaction.printArchiveRequired ? 'erp_commit_print_runtime_state' : 'erp_commit_runtime_state', { expected_revision: String(data.revision), changes });
-          if (result.error) throw new Error(result.error.message.includes('CONFLICT') ? 'DATABASE_WRITE_CONFLICT' : 'DATABASE_COMMIT_FAILED');
-        } else if (!commitAll) {
-          await rollbackExternalEffects(transaction);
-          const isServerFailure = value instanceof Response && value.status >= 500;
-          if (!isServerFailure && transaction.rateLimitPatch) {
-            const securityDoc = buildRateLimitOnlySecurityDoc(transaction.initialSecurityDoc, transaction.rateLimitPatch);
-            // Best-effort rate-limit flush on 4xx rejection: never mask a 4xx validation/auth error with a write conflict.
-            await client
-              .rpc('erp_commit_runtime_state', {
-                expected_revision: String(data.revision),
-                changes: { 'erp-security-sessions.json': securityDoc },
-              })
-              .then(() => undefined, () => undefined);
+        return await transactions.run(transaction, async () => {
+          try {
+            const value = await operation();
+            const commitAll = options?.commitAuthFailure || await shouldCommit(value);
+            if (transaction.dirty.size && commitAll) {
+              captureNotifications(data.documents, transaction);
+              const changes = Object.fromEntries([...transaction.dirty].map(name => [name, transaction.documents[name]]));
+              const result = await client.rpc(transaction.printArchiveRequired ? 'erp_commit_print_runtime_state' : 'erp_commit_runtime_state', { expected_revision: String(data.revision), changes });
+              if (result.error) throw new Error(result.error.message.includes('CONFLICT') ? 'DATABASE_WRITE_CONFLICT' : 'DATABASE_COMMIT_FAILED');
+            } else if (!commitAll) {
+              await rollbackExternalEffects(transaction);
+              const isServerFailure = value instanceof Response && value.status >= 500;
+              if (!isServerFailure && transaction.rateLimitPatch) {
+                const securityDoc = buildRateLimitOnlySecurityDoc(transaction.initialSecurityDoc, transaction.rateLimitPatch);
+                // Best-effort rate-limit flush on 4xx rejection: never mask a 4xx validation/auth error with a write conflict.
+                await client
+                  .rpc('erp_commit_runtime_state', {
+                    expected_revision: String(data.revision),
+                    changes: { 'erp-security-sessions.json': securityDoc },
+                  })
+                  .then(() => undefined, () => undefined);
+              }
+            }
+            return value;
+          } catch (error) {
+            await rollbackExternalEffects(transaction);
+            throw error;
           }
-        }
-        return value;
+        });
       } catch (error) {
-        await rollbackExternalEffects(transaction);
+        const isConflict = error instanceof Error && error.message === 'DATABASE_WRITE_CONFLICT';
+        if (isConflict && attempt < maxConflictRetries && transaction.rollback.length === 0) {
+          await new Promise(resolve => setTimeout(resolve, 20 + crypto.randomInt(0, 40)));
+          continue;
+        }
         throw error;
       }
-    });
+    }
   }
   if (process.env.NODE_ENV === 'production') {
     throw new Error('PRODUCTION_DATABASE_REQUIRED');

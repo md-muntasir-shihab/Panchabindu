@@ -83,7 +83,19 @@ export function backendRoute<A extends unknown[]>(handler: (...args: A) => Promi
         }
         // /api/media carries bulk image batches (12 x 5 MB + form overhead); the route
         // re-validates every file individually after this coarse transport cap.
-        const limit = pathname === '/api/media' ? 63 * 1024 * 1024 : ['/api/admin/brand-media', '/api/vendor/kyc'].includes(pathname) ? 6 * 1024 * 1024 : pathname === '/api/admin/workspace' ? 512 * 1024 : pathname === '/api/catalog/import' ? 300 * 1024 : 64 * 1024;
+        const limit = pathname === '/api/media'
+          ? 63 * 1024 * 1024
+          : ['/api/admin/brand-media', '/api/vendor/kyc'].includes(pathname)
+            ? 6 * 1024 * 1024
+            : pathname === '/api/admin/vendors'
+              ? 560 * 1024
+              : pathname === '/api/admin/workspace'
+                ? 512 * 1024
+                : pathname === '/api/catalog/import'
+                  ? 300 * 1024
+                  : pathname === '/api/vendor/products'
+                    ? 128 * 1024
+                    : 64 * 1024;
         const reader = request.body.getReader();
         const chunks: Uint8Array[] = [];
         let size = 0;
@@ -112,7 +124,7 @@ export function backendRoute<A extends unknown[]>(handler: (...args: A) => Promi
             if (path === '/api/account/orders') {
               try {
                 const body = await current.clone().json() as { action?: unknown };
-                allowed = ['login', 'logout', 'change_password', 'get_orders'].includes(String(body.action));
+                allowed = ['login', 'verify_mfa_login', 'logout', 'change_password', 'get_orders'].includes(String(body.action));
               } catch { allowed = false; }
             }
             if (!allowed) return Response.json({ success: false, code: 'EMERGENCY_STOP', errorBn: 'জরুরি রক্ষণাবেক্ষণের কারণে নতুন কার্যক্রম সাময়িকভাবে বন্ধ।', errorEn: 'New operations are temporarily unavailable during emergency maintenance.' }, { status: 503 });
@@ -134,7 +146,7 @@ export function backendRoute<A extends unknown[]>(handler: (...args: A) => Promi
     } catch (error) {
       await drainPostResponseTasks().catch(() => undefined);
       const message = error instanceof Error ? error.message : '';
-      const known = ['DATABASE_WRITE_CONFLICT', 'DATABASE_NOT_CONFIGURED', 'DATABASE_INITIALIZATION_REQUIRED', 'PRODUCTION_DATABASE_REQUIRED', 'DATABASE_COMMIT_FAILED', 'DATABASE_TRANSACTION_REQUIRED'];
+      const known = ['DATABASE_WRITE_CONFLICT', 'DATABASE_NOT_CONFIGURED', 'DATABASE_READ_FAILED', 'DATABASE_INITIALIZATION_REQUIRED', 'PRODUCTION_DATABASE_REQUIRED', 'DATABASE_COMMIT_FAILED', 'DATABASE_TRANSACTION_REQUIRED'];
       // Only log a fixed diagnostic code, never credentials or database error details.
       console.error('[backend-route]', known.includes(message) ? message : 'UNEXPECTED_FAILURE');
       if (process.env.PB_DEBUG) console.error('[backend-route] STACK:', (error as Error)?.stack ?? String(error));
