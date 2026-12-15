@@ -2,7 +2,7 @@
 
 ## Full-System Audit & Wave 1 Repairs — 2026-12-15
 
-`panchabindu_full_system_audit` @ `446a5db`: **51/51 integrated suites PASS on disposable local/PGlite fixtures; NOT production-certified**. Closed both P0s (`REG-035` bKash rejected/reversed resurrection & TrxID bypass; `REG-036` ledger reversal sign/bucket/duplicate/MFA backup-code resurrection), 26/28 P1s, and 20 P2s across Finance, Database (`0014_audit_hardening.sql`), Backend, Frontend, and QA/DevOps. Zero historical financial records rewritten. Full A–O report: [`a-o-audit-2026-12-15.md`](a-o-audit-2026-12-15.md); registry: [`swarm-2026-12-15/MASTER-REGISTRY.md`](swarm-2026-12-15/MASTER-REGISTRY.md).
+`panchabindu_full_system_audit` @ `2f01c8a`: **51/51 Phase 3 + 27/27 Phase 4 integrated suites PASS on disposable local/PGlite fixtures; release candidate ready for staging, NOT production-certified**. Closed **65/91 issues** (`2/2 P0`, `27/28 P1`, `36/45 P2`) across Finance, Database (`0014_audit_hardening.sql`), Backend, Frontend, and QA/DevOps, with 1 operational partial (`REG-024`), 8 deferred non-critical P2s, 15 P3s, and 2 `[BLOCKED]`. Zero historical financial records rewritten. Full A–O report: [`a-o-audit-2026-12-15.md`](a-o-audit-2026-12-15.md); RC package: [`release-candidate-2026-12-15.md`](release-candidate-2026-12-15.md); registry: [`swarm-2026-12-15/MASTER-REGISTRY.md`](swarm-2026-12-15/MASTER-REGISTRY.md).
 
 ## Admin Operations Desk — 2026-12-13
 

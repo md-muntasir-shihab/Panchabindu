@@ -4,22 +4,46 @@
   "repository": "https://github.com/md-muntasir-shihab/Panchabindu.git",
   "branch": "panchabindu_full_system_audit",
   "baselineCommit": "3b967630e9cc9bd3c7bdf18b370e81bb046e9337",
-  "mergedCodeHead": "446a5db4d0f5736d84fa156de7f5069ab4516be0",
+  "mergedCodeHead": "2f01c8af3d3a0ea85c793cd531d81a6a929f260d",
   "verdict": "CONDITIONALLY_READY_FOR_STAGING_NOT_PRODUCTION_CERTIFIED",
   "registryPath": "docs/audit/swarm-2026-12-15/MASTER-REGISTRY.md",
   "registryJsonPath": "docs/audit/swarm-2026-12-15/MASTER-REGISTRY.json",
   "summaryCounts": {
     "totalUnique": 91,
     "byPriority": {
-      "P0": { "total": 2, "fixedVerified": 2, "partial": 0, "confirmed": 0, "blocked": 0 },
-      "P1": { "total": 28, "fixedVerified": 26, "partial": 2, "confirmed": 0, "blocked": 0 },
-      "P2": { "total": 45, "fixedVerified": 20, "partial": 1, "confirmed": 23, "blocked": 1 },
-      "P3": { "total": 16, "fixedVerified": 0, "partial": 0, "confirmed": 15, "blocked": 1 }
+      "P0": {
+        "total": 2,
+        "fixedVerified": 2,
+        "partial": 0,
+        "confirmed": 0,
+        "blocked": 0
+      },
+      "P1": {
+        "total": 28,
+        "fixedVerified": 27,
+        "partial": 1,
+        "confirmed": 0,
+        "blocked": 0
+      },
+      "P2": {
+        "total": 45,
+        "fixedVerified": 36,
+        "partial": 0,
+        "confirmed": 8,
+        "blocked": 1
+      },
+      "P3": {
+        "total": 16,
+        "fixedVerified": 0,
+        "partial": 0,
+        "confirmed": 15,
+        "blocked": 1
+      }
     },
     "totals": {
-      "fixedVerified": 48,
-      "partial": 3,
-      "confirmed": 38,
+      "fixedVerified": 65,
+      "partial": 1,
+      "confirmed": 23,
       "blocked": 2
     },
     "duplicatesMerged": 7,
@@ -56,27 +80,151 @@
   },
   "repairedIssueIds": {
     "fixedVerified": [
-      "REG-001", "REG-002", "REG-003", "REG-004", "REG-005",
-      "REG-010", "REG-012", "REG-013", "REG-014", "REG-017",
-      "REG-020", "REG-021", "REG-022", "REG-023", "REG-025",
-      "REG-026", "REG-027", "REG-028", "REG-029", "REG-035",
-      "REG-036", "REG-037", "REG-038", "REG-039", "REG-040",
-      "REG-041", "REG-042", "REG-044", "REG-045", "REG-049",
-      "REG-050", "REG-052", "REG-055", "REG-058", "REG-059",
-      "REG-064", "REG-065", "REG-066", "REG-067", "REG-068",
-      "REG-069", "REG-070", "REG-071", "REG-072", "REG-073",
-      "REG-074", "REG-076", "REG-084"
+      "REG-001",
+      "REG-002",
+      "REG-003",
+      "REG-004",
+      "REG-005",
+      "REG-006",
+      "REG-007",
+      "REG-010",
+      "REG-011",
+      "REG-012",
+      "REG-013",
+      "REG-014",
+      "REG-015",
+      "REG-016",
+      "REG-017",
+      "REG-018",
+      "REG-020",
+      "REG-021",
+      "REG-022",
+      "REG-023",
+      "REG-025",
+      "REG-026",
+      "REG-027",
+      "REG-028",
+      "REG-029",
+      "REG-035",
+      "REG-036",
+      "REG-037",
+      "REG-038",
+      "REG-039",
+      "REG-040",
+      "REG-041",
+      "REG-042",
+      "REG-043",
+      "REG-044",
+      "REG-045",
+      "REG-046",
+      "REG-047",
+      "REG-048",
+      "REG-049",
+      "REG-050",
+      "REG-051",
+      "REG-052",
+      "REG-055",
+      "REG-058",
+      "REG-059",
+      "REG-064",
+      "REG-065",
+      "REG-066",
+      "REG-067",
+      "REG-068",
+      "REG-069",
+      "REG-070",
+      "REG-071",
+      "REG-072",
+      "REG-073",
+      "REG-074",
+      "REG-075",
+      "REG-076",
+      "REG-078",
+      "REG-080",
+      "REG-081",
+      "REG-082",
+      "REG-083",
+      "REG-084"
     ],
-    "partial": ["REG-011", "REG-024", "REG-046"],
-    "blocked": ["REG-030", "REG-063"]
+    "partial": [
+      "REG-024"
+    ],
+    "deferredP2": [
+      "REG-008",
+      "REG-031",
+      "REG-054",
+      "REG-057",
+      "REG-060",
+      "REG-077",
+      "REG-079",
+      "REG-085"
+    ],
+    "deferredP3": [
+      "REG-009",
+      "REG-019",
+      "REG-032",
+      "REG-033",
+      "REG-034",
+      "REG-053",
+      "REG-056",
+      "REG-061",
+      "REG-062",
+      "REG-086",
+      "REG-087",
+      "REG-088",
+      "REG-089",
+      "REG-090",
+      "REG-091"
+    ],
+    "blocked": [
+      "REG-030",
+      "REG-063"
+    ]
   },
   "blockedAuthOperatorActions": [
     "Apply and verify migrations 0012, 0013, and 0014_audit_hardening.sql against production Supabase and run Security/Performance Advisors",
-    "Configure GitHub Actions secrets BACKUP_DATABASE_URL, BACKUP_AGE_RECIPIENT, OWNER_INCIDENT_SECRET and variable OWNER_NOTIFICATIONS_ENABLED=true",
+    "Configure GitHub Actions secrets BACKUP_DATABASE_URL, BACKUP_AGE_RECIPIENT, OWNER_NOTIFICATION_ENDPOINT, OWNER_NOTIFICATION_SECRET, BACKUP_ALERT_WEBHOOK_URL and repository variable OWNER_NOTIFICATIONS_ENABLED=true",
+    "Trigger remote GitHub Actions workflows (backup.yml and owner-notifications.yml) and confirm non-zero alerting on fault injection",
     "Perform authorized bank/MFS/courier statement reconciliation against historical production financial records"
   ],
   "dependencyAdvisories": [
-    { "package": "cross-spawn@7.1.2", "status": "CLOSED", "productionExposure": "none" },
-    { "package": "glob@7.2.3", "advisory": "GHSA-c6wh-w8c3-cv3g", "severity": "medium", "status": "ACCEPTED_DEV_ONLY", "productionExposure": "none" }
-  ]
+    {
+      "package": "cross-spawn@7.1.2",
+      "status": "CLOSED",
+      "productionExposure": "none"
+    },
+    {
+      "package": "glob@7.2.3",
+      "advisory": "GHSA-c6wh-w8c3-cv3g",
+      "severity": "medium",
+      "status": "ACCEPTED_DEV_ONLY",
+      "productionExposure": "none"
+    }
+  ],
+  "releaseCandidatePath": "docs/audit/release-candidate-2026-12-15.md",
+  "phase4RegressionMatrix": {
+    "nodeVersion": "v22.20.0",
+    "pnpmVersion": "10.34.9",
+    "mergedCodeHead": "2f01c8af3d3a0ea85c793cd531d81a6a929f260d",
+    "totalSuitesExecuted": 27,
+    "passed": 27,
+    "failed": 0,
+    "gates": {
+      "typecheck": "PASS (4/4)",
+      "lint": "PASS (0 errors)",
+      "build": "PASS",
+      "build:vercel": "PASS",
+      "audit:gitleaks:tree": "PASS (0 leaks)",
+      "test:parity": "PASS (5/5)",
+      "test:contracts": "PASS (10/10)"
+    },
+    "newAuditRegressionSuites": {
+      "test:fin:regressions": "PASS (7/7)",
+      "test:be:regressions": "PASS (11/11)",
+      "test:fe:regressions": "PASS (21/21)",
+      "test:db:hardening": "PASS (1/1 PGlite)",
+      "test:qa:regressions": "PASS (7/7)"
+    },
+    "affectedCoreSuites": "PASS (15/15 incl. test:audit 26/26, test:auth, test:security, test:login, test:admin:gate, test:order-management, test:checkout, test:vendors:commission, test:courier:reconciliation, test:courier:fees, test:finance:domain, test:finance, test:admin:payouts, test:vendors, test:rbac:ui)"
+  }
 }
