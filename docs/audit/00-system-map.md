@@ -1,5 +1,7 @@
 # 00 — System Map (Panchabindu Storefront & Consignment Platform)
 
+> **2026-12-15 Full-System Audit Update (`panchabindu_full_system_audit` @ `446a5db`):** Verified actual runtime persistence is the 10-document single-row JSONB store (`public.erp_runtime_state`, `0009` + `0014_audit_hardening.sql`) plus `erp_print_snapshot_archive` (`0012`); relational tables (`0002`–`0008`) have RLS enabled with direct `anon`/`authenticated` grants revoked. Migrations `0001`–`0014` + `seed.sql` (64 districts, 499 upazilas, 108 metro thanas) replayed cleanly in disposable PGlite. Full A–O report: [`a-o-audit-2026-12-15.md`](a-o-audit-2026-12-15.md).
+
 > 2026-12-09 current Print Engine source/data-flow update: `pages/print-engine-inventory.md`. Customer invoice now requires order customer-ID ownership and enters the production runtime context; guest orders are not claimed by phone. Prior environment and branch details below are historical, not the current environment.
 
 > Living architectural map maintained across page-by-page audits. Updated: 2026-12-01 (4-Screen Re-Audit Baseline on `audit/4-screens-2026-12-01`; prior baseline: 2026-11-30 Full `/admin` panel audit — 17 tabs mapped).

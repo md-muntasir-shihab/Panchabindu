@@ -1,0 +1,1367 @@
+{
+  "auditDate": "2026-12-15",
+  "baselineCommit": "3b967630e9cc9bd3c7bdf18b370e81bb046e9337",
+  "branch": "panchabindu_full_system_audit",
+  "phase": "phase-3-verified-complete",
+  "updatedAt": "2026-12-15T15:02:00Z",
+  "workers": {
+    "finance": {
+      "findingsFile": "C:\\Users\\Muntasir Shihab\\.gemini\\antigravity\\worktrees\\e2a178ac-665f-4254-94b6-af0fb62207ec\\swarm-finance-6baf65dc\\docs\\audit\\swarm-2026-12-15\\finance-findings.md",
+      "baselineDone": true,
+      "challenged": true,
+      "consolidated": true
+    },
+    "database": {
+      "findingsFile": "C:\\Users\\Muntasir Shihab\\.gemini\\antigravity\\worktrees\\e2a178ac-665f-4254-94b6-af0fb62207ec\\swarm-database-68def4e1\\docs\\audit\\swarm-2026-12-15\\database-findings.md",
+      "baselineDone": true,
+      "challenged": true,
+      "consolidated": true
+    },
+    "backend": {
+      "findingsFile": "C:\\Users\\Muntasir Shihab\\.gemini\\antigravity\\worktrees\\e2a178ac-665f-4254-94b6-af0fb62207ec\\swarm-backend-3a1efacb\\docs\\audit\\swarm-2026-12-15\\backend-findings.md",
+      "baselineDone": true,
+      "challenged": true,
+      "consolidated": true
+    },
+    "frontend": {
+      "findingsFile": "C:\\Users\\Muntasir Shihab\\.gemini\\antigravity\\worktrees\\e2a178ac-665f-4254-94b6-af0fb62207ec\\swarm-frontend-47669d9a\\docs\\audit\\swarm-2026-12-15\\frontend-findings.md",
+      "baselineDone": true,
+      "challenged": true,
+      "consolidated": true
+    },
+    "qa-devops": {
+      "findingsFile": "C:\\Users\\Muntasir Shihab\\.gemini\\antigravity\\worktrees\\e2a178ac-665f-4254-94b6-af0fb62207ec\\swarm-qa-devops-1267c2b2\\docs\\audit\\swarm-2026-12-15\\qa-devops-findings.md",
+      "baselineDone": true,
+      "challenged": true,
+      "consolidated": true
+    }
+  },
+  "counts": {
+    "P0": 2,
+    "P1": 28,
+    "P2": 45,
+    "P3": 16,
+    "total": 91
+  },
+  "issues": [
+    {
+      "id": "REG-001",
+      "aliases": [
+        "ESC-01",
+        "CPL-01"
+      ],
+      "priority": "P1",
+      "category": "Financial / GL Integrity",
+      "module": "GL Engine & Executive Reconciliation",
+      "fileLine": "phase4-general-ledger-engine.ts:1121-1770,2081-2085; executive-reconciliation.ts:42-104",
+      "owner": "finance",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED (merged ESC-01 + CPL-01)"
+    },
+    {
+      "id": "REG-002",
+      "aliases": [
+        "ESC-02"
+      ],
+      "priority": "P2",
+      "category": "Financial / Escrow Math",
+      "module": "Core Money / Escrow Balance",
+      "fileLine": "money.ts:357-366; phase4b-service.ts:2485-2488,3886-3889",
+      "owner": "finance",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "DOWNGRADE P1->P2: availablePoisha/withdrawablePoisha unaffected and production payoutHoldPoisha callers use computeVendorBalanceWithPayouts"
+    },
+    {
+      "id": "REG-003",
+      "aliases": [
+        "ESC-03"
+      ],
+      "priority": "P1",
+      "category": "Financial / Reconciliation",
+      "module": "Payout Hold Anomalies",
+      "fileLine": "executive-reconciliation.ts:67-86; vendor-financial-core.ts:44-51,76-82; vendor-payout-register.ts:265-267,293",
+      "owner": "finance",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-004",
+      "aliases": [
+        "ESC-04"
+      ],
+      "priority": "P1",
+      "category": "Financial / Duplicate Settlement",
+      "module": "Vendor Payout Settlement",
+      "fileLine": "phase4b-service.ts:2319-2331,2461-2463,3830-3832; vendor-admin-service.ts:1284-1288,1320",
+      "owner": "finance",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-005",
+      "aliases": [
+        "ESC-05"
+      ],
+      "priority": "P1",
+      "category": "Financial / Integer Poisha",
+      "module": "Bulk Vendor Import",
+      "fileLine": "vendor-admin-service.ts:1311-1316,1504-1509",
+      "owner": "finance",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-006",
+      "aliases": [
+        "ESC-06"
+      ],
+      "priority": "P2",
+      "category": "Financial / Atomicity",
+      "module": "Bulk Ledger Import",
+      "fileLine": "vendor-admin-service.ts:1608-1624",
+      "owner": "finance",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-007",
+      "aliases": [
+        "ESC-07"
+      ],
+      "priority": "P2",
+      "category": "Financial / Reporting Parity",
+      "module": "Commission History",
+      "fileLine": "vendor-commission-core.ts:274-285,563,575,615-616",
+      "owner": "finance",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-008",
+      "aliases": [
+        "ESC-08"
+      ],
+      "priority": "P2",
+      "category": "Financial / Discount Parity",
+      "module": "Checkout & Print Slip Part 3",
+      "fileLine": "repository.ts:2251-2257; phase4b-service.ts:1333-1336,1373-1377",
+      "owner": "finance",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-009",
+      "aliases": [
+        "FIN-023a",
+        "ESC-09",
+        "FE-031"
+      ],
+      "priority": "P3",
+      "category": "UI / Parity",
+      "module": "Frontend Commission History",
+      "fileLine": "artifacts/panchabindu/src/lib/vendor/commission-history.ts:31-45",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-010",
+      "aliases": [
+        "CPL-02"
+      ],
+      "priority": "P1",
+      "category": "Financial / Cash Projection",
+      "module": "Money Map (phase4c-service)",
+      "fileLine": "phase4c-service.ts:1053-1060",
+      "owner": "finance",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-011",
+      "aliases": [
+        "CPL-03"
+      ],
+      "priority": "P1",
+      "category": "Financial / Cash Reporting",
+      "module": "Executive Accounting Summary",
+      "fileLine": "phase7-service.ts:1394-1405; finance-panel.tsx:1719-1729",
+      "owner": "finance",
+      "status": "partial",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-012",
+      "aliases": [
+        "CPL-04"
+      ],
+      "priority": "P1",
+      "category": "Financial / Courier COD",
+      "module": "Courier 360 Summary",
+      "fileLine": "phase4b-service.ts:1982-2080",
+      "owner": "finance",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-013",
+      "aliases": [
+        "CPL-05"
+      ],
+      "priority": "P1",
+      "category": "Financial / Remittance Integrity",
+      "module": "Manual Courier Remittance",
+      "fileLine": "phase4b-service.ts:3319-3383",
+      "owner": "finance",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-014",
+      "aliases": [
+        "CPL-06"
+      ],
+      "priority": "P1",
+      "category": "Financial / P&L Accuracy",
+      "module": "Auto Net Profit & Period P&L",
+      "fileLine": "phase4c-service.ts:1002-1051; executive-period.ts:39-55",
+      "owner": "finance",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-015",
+      "aliases": [
+        "CPL-07"
+      ],
+      "priority": "P2",
+      "category": "Financial / Marketing Analytics",
+      "module": "Channel ROAS & CPO",
+      "fileLine": "phase4c-service.ts:1062-1084",
+      "owner": "finance",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-016",
+      "aliases": [
+        "CPL-08"
+      ],
+      "priority": "P2",
+      "category": "Financial / Courier Fee & Receivable",
+      "module": "Manual Courier Accounts",
+      "fileLine": "phase4b-service.ts:3460-3478,3572-3587",
+      "owner": "finance",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-017",
+      "aliases": [
+        "FIN-022",
+        "CPL-09",
+        "FE-016"
+      ],
+      "priority": "P2",
+      "category": "UI / Truthful Financial Labeling",
+      "module": "Courier Receivables Panel",
+      "fileLine": "artifacts/panchabindu/src/components/admin/courier-receivables-panel.tsx:638-644",
+      "owner": "frontend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-018",
+      "aliases": [
+        "FIN-016",
+        "CPL-10",
+        "FE-014"
+      ],
+      "priority": "P2",
+      "category": "Financial / Integer Poisha",
+      "module": "Order Financials, Courier UI, Admin Parsers, CSV & Fee Schedule",
+      "fileLine": "order-financials.ts:121-163; courier-receivables-panel.tsx:88-92; courier-manifest.tsx:53,61; bulk-csv-exporter.ts:675; phase6-service.ts:875-922; phase7-service.ts:1434-1436",
+      "owner": "finance",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED (merged FE-014)"
+    },
+    {
+      "id": "REG-019",
+      "aliases": [
+        "CPL-11"
+      ],
+      "priority": "P3",
+      "category": "Validation / CSV Hygiene",
+      "module": "Legacy CSV & MFS Validators",
+      "fileLine": "phase6-service.ts:811-824; validators/index.ts:291; repository.ts:2223-2228,3575",
+      "owner": "finance",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-020",
+      "aliases": [
+        "DB-001"
+      ],
+      "priority": "P1",
+      "category": "Concurrency / Performance",
+      "module": "Runtime Persistence",
+      "fileLine": "0009_runtime_transactions_and_access.sql:22-40,162-215; runtime-persistence.ts:288-326",
+      "owner": "database",
+      "status": "fixed-verified",
+      "evidence": "[EXECUTED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-021",
+      "aliases": [
+        "DB-002"
+      ],
+      "priority": "P1",
+      "category": "Data Integrity",
+      "module": "Runtime Commit Validator",
+      "fileLine": "0009_runtime_transactions_and_access.sql:108-119,194-211",
+      "owner": "database",
+      "status": "fixed-verified",
+      "evidence": "[EXECUTED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-022",
+      "aliases": [
+        "DB-003"
+      ],
+      "priority": "P1",
+      "category": "Migrations / Geo",
+      "module": "Geo Expansion & Seed",
+      "fileLine": "0011_geo_thana_expansion.sql:24-35; seed.sql:84-696; scripts/src/generate-bd-geo.mjs:278-301",
+      "owner": "database",
+      "status": "fixed-verified",
+      "evidence": "[EXECUTED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-023",
+      "aliases": [
+        "DB-004"
+      ],
+      "priority": "P1",
+      "category": "Data Integrity / Init",
+      "module": "Production Runtime Seed",
+      "fileLine": "scripts/database/runtime-state-seed.json:1; scripts/database/initialize-production-runtime.mjs:129-156",
+      "owner": "qa-devops",
+      "status": "fixed-verified",
+      "evidence": "[EXECUTED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-024",
+      "aliases": [
+        "DB-005",
+        "QA-001"
+      ],
+      "priority": "P1",
+      "category": "Backup & Restore / CI-CD",
+      "module": "Disaster Recovery & Owner Notifications",
+      "fileLine": "phase6-service.ts:1164-1232; .github/workflows/backup.yml:33-42,77-88; owner-notifications.yml:15",
+      "owner": "qa-devops",
+      "status": "partial",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P1 (merged DB-005 + QA-001)"
+    },
+    {
+      "id": "REG-025",
+      "aliases": [
+        "DB-006"
+      ],
+      "priority": "P2",
+      "category": "Security / RLS",
+      "module": "Relational RLS Policies",
+      "fileLine": "0007:125-126; 0008:619-809; 0009:230-264",
+      "owner": "database",
+      "status": "fixed-verified",
+      "evidence": "[EXECUTED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-026",
+      "aliases": [
+        "DB-007"
+      ],
+      "priority": "P2",
+      "category": "DB Security / Verification",
+      "module": "Search Path & Audit Verifier",
+      "fileLine": "0001:156-164; json-to-supabase-migrator.ts:524-628,669-1048",
+      "owner": "database",
+      "status": "fixed-verified",
+      "evidence": "[EXECUTED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-027",
+      "aliases": [
+        "DB-008"
+      ],
+      "priority": "P2",
+      "category": "Geo Data Integrity",
+      "module": "Abandoned Cart Sync",
+      "fileLine": "phase6-service.ts:1260",
+      "owner": "backend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-028",
+      "aliases": [
+        "DB-009"
+      ],
+      "priority": "P2",
+      "category": "Reliability / Observability",
+      "module": "Runtime Persistence",
+      "fileLine": "runtime-persistence.ts:70-72,290-291",
+      "owner": "database",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-029",
+      "aliases": [
+        "DB-010"
+      ],
+      "priority": "P2",
+      "category": "Storage / KYC",
+      "module": "Managed Media & KYC",
+      "fileLine": "0008:846; 0010:10-13; vendor/kyc/route.ts:28; admin/vendor-kyc/route.ts:37",
+      "owner": "backend",
+      "status": "fixed-verified",
+      "evidence": "[EXECUTED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-030",
+      "aliases": [
+        "DB-011"
+      ],
+      "priority": "P2",
+      "category": "Operations / Verification",
+      "module": "Production Supabase State",
+      "fileLine": "prod Supabase",
+      "owner": "database",
+      "status": "blocked",
+      "evidence": "[BLOCKED]",
+      "verdict": "CONFIRMED [BLOCKED]"
+    },
+    {
+      "id": "REG-031",
+      "aliases": [
+        "DB-012"
+      ],
+      "priority": "P2",
+      "category": "Performance / Indexing",
+      "module": "Relational Schema FKs",
+      "fileLine": "0002-0008",
+      "owner": "database",
+      "status": "confirmed",
+      "evidence": "[EXECUTED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-032",
+      "aliases": [
+        "DB-013"
+      ],
+      "priority": "P3",
+      "category": "Maintainability / Schema",
+      "module": "Legacy Setup & Draft SQL",
+      "fileLine": "free_tier_ecommerce_setup.sql; docs/runbooks/deployment.md:11; drafts/0012_print_v2.sql:83",
+      "owner": "database",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-033",
+      "aliases": [
+        "DB-014"
+      ],
+      "priority": "P3",
+      "category": "Geo Data Hygiene",
+      "module": "Geo JSON & Spellings",
+      "fileLine": "supabase/geo/{districts,upazilas,thanas}.json; seed.sql",
+      "owner": "database",
+      "status": "confirmed",
+      "evidence": "[EXECUTED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-034",
+      "aliases": [
+        "DB-015"
+      ],
+      "priority": "P3",
+      "category": "Maintainability",
+      "module": "Stale Frontend DB Copies",
+      "fileLine": "artifacts/panchabindu/src/lib/db/*; artifacts/panchabindu/src/lib/supabase/admin.ts",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED"
+    },
+    {
+      "id": "REG-035",
+      "aliases": [
+        "FIN-001"
+      ],
+      "priority": "P0",
+      "category": "Payment Verification / Double Credit",
+      "module": "Manual bKash Review",
+      "fileLine": "manual-bkash-review.ts:84-98,122-124,174; workspace/route.ts:1291-1297,2303-2312; repository.ts:3288-3293",
+      "owner": "finance",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P0"
+    },
+    {
+      "id": "REG-036",
+      "aliases": [
+        "FIN-002",
+        "BE-001"
+      ],
+      "priority": "P0",
+      "category": "Ledger Integrity / Arbitrary Credit & MFA Replay",
+      "module": "Vendor Ledger Reversal",
+      "fileLine": "phase7-service.ts:1810-1844,1891,1911-1957,1977; admin-store.ts:651",
+      "owner": "finance",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P0 (merged FIN-002 + BE-001)"
+    },
+    {
+      "id": "REG-037",
+      "aliases": [
+        "FIN-005"
+      ],
+      "priority": "P1",
+      "category": "Order Accounting / Historical Immutability",
+      "module": "Admin Order Editor",
+      "fileLine": "phase4a-service.ts:1979-1984,2030-2166,2279-2316",
+      "owner": "backend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P1"
+    },
+    {
+      "id": "REG-038",
+      "aliases": [
+        "FIN-006"
+      ],
+      "priority": "P1",
+      "category": "Refunds & Returns / Maker-Checker",
+      "module": "Customer Refunds & Returns",
+      "fileLine": "phase7-service.ts:1994-2110; phase4b-service.ts:2192-2207; phase3-inventory-order-engine.ts:1885-2318",
+      "owner": "finance",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P1"
+    },
+    {
+      "id": "REG-039",
+      "aliases": [
+        "FIN-015"
+      ],
+      "priority": "P2",
+      "category": "Payment Verification / Status Bug",
+      "module": "Manual bKash Review",
+      "fileLine": "manual-bkash-review.ts:158-172,199-209",
+      "owner": "finance",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-040",
+      "aliases": [
+        "BE-002"
+      ],
+      "priority": "P1",
+      "category": "Security / RBAC Exposure",
+      "module": "Admin Workspace",
+      "fileLine": "admin/workspace/route.ts:2476-2485; phase4b-service.ts:2927",
+      "owner": "backend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P1"
+    },
+    {
+      "id": "REG-041",
+      "aliases": [
+        "BE-003"
+      ],
+      "priority": "P1",
+      "category": "Business Logic / Margin Integrity",
+      "module": "Vendor Portal Product Editor",
+      "fileLine": "vendor-workspace-service.ts:912-928,1005; repository.ts:2914,2928-2930",
+      "owner": "backend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P1"
+    },
+    {
+      "id": "REG-042",
+      "aliases": [
+        "BE-004"
+      ],
+      "priority": "P1",
+      "category": "Security / Auth (Token Replay)",
+      "module": "Self-Service Password Reset",
+      "fileLine": "recovery-gateway.ts:109-118; password-reset.ts:141-161",
+      "owner": "backend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P1"
+    },
+    {
+      "id": "REG-043",
+      "aliases": [
+        "BE-005"
+      ],
+      "priority": "P2",
+      "category": "Security / Auth (Enumeration)",
+      "module": "Admin/Staff/Vendor Login",
+      "fileLine": "phase4a-service.ts:154-199",
+      "owner": "backend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-044",
+      "aliases": [
+        "BE-006"
+      ],
+      "priority": "P2",
+      "category": "Security / RBAC Parity",
+      "module": "Admin Vendor Commissions API",
+      "fileLine": "admin/vendor-commissions/route.ts:24-49",
+      "owner": "finance",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-045",
+      "aliases": [
+        "BE-007"
+      ],
+      "priority": "P2",
+      "category": "Reliability / Body Limits",
+      "module": "Express Adapter & backend-route.ts",
+      "fileLine": "imported.ts:67,138-156; backend-route.ts:86",
+      "owner": "backend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-046",
+      "aliases": [
+        "BE-008"
+      ],
+      "priority": "P2",
+      "category": "Security / Audit Integrity",
+      "module": "QC Stock, Email Settings & Webhooks",
+      "fileLine": "phase4c-service.ts:840-861; admin-email.ts:181-190; webhooks/courier/route.ts:98-114,133",
+      "owner": "backend",
+      "status": "partial",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-047",
+      "aliases": [
+        "BE-009"
+      ],
+      "priority": "P2",
+      "category": "Security / Customer Auth & MFA",
+      "module": "Customer Account API",
+      "fileLine": "account/orders/route.ts:14,24,248-269; crypto-session.ts:1069-1104",
+      "owner": "backend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-048",
+      "aliases": [
+        "BE-010"
+      ],
+      "priority": "P2",
+      "category": "Business Logic / Order Lifecycle",
+      "module": "Returns, Cancellations & Courier Meta",
+      "fileLine": "phase6-storefront-engine.ts:344-357; repository.ts:3738-3757; phase4a-service.ts:2463-2478",
+      "owner": "backend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-049",
+      "aliases": [
+        "BE-011"
+      ],
+      "priority": "P2",
+      "category": "Security / Cryptography",
+      "module": "Cron Auth & CSRF Guard",
+      "fileLine": "cron/analytics-maintenance/route.ts:40; cron/courier-status/route.ts:8; crypto-session.ts:1556",
+      "owner": "backend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-050",
+      "aliases": [
+        "BE-012"
+      ],
+      "priority": "P2",
+      "category": "Reliability / Error Handling",
+      "module": "Cookie Parser & Public Tracking",
+      "fileLine": "crypto-session.ts:1521; orders/track/[secureToken]/route.ts:48",
+      "owner": "backend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-051",
+      "aliases": [
+        "BE-013"
+      ],
+      "priority": "P2",
+      "category": "Operations / Health Check",
+      "module": "System Health API",
+      "fileLine": "admin/system-health/route.ts:186-199",
+      "owner": "backend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-052",
+      "aliases": [
+        "BE-014"
+      ],
+      "priority": "P2",
+      "category": "Reliability / Emergency Stop",
+      "module": "Backend Route Gate",
+      "fileLine": "backend-route.ts:112-117",
+      "owner": "database",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-053",
+      "aliases": [
+        "BE-015"
+      ],
+      "priority": "P3",
+      "category": "Security / Hygiene",
+      "module": "Minor Backend Hardening Bundle",
+      "fileLine": "backend-findings.md (BE-015a..f)",
+      "owner": "backend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P3"
+    },
+    {
+      "id": "REG-054",
+      "aliases": [
+        "QA-002"
+      ],
+      "priority": "P2",
+      "category": "Supply-Chain Security (CI/CD)",
+      "module": "GitHub Actions Workflows",
+      "fileLine": ".github/workflows/{ci,backup,uptime}.yml",
+      "owner": "qa-devops",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-055",
+      "aliases": [
+        "QA-003"
+      ],
+      "priority": "P2",
+      "category": "CI/CD & Build Tooling",
+      "module": "CI Build Steps & Root Manifest",
+      "fileLine": ".github/workflows/ci.yml:50,151; package.json:15,18,19",
+      "owner": "qa-devops",
+      "status": "fixed-verified",
+      "evidence": "[EXECUTED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-056",
+      "aliases": [
+        "QA-004"
+      ],
+      "priority": "P3",
+      "category": "Infrastructure / Scheduling",
+      "module": "Courier Status Cron Function",
+      "fileLine": "vercel.json:19-33; api/courier-status-cron.mjs",
+      "owner": "qa-devops",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "DOWNGRADE P2->P3: route intentionally fails closed 503 NOT_INTEGRATED; main impact is wasted Hobby function slot"
+    },
+    {
+      "id": "REG-057",
+      "aliases": [
+        "QA-005"
+      ],
+      "priority": "P2",
+      "category": "Infrastructure & Security Headers",
+      "module": "Vercel Config, Functions & CSP",
+      "fileLine": "vercel.json:11-18,34-37,72-75; api/*.mjs; app.ts:42",
+      "owner": "qa-devops",
+      "status": "confirmed",
+      "evidence": "[EXECUTED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-058",
+      "aliases": [
+        "QA-006"
+      ],
+      "priority": "P2",
+      "category": "Security Tooling",
+      "module": "Gitleaks Configuration",
+      "fileLine": ".gitleaks.toml:43,45-77; package.json:29",
+      "owner": "qa-devops",
+      "status": "fixed-verified",
+      "evidence": "[EXECUTED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-059",
+      "aliases": [
+        "QA-007"
+      ],
+      "priority": "P2",
+      "category": "QA / Test Reliability",
+      "module": "Test Suites & CI Coverage",
+      "fileLine": "scripts/src/*; customer-invoice-access.test.ts:124; .github/workflows/ci.yml",
+      "owner": "qa-devops",
+      "status": "fixed-verified",
+      "evidence": "[EXECUTED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-060",
+      "aliases": [
+        "QA-008",
+        "FE-024b"
+      ],
+      "priority": "P2",
+      "category": "Performance / Bundle Size",
+      "module": "Frontend Build & Assets",
+      "fileLine": "vite.config.ts:94-116; admin-erp-client.tsx; print-engine-panel.tsx",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[EXECUTED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-061",
+      "aliases": [
+        "QA-009"
+      ],
+      "priority": "P3",
+      "category": "Dependency Security",
+      "module": "Lockfile / Dev Dependencies",
+      "fileLine": "pnpm-lock.yaml:3738",
+      "owner": "qa-devops",
+      "status": "confirmed",
+      "evidence": "[EXECUTED]",
+      "verdict": "CONFIRMED P3"
+    },
+    {
+      "id": "REG-062",
+      "aliases": [
+        "QA-010"
+      ],
+      "priority": "P3",
+      "category": "Maintainability / Code Hygiene",
+      "module": "Knip, Madge & ESLint Debt",
+      "fileLine": "package.json; api-server/imported/src/lib/*",
+      "owner": "qa-devops",
+      "status": "confirmed",
+      "evidence": "[EXECUTED]",
+      "verdict": "CONFIRMED P3"
+    },
+    {
+      "id": "REG-063",
+      "aliases": [
+        "QA-011"
+      ],
+      "priority": "P3",
+      "category": "Operations / Verification",
+      "module": "Remote GitHub Actions State",
+      "fileLine": ".github/workflows/*.yml",
+      "owner": "qa-devops",
+      "status": "blocked",
+      "evidence": "[BLOCKED]",
+      "verdict": "CONFIRMED P3 [BLOCKED]"
+    },
+    {
+      "id": "REG-064",
+      "aliases": [
+        "FE-001",
+        "STV-01"
+      ],
+      "priority": "P1",
+      "category": "Functional / Auth UX",
+      "module": "Password Reset Form",
+      "fileLine": "forgot-password.tsx:103; account-client.tsx:1403,1535; vendor-client.tsx:434,518; admin-erp-client.tsx:2265,2312",
+      "owner": "frontend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P1"
+    },
+    {
+      "id": "REG-065",
+      "aliases": [
+        "FE-002",
+        "STV-06"
+      ],
+      "priority": "P1",
+      "category": "Security / Client XSS",
+      "module": "Admin Proof URL Links",
+      "fileLine": "vendor-payouts-ledger-panel.tsx:2031-2037; vendors-hub-panel.tsx:1207-1213; vendors-unified-panel.tsx:1218-1224; courier-receivables-panel.tsx:1368-1374,1530-1536",
+      "owner": "frontend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P1"
+    },
+    {
+      "id": "REG-066",
+      "aliases": [
+        "FE-003",
+        "STV-04"
+      ],
+      "priority": "P1",
+      "category": "Security / Tenant State Isolation",
+      "module": "Vendor Portal Logout & Expiry",
+      "fileLine": "vendor-client.tsx:158-167,357-378,541-546",
+      "owner": "frontend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P1"
+    },
+    {
+      "id": "REG-067",
+      "aliases": [
+        "FE-004",
+        "STV-05"
+      ],
+      "priority": "P1",
+      "category": "Security / Session Cleanup",
+      "module": "Customer Logout & LocalStorage",
+      "fileLine": "account-client.tsx:415-418,462-493,558-587; storefront-shell.tsx:205-222; checkout-client.tsx:227-231,498-511",
+      "owner": "frontend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P1"
+    },
+    {
+      "id": "REG-068",
+      "aliases": [
+        "FE-005",
+        "ADM-01"
+      ],
+      "priority": "P1",
+      "category": "Financial / UI Precision",
+      "module": "Admin Order Details Sheet",
+      "fileLine": "order-details-sheet.tsx:387-388,498-502,607,883",
+      "owner": "frontend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P1"
+    },
+    {
+      "id": "REG-069",
+      "aliases": [
+        "FE-006",
+        "ADM-02"
+      ],
+      "priority": "P1",
+      "category": "Reliability / Error Handling",
+      "module": "Admin Control Center",
+      "fileLine": "phase4c-panels.tsx:198-441,256-258,905-909",
+      "owner": "frontend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P1"
+    },
+    {
+      "id": "REG-070",
+      "aliases": [
+        "FE-007",
+        "STV-02"
+      ],
+      "priority": "P1",
+      "category": "Financial / Integer Poisha",
+      "module": "Storefront Checkout bKash Input",
+      "fileLine": "checkout-client.tsx:293-296,303,420-429",
+      "owner": "frontend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P1"
+    },
+    {
+      "id": "REG-071",
+      "aliases": [
+        "FE-008",
+        "STV-03"
+      ],
+      "priority": "P1",
+      "category": "Financial / Checkout Parity",
+      "module": "Storefront Checkout Summary",
+      "fileLine": "checkout-client.tsx:287-296,1003-1007,1236-1273",
+      "owner": "frontend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P1"
+    },
+    {
+      "id": "REG-072",
+      "aliases": [
+        "FE-009",
+        "STV-07"
+      ],
+      "priority": "P1",
+      "category": "Reliability / React Crash",
+      "module": "Vendor Portal OrdersTab",
+      "fileLine": "vendor-tabs.tsx:1261-1300",
+      "owner": "frontend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P1"
+    },
+    {
+      "id": "REG-073",
+      "aliases": [
+        "FE-010",
+        "ADM-03"
+      ],
+      "priority": "P2",
+      "category": "Financial / UI Parity",
+      "module": "Finance Money Map UI",
+      "fileLine": "finance-analytics.ts:84-108; finance-panel.tsx:698-706,1035-1050",
+      "owner": "frontend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-074",
+      "aliases": [
+        "FE-011",
+        "ADM-04"
+      ],
+      "priority": "P2",
+      "category": "Financial / UI Parity",
+      "module": "Admin Vendors Overview Tab",
+      "fileLine": "vendors-overview-tab.tsx:100,203-209,428-434; vendors-unified-panel.tsx:451-454",
+      "owner": "frontend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-075",
+      "aliases": [
+        "FE-012",
+        "ADM-05"
+      ],
+      "priority": "P2",
+      "category": "RBAC / Admin UI",
+      "module": "Courier 360 Panel",
+      "fileLine": "courier-and-escrow-panel.tsx:150-158; admin-erp-client.tsx:2746,4472",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-076",
+      "aliases": [
+        "FE-013",
+        "ADM-06"
+      ],
+      "priority": "P2",
+      "category": "RBAC / Mobile Nav",
+      "module": "Admin ERP Mobile Navigation",
+      "fileLine": "admin-erp-client.tsx:4748,4783-4808",
+      "owner": "frontend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-077",
+      "aliases": [
+        "FE-015",
+        "ADM-08"
+      ],
+      "priority": "P2",
+      "category": "Print / UX",
+      "module": "Bulk PDF Export & Vendor Statements",
+      "fileLine": "bulk-pdf-export.ts:58; print-engine-panel.tsx:1876-1882; vendor-payouts-ledger-panel.tsx:528,571",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-078",
+      "aliases": [
+        "FE-017",
+        "STV-08"
+      ],
+      "priority": "P2",
+      "category": "Business Logic / Cart UI",
+      "module": "Free Delivery Progress",
+      "fileLine": "use-cart-store.ts:59-67; storefront-shell.tsx:252-256,1218-1245",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-079",
+      "aliases": [
+        "FE-018",
+        "STV-09"
+      ],
+      "priority": "P2",
+      "category": "Storefront / Cart Parity",
+      "module": "Checkout Line Items & Images",
+      "fileLine": "use-cart-store.ts:116-126; checkout-client.tsx:1067-1073,1115-1119,1198",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-080",
+      "aliases": [
+        "FE-019",
+        "STV-10"
+      ],
+      "priority": "P2",
+      "category": "Vendor Portal / UX",
+      "module": "Vendor Onboarding Form",
+      "fileLine": "vendor-tabs.tsx:2138-2171",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-081",
+      "aliases": [
+        "FE-020",
+        "STV-11"
+      ],
+      "priority": "P2",
+      "category": "Vendor Portal / Product Editor",
+      "module": "Vendor ProductEditor",
+      "fileLine": "vendor-tabs.tsx:92-101,1187-1211; vendor-client.tsx:537",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-082",
+      "aliases": [
+        "FE-021",
+        "STV-12"
+      ],
+      "priority": "P2",
+      "category": "Financial / Vendor Reporting",
+      "module": "CommissionHistoryTab KPIs",
+      "fileLine": "commission-history-tab.tsx:41-50,209-211; vendor-tabs.tsx:1563,1605",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-083",
+      "aliases": [
+        "FE-022",
+        "STV-13"
+      ],
+      "priority": "P2",
+      "category": "Storefront / Catalog UX",
+      "module": "Category Filter & Search Dropdown",
+      "fileLine": "category-detail-client.tsx:54,76-79,200; phase6-catalog-facets.ts:103; storefront-shell.tsx:574-586,716-729",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-084",
+      "aliases": [
+        "FE-023",
+        "STV-14"
+      ],
+      "priority": "P2",
+      "category": "Security / Token Hygiene",
+      "module": "ResetPasswordPage URL Cleanup",
+      "fileLine": "reset-password.tsx:20-29,40-45",
+      "owner": "frontend",
+      "status": "fixed-verified",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-085",
+      "aliases": [
+        "FE-024a"
+      ],
+      "priority": "P2",
+      "category": "Accessibility (WCAG 2.1 AA)",
+      "module": "Storefront Live Axe Violations",
+      "fileLine": "frontend-findings.md (FE-024 Playwright axe-core)",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[EXECUTED]",
+      "verdict": "CONFIRMED P2"
+    },
+    {
+      "id": "REG-086",
+      "aliases": [
+        "FE-025",
+        "ADM-09"
+      ],
+      "priority": "P3",
+      "category": "Accessibility",
+      "module": "Admin Scrollable Regions",
+      "fileLine": "orders-grid-minimal.tsx:1056; vendors-overview-tab.tsx:525; finance-panel.tsx:1941",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P3"
+    },
+    {
+      "id": "REG-087",
+      "aliases": [
+        "FE-026",
+        "ADM-10"
+      ],
+      "priority": "P3",
+      "category": "Accessibility",
+      "module": "Vendor Tables & Smart Order Selects",
+      "fileLine": "vendor-payouts-ledger-panel.tsx:1025; vendor-ledger-supply-panel.tsx:420; admin-erp-client.tsx:3844,4145,4166",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P3"
+    },
+    {
+      "id": "REG-088",
+      "aliases": [
+        "FE-027",
+        "ADM-11"
+      ],
+      "priority": "P3",
+      "category": "i18n (Bangla/English)",
+      "module": "Admin ERP EN Locale Strings",
+      "fileLine": "phase4c-panels.tsx:230-496; courier-and-escrow-panel.tsx:319-341; admin-erp-client.tsx:1479-4970",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P3"
+    },
+    {
+      "id": "REG-089",
+      "aliases": [
+        "FE-028",
+        "ADM-12"
+      ],
+      "priority": "P3",
+      "category": "Maintainability / Dead Code",
+      "module": "Legacy Admin Drawer & Panels",
+      "fileLine": "admin-erp-client.tsx:661-685,4994-5178; vendors-hub-panel.tsx; admin-types.ts:3",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P3"
+    },
+    {
+      "id": "REG-090",
+      "aliases": [
+        "FE-029",
+        "STV-15"
+      ],
+      "priority": "P3",
+      "category": "Vendor Portal / Hygiene",
+      "module": "KYC Copy & Unguarded Storage",
+      "fileLine": "kyc-panel.tsx:136-141; vendor-client.tsx:170-367; account-security.tsx:249,302; vendor-tabs.tsx:545",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P3"
+    },
+    {
+      "id": "REG-091",
+      "aliases": [
+        "FE-030",
+        "STV-16"
+      ],
+      "priority": "P3",
+      "category": "Storefront / Minor UX",
+      "module": "Pagination, ProductCard & ChartStyle",
+      "fileLine": "shop-catalog-client.tsx:841; product-card.tsx:48,82-83,268; chart.tsx:78-96",
+      "owner": "frontend",
+      "status": "confirmed",
+      "evidence": "[TRACED]",
+      "verdict": "CONFIRMED P3"
+    }
+  ],
+  "mergedCodeHead": "446a5db4d0f5736d84fa156de7f5069ab4516be0",
+  "statusCounts": {
+    "fixedVerified": 48,
+    "partial": 3,
+    "confirmed": 38,
+    "blocked": 2,
+    "total": 91
+  }
+}

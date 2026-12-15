@@ -1,5 +1,9 @@
 # Audit Ledger
 
+## Full-System Audit & Wave 1 Repairs — 2026-12-15
+
+`panchabindu_full_system_audit` @ `446a5db`: **51/51 integrated suites PASS on disposable local/PGlite fixtures; NOT production-certified**. Closed both P0s (`REG-035` bKash rejected/reversed resurrection & TrxID bypass; `REG-036` ledger reversal sign/bucket/duplicate/MFA backup-code resurrection), 26/28 P1s, and 20 P2s across Finance, Database (`0014_audit_hardening.sql`), Backend, Frontend, and QA/DevOps. Zero historical financial records rewritten. Full A–O report: [`a-o-audit-2026-12-15.md`](a-o-audit-2026-12-15.md); registry: [`swarm-2026-12-15/MASTER-REGISTRY.md`](swarm-2026-12-15/MASTER-REGISTRY.md).
+
 ## Admin Operations Desk — 2026-12-13
 
 Consolidated the dashboard and wired its actions to matching queue, date, stock, review, messaging, CRM, payout and Finance views. [Local redesign evidence](pages/admin-operations-desk-2026-12-13.md). Existing backend permissions and financial calculations are unchanged by the redesign.

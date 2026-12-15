@@ -1,4 +1,14 @@
-# Known limitations — 2026-11-13
+# Known limitations — 2026-12-15 (Updated from 2026-11-13)
+
+## 2026-12-15 Full-System Audit Boundaries (`panchabindu_full_system_audit` @ `446a5db`)
+- **Production Database (`[BLOCKED-AUTH]`):** Migrations `0012`, `0013`, and new `0014_audit_hardening.sql` were verified in disposable PGlite only (`test:db:hardening`, `test:print:archive`), not against live production Supabase. Production RLS, Security/Performance Advisors, and live Storage buckets remain unverified (`REG-030`).
+- **GitHub Actions & Backup Secrets (`[BLOCKED-AUTH]`):** `backup.yml` now fails non-zero when secrets are missing on scheduled default-branch runs, but live repository secrets (`BACKUP_DATABASE_URL`, `BACKUP_AGE_RECIPIENT`, `OWNER_INCIDENT_SECRET`) and `OWNER_NOTIFICATIONS_ENABLED=true` require operator configuration (`REG-024`, `REG-063`).
+- **External Financial & Provider Boundaries:** No live bank, bKash, courier, SMS, or email calls were made. Historical production payouts, payout holds, remittances, and balances still require authorized reconciliation against external statements. Live courier tracking/remittance adapters remain fail-closed (`503 NOT_INTEGRATED`), and Nagad/Rocket remain excluded from accounting.
+- **Wave 2 Code Backlog:** 3 partial items (`REG-011` Finance UI unverified cash subtitle, `REG-024` remote GH settings, `REG-046` `phase4c-service.ts:856` `writeAdminStore`) plus 23 P2 and 15 P3 items (incl. `REG-060` 596 kB admin chunk / 968 KB hero JPG, `REG-085` storefront axe contrast/label violations, `REG-054` SHA-pinning GH Actions) remain tracked in [`swarm-2026-12-15/MASTER-REGISTRY.md`](swarm-2026-12-15/MASTER-REGISTRY.md).
+
+---
+
+## Historical Limitations — 2026-11-13
 
 - The system is not production-ready. Private KYC image upload and document review have isolated tests with mock storage; real Supabase Storage, browser journeys, identity verification policy, document expiry/retention/deletion, detailed vendor lifecycle, formal disputes, reconciled statements and complete portal navigation remain missing or unverified. General support tickets and ledger CSV export are implemented locally but have not been browser/live tested.
 - Pending-to-active requires complete onboarding answers and an audited super-admin review reason, but this is not KYC document verification. Other privileged business workflows and every button have not been fully audited.
