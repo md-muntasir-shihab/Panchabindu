@@ -86,6 +86,59 @@ test('0001-0014 replay cleanly on fresh unseeded DB, seed.sql sets metro thana f
 
     // 4. REG-020 & REG-021: Runtime state validation, immutability, and O(N) commit performance.
     const runtimeSeed = JSON.parse(await fs.readFile(RUNTIME_SEED_PATH, 'utf8'));
+    // Ensure self-contained fixture rows exist even after REG-023 scrubs demo data from runtime-state-seed.json.
+    if (!runtimeSeed['erp-store.json'].products.length) {
+      runtimeSeed['erp-store.json'].products.push({
+        productId: '00000000-0000-4000-8000-000000000199',
+        vendorId: '00000000-0000-4000-8000-000000000999',
+        categoryId: 'cat-test',
+        slug: 'pglite-test-product',
+        nameBn: 'টেস্ট',
+        nameEn: 'Test',
+        variants: [{
+          variantId: '00000000-0000-4000-8000-000000000299',
+          publicSku: 'TEST-SKU-1',
+          supplierCostPoisha: 10000,
+          supplierProfitPoisha: 2000,
+          supplierPayablePoisha: 12000,
+          platformMarginPoisha: 3000,
+          salePricePoisha: 15000,
+          stockOnHand: 5,
+          stockReserved: 1,
+          stockAvailable: 4,
+        }],
+      });
+    }
+    if (!runtimeSeed['erp-phase4b-store.json'].courierRemittanceLedger.length) {
+      runtimeSeed['erp-phase4b-store.json'].courierRemittanceLedger.push({
+        id: 'rem-test-1',
+        orderNo: 'ORD-TEST-1',
+        remittedAmountPoisha: 10000,
+        createdAt: '2026-12-15T00:00:00.000Z',
+      });
+    }
+    if (!runtimeSeed['erp-phase4b-store.json'].vendorLedger.length) {
+      runtimeSeed['erp-phase4b-store.json'].vendorLedger.push({
+        id: 'vled-test-1',
+        vendorId: '00000000-0000-4000-8000-000000000999',
+        amountPoisha: 12000,
+        createdAt: '2026-12-15T00:00:00.000Z',
+      });
+    }
+    if (!runtimeSeed['erp-admin-store.json'].auditLogs.length) {
+      runtimeSeed['erp-admin-store.json'].auditLogs.push({
+        id: 'aud-test-1',
+        actorUserId: 'usr-super-admin',
+        actorUsername: 'admin',
+        actorRole: 'super_admin',
+        actionCode: 'TEST_INIT',
+        targetType: 'system',
+        targetId: 'test',
+        summaryBn: 'test',
+        metadata: {},
+        createdAt: '2026-12-15T00:00:00.000Z',
+      });
+    }
     await db.query('SELECT public.erp_initialize_runtime_state($1::jsonb)', [JSON.stringify(runtimeSeed)]);
 
     // 4a. stockAvailable != stockOnHand - stockReserved must be rejected.
