@@ -909,21 +909,41 @@ export function vendorUpsertProduct(
   const erp = readErpState();
   const isUpdate = Boolean(input.productId);
 
+  const preservedSupplierProfitByVariantKey = new Map<string, number>();
+  const matchedExistingVariantIds = new Map<number, string>();
+
   if (isUpdate) {
     if (!capabilities.canEditProduct) return capabilityDenied('নিজের পণ্য সম্পাদনা');
     const existing = requireOwnProduct(actor, input.productId!);
-    // Cost and retail price never move through the product editor.
+    // Cost and retail price never move through the product editor (match by variantId OR publicSku
+    // so omitting/swapping variantId cannot bypass the price freeze or wipe admin-set supplierProfitPoisha).
     const existingByVariantId = new Map(
       existing.variants.map((variant) => [variant.variantId, variant])
     );
-    for (const variant of input.variants) {
-      const current = variant.variantId ? existingByVariantId.get(variant.variantId) : undefined;
-      if (current && (current.supplierCostPoisha !== variant.supplierCostPoisha ||
-          current.salePricePoisha !== variant.salePricePoisha)) {
-        return {
-          success: false,
-          errorBn: 'ক্রয়মূল্য বা বিক্রয়মূল্য সরাসরি পরিবর্তন করা যায় না। "মূল্য প্রস্তাব" ট্যাব থেকে প্রস্তাব জমা দিন।',
-        };
+    const existingBySku = new Map(
+      existing.variants.map((variant) => [variant.publicSku.trim().toUpperCase(), variant])
+    );
+    for (let idx = 0; idx < input.variants.length; idx++) {
+      const variant = input.variants[idx]!;
+      const normalizedSku = variant.publicSku.trim().toUpperCase();
+      const current =
+        (variant.variantId ? existingByVariantId.get(variant.variantId) : undefined) ??
+        (normalizedSku ? existingBySku.get(normalizedSku) : undefined);
+      if (current) {
+        matchedExistingVariantIds.set(idx, current.variantId);
+        preservedSupplierProfitByVariantKey.set(
+          current.variantId,
+          current.supplierProfitPoisha
+        );
+        if (
+          current.supplierCostPoisha !== variant.supplierCostPoisha ||
+          current.salePricePoisha !== variant.salePricePoisha
+        ) {
+          return {
+            success: false,
+            errorBn: 'ক্রয়মূল্য বা বিক্রয়মূল্য সরাসরি পরিবর্তন করা যায় না। "মূল্য প্রস্তাব" ট্যাব থেকে প্রস্তাব জমা দিন।',
+          };
+        }
       }
     }
   } else if (!capabilities.canCreateProduct) {
@@ -944,7 +964,12 @@ export function vendorUpsertProduct(
     }
   }
 
-  for (const variant of input.variants) {
+  for (let idx = 0; idx < input.variants.length; idx++) {
+    const variant = input.variants[idx]!;
+    const resolvedVariantId = matchedExistingVariantIds.get(idx) ?? variant.variantId;
+    const preservedProfit = resolvedVariantId
+      ? (preservedSupplierProfitByVariantKey.get(resolvedVariantId) ?? 0)
+      : 0;
     if (variant.imageUrl && !isSafeVendorMediaUrl(variant.imageUrl)) {
       return { success: false, errorBn: 'ভ্যারিয়েন্ট ছবির লিংকটি বৈধ http/https বা সাইট পাথ হতে হবে।' };
     }
@@ -952,15 +977,18 @@ export function vendorUpsertProduct(
         variant.supplierCostPoisha <= 0 || variant.salePricePoisha <= 0) {
       return { success: false, errorBn: 'ক্রয়মূল্য ও বিক্রয়মূল্য শূন্যের বেশি পূর্ণসংখ্যা পয়সায় হতে হবে।' };
     }
-    if (variant.salePricePoisha <= variant.supplierCostPoisha) {
+    const supplierPayablePoisha = variant.supplierCostPoisha + preservedProfit;
+    if (variant.salePricePoisha <= supplierPayablePoisha) {
       return { success: false, errorBn: 'বিক্রয়মূল্য অবশ্যই আপনার ক্রয়মূল্যের চেয়ে বেশি হতে হবে।' };
     }
-    const marginPoisha = variant.salePricePoisha - variant.supplierCostPoisha;
-    if (marginPoisha * 10000 < variant.salePricePoisha * VENDOR_MIN_PLATFORM_MARGIN_BP) {
-      return {
-        success: false,
-        errorBn: `বিক্রয়মূল্যে কমপক্ষে ${VENDOR_MIN_PLATFORM_MARGIN_BP / 100}% প্ল্যাটফর্ম মার্জিন থাকতে হবে। মূল্য বাড়ান।`,
-      };
+    if (!matchedExistingVariantIds.has(idx)) {
+      const marginPoisha = variant.salePricePoisha - supplierPayablePoisha;
+      if (marginPoisha * 10000 < variant.salePricePoisha * VENDOR_MIN_PLATFORM_MARGIN_BP) {
+        return {
+          success: false,
+          errorBn: `বিক্রয়মূল্যে কমপক্ষে ${VENDOR_MIN_PLATFORM_MARGIN_BP / 100}% প্ল্যাটফর্ম মার্জিন থাকতে হবে। মূল্য বাড়ান।`,
+        };
+      }
     }
   }
 
@@ -994,18 +1022,24 @@ export function vendorUpsertProduct(
     // New vendor products always start as drafts; publishing is a separate,
     // capability-gated action that the admin sees in the audit log.
     status: isUpdate ? undefined : 'draft',
-    variants: input.variants.map((variant) => ({
-      variantId: variant.variantId,
-      publicSku: variant.publicSku,
-      titleBn: variant.titleBn,
-      titleEn: variant.titleEn,
-      attributes: variant.attributes,
-      imageUrl: variant.imageUrl,
-      supplierCostPoisha: variant.supplierCostPoisha,
-      supplierProfitPoisha: 0,
-      salePricePoisha: variant.salePricePoisha,
-      weightGrams: variant.weightGrams,
-    })),
+    variants: input.variants.map((variant, idx) => {
+      const resolvedVariantId = matchedExistingVariantIds.get(idx) ?? variant.variantId;
+      const preservedProfit = resolvedVariantId
+        ? (preservedSupplierProfitByVariantKey.get(resolvedVariantId) ?? 0)
+        : 0;
+      return {
+        variantId: resolvedVariantId,
+        publicSku: variant.publicSku,
+        titleBn: variant.titleBn,
+        titleEn: variant.titleEn,
+        attributes: variant.attributes,
+        imageUrl: variant.imageUrl,
+        supplierCostPoisha: variant.supplierCostPoisha,
+        supplierProfitPoisha: preservedProfit,
+        salePricePoisha: variant.salePricePoisha,
+        weightGrams: variant.weightGrams,
+      };
+    }),
   });
 
   if (!result.success || !result.product) {

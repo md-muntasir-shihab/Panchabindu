@@ -587,7 +587,8 @@ test('all-stage order editing works on packed, shipped, and advance-paid orders 
     packedEdit.order!.totalPayablePoisha - 50000
   );
 
-  // 4) Ship order and verify post-ship quantity edit adjusts stockOnHand & stockAvailable
+  // 4) REG-037: Once shipped, post-ship item/quantity/financial edits must be rejected so
+  // stock, escrow, GL, and courier remittances cannot diverge.
   assert.equal(
     executeOrderGridAction(actor, {
       orderNos: [orderNo],
@@ -611,12 +612,12 @@ test('all-stage order editing works on packed, shipped, and advance-paid orders 
       },
     ],
   });
-  assert.equal(shippedEdit.success, true);
+  assert.equal(shippedEdit.success, false);
   const variantAfter = readErpState().products
     .flatMap((p) => p.variants)
     .find((v) => v.variantId === line.variantId)!;
-  assert.equal(variantAfter.stockOnHand, variantBefore.stockOnHand - 1);
-  assert.equal(variantAfter.stockAvailable, variantBefore.stockAvailable - 1);
+  assert.equal(variantAfter.stockOnHand, variantBefore.stockOnHand);
+  assert.equal(variantAfter.stockAvailable, variantBefore.stockAvailable);
   assert.equal(variantAfter.stockReserved, variantBefore.stockReserved);
 
   // 5) Deliver order and verify tracking can still be corrected post-delivery

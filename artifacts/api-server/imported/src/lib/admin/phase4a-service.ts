@@ -1999,6 +1999,37 @@ export function updateFullOrderDetails(
   const previousLines = erpState.orderLines.filter(line => line.orderId === ord.id).map(line => ({ ...line }));
   if (!previousLines.length) return { success: false, errorBn: 'ঐতিহাসিক অর্ডার লাইন নেই। সমন্বয় ছাড়া এডিট করা যাবে না।' };
 
+  // REG-037: Once an order has been dispatched/delivered/return-initiated, items, quantities,
+  // prices, discounts, delivery charges, and payment method are frozen so escrow/GL/remittances
+  // cannot diverge from order financials.
+  if (['shipped', 'out_for_delivery', 'delivered', 'return_initiated'].includes(ord.status)) {
+    const itemsChanged = (() => {
+      if (!payload.items) return false;
+      if (payload.items.length !== previousLines.length) return true;
+      const prevByVariant = new Map(previousLines.map((l) => [l.variantId, l]));
+      for (const item of payload.items) {
+        const prev = prevByVariant.get(item.variantId);
+        if (!prev) return true;
+        if (prev.quantity !== item.quantity) return true;
+        const effectiveUnitPrice = item.unitSalePricePoisha ?? prev.snapUnitSalePricePoisha;
+        if (effectiveUnitPrice !== prev.snapUnitSalePricePoisha) return true;
+      }
+      return false;
+    })();
+    if (
+      itemsChanged ||
+      payload.discountPoisha !== ord.discountPoisha ||
+      payload.deliveryChargePoisha !== ord.deliveryChargePoisha ||
+      payload.paymentMethod !== ord.paymentMethod
+    ) {
+      return {
+        success: false,
+        errorBn:
+          'শিপড বা ডেলিভার্ড অর্ডারের পণ্য, মূল্য, ডিসকাউন্ট, ডেলিভারি চার্জ বা পেমেন্ট পদ্ধতি পরিবর্তন করা যাবে না।',
+      };
+    }
+  }
+
   const prevSnapshot = {
     customerName: ord.customerName,
     customerPhone: ord.customerPhone,
@@ -2474,6 +2505,17 @@ export function updateOrderCourierMeta(
       success: false,
       errorBn:
         'বাতিল বা রিটার্ন সম্পন্ন অর্ডারে কুরিয়ার ও ঠিকানা তথ্য সংশোধন করা যাবে না।',
+    };
+  }
+
+  if (
+    ['shipped', 'out_for_delivery', 'delivered'].includes(ord.status) &&
+    ctx.roleSlug !== 'super_admin'
+  ) {
+    return {
+      success: false,
+      errorBn:
+        'শিপড বা ডেলিভার্ড অর্ডারে কুরিয়ার ও ঠিকানা তথ্য শুধুমাত্র সুপার অ্যাডমিন সংশোধন করতে পারবেন।',
     };
   }
 

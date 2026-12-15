@@ -11,10 +11,13 @@
  *     verification is bound to the token's email — the client can never name the target account
  *   • applying a recovered password revokes every live session for that account
  */
+import crypto from 'node:crypto';
 import { normalizeEmail } from './contact';
 import {
   findAdminUserByEmail,
+  readAdminStore,
   setAdminPasswordByEmail,
+  writeAdminStore,
 } from '../admin/phase4a-service';
 import {
   checkRateLimit,
@@ -108,6 +111,51 @@ export async function requestPasswordReset(
   return { success: true, messageBn: RESET_REQUEST_MESSAGE_BN, delivered: sent.ok };
 }
 
+const RECOVERY_TOKEN_REPLAY_TTL_MS = 2 * 60 * 60_000;
+const consumedRecoveryTokensInMem = new Map<string, number>();
+
+function hashRecoveryToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function isRecoveryTokenConsumed(tokenHashHex: string, nowMs: number): boolean {
+  for (const [k, exp] of consumedRecoveryTokensInMem.entries()) {
+    if (exp <= nowMs) consumedRecoveryTokensInMem.delete(k);
+  }
+  const memExp = consumedRecoveryTokensInMem.get(tokenHashHex);
+  if (memExp && memExp > nowMs) return true;
+  try {
+    const store = readAdminStore() as { consumedRecoveryTokens?: Record<string, number> };
+    const persistedExp = store.consumedRecoveryTokens?.[tokenHashHex];
+    if (typeof persistedExp === 'number' && persistedExp > nowMs) {
+      consumedRecoveryTokensInMem.set(tokenHashHex, persistedExp);
+      return true;
+    }
+  } catch {
+    // Unit tests without a runtime store rely on the in-memory replay map.
+  }
+  return false;
+}
+
+function markRecoveryTokenConsumed(tokenHashHex: string, nowMs: number): void {
+  const expiresAt = nowMs + RECOVERY_TOKEN_REPLAY_TTL_MS;
+  consumedRecoveryTokensInMem.set(tokenHashHex, expiresAt);
+  try {
+    const store = readAdminStore() as ReturnType<typeof readAdminStore> & {
+      consumedRecoveryTokens?: Record<string, number>;
+    };
+    const nextMap: Record<string, number> = {};
+    for (const [k, exp] of Object.entries(store.consumedRecoveryTokens ?? {})) {
+      if (typeof exp === 'number' && exp > nowMs) nextMap[k] = exp;
+    }
+    nextMap[tokenHashHex] = expiresAt;
+    store.consumedRecoveryTokens = nextMap;
+    writeAdminStore(store);
+  } catch {
+    // In-memory replay guard already recorded.
+  }
+}
+
 export async function completePasswordReset(
   input: { accessToken?: string; tokenHash?: string; newPassword: string; ip?: string },
   deps: PasswordResetDeps = {}
@@ -138,6 +186,12 @@ export async function completePasswordReset(
   const gateway = deps.gateway ?? createSupabaseRecoveryGateway();
   if (!gateway.configured) return { success: false, errorBn: NOT_CONFIGURED_BN, reason: 'not_configured' };
 
+  const nowMs = Date.now();
+  const accessTokenDigest = accessToken ? hashRecoveryToken(accessToken) : null;
+  if (accessTokenDigest && isRecoveryTokenConsumed(accessTokenDigest, nowMs)) {
+    return { success: false, errorBn: INVALID_TOKEN_BN, reason: 'invalid_token' };
+  }
+
   const email = accessToken
     ? await gateway.verifyRecoveryToken(accessToken)
     : await gateway.verifyRecoveryOtp(tokenHash);
@@ -147,7 +201,13 @@ export async function completePasswordReset(
   const setCustomerPassword = deps.setCustomerPassword ?? resetCustomerPasswordByEmail;
 
   const staffResult = setStaffPassword(email, newPassword);
-  if (staffResult?.success) return { success: true, accountKind: 'staff', email };
+  if (staffResult?.success) {
+    if (accessTokenDigest) {
+      markRecoveryTokenConsumed(accessTokenDigest, nowMs);
+      await gateway.revokeRecoveryToken?.(accessToken);
+    }
+    return { success: true, accountKind: 'staff', email };
+  }
   if (
     staffResult?.errorBn &&
     !staffResult.errorBn.includes('পাওয়া যায়নি') &&
@@ -157,6 +217,10 @@ export async function completePasswordReset(
   }
 
   if (setCustomerPassword(email, newPassword)) {
+    if (accessTokenDigest) {
+      markRecoveryTokenConsumed(accessTokenDigest, nowMs);
+      await gateway.revokeRecoveryToken?.(accessToken);
+    }
     return { success: true, accountKind: 'customer', email };
   }
 

@@ -120,6 +120,7 @@ import {
 } from '@/src/lib/admin/phase7-service';
 import {
   deleteAdminProduct,
+  findDuplicateBkashTrxId,
   setAdminProductStatus,
   readErpState,
   submitManualBkashPayment,
@@ -2300,6 +2301,51 @@ async function handlePOST(req: NextRequest) {
       const selfApprovalOverride =
         Boolean(overrideReason && overrideReason.length >= 5) &&
         ctx.roleSlug === 'super_admin';
+      // REG-035 defense-in-depth: block resurrecting rejected/reversed bKash claims
+      // and enforce cross-order TrxID uniqueness at the HTTP boundary as well.
+      const preReviewErp = readErpState();
+      const normOrderNo = payload.orderNo.trim().toUpperCase();
+      const normTrxId = payload.trxId?.trim().toUpperCase();
+      const matchingSubs = (preReviewErp.manualBkashSubmissions ?? []).filter(
+        (s) =>
+          s.orderNo.toUpperCase() === normOrderNo &&
+          (!normTrxId || s.trxId.trim().toUpperCase() === normTrxId)
+      );
+      const targetSub =
+        matchingSubs.find((s) => s.status !== 'rejected' && s.status !== 'reversed' && s.status !== 'approved') ??
+        matchingSubs[0];
+      if (
+        targetSub &&
+        (targetSub.status === 'rejected' || targetSub.status === 'reversed') &&
+        (payload.decision === 'under_review' || payload.decision === 'approved')
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            errorBn: 'প্রত্যাখ্যাত বা রিভার্সকৃত বিকাশ ক্লেইম পুনরায় অনুমোদন বা পর্যালোচনায় নেওয়া যাবে না।',
+          },
+          { status: 400 }
+        );
+      }
+      if (
+        targetSub &&
+        (payload.decision === 'approved' || payload.decision === 'under_review')
+      ) {
+        const trxConflict = findDuplicateBkashTrxId(
+          preReviewErp,
+          targetSub.trxId,
+          targetSub.orderNo
+        );
+        if (trxConflict) {
+          return NextResponse.json(
+            {
+              success: false,
+              errorBn: `এই বিকাশ TrxID (${trxConflict.trxId}) ইতিমধ্যে অর্ডার ${trxConflict.conflictOrderNo}-এ ব্যবহৃত হয়েছে।`,
+            },
+            { status: 400 }
+          );
+        }
+      }
       const res = reviewManualBkashSubmission(ctx, {
         orderNo: payload.orderNo,
         trxId: payload.trxId,
@@ -2478,7 +2524,10 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json(
         {
           ...res,
-          courierAccountsSummary: res.success ? computeManualCourierAccountsSummary() : undefined,
+          courierAccountsSummary:
+            res.success && ctx.roleSlug === 'super_admin'
+              ? computeManualCourierAccountsSummary()
+              : undefined,
         },
         { status: res.success ? 200 : 400 }
       );

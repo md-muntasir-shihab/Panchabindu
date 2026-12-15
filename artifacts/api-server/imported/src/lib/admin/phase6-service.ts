@@ -6,8 +6,10 @@
 //   4. Full System Disaster Recovery Snapshot (SHA-256 Checksummed Backup & Dry-Run Restore Validation)
 
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store';
+import { RUNTIME_DOCUMENTS, readRuntimeDocument, usesPostgresPersistence } from '../db/runtime-persistence';
 import { cryptoRandomInt } from '../security/secure-id';
 import type {
   CourierProvider,
@@ -166,6 +168,9 @@ export interface SystemBackupSnapshotMeta {
   totalLedgerEntriesCount: number;
   totalAuditLogsCount: number;
   payloadSizeBytes: number;
+  documentsCovered?: number;
+  documentChecksums?: Record<string, string>;
+  backupArtifactPath?: string | null;
 }
 
 export interface Phase6PersistentStore {
@@ -1180,11 +1185,50 @@ export function generateSystemBackupSnapshot(ctx: ActorSecurityContext): {
   const p4c = readPhase4CStore();
   const p6 = readPhase6Store();
 
+  // REG-024: Hash all 10 runtime documents (not just 3) and persist a restorable
+  // local snapshot artifact when running in local JSON mode.
+  const dataDir = path.join(process.cwd(), '.data');
+  const runtimeDocuments: Record<string, unknown> = {};
+  const documentChecksums: Record<string, string> = {};
+  for (const docName of RUNTIME_DOCUMENTS) {
+    let docValue: unknown = null;
+    try {
+      const fromTx = readRuntimeDocument(docName);
+      if (fromTx.active) {
+        docValue = fromTx.value;
+      } else {
+        const filePath = path.join(dataDir, docName);
+        if (fs.existsSync(filePath)) {
+          docValue = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        }
+      }
+    } catch {
+      docValue = null;
+    }
+    if (docValue === null) {
+      if (docName === 'erp-store.json') docValue = erp;
+      else if (docName === 'erp-admin-store.json') docValue = adminStore;
+      else if (docName === 'erp-phase4b-store.json') docValue = p4b;
+      else if (docName === 'erp-phase4c-store.json') docValue = p4c;
+      else if (docName === 'erp-phase6-store.json') {
+        const { backupSnapshots: _omit, ...p6Rest } = p6;
+        docValue = p6Rest;
+      }
+    } else if (docName === 'erp-phase6-store.json' && typeof docValue === 'object') {
+      const { backupSnapshots: _omit, ...p6Rest } = docValue as Phase6PersistentStore;
+      docValue = p6Rest;
+    }
+    runtimeDocuments[docName] = docValue;
+    documentChecksums[docName] = crypto
+      .createHash('sha256')
+      .update(JSON.stringify(docValue))
+      .digest('hex');
+  }
+
   const bundleJson = JSON.stringify({
-    erp,
-    p4b,
-    p4c,
-    auditLogsCount: adminStore.auditLogs.length,
+    schemaVersion: 2,
+    documents: runtimeDocuments,
+    documentChecksums,
   });
 
   const sha256Checksum = crypto
@@ -1192,8 +1236,22 @@ export function generateSystemBackupSnapshot(ctx: ActorSecurityContext): {
     .update(bundleJson)
     .digest('hex');
 
+  const snapshotId = `SNAP-${Date.now().toString().slice(-6)}`;
+  let backupArtifactPath: string | null = null;
+  if (!usesPostgresPersistence()) {
+    try {
+      const backupsDir = path.join(dataDir, 'backups');
+      fs.mkdirSync(backupsDir, { recursive: true });
+      const targetFile = path.join(backupsDir, `${snapshotId}.json`);
+      fs.writeFileSync(targetFile, bundleJson);
+      backupArtifactPath = `.data/backups/${snapshotId}.json`;
+    } catch {
+      backupArtifactPath = null;
+    }
+  }
+
   const snapshot: SystemBackupSnapshotMeta = {
-    snapshotId: `SNAP-${Date.now().toString().slice(-6)}`,
+    snapshotId,
     createdAt: new Date().toISOString(),
     createdByUsername: ctx.username,
     sha256Checksum,
@@ -1203,6 +1261,9 @@ export function generateSystemBackupSnapshot(ctx: ActorSecurityContext): {
     totalLedgerEntriesCount: p4b.vendorLedger.length,
     totalAuditLogsCount: adminStore.auditLogs.length,
     payloadSizeBytes: Buffer.byteLength(bundleJson, 'utf8'),
+    documentsCovered: RUNTIME_DOCUMENTS.length,
+    documentChecksums,
+    backupArtifactPath,
   };
 
   p6.backupSnapshots.unshift(snapshot);
@@ -1245,6 +1306,8 @@ export function getPhase6WorkspaceOverview(
     );
     if (!exists && ac.items.length > 0) {
       const dist = getDistrictById(ac.districtId);
+      const distUpazilas = getUpazilasByDistrict(ac.districtId);
+      const resolvedUpazilaId = distUpazilas[0]?.id ?? 0;
       const links = buildCartRecoveryLinks({
         customerPhone: ac.customerPhone,
         customerName: ac.customerName || 'গ্রাহক',
@@ -1257,7 +1320,7 @@ export function getPhase6WorkspaceOverview(
         customerName: ac.customerName || 'গ্রাহক',
         districtId: ac.districtId,
         districtNameBn: dist?.name_bn ?? 'ঢাকা',
-        upazilaId: 145,
+        upazilaId: resolvedUpazilaId,
         streetAddress: 'চেকআউট ফর্ম থেকে সংরক্ষিত',
         subtotalPoisha: ac.subtotalPoisha,
         items: ac.items.map((it) => ({
