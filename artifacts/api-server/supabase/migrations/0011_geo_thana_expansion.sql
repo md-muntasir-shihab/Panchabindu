@@ -21,18 +21,25 @@ CREATE INDEX IF NOT EXISTS idx_upazilas_is_metropolitan_thana
   ON upazilas(is_metropolitan_thana);
 
 -- Newly approved upazilas (2026-05-07). Names mirror seed.sql.
-INSERT INTO upazilas (id, district_id, name_en, name_bn, url, is_active, is_metropolitan_thana)
-VALUES
-  (495, 14, 'Mokamtola', 'মোকামতলা', 'null', TRUE, FALSE),
-  (496, 9, 'Matamuhuri', 'মাতামুহুরী', 'null', TRUE, FALSE),
-  (497, 58, 'Ruhia', 'রুহিয়া', 'null', TRUE, FALSE),
-  (498, 58, 'Bhulli', 'ভুল্লী', 'null', TRUE, FALSE),
-  (499, 7, 'Chandraganj', 'চন্দ্রগঞ্জ', 'null', TRUE, FALSE)
-ON CONFLICT (id) DO UPDATE SET
-  district_id = EXCLUDED.district_id,
-  name_en = EXCLUDED.name_en,
-  name_bn = EXCLUDED.name_bn,
-  is_metropolitan_thana = FALSE;
+-- Guard against fresh unseeded databases where districts are populated later by seed.sql.
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM districts WHERE id IN (7, 9, 14, 58)) = 4 THEN
+    INSERT INTO upazilas (id, district_id, name_en, name_bn, url, is_active, is_metropolitan_thana)
+    VALUES
+      (495, 14, 'Mokamtola', 'মোকামতলা', NULL, TRUE, FALSE),
+      (496, 9, 'Matamuhuri', 'মাতামুহুরী', NULL, TRUE, FALSE),
+      (497, 58, 'Ruhia', 'রুহিয়া', NULL, TRUE, FALSE),
+      (498, 58, 'Bhulli', 'ভুল্লী', NULL, TRUE, FALSE),
+      (499, 7, 'Chandraganj', 'চন্দ্রগঞ্জ', NULL, TRUE, FALSE)
+    ON CONFLICT (id) DO UPDATE SET
+      district_id = EXCLUDED.district_id,
+      name_en = EXCLUDED.name_en,
+      name_bn = EXCLUDED.name_bn,
+      is_metropolitan_thana = FALSE;
+  END IF;
+END;
+$$;
 
 -- Guard: a metropolitan thana must never share an id with an official upazila.
 DO $$
