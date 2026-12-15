@@ -105,6 +105,9 @@
     "test:print:courier": "node scripts/src/print-courier-domain-tests.mjs",
     "test:print:courier:browser": "node scripts/src/print-courier-audit-browser.mjs",
     "test:db:hardening": "node --test scripts/src/db-audit-hardening.test.mjs",
+    "test:fin:regressions": "tsx --tsconfig artifacts/api-server/tsconfig.json --test scripts/src/fin-audit-regressions.test.ts",
+    "test:be:regressions": "tsx --tsconfig artifacts/api-server/tsconfig.json --test scripts/src/be-audit-regressions.test.ts",
+    "test:fe:regressions": "tsx --tsconfig artifacts/panchabindu/tsconfig.json --test scripts/src/fe-audit-regressions.test.ts",
     "test:qa:regressions": "node --test scripts/src/qa-devops-audit-regressions.test.mjs"
   },
   "dependencies": {},
