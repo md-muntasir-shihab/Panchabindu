@@ -18,20 +18,23 @@ tags = ["supabase", "credential"]
 [[rules]]
 id = "panchabindu-session-secret"
 description = "Session signing secret used by the customer/admin cookie layer"
-regex = '''(?:CREDENTIALS_ENCRYPTION_KEY|SESSION_SECRET|ADMIN_SESSION_SECRET)\s*=\s*['"]?[A-Za-z0-9+/=_-]{24,}'''
+regex = '''(?:CREDENTIALS_ENCRYPTION_KEY|SESSION_SECRET|ADMIN_SESSION_SECRET)\s*=\s*['"]?([A-Za-z0-9+/=_-]{24,})'''
+secretGroup = 1
 tags = ["secret"]
 
 [[rules]]
 id = "courier-and-payment-tokens"
 description = "Courier or payment provider credentials"
-regex = '''(?:PATHAO_CLIENT_SECRET|STEADFAST_SECRET_KEY|STEADFAST_API_KEY|REDX_ACCESS_TOKEN|BKASH_APP_SECRET|RESEND_API_KEY)\s*=\s*['"]?[A-Za-z0-9._-]{16,}'''
+regex = '''(?:PATHAO_CLIENT_SECRET|STEADFAST_SECRET_KEY|STEADFAST_API_KEY|REDX_ACCESS_TOKEN|BKASH_APP_SECRET|RESEND_API_KEY)\s*=\s*['"]?([A-Za-z0-9._-]{16,})'''
+secretGroup = 1
 tags = ["credential"]
 
 [allowlist]
 # Deliberately narrow. Docs, Markdown and test files are NOT allowlisted by path:
 # a real credential committed there must still be reported. Only generated and
-# placeholder files are skipped, and known-fake values are allowlisted by value.
+# placeholder files are skipped, and known-fake values are allowlisted by exact secret value.
 description = "Template placeholders, generated output and known-fake fixture values"
+regexTarget = "secret"
 paths = [
   '''\.env\.example''',
   # Build output and local runtime state are generated, never committed sources.
@@ -39,39 +42,31 @@ paths = [
   '''(?:^|/)\.next/''',
   '''(?:^|/)\.data/''',
   '''(?:^|/)\.venv/''',
-  # Runtime seed document: demo orders only (tracking tokens, no credentials).
-  '''scripts/database/runtime-state-seed\.json''',
 ]
 regexes = [
-  '''your-''',
-  '''REPLACE_ME''',
-  '''example\.com''',
-  '''<[A-Z_]+>''',
-  '''\$\{\{\s*secrets\.''',
-  # Obviously-fake fixture values, allowlisted by VALUE (test paths are no longer
-  # blanket-exempt): a real credential in any file is still reported.
-  '''fixture-not-a-credential''',
-  '''isolated-[a-z-]*test-key-not-for-production''',
+  '''^your-[A-Za-z0-9._-]+$''',
+  '''^REPLACE_ME$''',
+  '''^[^@\s]+@example\.com$''',
+  '''^<[A-Z_]+>$''',
+  '''^\$\{\{\s*secrets\.[A-Z0-9_]+\s*\}\}$''',
+  # Obviously-fake fixture values, anchored and allowlisted by exact VALUE
+  # (test paths are NOT exempt): a real credential in any file is still reported.
+  '''^fixture-(?:not-a-credential|resend-key|courier|mail|cron)(?:-[a-z0-9-]+)?$''',
+  '''^isolated-[a-z0-9-]+$''',
   # Seeded demo tracking tokens (trk_ + 32 hex) are public sample data, not
   # bearer credentials; the live app mints its own per order.
-  '''trk_[0-9a-f]{32}''',
+  '''^trk_[0-9a-f]{32}$''',
   # Vendor onboarding question identifiers (`key: 'q3_consignment_agreement'`)
   # match the generic-api-key heuristic but carry no secret value.
-  '''q[0-9]+_[a-z_]+''',
-  # Exact dummy values used by isolated tests. Listed by value (not by test
-  # path), so a real credential committed next to a test is still reported.
-  '''isolated-[a-z0-9-]+''',
-  '''test-credentials-encryption-key-32-chars-min''',
-  '''unit-fixture-not-real-secret''',
-  '''owner-alerts-fixture-[a-z-]+''',
-  '''synthetic-test-value''',
-  '''fixture-resend-key''',
-  '''re_test_secret_123456''',
+  '''^q[0-9]+_[a-z_]+$''',
+  # Exact dummy values used by isolated tests.
+  '''^test-credentials-encryption-key-32-chars-min$''',
+  '''^unit-fixture-not-real-secret$''',
+  '''^owner-alerts-fixture-[a-z-]+$''',
+  '''^synthetic-test-value$''',
+  '''^re_test_secret_123456$''',
   # Deterministic 32-byte synthetic key used by isolated tests (json persistence, no real data).
-  '''0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef''',
-  '''test-key-0123456789abcdef0123456789abcdef''',
-  '''idem-[0-9]{8}''',
-  '''fixture-courier''',
-  '''fixture-mail''',
-  '''fixture-cron''',
+  '''^0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef$''',
+  '''^test-key-0123456789abcdef0123456789abcdef$''',
+  '''^idem-[0-9]{8}$''',
 ]
