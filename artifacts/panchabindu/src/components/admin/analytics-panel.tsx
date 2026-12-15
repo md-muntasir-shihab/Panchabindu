@@ -407,7 +407,7 @@ export function AnalyticsPanel({
                   type="button"
                   onClick={() => setRangeDays(opt.days)}
                   aria-pressed={active}
-                  className={`relative min-h-[38px] px-3 rounded-[var(--radius-sm)] text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  className={`relative min-h-11 px-3 rounded-[var(--radius-sm)] text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     active ? 'text-bg font-semibold' : 'text-muted hover:text-ink'
                   }`}
                 >

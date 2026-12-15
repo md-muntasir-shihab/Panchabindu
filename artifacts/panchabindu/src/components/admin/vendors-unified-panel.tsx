@@ -195,8 +195,10 @@ export function VendorsUnifiedPanel({
   const [payoutCreateMode, setPayoutCreateMode] = React.useState<'request' | 'direct' | null>(
     initialPayoutOpenCreateMode ?? null
   );
+  const [openReversals, setOpenReversals] = React.useState(false);
   const consumePayoutDeepLink = React.useCallback(() => {
     setPayoutCreateMode(null);
+    setOpenReversals(false);
     onConsumeDeepLink?.();
   }, [onConsumeDeepLink]);
 
@@ -209,9 +211,10 @@ export function VendorsUnifiedPanel({
   const [search, setSearch] = React.useState('');
 
   // Control API snapshot (/api/admin/vendors)
-  const [controlSnapshot, setControlSnapshot] = React.useState<AdminVendorControlSnapshot | null>(
+  const [snapshot, setControlSnapshot] = React.useState<AdminVendorControlSnapshot | null>(
     null
   );
+  const controlSnapshot = isSuperAdmin ? snapshot : null;
   const [controlLoading, setControlLoading] = React.useState(true);
   const [controlError, setControlError] = React.useState('');
   const [busyAction, setBusyAction] = React.useState<string | null>(null);
@@ -270,26 +273,30 @@ export function VendorsUnifiedPanel({
     }
   }, [focusedVendorId]);
 
+  const requestVersion = React.useRef(0);
   const loadControlSnapshot = React.useCallback(async () => {
+    const version = ++requestVersion.current;
+    setControlError('');
+    setControlLoading(true);
     if (!isSuperAdmin) {
+      setControlSnapshot(null);
       setControlLoading(false);
       return;
     }
     try {
       const res = await fetch('/api/admin/vendors', { cache: 'no-store' });
       const data = (await res.json()) as AdminVendorControlSnapshot;
-      if (!res.ok || !data.success) {
-        setControlError(
-          data.errorBn || t('ভেন্ডর কন্ট্রোল ডেটা লোড হয়নি।', 'Could not load vendor controls.')
-        );
+      if (version !== requestVersion.current) return;
+      if (!res.ok || !data.success || !data.overviewTotals) {
+        setControlError(t('সার্ভার সারাংশ পাওয়া যায়নি।', 'Server totals are unavailable.'));
         return;
       }
       setControlSnapshot(data);
       setControlError('');
     } catch {
-      setControlError(t('নেটওয়ার্ক ত্রুটি হয়েছে।', 'Network error while loading vendors.'));
+      if (version === requestVersion.current) setControlError(t('সার্ভার সারাংশ পাওয়া যায়নি।', 'Server totals are unavailable.'));
     } finally {
-      setControlLoading(false);
+      if (version === requestVersion.current) setControlLoading(false);
     }
   }, [isSuperAdmin, t]);
 
@@ -331,7 +338,7 @@ export function VendorsUnifiedPanel({
         };
         if (!res.ok || !data.success) {
           onNotify(
-            (bn ? data.errorBn : data.errorEn || data.errorBn) ||
+            (bn ? data.errorBn : data.errorEn) ||
               t('কাজটি সম্পন্ন করা যায়নি।', 'Action failed.'),
             'error'
           );
@@ -376,7 +383,7 @@ export function VendorsUnifiedPanel({
         };
         if (!res.ok || data.success === false) {
           onNotify(
-            String(data.errorBn ?? t('কাজটি সম্পন্ন করা যায়নি।', 'Action failed.')),
+            String((bn ? data.errorBn : undefined) ?? t('কাজটি সম্পন্ন করা যায়নি।', 'Action failed.')),
             'error'
           );
           return null;
@@ -391,7 +398,7 @@ export function VendorsUnifiedPanel({
         setBusyAction(null);
       }
     },
-    [loadControlSnapshot, onNotify, onRefreshWorkspace, t]
+    [bn, loadControlSnapshot, onNotify, onRefreshWorkspace, t]
   );
 
   // Merge escrow & control rows into unified view model
@@ -457,7 +464,7 @@ export function VendorsUnifiedPanel({
 
       return {
         profile,
-        balance,
+        balance: ctrl ? { ...balance, ...ctrl.balance } : balance,
         control: ctrl,
         scorecard: score,
         productsCount: vendorProducts.length,
@@ -582,7 +589,7 @@ export function VendorsUnifiedPanel({
   );
 
   return (
-    <section className="min-w-0 space-y-5">
+    <section data-vendors="" aria-label={t('ভেন্ডর ব্যবস্থাপনা', 'Vendor management')} className="min-w-0 space-y-4 [overflow-wrap:anywhere] [&_button]:min-h-11 [&_button]:min-w-6 [&_select]:max-w-full [&_input]:min-w-0 [&_button]:max-w-full [&_button]:whitespace-normal [&_button:focus-visible]:outline-2">
       {/* Unified Header Bar */}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
         <div className="min-w-0">
@@ -605,7 +612,7 @@ export function VendorsUnifiedPanel({
                   impactEn="Single source of truth governing admin operations and vendor portal visibility."
                 />
               </h2>
-              <p className="mt-0.5 text-xs text-muted">
+              <p className="mt-0.5 hidden text-xs text-muted sm:block">
                 {t(
                 'পণ্যের নির্ধারিত ফি, ভেন্ডরের পাওনা, এসক্রো ও অনুমোদন আলাদা করে দেখুন।',
                 'Track fixed product fees, vendor balances, escrow, and approvals separately.'
@@ -615,7 +622,7 @@ export function VendorsUnifiedPanel({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex max-w-full flex-wrap items-center gap-2">
           {openSupportCount > 0 && (
             <Button
               variant="outline"
@@ -623,16 +630,16 @@ export function VendorsUnifiedPanel({
               onClick={onOpenVendorInbox}
               leftIcon={<MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />}
             >
-              {t(`ইনবক্স (${openSupportCount})`, `Inbox (${openSupportCount})`)}
+              {t(`ইনবক্স (${num(openSupportCount)})`, `Inbox (${num(openSupportCount)})`)}
             </Button>
           )}
           <Button
             variant="outline"
-            size="sm"
-            onClick={() => void refreshAll()}
+            size="md"
+            disabled={busyAction === 'refresh'} onClick={() => void refreshAll()}
             leftIcon={
               <RefreshCw
-                className={cn('h-3.5 w-3.5', busyAction === 'refresh' && 'animate-spin')}
+                className={cn('h-3.5 w-3.5', busyAction === 'refresh' && 'motion-safe:animate-spin')}
                 aria-hidden="true"
               />
             }
@@ -642,7 +649,7 @@ export function VendorsUnifiedPanel({
           {isSuperAdmin && (
             <Button
               variant="primary"
-              size="sm"
+              size="md"
               onClick={() => setShowNewVendorSheet(true)}
               leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
             >
@@ -662,7 +669,7 @@ export function VendorsUnifiedPanel({
       )}
 
       {/* 5 Unified Navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-border pb-3">
+      <div className="grid grid-cols-2 gap-1.5 border-b border-border pb-3 sm:flex sm:flex-wrap sm:items-center">
         {(
           [
             {
@@ -709,11 +716,12 @@ export function VendorsUnifiedPanel({
           return (
             <button
               key={tab.key}
+              data-section={tab.key}
               type="button"
               onClick={() => setSubTab(tab.key)}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'inline-flex min-h-[44px] max-w-full items-center gap-2 rounded-[var(--radius-md)] border px-3.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer',
+                'inline-flex min-h-[44px] max-w-full items-center justify-between gap-1 rounded-[var(--radius-md)] border px-2 py-2 text-left sm:gap-2 sm:px-3.5 max-sm:[&_svg]:hidden text-xs font-semibold transition-colors cursor-pointer',
                 active
                   ? 'border-ink bg-ink text-bg shadow-[var(--shadow-xs)]'
                   : 'border-border bg-bg text-ink hover:bg-surface'
@@ -724,7 +732,7 @@ export function VendorsUnifiedPanel({
               {tab.badge && (
                 <span
                   className={cn(
-                    'text-[10px] font-medium',
+                    'hidden text-[10px] font-medium sm:inline',
                     active ? 'text-bg/75' : 'text-sky-700 dark:text-sky-300'
                   )}
                 >
@@ -734,11 +742,11 @@ export function VendorsUnifiedPanel({
               {typeof tab.count === 'number' && (
                 <span
                   className={cn(
-                    'font-mono text-[11px] tabular-nums',
+                    'shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums',
                     active
                       ? 'text-bg/85'
                       : tab.highlight
-                        ? 'font-bold text-warning'
+                        ? 'font-bold text-ink'
                         : 'text-muted'
                   )}
                 >
@@ -765,10 +773,39 @@ export function VendorsUnifiedPanel({
       {/* ====================================================================
           TAB 1: সার্বিক হিসাব (STRICTLY READ-ONLY ACCOUNTING OVERVIEW)
          ==================================================================== */}
-      {subTab === 'overview' && (
+      {subTab === 'overview' && isSuperAdmin && (
+        <p role="status" className="text-xs text-muted">
+          {controlLoading ? t('সার্ভার হিসাব লোড হচ্ছে…', 'Loading server totals…') : controlError
+            ? controlSnapshot && t('আগের হিসাব দেখানো হচ্ছে।', 'Stale data · showing the last successful snapshot.')
+            : t('সার্ভার হিসাব · শুধু দেখা', 'Server totals · Read-only')}
+        </p>
+      )}
+      {subTab === 'overview' && !isSuperAdmin && !vendorsEscrow.length && (
+        <p role="status" className="rounded-[var(--radius-md)] bg-surface p-4 text-sm text-ink">
+          {t('আপনার ভূমিকায় ভেন্ডরের আর্থিক সারাংশ দেখা যায় না।', 'Vendor financial totals are restricted for your role.')}
+        </p>
+      )}
+      {subTab === 'overview' && (isSuperAdmin ? controlSnapshot : vendorsEscrow.length > 0) && (
         <VendorsOverviewTab
           locale={locale}
           overviewTotals={controlSnapshot?.overviewTotals ?? null}
+          onProfile={(id) => { setDrawerVendorId(id); setProfileTab('overview'); }}
+          onPayouts={isSuperAdmin ? openPayoutsForVendor : undefined}
+          approvals={phase7Overview ? { lots: pendingLots.length, proposals: pendingProposals.length,
+            profile: isSuperAdmin && controlSnapshot ? pendingProfileRequests.length : undefined,
+            kyc: isSuperAdmin ? pendingKycCount : undefined, reversals: isSuperAdmin ? pendingReversalsCount : undefined } : undefined}
+          onQueue={(key) => {
+            if (key === 'requested' || key === 'approved' || key === 'ledger') {
+              setOpenReversals(key === 'ledger');
+              setPayoutSubTab(key === 'ledger' ? 'ledger' : 'register');
+              setPayoutStatusFilter(key === 'ledger' ? 'all' : key);
+              setPayoutVendorFilter(null);
+              setPayoutCreateMode(null);
+              setSubTab('payouts');
+            } else if (key === 'onboarding') {
+              setSearch(''); setStatusFilter('pending_onboarding'); setChannelFilter('all'); setSubTab('directory');
+            } else { setApprovalFilter(key); setSubTab('approvals'); }
+          }}
           vendors={overviewSummaries}
           payoutRequests={payoutRequests}
           ledgerEntries={ledgerEntries}
@@ -795,6 +832,7 @@ export function VendorsUnifiedPanel({
                 aria-hidden="true"
               />
               <input
+                aria-label={t('ভেন্ডর খুঁজুন', 'Search vendors')}
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -818,6 +856,7 @@ export function VendorsUnifiedPanel({
                 <button
                   key={key}
                   type="button"
+                  aria-pressed={statusFilter === key}
                   onClick={() => setStatusFilter(key)}
                   className={cn(
                     'flex-1 min-h-[34px] rounded-[var(--radius-sm)] px-2 text-xs font-medium whitespace-nowrap cursor-pointer transition-colors',
@@ -982,7 +1021,7 @@ export function VendorsUnifiedPanel({
                     {/* Card Footer */}
                     <div className="flex items-center justify-between gap-2 w-full border-t border-border/70 pt-2.5 text-[11px] text-muted">
                       <span className="truncate font-mono">
-                        {row.profile.payoutMethodBn} · {row.profile.payoutAccountNo}
+                        {row.profile.payoutMethodBn}{isSuperAdmin && ` · ${row.profile.payoutAccountNo}`}
                       </span>
                       <div className="flex items-center gap-2 shrink-0">
                         {(row.pendingPayoutCount > 0 || row.pendingRequests > 0) && (
@@ -1011,12 +1050,14 @@ export function VendorsUnifiedPanel({
       {/* ====================================================================
           TAB 3: পেআউট ও এসক্রো (UNIFIED SETTLEMENT ENGINE)
          ==================================================================== */}
-      {subTab === 'payouts' && (
+      {subTab === 'payouts' && !isSuperAdmin && <p role="status">{t('পেআউট রেজিস্টার শুধু সুপার অ্যাডমিনের জন্য।', 'The payout register requires Super Admin access.')}</p>}
+      {subTab === 'payouts' && isSuperAdmin && (
         <VendorPayoutsLedgerPanel
           embedded
           locale={locale}
           isSuperAdmin={isSuperAdmin}
           currentUserRequiresTotp={currentUserRequiresTotp}
+          initialShowReversals={openReversals}
           initialSubTab={payoutSubTab}
           initialVendorFilter={payoutVendorFilter}
           initialStatusFilter={payoutStatusFilter}
@@ -1059,27 +1100,28 @@ export function VendorsUnifiedPanel({
             <div className="flex flex-wrap items-center gap-1 rounded-[var(--radius-md)] border border-border bg-surface p-1">
               {(
                 [
-                  ['all', t(`সব (${totalApprovalsPending})`, `All (${totalApprovalsPending})`)],
-                  ['lots', t(`স্টক চালান (${pendingLots.length})`, `Stock Lots (${pendingLots.length})`)],
+                  ['all', t(`সব (${num(totalApprovalsPending)})`, `All (${num(totalApprovalsPending)})`)],
+                  ['lots', t(`স্টক চালান (${num(pendingLots.length)})`, `Stock Lots (${num(pendingLots.length)})`)],
                   [
                     'proposals',
                     t(
-                      `দাম প্রস্তাব (${pendingProposals.length})`,
-                      `Price Proposals (${pendingProposals.length})`
+                      `দাম প্রস্তাব (${num(pendingProposals.length)})`,
+                      `Price Proposals (${num(pendingProposals.length)})`
                     ),
                   ],
                   [
                     'profile_kyc',
                     t(
-                      `প্রোফাইল ও KYC (${pendingProfileRequests.length + pendingKycCount})`,
-                      `Profile & KYC (${pendingProfileRequests.length + pendingKycCount})`
+                      `প্রোফাইল ও KYC (${num(pendingProfileRequests.length + pendingKycCount)})`,
+                      `Profile & KYC (${num(pendingProfileRequests.length + pendingKycCount)})`
                     ),
                   ],
                 ] as const
-              ).map(([key, label]) => (
+              ).filter(([key]) => isSuperAdmin || key !== 'profile_kyc').map(([key, label]) => (
                 <button
                   key={key}
                   type="button"
+                  data-approval={key}
                   onClick={() => setApprovalFilter(key)}
                   aria-pressed={approvalFilter === key}
                   className={cn(
@@ -1519,6 +1561,8 @@ export function VendorsUnifiedPanel({
           360° VENDOR PROFILE DRAWER
          ==================================================================== */}
       <ResponsiveSheet
+        manageFocus
+        locale={locale}
         open={Boolean(selectedVendor)}
         onOpenChange={(open) => {
           if (!open) {
@@ -1574,6 +1618,8 @@ export function VendorsUnifiedPanel({
           NEW VENDOR ONBOARDING SHEET
          ==================================================================== */}
       <ResponsiveSheet
+        manageFocus
+        locale={locale}
         open={showNewVendorSheet}
         onOpenChange={setShowNewVendorSheet}
         title={t('নতুন ভেন্ডর যুক্ত করুন', 'Onboard New Vendor')}

@@ -134,6 +134,10 @@ export interface AdminVendorOverviewTotalsDTO {
   pendingStockValuePoisha: Poisha;
   totalActiveProducts: number;
   totalStoreStockUnits: number;
+  vendorInventory?: { activeSkus: number; units: number; costPoisha: number | null };
+  orphanedHoldPoisha?: number;
+  requestedPoisha?: number;
+  approvedPoisha?: number;
   totalStoreStockCostPoisha: Poisha;
   payoutChannelBreakdown: Array<{
     methodBn: string;
@@ -253,6 +257,7 @@ export function getAdminVendorControlSnapshot(): AdminVendorControlSnapshot {
   const requests = listVendorRequests();
   const commissionSummary = getAdminVendorCommissionHistory({ limit: 1 });
 
+  let orphanedHoldPoisha = 0;
   const vendors: AdminVendorRowDTO[] = p4b.vendors.map((vendor: VendorProfileRecord) => {
     const entries = p4b.vendorLedger.filter((entry) => entry.vendorId === vendor.vendorId);
     const payouts = p4b.payoutRequests.filter((payout) => payout.vendorId === vendor.vendorId);
@@ -264,6 +269,7 @@ export function getAdminVendorControlSnapshot(): AdminVendorControlSnapshot {
       payouts,
     });
 
+    orphanedHoldPoisha += financialTotals.orphanedHoldPoisha ?? 0;
     return {
       vendorId: vendor.vendorId,
       vendorCode: vendor.vendorCode,
@@ -311,10 +317,12 @@ export function getAdminVendorControlSnapshot(): AdminVendorControlSnapshot {
   });
 
   const channelMap = new Map<string, { count: number; paidPoisha: Poisha; feePoisha: Poisha }>();
-  let outstandingPayoutRequestsPoisha = 0;
+  let requestedPoisha = 0;
+  let approvedPoisha = 0;
   for (const payout of p4b.payoutRequests) {
     if (payout.status === 'requested' || payout.status === 'approved') {
-      outstandingPayoutRequestsPoisha += payout.requestedAmountPoisha;
+      if (payout.status === 'requested') requestedPoisha += payout.requestedAmountPoisha;
+      else approvedPoisha += payout.requestedAmountPoisha;
     } else if (payout.status === 'paid') {
       const key = payout.payoutMethodBn || 'অন্যান্য';
       const bucket = channelMap.get(key) ?? { count: 0, paidPoisha: 0, feePoisha: 0 };
@@ -325,6 +333,8 @@ export function getAdminVendorControlSnapshot(): AdminVendorControlSnapshot {
     }
   }
 
+  const vendorIds = new Set(vendors.map((v) => v.vendorId));
+  const vendorInventory = { activeSkus: 0, units: 0, costPoisha: 0 as number | null };
   let totalStoreStockUnits = 0;
   let totalStoreStockCostPoisha = 0;
   let totalActiveProducts = 0;
@@ -332,6 +342,12 @@ export function getAdminVendorControlSnapshot(): AdminVendorControlSnapshot {
     if (product.status === 'active') totalActiveProducts += 1;
     for (const variant of product.variants) {
       const units = Math.max(0, variant.stockAvailable ?? 0);
+      if (product.vendorId && vendorIds.has(product.vendorId)) {
+        if (product.status === 'active') vendorInventory.activeSkus++;
+        vendorInventory.units += units;
+        if (units && variant.supplierCostPoisha == null) vendorInventory.costPoisha = null;
+        else if (vendorInventory.costPoisha !== null) vendorInventory.costPoisha += units * (variant.supplierCostPoisha ?? 0);
+      }
       totalStoreStockUnits += units;
       totalStoreStockCostPoisha += units * (variant.supplierCostPoisha ?? 0);
     }
@@ -363,7 +379,11 @@ export function getAdminVendorControlSnapshot(): AdminVendorControlSnapshot {
     totalEarnedPoisha: vendors.reduce((s, v) => s + v.totalEarnedPoisha, 0),
     totalPaidPoisha: vendors.reduce((s, v) => s + v.totalPaidPoisha, 0),
     totalOwedPoisha: vendors.reduce((s, v) => s + v.totalOwedPoisha, 0),
-    outstandingPayoutRequestsPoisha,
+    vendorInventory,
+    orphanedHoldPoisha,
+    requestedPoisha,
+    approvedPoisha,
+    outstandingPayoutRequestsPoisha: requestedPoisha + approvedPoisha,
     totalCommissionPoisha: commissionSummary.totals.commissionPoisha,
     totalNetSalesPoisha: commissionSummary.totals.netSalePoisha,
     totalReturnDebitPoisha: returnResolutions.reduce((s, r) => s + r.vendorDebitPoisha, 0),

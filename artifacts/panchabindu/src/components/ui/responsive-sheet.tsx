@@ -12,6 +12,8 @@ import { Button } from './primitives';
 import { useLocaleStore } from '@/store/use-locale-store';
 
 export interface ResponsiveSheetProps {
+  locale?: 'bn' | 'en';
+  manageFocus?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
@@ -24,6 +26,8 @@ export interface ResponsiveSheetProps {
 }
 
 export function ResponsiveSheet({
+  locale: localeOverride,
+  manageFocus = false,
   open,
   onOpenChange,
   title,
@@ -36,7 +40,9 @@ export function ResponsiveSheet({
 }: ResponsiveSheetProps) {
   const isMobile = useIsMobile();
   const descriptionId = React.useId();
-  const locale = useLocaleStore((s) => s.locale);
+  const trigger = React.useRef<HTMLElement | null>(null);
+  const closeButton = React.useRef<HTMLButtonElement>(null);
+  const locale = useLocaleStore((s) => localeOverride ?? s.locale);
   const [bannerOffsetPx, setBannerOffsetPx] = React.useState(0);
 
   React.useEffect(() => {
@@ -79,6 +85,19 @@ export function ResponsiveSheet({
           className="fixed top-[var(--preview-banner-h,0px)] inset-x-0 bottom-0 z-[70] bg-ink/40"
         />
         <Drawer.Content
+          onOpenAutoFocus={() => {
+            // Controlled sheets have no Drawer.Trigger for Radix to restore.
+            if (manageFocus && document.activeElement instanceof HTMLElement) {
+              trigger.current = document.activeElement;
+              closeButton.current?.focus({ preventScroll: true });
+            }
+          }}
+          onCloseAutoFocus={(event) => {
+            if (!manageFocus || !trigger.current?.isConnected) return;
+            event.preventDefault();
+            trigger.current.focus();
+            trigger.current = null;
+          }}
           style={{ ...sheetBannerStyle, ...contentStyle }}
           aria-describedby={description ? descriptionId : undefined}
           className={
@@ -103,6 +122,7 @@ export function ResponsiveSheet({
               )}
             </div>
             <Button
+              ref={closeButton}
               variant="ghost"
               size="icon"
               onClick={() => onOpenChange(false)}

@@ -61,6 +61,7 @@ export interface VendorPayoutsLedgerPanelProps {
   locale: 'bn' | 'en';
   isSuperAdmin: boolean;
   currentUserRequiresTotp?: boolean;
+  initialShowReversals?: boolean;
   initialSubTab?: PayoutsLedgerSubTab;
   initialVendorFilter?: string | null;
   initialStatusFilter?: 'all' | AdminPayoutStatus;
@@ -154,6 +155,7 @@ export function VendorPayoutsLedgerPanel({
   locale,
   isSuperAdmin,
   currentUserRequiresTotp = false,
+  initialShowReversals = false,
   initialSubTab,
   initialVendorFilter,
   initialStatusFilter,
@@ -228,7 +230,7 @@ export function VendorPayoutsLedgerPanel({
   const [ledgerBucketFilter, setLedgerBucketFilter] = React.useState<string>('all');
   const [ledgerSearch, setLedgerSearch] = React.useState('');
   const [showManualLedger, setShowManualLedger] = React.useState(false);
-  const [showReversals, setShowReversals] = React.useState(false);
+  const [showReversals, setShowReversals] = React.useState(initialShowReversals);
 
   // Manual Ledger Form State
   const [manBucket, setManBucket] = React.useState<'pending' | 'locked' | 'available'>('available');
@@ -298,7 +300,7 @@ export function VendorPayoutsLedgerPanel({
       const payload = (await res.json()) as AdminVendorPayoutRegisterDTO;
       if (!res.ok || !payload.success) {
         setError(
-          payload.errorBn ?? t('পেআউট রেজিস্টার লোড করা যায়নি।', 'Could not load payout register.')
+          (locale === 'bn' ? payload.errorBn : undefined) ?? t('পেআউট রেজিস্টার লোড করা যায়নি।', 'Could not load payout register.')
         );
         setData(null);
         return;
@@ -309,7 +311,7 @@ export function VendorPayoutsLedgerPanel({
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [locale, t]);
 
   React.useEffect(() => {
     void loadRegister();
@@ -330,7 +332,7 @@ export function VendorPayoutsLedgerPanel({
         });
         const payload = (await res.json()) as { success?: boolean; errorBn?: string };
         if (!res.ok || !payload.success) {
-          onNotify(payload.errorBn ?? t('কাজটি সম্পন্ন হয়নি।', 'Action failed.'), 'error');
+          onNotify((locale === 'bn' ? payload.errorBn : undefined) ?? t('কাজটি সম্পন্ন হয়নি।', 'Action failed.'), 'error');
           return false;
         }
         onNotify(successMsg, 'success');
@@ -343,7 +345,7 @@ export function VendorPayoutsLedgerPanel({
         setBusy(false);
       }
     },
-    [onNotify, refreshAll, t]
+    [locale, onNotify, refreshAll, t]
   );
 
   const postWorkspace = React.useCallback(
@@ -361,7 +363,7 @@ export function VendorPayoutsLedgerPanel({
           batch?: { summaryBn?: string };
         };
         if (!res.ok || !payload.success) {
-          onNotify(payload.errorBn ?? t('কাজটি সম্পন্ন হয়নি।', 'Action failed.'), 'error');
+          onNotify((locale === 'bn' ? payload.errorBn : undefined) ?? t('কাজটি সম্পন্ন হয়নি।', 'Action failed.'), 'error');
           return false;
         }
         onNotify(successMsg, 'success');
@@ -374,7 +376,7 @@ export function VendorPayoutsLedgerPanel({
         setBusy(false);
       }
     },
-    [onNotify, refreshAll, t]
+    [locale, onNotify, refreshAll, t]
   );
 
   // Auto-fill payout account when selecting vendor in Create form
@@ -514,7 +516,7 @@ export function VendorPayoutsLedgerPanel({
               variant="outline"
               size="sm"
               onClick={() => void refreshAll()}
-              leftIcon={<RefreshCw className={cn('h-3.5 w-3.5', busy && 'animate-spin')} aria-hidden="true" />}
+              leftIcon={<RefreshCw className={cn('h-3.5 w-3.5', busy && 'motion-safe:animate-spin')} aria-hidden="true" />}
             >
               {t('রিফ্রেশ', 'Refresh')}
             </Button>
@@ -672,6 +674,7 @@ export function VendorPayoutsLedgerPanel({
             <button
               key={tab.key}
               type="button"
+              data-finance={tab.key}
               onClick={() => setSubTab(tab.key)}
               aria-current={active ? 'page' : undefined}
               className={cn(
@@ -690,7 +693,7 @@ export function VendorPayoutsLedgerPanel({
                     active
                       ? 'text-bg/80'
                       : tab.highlight
-                        ? 'font-bold text-warning'
+                        ? 'font-bold text-ink'
                         : 'text-muted'
                   )}
                 >
@@ -797,10 +800,10 @@ export function VendorPayoutsLedgerPanel({
                       value={createMethod}
                       onChange={(e) => setCreateMethod(e.target.value)}
                     >
-                      <option value="বিকাশ (bKash)">বিকাশ (bKash)</option>
-                      <option value="বিকাশ পার্সোনাল সেন্ড (bKash Personal)">বিকাশ পার্সোনাল সেন্ড (Personal Send)</option>
-                      <option value="ব্যাংক ট্রান্সফার (Bank Transfer)">ব্যাংক ট্রান্সফার (Bank Transfer · BEFTN)</option>
-                      <option value="নগদ ক্যাশ / অফিস (Cash)">নগদ ক্যাশ / অফিস (Cash)</option>
+                      <option value="বিকাশ (bKash)">{t('বিকাশ (bKash)', 'bKash')}</option>
+                      <option value="বিকাশ পার্সোনাল সেন্ড (bKash Personal)">{t('বিকাশ পার্সোনাল সেন্ড (Personal Send)', 'bKash Personal Send')}</option>
+                      <option value="ব্যাংক ট্রান্সফার (Bank Transfer)">{t('ব্যাংক ট্রান্সফার (Bank Transfer · BEFTN)', 'Bank Transfer · BEFTN')}</option>
+                      <option value="নগদ ক্যাশ / অফিস (Cash)">{t('নগদ ক্যাশ / অফিস (Cash)', 'Cash / Office')}</option>
                     </select>
                   </label>
                   <label className="space-y-1">
@@ -1001,17 +1004,18 @@ export function VendorPayoutsLedgerPanel({
               )}
             </div>
 
-            <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+            <div tabIndex={0} role="region" aria-label={t('ভেন্ডর ব্যালেন্স', 'Payout balances')} className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
               <table className="w-full min-w-[780px] border-collapse text-left text-xs">
+                <caption className="sr-only">{t('ভেন্ডর ব্যালেন্স', 'Payout balances')}</caption>
                 <thead>
                   <tr className="border-b border-border bg-surface/70 text-[11px] font-semibold text-muted">
-                    <th className="py-2.5 px-3.5">{t('ভেন্ডর', 'Vendor')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('মোট অর্জিত', 'Total Earned')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('পরিশোধিত', 'Paid')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('মোট পাওনা', 'Total Owed')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('উত্তোলনযোগ্য', 'Withdrawable')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('সর্বশেষ পেমেন্ট', 'Last Paid')}</th>
-                    <th className="py-2.5 px-3.5 text-right">{t('লিংক', 'Profile')}</th>
+                    <th scope="col" className="py-2.5 px-3.5">{t('ভেন্ডর', 'Vendor')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">{t('মোট অর্জিত', 'Total Earned')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">{t('পরিশোধিত', 'Paid')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">{t('মোট পাওনা', 'Total Owed')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">{t('উত্তোলনযোগ্য', 'Withdrawable')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">{t('সর্বশেষ পেমেন্ট', 'Last Paid')}</th>
+                    <th scope="col" className="py-2.5 px-3.5 text-right">{t('লিংক', 'Profile')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -1020,19 +1024,20 @@ export function VendorPayoutsLedgerPanel({
                     return (
                       <tr
                         key={vendor.vendorId}
-                        onClick={() =>
-                          setVendorFilter((curr) =>
-                            curr === vendor.vendorId ? 'all' : vendor.vendorId
-                          )
-                        }
                         className={cn(
-                          'cursor-pointer transition-colors hover:bg-surface/60',
+                          'transition-colors hover:bg-surface/60',
                           isFiltered && 'bg-surface/80'
                         )}
                       >
                         <td className="py-2.5 px-3.5">
                           <span className="font-mono text-[11px] text-muted">{vendor.vendorCode}</span>{' '}
-                          <span className="font-semibold text-ink">{vendor.vendorNameBn}</span>
+                          <button type="button" aria-pressed={isFiltered} className="font-semibold text-ink underline"
+                        onClick={() =>
+                          setVendorFilter((curr) =>
+                            curr === vendor.vendorId ? 'all' : vendor.vendorId
+                          )
+                        }
+                          >{vendor.vendorNameBn}</button>
                           {isFiltered && (
                             <span className="ml-1.5 text-[11px] font-medium text-info">
                               · {t('ফিল্টার্ড', 'Filtered')}
@@ -1084,7 +1089,7 @@ export function VendorPayoutsLedgerPanel({
                 aria-hidden="true"
               />
               <input
-                type="search"
+                type="search" aria-label={t('খুঁজুন', 'Search')}
                 className={cn(inputCls, 'pl-9')}
                 placeholder={t(
                   'পেআউট আইডি, ভেন্ডর বা TrxID খুঁজুন...',
@@ -1361,7 +1366,7 @@ export function VendorPayoutsLedgerPanel({
                   aria-hidden="true"
                 />
                 <input
-                  type="search"
+                  type="search" aria-label={t('খুঁজুন', 'Search')}
                   className={cn(inputCls, 'pl-9')}
                   placeholder={t('অর্ডার বা বিবরণ খুঁজুন...', 'Search order or description...')}
                   value={ledgerSearch}
@@ -1680,15 +1685,16 @@ export function VendorPayoutsLedgerPanel({
               )}
             />
           ) : (
-            <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+            <div tabIndex={0} role="region" aria-label={t('এসক্রো লেজার', 'Escrow ledger')} className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
               <table className="w-full min-w-[700px] border-collapse text-left text-xs">
+                <caption className="sr-only">{t('এসক্রো লেজার', 'Escrow ledger')}</caption>
                 <thead>
                   <tr className="border-b border-border bg-surface/70 text-[11px] font-semibold text-muted">
-                    <th className="py-2.5 px-3.5">{t('তারিখ ও আইডি', 'Date & ID')}</th>
-                    <th className="py-2.5 px-3">{t('বিবরণ', 'Description')}</th>
-                    <th className="py-2.5 px-3">{t('বাকেট', 'Bucket')}</th>
-                    <th className="py-2.5 px-3">{t('অর্ডার / রেফ', 'Order / Ref')}</th>
-                    <th className="py-2.5 px-3.5 text-right">{t('পরিমাণ', 'Amount')}</th>
+                    <th scope="col" className="py-2.5 px-3.5">{t('তারিখ ও আইডি', 'Date & ID')}</th>
+                    <th scope="col" className="py-2.5 px-3">{t('বিবরণ', 'Description')}</th>
+                    <th scope="col" className="py-2.5 px-3">{t('বাকেট', 'Bucket')}</th>
+                    <th scope="col" className="py-2.5 px-3">{t('অর্ডার / রেফ', 'Order / Ref')}</th>
+                    <th scope="col" className="py-2.5 px-3.5 text-right">{t('পরিমাণ', 'Amount')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">

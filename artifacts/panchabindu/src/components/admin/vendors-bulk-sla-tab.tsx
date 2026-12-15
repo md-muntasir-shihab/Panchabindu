@@ -237,7 +237,7 @@ export function VendorsBulkSlaTab({
       const data = (await res.json()) as AdminVendorBulkImportResult;
       if (!res.ok || !data.success) {
         onNotify(
-          data.errorBn || t('বাল্ক ইমপোর্ট প্রসেস ব্যর্থ হয়েছে।', 'Bulk import processing failed.'),
+          (locale === 'bn' && data.errorBn) || t('বাল্ক ইমপোর্ট প্রসেস ব্যর্থ হয়েছে।', 'Bulk import processing failed.'),
           'error'
         );
         return;
@@ -325,15 +325,17 @@ export function VendorsBulkSlaTab({
               icon: <ReceiptText className="h-3.5 w-3.5" aria-hidden="true" />,
             },
           ] as const
-        ).map((tab) => {
+        ).filter(tab => isSuperAdmin || tab.key !== 'commissions').map((tab) => {
           const active = activeSubSection === tab.key;
           return (
             <button
               key={tab.key}
               type="button"
+              data-tool={tab.key}
+              aria-pressed={active}
               onClick={() => setActiveSubSection(tab.key)}
               className={cn(
-                'inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-md)] border px-3 py-1.5 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer',
+                'inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-md)] border px-3 py-1.5 text-xs font-semibold max-w-full whitespace-normal transition-colors cursor-pointer',
                 active
                   ? 'border-ink bg-ink text-bg'
                   : 'border-border bg-bg text-ink hover:bg-surface'
@@ -565,10 +567,10 @@ export function VendorsBulkSlaTab({
                       <table className="w-full min-w-[540px] border-collapse text-left text-xs">
                         <thead>
                           <tr className="border-b border-border bg-surface text-[11px] font-semibold text-muted">
-                            <th className="py-2 px-3">#</th>
-                            <th className="py-2 px-3">{t('আইডেন্টিফায়ার', 'Identifier')}</th>
-                            <th className="py-2 px-3">{t('অবস্থা', 'Status')}</th>
-                            <th className="py-2 px-3">{t('বিস্তারিত', 'Details')}</th>
+                            <th scope="col" className="py-2 px-3">#</th>
+                            <th scope="col" className="py-2 px-3">{t('আইডেন্টিফায়ার', 'Identifier')}</th>
+                            <th scope="col" className="py-2 px-3">{t('অবস্থা', 'Status')}</th>
+                            <th scope="col" className="py-2 px-3">{t('বিস্তারিত', 'Details')}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
@@ -639,29 +641,29 @@ export function VendorsBulkSlaTab({
                 )}
               />
             ) : (
-              <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+              <div tabIndex={0} role="region" aria-label={t('কর্মদক্ষতা', 'SLA scorecard')} className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
                 <table className="w-full min-w-[740px] border-collapse text-left text-xs">
+                <caption className="sr-only">{t('কর্মদক্ষতা', 'SLA scorecard')}</caption>
                   <thead>
                     <tr className="border-b border-border bg-surface/70 text-[11px] font-semibold text-muted">
-                      <th className="py-2.5 px-3.5">{t('ভেন্ডর', 'Vendor')}</th>
-                      <th className="py-2.5 px-3 text-right">{t('পণ্য', 'Products')}</th>
-                      <th className="py-2.5 px-3 text-right">{t('বিক্রিত', 'Sold')}</th>
-                      <th className="py-2.5 px-3 text-right">{t('রিটার্ন %', 'Return %')}</th>
-                      <th className="py-2.5 px-3 text-right">{t('মোট বিক্রয়', 'Gross Sales')}</th>
-                      <th className="py-2.5 px-3 text-right">{t('ভেন্ডর প্রাপ্য', 'Payable')}</th>
-                      <th className="py-2.5 px-3 text-right">{t('প্ল্যাটফর্ম মার্জিন', 'Margin')}</th>
-                      <th className="py-2.5 px-3.5 text-right">SLA</th>
+                      <th scope="col" className="py-2.5 px-3.5">{t('ভেন্ডর', 'Vendor')}</th>
+                      <th scope="col" className="py-2.5 px-3 text-right">{t('পণ্য', 'Products')}</th>
+                      <th scope="col" className="py-2.5 px-3 text-right">{t('বিক্রিত', 'Sold')}</th>
+                      <th scope="col" className="py-2.5 px-3 text-right">{t('রিটার্ন %', 'Return %')}</th>
+                      <th scope="col" className="py-2.5 px-3 text-right">{t('মোট বিক্রয়', 'Gross Sales')}</th>
+                      <th scope="col" className="py-2.5 px-3 text-right">{t('ভেন্ডর প্রাপ্য', 'Payable')}</th>
+                      <th scope="col" className="py-2.5 px-3 text-right">{t('প্ল্যাটফর্ম মার্জিন', 'Margin')}</th>
+                      <th scope="col" className="py-2.5 px-3.5 text-right">SLA</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
                     {vendorScorecards.map((row) => (
                       <tr
                         key={row.vendorId}
-                        onClick={() => onOpenVendorProfile(row.vendorId, 'overview')}
-                        className="cursor-pointer transition-colors hover:bg-surface/60"
+                        className="transition-colors hover:bg-surface/60"
                       >
                         <td className="py-2.5 px-3.5">
-                          <p className="font-semibold text-ink">{row.businessNameBn}</p>
+                          <button type="button" className="font-semibold text-ink underline" onClick={() => onOpenVendorProfile(row.vendorId, 'overview')}>{row.businessNameBn}</button>
                           <p className="text-[11px] font-mono text-muted">
                             {row.vendorCode} · {row.ownerNameBn}
                           </p>
@@ -734,7 +736,7 @@ export function VendorsBulkSlaTab({
       )}
 
       {/* SECTION C: CROSS-VENDOR COMMISSION REGISTER */}
-      {activeSubSection === 'commissions' && (
+      {activeSubSection === 'commissions' && isSuperAdmin && (
         <VendorCommissionPanel
           locale={locale}
           onOpenVendor={(vendorId) => onOpenVendorProfile(vendorId, 'commissions')}

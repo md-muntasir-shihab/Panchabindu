@@ -883,19 +883,20 @@ export function VendorsHubPanel({
               onAction={isSuperAdmin ? () => setShowNewVendorSheet(true) : undefined}
             />
           ) : (
-            <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+            <div tabIndex={0} role="region" aria-label={t('ভেন্ডর তালিকা', 'Vendor directory')} className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
               <table className="w-full min-w-[900px] border-collapse text-left text-xs">
+                <caption className="sr-only">{t('ভেন্ডর তালিকা', 'Vendor directory')}</caption>
                 <thead>
                   <tr className="border-b border-border bg-surface/70 text-[11px] font-semibold text-muted">
-                    <th className="py-2.5 px-3.5">{t('ভেন্ডর', 'Vendor')}</th>
-                    <th className="py-2.5 px-3">{t('স্ট্যাটাস', 'Status')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('পণ্য (স্টক)', 'Products (Stock)')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('মোট অর্জিত', 'Total Earned')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('পরিশোধিত', 'Paid')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('মাল বাকি', 'Stock pending')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('পাওনা / উত্তোলনযোগ্য', 'Owed / Withdrawable')}</th>
-                    <th className="py-2.5 px-3 text-right">SLA</th>
-                    <th className="py-2.5 px-3.5 text-right">{t('অ্যাকশন', 'Action')}</th>
+                    <th scope="col" className="py-2.5 px-3.5">{t('ভেন্ডর', 'Vendor')}</th>
+                    <th scope="col" className="py-2.5 px-3">{t('স্ট্যাটাস', 'Status')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">{t('পণ্য (স্টক)', 'Products (Stock)')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">{t('মোট অর্জিত', 'Total Earned')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">{t('পরিশোধিত', 'Paid')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">{t('মাল বাকি', 'Stock pending')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">{t('পাওনা / উত্তোলনযোগ্য', 'Owed / Withdrawable')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">SLA</th>
+                    <th scope="col" className="py-2.5 px-3.5 text-right">{t('অ্যাকশন', 'Action')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -1537,18 +1538,19 @@ export function VendorsHubPanel({
                 )}
               />
             ) : (
-              <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+              <div tabIndex={0} role="region" aria-label={t('কর্মদক্ষতা', 'Vendor performance')} className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
                 <table className="w-full min-w-[740px] border-collapse text-left text-xs">
+                <caption className="sr-only">{t('কর্মদক্ষতা', 'Vendor performance')}</caption>
                   <thead>
                     <tr className="border-b border-border bg-surface/70 text-[11px] font-semibold text-muted">
-                      <th className="py-2.5 px-3.5">{t('ভেন্ডর', 'Vendor')}</th>
-                      <th className="py-2.5 px-3 text-right">{t('পণ্য', 'Products')}</th>
-                      <th className="py-2.5 px-3 text-right">{t('বিক্রিত', 'Sold')}</th>
-                      <th className="py-2.5 px-3 text-right">{t('রিটার্ন %', 'Return %')}</th>
-                      <th className="py-2.5 px-3 text-right">{t('মোট বিক্রয়', 'Gross Sales')}</th>
-                      <th className="py-2.5 px-3 text-right">{t('ভেন্ডর প্রাপ্য', 'Payable')}</th>
-                      <th className="py-2.5 px-3 text-right">{t('প্ল্যাটফর্ম মার্জিন', 'Margin')}</th>
-                      <th className="py-2.5 px-3.5 text-right">SLA</th>
+                      <th scope="col" className="py-2.5 px-3.5">{t('ভেন্ডর', 'Vendor')}</th>
+                      <th scope="col" className="py-2.5 px-3 text-right">{t('পণ্য', 'Products')}</th>
+                      <th scope="col" className="py-2.5 px-3 text-right">{t('বিক্রিত', 'Sold')}</th>
+                      <th scope="col" className="py-2.5 px-3 text-right">{t('রিটার্ন %', 'Return %')}</th>
+                      <th scope="col" className="py-2.5 px-3 text-right">{t('মোট বিক্রয়', 'Gross Sales')}</th>
+                      <th scope="col" className="py-2.5 px-3 text-right">{t('ভেন্ডর প্রাপ্য', 'Payable')}</th>
+                      <th scope="col" className="py-2.5 px-3 text-right">{t('প্ল্যাটফর্ম মার্জিন', 'Margin')}</th>
+                      <th scope="col" className="py-2.5 px-3.5 text-right">SLA</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -2003,6 +2005,7 @@ export function Vendor360ProfileBody({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {isSuperAdmin && <>
           <Button
             variant="primary"
             size="sm"
@@ -2019,6 +2022,7 @@ export function Vendor360ProfileBody({
           >
             {t('পূর্ণ লেজার', 'Full Ledger')}
           </Button>
+          </>}
           <Button
             variant="outline"
             size="sm"
@@ -2084,13 +2088,15 @@ export function Vendor360ProfileBody({
             ['commissions', t('কমিশন হিস্টোরি', 'Commission History')],
             ['kyc_onboarding', t('চুক্তি ও KYC', 'Contract & KYC')],
           ] as Array<[ProfileTab, string]>
-        ).map(([key, label]) => (
+        ).filter(([key]) => isSuperAdmin || key !== 'commissions').map(([key, label]) => (
           <button
             key={key}
             type="button"
+            aria-pressed={activeTab === key}
+            data-profile={key}
             onClick={() => onTabChange(key)}
             className={cn(
-              'min-h-[36px] rounded-[var(--radius-sm)] border px-3 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer',
+              'min-h-11 max-w-full rounded-[var(--radius-sm)] border px-3 text-xs font-semibold whitespace-normal transition-colors cursor-pointer',
               activeTab === key
                 ? 'border-ink bg-ink text-bg'
                 : 'border-border bg-bg text-ink hover:bg-surface'
@@ -3173,7 +3179,7 @@ export function Vendor360ProfileBody({
           lots={lots}
           variant="vendor"
           vendorId={vendor.profile.vendorId}
-          onViewPayouts={() => onOpenPayouts('register')}
+          onViewPayouts={isSuperAdmin ? () => onOpenPayouts('register') : undefined}
         />
       )}
 
@@ -3233,16 +3239,17 @@ export function Vendor360ProfileBody({
                 )}
               />
             ) : (
-              <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+              <div tabIndex={0} role="region" aria-label={t('পণ্য ও স্টক', 'Products and stock')} className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
                 <table className="w-full min-w-[560px] border-collapse text-left text-xs">
+                <caption className="sr-only">{t('পণ্য ও স্টক', 'Products and stock')}</caption>
                   <thead>
                     <tr className="border-b border-border bg-surface/60 text-[11px] font-semibold text-muted">
-                      <th className="py-2 px-3">{t('পণ্য ও SKU', 'Product & SKU')}</th>
-                      <th className="py-2 px-2.5 text-right">{t('স্টক', 'Stock')}</th>
-                      <th className="py-2 px-2.5 text-right">{t('৩০ দিনে বিক্রি', '30d Sold')}</th>
-                      <th className="py-2 px-2.5 text-right">{t('প্রদেয়', 'Payable')}</th>
-                      <th className="py-2 px-2.5 text-right">{t('বিক্রয় মূল্য', 'Sale')}</th>
-                      <th className="py-2 px-3 text-right">{t('মার্জিন', 'Margin')}</th>
+                      <th scope="col" className="py-2 px-3">{t('পণ্য ও SKU', 'Product & SKU')}</th>
+                      <th scope="col" className="py-2 px-2.5 text-right">{t('স্টক', 'Stock')}</th>
+                      <th scope="col" className="py-2 px-2.5 text-right">{t('৩০ দিনে বিক্রি', '30d Sold')}</th>
+                      <th scope="col" className="py-2 px-2.5 text-right">{t('প্রদেয়', 'Payable')}</th>
+                      <th scope="col" className="py-2 px-2.5 text-right">{t('বিক্রয় মূল্য', 'Sale')}</th>
+                      <th scope="col" className="py-2 px-3 text-right">{t('মার্জিন', 'Margin')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -3355,9 +3362,9 @@ export function Vendor360ProfileBody({
               <h4 className="text-xs font-semibold text-ink">
                 {t(`পেআউট ও পরিশোধ ইতিহাস (${payouts.length})`, `Payout History (${payouts.length})`)}
               </h4>
-              <Button variant="outline" size="sm" onClick={() => onOpenPayouts('register')}>
+              {isSuperAdmin && <Button variant="outline" size="sm" onClick={() => onOpenPayouts('register')}>
                 {t('পেআউট রেজিস্টারে দেখুন', 'Open in Payout Register')}
-              </Button>
+              </Button>}
             </div>
             {payouts.length === 0 ? (
               <p className="rounded-[var(--radius-md)] border border-border bg-surface/40 p-3 text-xs text-muted">
@@ -3485,7 +3492,7 @@ export function Vendor360ProfileBody({
       )}
 
       {/* TAB F: PER-PRODUCT COMMISSION HISTORY */}
-      {activeTab === 'commissions' && (
+      {activeTab === 'commissions' && isSuperAdmin && (
         <VendorCommissionPanel locale={locale} vendorId={vendor.profile.vendorId} />
       )}
 
