@@ -25,7 +25,7 @@ import {
 } from '../admin/phase4b-service';
 import { readPhase7Store } from '../admin/phase7-service';
 import { readErpState } from '../db/repository';
-import { computeVendorEscrowBalance } from '../money';
+import { computeVendorEscrowBalance, parseTakaStringToPoisha } from '../money';
 import type { ActorSecurityContext } from '../../types/permissions';
 import type { Poisha, VendorEscrowBalance } from '../../types/domain';
 import type { EscrowBucket, VendorStatus } from '../../types/database.types';
@@ -1281,10 +1281,11 @@ export function adminBulkImportVendorData(
     // individually affordable rows as valid, then silently commit only the first.
     const remainingByVendor = new Map<string, number>();
     const existingPayoutIds = new Set(p4b.payoutRequests.map((p) => p.payoutId.toUpperCase()));
+    // Global cross-vendor paid paymentTrxId deduplication (REG-004).
     const existingTrxKeys = new Set(
       p4b.payoutRequests
         .filter((p) => p.status === 'paid' && p.paymentTrxId)
-        .map((p) => `${p.vendorCode.toUpperCase()}::${(p.paymentTrxId ?? '').trim().toUpperCase()}`)
+        .map((p) => (p.paymentTrxId ?? '').trim().toUpperCase())
     );
     const seenIds = new Set<string>();
     const seenTrx = new Set<string>();
@@ -1308,17 +1309,33 @@ export function adminBulkImportVendorData(
       const paymentTrxId = strField(raw, 'paymentTrxId', 'payment_trx_id', 'trxId');
       const requestedPoishaDirect = intField(raw, 'requestedAmountPoisha', 'requested_amount_poisha');
       const requestedBdtRaw = strField(raw, 'requestedAmountBdt', 'requested_amount_bdt');
-      const requestedAmountPoisha =
-        requestedPoishaDirect !== null
-          ? requestedPoishaDirect
-          : requestedBdtRaw && Number.isFinite(Number(requestedBdtRaw))
-          ? Math.round(Number(requestedBdtRaw) * 100)
-          : 0;
+      let requestedAmountPoisha = 0;
+      let bdtParseInvalid = false;
+      if (requestedPoishaDirect !== null) {
+        requestedAmountPoisha = requestedPoishaDirect;
+      } else if (requestedBdtRaw) {
+        try {
+          requestedAmountPoisha = parseTakaStringToPoisha(requestedBdtRaw);
+        } catch {
+          bdtParseInvalid = true;
+        }
+      }
       const feePoisha = intField(raw, 'feePoisha', 'fee_poisha') ?? 0;
       const creditAuto = boolField(raw, 'creditAndSettleIfInsufficient', 'autoCredit');
       const vendor = vendorByCode.get(vendorCode);
-      const trxKey = vendorCode && paymentTrxId ? `${vendorCode}::${paymentTrxId.toUpperCase()}` : '';
+      const trxKey = paymentTrxId ? paymentTrxId.trim().toUpperCase() : '';
       const identifier = payoutId || paymentTrxId || vendorCode || `Row #${rowNumber}`;
+
+      if (bdtParseInvalid) {
+        reports.push({
+          rowNumber,
+          identifier,
+          status: 'error',
+          summaryBn: 'requestedAmountBdt অবশ্যই সঠিক দশমিক টাকায় (সর্বোচ্চ ২ দশমিক ঘর) হতে হবে।',
+          summaryEn: 'requestedAmountBdt must be a valid Taka decimal string (max 2 decimals).',
+        });
+        return;
+      }
 
       if (
         (payoutId && (existingPayoutIds.has(payoutId) || seenIds.has(payoutId))) ||
@@ -1501,12 +1518,17 @@ export function adminBulkImportVendorData(
     const directionRaw = strField(raw, 'direction') || 'credit';
     const amountDirect = intField(raw, 'amountPoisha', 'amount_poisha');
     const amountBdt = strField(raw, 'amountBdt', 'amount_bdt');
-    const signedOrAbsAmount =
-      amountDirect !== null
-        ? amountDirect
-        : amountBdt && Number.isFinite(Number(amountBdt))
-        ? Math.round(Number(amountBdt) * 100)
-        : 0;
+    let signedOrAbsAmount = 0;
+    let bdtParseInvalid = false;
+    if (amountDirect !== null) {
+      signedOrAbsAmount = amountDirect;
+    } else if (amountBdt) {
+      try {
+        signedOrAbsAmount = parseTakaStringToPoisha(amountBdt);
+      } catch {
+        bdtParseInvalid = true;
+      }
+    }
     const direction: 'credit' | 'debit' =
       directionRaw === 'debit' || signedOrAbsAmount < 0 ? 'debit' : 'credit';
     const amountPoisha = Math.abs(signedOrAbsAmount);
@@ -1515,6 +1537,17 @@ export function adminBulkImportVendorData(
     const vendor = vendorByCode.get(vendorCode);
     const refKey = vendorCode && referenceNo ? `${vendorCode}::${referenceNo.toUpperCase()}` : '';
     const identifier = referenceNo || vendorCode || `Row #${rowNumber}`;
+
+    if (bdtParseInvalid) {
+      reports.push({
+        rowNumber,
+        identifier,
+        status: 'error',
+        summaryBn: 'amountBdt অবশ্যই সঠিক দশমিক টাকায় (সর্বোচ্চ ২ দশমিক ঘর) হতে হবে।',
+        summaryEn: 'amountBdt must be a valid Taka decimal string (max 2 decimals).',
+      });
+      return;
+    }
 
     if (refKey && (existingLedgerRefs.has(refKey) || seenRefs.has(refKey))) {
       reports.push({
@@ -1608,7 +1641,22 @@ export function adminBulkImportVendorData(
   if (!input.dryRun && errorCount === 0 && toCommitLedger.length > 0) {
     for (const item of toCommitLedger) {
       const res = recordManualVendorLedgerEntry(actor, item);
-      if (res.success) committedCount += 1;
+      if (!res.success) {
+        return {
+          success: false,
+          errorBn: res.errorBn ?? 'বাল্ক লেজার এন্ট্রি সংরক্ষণে ত্রুটি — সম্পূর্ণ ব্যাচ বাতিল হয়েছে।',
+          dataset: input.dataset,
+          format: input.format,
+          dryRun: input.dryRun,
+          totalRows: parsed.objects.length,
+          validCount,
+          duplicateSkippedCount,
+          errorCount: errorCount + 1,
+          committedCount: 0,
+          rows: reports,
+        };
+      }
+      committedCount += 1;
     }
     auditAdminVendorAction(
       actor,

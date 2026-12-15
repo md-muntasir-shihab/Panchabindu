@@ -624,8 +624,16 @@ export function postDoubleEntryJournal(input: PostBalancedJournalInput): {
     };
   }
 
-  // 2. Accounting Period Check
-  const periodCode = input.periodCode ?? '2026-11';
+  // 2. Accounting Period Check — derive active Dhaka YYYY-MM when omitted (REG-001)
+  const periodCode =
+    input.periodCode ??
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Dhaka',
+      year: 'numeric',
+      month: '2-digit',
+    })
+      .format(new Date())
+      .slice(0, 7);
   const period = store.periods.find((p) => p.periodCode === periodCode);
   if (period && period.status === 'CLOSED') {
     return {
@@ -1230,6 +1238,7 @@ export function postCourierRemittanceJournal(params: {
   orderNo: string;
   expectedCodPoisha: Poisha;
   courierFeeDeductedPoisha: Poisha;
+  adjustmentPoisha?: Poisha;
   remittedCashPoisha: Poisha;
   actorUsername: string;
   idempotencyKey?: string;
@@ -1241,12 +1250,15 @@ export function postCourierRemittanceJournal(params: {
     params.courierFeeDeductedPoisha,
     'courierFeeDeductedPoisha'
   );
+  const adjustmentPoisha = params.adjustmentPoisha ?? 0;
+  assertIntegerPoisha(adjustmentPoisha, 'adjustmentPoisha');
   assertIntegerPoisha(params.remittedCashPoisha, 'remittedCashPoisha');
 
-  const shortPaymentPoisha =
-    params.expectedCodPoisha -
-    params.courierFeeDeductedPoisha -
-    params.remittedCashPoisha;
+  const settledTotalPoisha =
+    params.remittedCashPoisha + params.courierFeeDeductedPoisha + adjustmentPoisha;
+  const creditCodPoisha =
+    params.expectedCodPoisha > 0 ? params.expectedCodPoisha : settledTotalPoisha;
+  const shortPaymentPoisha = creditCodPoisha - settledTotalPoisha;
 
   if (shortPaymentPoisha < 0) {
     return {
@@ -1280,6 +1292,16 @@ export function postCourierRemittanceJournal(params: {
     });
   }
 
+  if (adjustmentPoisha > 0) {
+    lines.push({
+      accountCode: '5010',
+      debitPoisha: adjustmentPoisha,
+      creditPoisha: 0,
+      orderNo: params.orderNo,
+      memoBn: `কুরিয়ার রেমিট্যান্স সমন্বয় (${params.settlementRef})`,
+    });
+  }
+
   if (shortPaymentPoisha > 0) {
     lines.push({
       accountCode: '1040',
@@ -1293,7 +1315,7 @@ export function postCourierRemittanceJournal(params: {
   lines.push({
     accountCode: '1030',
     debitPoisha: 0,
-    creditPoisha: params.expectedCodPoisha,
+    creditPoisha: creditCodPoisha,
     orderNo: params.orderNo,
     memoBn: `কুরিয়ার সিওডি প্রাপ্য নিষ্পত্তি (${params.orderNo})`,
   });
@@ -1478,13 +1500,20 @@ export function postSupplierSettlementDisbursedJournal(params: {
   makerUsername: string;
   checkerUsername: string;
   reasonBn: string;
+  directSettlement?: boolean;
+  selfApprovalOverride?: boolean;
+  selfApprovalOverrideReasonBn?: string;
   idempotencyKey?: string;
 }): ReturnType<typeof postDoubleEntryJournal> {
   assertIntegerPoisha(params.disbursedAmountPoisha, 'disbursedAmountPoisha');
 
   const mc = verifyMakerCheckerUsers(
     params.makerUsername,
-    params.checkerUsername
+    params.checkerUsername,
+    {
+      active: Boolean(params.selfApprovalOverride),
+      reasonBn: params.selfApprovalOverrideReasonBn,
+    }
   );
   if (!mc.allowed) {
     return {
@@ -1507,13 +1536,17 @@ export function postSupplierSettlementDisbursedJournal(params: {
     makerUsername: params.makerUsername,
     checkerUsername: params.checkerUsername,
     requireMakerCheckerApproval: true,
+    selfApprovalOverride: params.selfApprovalOverride,
+    selfApprovalOverrideReasonBn: params.selfApprovalOverrideReasonBn,
     lines: [
       {
-        accountCode: '2025',
+        accountCode: params.directSettlement ? '2020' : '2025',
         debitPoisha: params.disbursedAmountPoisha,
         creditPoisha: 0,
         vendorId: params.vendorId,
-        memoBn: `সাপ্লায়ার পেআউট হোল্ড দায় নিষ্পত্তি (${params.payoutId})`,
+        memoBn: params.directSettlement
+          ? `সাপ্লায়ার সরাসরি পেআউট নিষ্পত্তি (${params.payoutId})`
+          : `সাপ্লায়ার পেআউট হোল্ড দায় নিষ্পত্তি (${params.payoutId})`,
       },
       {
         accountCode: '1010',
@@ -1722,13 +1755,19 @@ export function postCustomerRefundDisbursedJournal(params: {
   makerUsername: string;
   checkerUsername: string;
   reasonBn: string;
+  selfApprovalOverride?: boolean;
+  selfApprovalOverrideReasonBn?: string;
   idempotencyKey?: string;
 }): ReturnType<typeof postDoubleEntryJournal> {
   assertIntegerPoisha(params.refundAmountPoisha, 'refundAmountPoisha');
 
   const mc = verifyMakerCheckerUsers(
     params.makerUsername,
-    params.checkerUsername
+    params.checkerUsername,
+    {
+      active: Boolean(params.selfApprovalOverride),
+      reasonBn: params.selfApprovalOverrideReasonBn,
+    }
   );
   if (!mc.allowed) {
     return {
@@ -1750,6 +1789,8 @@ export function postCustomerRefundDisbursedJournal(params: {
     makerUsername: params.makerUsername,
     checkerUsername: params.checkerUsername,
     requireMakerCheckerApproval: true,
+    selfApprovalOverride: params.selfApprovalOverride,
+    selfApprovalOverrideReasonBn: params.selfApprovalOverrideReasonBn,
     lines: [
       {
         accountCode: '2030',
