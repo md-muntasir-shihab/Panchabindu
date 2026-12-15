@@ -108,10 +108,18 @@ function platformBodyBytes(req: PlatformRequest): Uint8Array | null {
   return null;
 }
 
-async function readIncomingBody(req: PlatformRequest): Promise<{ bytes: Uint8Array; unavailable: boolean }> {
+async function readIncomingBody(req: PlatformRequest): Promise<{ bytes: Uint8Array; unavailable: boolean; tooLarge?: boolean }> {
   const declared = declaredPayloadBytes(req);
+  if (declared > BODY_LIMIT_BYTES) {
+    return { bytes: Buffer.alloc(0), unavailable: false, tooLarge: true };
+  }
   const parsed = declared > 0 ? platformBodyBytes(req) : null;
-  if (parsed) return { bytes: parsed, unavailable: false };
+  if (parsed) {
+    if (parsed.byteLength > BODY_LIMIT_BYTES) {
+      return { bytes: Buffer.alloc(0), unavailable: false, tooLarge: true };
+    }
+    return { bytes: parsed, unavailable: false };
+  }
 
   // The stream is already drained: nothing left to read, so never wait on an 'end' that never comes.
   if (req.readableEnded || req.destroyed || req.readable === false) {
@@ -152,7 +160,7 @@ async function readIncomingBody(req: PlatformRequest): Promise<{ bytes: Uint8Arr
   if (read.failure) {
     req.log?.error({ err: read.failure, declaredBytes: declared, url: req.originalUrl }, 'Imported application body read failed');
     if (read.failure.message === 'PAYLOAD_TOO_LARGE') {
-      return { bytes: Buffer.alloc(0), unavailable: false };
+      return { bytes: Buffer.alloc(0), unavailable: false, tooLarge: true };
     }
     return { bytes: read.bytes, unavailable: true };
   }
@@ -172,7 +180,16 @@ function adapt(handler: Handler): RequestHandler {
       }
       const init: RequestInit & { duplex?: 'half' } = { method: req.method, headers };
       if (!['GET', 'HEAD'].includes(req.method)) {
-        const { bytes, unavailable } = await readIncomingBody(req as PlatformRequest);
+        const { bytes, unavailable, tooLarge } = await readIncomingBody(req as PlatformRequest);
+        if (tooLarge) {
+          res.status(413).json({
+            success: false,
+            code: 'PAYLOAD_TOO_LARGE',
+            errorBn: 'অনুরোধের আকার অনুমোদিত সীমার (8 MB) চেয়ে বেশি।',
+            errorEn: 'Request payload exceeds the 8 MB limit.',
+          });
+          return;
+        }
         if (unavailable) {
           res.status(400).json({
             success: false,

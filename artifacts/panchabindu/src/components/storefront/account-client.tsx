@@ -483,6 +483,22 @@ export function AccountClient({
       setLoginPhone('');
       setCustomerOrders([]);
       setDeliveryProfile(null);
+      setProfName('');
+      setProfPhone('');
+      setProfEmail('');
+      setProfStreet('');
+      setProfLandmark('');
+      setProfLocalityArea('');
+      setProfPostOffice('');
+      setProfPostCode('');
+      setRecentOrders([]);
+      setSavedAddresses([]);
+      try {
+        window.localStorage.removeItem('bg_recent_orders');
+        window.localStorage.removeItem('bg_saved_addresses');
+      } catch {
+        // ignore storage errors
+      }
       setPassword('');
       refreshPageData();
     } catch {
@@ -584,6 +600,12 @@ export function AccountClient({
           setProfPostCode(prof.postCode || dirDefaults.postCode);
           setProfStreet(prof.streetAddress || '');
           setProfLandmark(prof.landmark || '');
+        } else {
+          setProfStreet('');
+          setProfLandmark('');
+          setProfLocalityArea('');
+          setProfPostOffice('');
+          setProfPostCode('');
         }
         setPassword('');
         setShowPassword(false);
@@ -1531,9 +1553,7 @@ export function AccountClient({
                                     className={editorialInputClass}
                                   />
                                 </div>
-                              ) : (
-                                <ForgotPasswordForm scope="customer" locale={locale === 'bn' ? 'bn' : 'en'} />
-                              )}
+                              ) : null}
                             </div>
 
                             <button
@@ -1556,6 +1576,11 @@ export function AccountClient({
                           </>
                         )}
                       </form>
+                      {!mfaChallengeToken && !registering && (
+                        <div className="mt-3">
+                          <ForgotPasswordForm scope="customer" locale={locale === 'bn' ? 'bn' : 'en'} />
+                        </div>
+                      )}
                     </div>
                   ) : null}
 

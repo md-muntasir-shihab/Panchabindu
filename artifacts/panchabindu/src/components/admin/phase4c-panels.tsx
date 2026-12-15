@@ -15,6 +15,7 @@ import { OwnerNotificationsPanel } from './owner-notifications-panel';
 import * as React from 'react';
 import { SmsGatewayPanel } from './sms-gateway-panel';
 import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
+import { tryParseNonNegativeTakaToPoisha } from '@/lib/admin/money-input';
 import {
   KeyRound,
   Settings,
@@ -236,6 +237,11 @@ export function SuperAdminControlCenterPanel({
           text: data.errorBn || 'সংরক্ষণ করতে সমস্যা হয়েছে।',
         });
       }
+    } catch {
+      setFeedback({
+        type: 'error',
+        text: t('সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে। আবার চেষ্টা করুন।', 'Failed to reach server. Please try again.'),
+      });
     } finally {
       setSavingAboutPage(false);
     }
@@ -243,6 +249,14 @@ export function SuperAdminControlCenterPanel({
 
   const handleSaveBranding = async (e: React.FormEvent) => {
     e.preventDefault();
+    const freeDeliveryThresholdPoisha = tryParseNonNegativeTakaToPoisha(freeDeliveryTaka);
+    if (freeDeliveryThresholdPoisha === null) {
+      setFeedback({
+        type: 'error',
+        text: t('সঠিক ফ্রি ডেলিভারি থ্রেশহোল্ড (টাকা) দিন।', 'Enter a valid non-negative Free Delivery Threshold in BDT.'),
+      });
+      return;
+    }
     setSavingSettings(true);
     setFeedback(null);
     try {
@@ -253,9 +267,7 @@ export function SuperAdminControlCenterPanel({
           operation: 'update_branding_thresholds',
           patch: {
             bkashManualNumber,
-            freeDeliveryThresholdPoisha: takaToPoisha(
-              Number(freeDeliveryTaka) || 0
-            ),
+            freeDeliveryThresholdPoisha,
             globalEscrowHoldDays: Math.max(1, Number(escrowHoldDays) || 7),
             maintenanceMode,
             pathaoDefaultStoreName: pathaoDefaultStoreName.trim() || 'Panchabindu Store',
@@ -284,6 +296,11 @@ export function SuperAdminControlCenterPanel({
           text: data.errorBn ?? 'সেটিংস সংরক্ষণ ব্যর্থ।',
         });
       }
+    } catch {
+      setFeedback({
+        type: 'error',
+        text: t('সেটিংস সংরক্ষণে নেটওয়ার্ক ত্রুটি হয়েছে।', 'Network error while saving settings.'),
+      });
     } finally {
       setSavingSettings(false);
     }
@@ -324,6 +341,11 @@ export function SuperAdminControlCenterPanel({
           text: data.errorBn ?? 'ক্রেডেনশিয়াল আপডেট ব্যর্থ।',
         });
       }
+    } catch {
+      setFeedback({
+        type: 'error',
+        text: t('ক্রেডেনশিয়াল আপডেটে নেটওয়ার্ক ত্রুটি হয়েছে।', 'Network error while updating credential.'),
+      });
     } finally {
       setSavingCred(false);
       setCredentialAction(null);
@@ -353,6 +375,11 @@ export function SuperAdminControlCenterPanel({
       } else {
         setFeedback({ type: 'error', text: data.errorBn ?? 'ইমেইল সেটিংস সংরক্ষণ ব্যর্থ।' });
       }
+    } catch {
+      setFeedback({
+        type: 'error',
+        text: t('ইমেইল সেটিংস সংরক্ষণে নেটওয়ার্ক ত্রুটি হয়েছে।', 'Network error while saving email settings.'),
+      });
     } finally {
       setSavingEmailSettings(false);
     }
@@ -377,6 +404,11 @@ export function SuperAdminControlCenterPanel({
           text: [data.errorBn, data.errorEn].filter(Boolean).join(' — ') || 'টেস্ট ইমেইল ব্যর্থ।',
         });
       }
+    } catch {
+      setFeedback({
+        type: 'error',
+        text: t('টেস্ট ইমেইল পাঠাতে নেটওয়ার্ক ত্রুটি হয়েছে।', 'Network error while sending test email.'),
+      });
     } finally {
       setSendingTestEmail(false);
     }
@@ -404,6 +436,11 @@ export function SuperAdminControlCenterPanel({
       } else {
         setFeedback({ type: 'error', text: data.errorBn ?? 'Resend কী সংরক্ষণ ব্যর্থ।' });
       }
+    } catch {
+      setFeedback({
+        type: 'error',
+        text: t('Resend কী সংরক্ষণে নেটওয়ার্ক ত্রুটি হয়েছে।', 'Network error while saving Resend key.'),
+      });
     } finally {
       setSavingResendKey(false);
     }
@@ -904,6 +941,8 @@ export function SuperAdminControlCenterPanel({
                 <Input
                   label={t('ফ্রি ডেলিভারি থ্রেশহোল্ড (BDT)', 'Free Delivery Threshold (BDT)')}
                   type="number"
+                  min={0}
+                  step="0.01"
                   value={freeDeliveryTaka}
                   onChange={(e) => setFreeDeliveryTaka(e.target.value)}
                 />

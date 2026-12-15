@@ -26,6 +26,7 @@ import {
 import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import { formatPoishaToBdt } from '@/lib/money';
+import { poishaToExactTakaString, tryParseNonNegativeTakaToPoisha } from '@/lib/admin/money-input';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { localizedField } from '@/lib/i18n/ui-text';
 import {
@@ -247,8 +248,8 @@ export function OrderDetailsSheet({
   const [items, setItems] = React.useState<EditableOrderItem[]>([]);
 
   // Financial & Payment state
-  const [discountTaka, setDiscountTaka] = React.useState(0);
-  const [deliveryChargeTaka, setDeliveryChargeTaka] = React.useState(0);
+  const [discountTakaInput, setDiscountTakaInput] = React.useState('0');
+  const [deliveryChargeTakaInput, setDeliveryChargeTakaInput] = React.useState('0');
   const [paymentMethod, setPaymentMethod] = React.useState<PaymentMethod>('cod');
 
   // Courier, Tracking & Geo state
@@ -384,8 +385,8 @@ export function OrderDetailsSheet({
         : []
     );
 
-    setDiscountTaka(Math.round((order.discountPoisha ?? 0) / 100));
-    setDeliveryChargeTaka(Math.round((order.deliveryChargePoisha ?? 0) / 100));
+    setDiscountTakaInput(poishaToExactTakaString(order.discountPoisha ?? 0));
+    setDeliveryChargeTakaInput(poishaToExactTakaString(order.deliveryChargePoisha ?? 0));
     setPaymentMethod(
       order.paymentMethod === 'bkash_manual' ? 'bkash_manual' : 'cod'
     );
@@ -495,11 +496,8 @@ export function OrderDetailsSheet({
     [items, order?.subtotalPoisha]
   );
 
-  const liveDiscountPoisha = Math.max(0, Math.round((discountTaka || 0) * 100));
-  const liveDeliveryPoisha = Math.max(
-    0,
-    Math.round((deliveryChargeTaka || 0) * 100)
-  );
+  const liveDiscountPoisha = tryParseNonNegativeTakaToPoisha(discountTakaInput) ?? 0;
+  const liveDeliveryPoisha = tryParseNonNegativeTakaToPoisha(deliveryChargeTakaInput) ?? 0;
   const liveTotalPoisha = Math.max(
     0,
     liveSubtotalPoisha - liveDiscountPoisha + liveDeliveryPoisha
@@ -603,8 +601,10 @@ export function OrderDetailsSheet({
     );
   };
 
-  const handlePriceChange = (index: number, nextTaka: number) => {
-    const unitPoisha = Math.max(0, Math.round((nextTaka || 0) * 100));
+  const handlePriceChange = (index: number, nextTakaRaw: string) => {
+    const parsed = tryParseNonNegativeTakaToPoisha(nextTakaRaw);
+    if (parsed === null) return;
+    const unitPoisha = parsed;
     setItems((prev) =>
       prev.map((item, idx) =>
         idx === index
@@ -880,7 +880,6 @@ export function OrderDetailsSheet({
           operation: 'verify_advance',
           orderNo: order.orderNo,
           trxId: sub.trxId,
-          amountTaka: (sub.submittedAmountPoisha ?? 0) / 100,
           senderPhone: sub.senderPhone || order.customerPhone || undefined,
           reasonBn: bn
             ? `অর্ডার প্যানেল থেকে TrxID ${sub.trxId} যাচাই সম্পন্ন`
@@ -901,7 +900,7 @@ export function OrderDetailsSheet({
         setAdvanceFeedback(fb);
         if (data?.code === 'MAKER_CHECKER') {
           setAdvTrxId(sub.trxId);
-          setAdvAmountTaka(String((sub.submittedAmountPoisha ?? 0) / 100));
+          setAdvAmountTaka(poishaToExactTakaString(sub.submittedAmountPoisha ?? 0));
           setAdvSenderPhone(sub.senderPhone ?? '');
           setShowAddAdvance(true);
         }
@@ -1727,13 +1726,11 @@ export function OrderDetailsSheet({
                   </label>
                   <input
                     id="order-edit-discount"
-                    type="number"
-                    min={0}
+                    type="text"
+                    inputMode="decimal"
                     disabled={!canEditCoreOrder}
-                    value={discountTaka}
-                    onChange={(e) =>
-                      setDiscountTaka(Math.max(0, parseInt(e.target.value, 10) || 0))
-                    }
+                    value={discountTakaInput}
+                    onChange={(e) => setDiscountTakaInput(e.target.value)}
                     className="w-full min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-surface text-ink font-mono font-semibold text-xs disabled:opacity-60 focus:outline-none focus:border-ink"
                   />
                 </div>
@@ -1747,15 +1744,11 @@ export function OrderDetailsSheet({
                   </label>
                   <input
                     id="order-edit-delivery"
-                    type="number"
-                    min={0}
+                    type="text"
+                    inputMode="decimal"
                     disabled={!canEditCoreOrder}
-                    value={deliveryChargeTaka}
-                    onChange={(e) =>
-                      setDeliveryChargeTaka(
-                        Math.max(0, parseInt(e.target.value, 10) || 0)
-                      )
-                    }
+                    value={deliveryChargeTakaInput}
+                    onChange={(e) => setDeliveryChargeTakaInput(e.target.value)}
                     className="w-full min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-surface text-ink font-mono font-semibold text-xs disabled:opacity-60 focus:outline-none focus:border-ink"
                   />
                   {canEditCoreOrder && (
@@ -1768,7 +1761,7 @@ export function OrderDetailsSheet({
                         <button
                           key={preset.val}
                           type="button"
-                          onClick={() => setDeliveryChargeTaka(preset.val)}
+                          onClick={() => setDeliveryChargeTakaInput(String(preset.val))}
                           className="px-1.5 py-0.5 rounded-[var(--radius-sm)] border border-border bg-bg text-[10px] text-muted hover:text-ink hover:border-ink cursor-pointer"
                         >
                           {preset.label}
@@ -2227,7 +2220,7 @@ export function OrderDetailsSheet({
                                     onClick={() => {
                                       setAdvTrxId(sub.trxId);
                                       setAdvAmountTaka(
-                                        String((sub.submittedAmountPoisha ?? 0) / 100)
+                                        poishaToExactTakaString(sub.submittedAmountPoisha ?? 0)
                                       );
                                       setAdvSenderPhone(sub.senderPhone ?? '');
                                       setShowAddAdvance(true);
@@ -2248,7 +2241,7 @@ export function OrderDetailsSheet({
                                   onClick={() => {
                                     setAdvTrxId(sub.trxId);
                                     setAdvAmountTaka(
-                                      String((sub.submittedAmountPoisha ?? 0) / 100)
+                                      poishaToExactTakaString(sub.submittedAmountPoisha ?? 0)
                                     );
                                     setAdvSenderPhone(sub.senderPhone ?? '');
                                     setShowAddAdvance(true);
@@ -3073,16 +3066,11 @@ export function OrderDetailsSheet({
                         </label>
                         <input
                           id={`details-item-price-${idx}`}
-                          type="number"
-                          min={0}
+                          type="text"
+                          inputMode="decimal"
                           disabled={!canEditCoreOrder}
-                          value={Math.round(item.unitSalePricePoisha / 100)}
-                          onChange={(e) =>
-                            handlePriceChange(
-                              idx,
-                              parseInt(e.target.value, 10) || 0
-                            )
-                          }
+                          value={poishaToExactTakaString(item.unitSalePricePoisha)}
+                          onChange={(e) => handlePriceChange(idx, e.target.value)}
                           className="w-full min-h-[32px] px-2 py-1 border border-border rounded-[var(--radius-sm)] bg-bg font-mono font-semibold text-xs disabled:opacity-60"
                         />
                       </div>

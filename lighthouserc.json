@@ -1,0 +1,16 @@
+{
+  "ci": {
+    "collect": {
+      "startServerCommand": "node server.ts",
+      "startServerReadyPattern": "Server listening",
+      "startServerReadyTimeout": 30000,
+      "url": [
+        "http://127.0.0.1:3000/"
+      ],
+      "numberOfRuns": 1,
+      "settings": {
+        "chromeFlags": "--headless=new --no-sandbox"
+      }
+    }
+  }
+}

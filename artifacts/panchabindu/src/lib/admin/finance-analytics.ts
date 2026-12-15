@@ -51,6 +51,7 @@ export interface CashflowPipelineModel {
   vendorPendingPoisha: Poisha;
   vendorLockedPoisha: Poisha;
   vendorAvailablePoisha: Poisha;
+  vendorPayoutHoldPoisha: Poisha;
   totalEscrowOwedPoisha: Poisha;
   vendorDisbursedPoisha: Poisha;
   ownLiquidCashPoisha: Poisha;
@@ -79,6 +80,7 @@ export function buildCashflowPipeline(
     moneyMapPnl?.vendorAvailablePoisha ??
     executiveAccounting?.totalVendorAvailableLiabilityPoisha ??
     0;
+  const vendorPayoutHoldPoisha = moneyMapPnl?.vendorPayoutHoldPoisha ?? 0;
   const vendorDisbursedPoisha =
     executiveAccounting?.totalVendorPaidDisbursedPoisha ?? 0;
   const cashCollectedAndRemittedPoisha =
@@ -87,10 +89,12 @@ export function buildCashflowPipeline(
       0,
       (moneyMapPnl?.estimatedOwnLiquidCashPoisha ?? 0) +
         vendorLockedPoisha +
-        vendorAvailablePoisha,
+        vendorAvailablePoisha +
+        vendorPayoutHoldPoisha,
     );
   const ownLiquidCashPoisha = moneyMapPnl?.estimatedOwnLiquidCashPoisha ?? 0;
-  const totalEscrowOwedPoisha = vendorLockedPoisha + vendorAvailablePoisha;
+  const totalEscrowOwedPoisha =
+    vendorLockedPoisha + vendorAvailablePoisha + vendorPayoutHoldPoisha;
   const totalCourierPipelinePoisha =
     inTransitCodPoisha + deliveredUnsettledCodPoisha;
 
@@ -126,6 +130,7 @@ export function buildCashflowPipeline(
     vendorPendingPoisha,
     vendorLockedPoisha,
     vendorAvailablePoisha,
+    vendorPayoutHoldPoisha,
     totalEscrowOwedPoisha,
     vendorDisbursedPoisha,
     ownLiquidCashPoisha,

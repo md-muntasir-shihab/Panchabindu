@@ -36,6 +36,10 @@ import {
 } from './phase4b-service';
 import { computeFinancialMoneyMapAndPnl, readPhase4CStore } from './phase4c-service';
 import { getStorefrontConfig } from '../storefront/storefront-config';
+import {
+  postCustomerRefundDisbursedJournal,
+  postEscrowMaturityReleaseJournal,
+} from '../finance/phase4-general-ledger-engine';
 
 // ============================================================================
 // 1. INTERFACES & DATA STRUCTURES (PHASE 7 — MODULE T)
@@ -1338,6 +1342,16 @@ export function promoteMaturedEscrowEntriesBatch(
 
   writePhase4BStore(p4b);
 
+  for (const { source: lockedEntry, amountPoisha } of eligibleLocked) {
+    postEscrowMaturityReleaseJournal({
+      orderNo: lockedEntry.orderNo ?? lockedEntry.id,
+      vendorId: lockedEntry.vendorId,
+      amountPoisha,
+      actorUsername: ctx.username,
+      idempotencyKey: `gl-escrow-mat-${lockedEntry.id}`,
+    });
+  }
+
   const batch: EscrowMaturityBatchRecord = {
     batchId: `MAT-${crypto.randomUUID()}`,
     promotedEntriesCount: eligibleLocked.length,
@@ -1396,6 +1410,11 @@ export function computeExecutiveAccountingSummary(
   const grossPlatformCommissionEarnedPoisha = totalDeliveredGrossRevenuePoisha - (pnl.totalSupplierPayablePoisha ?? 0);
   const totalPromoAndFlashSubsidyPoisha = pnl.totalPromoDiscountPoisha ?? 0;
 
+  const p7 = readPhase7Store();
+  const totalRefundedPoisha = (p7.customerRefunds ?? [])
+    .filter((r) => r.status === 'approved_paid')
+    .reduce((acc, r) => acc + r.refundAmountPoisha, 0);
+
   for (const ord of erp.orders) {
     totalCashRemittedAndAdvancePoisha += ord.advancePaidPoisha;
   }
@@ -1403,6 +1422,12 @@ export function computeExecutiveAccountingSummary(
   for (const rem of p4b.courierRemittanceLedger) {
     totalCashRemittedAndAdvancePoisha += rem.remittedAmountPoisha;
   }
+
+  // Net disbursed customer refunds so refunded advances never inflate cash received (REG-011).
+  totalCashRemittedAndAdvancePoisha = Math.max(
+    0,
+    totalCashRemittedAndAdvancePoisha - totalRefundedPoisha
+  );
 
   const totalVendorPendingLiabilityPoisha = pnl.vendorPendingPoisha;
   const totalVendorLockedLiabilityPoisha = pnl.vendorLockedPoisha;
@@ -1431,9 +1456,9 @@ export function computeExecutiveAccountingSummary(
       methodNameBn: 'বিকাশ ক্যাশআউট / এজেন্ট পেআউট (১.৮৫%)',
       feeRateBp: 185,
       sample10kPayoutGrossPoisha: sample10kPoisha,
-      sample10kFeeDeductedPoisha: Math.round((sample10kPoisha * 185) / 10000),
+      sample10kFeeDeductedPoisha: applyBasisPointsHalfUp(sample10kPoisha, 185),
       sample10kNetReceivedPoisha:
-        sample10kPoisha - Math.round((sample10kPoisha * 185) / 10000),
+        sample10kPoisha - applyBasisPointsHalfUp(sample10kPoisha, 185),
     },
     {
       methodNameBn: 'ব্যাংক EFT / BEFTN ট্রান্সফার (০% চার্জ)',
@@ -1816,9 +1841,42 @@ export function createLedgerReversalRequest(
       errorBn: 'মূল লেজার এন্ট্রি খুঁজে পাওয়া যায়নি।',
     };
   }
+  // Payout lifecycle movements cannot be altered via ledger reversal (REG-036).
+  if (['PAYOUT_HOLD', 'PAYOUT_HOLD_RELEASE', 'PAYOUT_DISBURSED'].includes(orig.entryType)) {
+    return {
+      success: false,
+      errorBn: 'পেআউট হোল্ড বা পরিশোধ এন্ট্রি রিভার্সাল ফর্ম দিয়ে পরিবর্তন করা যাবে না।',
+    };
+  }
+  if (
+    (store.ledgerReversals ?? []).some(
+      (r) =>
+        r.originalLedgerEntryId === orig.id &&
+        r.status === 'pending_checker_approval'
+    )
+  ) {
+    return {
+      success: false,
+      errorBn: 'এই লেজার এন্ট্রির জন্য একটি রিভার্সাল অনুরোধ ইতিমধ্যে অনুমোদনের অপেক্ষায় রয়েছে।',
+    };
+  }
 
   const vendor = p4b.vendors.find((v) => v.vendorId === orig.vendorId);
-  const origAbs = Math.abs(orig.amountPoisha);
+  // Preserve signed effective amount across any prior approved reversals (REG-036).
+  const priorApprovedDelta = (store.ledgerReversals ?? [])
+    .filter(
+      (r) =>
+        r.originalLedgerEntryId === orig.id && r.status === 'approved_posted'
+    )
+    .reduce((sum, r) => sum + (r.correctedCreditPoisha - r.originalAmountPoisha), 0);
+  const effectiveOriginalPoisha = orig.amountPoisha + priorApprovedDelta;
+  if (input.correctedCreditPoisha === effectiveOriginalPoisha) {
+    return {
+      success: false,
+      errorBn: 'সংশোধিত পরিমাণ বর্তমান কার্যকর লেজার ব্যালেন্সের সমান — ডুপ্লিকেট রিভার্সাল প্রয়োজন নেই।',
+    };
+  }
+  const origAbs = Math.abs(effectiveOriginalPoisha);
 
   const reversal: LedgerReversalRequestRecord = {
     reversalId: `rev-${Date.now()}-${cryptoRandomInt(100, 999)}`,
@@ -1828,7 +1886,7 @@ export function createLedgerReversalRequest(
     vendorCode: orig.vendorCode,
     vendorNameBn: vendor?.businessNameBn ?? 'কনসাইনমেন্ট ভেন্ডর',
     orderNo: orig.orderNo,
-    originalAmountPoisha: origAbs,
+    originalAmountPoisha: effectiveOriginalPoisha,
     reversalDebitPoisha: origAbs,
     reversalCreditPoisha: origAbs,
     correctedCreditPoisha: input.correctedCreditPoisha,
@@ -1888,7 +1946,6 @@ export function resolveLedgerReversalRequest(
 
   const p4b = readPhase4BStore();
   const store = readPhase7Store();
-  const adminStore = readAdminStore();
 
   const rev = (store.ledgerReversals ?? []).find(
     (r) => r.reversalId === input.reversalId
@@ -1906,11 +1963,14 @@ export function resolveLedgerReversalRequest(
     };
   }
 
-  // Maker-Checker Separation of Duties Rule:
-  // Creator cannot self-approve unless Super Admin explicitly invokes 2FA Emergency Override with mandatory reason
-  const isSelfApproval = rev.createdByUsername === ctx.username;
+  // Maker-Checker Separation of Duties Rule (case-insensitive + replay-guarded TOTP, REG-036 / BE-001):
+  // Creator cannot self-approve unless Super Admin explicitly invokes 2FA Emergency Override with mandatory reason.
+  const isSelfApproval =
+    rev.createdByUsername.trim().toLowerCase() === ctx.username.trim().toLowerCase();
   if (isSelfApproval && input.decision === 'approve') {
-    const totpCheck = verifyAdminActorTotp(ctx.userId, input.totpCode ?? '');
+    const totpCheck = verifyAdminActorTotp(ctx.userId, input.totpCode ?? '', {
+      enforceReplayGuard: true,
+    });
     if (
       ctx.roleSlug !== 'super_admin' ||
       !input.emergencySelfApprovalOverride ||
@@ -1929,12 +1989,17 @@ export function resolveLedgerReversalRequest(
     rev.emergencyOverrideReasonBn = input.emergencyOverrideReasonBn.trim();
   }
 
+  // Read adminStore AFTER verifyAdminActorTotp so consumed TOTP step / backup codes are never overwritten (BE-001).
+  const adminStore = readAdminStore();
+
   const nowIso = new Date().toISOString();
   rev.status = input.decision === 'approve' ? 'approved_posted' : 'rejected';
   rev.approvedByUsername = ctx.username;
   rev.resolvedAt = nowIso;
 
   if (input.decision === 'approve') {
+    const origEntry = p4b.vendorLedger.find((e) => e.id === rev.originalLedgerEntryId);
+    const targetBucket = origEntry?.escrowBucket ?? 'available';
     const netDiffPoisha = rev.correctedCreditPoisha - rev.originalAmountPoisha;
     if (netDiffPoisha !== 0) {
       p4b.vendorLedger.unshift({
@@ -1944,7 +2009,7 @@ export function resolveLedgerReversalRequest(
         orderNo: rev.orderNo,
         orderItemId: null,
         entryType: netDiffPoisha < 0 ? 'MANUAL_ADJUSTMENT' : 'EARNING_MATURED',
-        escrowBucket: 'available',
+        escrowBucket: targetBucket,
         amountPoisha: netDiffPoisha,
         deliveredAt: nowIso,
         maturesAt: nowIso,
@@ -1991,11 +2056,29 @@ function validateCustomerRefund(
   const remittedGross = courier.courierRemittanceLedger
     .filter((entry) => !entry.isStandalone && entry.orderNo === order.orderNo)
     .reduce((sum, entry) => sum + entry.remittedAmountPoisha + entry.courierFeeDeductedPoisha, 0);
-  const wasDelivered = order.status === 'delivered' || order.paymentStatus === 'remitted' ||
-    (courier.manualCourierParcels ?? []).some((parcel) => parcel.orderNo === order.orderNo &&
-      (parcel.status === 'delivered' || parcel.status === 'settled'));
+  const phase3Transitions =
+    readLocalJsonStore<{
+      transitionHistory?: Array<{ orderNo: string; toOrderStatus: string; fromOrderStatus: string }>;
+    }>(path.join(process.cwd(), '.data', 'erp-phase3-store.json'), {
+      optionalArrays: ['transitionHistory'],
+    })?.transitionHistory ?? [];
+  const wasEverDelivered =
+    order.status === 'delivered' ||
+    order.paymentStatus === 'remitted' ||
+    (courier.manualCourierParcels ?? []).some(
+      (parcel) =>
+        parcel.orderNo === order.orderNo &&
+        (parcel.status === 'delivered' || parcel.status === 'settled')
+    ) ||
+    (order.status === 'returned' &&
+      (courier.returnResolutions.some((res) => res.orderNo === order.orderNo) ||
+        phase3Transitions.some(
+          (t) =>
+            t.orderNo === order.orderNo &&
+            (t.toOrderStatus === 'delivered' || t.fromOrderStatus === 'delivered')
+        )));
   const collectedPoisha = Math.min(order.totalPayablePoisha,
-    order.advancePaidPoisha + Math.max(remittedGross, wasDelivered ? order.codCollectablePoisha : 0));
+    order.advancePaidPoisha + Math.max(remittedGross, wasEverDelivered ? order.codCollectablePoisha : 0));
   if (!Number.isSafeInteger(input.refundAmountPoisha) || input.refundAmountPoisha < 100) {
     return { collectedPoisha, errorBn: 'রিফান্ড নিরাপদ পূর্ণসংখ্যা পয়সা এবং কমপক্ষে ১ টাকা হতে হবে।' };
   }
@@ -2073,13 +2156,20 @@ export function executeCustomerRefundWorkflow(
 
   const validation = validateCustomerRefund(ord, input, store.customerRefunds ?? []);
   if (validation.errorBn) return { success: false, errorBn: validation.errorBn };
+  const trimmedReason = input.reasonBn?.trim() ?? '';
+  if (trimmedReason.length < 5) {
+    return { success: false, errorBn: 'রিফান্ডের সুনির্দিষ্ট কারণ (কমপক্ষে ৫ অক্ষর) উল্লেখ করা আবশ্যক।' };
+  }
   const clawback = 0;
   const platformSubsidy = Math.max(0, input.refundAmountPoisha - clawback);
   const nowIso = new Date().toISOString();
 
-  // Maker-Checker Separation for Customer Refund:
-  // A refund request initiated by a non-super-admin starts as 'pending_approval' until a different checker resolves it.
-  // Super Admin can execute directly as emergency/authorized settlement or resolve a pending refund via resolveCustomerRefundRequest.
+  // Maker-Checker Separation for Customer Refund (REG-038):
+  // Non-super-admin always creates 'pending_approval'. Super-admin with explicit
+  // emergencySelfApprovalOverride: false also creates 'pending_approval'; direct
+  // super-admin execution requires an audited reason (>= 5 chars) and records override metadata.
+  const directSuperAdminSettlement =
+    ctx.roleSlug === 'super_admin' && input.emergencySelfApprovalOverride !== false;
   const refund: CustomerRefundExecutionRecord = {
     refundId: `ref-${Date.now()}-${cryptoRandomInt(100, 999)}`,
     refundCode: `REF-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${cryptoRandomInt(100, 999)}`,
@@ -2091,12 +2181,12 @@ export function executeCustomerRefundWorkflow(
     vendorClawbackPoisha: clawback,
     platformSubsidyPoisha: platformSubsidy,
     refundTrxId: input.refundTrxId.trim().toUpperCase(),
-    reasonBn: input.reasonBn.trim(),
-    status: ctx.roleSlug === 'super_admin' ? 'approved_paid' : 'pending_approval',
+    reasonBn: trimmedReason,
+    status: directSuperAdminSettlement ? 'approved_paid' : 'pending_approval',
     requestedByUsername: ctx.username,
-    approvedByUsername: ctx.roleSlug === 'super_admin' ? ctx.username : null,
+    approvedByUsername: directSuperAdminSettlement ? ctx.username : null,
     createdAt: nowIso,
-    resolvedAt: ctx.roleSlug === 'super_admin' ? nowIso : null,
+    resolvedAt: directSuperAdminSettlement ? nowIso : null,
   };
 
   if (refund.status === 'approved_paid') {
@@ -2107,6 +2197,17 @@ export function executeCustomerRefundWorkflow(
       ord.paymentStatus = 'refunded';
       writeErpState(erp);
     }
+    postCustomerRefundDisbursedJournal({
+      refundId: refund.refundId,
+      orderNo: ord.orderNo,
+      refundAmountPoisha: refund.refundAmountPoisha,
+      refundTrxId: refund.refundTrxId ?? refund.refundCode,
+      makerUsername: ctx.username,
+      checkerUsername: ctx.username,
+      reasonBn: input.emergencyOverrideReasonBn?.trim() || trimmedReason,
+      selfApprovalOverride: true,
+      selfApprovalOverrideReasonBn: input.emergencyOverrideReasonBn?.trim() || trimmedReason,
+    });
   }
 
   store.customerRefunds = [refund, ...(store.customerRefunds ?? [])];
@@ -2125,6 +2226,10 @@ export function executeCustomerRefundWorkflow(
       refundAmountPoisha: refund.refundAmountPoisha,
       refundTrxId: refund.refundTrxId,
       status: refund.status,
+      selfApprovalOverride: directSuperAdminSettlement,
+      overrideReasonBn: directSuperAdminSettlement
+        ? input.emergencyOverrideReasonBn?.trim() || trimmedReason
+        : null,
     },
   });
   writeAdminStore(adminStore);
@@ -2137,6 +2242,7 @@ export function resolveCustomerRefundRequest(
   input: {
     refundId: string;
     decision: 'approve' | 'reject';
+    refundTrxId?: string;
     emergencySelfApprovalOverride?: boolean;
     emergencyOverrideReasonBn?: string;
   }
@@ -2183,8 +2289,15 @@ export function resolveCustomerRefundRequest(
   const ord = erp.orders.find((order) => order.orderNo === refund.orderNo);
   if (input.decision === 'approve') {
     if (!ord) return { success: false, errorBn: 'অর্ডার খুঁজে পাওয়া যায়নি; রিফান্ড অপরিবর্তিত আছে।' };
-    const validation = validateCustomerRefund(ord, refund, store.customerRefunds ?? [], refund.refundId);
+    const effectiveTrxId = input.refundTrxId?.trim().toUpperCase() || refund.refundTrxId;
+    const validation = validateCustomerRefund(
+      ord,
+      { ...refund, refundTrxId: effectiveTrxId },
+      store.customerRefunds ?? [],
+      refund.refundId
+    );
     if (validation.errorBn) return { success: false, errorBn: validation.errorBn };
+    if (effectiveTrxId) refund.refundTrxId = effectiveTrxId;
     const paidBefore = (store.customerRefunds ?? [])
       .filter((entry) => entry.orderNo === ord.orderNo && entry.status === 'approved_paid')
       .reduce((sum, entry) => sum + entry.refundAmountPoisha, 0);
@@ -2192,6 +2305,17 @@ export function resolveCustomerRefundRequest(
       ord.paymentStatus = 'refunded';
       writeErpState(erp);
     }
+    postCustomerRefundDisbursedJournal({
+      refundId: refund.refundId,
+      orderNo: ord.orderNo,
+      refundAmountPoisha: refund.refundAmountPoisha,
+      refundTrxId: refund.refundTrxId ?? refund.refundCode,
+      makerUsername: refund.requestedByUsername,
+      checkerUsername: ctx.username,
+      reasonBn: refund.reasonBn,
+      selfApprovalOverride: input.emergencySelfApprovalOverride,
+      selfApprovalOverrideReasonBn: input.emergencyOverrideReasonBn,
+    });
   }
   const nowIso = new Date().toISOString();
   refund.status = input.decision === 'approve' ? 'approved_paid' : 'rejected';

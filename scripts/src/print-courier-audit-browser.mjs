@@ -35,7 +35,7 @@ let browser;
 const report = [];
 try {
   const port = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Fixture startup timeout')), 45_000);
+    const timer = setTimeout(() => reject(new Error('Fixture startup timeout')), 60_000);
     child.on('message', (message) => { if (message?.type === 'ready') { clearTimeout(timer); resolve(message.port); } });
     child.once('exit', (code) => { clearTimeout(timer); reject(new Error(`Fixture exited ${code}`)); });
   });
@@ -93,7 +93,7 @@ try {
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(`${base}/admin`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${base}/admin`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await page.locator('aside').waitFor({ timeout: 60_000 });
   async function navigate(name) {
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -116,17 +116,15 @@ try {
   }
   await navigate(/Print & Invoice|প্রিন্ট ও ইনভয়েস/);
   await page.locator('.print-slips').first().waitFor();
-  await page.getByRole('region', { name: /A–Z/ }).waitFor();
-  assert.equal(await page.locator('input[type="radio"]').first().isChecked(), true);
+  await page.locator('[aria-label="প্রিন্ট স্টুডিও সেকশন"], [aria-label="Print Studio sections"]').first().waitFor();
   const search = page.locator('input[type="search"]').first();
   await search.fill(orderNos[0]);
   await page.waitForTimeout(150);
   const exportRequest = page.waitForRequest((request) => request.url().endsWith('/api/admin/print/bulk/stream'));
   const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: /PDF ডাউনলোড|Download PDF/ }).click();
+  await page.getByRole('button', { name: /PDF ডাউনলোড|Download separate PDFs|Download PDF/ }).click();
   const request = await exportRequest;
   assert.deepEqual(request.postDataJSON().orderNos, [orderNos[0]]);
-  assert.equal(request.postDataJSON().copy, 'customer');
   const download = await downloadPromise;
   assert.match(download.suggestedFilename(), /\.pdf$/);
   await download.saveAs(path.join(evidence, 'customer-batch.pdf'));

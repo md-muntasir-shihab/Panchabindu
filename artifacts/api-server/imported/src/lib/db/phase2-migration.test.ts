@@ -159,6 +159,10 @@ describe('Phase 2 — Database Source of Truth, RLS Coverage & JSON-to-Supabase 
     assert.equal(audit.publicSafeSiteSettingsViewPresent, true);
     assert.equal(audit.allSecurityDefinerFunctionsHaveSafeSearchPath, true);
     assert.equal(audit.storageBucketsConfigured, true);
+    assert.equal(Object.keys(audit.migrationChecksums).length, audit.diskMigrationFiles.length);
+    for (const file of audit.diskMigrationFiles) {
+      assert.match(audit.migrationChecksums[file] ?? '', /^[0-9a-f]{64}$/, `Expected SHA-256 checksum for ${file}`);
+    }
   });
 
   it('4. strips internal ERP commission, escrow hold, min payout, packaging cost, and risk settings from public site_settings DTO (5.5)', () => {

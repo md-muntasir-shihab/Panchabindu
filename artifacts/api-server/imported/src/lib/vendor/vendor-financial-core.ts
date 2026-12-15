@@ -16,6 +16,7 @@ export interface VendorFinancialTotals {
   totalEarnedPoisha: Poisha;
   totalPaidPoisha: Poisha;
   unpaidHeldPayoutsPoisha: Poisha;
+  orphanedHoldPoisha?: Poisha;
   totalOwedPoisha: Poisha;
 }
 
@@ -71,6 +72,24 @@ export function computeVendorFinancialTotals(params: {
 
   const unpaidHeldPayoutsPoisha = balance.payoutHoldPoisha;
 
+  // Orphaned PAYOUT_HOLD debits (unmatched to any open/settled payout) reduce
+  // availablePoisha in the ledger without entering balance.payoutHoldPoisha.
+  // Surface them and include them in totalOwedPoisha so liability is never
+  // silently understated (REG-003; historical records are not rewritten).
+  const totalHoldDebits = entries
+    .filter((entry) => entry.entryType === 'PAYOUT_HOLD')
+    .reduce((sum, entry) => sum + Math.abs(entry.amountPoisha), 0);
+  const totalHoldReleases = entries
+    .filter((entry) => entry.entryType === 'PAYOUT_HOLD_RELEASE')
+    .reduce((sum, entry) => sum + Math.abs(entry.amountPoisha), 0);
+  const settledRequestedPayouts = payouts
+    .filter((payout) => payout.status === 'paid' && (payout as { entryType?: string }).entryType !== 'direct_settlement')
+    .reduce((sum, payout) => sum + payout.requestedAmountPoisha, 0);
+  const orphanedHoldPoisha = Math.max(
+    0,
+    totalHoldDebits - totalHoldReleases - settledRequestedPayouts - unpaidHeldPayoutsPoisha
+  );
+
   // balance.availablePoisha already accounts for negative POST_PAYOUT_CLAWBACK
   // entries, so clawbackDebtPoisha is never subtracted a second time.
   const totalOwedPoisha = Math.max(
@@ -78,13 +97,15 @@ export function computeVendorFinancialTotals(params: {
     balance.pendingPoisha +
       balance.lockedPoisha +
       balance.availablePoisha +
-      unpaidHeldPayoutsPoisha
+      unpaidHeldPayoutsPoisha +
+      orphanedHoldPoisha
   );
 
   return {
     totalEarnedPoisha,
     totalPaidPoisha,
     unpaidHeldPayoutsPoisha,
+    orphanedHoldPoisha,
     totalOwedPoisha,
   };
 }

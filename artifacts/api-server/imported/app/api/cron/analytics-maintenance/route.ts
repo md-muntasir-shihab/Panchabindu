@@ -9,6 +9,7 @@
  * Auth: `Authorization: Bearer $CRON_SECRET`. Fails closed in production when the secret
  * is missing, so an unconfigured deployment cannot be triggered by strangers.
  */
+import crypto from 'node:crypto';
 import { backendRoute } from '@/src/lib/db/backend-route';
 import { ApiRequest, ApiResponse } from '@/src/lib/http';
 import { readPhase6Store, writePhase6Store } from '@/src/lib/admin/phase6-service';
@@ -37,7 +38,12 @@ interface MaintenanceResult {
 
 export const GET = backendRoute(async (request: ApiRequest) => {
   const secret = process.env.CRON_SECRET?.trim();
-  const authorized = Boolean(secret) && request.headers.get('authorization')?.trim() === `Bearer ${secret}`;
+  const provided = request.headers.get('authorization')?.trim() ?? '';
+  const expected = secret ? `Bearer ${secret}` : '';
+  const authorized =
+    Boolean(secret) &&
+    Buffer.byteLength(provided, 'utf8') === Buffer.byteLength(expected, 'utf8') &&
+    crypto.timingSafeEqual(Buffer.from(provided, 'utf8'), Buffer.from(expected, 'utf8'));
   if (!authorized) {
     return ApiResponse.json(
       {

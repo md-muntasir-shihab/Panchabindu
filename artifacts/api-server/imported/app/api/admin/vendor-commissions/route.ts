@@ -6,7 +6,7 @@ import {
   verifyAdminSessionToken,
 } from '@/src/lib/security/crypto-session';
 import { getActorSecurityContext } from '@/src/lib/admin/phase4a-service';
-import type { ActorSecurityContext } from '@/src/types/permissions';
+import { canAccessAdminWorkspace, type ActorSecurityContext } from '@/src/types/permissions';
 import { getAdminVendorCommissionHistory } from '@/src/lib/vendor/vendor-commission-service';
 import type { CommissionEscrowStage } from '@/src/lib/vendor/vendor-commission-core';
 
@@ -38,7 +38,7 @@ function sessionActor(
   if (!actor) {
     return { actor: null, status: 401, errorBn: 'অ্যাকাউন্ট নিষ্ক্রিয় অথবা পাওয়া যায়নি।' };
   }
-  if (actor.roleSlug !== 'super_admin') {
+  if (!canAccessAdminWorkspace(actor) || actor.roleSlug !== 'super_admin') {
     return {
       actor: null,
       status: 403,

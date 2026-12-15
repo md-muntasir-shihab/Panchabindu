@@ -16,6 +16,8 @@ const username = 'sandbox_fixture_owner';
 const password = randomBytes(24).toString('hex');
 let fixture, child, base;
 const fixturePasswords = new Map();
+const resolvedChromiumExecutable =
+  process.env.CHROMIUM_PATH || (fs.existsSync('/repl/tools/bin/chromium') ? '/repl/tools/bin/chromium' : undefined);
 
 // Open the owning accordion before using a sidebar page link.
 async function openAdminNavItem(item) {
@@ -236,7 +238,7 @@ test('admin settings panels distinguish failed checks and ignore a late role res
 
 test('isolated admin and vendor screens make authenticator codes optional', { timeout: 90_000 }, async () => {
   const browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH || '/repl/tools/bin/chromium',
+    ...(resolvedChromiumExecutable ? { executablePath: resolvedChromiumExecutable } : {}),
     headless: true,
     args: ['--no-sandbox'],
     env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture },
@@ -267,7 +269,7 @@ test('isolated admin and vendor screens make authenticator codes optional', { ti
 
 
 test('vendor support and statement work in an isolated browser on mobile and desktop', { timeout: 90_000 }, async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/repl/tools/bin/chromium', headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
+  const browser = await chromium.launch({ ...(resolvedChromiumExecutable ? { executablePath: resolvedChromiumExecutable } : {}), headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
   try {
     for (const width of [375, 1280]) {
       const context = await browser.newContext({ viewport: { width, height: 800 } });
@@ -302,7 +304,7 @@ test('vendor support and statement work in an isolated browser on mobile and des
 });
 
 test('guest checkout address selection and order submission use isolated fixture data', { timeout: 90_000 }, async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/repl/tools/bin/chromium', headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
+  const browser = await chromium.launch({ ...(resolvedChromiumExecutable ? { executablePath: resolvedChromiumExecutable } : {}), headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     const errors = []; page.on('pageerror', error => errors.push(error.message));
@@ -334,7 +336,7 @@ test('guest checkout address selection and order submission use isolated fixture
 });
 
 test('admin browser login, reload and logout render without errors', { timeout: 60_000 }, async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/repl/tools/bin/chromium', headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
+  const browser = await chromium.launch({ ...(resolvedChromiumExecutable ? { executablePath: resolvedChromiumExecutable } : {}), headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     const errors = []; page.on('pageerror', error => errors.push(error.message));
@@ -388,7 +390,7 @@ test('admin browser login, reload and logout render without errors', { timeout: 
 });
 
 test('dashboard shows role-scoped status counts and opens matching order filters on mobile and desktop', { timeout: 90_000 }, async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/repl/tools/bin/chromium', headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
+  const browser = await chromium.launch({ ...(resolvedChromiumExecutable ? { executablePath: resolvedChromiumExecutable } : {}), headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
   try {
     for (const width of [375, 1280]) {
       const context = await browser.newContext({ viewport: { width, height: 844 } });
@@ -430,7 +432,7 @@ test('dashboard shows role-scoped status counts and opens matching order filters
 });
 
 test('courier receivables distinguish recorded COD from unverified historical payments', { timeout: 90_000 }, async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/repl/tools/bin/chromium', headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
+  const browser = await chromium.launch({ ...(resolvedChromiumExecutable ? { executablePath: resolvedChromiumExecutable } : {}), headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
   try {
     for (const width of [375, 1280]) {
       const context = await browser.newContext({ viewport: { width, height: 844 } });
@@ -472,7 +474,7 @@ test('courier receivables distinguish recorded COD from unverified historical pa
 });
 
 test('customer account registration, signed-in checkout and order details work on mobile and desktop', { timeout: 90_000 }, async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/repl/tools/bin/chromium', headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
+  const browser = await chromium.launch({ ...(resolvedChromiumExecutable ? { executablePath: resolvedChromiumExecutable } : {}), headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
   try {
     for (const width of [375, 1280]) {
       const context = await browser.newContext({ viewport: { width, height: 844 } });
@@ -555,7 +557,7 @@ test('customer account registration, signed-in checkout and order details work o
 });
 
 test('mobile storefront uses bottom navigation without a sidebar and keeps tablet navigation', { timeout: 90_000 }, async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/repl/tools/bin/chromium', headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
+  const browser = await chromium.launch({ ...(resolvedChromiumExecutable ? { executablePath: resolvedChromiumExecutable } : {}), headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
   try {
     for (const width of [320, 375, 767]) {
       const context = await browser.newContext({ viewport: { width, height: 812 } });
@@ -603,7 +605,7 @@ test('mobile storefront uses bottom navigation without a sidebar and keeps table
 });
 
 test('storefront safe-area layout keeps controls visible across mobile, landscape, tablet and desktop', { timeout: 120_000 }, async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/repl/tools/bin/chromium', headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
+  const browser = await chromium.launch({ ...(resolvedChromiumExecutable ? { executablePath: resolvedChromiumExecutable } : {}), headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
   try {
     for (const [width, height, inset] of [[320, 700, 18], [375, 812, 24], [844, 390, 24], [768, 1024, 18], [1024, 768, 0], [1440, 900, 0]]) {
       const context = await browser.newContext({ viewport: { width, height } });
@@ -682,7 +684,7 @@ test('storefront safe-area layout keeps controls visible across mobile, landscap
 });
 
 test('print preview fits one A4 or thermal page without leaking internal data to customer copies', { timeout: 90_000 }, async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/repl/tools/bin/chromium', headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
+  const browser = await chromium.launch({ ...(resolvedChromiumExecutable ? { executablePath: resolvedChromiumExecutable } : {}), headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await context.addInitScript(() => { window.print = () => { document.body.dataset.printInvoked = 'yes'; }; });
@@ -769,7 +771,7 @@ test('print preview fits one A4 or thermal page without leaking internal data to
 });
 
 test('admin pages and navigation remain usable at mobile, tablet and desktop widths', { timeout: 180_000 }, async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/repl/tools/bin/chromium', headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
+  const browser = await chromium.launch({ ...(resolvedChromiumExecutable ? { executablePath: resolvedChromiumExecutable } : {}), headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
   try {
     for (const width of [320, 375, 768, 1280]) {
       const context = await browser.newContext({ viewport: { width, height: 800 } });
@@ -811,7 +813,7 @@ test('admin pages and navigation remain usable at mobile, tablet and desktop wid
 });
 
 test('small-screen admin catalog, payout filters, print and portal tabs stay reachable', { timeout: 90_000 }, async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/repl/tools/bin/chromium', headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
+  const browser = await chromium.launch({ ...(resolvedChromiumExecutable ? { executablePath: resolvedChromiumExecutable } : {}), headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
   try {
     const page = await browser.newPage({ viewport: { width: 320, height: 780 } });
     const errors = []; page.on('pageerror', e => errors.push(e.message));
@@ -863,7 +865,7 @@ test('small-screen admin catalog, payout filters, print and portal tabs stay rea
 });
 
 test('admin nested mobile views audit', { timeout: 120_000 }, async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/repl/tools/bin/chromium', headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
+  const browser = await chromium.launch({ ...(resolvedChromiumExecutable ? { executablePath: resolvedChromiumExecutable } : {}), headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
   try {
     const page = await browser.newPage({ viewport: { width: 320, height: 780 } });
     const errors = []; page.on('pageerror', e => errors.push(e.message));
@@ -909,7 +911,7 @@ test('admin nested mobile views audit', { timeout: 120_000 }, async () => {
 });
 
 test('admin navigation groups expand, route and support keyboard and mobile', { timeout: 90_000 }, async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/repl/tools/bin/chromium', headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
+  const browser = await chromium.launch({ ...(resolvedChromiumExecutable ? { executablePath: resolvedChromiumExecutable } : {}), headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
   try {
     for (const width of [375, 1280]) {
       const page = await browser.newPage({ viewport: { width, height: 800 } });
@@ -971,7 +973,7 @@ test('admin navigation groups expand, route and support keyboard and mobile', { 
 });
 
 test('print branding follows saved store identity in A4 and thermal output', { timeout: 90_000 }, async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/repl/tools/bin/chromium', headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
+  const browser = await chromium.launch({ ...(resolvedChromiumExecutable ? { executablePath: resolvedChromiumExecutable } : {}), headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await context.addInitScript(() => { window.print = () => { document.body.dataset.printInvoked = 'yes'; }; });
@@ -1028,7 +1030,7 @@ test('print branding follows saved store identity in A4 and thermal output', { t
 });
 
 test('checkout form is usable on mobile and desktop in both languages', { timeout: 120_000 }, async () => {
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/repl/tools/bin/chromium', headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
+  const browser = await chromium.launch({ ...(resolvedChromiumExecutable ? { executablePath: resolvedChromiumExecutable } : {}), headless: true, args: ['--no-sandbox'], env: { PATH: process.env.PATH, HOME: fixture, TMPDIR: fixture } });
   try {
     for (const [width, locale] of [[320, 'bn'], [375, 'bn'], [768, 'bn'], [1280, 'bn'], [320, 'en'], [1280, 'en']]) {
       const context = await browser.newContext({ viewport: { width, height: 812 } });

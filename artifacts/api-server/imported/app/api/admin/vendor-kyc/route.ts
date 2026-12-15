@@ -34,7 +34,19 @@ export const GET = backendRoute(async (req: ApiRequest) => {
     const bucket = await privateKycStorage(); const result = await bucket.download(doc.storagePath);
     if (result.error || !result.data) return Response.json({ success: false, code: 'DOCUMENT_UNAVAILABLE' }, { status: 503 });
     auditKyc(auth.actor, 'ADMIN_KYC_VIEWED', doc.documentId);
-    return new Response(await result.data.arrayBuffer(), { headers: { 'Content-Type': 'image/webp', 'Content-Disposition': 'attachment; filename="document.webp"', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' } });
+    const mimeRaw = (result.data.type || '').toLowerCase().split(';')[0]!.trim();
+    const extLower = doc.storagePath.toLowerCase();
+    const [contentType, ext] =
+      mimeRaw === 'application/pdf' || extLower.endsWith('.pdf')
+        ? ['application/pdf', 'pdf']
+        : mimeRaw === 'image/jpeg' || extLower.endsWith('.jpg') || extLower.endsWith('.jpeg')
+          ? ['image/jpeg', 'jpg']
+          : mimeRaw === 'image/png' || extLower.endsWith('.png')
+            ? ['image/png', 'png']
+            : mimeRaw === 'image/webp' || extLower.endsWith('.webp')
+              ? ['image/webp', 'webp']
+              : ['application/octet-stream', 'bin'];
+    return new Response(await result.data.arrayBuffer(), { headers: { 'Content-Type': contentType, 'Content-Disposition': `attachment; filename="document.${ext}"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' } });
   } catch { return Response.json({ success: false, code: 'PRIVATE_STORAGE_UNAVAILABLE' }, { status: 503 }); }
 });
 const reviewSchema = z.object({

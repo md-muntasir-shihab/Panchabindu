@@ -6,7 +6,7 @@
 import type { ActorSecurityContext } from '../../types/permissions';
 import { readErpState } from '../db/repository';
 import { readIntegrationSecret, readPhase4CStore, writePhase4CStore } from '../admin/phase4c-service';
-import { appendImmutableAuditLog, readAdminStore } from '../admin/admin-store';
+import { appendImmutableAuditLog, readAdminStore, writeAdminStore } from '../admin/admin-store';
 import { extractEmailAddress, isEmailAddress, sendResendEmail } from './resend-client';
 import { cryptoRandomBase36 } from '../security/secure-id';
 
@@ -178,7 +178,8 @@ export function updateNotificationEmailSettings(
   store.notificationEmailSettings = { enabled: input.enabled, adminEmail, fromEmail, events };
   writePhase4CStore(store);
 
-  appendImmutableAuditLog(readAdminStore(), {
+  const adminStore = readAdminStore();
+  appendImmutableAuditLog(adminStore, {
     actorUserId: ctx.userId,
     actorUsername: ctx.username,
     actorRole: ctx.roleSlug,
@@ -188,6 +189,7 @@ export function updateNotificationEmailSettings(
     summaryBn: `অ্যাডমিন ইমেইল নোটিফিকেশন ${input.enabled ? 'চালু' : 'বন্ধ'} করা হয়েছে (${adminEmail || 'ঠিকানা নেই'})।`,
     metadata: { enabled: input.enabled, events },
   });
+  writeAdminStore(adminStore);
 
   return { success: true, settings: getNotificationEmailSettings() };
 }

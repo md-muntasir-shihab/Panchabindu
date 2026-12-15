@@ -47,7 +47,7 @@ jobs:
         run: pnpm run test:preview
 
       - name: Build the API bundle
-        run: pnpm run build --workspace=@workspace/api-server
+        run: pnpm --filter @workspace/api-server run build
 
       # The serverless handler test imports the built bundle, so it runs after the build above.
       - name: Serverless handler and request-body contract
@@ -148,7 +148,7 @@ jobs:
         run: pnpm run test:contacts && pnpm run test:checkout
 
       - name: Build the storefront bundle
-        run: pnpm run build --workspace=@workspace/panchabindu
+        run: pnpm --filter @workspace/panchabindu run build
 
       - name: Built production-style browser print regression
         run: PANCHABINDU_TEST_BUILT=1 pnpm run test:print:browser

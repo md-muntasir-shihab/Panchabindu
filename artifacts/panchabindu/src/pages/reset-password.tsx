@@ -37,10 +37,20 @@ export default function ResetPasswordPage() {
 
   const hasToken = Boolean(initial.accessToken || initial.tokenHash);
 
-  // The access token sits in the fragment; drop it from the address bar once it is read.
+  // Drop recovery tokens and error params from both fragment and query string once read.
   useEffect(() => {
-    if (typeof window !== 'undefined' && window.location.hash) {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    let dirty = Boolean(window.location.hash);
+    for (const key of ['access_token', 'token_hash', 'error', 'error_description']) {
+      if (params.has(key)) {
+        params.delete(key);
+        dirty = true;
+      }
+    }
+    if (dirty) {
+      const nextSearch = params.toString();
+      window.history.replaceState(null, '', window.location.pathname + (nextSearch ? `?${nextSearch}` : ''));
     }
   }, []);
 

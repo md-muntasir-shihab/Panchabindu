@@ -63,6 +63,10 @@ import {
 import { deriveNextBestAction } from './order-next-action';
 import { queueOrderStatusSmsIfEnabled } from '../notifications/android-sms-order-status';
 import { computeOrderFinancials } from './order-financials';
+import {
+  postCourierRemittanceJournal,
+  postSupplierSettlementDisbursedJournal,
+} from '../finance/phase4-general-ledger-engine';
 import { computeVendorBalanceWithPayouts } from '../vendor/vendor-financial-core';
 import {
   PDF_LABEL_DEFAULTS,
@@ -1989,6 +1993,7 @@ export function computeCourier360Summary(): Courier360ProviderSummary[] {
     { provider: 'pathao', labelBn: 'Pathao Courier' },
     { provider: 'redx', labelBn: 'RedX Logistics' },
     { provider: 'bd_post', labelBn: 'বাংলাদেশ ডাক বিভাগ (BD Post)' },
+    { provider: 'manual', labelBn: 'কাস্টম / ম্যানুয়াল কুরিয়ার (Manual)' },
   ];
 
   return providers.map(({ provider, labelBn }) => {
@@ -1996,9 +2001,9 @@ export function computeCourier360Summary(): Courier360ProviderSummary[] {
       (o) => o.courierProvider === provider
     );
 
+    // Only orders handed over to courier are in-transit; warehouse 'packed' is excluded (REG-012).
     const inTransitOrders = providerOrders.filter(
       (o) =>
-        o.status === 'packed' ||
         o.status === 'shipped' ||
         o.status === 'out_for_delivery'
     );
@@ -2057,10 +2062,14 @@ export function computeCourier360Summary(): Courier360ProviderSummary[] {
         0
       ),
       deliveredUnsettledCount: unsettledDeliveredOrders.length,
-      deliveredUnsettledCodPoisha: unsettledDeliveredOrders.reduce(
-        (s, o) => s + o.codCollectablePoisha,
-        0
-      ),
+      // Deduct already-recorded partial order-linked remittances so partial COD is never double-counted (REG-012).
+      deliveredUnsettledCodPoisha: unsettledDeliveredOrders.reduce((s, o) => {
+        const covered = orderLinkedRemittances(o.orderNo, remittances).reduce(
+          (sum, r) => sum + r.remittedAmountPoisha + r.courierFeeDeductedPoisha + (r.adjustmentPoisha ?? 0),
+          0
+        );
+        return s + Math.max(0, o.codCollectablePoisha - covered);
+      }, 0),
       settledCount: remittances.length,
       settledRemittedPoisha: remittances.reduce(
         (s, r) => s + r.remittedAmountPoisha,
@@ -2318,13 +2327,13 @@ export function requestVendorPayout(
 /** Prevent recording two vendor disbursements against the same provider reference. */
 function vendorPayoutTrxAlreadyPaid(
   payouts: readonly VendorPayoutRequestRecord[],
-  vendorId: string,
+  _vendorId: string,
   paymentTrxId: string
 ): boolean {
   const reference = paymentTrxId.trim().toUpperCase();
+  // Global cross-vendor paid paymentTrxId deduplication (REG-004).
   return payouts.some(
     (payout) =>
-      payout.vendorId === vendorId &&
       payout.status === 'paid' &&
       payout.paymentTrxId?.trim().toUpperCase() === reference
   );
@@ -2523,6 +2532,21 @@ export function resolveVendorPayoutRequest(
 
   writePhase4BStore(p4bStore);
   writeAdminStore(adminStore);
+
+  if (input.decision === 'mark_paid' && payout.paymentTrxId) {
+    postSupplierSettlementDisbursedJournal({
+      payoutId: payout.payoutId,
+      vendorId: payout.vendorId,
+      disbursedAmountPoisha: payout.requestedAmountPoisha,
+      settlementTrxRef: payout.paymentTrxId,
+      makerUsername: payout.requestedByUsername || 'vendor',
+      checkerUsername: ctx.username,
+      reasonBn: payout.noteBn || `ভেন্ডর পেআউট পরিশোধ (${payout.payoutId})।`,
+      selfApprovalOverride: Boolean(input.emergencyOverride) || payout.requestedByUsername === ctx.username,
+      selfApprovalOverrideReasonBn: input.emergencyReasonBn || `সুপার অ্যাডমিন পেআউট নিষ্পত্তি (${payout.payoutId})।`,
+    });
+  }
+
   return { success: true, payout };
 }
 
@@ -3316,6 +3340,45 @@ export function recordManualCourierRemittance(
     return { success: false, errorBn: 'এই রেফারেন্সে ইতোমধ্যে রেমিট্যান্স রয়েছে।' };
   }
 
+  const isClosedOrder = Boolean(
+    linkedOrder &&
+      (linkedOrder.status === 'cancelled' ||
+        linkedOrder.status === 'returned' ||
+        linkedOrder.status === 'return_initiated' ||
+        linkedOrder.paymentStatus === 'refunded')
+  );
+  if (linkedOrder) {
+    // Reject expectedCodPoisha mismatch & over-remittance (REG-013).
+    const priorLinked = orderLinkedRemittances(linkedOrder.orderNo, p4bStore.courierRemittanceLedger);
+    const priorCovered = isClosedOrder
+      ? 0
+      : priorLinked.reduce(
+          (sum, r) => sum + r.remittedAmountPoisha + r.courierFeeDeductedPoisha + (r.adjustmentPoisha ?? 0),
+          0
+        );
+    const incomingCovered =
+      input.remittedAmountPoisha + input.courierFeeDeductedPoisha + adjustmentPoisha;
+    if (
+      linkedOrder.codCollectablePoisha > 0 &&
+      input.expectedCodPoisha !== 0 &&
+      input.expectedCodPoisha !== linkedOrder.codCollectablePoisha
+    ) {
+      return {
+        success: false,
+        errorBn: 'প্রত্যাশিত COD পরিমাণ অর্ডারের codCollectablePoisha-এর সাথে মিলছে না।',
+      };
+    }
+    if (
+      linkedOrder.codCollectablePoisha >= 0 &&
+      priorCovered + incomingCovered > linkedOrder.codCollectablePoisha
+    ) {
+      return {
+        success: false,
+        errorBn: 'মোট রেমিট্যান্স, ফি ও সমন্বয়ের যোগফল অর্ডারের প্রাপ্য COD-এর চেয়ে বেশি হতে পারে না।',
+      };
+    }
+  }
+
   const netExpected = Math.max(
     0,
     input.expectedCodPoisha - input.courierFeeDeductedPoisha - adjustmentPoisha
@@ -3353,12 +3416,12 @@ export function recordManualCourierRemittance(
 
   p4bStore.courierRemittanceLedger.unshift(record);
 
-  const fullyReconciled = Boolean(linkedOrder && linkedOrder.status !== 'returned' && linkedOrder.paymentStatus !== 'refunded' &&
+  const fullyReconciled = Boolean(linkedOrder && !isClosedOrder &&
     (!linkedParcel || linkedParcel.status !== 'returned') &&
     isOrderRemittanceFullyReconciled(linkedOrder.codCollectablePoisha, input.courierProvider,
       orderLinkedRemittances(linkedOrder.orderNo, p4bStore.courierRemittanceLedger)));
 
-  if (linkedOrder && linkedOrder.status !== 'returned' && linkedOrder.paymentStatus !== 'refunded' && linkedParcel && linkedParcel.status !== 'returned') {
+  if (linkedOrder && !isClosedOrder && linkedParcel && linkedParcel.status !== 'returned') {
     // Do not mark partial, ambiguous or standalone settlements as complete.
     if (fullyReconciled) linkedParcel.status = 'settled';
     else if (linkedParcel.status !== 'settled') linkedParcel.status = 'delivered';
@@ -3366,7 +3429,7 @@ export function recordManualCourierRemittance(
     linkedParcel.updatedAt = nowIso;
   }
 
-  if (linkedOrder && linkedOrder.status !== 'returned' && linkedOrder.paymentStatus !== 'refunded') {
+  if (linkedOrder && !isClosedOrder) {
     if (fullyReconciled) linkedOrder.paymentStatus = 'remitted';
     if (linkedOrder.status !== 'delivered') linkedOrder.status = 'delivered';
     linkedOrder.nextBestAction = deriveNextBestAction(linkedOrder);
@@ -3414,6 +3477,20 @@ export function recordManualCourierRemittance(
   }
   writePhase4BStore(p4bStore);
   writeAdminStore(adminStore);
+
+  if (!record.isStandalone && linkedOrder) {
+    postCourierRemittanceJournal({
+      settlementRef: record.settlementRef,
+      orderNo: linkedOrder.orderNo,
+      expectedCodPoisha: record.expectedCodPoisha,
+      courierFeeDeductedPoisha: record.courierFeeDeductedPoisha,
+      adjustmentPoisha: record.adjustmentPoisha ?? 0,
+      remittedCashPoisha: record.remittedAmountPoisha,
+      actorUsername: ctx.username,
+      idempotencyKey: `gl-remit-${record.id}`,
+    });
+  }
+
   return { success: true, record };
 }
 
@@ -3947,6 +4024,20 @@ export function adminDirectVendorSettlement(
 
   writePhase4BStore(p4bStore);
   writeAdminStore(adminStore);
+
+  postSupplierSettlementDisbursedJournal({
+    payoutId: payout.payoutId,
+    vendorId: payout.vendorId,
+    disbursedAmountPoisha: payout.requestedAmountPoisha,
+    settlementTrxRef: payout.paymentTrxId ?? payout.payoutId,
+    makerUsername: ctx.username,
+    checkerUsername: ctx.username,
+    reasonBn: payout.noteBn || `সরাসরি ভেন্ডর পেআউট (${payout.payoutId})।`,
+    directSettlement: true,
+    selfApprovalOverride: true,
+    selfApprovalOverrideReasonBn: `সুপার অ্যাডমিন সরাসরি পেআউট (${payout.payoutId})।`,
+  });
+
   return { success: true, payout };
 }
 
