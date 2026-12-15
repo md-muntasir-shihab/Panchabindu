@@ -65,23 +65,50 @@ export function inspectExecutiveReconciliation(erp: ErpPersistentState, vendor: 
     }
   }
   const payoutLedger = indexBy(vendor.vendorLedger.filter(r => r.entryType === 'PAYOUT_DISBURSED'), r => r.payoutId ?? '');
+  const releaseLedger = indexBy(vendor.vendorLedger.filter(r => r.entryType === 'PAYOUT_HOLD_RELEASE'), r => r.payoutId ?? '');
   const ledgerById = indexBy(vendor.vendorLedger, r => r.id);
+  const payoutByHoldId = new Map(vendor.payoutRequests.map(p => [p.holdLedgerEntryId, p]));
   const paid = vendor.payoutRequests.filter(p => p.status === 'paid');
-  const paidRefs = indexBy(paid.filter(p => reference(p.paymentTrxId)), p => `${p.vendorId}:${reference(p.paymentTrxId)}`);
+  // Global cross-vendor paymentTrxId deduplication (REG-004).
+  const paidRefs = indexBy(paid.filter(p => reference(p.paymentTrxId)), p => reference(p.paymentTrxId));
   for (const p of vendor.payoutRequests) {
-    if (p.status === 'rejected') continue;
+    if (p.status === 'rejected') {
+      // Detect rejected payouts missing exact 1:1 PAYOUT_HOLD_RELEASE (REG-003).
+      const holds = (ledgerById.get(p.holdLedgerEntryId) ?? []).filter(h => h.vendorId === p.vendorId && h.entryType === 'PAYOUT_HOLD');
+      const releases = (releaseLedger.get(p.payoutId) ?? []).filter(r => r.vendorId === p.vendorId);
+      if (holds.length > 0) {
+        const releaseStatus: ExecutiveFindingStatus = releases.length === 0 ? 'missing_ledger'
+          : releases.length > 1 ? 'duplicate'
+          : releases[0]!.amountPoisha !== p.requestedAmountPoisha ? 'amount_mismatch'
+          : 'matched';
+        if (releaseStatus !== 'matched') {
+          add('payout', 'operational', releaseStatus, `${p.payoutId}:release`, p.requestedAmountPoisha, releases[0]?.amountPoisha ?? null);
+        }
+      }
+      continue;
+    }
     const direct = p.entryType === 'direct_settlement';
     const holds = ledgerById.get(p.holdLedgerEntryId) ?? [];
     const relevant = holds.filter(h => h.vendorId === p.vendorId && h.entryType === (direct ? 'PAYOUT_DISBURSED' : 'PAYOUT_HOLD') && (!h.payoutId || h.payoutId === p.payoutId));
     const rows = payoutLedger.get(p.payoutId) ?? [];
-    const duplicate = holds.length > 1 || rows.length > 1 || (paidRefs.get(`${p.vendorId}:${reference(p.paymentTrxId)}`)?.length ?? 0) > 1;
+    const duplicate = holds.length > 1 || rows.length > 1 || (paidRefs.get(reference(p.paymentTrxId))?.length ?? 0) > 1;
+    // Detect non-zero PAYOUT_DISBURSED on non-direct paid payouts (double-debit anomaly, REG-003).
+    const nonZeroRequestedDisbursement = !direct && p.status === 'paid' && rows.length === 1 && rows[0]!.amountPoisha !== 0;
     const status = duplicate ? 'duplicate' : !relevant.length || (p.status === 'paid' && !rows.length) ? 'missing_ledger'
-      : relevant[0]?.amountPoisha !== -p.requestedAmountPoisha ? 'amount_mismatch'
+      : relevant[0]?.amountPoisha !== -p.requestedAmountPoisha || nonZeroRequestedDisbursement ? 'amount_mismatch'
       : p.status === 'paid' && (!reference(p.paymentTrxId) || rows[0]?.vendorId !== p.vendorId || reference(rows[0]?.referenceNo) !== reference(p.paymentTrxId)) ? 'unmatched' : 'matched';
     add('payout', 'operational', status, p.payoutId, p.requestedAmountPoisha, relevant[0] ? -relevant[0].amountPoisha : null);
     if (p.status === 'paid') {
       add('payout', 'external', 'unverified', p.payoutId, p.netPaidPoisha ?? null, null);
       checkJournal('payout_journal', 'SUPPLIER_SETTLEMENT_DISBURSED', p.payoutId, p.requestedAmountPoisha);
+    }
+  }
+  // Scan vendorLedger for orphaned PAYOUT_HOLD entries with no matching payoutRequest (REG-003, read-only).
+  for (const entry of vendor.vendorLedger) {
+    if (entry.entryType !== 'PAYOUT_HOLD') continue;
+    const matched = payoutByHoldId.get(entry.id);
+    if (!matched || matched.vendorId !== entry.vendorId) {
+      add('payout', 'operational', 'unmatched', `orphan-hold:${entry.id}`, null, Math.abs(entry.amountPoisha));
     }
   }
   const settledRefunds = refunds.filter(r => r.status === 'approved_paid');

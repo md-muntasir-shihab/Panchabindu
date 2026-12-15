@@ -177,7 +177,7 @@ export function buildOrderItemPricingSnapshot(params: {
     globalDefaultBp: params.globalDefaultCommissionBp,
   });
 
-  const unitSupplierPayablePoisha = cost + profit;
+  const unitSupplierPayablePoisha = assertIntegerPoisha(cost + profit, 'unitSupplierPayablePoisha');
 
   const unitPlatformMarginPoisha =
     params.unitPlatformMarginPoisha !== undefined
@@ -188,7 +188,10 @@ export function buildOrderItemPricingSnapshot(params: {
     throw new RangeError('Platform margin cannot be negative');
   }
 
-  const unitSalePricePoisha = unitSupplierPayablePoisha + unitPlatformMarginPoisha;
+  const unitSalePricePoisha = assertIntegerPoisha(
+    unitSupplierPayablePoisha + unitPlatformMarginPoisha,
+    'unitSalePricePoisha'
+  );
   const holdDays = resolveEscrowHoldDays({
     vendorHoldDaysOverride: params.vendorHoldDaysOverride,
     globalHoldDays: params.globalHoldDays,
@@ -203,9 +206,18 @@ export function buildOrderItemPricingSnapshot(params: {
     commissionBp: resolvedComm.commissionBp,
     commissionSource: resolvedComm.source,
     quantity: params.quantity,
-    lineSupplierPayablePoisha: unitSupplierPayablePoisha * params.quantity,
-    linePlatformMarginPoisha: unitPlatformMarginPoisha * params.quantity,
-    lineSubtotalPoisha: unitSalePricePoisha * params.quantity,
+    lineSupplierPayablePoisha: assertIntegerPoisha(
+      unitSupplierPayablePoisha * params.quantity,
+      'lineSupplierPayablePoisha'
+    ),
+    linePlatformMarginPoisha: assertIntegerPoisha(
+      unitPlatformMarginPoisha * params.quantity,
+      'linePlatformMarginPoisha'
+    ),
+    lineSubtotalPoisha: assertIntegerPoisha(
+      unitSalePricePoisha * params.quantity,
+      'lineSubtotalPoisha'
+    ),
     escrowHoldDaysSnapshot: holdDays,
   };
 }
@@ -347,8 +359,15 @@ export function computeVendorEscrowBalance(
   let payoutHoldPoisha = 0;
   let clawbackDebtPoisha = 0;
 
+  // Track payout-linked holds by payoutId so a 0-amount PAYOUT_DISBURSED clears
+  // its own hold and a direct PAYOUT_DISBURSED (-P) never cancels another hold (REG-002).
+  const openHoldByPayoutId = new Map<string, number>();
+  const settledPayoutIds = new Set<string>();
+  let unkeyedHoldPoisha = 0;
+
   for (const entry of entries) {
     const amt = assertIntegerPoisha(entry.amountPoisha, `entry(${entry.id}).amountPoisha`);
+    const entryPayoutId = (entry as { payoutId?: string | null }).payoutId?.trim() || null;
 
     if (entry.escrowBucket === 'pending') {
       pendingPoisha += amt;
@@ -357,14 +376,39 @@ export function computeVendorEscrowBalance(
     } else if (entry.escrowBucket === 'available') {
       availablePoisha += amt;
       if (entry.entryType === 'PAYOUT_HOLD') {
-        payoutHoldPoisha += Math.abs(amt);
-      } else if (entry.entryType === 'PAYOUT_HOLD_RELEASE' || entry.entryType === 'PAYOUT_DISBURSED') {
-        payoutHoldPoisha = Math.max(0, payoutHoldPoisha - Math.abs(amt));
+        const absAmt = Math.abs(amt);
+        if (entryPayoutId) {
+          if (!settledPayoutIds.has(entryPayoutId)) {
+            openHoldByPayoutId.set(entryPayoutId, (openHoldByPayoutId.get(entryPayoutId) ?? 0) + absAmt);
+          }
+        } else {
+          unkeyedHoldPoisha += absAmt;
+        }
+      } else if (entry.entryType === 'PAYOUT_HOLD_RELEASE') {
+        if (entryPayoutId) {
+          settledPayoutIds.add(entryPayoutId);
+          openHoldByPayoutId.delete(entryPayoutId);
+        } else {
+          unkeyedHoldPoisha = Math.max(0, unkeyedHoldPoisha - Math.abs(amt));
+        }
+      } else if (entry.entryType === 'PAYOUT_DISBURSED') {
+        if (entryPayoutId) {
+          settledPayoutIds.add(entryPayoutId);
+          openHoldByPayoutId.delete(entryPayoutId);
+        } else if (amt === 0) {
+          // Legacy 0-amount disbursement without payoutId cannot safely clear unknown holds.
+        }
+        // Direct settlement (amt < 0 without a matching PAYOUT_HOLD) never reduces another payout's hold.
       } else if (entry.entryType === 'POST_PAYOUT_CLAWBACK' && amt < 0) {
         clawbackDebtPoisha += Math.abs(amt);
       }
     }
   }
+
+  for (const held of openHoldByPayoutId.values()) {
+    payoutHoldPoisha += held;
+  }
+  payoutHoldPoisha += unkeyedHoldPoisha;
 
   const withdrawablePoisha = Math.max(0, availablePoisha);
 
