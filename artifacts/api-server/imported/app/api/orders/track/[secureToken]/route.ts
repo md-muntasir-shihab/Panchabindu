@@ -45,7 +45,23 @@ async function handleGET(
   }
 
   const { secureToken } = await params;
-  const cleanToken = decodeURIComponent(secureToken || '').trim();
+  let cleanToken: string;
+  try {
+    cleanToken = decodeURIComponent(secureToken || '').trim();
+  } catch {
+    return NextResponse.json(
+      {
+        success: false,
+        error: {
+          code: 'INVALID_TOKEN',
+          message: 'অর্ডার ট্র্যাকিং সিকিউর টোকেনটি বৈধ নয়।',
+          field_errors: {},
+        },
+        request_id: requestId,
+      },
+      { status: 400 }
+    );
+  }
 
   if (!cleanToken) {
     return NextResponse.json(

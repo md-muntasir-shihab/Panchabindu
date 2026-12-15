@@ -130,4 +130,4 @@ async function handlePOST(req: NextRequest) {
   }
 }
 
-export const POST = backendRoute(handlePOST);
+export const POST = backendRoute(handlePOST, { commitAuthFailure: true });
