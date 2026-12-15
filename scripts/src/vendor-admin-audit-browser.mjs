@@ -38,7 +38,7 @@ try {
   });
   assert.equal(request.status, 201, request.text);
   const staff = await createStaffSession(server.baseUrl, session);
-  for (const path of ['/api/admin/vendors', '/api/admin/vendor-payouts']) {
+  for (const path of ['/api/admin/vendors', '/api/admin/vendor-payouts', '/api/admin/vendors?history=1']) {
     assert.equal((await adminRequest(server.baseUrl, staff, 'GET', path)).status, 403);
   }
   browser = await chromium.launch({
@@ -142,10 +142,11 @@ try {
         width: size,
         height: size === 844 ? 390 : 850,
       });
-      for (const key of ['directory', 'payouts', 'approvals', 'bulk_sla', 'overview']) {
+      for (const key of ['directory', 'payouts', 'approvals', 'bulk_sla', 'history', 'overview']) {
         await section(key).click();
         await panel.locator(`[data-section="${key}"][aria-current]`).waitFor();
         if (key === 'overview') await search.waitFor();
+        if (key === 'history') await panel.getByRole('heading', { name: /Vendor history|ভেন্ডর হিস্টোরি/ }).waitFor();
         if (key === 'payouts') await panel.locator('[data-finance="register"]').waitFor();
         assert.ok((await panel.innerText()).trim().length > 100);
         await reflow(`${size} ${key}`);
@@ -294,15 +295,19 @@ try {
     const snapshot = await register.json();
     assert.ok(Array.isArray(snapshot.rows));
     if (width === 360) {
-      await main.getByLabel(/Select Vendor|ভেন্ডর নির্বাচন করুন/).selectOption(vendorId);
-      await main.getByLabel(/Locked order|লকড অর্ডার/).selectOption(orderNo);
-      await main
+      await section('overview').click();
+      await search.fill('VND-001');
+      await panel.locator('tbody button').first().press('Enter');
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: /^(Release locked funds|লকড টাকা ছাড় করুন)$/ }).press('Enter');
+      await dialog.getByLabel(/Locked order|লকড অর্ডার/).selectOption(orderNo);
+      await dialog
         .getByLabel(/Early-release reason|আগাম ছাড়ের কারণ/)
         .fill('Fixture: confirmed collection against statement');
-      const confirm = main.getByRole('checkbox', {
+      const confirm = dialog.getByRole('checkbox', {
         name: /I confirm the|ছাড় নিশ্চিত করছি/,
       });
-      const release = main.getByRole('button', {
+      const release = dialog.getByRole('button', {
         name: /Release .+ to balance|.+ উত্তোলনযোগ্য করুন/,
       });
       assert.equal(await release.isDisabled(), true);
@@ -316,11 +321,33 @@ try {
       const released = await releasedPromise;
       assert.equal(released.status(), 200, await released.text());
       const amount = (await released.json()).batch.totalPromotedPoisha;
-      await main.getByRole('button', { name: /^(Release to balance|উত্তোলনযোগ্য করুন)$/ }).waitFor();
+      await dialog.getByRole('status').filter({ hasText: orderNo }).waitFor();
+      await dialog.locator('[data-profile="overview"]').click();
+      await dialog.getByRole('button', { name: /This vendor’s history|এই ভেন্ডরের হিস্টোরি/ }).click();
+      await panel.locator('[data-section="history"][aria-current]').waitFor();
+      assert.equal(await panel.getByRole('combobox', { name: /^(Vendor|ভেন্ডর)$/ }).inputValue(), vendorId);
+      const earlyEvent = panel.locator('ol > li').filter({ hasText: /Early escrow release|আগাম এসক্রো ছাড়/ });
+      await earlyEvent.waitFor();
+      assert.match(await earlyEvent.innerText(), /Fixture: confirmed collection against statement/);
+      assert.match(await earlyEvent.innerText(), new RegExp(orderNo));
+      await panel.getByRole('combobox', { name: /Activity type|কাজের ধরন/ }).selectOption('escrow');
+      await panel.getByRole('button', { name: /Apply filters|ফিল্টার প্রয়োগ করুন/ }).click();
+      await panel.getByRole('status').filter({ hasText: /^(?:1 records|১টি রেকর্ড)$/ }).waitFor();
+      assert.equal(await earlyEvent.count(), 1);
+      const ledgerHistory = await (await page.request.get(
+        `${server.baseUrl}/api/admin/vendors?history=1&category=ledger&vendorId=${vendorId}&q=${orderNo}`
+      )).json();
+      assert.ok(ledgerHistory.entries.some(row => row.action === 'EARNING_MATURED' &&
+        row.bucket === 'available' && row.amountPoisha === amount));
+      assert.ok(ledgerHistory.entries.some(row => row.action === 'MANUAL_ADJUSTMENT' &&
+        row.bucket === 'locked' && row.amountPoisha === -amount));
+      await reflow('vendor history');
+      await scan('[data-vendors]');
       const updated = await (
         await page.request.get(`${server.baseUrl}/api/admin/vendor-payouts`)
       ).json();
       assert.equal(updated.totals.totalDisbursedPoisha, snapshot.totals.totalDisbursedPoisha);
+      await payouts.click();
       await main.getByRole('button', { name: /New Payout \/ Pay|নতুন পেআউট \/ পরিশোধ/ }).click();
       await main.getByRole('button', { name: /Record external payment|পরিশোধ রেকর্ড/ }).click();
       await main.getByLabel(/^(Vendor|ভেন্ডর) \*/).selectOption(vendorId);

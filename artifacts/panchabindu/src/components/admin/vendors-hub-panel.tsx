@@ -7,6 +7,7 @@
 // Approvals & Stock Queue (Consignment Lots QC, Price Proposals, Profile Requests, KYC),
 // and SLA Performance & Multi-Supplier Offers into one minimalist, deeply connected workspace.
 
+import { VendorEscrowReleaseForm } from './vendor-escrow-release-form';
 import * as React from 'react';
 import { isSafeProofHref } from '@/lib/security/safe-url';
 import {
@@ -1819,6 +1820,7 @@ export function Vendor360ProfileBody({
   onPostControl,
   onPostWorkspace,
   onOpenPayouts,
+  onOpenHistory,
   onOpenOrderDetails,
   onOpenProductStudio,
   onOpenVendorInbox,
@@ -1847,6 +1849,7 @@ export function Vendor360ProfileBody({
     body: Record<string, unknown>,
     successMsg: string
   ) => Promise<Record<string, unknown> | null>;
+  onOpenHistory?: () => void;
   onOpenPayouts: (mode: 'register' | 'direct_pay' | 'ledger') => void;
   onOpenOrderDetails: (orderNo: string) => void;
   onOpenProductStudio: () => void;
@@ -2110,6 +2113,14 @@ export function Vendor360ProfileBody({
       {/* TAB A: PROFILE & TERMS */}
       {activeTab === 'overview' && (
         <div className="space-y-5">
+          {isSuperAdmin && <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => onTabChange('ledger_supply')}>
+              {t('লকড টাকা ছাড় করুন', 'Release locked funds')}
+            </Button>
+            {onOpenHistory && <Button variant="secondary" onClick={onOpenHistory}>
+              {t('এই ভেন্ডরের হিস্টোরি', 'This vendor’s history')}
+            </Button>}
+          </div>}
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -3171,16 +3182,30 @@ export function Vendor360ProfileBody({
 
       {/* TAB C: PRODUCTS & CONSIGNMENT STOCK INTAKE HISTORY */}
       {activeTab === 'ledger_supply' && (
-        <VendorLedgerSupplyPanel
-          locale={locale}
-          vendors={[{ profile: vendor.profile, balance: vendor.balance }]}
-          ledgerEntries={ledger}
-          payoutRequests={payouts}
-          lots={lots}
-          variant="vendor"
-          vendorId={vendor.profile.vendorId}
-          onViewPayouts={isSuperAdmin ? () => onOpenPayouts('register') : undefined}
-        />
+        <div className="space-y-4">
+          {isSuperAdmin && (
+            <VendorEscrowReleaseForm
+              key={vendor.profile.vendorId}
+              vendorId={vendor.profile.vendorId}
+              locale={locale}
+              ledgerEntries={ledger}
+              busy={busyAction !== null}
+              currentUserRequiresTotp={currentUserRequiresTotp}
+              postWorkspace={async (body, message) =>
+                Boolean(await onPostWorkspace('release-vendor-escrow', body, message))}
+            />
+          )}
+          <VendorLedgerSupplyPanel
+            locale={locale}
+            vendors={[{ profile: vendor.profile, balance: vendor.balance }]}
+            ledgerEntries={ledger}
+            payoutRequests={payouts}
+            lots={lots}
+            variant="vendor"
+            vendorId={vendor.profile.vendorId}
+            onViewPayouts={isSuperAdmin ? () => onOpenPayouts('register') : undefined}
+          />
+        </div>
       )}
 
       {activeTab === 'products_stock' && (

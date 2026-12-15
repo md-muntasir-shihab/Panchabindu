@@ -25,6 +25,7 @@ import {
   adminUpdateVendorProfile,
   getAdminVendorControlSnapshot,
 } from '@/src/lib/vendor/vendor-admin-service';
+import { getVendorAdminHistory } from '@/src/lib/vendor/vendor-admin-history';
 import { getVendorCapabilities, getVendorVisibility } from '@/src/lib/vendor/vendor-control';
 
 // Admin → Vendor unified control surface.
@@ -55,11 +56,30 @@ function sessionActor(req: NextRequest): { actor: ActorSecurityContext | null; s
   return { actor, status: 200 };
 }
 
+const historyQuery = z.object({
+  vendorId: z.string().min(1).max(80).optional(),
+  category: z.enum(['escrow', 'payout', 'ledger', 'stock', 'profile', 'kyc', 'orders', 'support']).optional(),
+  q: z.string().max(120).optional(),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+}).refine(query => !query.from || !query.to || query.from <= query.to);
+
 async function handleGET(req: NextRequest) {
   const auth = sessionActor(req);
   if (!auth.actor) return NextResponse.json({ success: false, errorBn: auth.errorBn }, { status: auth.status });
 
   const params = new URL(req.url).searchParams;
+  if (params.get('history') === '1') {
+    const parsed = historyQuery.safeParse(Object.fromEntries(params));
+    if (!parsed.success) return NextResponse.json({ success: false }, { status: 400 });
+    const { from, to, ...query } = parsed.data;
+    // Calendar filters use the same Bangladesh time zone shown in the history UI.
+    const after = from ? Date.parse(`${from}T00:00:00+06:00`) : undefined;
+    const before = to ? Date.parse(`${to}T00:00:00+06:00`) + 86_400_000 : undefined;
+    return NextResponse.json({ success: true, ...getVendorAdminHistory({ ...query, after, before }) },
+      { headers: { 'Cache-Control': 'private, no-store' } });
+  }
   const exportFormat = params.get('export');
   const exportDataset = params.get('dataset');
   if (exportFormat || exportDataset) {

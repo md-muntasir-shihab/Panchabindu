@@ -22,6 +22,7 @@ import {
   ExternalLink,
   Eye,
   FileSpreadsheet,
+  History,
   LayoutGrid,
   MessageSquare,
   PackagePlus,
@@ -57,6 +58,7 @@ import {
   type VendorControlActionResult,
 } from './vendors-hub-panel';
 import { VendorsOverviewTab, type VendorsOverviewVendorSummary } from './vendors-overview-tab';
+import { VendorHistoryPanel } from './vendor-history-panel';
 import { VendorsBulkSlaTab } from './vendors-bulk-sla-tab';
 import type { OrderGridRowDTO, VendorEscrowBalance } from '@/types/domain';
 import type {
@@ -87,7 +89,8 @@ export type VendorsUnifiedSubTab =
   | 'directory'
   | 'payouts'
   | 'approvals'
-  | 'bulk_sla';
+  | 'bulk_sla'
+  | 'history';
 
 export type VendorSortKey =
   | 'highest_owed'
@@ -195,6 +198,8 @@ export function VendorsUnifiedPanel({
   const [payoutCreateMode, setPayoutCreateMode] = React.useState<'request' | 'direct' | null>(
     initialPayoutOpenCreateMode ?? null
   );
+  const [historyVendorId, setHistoryVendorId] = React.useState('');
+  const [historyRefreshKey, setHistoryRefreshKey] = React.useState(0);
   const [openReversals, setOpenReversals] = React.useState(false);
   const consumePayoutDeepLink = React.useCallback(() => {
     setPayoutCreateMode(null);
@@ -292,6 +297,7 @@ export function VendorsUnifiedPanel({
         return;
       }
       setControlSnapshot(data);
+      setHistoryRefreshKey(key => key + 1);
       setControlError('');
     } catch {
       if (version === requestVersion.current) setControlError(t('সার্ভার সারাংশ পাওয়া যায়নি।', 'Server totals are unavailable.'));
@@ -668,7 +674,7 @@ export function VendorsUnifiedPanel({
         />
       )}
 
-      {/* 5 Unified Navigation Tabs */}
+      {/* Unified Navigation */}
       <div className="grid grid-cols-2 gap-1.5 border-b border-border pb-3 sm:flex sm:flex-wrap sm:items-center">
         {(
           [
@@ -699,6 +705,11 @@ export function VendorsUnifiedPanel({
               icon: <ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />,
             },
             {
+              key: 'history' as const,
+              label: t('হিস্টোরি', 'History'),
+              icon: <History className="h-4 w-4 shrink-0" aria-hidden="true" />,
+            },
+            {
               key: 'bulk_sla' as const,
               label: t('CSV/JSON ও পারফরমেন্স', 'Bulk & SLA'),
               icon: <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden="true" />,
@@ -711,14 +722,14 @@ export function VendorsUnifiedPanel({
             badge?: string;
             highlight?: boolean;
           }>
-        ).map((tab) => {
+        ).filter(tab => isSuperAdmin || tab.key !== 'history').map((tab) => {
           const active = subTab === tab.key;
           return (
             <button
               key={tab.key}
               data-section={tab.key}
               type="button"
-              onClick={() => setSubTab(tab.key)}
+              onClick={() => { if (tab.key === 'history') setHistoryVendorId(''); setSubTab(tab.key); }}
               aria-current={active ? 'page' : undefined}
               className={cn(
                 'inline-flex min-h-[44px] max-w-full items-center justify-between gap-1 rounded-[var(--radius-md)] border px-2 py-2 text-left sm:gap-2 sm:px-3.5 max-sm:[&_svg]:hidden text-xs font-semibold transition-colors cursor-pointer',
@@ -1557,6 +1568,17 @@ export function VendorsUnifiedPanel({
         />
       )}
 
+      {isSuperAdmin && subTab === 'history' && (
+        <VendorHistoryPanel
+          key={historyVendorId}
+          locale={locale}
+          initialVendorId={historyVendorId}
+          refreshKey={historyRefreshKey}
+          onProfile={(id) => { setDrawerVendorId(id); setProfileTab('overview'); }}
+          canOpenProfile={(id) => unifiedVendors.some(v => v.profile.vendorId === id)}
+        />
+      )}
+
       {/* ====================================================================
           360° VENDOR PROFILE DRAWER
          ==================================================================== */}
@@ -1600,6 +1622,12 @@ export function VendorsUnifiedPanel({
             busyAction={busyAction}
             onPostControl={postVendorControl}
             onPostWorkspace={postWorkspace}
+            onOpenHistory={isSuperAdmin ? () => {
+              setHistoryVendorId(selectedVendor.profile.vendorId);
+              setDrawerVendorId(null);
+              onClearFocusedVendor?.();
+              setSubTab('history');
+            } : undefined}
             onOpenPayouts={(mode) => openPayoutsForVendor(selectedVendor.profile.vendorId, mode)}
             onOpenOrderDetails={onOpenOrderDetails}
             onOpenProductStudio={() => {
