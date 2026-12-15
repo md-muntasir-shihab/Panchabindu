@@ -46,8 +46,8 @@ jobs:
       - name: Strict-auth disposable preview regression
         run: pnpm run test:preview
 
-      - name: Build the API bundle
-        run: pnpm --filter @workspace/api-server run build
+      - name: Build API and storefront bundles (stage static + Vercel SSR shell)
+        run: pnpm --filter @workspace/api-server run build && pnpm --filter @workspace/panchabindu run build && node scripts/src/stage-dist.mjs && node scripts/src/prepare-vercel-ssr.mjs
 
       # The serverless handler test imports the built bundle, so it runs after the build above.
       - name: Serverless handler and request-body contract
@@ -147,8 +147,8 @@ jobs:
       - name: Contacts and checkout quote suites
         run: pnpm run test:contacts && pnpm run test:checkout
 
-      - name: Build the storefront bundle
-        run: pnpm --filter @workspace/panchabindu run build
+      - name: Full-system audit regression suites (finance, db, backend, frontend, qa)
+        run: pnpm run test:fin:regressions && pnpm run test:db:hardening && pnpm run test:be:regressions && pnpm run test:fe:regressions && pnpm run test:qa:regressions
 
       - name: Built production-style browser print regression
         run: PANCHABINDU_TEST_BUILT=1 pnpm run test:print:browser

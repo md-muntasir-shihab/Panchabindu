@@ -42,6 +42,7 @@ test('Vercel handler disables body parsing and serves API and metadata routes', 
       const html = await shell.text();
       assert.match(html, /<div id="root"><\/div>/);
       assert.match(html, /\/assets\/[^" ]+\.js/);
+      assert.doesNotMatch(html, /\/src\/main\.tsx/);
     }
     const head = await fetch(`${base}/api/__metadata/__html?__pb_html_path=%2F`, { method: 'HEAD' });
     assert.equal(head.status, 200);
@@ -85,6 +86,8 @@ test('concrete HTML rewrite target serves the shell and preserves page metadata'
       assert.match(response.headers.get('content-type'), /text\/html/);
       const html = await response.text();
       assert.match(html, /<div id="root"><\/div>/);
+      assert.match(html, /\/assets\/[^" ]+\.js/);
+      assert.doesNotMatch(html, /\/src\/main\.tsx/);
       assert.match(html, title);
     }
     const head = await fetch(`${base}/api/html?__pb_html_path=%2Fshop`, { method: 'HEAD' });

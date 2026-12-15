@@ -1,9 +1,8 @@
 # Phase 5 Operator Runbook — Staging Validation & Production Cutover Preparation
 
-- **Audit Branch:** `panchabindu_full_system_audit`
-- **Target Branch:** `main` (baseline `3b967630e9cc9bd3c7bdf18b370e81bb046e9337`)
-- **Verified Merged Code HEAD:** `2f01c8af3d3a0ea85c793cd531d81a6a929f260d`
-- **Audit Docs Checkpoint:** `a794126ef7c59109b2cdca88e62b5204a675c0fd` (plus this Phase 5 runbook package)
+- **Release Branch:** `release/ci-recovery-and-phase4-5` (based on `origin/main` `f2af0b7e759891fecabf7c02b6a7107e79b17377`, post-PR #147; original audit branch `panchabindu_full_system_audit` preserved intact at `2ddddff`)
+- **Target Branch:** `main` (`f2af0b7e759891fecabf7c02b6a7107e79b17377`)
+- **CI Recovery Included:** Fixes CI run `#49508602851` (`scripts/src/vercel-handler.test.mjs:44`) by building `@workspace/panchabindu` + staging `dist/` + `prepare-vercel-ssr.mjs` before `vercel-handler.test.mjs`, blocking dev `/src/main.tsx` fallback in production `html-shell.ts`, and strengthening concrete `/api/html` assertions.
 - **Associated Documents:**
   - PR Draft & CI Requirements: `docs/audit/pr-draft-panchabindu-audit-2026-12-15.md`
   - Historical Reconciliation Worksheet: `docs/audit/historical-reconciliation-worksheet-2026-12-15.md`
@@ -312,7 +311,39 @@ Then complete all 4 tables in `docs/audit/historical-reconciliation-worksheet-20
 
 ---
 
-## Section 7 — Production Cutover Sequence (Explicit Approval Gate)
+## Section 7 — Production Blockers vs Acceptable Deferred Work (23 Deferred + 2 Blocked + 1 Partial)
+
+### 7A. Production Certification Blockers (MUST Complete Before Production Sign-Off)
+
+| ID | Priority | Status | Why It Blocks Production Certification | Required Operator Action |
+|---|---|---|---|---|
+| **`REG-030`** | P2 | `blocked` (`[BLOCKED-AUTH]`) | Live production Supabase state (`0012`, `0013`, `0014_audit_hardening.sql`), RLS coverage, private bucket visibility (`product-staging`, `private-ops-evidence`), and Security/Performance Advisors have not been verified in this session. | Execute Sections 4 & 5 against Staging then Production Supabase; record SQL outputs & Advisor results. |
+| **`REG-024`** | P1 | `partial` (`[BLOCKED-AUTH]`) | Code is complete (10-doc SHA-256 snapshot + `backup.yml` fail-closed non-zero exit), but automated daily encrypted backups and outage notifications cannot run until GitHub Secrets & Variables are configured. | Configure the 4 GitHub Secrets & 4 Variables in Section 3; trigger & verify `backup.yml` and `uptime.yml`. |
+| **`REG-063`** | P3 | `blocked` (`[BLOCKED-AUTH]`) | Remote GitHub Actions workflow runs, secrets/vars presence, and scheduled `uptime.yml` / `owner-notifications.yml` health could not be verified (`gh` CLI absent). | Verify live GitHub Actions tab after PR merge & secret setup; confirm green `CI`, `backup.yml`, `uptime.yml`, `owner-notifications.yml`. |
+| **Historical Reconciliation** | Ops Gate | `[BLOCKED-AUTH]` | Real production payouts, `PAYOUT_HOLD` entries, courier remittances (`cod:external:unverified`), and customer refunds must be tied out against external bank/bKash/courier statements. | Complete Worksheets A–D in `docs/audit/historical-reconciliation-worksheet-2026-12-15.md`. |
+
+### 7B. Acceptable Deferred Work — Wave 2 Backlog (23 Confirmed Non-Blocking Items)
+
+#### Deferred P2 Items (8 — Acceptable Post-Launch / Wave 2)
+| ID | Summary | Why Acceptable to Defer | Target Wave |
+|---|---|---|---|
+| `REG-085` | Storefront live WCAG 2.1 AA axe contrast/label polish | Visual a11y refinement; Admin/Vendor already 0 axe violations; zero functional/security risk | Wave 2A (UI polish) |
+| `REG-079` | Checkout line items render `localStorage` unit price vs server `quote.subtotalPoisha` + `item.imageUrl` sanitization | Server quote & order persistence remain 100% authoritative; display consistency polish | Wave 2A (Storefront) |
+| `REG-008` | Excess promo discount > platform margin in `orderLines.lineDiscountPoisha`; Print Slip Part 3 proportional recompute; 3 profit formulas | Customer payable & vendor payable snapshots remain exact; internal margin attribution alignment | Wave 2A (Finance) |
+| `REG-054` | Pin 7 GitHub Actions `uses:` to immutable 40-char SHAs | CI supply-chain hardening; zero runtime impact | Wave 2B (DevOps) |
+| `REG-057` | Vercel Hobby 12/12 function cap (remove duplicate `api/vendor/overview.mjs`), standardize `maxDuration`/`bodyParser`, evaluate CSP nonce | Current deployment succeeds (`test:vercel:bundle` 5/5 PASS); needed before adding a 13th function | Wave 2B (Infra) |
+| `REG-060` | 596 kB `admin-erp-client` chunk, ineffective `print-engine-panel.tsx` dynamic import, 968 KB hero JPG, 3.9 MB mobile homepage | Performance optimization; zero correctness/security impact | Wave 2B (Perf) |
+| `REG-077` | Bulk PDF buffers full NDJSON (`response.text()`), 50 sync `anchor.click()` downloads, raw `window.print()` on vendor statements | Print UX enhancement; PDF generation & geometry verified PASS (`test:print:bulk` 9/9) | Wave 2B (Print UX) |
+| `REG-031` | 67/100 relational FKs lack leading indexes | Relational tables are revoked/non-runtime (`0009`); zero runtime impact until relational cutover | Relational Cutover Wave |
+
+#### Deferred P3 Items (15 — Low-Priority Improvement Backlog)
+- **Accessibility & i18n (4):** `REG-086` (27 unlabeled `role="region"`), `REG-087` (mouse-only vendor `<tr>` + unbound Smart Order selects), `REG-088` (40+ Bangla-only labels/Suspense fallbacks in EN mode), `REG-009` (`RETURN_FAULT_LABELS` legacy lowercase keys).
+- **Dead Code & Hygiene (8):** `REG-089` (unreachable Notification Drawer, unmounted `VendorsHubPanel`), `REG-034` (stale frontend `lib/db/*` copies), `REG-090` (read-only KYC copy, unguarded `sessionStorage`, stale `lotVariantId`), `REG-091` (unclamped ShopCatalog Prev, ProductCard OOS price mismatch, unused `ChartStyle`), `REG-019` (dead `nagad_manual`/`rocket_manual` Zod enum & legacy CSV), `REG-032` (legacy `free_tier_ecommerce_setup.sql`, runbook path, draft FK), `REG-033` (NDJSON `.json` geo files & 6 legacy spellings), `REG-053` (`BE-015a..f` minor backend hardening).
+- **Tooling & Dev Dependencies (3):** `REG-056` (unused `api/courier-status-cron.mjs` slot while courier is `503 NOT_INTEGRATED`), `REG-061` (dev-only `glob@7.2.3` via `@lhci/cli`, 0 prod vulns), `REG-062` (knip unused deps/files, 9 circular backend deps, 185 lint warnings).
+
+---
+
+## Section 8 — Production Cutover Sequence (Explicit Approval Gate)
 
 **Stop and obtain explicit operator sign-off before executing any step below:**
 1. Staging validation (Sections 4, 5, 6) = **100% PASS**.
@@ -320,6 +351,6 @@ Then complete all 4 tables in `docs/audit/historical-reconciliation-worksheet-20
 3. Production `0012` → `0013` → `0014` pre-flight check passed (`0` stock invariant violations) and applied cleanly (`Section 5`).
 4. Supabase Production Security & Performance Advisors show `0` critical/high issues.
 5. GitHub Secrets & Variables (`Section 3`) configured and `backup.yml` + `uptime.yml` verified green.
-6. PR `panchabindu_full_system_audit` → `main` merged after CI green (triggers Vercel Production deployment).
+6. PR `release/ci-recovery-and-phase4-5` → `main` merged after CI green (triggers Vercel Production deployment).
 7. Production read-only smoke checks (`Section 6A`), `GET /api/admin/system-health`, and `GET /api/admin/executive` (`Section 6D`) + Historical Reconciliation Worksheet completed and signed off.
-8. **Application Rollback (if post-deploy issue occurs):** Promote previous Vercel deployment (`3b96763`) in Vercel Dashboard immediately (`vercel rollback` / Instant Rollback) and, only if required, revert `0014` SQL functions using `Section 5D`.
+8. **Application Rollback (if post-deploy issue occurs):** Promote previous Vercel deployment (`f2af0b7`) in Vercel Dashboard immediately (`vercel rollback` / Instant Rollback) and, only if required, revert `0014` SQL functions using `Section 5D`.
