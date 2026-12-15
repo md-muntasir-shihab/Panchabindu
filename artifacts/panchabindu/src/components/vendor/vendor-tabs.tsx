@@ -1263,19 +1263,6 @@ export function OrdersTab({ workspace, t, num, money, bn }: TabProps & { bn: boo
   const vis = resolveVendorVisibility(workspace);
   const [filter, setFilter] = useState<'all' | 'open' | 'delivered' | 'returns'>('all');
 
-  if (!vis.canViewOrders) {
-    return (
-      <EmptyState
-        icon={<ClipboardList className="h-6 w-6" aria-hidden="true" />}
-        title={t('অর্ডার ইতিহাস সীমাবদ্ধ', 'Order history restricted')}
-        description={t(
-          'অর্ডার ও রিটার্ন ইতিহাস দেখার অনুমতি অ্যাডমিন কর্তৃক বন্ধ রাখা হয়েছে।',
-          'Order and return visibility is currently restricted by Admin.'
-        )}
-      />
-    );
-  }
-
   const returnByOrderNo = useMemo(() => {
     const map = new Map<string, typeof returns>();
     for (const r of returns) {
@@ -1298,6 +1285,19 @@ export function OrdersTab({ workspace, t, num, money, bn }: TabProps & { bn: boo
     }
     return [];
   }, [orders, filter]);
+
+  if (!vis.canViewOrders) {
+    return (
+      <EmptyState
+        icon={<ClipboardList className="h-6 w-6" aria-hidden="true" />}
+        title={t('অর্ডার ইতিহাস সীমাবদ্ধ', 'Order history restricted')}
+        description={t(
+          'অর্ডার ও রিটার্ন ইতিহাস দেখার অনুমতি অ্যাডমিন কর্তৃক বন্ধ রাখা হয়েছে।',
+          'Order and return visibility is currently restricted by Admin.'
+        )}
+      />
+    );
+  }
 
   const openCount = counters.openOrders;
   const deliveredCount = orders.filter((o) => o.status === 'delivered').length;
