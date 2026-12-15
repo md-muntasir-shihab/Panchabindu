@@ -1518,7 +1518,13 @@ export function extractAdminSessionTokenFromRequest(
       const [rawName, ...rest] = part.trim().split('=');
       if (rawName === ADMIN_SESSION_COOKIE_NAME) {
         const val = rest.join('=').trim();
-        if (val) return decodeURIComponent(val);
+        if (val) {
+          try {
+            return decodeURIComponent(val);
+          } catch {
+            return undefined;
+          }
+        }
       }
     }
   }
@@ -1553,7 +1559,14 @@ export function verifyOriginAndCsrf(
   }
 
   const csrfHeader = req.headers.get('x-csrf-token');
-  if (session && (!csrfHeader || csrfHeader !== session.csrfToken)) {
+  const csrfMatches = (() => {
+    if (!session) return true;
+    if (!csrfHeader || !session.csrfToken) return false;
+    const a = Buffer.from(csrfHeader, 'utf8');
+    const b = Buffer.from(session.csrfToken, 'utf8');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  })();
+  if (session && !csrfMatches) {
     return {
       ok: false,
       errorBn: 'অবৈধ CSRF টোকেন। অনুগ্রহ করে পেজটি রিফ্রেশ করে আবার চেষ্টা করুন।',

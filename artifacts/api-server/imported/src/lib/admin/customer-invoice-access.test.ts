@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 // Set paths and credentials before loading modules. This fixture never touches real data.
+const originalCwd = process.cwd();
 const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-invoice-access-'));
 process.chdir(fixture);
 process.env.NODE_ENV = 'test';
@@ -121,4 +122,7 @@ test('customer invoice in isolated preview bypass mode downloads preview-visible
   }
 });
 
-test.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+test.after(() => {
+  process.chdir(originalCwd);
+  fs.rmSync(fixture, { recursive: true, force: true });
+});

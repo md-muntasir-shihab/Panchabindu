@@ -23,6 +23,8 @@ export interface RecoveryGateway {
   verifyRecoveryToken(accessToken: string): Promise<string | null>;
   /** Same, for links that carry `?token_hash=…` instead of a hash-fragment access token. */
   verifyRecoveryOtp(tokenHash: string): Promise<string | null>;
+  /** Best-effort server-side revocation of a consumed recovery access token. */
+  revokeRecoveryToken?(accessToken: string): Promise<void>;
 }
 
 function readEnv(key: string): string {
@@ -114,6 +116,14 @@ export function createSupabaseRecoveryGateway(): RecoveryGateway {
         return data.user.email ? data.user.email.trim().toLowerCase() : null;
       } catch {
         return null;
+      }
+    },
+    async revokeRecoveryToken(accessToken: string) {
+      if (!admin || !accessToken) return;
+      try {
+        await admin.auth.admin.signOut(accessToken, 'global');
+      } catch {
+        // Best-effort GoTrue session invalidation; local single-use tracking enforces replay protection regardless.
       }
     },
   };

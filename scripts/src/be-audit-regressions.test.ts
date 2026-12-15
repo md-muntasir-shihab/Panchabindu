@@ -1,0 +1,413 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+const originalCwd = process.cwd();
+const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-be-audit-reg-'));
+process.chdir(fixtureDir);
+process.env.NODE_ENV = 'test';
+process.env.PANCHABINDU_PERSISTENCE = 'json';
+process.env.CREDENTIALS_ENCRYPTION_KEY = 'isolated-be-audit-regressions-key-for-testing-2026';
+
+const { ApiRequest } = await import('../../artifacts/api-server/imported/src/lib/http');
+const { readErpState, writeErpState, submitManualBkashPayment } = await import(
+  '../../artifacts/api-server/imported/src/lib/db/repository'
+);
+const { RUNTIME_DOCUMENTS } = await import(
+  '../../artifacts/api-server/imported/src/lib/db/runtime-persistence'
+);
+const {
+  readAdminStore,
+  updateFullOrderDetails,
+  updateOrderCourierMeta,
+  getActorSecurityContext,
+} = await import('../../artifacts/api-server/imported/src/lib/admin/phase4a-service');
+const { readPhase4BStore, writePhase4BStore } = await import(
+  '../../artifacts/api-server/imported/src/lib/admin/phase4b-service'
+);
+const { generateSystemBackupSnapshot, getPhase6WorkspaceOverview } = await import(
+  '../../artifacts/api-server/imported/src/lib/admin/phase6-service'
+);
+const { vendorUpsertProduct } = await import(
+  '../../artifacts/api-server/imported/src/lib/vendor/vendor-workspace-service'
+);
+const { setVendorCapabilities } = await import(
+  '../../artifacts/api-server/imported/src/lib/vendor/vendor-control'
+);
+const { completePasswordReset } = await import(
+  '../../artifacts/api-server/imported/src/lib/identity/password-reset'
+);
+const { updateNotificationEmailSettings } = await import(
+  '../../artifacts/api-server/imported/src/lib/notifications/admin-email'
+);
+const {
+  ADMIN_SESSION_COOKIE_NAME,
+  extractAdminSessionTokenFromRequest,
+  verifyOriginAndCsrf,
+  createAdminSession,
+} = await import('../../artifacts/api-server/imported/src/lib/security/crypto-session');
+const { GET: trackOrderGET } = await import(
+  '../../artifacts/api-server/imported/app/api/orders/track/[secureToken]/route'
+);
+const { POST: workspacePOST } = await import(
+  '../../artifacts/api-server/imported/app/api/admin/workspace/route'
+);
+const { getUpazilasByDistrict } = await import(
+  '../../artifacts/api-server/imported/src/lib/geo/bd-geocode'
+);
+
+function getSuperAdminActor() {
+  const adminStore = readAdminStore();
+  const user = adminStore.users.find((u) => u.roleSlug === 'super_admin')!;
+  return getActorSecurityContext(user.userId)!;
+}
+
+function getPackagingActor() {
+  const adminStore = readAdminStore();
+  const user = adminStore.users.find((u) => u.roleSlug === 'packaging_manager')!;
+  return getActorSecurityContext(user.userId)!;
+}
+
+test('REG-037: updateFullOrderDetails blocks financial/item mutations on shipped & delivered orders', () => {
+  const actor = getSuperAdminActor();
+  const state = readErpState();
+  const ord = state.orders[0]!;
+  ord.status = 'delivered';
+  writeErpState(state);
+
+  const lines = readErpState().orderLines.filter((l) => l.orderId === ord.id);
+  assert.ok(lines.length > 0);
+
+  const mutated = updateFullOrderDetails(actor, {
+    orderNo: ord.orderNo,
+    customerName: ord.customerName,
+    customerPhone: ord.customerPhone,
+    districtId: ord.districtId,
+    upazilaId: ord.upazilaId,
+    streetAddress: ord.streetAddress,
+    landmark: ord.landmark ?? '',
+    discountPoisha: ord.discountPoisha + 1000,
+    deliveryChargePoisha: ord.deliveryChargePoisha,
+    advancePaidPoisha: ord.advancePaidPoisha,
+    paymentMethod: ord.paymentMethod,
+    paymentStatus: ord.paymentStatus,
+    courierProvider: ord.courierProvider,
+    status: ord.status,
+    source: ord.source,
+    items: lines.map((l) => ({
+      variantId: l.variantId,
+      quantity: l.quantity,
+      unitSalePricePoisha: l.snapUnitSalePricePoisha,
+    })),
+  });
+  assert.equal(mutated.success, false);
+
+  const nonAdminCourierEdit = updateOrderCourierMeta(getPackagingActor(), {
+    orderNo: ord.orderNo,
+    streetAddress: 'Unauthorized post-delivery edit',
+  });
+  assert.equal(nonAdminCourierEdit.success, false);
+});
+
+test('REG-041: vendorUpsertProduct preserves supplierProfitPoisha and blocks SKU-matched price-freeze bypass', () => {
+  const erp = readErpState();
+  const p4b = readPhase4BStore();
+  const vendor = p4b.vendors[0]!;
+  vendor.status = 'active';
+  writePhase4BStore(p4b);
+  setVendorCapabilities(
+    vendor.vendorId,
+    {
+      canCreateProduct: true,
+      canEditProduct: true,
+      maxActiveProducts: 50,
+    },
+    getSuperAdminActor().username
+  );
+
+  const product = erp.products.find((p) => p.vendorId === vendor.vendorId) ?? erp.products[0]!;
+  product.vendorId = vendor.vendorId;
+  const v0 = product.variants[0]!;
+  v0.supplierCostPoisha = 40000;
+  v0.supplierProfitPoisha = 15000;
+  v0.supplierPayablePoisha = 55000;
+  v0.salePricePoisha = 80000;
+  v0.platformMarginPoisha = 25000;
+  writeErpState(erp);
+
+  const vendorActor = {
+    userId: `usr-vendor-${vendor.vendorId}`,
+    username: 'vendor_test',
+    displayNameBn: vendor.businessNameBn,
+    roleSlug: 'vendor' as const,
+    vendorId: vendor.vendorId,
+    isActive: true,
+    mustChangePassword: false,
+    totpEnrolled: true,
+    require2fa: false,
+    maxDiscountBp: 0,
+    maskCustomerPiiForVendor: true,
+    permissions: [],
+  };
+
+  // 1. Omitting variantId while changing price on existing SKU must be blocked
+  const bypassAttempt = vendorUpsertProduct(vendorActor, {
+    productId: product.productId,
+    categoryId: product.categoryId,
+    nameBn: product.nameBn,
+    nameEn: product.nameEn,
+    descriptionBn: product.descriptionBn,
+    descriptionEn: product.descriptionEn,
+    images: product.images,
+    variants: [
+      {
+        publicSku: v0.publicSku,
+        titleBn: v0.titleBn,
+        titleEn: v0.titleEn,
+        attributes: v0.attributes,
+        supplierCostPoisha: 40000,
+        salePricePoisha: 95000,
+        weightGrams: v0.weightGrams,
+      },
+    ],
+  });
+  assert.equal(bypassAttempt.success, false);
+
+  // 2. Legitimate description edit must preserve admin-set supplierProfitPoisha (15000, not 0)
+  const validEdit = vendorUpsertProduct(vendorActor, {
+    productId: product.productId,
+    categoryId: product.categoryId,
+    nameBn: product.nameBn,
+    nameEn: product.nameEn,
+    descriptionBn: `${product.descriptionBn} আপডেট`,
+    descriptionEn: product.descriptionEn,
+    images: product.images,
+    variants: product.variants.map((v) => ({
+      variantId: v.variantId,
+      publicSku: v.publicSku,
+      titleBn: v.titleBn,
+      titleEn: v.titleEn,
+      attributes: v.attributes,
+      supplierCostPoisha: v.supplierCostPoisha,
+      salePricePoisha: v.salePricePoisha,
+      weightGrams: v.weightGrams,
+    })),
+  });
+  assert.equal(validEdit.success, true, validEdit.errorBn);
+  const after = readErpState()
+    .products.find((p) => p.productId === product.productId)!
+    .variants.find((v) => v.variantId === v0.variantId)!;
+  assert.equal(after.supplierProfitPoisha, 15000);
+  assert.equal(after.supplierPayablePoisha, 55000);
+  assert.equal(after.platformMarginPoisha, 25000);
+});
+
+test('REG-042: completePasswordReset enforces single-use accessToken and invokes revokeRecoveryToken', async () => {
+  let revokedToken = '';
+  const mockGateway = {
+    configured: true,
+    async ensureMailbox() {
+      return true;
+    },
+    async sendRecoveryEmail() {
+      return { ok: true };
+    },
+    async verifyRecoveryToken(token: string) {
+      return token === 'valid-recovery-jwt-once' ? 'user@example.test' : null;
+    },
+    async verifyRecoveryOtp() {
+      return null;
+    },
+    async revokeRecoveryToken(token: string) {
+      revokedToken = token;
+    },
+  };
+
+  const first = await completePasswordReset(
+    { accessToken: 'valid-recovery-jwt-once', newPassword: 'Strong#Password2026!' },
+    {
+      gateway: mockGateway,
+      rateLimit: () => ({ allowed: true }),
+      setStaffPassword: () => ({ success: false, errorBn: 'অ্যাকাউন্ট পাওয়া যায়নি' }),
+      setCustomerPassword: () => true,
+    }
+  );
+  assert.equal(first.success, true);
+  assert.equal(revokedToken, 'valid-recovery-jwt-once');
+
+  const replay = await completePasswordReset(
+    { accessToken: 'valid-recovery-jwt-once', newPassword: 'Another#Password2026!' },
+    {
+      gateway: mockGateway,
+      rateLimit: () => ({ allowed: true }),
+      setStaffPassword: () => ({ success: false, errorBn: 'অ্যাকাউন্ট পাওয়া যায়নি' }),
+      setCustomerPassword: () => true,
+    }
+  );
+  assert.equal(replay.success, false);
+  assert.equal(replay.reason, 'invalid_token');
+});
+
+test('REG-024 & REG-027: backup snapshot hashes all 10 runtime docs and abandoned carts resolve real upazilaId', () => {
+  const actor = getSuperAdminActor();
+  const snapRes = generateSystemBackupSnapshot(actor);
+  assert.equal(snapRes.success, true);
+  assert.equal(snapRes.snapshot?.documentsCovered, RUNTIME_DOCUMENTS.length);
+  assert.equal(Object.keys(snapRes.snapshot?.documentChecksums ?? {}).length, RUNTIME_DOCUMENTS.length);
+  assert.ok(snapRes.snapshot?.backupArtifactPath);
+  assert.ok(fs.existsSync(path.join(fixtureDir, snapRes.snapshot!.backupArtifactPath!)));
+
+  const erp = readErpState();
+  const targetDistrictId = 1; // Dhaka or valid district
+  const validUpazilas = getUpazilasByDistrict(targetDistrictId).map((u) => u.id);
+  erp.abandonedCarts.push({
+    customerPhone: '01799887766',
+    customerName: 'Geo Test',
+    districtId: targetDistrictId,
+    subtotalPoisha: 50000,
+    items: [
+      {
+        productId: erp.products[0]!.productId,
+        variantId: erp.products[0]!.variants[0]!.variantId,
+        productNameBn: erp.products[0]!.nameBn,
+        variantTitleBn: erp.products[0]!.variants[0]!.titleBn,
+        quantity: 1,
+        unitSalePricePoisha: 50000,
+      },
+    ],
+    updatedAt: new Date().toISOString(),
+  });
+  writeErpState(erp);
+
+  const overview = getPhase6WorkspaceOverview(actor);
+  const synced = overview.abandonedCarts.find((c) => c.customerPhone === '01799887766');
+  assert.ok(synced);
+  assert.ok(validUpazilas.includes(synced.upazilaId), `Expected real upazila for district ${targetDistrictId}, got ${synced.upazilaId}`);
+});
+
+test('REG-046: updateNotificationEmailSettings persists audit log to adminStore', () => {
+  const actor = getSuperAdminActor();
+  const beforeCount = readAdminStore().auditLogs.length;
+  const res = updateNotificationEmailSettings(actor, {
+    enabled: false,
+    adminEmail: 'owner@example.test',
+    fromEmail: 'noreply@example.test',
+  });
+  assert.equal(res.success, true);
+  const afterLogs = readAdminStore().auditLogs;
+  assert.equal(afterLogs.length, beforeCount + 1);
+  assert.equal(afterLogs[0]?.actionCode, 'NOTIFICATION_EMAIL_SETTINGS_UPDATED');
+});
+
+test('REG-049 & REG-050: safe decodeURIComponent & constant-time CSRF check', async () => {
+  const badCookieReq = new Request('http://localhost/api/admin/auth', {
+    headers: { cookie: `${ADMIN_SESSION_COOKIE_NAME}=%E0%A4%A` },
+  });
+  assert.equal(extractAdminSessionTokenFromRequest(badCookieReq), undefined);
+
+  const trackRes = await trackOrderGET(
+    new ApiRequest('http://localhost/api/orders/track/%E0%A4%A'),
+    { params: Promise.resolve({ secureToken: '%E0%A4%A' }) }
+  );
+  assert.equal(trackRes.status, 400);
+
+  const actor = getSuperAdminActor();
+  const session = createAdminSession({
+    userId: actor.userId,
+    username: actor.username,
+    roleSlug: actor.roleSlug,
+  });
+  const goodReq = new Request('http://localhost/api/admin/workspace', {
+    method: 'POST',
+    headers: { origin: 'http://localhost', 'x-csrf-token': session.csrfToken },
+  });
+  assert.equal(verifyOriginAndCsrf(goodReq, session.session).ok, true);
+
+  const badReq = new Request('http://localhost/api/admin/workspace', {
+    method: 'POST',
+    headers: { origin: 'http://localhost', 'x-csrf-token': 'short' },
+  });
+  assert.equal(verifyOriginAndCsrf(badReq, session.session).ok, false);
+});
+
+test('REG-035 & REG-040: workspace blocks rejected->approved bKash resurrection and hides courierAccountsSummary from packaging_manager', async () => {
+  const adminStore = readAdminStore();
+  const superAdmin = adminStore.users.find((u) => u.roleSlug === 'super_admin')!;
+  const packager = adminStore.users.find((u) => u.roleSlug === 'packaging_manager')!;
+  const superSession = createAdminSession({
+    userId: superAdmin.userId,
+    username: superAdmin.username,
+    roleSlug: superAdmin.roleSlug,
+  });
+  const packagerSession = createAdminSession({
+    userId: packager.userId,
+    username: packager.username,
+    roleSlug: packager.roleSlug,
+  });
+
+  // REG-035: seed a rejected manual bKash submission and attempt to move it to under_review / approved
+  const erpBefore = readErpState();
+  const ord = erpBefore.orders[0]!;
+  const subCreate = submitManualBkashPayment({
+    orderNo: ord.orderNo,
+    senderPhone: '01711112222',
+    trxId: 'REG035TRX1',
+    submittedAmountPoisha: Math.min(15000, Math.max(100, ord.totalPayablePoisha - ord.advancePaidPoisha)),
+    idempotencyKey: 'idem-reg-035-test-key',
+  });
+  assert.equal(subCreate.success, true, subCreate.errorBn);
+  const erp = readErpState();
+  const seededSub = (erp.manualBkashSubmissions ?? []).find((s) => s.trxId === 'REG035TRX1')!;
+  assert.ok(seededSub);
+  seededSub.status = 'rejected';
+  writeErpState(erp);
+
+  const resurrectRes = await workspacePOST(
+    new ApiRequest('http://localhost/api/admin/workspace', {
+      method: 'POST',
+      headers: {
+        origin: 'http://localhost',
+        cookie: `${ADMIN_SESSION_COOKIE_NAME}=${superSession.token}`,
+        'x-csrf-token': superSession.csrfToken,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        operation: 'review_manual_bkash',
+        orderNo: ord.orderNo,
+        trxId: 'REG035TRX1',
+        decision: 'under_review',
+      }),
+    })
+  );
+  assert.equal(resurrectRes.status, 400);
+
+  // REG-040: packaging_manager calling upsert_manual_courier_parcel must NOT receive courierAccountsSummary
+  const parcelRes = await workspacePOST(
+    new ApiRequest('http://localhost/api/admin/workspace', {
+      method: 'POST',
+      headers: {
+        origin: 'http://localhost',
+        cookie: `${ADMIN_SESSION_COOKIE_NAME}=${packagerSession.token}`,
+        'x-csrf-token': packagerSession.csrfToken,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        operation: 'upsert_manual_courier_parcel',
+        orderNo: ord.orderNo,
+        courierProvider: 'manual',
+        customCourierName: 'Sundarban',
+        trackingCode: 'TRK-REG040-1',
+        codExpectedPoisha: 50000,
+      }),
+    })
+  );
+  const parcelJson = (await parcelRes.json()) as { success?: boolean; courierAccountsSummary?: unknown };
+  assert.equal(parcelJson.courierAccountsSummary, undefined);
+});
+
+test.after(() => {
+  process.chdir(originalCwd);
+  fs.rmSync(fixtureDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+});

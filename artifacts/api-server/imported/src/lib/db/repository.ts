@@ -2909,9 +2909,11 @@ export function upsertAdminProduct(input: {
   const publicSkus = new Set<string>();
 
   for (const v of input.variants) {
+    const variantId = v.variantId || crypto.randomUUID();
+    const previousVariant = existingProduct?.variants.find((variant) => variant.variantId === variantId);
     const costPoisha = v.supplierCostPoisha;
     const salePoisha = v.salePricePoisha;
-    const profitPoisha = v.supplierProfitPoisha ?? 0;
+    const profitPoisha = v.supplierProfitPoisha ?? previousVariant?.supplierProfitPoisha ?? 0;
     if (![costPoisha, salePoisha, profitPoisha, v.stockOnHand ?? 0].every(Number.isSafeInteger) ||
         profitPoisha < 0 || (v.stockOnHand !== undefined && v.stockOnHand < 0)) {
       return { success: false, errorBn: 'মূল্য ও স্টক সঠিক পূর্ণসংখ্যা হতে হবে।' };
@@ -2932,7 +2934,6 @@ export function upsertAdminProduct(input: {
       return { success: false, errorBn: 'বিক্রয়মূল্য সাপ্লায়ার প্রদেয় ও প্ল্যাটফর্ম মার্জিনের সমান হতে হবে।' };
     }
 
-    const variantId = v.variantId || crypto.randomUUID();
     const publicSku = v.publicSku.trim().toUpperCase() || `BG-${targetSlug.slice(0, 3).toUpperCase()}-${cryptoRandomInt(100, 999)}`;
     const internalVendorSku = v.internalVendorSku?.trim().toUpperCase() || `${vendorCode}-${publicSku}`;
     if (
@@ -2946,7 +2947,6 @@ export function upsertAdminProduct(input: {
       return { success: false, errorBn: 'ভ্যারিয়েন্ট নাম বা SKU ফরম্যাট বৈধ নয়।' };
     }
 
-    const previousVariant = existingProduct?.variants.find((variant) => variant.variantId === variantId);
     if (variantIds.has(variantId) || publicSkus.has(publicSku) ||
         state.products.some((product) => product.variants.some((variant) =>
           (variant.publicSku === publicSku && variant.variantId !== variantId) ||
