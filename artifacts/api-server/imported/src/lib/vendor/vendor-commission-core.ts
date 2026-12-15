@@ -271,7 +271,19 @@ export function resolveOrderEscrowState(
   const lockedRow = latest(locked);
   const pendingRow = latest(pending);
 
-  if (REVERSED_ORDER_STATUSES.has(order.status)) {
+  // On a 'returned' order where the vendor is NOT at fault (e.g. WAREHOUSE_PACKAGING_FAULT
+  // or COURIER_NEGLIGENCE), the vendor retains positive net earnings in the ledger and must
+  // not be forced to stage='reversed' / payablePoisha=0 (REG-007).
+  const netOrderLedgerEarnings = ledgerEntries
+    .filter((entry) => !['PAYOUT_HOLD', 'PAYOUT_HOLD_RELEASE', 'PAYOUT_DISBURSED'].includes(entry.entryType))
+    .reduce((sum, entry) => sum + entry.amountPoisha, 0);
+  const isOrderReversed =
+    order.status === 'cancelled' ||
+    order.status === 'canceled' ||
+    order.status === 'refunded' ||
+    (order.status === 'returned' && netOrderLedgerEarnings <= 0);
+
+  if (isOrderReversed) {
     const anchor = maturedRow ?? lockedRow ?? pendingRow;
     return {
       stage: 'reversed',

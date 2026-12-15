@@ -3508,7 +3508,7 @@ export function computeCourierProviderFees(input: {
     Pick<
       ManualCourierParcelRecord,
       'parcelId' | 'orderNo' | 'status' | 'collectableCodPoisha' | 'courierChargePoisha'
-    >
+    > & { deliveredAt?: string | null; createdAt?: string }
   >;
   remittances: Array<
     Pick<
@@ -3534,6 +3534,7 @@ export function computeCourierProviderFees(input: {
     if (orderKey && orderKey !== 'STANDALONE') coveredOrderKeys.add(orderKey);
   }
 
+  // Sort uncovered delivered/settled parcels oldest-first (FIFO) when timestamps are present (REG-016).
   const uncovered = input.parcels
     .filter((p) => p.status === 'delivered' || p.status === 'settled')
     .filter(
@@ -3541,7 +3542,15 @@ export function computeCourierProviderFees(input: {
         !coveredParcelIds.has(p.parcelId) &&
         !(p.orderNo && coveredOrderKeys.has(p.orderNo.trim().toUpperCase()))
     )
-    .map((p) => ({ codPoisha: p.collectableCodPoisha, feePoisha: p.courierChargePoisha }));
+    .map((p, idx) => ({
+      codPoisha: p.collectableCodPoisha,
+      feePoisha: p.courierChargePoisha,
+      sortKey: p.deliveredAt || p.createdAt || '',
+      idx,
+    }))
+    .sort((a, b) =>
+      a.sortKey && b.sortKey ? a.sortKey.localeCompare(b.sortKey) || a.idx - b.idx : a.idx - b.idx
+    );
 
   for (const r of input.remittances) {
     if (!r.isStandalone) continue;
@@ -3660,6 +3669,8 @@ export function computeManualCourierAccountsSummary(): ManualCourierAccountsSumm
         deliveredCollectableCodPoisha += r.expectedCodPoisha;
         settledParcels += 1;
         totalParcelsSent += 1;
+        if (orderKey && orderKey !== 'STANDALONE') countedOrderKeys.add(orderKey);
+        if (r.parcelId) countedParcelIds.add(r.parcelId);
       }
     }
 

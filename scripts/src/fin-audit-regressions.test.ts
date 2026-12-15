@@ -37,6 +37,8 @@ const {
 const {
   adminDirectVendorSettlement,
   computeCourier360Summary,
+  computeCourierProviderFees,
+  computeManualCourierAccountsSummary,
   readPhase4BStore,
   recordManualCourierRemittance,
   writePhase4BStore,
@@ -44,7 +46,9 @@ const {
 const {
   addExpenseOrAdSpendEntry,
   computeFinancialMoneyMapAndPnl,
+  receiveConsignmentStockWithQc,
 } = await import('../../artifacts/api-server/imported/src/lib/admin/phase4c-service');
+const { buildCommissionHistory } = await import('../../artifacts/api-server/imported/src/lib/vendor/vendor-commission-core');
 const {
   computeExecutiveAccountingSummary,
   createLedgerReversalRequest,
@@ -608,4 +612,137 @@ test('REG-001, REG-010, REG-011, REG-014, REG-038: GL dynamic period & postings,
   );
   // Sanity: damage_compensation landed in totalDamageLossPoisha (REG-014)
   assert.ok((computeFinancialMoneyMapAndPnl(superAdmin())!.totalDamageLossPoisha ?? 0) >= 2500);
+});
+
+test('REG-046, REG-006, REG-007, REG-015, REG-016: QC audit persistence, bulk ledger rollback, fault-free return commission, delivered-only ROAS, FIFO courier fees & dedupe', () => {
+  // REG-046: receiveConsignmentStockWithQc persists audit log via writeAdminStore
+  const erp = readErpState();
+  const variant = erp.products[0]!.variants[0]!;
+  const auditCountBefore = readAdminStore().auditLogs.length;
+  const qc = receiveConsignmentStockWithQc(superAdmin(), {
+    variantId: variant.variantId,
+    addedUnits: 3,
+    qcProofUrl: 'https://example.com/qc-proof.jpg',
+    noteBn: 'কিউসি অডিট পারসিস্টেন্স টেস্ট',
+  });
+  assert.equal(qc.success, true);
+  assert.equal(readAdminStore().auditLogs.length, auditCountBefore + 1);
+  assert.equal(readAdminStore().auditLogs[0]!.actionCode, 'CONSIGNMENT_STOCK_RECEIVED_QC');
+
+  // REG-006: bulk ledger import fails closed (no partial commit) on invalid/error rows
+  const p4b = readPhase4BStore();
+  const v = p4b.vendors[0]!;
+  const ledgerBefore = p4b.vendorLedger.length;
+  const badLedgerBulk = adminBulkImportVendorData(superAdmin(), {
+    dataset: 'ledger',
+    format: 'json',
+    dryRun: false,
+    content: JSON.stringify([
+      { vendorCode: v.vendorCode, escrowBucket: 'available', direction: 'credit', amountBdt: '100.00', descriptionBn: 'valid row' },
+      { vendorCode: v.vendorCode, escrowBucket: 'available', direction: 'credit', amountBdt: '12.345', descriptionBn: 'bad decimal' },
+    ]),
+  });
+  assert.equal(badLedgerBulk.success, false);
+  assert.equal(badLedgerBulk.committedCount, 0);
+  assert.equal(readPhase4BStore().vendorLedger.length, ledgerBefore);
+
+  // REG-007: fault-free return (WAREHOUSE_PACKAGING_FAULT, vendorDebitPoisha=0, positive ledger earning) preserves payablePoisha
+  const commHist = buildCommissionHistory(
+    {
+      orders: [
+        { id: 'o-ret-ok', orderNo: 'ORD-RET-OK', status: 'returned', paymentStatus: 'remitted', createdAt: '2026-12-10T00:00:00.000Z' },
+        { id: 'o-ret-def', orderNo: 'ORD-RET-DEF', status: 'returned', paymentStatus: 'unpaid', createdAt: '2026-12-10T00:00:00.000Z' },
+      ],
+      orderLines: [
+        {
+          orderId: 'o-ret-ok', vendorId: 'vnd-reg07', productId: 'p1', variantId: 'v1',
+          productNameBn: 'পণ্য ১', productNameEn: 'P1', variantTitleBn: '১ কেজি', variantTitleEn: '1kg',
+          publicSku: 'SKU-1', quantity: 1, snapSupplierCostPoisha: 70000, snapSupplierPayablePoisha: 80000,
+          snapPlatformMarginPoisha: 20000, snapUnitSalePricePoisha: 100000, lineSubtotalPoisha: 100000,
+          lineDiscountPoisha: 0, lineNetPlatformMarginPoisha: 20000,
+        },
+        {
+          orderId: 'o-ret-def', vendorId: 'vnd-reg07', productId: 'p1', variantId: 'v1',
+          productNameBn: 'পণ্য ১', productNameEn: 'P1', variantTitleBn: '১ কেজি', variantTitleEn: '1kg',
+          publicSku: 'SKU-1', quantity: 1, snapSupplierCostPoisha: 70000, snapSupplierPayablePoisha: 80000,
+          snapPlatformMarginPoisha: 20000, snapUnitSalePricePoisha: 100000, lineSubtotalPoisha: 100000,
+          lineDiscountPoisha: 0, lineNetPlatformMarginPoisha: 20000,
+        },
+      ],
+      ledgerEntries: [
+        { id: 'l1', vendorId: 'vnd-reg07', orderNo: 'ORD-RET-OK', entryType: 'EARNING_MATURED', escrowBucket: 'available', amountPoisha: 80000, deliveredAt: '2026-12-11T00:00:00.000Z', maturesAt: '2026-12-12T00:00:00.000Z', createdAt: '2026-12-12T00:00:00.000Z' },
+        { id: 'l2', vendorId: 'vnd-reg07', orderNo: 'ORD-RET-DEF', entryType: 'EARNING_LOCKED', escrowBucket: 'locked', amountPoisha: 80000, deliveredAt: '2026-12-11T00:00:00.000Z', maturesAt: '2026-12-18T00:00:00.000Z', createdAt: '2026-12-11T00:00:00.000Z' },
+        { id: 'l3', vendorId: 'vnd-reg07', orderNo: 'ORD-RET-DEF', entryType: 'HOLD_PERIOD_RETURN_REVERSAL', escrowBucket: 'locked', amountPoisha: -80000, deliveredAt: null, maturesAt: null, createdAt: '2026-12-12T00:00:00.000Z' },
+      ],
+      payouts: [],
+      returns: [
+        { returnId: 'ret-1', orderNo: 'ORD-RET-OK', vendorId: 'vnd-reg07', faultType: 'WAREHOUSE_PACKAGING_FAULT', vendorDebitPoisha: 0, quantity: 1, createdAt: '2026-12-12T00:00:00.000Z' },
+        { returnId: 'ret-2', orderNo: 'ORD-RET-DEF', vendorId: 'vnd-reg07', faultType: 'SUPPLIER_DEFECT', vendorDebitPoisha: 80000, quantity: 1, createdAt: '2026-12-12T00:00:00.000Z' },
+      ],
+    },
+    { vendorId: 'vnd-reg07', generatedAt: '2026-12-15T00:00:00.000Z' }
+  );
+  const okRow = commHist.entries.find((r) => r.orderNo === 'ORD-RET-OK')!;
+  const defRow = commHist.entries.find((r) => r.orderNo === 'ORD-RET-DEF')!;
+  assert.equal(okRow.escrowStage, 'available');
+  assert.equal(okRow.payablePoisha, 80000);
+  assert.equal(defRow.escrowStage, 'reversed');
+  assert.equal(defRow.payablePoisha, 0);
+
+  // REG-015: Channel ROAS excludes cancelled/pending orders and includes active phone_call
+  const erp2 = readErpState();
+  const baseOrder = structuredClone(erp2.orders[0]!);
+  erp2.orders = [
+    { ...baseOrder, id: 'o-roas-1', orderNo: 'ORD-ROAS-1', source: 'facebook', status: 'cancelled', subtotalPoisha: 500000, discountPoisha: 0 },
+    { ...baseOrder, id: 'o-roas-2', orderNo: 'ORD-ROAS-2', source: 'phone_call', status: 'delivered', subtotalPoisha: 100000, discountPoisha: 10000 },
+  ];
+  writeErpState(erp2);
+  const pnl = computeFinancialMoneyMapAndPnl(superAdmin())!;
+  const fb = pnl.channelRoas.find((c) => c.source === 'facebook')!;
+  const phone = pnl.channelRoas.find((c) => c.source === 'phone_call')!;
+  assert.equal(fb.ordersCount, 0);
+  assert.equal(fb.revenuePoisha, 0);
+  assert.ok(phone);
+  assert.equal(phone.ordersCount, 1);
+  assert.equal(phone.revenuePoisha, 90000);
+
+  // REG-016: FIFO ascending sort for standalone batch remittance & uncounted-order dedupe
+  const fees = computeCourierProviderFees({
+    // Stored newest-first (as unshift produces): newer parcel (200k COD) at index 0, older (50k COD) at index 1
+    parcels: [
+      { parcelId: 'p-new', orderNo: 'ORD-NEW', status: 'delivered', collectableCodPoisha: 200000, courierChargePoisha: 12000, deliveredAt: '2026-12-14T10:00:00.000Z' },
+      { parcelId: 'p-old', orderNo: 'ORD-OLD', status: 'delivered', collectableCodPoisha: 50000, courierChargePoisha: 7000, deliveredAt: '2026-12-10T10:00:00.000Z' },
+    ],
+    remittances: [
+      { parcelId: null, orderNo: 'STANDALONE', isStandalone: true, expectedCodPoisha: 50000, courierFeeDeductedPoisha: 7000 },
+    ],
+  });
+  // Batch covers oldest parcel (50k COD, 7k fee), leaving ONLY newer parcel's 12k accrued fee
+  assert.equal(fees.accruedUncoveredFeesPoisha, 12000);
+  assert.equal(fees.effectiveFeesPoisha, 19000);
+
+  // Uncounted order with 2 partial remittances must only add expectedCodPoisha once
+  const erp3 = readErpState();
+  erp3.orders = [];
+  writeErpState(erp3);
+  const p4b2 = readPhase4BStore();
+  p4b2.manualCourierParcels = [];
+  p4b2.courierRemittanceLedger = [
+    {
+      id: 'rem-u1', settlementRef: 'REF-U1', courierProvider: 'steadfast', orderNo: 'ORD-UNCOUNTED-99',
+      consignmentId: 'C1', expectedCodPoisha: 60000, courierFeeDeductedPoisha: 5000, remittedAmountPoisha: 25000,
+      shortPaymentPoisha: 30000, isShortPaymentFlagged: true, recordedByUsername: 'admin',
+      createdAt: '2026-12-12T00:00:00.000Z', isStandalone: false,
+    },
+    {
+      id: 'rem-u2', settlementRef: 'REF-U2', courierProvider: 'steadfast', orderNo: 'ORD-UNCOUNTED-99',
+      consignmentId: 'C1', expectedCodPoisha: 60000, courierFeeDeductedPoisha: 0, remittedAmountPoisha: 30000,
+      shortPaymentPoisha: 0, isShortPaymentFlagged: false, recordedByUsername: 'admin',
+      createdAt: '2026-12-13T00:00:00.000Z', isStandalone: false,
+    },
+  ];
+  writePhase4BStore(p4b2);
+  const sfSummary = computeManualCourierAccountsSummary().providers.find((p) => p.provider === 'steadfast')!;
+  assert.equal(sfSummary.deliveredCollectableCodPoisha, 60000);
+  assert.equal(sfSummary.netReceivablePoisha, 0);
 });
