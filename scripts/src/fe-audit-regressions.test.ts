@@ -1,0 +1,189 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { isSafeProofHref } from '../../artifacts/panchabindu/src/lib/security/safe-url';
+import {
+  poishaToExactTakaString,
+  tryParseNonNegativeTakaToPoisha,
+} from '../../artifacts/panchabindu/src/lib/admin/money-input';
+import { buildCashflowPipeline } from '../../artifacts/panchabindu/src/lib/admin/finance-analytics';
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+
+test('REG-064: ForgotPasswordForm is never nested inside a login <form>', () => {
+  for (const rel of [
+    'artifacts/panchabindu/src/components/storefront/account-client.tsx',
+    'artifacts/panchabindu/src/components/vendor/vendor-client.tsx',
+    'artifacts/panchabindu/src/components/admin/admin-erp-client.tsx',
+  ]) {
+    const src = readSrc(rel);
+    const idx = src.indexOf('<ForgotPasswordForm');
+    assert.ok(idx > 0, `${rel} should render <ForgotPasswordForm>`);
+    // Count unclosed <form> tags before <ForgotPasswordForm
+    const prefix = src.slice(0, idx);
+    const openForms = (prefix.match(/<form[\s>]/g) || []).length;
+    const closeForms = (prefix.match(/<\/form>/g) || []).length;
+    assert.equal(
+      openForms,
+      closeForms,
+      `${rel} must close all preceding <form> tags before rendering <ForgotPasswordForm> (open=${openForms}, close=${closeForms})`,
+    );
+  }
+});
+
+test('REG-065: isSafeProofHref blocks javascript:/data:/protocol-relative URLs and admin panels gate proof links', () => {
+  assert.equal(isSafeProofHref('https://cdn.panchabindu.bd/proof.png'), true);
+  assert.equal(isSafeProofHref('http://127.0.0.1:3000/api/media/proof.png'), true);
+  assert.equal(isSafeProofHref('/api/media/proof.png'), true);
+  assert.equal(isSafeProofHref('javascript:alert(1)'), false);
+  assert.equal(isSafeProofHref('JAVASCRIPT:alert(1)'), false);
+  assert.equal(isSafeProofHref('data:text/html,<script>alert(1)</script>'), false);
+  assert.equal(isSafeProofHref('vbscript:msgbox(1)'), false);
+  assert.equal(isSafeProofHref('//evil.example/phish'), false);
+  assert.equal(isSafeProofHref(''), false);
+  assert.equal(isSafeProofHref(null), false);
+
+  for (const rel of [
+    'artifacts/panchabindu/src/components/admin/vendor-payouts-ledger-panel.tsx',
+    'artifacts/panchabindu/src/components/admin/vendors-hub-panel.tsx',
+    'artifacts/panchabindu/src/components/admin/vendors-unified-panel.tsx',
+    'artifacts/panchabindu/src/components/admin/courier-receivables-panel.tsx',
+  ]) {
+    const src = readSrc(rel);
+    assert.match(src, /isSafeProofHref\(/, `${rel} must gate proof URLs with isSafeProofHref`);
+    assert.doesNotMatch(
+      src,
+      /href=\{(?:row|p|r)\.proofUrl\}[\s\S]{0,80}rel="noreferrer"/,
+      `${rel} must use rel="noopener noreferrer" on proof links`,
+    );
+  }
+});
+
+test('REG-066: VendorClient clears all vendor-scoped state and CSRF on logout and 401/403', () => {
+  const src = readSrc('artifacts/panchabindu/src/components/vendor/vendor-client.tsx');
+  assert.match(src, /const clearSessionState = useCallback/);
+  assert.match(src, /response\.status === 401 \|\| response\.status === 403\) \{\s*clearSessionState\(\);/);
+  assert.match(src, /setPayoutAmount\(''\)/);
+  assert.match(src, /setPayoutOpen\(false\)/);
+  assert.match(src, /setTab\('overview'\)/);
+  assert.match(src, /setUsername\(''\)/);
+  assert.match(src, /setAuthMeta\(\{/);
+});
+
+test('REG-067: Customer logout clears localStorage bg_recent_orders, bg_saved_addresses, and prof* React state', () => {
+  const accountSrc = readSrc('artifacts/panchabindu/src/components/storefront/account-client.tsx');
+  const shellSrc = readSrc('artifacts/panchabindu/src/components/storefront/storefront-shell.tsx');
+  assert.match(accountSrc, /removeItem\('bg_recent_orders'\)/);
+  assert.match(accountSrc, /removeItem\('bg_saved_addresses'\)/);
+  assert.match(accountSrc, /setProfStreet\(''\)/);
+  assert.match(accountSrc, /setProfLandmark\(''\)/);
+  assert.match(shellSrc, /removeItem\('bg_recent_orders'\)/);
+  assert.match(shellSrc, /removeItem\('bg_saved_addresses'\)/);
+});
+
+test('REG-068 & REG-070: Exact integer-poisha formatting and Bangla-digit parsing with zero float math', () => {
+  assert.equal(poishaToExactTakaString(1550), '15.50');
+  assert.equal(poishaToExactTakaString(6525), '65.25');
+  assert.equal(poishaToExactTakaString(12000), '120');
+  assert.equal(poishaToExactTakaString(0), '0');
+
+  assert.equal(tryParseNonNegativeTakaToPoisha('15.50'), 1550);
+  assert.equal(tryParseNonNegativeTakaToPoisha('65.25'), 6525);
+  assert.equal(tryParseNonNegativeTakaToPoisha('19.99'), 1999);
+  assert.equal(tryParseNonNegativeTakaToPoisha('১২০'), 12000);
+  assert.equal(tryParseNonNegativeTakaToPoisha('১২৫০.৫০'), 125050);
+  assert.equal(tryParseNonNegativeTakaToPoisha('1,500'), 150000);
+  assert.equal(tryParseNonNegativeTakaToPoisha('120abc'), null);
+  assert.equal(tryParseNonNegativeTakaToPoisha('-10'), null);
+
+  // Round-trip fractional poisha without whole-taka truncation
+  for (const poisha of [0, 50, 1550, 6525, 1999, 125050]) {
+    assert.equal(tryParseNonNegativeTakaToPoisha(poishaToExactTakaString(poisha)), poisha);
+  }
+
+  const checkoutSrc = readSrc('artifacts/panchabindu/src/components/storefront/checkout-client.tsx');
+  assert.doesNotMatch(checkoutSrc, /Number\.parseFloat\(manualAmountTaka\)/);
+  assert.match(checkoutSrc, /tryParseNonNegativeTakaToPoisha\(manualAmountTaka\)/);
+});
+
+test('REG-069: SuperAdminControlCenterPanel handles decimal freeDeliveryTaka safely and catches network errors', () => {
+  const src = readSrc('artifacts/panchabindu/src/components/admin/phase4c-panels.tsx');
+  assert.doesNotMatch(src, /takaToPoisha\(\s*Number\(freeDeliveryTaka\)/);
+  assert.match(src, /tryParseNonNegativeTakaToPoisha\(freeDeliveryTaka\)/);
+  const catchCount = (src.match(/\} catch \{/g) || []).length;
+  assert.ok(catchCount >= 6, `Expected at least 6 catch blocks in phase4c-panels.tsx, found ${catchCount}`);
+});
+
+test('REG-071: Checkout Order Summary uses unified displayedAdvancePoisha matching Step 3', () => {
+  const src = readSrc('artifacts/panchabindu/src/components/storefront/checkout-client.tsx');
+  assert.match(src, /const displayedAdvancePoisha = isManualPayment/);
+  assert.match(src, /formatPoishaToBdt\(displayedAdvancePoisha, locale\)/);
+  assert.match(src, /Math\.max\(0, totalPayablePoisha - displayedAdvancePoisha\)/);
+});
+
+test('REG-072: Vendor OrdersTab calls all hooks before early canViewOrders return', () => {
+  const src = readSrc('artifacts/panchabindu/src/components/vendor/vendor-tabs.tsx');
+  const start = src.indexOf('export function OrdersTab');
+  assert.ok(start > 0);
+  const body = src.slice(start, start + 2500);
+  const guardIdx = body.indexOf('if (!vis.canViewOrders)');
+  const memo1Idx = body.indexOf('const returnByOrderNo = useMemo');
+  const memo2Idx = body.indexOf('const visibleOrders = useMemo');
+  assert.ok(memo1Idx > 0 && memo2Idx > 0 && guardIdx > 0);
+  assert.ok(memo1Idx < guardIdx && memo2Idx < guardIdx, 'Both useMemo calls must precede early return');
+});
+
+test('REG-017: CourierReceivablesPanel does not mislabel manual receipts as verified with proof', () => {
+  const src = readSrc('artifacts/panchabindu/src/components/admin/courier-receivables-panel.tsx');
+  assert.doesNotMatch(src, /Verified receipts with proof/);
+  assert.match(src, /Recorded courier receipts \(bank\/MFS verification separate\)/);
+});
+
+test('REG-073: buildCashflowPipeline keeps totalEscrowOwedPoisha invariant when available moves to payoutHold', () => {
+  const baseMap = {
+    courierInTransitCodPoisha: 0,
+    courierDeliveredUnsettledCodPoisha: 0,
+    vendorPendingPoisha: 50_000,
+    vendorLockedPoisha: 100_000,
+    vendorAvailablePoisha: 200_000,
+    vendorPayoutHoldPoisha: 0,
+    estimatedOwnLiquidCashPoisha: 300_000,
+  } as Parameters<typeof buildCashflowPipeline>[0];
+
+  const afterRequest = {
+    ...baseMap,
+    vendorAvailablePoisha: 120_000,
+    vendorPayoutHoldPoisha: 80_000,
+  } as Parameters<typeof buildCashflowPipeline>[0];
+
+  const before = buildCashflowPipeline(baseMap, null);
+  const after = buildCashflowPipeline(afterRequest, null);
+  assert.equal(before.totalEscrowOwedPoisha, 300_000);
+  assert.equal(after.totalEscrowOwedPoisha, 300_000);
+  assert.equal(after.vendorPayoutHoldPoisha, 80_000);
+  assert.equal(after.liquidityCoveragePercent, before.liquidityCoveragePercent);
+});
+
+test('REG-074: VendorsOverviewTab surfaces clawback reconciliation when clawbackDebtPoisha > 0', () => {
+  const src = readSrc('artifacts/panchabindu/src/components/admin/vendors-overview-tab.tsx');
+  assert.match(src, /summary\.clawbackDebtPoisha > 0/);
+  assert.match(src, /Net after clawback/);
+});
+
+test('REG-076: Admin mobile bottom nav gates Vendors by role and uses dynamic flex layout', () => {
+  const src = readSrc('artifacts/panchabindu/src/components/admin/admin-erp-client.tsx');
+  const navStart = src.indexOf('Admin Mobile Bottom Navigation');
+  assert.ok(navStart > 0);
+  const navBlock = src.slice(navStart, navStart + 2500);
+  assert.doesNotMatch(navBlock, /grid-cols-5/);
+  assert.match(navBlock, /!isVendor && \(isSuperAdmin \|\| Boolean\(snapshot\.vendorEscrow\)\)/);
+});
+
+test('REG-084: ResetPasswordPage strips token_hash and access_token from window.location.search too', () => {
+  const src = readSrc('artifacts/panchabindu/src/pages/reset-password.tsx');
+  assert.match(src, /'access_token', 'token_hash', 'error', 'error_description'/);
+  assert.match(src, /params\.delete\(key\)/);
+});
