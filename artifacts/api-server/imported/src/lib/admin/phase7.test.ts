@@ -32,7 +32,7 @@ import {
   upsertSupplierProductOffer,
   writePhase7Store,
 } from './phase7-service';
-import { readPhase4BStore, recordManualCourierRemittance } from './phase4b-service';
+import { readPhase4BStore, recordManualCourierRemittance, writePhase4BStore } from './phase4b-service';
 import { readErpState } from '../db/repository';
 
 test('Phase 7 Case 1: Self-Service Consignment Stock Dispatch Lot & Warehouse QC Approval', () => {
@@ -282,13 +282,23 @@ test('Phase 7 Case 6: Maker-Checker Ledger Reversal Guard & Customer Refund Exec
   const adminCtx = getActorSecurityContext('usr-super-admin')!;
   const mktCtx = getActorSecurityContext('usr-marketing-01')!;
 
+  // Seed two distinct non-pending vendor ledger entries so REG-036 duplicate-reversal
+  // protection remains strictly enforced while testing both maker-checker and 2FA override.
+  const p4b = readPhase4BStore();
+  const baseLedger = p4b.vendorLedger.find((l) => l.id === 'vled-seed-2') ?? p4b.vendorLedger[0]!;
+  p4b.vendorLedger.push(
+    { ...baseLedger, id: 'vled-case6-maker-1' },
+    { ...baseLedger, id: 'vled-case6-self-2' }
+  );
+  writePhase4BStore(p4b);
+
   // 1. Marketing Manager (Maker) submits a ledger reversal request
   const makerReq = createLedgerReversalRequest(mktCtx, {
-    originalLedgerEntryId: 'vled-seed-2',
+    originalLedgerEntryId: 'vled-case6-maker-1',
     correctedCreditPoisha: 185000,
     reasonBn: 'টেস্ট মেকার-চেকার রিভার্সাল ও কারেকশন এন্ট্রি',
   });
-  assert.equal(makerReq.success, true);
+  assert.equal(makerReq.success, true, makerReq.errorBn);
   assert.ok(makerReq.reversal);
   assert.equal(makerReq.reversal.status, 'pending_checker_approval');
 
@@ -300,9 +310,9 @@ test('Phase 7 Case 6: Maker-Checker Ledger Reversal Guard & Customer Refund Exec
   assert.equal(checkerApprove.success, true);
   assert.equal(checkerApprove.reversal?.status, 'approved_posted');
 
-  // 3. Super Admin creates a reversal as Maker, then attempts self-approval WITHOUT 2FA -> blocked!
+  // 3. Super Admin creates a reversal as Maker on a separate entry, then attempts self-approval WITHOUT 2FA -> blocked!
   const selfMaker = createLedgerReversalRequest(adminCtx, {
-    originalLedgerEntryId: 'vled-seed-2',
+    originalLedgerEntryId: 'vled-case6-self-2',
     correctedCreditPoisha: 175000,
     reasonBn: 'সেলফ মেকার টেস্ট রিভার্সাল জার্নাল',
   });
