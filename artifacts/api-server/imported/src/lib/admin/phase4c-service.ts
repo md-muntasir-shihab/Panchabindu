@@ -22,7 +22,8 @@ import {
   type SiteSettingsRecord,
 } from '../db/repository';
 import type { PromoRuleInput } from '../../types/domain';
-import { calculateAutoNetProfit, formatPoishaToBdt } from '../money';
+import { applyBasisPointsHalfUp, calculateAutoNetProfit, formatPoishaToBdt } from '../money';
+import { postDoubleEntryJournal } from '../finance/phase4-general-ledger-engine';
 import { normalizeBdPhone } from '../validators';
 import { decryptSecretAtRest, encryptSecretAtRest } from '../security/crypto-session';
 import {
@@ -952,6 +953,30 @@ export function addExpenseOrAdSpendEntry(
 
   writePhase4CStore(p4cStore);
   writeAdminStore(adminStore);
+
+  postDoubleEntryJournal({
+    idempotencyKey: `gl-exp-${record.id}`,
+    flowType: 'OPERATING_EXPENSE_RECORDED',
+    referenceId: record.id,
+    descriptionBn: `অপারেটিং খরচ রেকর্ড (${record.category}: ${record.campaignName})`,
+    reasonBn: record.noteBn || `অপারেটিং খরচ (${record.category} — ${record.expenseDate})।`,
+    makerUsername: ctx.username,
+    lines: [
+      {
+        accountCode: '5040',
+        debitPoisha: record.amountPoisha,
+        creditPoisha: 0,
+        memoBn: `${record.category}: ${record.campaignName}`,
+      },
+      {
+        accountCode: '1010',
+        debitPoisha: 0,
+        creditPoisha: record.amountPoisha,
+        memoBn: `খরচ পরিশোধ (${record.expenseDate})`,
+      },
+    ],
+  });
+
   return { success: true, record };
 }
 
@@ -1008,24 +1033,57 @@ export function computeFinancialMoneyMapAndPnl(
     .reduce((s, e) => s + e.amountPoisha, 0);
 
   const totalOtherExpensesPoisha = p4cStore.expenses
-    .filter((e) => e.category !== 'ad_spend' && e.category !== 'packaging' && e.category !== 'courier_return_loss')
+    .filter(
+      (e) =>
+        e.category !== 'ad_spend' &&
+        e.category !== 'packaging' &&
+        e.category !== 'courier_return_loss' &&
+        e.category !== 'damage_compensation'
+    )
+    .reduce((s, e) => s + e.amountPoisha, 0);
+
+  const totalDamageCompensationExpensesPoisha = p4cStore.expenses
+    .filter((e) => e.category === 'damage_compensation')
     .reduce((s, e) => s + e.amountPoisha, 0);
 
   const totalExpensesPoisha = p4cStore.expenses.reduce((s, e) => s + e.amountPoisha, 0);
+
+  // Read approved_paid customer refunds from phase7 store without circular import (REG-010, REG-014).
+  const phase7Refunds =
+    readLocalJsonStore<{
+      customerRefunds?: Array<{ orderNo: string; status: string; refundAmountPoisha: number }>;
+    }>(path.join(process.cwd(), '.data', 'erp-phase7-store.json'), {
+      optionalArrays: ['customerRefunds'],
+    })?.customerRefunds ?? [];
+  const approvedPaidRefunds = phase7Refunds.filter((r) => r.status === 'approved_paid');
+  const totalApprovedRefundsPoisha = approvedPaidRefunds.reduce(
+    (s, r) => s + r.refundAmountPoisha,
+    0
+  );
 
   // Delivered Orders for Auto Net Profit
   const deliveredOrders = erpState.orders.filter(
     (o) => o.status === 'delivered'
   );
+  const deliveredOrderNos = new Set(deliveredOrders.map((o) => o.orderNo));
+  const deliveredRefundLossPoisha = approvedPaidRefunds
+    .filter((r) => deliveredOrderNos.has(r.orderNo))
+    .reduce((s, r) => s + r.refundAmountPoisha, 0);
   const deliveredGrossSalesPoisha = deliveredOrders.reduce(
     (s, o) => s + o.subtotalPoisha,
     0
   );
-  const totalSupplierPayablePoisha = deliveredOrders.reduce(
-    (s, o) =>
-      s + (o.snapTotalSupplierPayablePoisha ?? Math.round(o.subtotalPoisha * 0.78)),
-    0
-  );
+  // Exact integer supplier payable from order snapshot or orderLines; never float * 0.78 (REG-014).
+  const totalSupplierPayablePoisha = deliveredOrders.reduce((s, o) => {
+    if (typeof o.snapTotalSupplierPayablePoisha === 'number' && Number.isSafeInteger(o.snapTotalSupplierPayablePoisha)) {
+      return s + o.snapTotalSupplierPayablePoisha;
+    }
+    const lines = erpState.orderLines.filter((l) => l.orderId === o.id);
+    if (lines.length > 0) {
+      return s + lines.reduce((ls, l) => ls + l.snapSupplierPayablePoisha * l.quantity, 0);
+    }
+    return s + applyBasisPointsHalfUp(o.subtotalPoisha, 7800);
+  }, 0);
   const totalPromoDiscountPoisha = deliveredOrders.reduce(
     (s, o) => s + o.discountPoisha,
     0
@@ -1033,10 +1091,9 @@ export function computeFinancialMoneyMapAndPnl(
   const totalUnrecoveredCourierCostPoisha = p4cStore.expenses
     .filter((e) => e.category === 'courier_return_loss')
     .reduce((s, e) => s + e.amountPoisha, 0);
-  const totalDamageLossPoisha = p4bStore.returnResolutions.reduce(
-    (s, r) => s + r.platformLossPoisha,
-    0
-  );
+  const totalDamageLossPoisha =
+    p4bStore.returnResolutions.reduce((s, r) => s + r.platformLossPoisha, 0) +
+    totalDamageCompensationExpensesPoisha;
 
   const netProfitCalc = calculateAutoNetProfit({
     grossDeliveredSalesPoisha: deliveredGrossSalesPoisha,
@@ -1045,19 +1102,34 @@ export function computeFinancialMoneyMapAndPnl(
     adSpendPoisha: totalAdSpendPoisha,
     packagingCostPoisha: totalPackagingExpensesPoisha,
     unrecoveredCourierChargePoisha: totalUnrecoveredCourierCostPoisha,
-    returnLossPoisha: 0,
+    returnLossPoisha: deliveredRefundLossPoisha,
     damageLossPoisha: totalDamageLossPoisha,
     otherExpensePoisha: totalOtherExpensesPoisha,
   });
 
-  const settledCourierCashPoisha = courier360.reduce(
-    (s, c) => s + c.settledRemittedPoisha,
+  // Cash projection (REG-010): inflows (verified advances + all courier remittances incl. manual)
+  // minus outflows (paid payouts + disbursed refunds + logged expenses) minus ALL vendor liabilities
+  // (locked + available + payoutHold). Never clamps deficits to 0; paying a vendor never raises cash.
+  const verifiedAdvanceInflowsPoisha = erpState.orders.reduce(
+    (s, o) => s + o.advancePaidPoisha,
     0
   );
-  const estimatedOwnLiquidCashPoisha = Math.max(
-    0,
-    settledCourierCashPoisha - vendorAvailablePoisha - totalExpensesPoisha
+  const settledCourierCashPoisha = p4bStore.courierRemittanceLedger.reduce(
+    (s, r) => s + r.remittedAmountPoisha,
+    0
   );
+  const paidVendorPayoutsPoisha = p4bStore.payoutRequests
+    .filter((p) => p.status === 'paid')
+    .reduce((s, p) => s + p.requestedAmountPoisha, 0);
+  const estimatedOwnLiquidCashPoisha =
+    verifiedAdvanceInflowsPoisha +
+    settledCourierCashPoisha -
+    paidVendorPayoutsPoisha -
+    totalApprovedRefundsPoisha -
+    totalExpensesPoisha -
+    vendorLockedPoisha -
+    vendorAvailablePoisha -
+    vendorPayoutHoldPoisha;
 
   // Channel ROAS Calculation
   const sources: OrderSource[] = ['facebook', 'instagram', 'whatsapp', 'storefront'];

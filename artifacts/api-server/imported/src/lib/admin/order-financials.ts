@@ -6,6 +6,8 @@
  * fields: an estimate is never presented as an actual transaction.
  */
 
+import { applyBasisPointsHalfUp } from '../money';
+
 export type Poisha = number;
 
 export interface OrderFinancialLineInput {
@@ -118,7 +120,7 @@ function sum(values: number[]): number {
  */
 function taxProvisionPoisha(netProductSales: Poisha, supplierPayable: Poisha, bp: number): number {
   const taxable = Math.max(0, netProductSales - supplierPayable);
-  return Math.round((taxable * bp) / 10000);
+  return applyBasisPointsHalfUp(taxable, bp);
 }
 
 export function computeOrderFinancials(input: OrderFinancialInput): OrderFinancialSummary {
