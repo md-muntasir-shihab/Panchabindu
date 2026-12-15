@@ -151,25 +151,27 @@ export function authenticateAdminUser(input: {
   const cleanUsername = input.username.trim().toLowerCase();
   const user = store.users.find((u) => u.username.toLowerCase() === cleanUsername);
 
+  const GENERIC_AUTH_ERROR_BN = 'ইউজারনেম অথবা পাসওয়ার্ড সঠিক নয়।';
+  // Constant-time dummy hash for unknown/inactive/locked accounts (REG-043 timing-oracle guard).
+  const DUMMY_PASSWORD_HASH =
+    'scrypt:00112233445566778899aabbccddeeff:00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000';
+
   if (!user || !user.isActive) {
+    verifyPassword(input.password, DUMMY_PASSWORD_HASH);
     return {
       success: false,
-      errorBn: 'ইউজারনেম অথবা পাসওয়ার্ড সঠিক নয়।',
+      errorBn: GENERIC_AUTH_ERROR_BN,
     };
   }
 
-  if (user.temporaryPasswordExpiresAt && Date.parse(user.temporaryPasswordExpiresAt) <= Date.now()) {
-    return { success: false, errorBn: 'টেম্পোরারি পাসওয়ার্ডের মেয়াদ শেষ। অ্যাডমিনের সঙ্গে যোগাযোগ করুন।' };
-  }
-
-  // Check 30-minute lockout
+  // Check 30-minute lockout without disclosing username existence or lockout counters (REG-043)
   if (user.lockedUntilIso) {
     const lockedUntilMs = new Date(user.lockedUntilIso).getTime();
     if (Date.now() < lockedUntilMs) {
-      const remainingMins = Math.ceil((lockedUntilMs - Date.now()) / 60000);
+      verifyPassword(input.password, DUMMY_PASSWORD_HASH);
       return {
         success: false,
-        errorBn: `পরপর ৫ বার ভুল চেষ্টার কারণে অ্যাকাউন্টটি সাময়িকভাবে লক করা হয়েছে। ${remainingMins} মিনিট পর আবার চেষ্টা করুন।`,
+        errorBn: GENERIC_AUTH_ERROR_BN,
       };
     }
     user.lockedUntilIso = null;
@@ -194,8 +196,12 @@ export function authenticateAdminUser(input: {
     writeAdminStore(store);
     return {
       success: false,
-      errorBn: `পাসওয়ার্ড সঠিক নয় (ব্যর্থ চেষ্টা: ${user.failedLoginAttempts}/৫)।`,
+      errorBn: GENERIC_AUTH_ERROR_BN,
     };
+  }
+
+  if (user.temporaryPasswordExpiresAt && Date.parse(user.temporaryPasswordExpiresAt) <= Date.now()) {
+    return { success: false, errorBn: 'টেম্পোরারি পাসওয়ার্ডের মেয়াদ শেষ। অ্যাডমিনের সঙ্গে যোগাযোগ করুন।' };
   }
 
   const base32Secret = decryptSecretAtRest(user.totpSecretEncrypted);

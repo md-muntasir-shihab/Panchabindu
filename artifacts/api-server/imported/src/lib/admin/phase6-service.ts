@@ -35,6 +35,7 @@ import {
   computeOrderWeightGrams,
 } from '../courier/bulk-csv-exporter';
 import { getDistrictById, getUpazilasByDistrict } from '../geo/bd-geocode';
+import { parseTakaStringToPoisha } from '../money';
 import { normalizeBdPhone } from '../validators';
 import {
   appendImmutableAuditLog,
@@ -906,18 +907,37 @@ export function parseAndReconcileCourierRemittanceCsv(
   for (const line of lines) {
     const parts = line.split(',').map((p) => p.trim());
     const orderNo = parts[0] ?? '';
-    const remittedBdt = Number(parts[2] ?? '0');
-    const feeBdt = Number(parts[3] ?? '70');
+    const remittedRaw = parts[2] ?? '';
+    const feeRaw = parts[3] ?? '70';
 
-    if (!orderNo || Number.isNaN(remittedBdt) || Number.isNaN(feeBdt)) {
-      continue;
+    if (!orderNo) {
+      return {
+        success: false,
+        errorBn: 'সিএসভি রো-তে অর্ডার নম্বর অনুপস্থিত রয়েছে।',
+      };
+    }
+
+    let remittedAmountPoisha: number;
+    let courierFeeDeductedPoisha: number;
+    try {
+      remittedAmountPoisha = parseTakaStringToPoisha(remittedRaw);
+      courierFeeDeductedPoisha = parseTakaStringToPoisha(feeRaw);
+    } catch {
+      return {
+        success: false,
+        errorBn: `অর্ডার ${orderNo}-এর রেমিট্যান্স বা কুরিয়ার ফির পরিমাণ বৈধ নয় (সঠিক সংখ্যা দিন)।`,
+      };
+    }
+    if (remittedAmountPoisha < 0 || courierFeeDeductedPoisha < 0) {
+      return {
+        success: false,
+        errorBn: `অর্ডার ${orderNo}-এর রেমিট্যান্স বা কুরিয়ার ফির পরিমাণ বৈধ নয় (সঠিক সংখ্যা দিন)।`,
+      };
     }
 
     const ord = erp.orders.find(
       (o) => o.orderNo.toUpperCase() === orderNo.toUpperCase()
     );
-    const remittedAmountPoisha = Math.round(remittedBdt * 100);
-    const courierFeeDeductedPoisha = Math.round(feeBdt * 100);
 
     items.push({
       orderNo: ord?.orderNo ?? orderNo,
