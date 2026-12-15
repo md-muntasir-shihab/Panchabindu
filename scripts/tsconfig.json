@@ -13,5 +13,6 @@
       ]
     }
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": ["src/fe-audit-regressions.test.ts"]
 }
