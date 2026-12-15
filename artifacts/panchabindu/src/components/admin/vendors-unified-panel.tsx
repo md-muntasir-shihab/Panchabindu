@@ -10,6 +10,7 @@
 //   Tab 5: CSV/JSON ও পারফরমেন্স (Bulk & SLA) — CSV/JSON export/import + SLA + commissions
 
 import * as React from 'react';
+import { isSafeProofHref } from '@/lib/security/safe-url';
 import { motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowDownUp,
@@ -1215,11 +1216,11 @@ export function VendorsUnifiedPanel({
                           <span>
                             {t('তারিখ:', 'Date:')} {fmtDate(lot.dispatchedAt ?? lot.createdAt, locale)}
                           </span>
-                          {lot.qcProofUrl && (
+                          {isSafeProofHref(lot.qcProofUrl) && (
                             <a
                               href={lot.qcProofUrl}
                               target="_blank"
-                              rel="noreferrer"
+                              rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 font-sans text-ink underline"
                             >
                               <ExternalLink className="h-3 w-3" aria-hidden="true" />

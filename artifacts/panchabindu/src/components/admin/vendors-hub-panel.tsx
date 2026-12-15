@@ -8,6 +8,7 @@
 // and SLA Performance & Multi-Supplier Offers into one minimalist, deeply connected workspace.
 
 import * as React from 'react';
+import { isSafeProofHref } from '@/lib/security/safe-url';
 import {
   ArrowUpRight,
   Award,
@@ -1204,11 +1205,11 @@ export function VendorsHubPanel({
                           <span>
                             {t('তারিখ:', 'Date:')} {fmtDate(lot.dispatchedAt ?? lot.createdAt, locale)}
                           </span>
-                          {lot.qcProofUrl && (
+                          {isSafeProofHref(lot.qcProofUrl) && (
                             <a
                               href={lot.qcProofUrl}
                               target="_blank"
-                              rel="noreferrer"
+                              rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 font-sans text-ink underline"
                             >
                               <ExternalLink className="h-3 w-3" aria-hidden="true" />

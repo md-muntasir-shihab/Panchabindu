@@ -360,6 +360,11 @@ export function getSqlMigrationsManifest(): SqlMigrationManifestItem[] {
       titleBn: 'নতুন পাবলিক অবজেক্টে ন্যূনতম ডিফল্ট অনুমতি', titleEn: 'Least-privilege default grants for future public objects',
       tablesCovered: [], rlsEnforced: false, appendOnlyTriggers: false,
     },
+    {
+      migrationId: '0014', fileName: '0014_audit_hardening.sql',
+      titleBn: 'রানটাইম কমিট অপ্টিমাইজেশন, লেজার সুরক্ষা, জিও ও আরএলএস হার্ডেনিং', titleEn: 'Runtime commit optimization, ledger immutability, geo & RLS hardening',
+      tablesCovered: [], rlsEnforced: true, appendOnlyTriggers: true,
+    },
   ];
 }
 

@@ -2,6 +2,7 @@
 import { fetchWithTimeout, isTimeoutError } from '@/lib/http/fetch-with-timeout';
 import { localizedFetch as fetch } from '@/lib/i18n/localized-fetch';
 import { uiText } from '@/lib/i18n/ui-text';
+import { poishaToExactTakaString, tryParseNonNegativeTakaToPoisha } from '@/lib/admin/money-input';
 
 
 
@@ -291,16 +292,21 @@ export function CheckoutClient({
       ? courierChargePoisha
       : totalPayablePoisha;
   const manualAmountPoisha = (() => {
-    const parsed = Number.parseFloat(manualAmountTaka);
-    return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) : 0;
+    const parsed = tryParseNonNegativeTakaToPoisha(manualAmountTaka);
+    return parsed !== null && parsed > 0 ? parsed : 0;
   })();
+  const displayedAdvancePoisha = isManualPayment
+    ? Math.min(totalPayablePoisha, manualAmountPoisha > 0 ? manualAmountPoisha : suggestedManualPoisha)
+    : requiredAdvancePoisha > 0
+    ? Math.min(totalPayablePoisha, requiredAdvancePoisha)
+    : activeDeliveryCalc?.finalChargePoisha ?? 0;
   const formatPoishaToBdt = (amount: number, language: typeof locale) =>
     quoteReady ? formatMoney(amount, language) : '…';
 
   React.useEffect(() => {
     if (!isManualPayment || manualAmountTouched.current) return;
     if (suggestedManualPoisha <= 0) return;
-    setManualAmountTaka(String(suggestedManualPoisha / 100));
+    setManualAmountTaka(poishaToExactTakaString(suggestedManualPoisha));
   }, [isManualPayment, suggestedManualPoisha]);
 
   React.useEffect(() => {
@@ -1242,12 +1248,7 @@ export function CheckoutClient({
                             : 'Advance Payable (bKash):'}
                         </span>
                         <span className="font-bold tabular-nums">
-                          {formatPoishaToBdt(
-                            requiredAdvancePoisha > 0
-                              ? requiredAdvancePoisha
-                              : activeDeliveryCalc.finalChargePoisha,
-                            locale
-                          )}
+                          {formatPoishaToBdt(displayedAdvancePoisha, locale)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-muted">
@@ -1258,13 +1259,7 @@ export function CheckoutClient({
                         </span>
                         <span className="font-semibold text-ink tabular-nums">
                           {formatPoishaToBdt(
-                            Math.max(
-                              0,
-                              totalPayablePoisha -
-                                (requiredAdvancePoisha > 0
-                                  ? requiredAdvancePoisha
-                                  : activeDeliveryCalc.finalChargePoisha)
-                            ),
+                            Math.max(0, totalPayablePoisha - displayedAdvancePoisha),
                             locale
                           )}
                         </span>

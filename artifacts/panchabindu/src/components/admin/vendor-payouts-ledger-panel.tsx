@@ -11,6 +11,7 @@
 //   3. Returns & Liability (4-Way Return Engine + resolution history)
 
 import * as React from 'react';
+import { isSafeProofHref } from '@/lib/security/safe-url';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -2028,11 +2029,11 @@ function PayoutDetailDrawer({
         </p>
       )}
 
-      {row.proofUrl && row.status === 'paid' && (
+      {isSafeProofHref(row.proofUrl) && row.status === 'paid' && (
         <a
           href={row.proofUrl}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className="inline-flex items-center gap-1 text-[11px] font-medium text-ink underline"
         >
           <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />

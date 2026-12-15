@@ -154,24 +154,56 @@ export function VendorClient({ brand }: { brand?: { brandNameBn?: string; brandN
     }, 6000);
   }, []);
 
+  const clearSessionState = useCallback(() => {
+    try {
+      window.sessionStorage.removeItem(CSRF_KEY);
+    } catch {
+      // ignore storage errors in restricted contexts
+    }
+    csrfRef.current = '';
+    setWorkspace(null);
+    setAuthMeta({
+      twoFactorActive: false,
+      isBypassSession: false,
+      username: '',
+      displayNameBn: '',
+      displayNameEn: '',
+      email: '',
+      phone: '',
+    });
+    setPayoutAmount('');
+    setPayoutOpen(false);
+    setTab('overview');
+    setUsername('');
+    setPassword('');
+    setTotp('');
+    setNewPassword('');
+    setEnrollment(null);
+    setToast(null);
+  }, []);
+
   const refresh = useCallback(async () => {
     const response = await vendorFetch('/api/vendor/workspace', { cache: 'no-store' });
     if (response.status === 401 || response.status === 403) {
-      setWorkspace(null);
+      clearSessionState();
       return null;
     }
     const data = (await response.json()) as VendorWorkspaceResponse;
     if (!response.ok || !data.success || !data.workspace) {
-      setWorkspace(null);
+      clearSessionState();
       return null;
     }
     if (data.csrfToken) {
       csrfRef.current = data.csrfToken;
-      window.sessionStorage.setItem(CSRF_KEY, data.csrfToken);
+      try {
+        window.sessionStorage.setItem(CSRF_KEY, data.csrfToken);
+      } catch {
+        // ignore storage errors
+      }
     }
     setWorkspace(data.workspace);
     return data.workspace;
-  }, []);
+  }, [clearSessionState]);
 
   const syncAuthMeta = useCallback(async () => {
     try {
@@ -364,9 +396,7 @@ export function VendorClient({ brand }: { brand?: { brandNameBn?: string; brandN
         body: JSON.stringify({ action: 'logout' }),
       });
       if (response.ok) {
-        window.sessionStorage.removeItem(CSRF_KEY);
-        csrfRef.current = '';
-        setWorkspace(null);
+        clearSessionState();
       } else {
         notify('error', t('লগআউট ব্যর্থ হয়েছে।', 'Logout failed.'));
       }
@@ -513,11 +543,10 @@ export function VendorClient({ brand }: { brand?: { brandNameBn?: string; brandN
                     : t('2FA সক্রিয় করে প্রবেশ করুন', 'Enable 2FA & Sign In')
                   : t('লগইন', 'Log in')}
               </Button>
-
-              {!enrollment && (
-                <ForgotPasswordForm scope="staff" hintRole="vendor" locale={bn ? 'bn' : 'en'} />
-              )}
             </form>
+            {!enrollment && (
+              <ForgotPasswordForm scope="staff" hintRole="vendor" locale={bn ? 'bn' : 'en'} />
+            )}
             <p className="border-t border-border pt-4 text-[11px] leading-relaxed text-muted">
               {t(
                 'ভেন্ডর অ্যাকাউন্ট শুধুমাত্র এই প্যানেলে প্রবেশ করতে পারে; অ্যাডমিন ওয়ার্কস্পেস নয়।',

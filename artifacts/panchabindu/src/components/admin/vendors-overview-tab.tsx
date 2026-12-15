@@ -424,14 +424,21 @@ export function VendorsOverviewTab({
                 {t('এসক্রো ফান্ড ওয়াটারফল বিভাজন', 'Escrow Fund Waterfall')}
               </h3>
             </div>
-            <span className="font-mono text-xs font-semibold tabular-nums text-muted">
-              {money(
-                summary.pendingPoisha +
-                  summary.lockedPoisha +
-                  summary.withdrawablePoisha +
-                  summary.payoutHoldPoisha
+            <div className="text-right">
+              <span className="font-mono text-xs font-semibold tabular-nums text-muted">
+                {money(
+                  summary.pendingPoisha +
+                    summary.lockedPoisha +
+                    summary.withdrawablePoisha +
+                    summary.payoutHoldPoisha
+                )}
+              </span>
+              {summary.clawbackDebtPoisha > 0 && (
+                <p className="font-mono text-[10px] tabular-nums text-danger">
+                  {t('ক্লব্যাক বাদে নেট', 'Net after clawback')} ({t('মোট দায়', 'Gross owed')}: {money(summary.totalOwedPoisha)}, -{money(summary.clawbackDebtPoisha)})
+                </p>
               )}
-            </span>
+            </div>
           </div>
 
           {/* Widths stay strictly proportional: a minimum width per bucket pushed the row past
