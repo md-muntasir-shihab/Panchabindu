@@ -355,7 +355,7 @@ test('REG-035 & REG-040: workspace blocks rejected->approved bKash resurrection 
     senderPhone: '01711112222',
     trxId: 'REG035TRX1',
     submittedAmountPoisha: Math.min(15000, Math.max(100, ord.totalPayablePoisha - ord.advancePaidPoisha)),
-    idempotencyKey: 'idem-reg-035-test-key',
+    idempotencyKey: 'idem-20260035',
   });
   assert.equal(subCreate.success, true, subCreate.errorBn);
   const erp = readErpState();
