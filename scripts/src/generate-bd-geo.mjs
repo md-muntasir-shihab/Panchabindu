@@ -278,7 +278,7 @@ const seedDistricts = districts
 const seedUpazilas = allUpazilas
   .map(
     (row) =>
-      `  (${row.id}, ${row.district_id}, ${sqlQuote(row.name_en)}, ${sqlQuote(row.name_bn)}, ${sqlQuote(row.url || 'null')}, TRUE),`
+      `  (${row.id}, ${row.district_id}, ${sqlQuote(row.name_en)}, ${sqlQuote(row.name_bn)}, ${row.url ? sqlQuote(row.url) : 'NULL'}, ${row.is_metropolitan_thana ? 'TRUE' : 'FALSE'}, TRUE),`
   )
   .join('\n')
   .replace(/,$/, '');
@@ -292,13 +292,15 @@ ON CONFLICT (id) DO UPDATE SET
   name_en = EXCLUDED.name_en,
   name_bn = EXCLUDED.name_bn,
   url = EXCLUDED.url;`;
-const upazilaBlock = `INSERT INTO upazilas (id, district_id, name_en, name_bn, url, is_active)
+const upazilaBlock = `INSERT INTO upazilas (id, district_id, name_en, name_bn, url, is_metropolitan_thana, is_active)
 VALUES
 ${seedUpazilas}
 ON CONFLICT (id) DO UPDATE SET
   name_en = EXCLUDED.name_en,
   name_bn = EXCLUDED.name_bn,
-  district_id = EXCLUDED.district_id;`;
+  district_id = EXCLUDED.district_id,
+  url = EXCLUDED.url,
+  is_metropolitan_thana = EXCLUDED.is_metropolitan_thana;`;
 
 const districtPattern = /INSERT INTO districts[\s\S]*?;\n/;
 const upazilaPattern = /INSERT INTO upazilas[\s\S]*?;\n/;
