@@ -28,6 +28,7 @@ import {
 } from '@/lib/security/password-policy';
 import { Link } from 'wouter';
 import { adminApiRequest, type AdminFetchOptions } from '@/lib/admin/admin-fetch';
+import { tryParseNonNegativeTakaToPoisha } from '@/lib/admin/money-input';
 import { lazyWithRetry } from '@/lib/lazy-with-retry';
 import { cryptoRandomBase36 } from '@/lib/security/secure-id';
 import { resolveWorkspaceLoadOutcome } from '@/lib/admin/workspace-load-state';
@@ -3689,12 +3690,13 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 }
                 const parsedAdvancePoisha =
                   smartPaymentMethod === 'bkash_manual' && smartAdvanceTaka.trim()
-                    ? Math.round(Number(smartAdvanceTaka) * 100)
+                    ? tryParseNonNegativeTakaToPoisha(smartAdvanceTaka)
                     : 0;
                 if (
                   smartPaymentMethod === 'bkash_manual' &&
                   smartAdvanceTaka.trim() &&
-                  (!Number.isSafeInteger(parsedAdvancePoisha) ||
+                  (parsedAdvancePoisha === null ||
+                    !Number.isSafeInteger(parsedAdvancePoisha) ||
                     parsedAdvancePoisha < 0 ||
                     parsedAdvancePoisha > smartTotalPayablePoisha)
                 ) {
@@ -3744,8 +3746,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                             : undefined,
                         advancePaidPoisha:
                           smartPaymentMethod === 'bkash_manual'
-                            ? parsedAdvancePoisha > 0
-                              ? parsedAdvancePoisha
+                            ? (parsedAdvancePoisha ?? 0) > 0
+                              ? (parsedAdvancePoisha ?? 0)
                               : smartDeliveryCalc.finalChargePoisha
                             : 0,
                         customerNote: '',

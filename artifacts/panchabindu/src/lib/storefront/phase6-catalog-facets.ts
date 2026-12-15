@@ -100,7 +100,7 @@ function extractVariantSizes(p: StorefrontProductDTO): string[] {
       if (
         keyLower === 'size' ||
         keyLower === 'weight' ||
-        keyLower === ' সাইজ' ||
+        keyLower === 'সাইজ' ||
         keyLower === 'ওজন' ||
         keyLower === 'পরিমাণ' ||
         keyLower === 'length'

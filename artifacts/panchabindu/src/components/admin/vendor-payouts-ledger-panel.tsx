@@ -12,6 +12,7 @@
 
 import * as React from 'react';
 import { isSafeProofHref } from '@/lib/security/safe-url';
+import { tryParseNonNegativeTakaToPoisha } from '@/lib/admin/money-input';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -132,14 +133,8 @@ const inputCls =
   'w-full min-h-[44px] px-3 py-2 text-base md:text-xs bg-bg text-ink border border-border rounded-[var(--radius-md)] focus:outline-2 focus:outline-offset-0 focus:outline-ink';
 
 function parseTaka(value: string): number | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const parts = trimmed.split('.');
-  if (parts.length > 2) return null;
-  const [whole, frac] = parts;
-  if (!whole || whole.length > 12 || !/^\d+$/.test(whole)) return null;
-  if (frac !== undefined && (frac.length > 2 || (frac.length > 0 && !/^\d+$/.test(frac)))) return null;
-  return Math.round(Number(trimmed) * 100);
+  if (!value.trim()) return null;
+  return tryParseNonNegativeTakaToPoisha(value);
 }
 
 function fmtDateTime(iso: string | null | undefined, locale: 'bn' | 'en'): string {

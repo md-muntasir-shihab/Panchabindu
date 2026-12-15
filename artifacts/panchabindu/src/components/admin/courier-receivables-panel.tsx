@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { isSafeProofHref } from '@/lib/security/safe-url';
+import { tryParseNonNegativeTakaToPoisha } from '@/lib/admin/money-input';
 import {
   Banknote,
   CheckCircle2,
@@ -87,9 +88,7 @@ function toDatetimeLocalValue(iso?: string | null): string {
 }
 
 function parseTakaToPoisha(value: string): number {
-  const num = Number(value);
-  if (!Number.isFinite(num) || num < 0) return 0;
-  return Math.round(num * 100);
+  return tryParseNonNegativeTakaToPoisha(value) ?? 0;
 }
 
 function isSafeProofUrl(url: string): boolean {

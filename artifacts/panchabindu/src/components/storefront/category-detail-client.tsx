@@ -47,18 +47,30 @@ export function CategoryDetailClient({
   const locale = useLocaleStore((s) => s.locale);
   const dict = useLocaleStore((s) => s.t());
 
-  const [sortBy, setSortBy] = React.useState<
-    'popular' | 'price_asc' | 'price_desc' | 'rating'
-  >('popular');
-  const [inStockOnly, setInStockOnly] = React.useState(false);
-  const [maxPriceBdt, setMaxPriceBdt] = React.useState<number>(10000);
-  const [searchFilter, setSearchFilter] = React.useState('');
-  const [isMobileFilterOpen, setIsMobileFilterOpen] = React.useState(false);
-
   // Products belonging strictly to this category
   const categoryProducts = React.useMemo(() => {
     return products.filter((p) => p.categoryId === currentCategory.id);
   }, [products, currentCategory.id]);
+
+  const budgetLimit = React.useMemo(() => {
+    const maxPoisha = categoryProducts.reduce(
+      (max, p) => Math.max(max, ...p.variants.map((v) => v.salePricePoisha)),
+      0,
+    );
+    return Math.max(10000, Math.ceil(maxPoisha / 100 / 500) * 500);
+  }, [categoryProducts]);
+
+  const [sortBy, setSortBy] = React.useState<
+    'popular' | 'price_asc' | 'price_desc' | 'rating'
+  >('popular');
+  const [inStockOnly, setInStockOnly] = React.useState(false);
+  const [maxPriceBdt, setMaxPriceBdt] = React.useState<number>(budgetLimit);
+  const [searchFilter, setSearchFilter] = React.useState('');
+  const [isMobileFilterOpen, setIsMobileFilterOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    setMaxPriceBdt((current) => (current < budgetLimit ? budgetLimit : current));
+  }, [budgetLimit]);
 
   // Filtered & Sorted Products
   const displayedProducts = React.useMemo(() => {
@@ -197,7 +209,7 @@ export function CategoryDetailClient({
           <input
             type="range"
             min={500}
-            max={15000}
+            max={budgetLimit}
             step={100}
             value={maxPriceBdt}
             onChange={(e) => setMaxPriceBdt(Number(e.target.value))}
@@ -205,7 +217,7 @@ export function CategoryDetailClient({
           />
           <div className="flex justify-between text-[10px] text-[#5A655D] font-mono">
             <span>৳{formatLocaleNumber(500, locale)}</span>
-            <span>৳{formatLocaleNumber(15000, locale)}</span>
+            <span>৳{formatLocaleNumber(budgetLimit, locale)}</span>
           </div>
         </div>
       </div>

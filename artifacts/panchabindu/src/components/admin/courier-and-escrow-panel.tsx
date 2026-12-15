@@ -60,7 +60,14 @@ export function Courier360AndRatesPanel({
   onRefreshWorkspace,
   onOpenOrder,
 }: Courier360AndRatesPanelProps) {
-  const [subTab, setSubTab] = React.useState<'overview' | 'bulk_csv' | 'district_rates'>('overview');
+  const [subTab, setSubTab] = React.useState<'overview' | 'bulk_csv' | 'district_rates'>(
+    isSuperAdmin ? 'overview' : 'bulk_csv'
+  );
+  React.useEffect(() => {
+    if (!isSuperAdmin && subTab !== 'bulk_csv') {
+      setSubTab('bulk_csv');
+    }
+  }, [isSuperAdmin, subTab]);
   const [feedback, setFeedback] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [savingRate, setSavingRate] = React.useState(false);
   const [selectedDistrictId, setSelectedDistrictId] = React.useState<number>(() =>
@@ -147,15 +154,7 @@ export function Courier360AndRatesPanel({
     }
   };
 
-  if (!isSuperAdmin) {
-    return (
-      <section role="note" className="p-4 border border-border rounded">
-        {locale === 'bn'
-          ? 'কুরিয়ার আর্থিক হিসাব শুধু সুপার অ্যাডমিন দেখতে পারবেন।'
-          : 'Courier financial details are available to super admins only.'}
-      </section>
-    );
-  }
+  const effectiveSubTab = isSuperAdmin ? subTab : 'bulk_csv';
 
   return (
     <section className="space-y-5 [&_h1_button]:min-h-[44px] [&_h1_button]:min-w-[44px] [&_input:not([type=checkbox])]:text-base [&_select]:text-base lg:[&_input:not([type=checkbox])]:text-sm lg:[&_select]:text-sm">
@@ -197,32 +196,36 @@ export function Courier360AndRatesPanel({
         </div>
       )}
       <div role="group" aria-label={locale === 'bn' ? 'কুরিয়ার মডিউল' : 'Courier modules'} className="flex flex-wrap gap-2 border-b border-border pb-2">
+        {isSuperAdmin && (
+          <Button
+            variant={effectiveSubTab === 'overview' ? 'primary' : 'outline'}
+            size="sm"
+            onClick={() => setSubTab('overview')}
+            aria-pressed={effectiveSubTab === 'overview'}
+          >
+            {locale === 'bn' ? 'কুরিয়ারের হিসাব' : 'Courier accounts'}
+          </Button>
+        )}
         <Button
-          variant={subTab === 'overview' ? 'primary' : 'outline'}
-          size="sm"
-          onClick={() => setSubTab('overview')}
-          aria-pressed={subTab === 'overview'}
-        >
-          {locale === 'bn' ? 'কুরিয়ারের হিসাব' : 'Courier accounts'}
-        </Button>
-        <Button
-          variant={subTab === 'bulk_csv' ? 'primary' : 'outline'}
+          variant={effectiveSubTab === 'bulk_csv' ? 'primary' : 'outline'}
           size="sm"
           onClick={() => setSubTab('bulk_csv')}
-          aria-pressed={subTab === 'bulk_csv'}
+          aria-pressed={effectiveSubTab === 'bulk_csv'}
         >
           {locale === 'bn' ? 'Pathao / Steadfast / BD Post বাল্ক CSV' : 'Bulk Courier CSV Export'}
         </Button>
-        <Button
-          variant={subTab === 'district_rates' ? 'primary' : 'outline'}
-          size="sm"
-          onClick={() => setSubTab('district_rates')}
-          aria-pressed={subTab === 'district_rates'}
-        >
-          {locale === 'bn' ? 'জেলাভিত্তিক রেট' : 'District rates'}
-        </Button>
+        {isSuperAdmin && (
+          <Button
+            variant={effectiveSubTab === 'district_rates' ? 'primary' : 'outline'}
+            size="sm"
+            onClick={() => setSubTab('district_rates')}
+            aria-pressed={effectiveSubTab === 'district_rates'}
+          >
+            {locale === 'bn' ? 'জেলাভিত্তিক রেট' : 'District rates'}
+          </Button>
+        )}
       </div>
-      {subTab === 'bulk_csv' && (
+      {effectiveSubTab === 'bulk_csv' && (
         <CourierBulkCsvPanel
           orders={orders}
           products={products}
@@ -247,7 +250,7 @@ export function Courier360AndRatesPanel({
           }}
         />
       )}
-      {subTab === 'overview' && (
+      {isSuperAdmin && effectiveSubTab === 'overview' && (
         <CourierReceivablesPanel
           locale={locale}
           orders={orders}
@@ -260,7 +263,7 @@ export function Courier360AndRatesPanel({
           onRefreshWorkspace={onRefreshWorkspace}
         />
       )}
-      {subTab === 'district_rates' && isSuperAdmin && (
+      {effectiveSubTab === 'district_rates' && isSuperAdmin && (
         <Card surface="bg" padding="md" className="space-y-4">
           <div className="border-b border-border pb-2">
             <h2 className="text-base font-bold text-ink flex items-center gap-1.5">

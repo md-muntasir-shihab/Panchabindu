@@ -9,6 +9,7 @@
 // server-rendered by the node:test render checks (`react-dom/server`).
 import * as React from 'react';
 import { useMemo, useState } from 'react';
+import { tryParseNonNegativeTakaToPoisha } from '@/lib/admin/money-input';
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -88,16 +89,10 @@ function isSafeProofHref(raw: string | null | undefined): raw is string {
   return true;
 }
 
-/** Exact Taka → poisha, no floating point. Returns null for invalid input. */
+/** Exact Taka → poisha, no floating point. Supports Bangla digits ০-৯. Returns null for invalid input. */
 export function parseTaka(value: string): number | null {
-  const clean = value.replace(/[৳,\s]/g, '');
-  if (!clean) return null;
-  const parts = clean.split('.');
-  if (parts.length > 2) return null;
-  const [whole, fraction = ''] = parts;
-  if (!/^\d+$/.test(whole) || fraction.length > 2) return null;
-  if (fraction.length > 0 && !/^\d+$/.test(fraction)) return null;
-  return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+  if (!value.trim()) return null;
+  return tryParseNonNegativeTakaToPoisha(value);
 }
 
 function statusTone(status: string): 'success' | 'warning' | 'danger' | 'info' | 'neutral' {
@@ -1206,8 +1201,8 @@ function ProductEditor({
               <input className={inputClass} placeholder="SKU" value={variant.publicSku} onChange={(e) => updateVariant(index, { publicSku: e.target.value })} required />
               <input className={inputClass} placeholder={t('নাম (বাংলা)', 'Title (Bangla)')} value={variant.titleBn} onChange={(e) => updateVariant(index, { titleBn: e.target.value })} required />
               <input className={inputClass} placeholder={t('নাম (ইংরেজি)', 'Title (English)')} value={variant.titleEn} onChange={(e) => updateVariant(index, { titleEn: e.target.value })} />
-              <input className={inputClass} placeholder={t('ক্রয়মূল্য ৳', 'Cost ৳')} inputMode="decimal" value={variant.supplierCostPoisha} onChange={(e) => updateVariant(index, { supplierCostPoisha: e.target.value })} required disabled={Boolean(product)} />
-              <input className={inputClass} placeholder={t('বিক্রয়মূল্য ৳', 'Retail ৳')} inputMode="decimal" value={variant.salePricePoisha} onChange={(e) => updateVariant(index, { salePricePoisha: e.target.value })} required disabled={Boolean(product)} />
+              <input className={inputClass} placeholder={t('ক্রয়মূল্য ৳', 'Cost ৳')} inputMode="decimal" value={variant.supplierCostPoisha} onChange={(e) => updateVariant(index, { supplierCostPoisha: e.target.value })} required disabled={Boolean(variant.variantId)} />
+              <input className={inputClass} placeholder={t('বিক্রয়মূল্য ৳', 'Retail ৳')} inputMode="decimal" value={variant.salePricePoisha} onChange={(e) => updateVariant(index, { salePricePoisha: e.target.value })} required disabled={Boolean(variant.variantId)} />
               <div className="flex items-center gap-1">
                 <WeightUnitInput
                   grams={Number(variant.weightGrams) || 0}
@@ -2140,9 +2135,14 @@ export function ProfileTab({
             className="space-y-2 border-t border-border pt-3"
             onSubmit={async (event) => {
               event.preventDefault();
-              const complete = rules.onboardingQuestions.every((question) => (answers[question.key] ?? '').trim().length >= 2);
+              const mergedAnswers: Record<string, string> = {};
+              for (const question of rules.onboardingQuestions) {
+                const existing = profile.onboardingAnswers.find((item) => item.key === question.key)?.answer ?? '';
+                mergedAnswers[question.key] = (answers[question.key] ?? existing).trim();
+              }
+              const complete = rules.onboardingQuestions.every((question) => (mergedAnswers[question.key] ?? '').length >= 2);
               if (!complete) return;
-              const ok = await send('/api/vendor/onboarding', { answers15: answers }, {
+              const ok = await send('/api/vendor/onboarding', { answers15: mergedAnswers }, {
                 bn: 'অনবোর্ডিং উত্তর জমা হয়েছে; অ্যাডমিন যাচাই করবে।',
                 en: 'Onboarding answers submitted for admin verification.',
               });

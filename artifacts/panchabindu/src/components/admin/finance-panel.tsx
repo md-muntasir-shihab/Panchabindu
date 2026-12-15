@@ -1726,6 +1726,12 @@ export function FinanceProduct360AndExpensesPanel({
                               locale={locale}
                             />
                           </p>
+                          <p className="mt-1 text-[10px] leading-snug text-muted">
+                            {t(
+                              'যাচাইকৃত বিকাশ অগ্রিম + নথিভুক্ত (অযাচাইকৃত) কুরিয়ার রেমিট্যান্স, প্রদত্ত রিফান্ড বাদে।',
+                              'Verified bKash advances + recorded (unverified) manual courier remittances, net of disbursed refunds.',
+                            )}
+                          </p>
                         </div>
 
                         <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg">
