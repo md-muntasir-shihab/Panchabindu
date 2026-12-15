@@ -57,6 +57,33 @@ test('unauthenticated callers get 401 on GET and POST', async () => {
   assert.equal(post.status, 401);
 });
 
+test('vendor history is restricted, scoped and projects only display fields', async () => {
+  const endpoint = `${VENDORS}?history=1`;
+  assert.equal((await adminRequest(server.baseUrl, null, 'GET', endpoint)).status, 401);
+  const admin = await loginAdmin(server.baseUrl);
+  const staff = await createStaffSession(server.baseUrl, admin);
+  assert.equal((await adminRequest(server.baseUrl, staff, 'GET', endpoint)).status, 403);
+  const ledger = await adminRequest(server.baseUrl, admin, 'GET', `${endpoint}&category=ledger`);
+  assert.equal(ledger.status, 200, ledger.text);
+  assert.ok(ledger.json.entries.length > 0);
+  assert.ok(ledger.json.entries.length <= 25);
+  assert.ok(ledger.json.entries.every(row => row.source === 'ledger' && Number.isSafeInteger(row.amountPoisha)));
+  assert.ok(ledger.json.entries.every((row, index, rows) => !index || Date.parse(rows[index - 1].at) >= Date.parse(row.at)));
+  const { id } = ledger.json.entries[0].vendors[0];
+  const scoped = await adminRequest(server.baseUrl, admin, 'GET', `${endpoint}&vendorId=${encodeURIComponent(id)}`);
+  assert.equal(scoped.status, 200, scoped.text);
+  assert.ok(scoped.json.entries.length > 0);
+  for (const row of scoped.json.entries) {
+    assert.ok(row.vendors.some(vendor => vendor.id === id));
+    assert.equal('metadata' in row, false);
+    assert.equal('proofUrl' in row, false);
+  }
+  const empty = await adminRequest(server.baseUrl, admin, 'GET', `${endpoint}&q=unmatched-vendor-history-reference`);
+  assert.equal(empty.status, 200, empty.text);
+  assert.equal(empty.json.total, 0);
+  assert.equal((await adminRequest(server.baseUrl, admin, 'GET', `${endpoint}&from=2026-02-30`)).status, 400);
+});
+
 test('bulk import: the panel payload (`content`) dry-runs and reports valid / duplicate / error rows', async () => {
   const session = await loginAdmin(server.baseUrl);
   const csv = [

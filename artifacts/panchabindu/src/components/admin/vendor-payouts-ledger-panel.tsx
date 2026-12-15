@@ -10,6 +10,7 @@
 //      Maker-Checker ledger reversals)
 //   3. Returns & Liability (4-Way Return Engine + resolution history)
 
+import { VendorEscrowReleaseForm } from './vendor-escrow-release-form';
 import * as React from 'react';
 import { isSafeProofHref } from '@/lib/security/safe-url';
 import { tryParseNonNegativeTakaToPoisha } from '@/lib/admin/money-input';
@@ -207,10 +208,6 @@ export function VendorPayoutsLedgerPanel({
   const [createVendorId, setCreateVendorId] = React.useState(initialVendorFilter ?? '');
   const [createAmount, setCreateAmount] = React.useState('');
   const [createFee, setCreateFee] = React.useState('0');
-  const [releaseOrderNo, setReleaseOrderNo] = React.useState('');
-  const [releaseReason, setReleaseReason] = React.useState('');
-  const [releaseTotp, setReleaseTotp] = React.useState('');
-  const [releaseConfirmedAmount, setReleaseConfirmedAmount] = React.useState<number | null>(null);
   const [createMethod, setCreateMethod] = React.useState('বিকাশ (bKash)');
   const [createSenderAcc, setCreateSenderAcc] = React.useState('');
   const [createReceiverAcc, setCreateReceiverAcc] = React.useState('');
@@ -472,12 +469,7 @@ export function VendorPayoutsLedgerPanel({
   const totals = data.totals;
   const parsedCreateAmount = parseTaka(createAmount) ?? 0;
   const parsedCreateFee = parseTaka(createFee.trim() || '0');
-  const lockedOrders = new Map<string, number>();
-  for (const entry of ledgerEntries) {
-    if (entry.vendorId !== activeEscrowVendor?.profile.vendorId || entry.escrowBucket !== 'locked' || !entry.orderNo) continue;
-    lockedOrders.set(entry.orderNo, (lockedOrders.get(entry.orderNo) ?? 0) + entry.amountPoisha);
-  }
-  const releaseAmount = lockedOrders.get(releaseOrderNo) ?? 0;
+
 
   return (
     <section className="space-y-5">
@@ -678,7 +670,7 @@ export function VendorPayoutsLedgerPanel({
               onClick={() => setSubTab(tab.key)}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'inline-flex min-h-[44px] max-w-full items-center gap-2 rounded-[var(--radius-md)] border px-3.5 py-2 text-left text-xs font-semibold transition-colors cursor-pointer',
+                'inline-flex min-h-[44px] max-w-full items-center gap-2 rounded-[var(--radius-md)] border px-3.5 py-2 text-left text-xs font-semibold cursor-pointer',
                 active
                   ? 'border-ink bg-ink text-bg'
                   : 'border-border bg-bg text-ink hover:bg-surface'
@@ -691,7 +683,7 @@ export function VendorPayoutsLedgerPanel({
                   className={cn(
                     'font-mono text-[11px] tabular-nums',
                     active
-                      ? 'text-bg/80'
+                      ? 'text-bg'
                       : tab.highlight
                         ? 'font-bold text-ink'
                         : 'text-muted'
@@ -1265,7 +1257,7 @@ export function VendorPayoutsLedgerPanel({
               <select
                 className={inputCls}
                 value={activeEscrowVendor?.profile.vendorId ?? ''}
-                onChange={(e) => { setLedgerVendorId(e.target.value); setReleaseOrderNo(''); setReleaseReason(''); setReleaseTotp(''); setReleaseConfirmedAmount(null); }}
+                onChange={(e) => setLedgerVendorId(e.target.value)}
               >
                 {vendorsEscrow.map(({ profile, balance }) => (
                   <option key={profile.vendorId} value={profile.vendorId}>
@@ -1278,47 +1270,15 @@ export function VendorPayoutsLedgerPanel({
           </div>
 
           {isSuperAdmin && activeEscrowVendor && (
-            <form className="min-w-0 space-y-3 rounded-[var(--radius-md)] border border-border bg-surface p-4" onSubmit={async (event) => {
-              event.preventDefault();
-              if (busy || releaseAmount <= 0 || releaseConfirmedAmount !== releaseAmount || releaseReason.trim().length < 10 || (currentUserRequiresTotp && !/^\d{6}$/.test(releaseTotp))) return;
-              const ok = await postWorkspace({ operation: 'release_order_escrow_early', earlyRelease: {
-                vendorId: activeEscrowVendor.profile.vendorId, orderNo: releaseOrderNo,
-                expectedAmountPoisha: releaseConfirmedAmount, reasonBn: releaseReason.trim(), totpCode: currentUserRequiresTotp ? releaseTotp : undefined,
-              } }, t('টাকা উত্তোলনযোগ্য হয়েছে। বাইরে টাকা পাঠানো হয়নি।', 'Available to withdraw. No money was sent.'));
-              setReleaseTotp('');
-              setReleaseConfirmedAmount(null);
-              if (ok) { setReleaseOrderNo(''); setReleaseReason(''); }
-            }}>
-              <div>
-                <h3 className="font-bold text-ink">{t('নির্দিষ্ট অর্ডারের লকড টাকা ছাড়', 'Release locked funds for one order')}</h3>
-                <p className="mt-1 text-xs text-muted">{t('ডেলিভারি ও টাকা আদায় নিশ্চিত হলে আগাম ছাড় দেওয়া যাবে। শুধু ভেন্ডরের উত্তোলনযোগ্য ব্যালেন্স বদলাবে; টাকা পাঠানো হবে না।', 'Early release requires verified delivery and collection. It moves funds to the vendor’s withdrawable balance without sending money.')}</p>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="min-w-0 space-y-1 text-xs font-semibold">
-                  <span>{t('লকড অর্ডার', 'Locked order')}</span>
-                  <select className={inputCls} value={releaseOrderNo} onChange={(e) => { setReleaseOrderNo(e.target.value); setReleaseConfirmedAmount(null); setReleaseTotp(''); }} required>
-                    <option value="">{t('অর্ডার নির্বাচন করুন', 'Select an order')}</option>
-                    {[...lockedOrders].filter(([, amount]) => amount > 0).map(([orderNo, amount]) => <option key={orderNo} value={orderNo}>{orderNo} · {money(amount)}</option>)}
-                  </select>
-                </label>
-                <label className="min-w-0 space-y-1 text-xs font-semibold">
-                  <span>{t('আগাম ছাড়ের কারণ (অডিট লগে থাকবে)', 'Early-release reason (recorded in audit log)')}</span>
-                  <textarea className={inputCls} value={releaseReason} onChange={(e) => setReleaseReason(e.target.value)} minLength={10} maxLength={400} required rows={2} />
-                </label>
-              </div>
-              {currentUserRequiresTotp && <label className="block max-w-xs space-y-1 text-xs font-semibold">
-                <span>{t('অথেন্টিকেটর কোড', 'Authenticator code')}</span>
-                <input className={inputCls} type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={releaseTotp} onChange={(e) => setReleaseTotp(e.target.value.replace(/[^0-9]/g, ''))} required />
-              </label>}
-              {releaseAmount > 0 && <label className="flex min-h-11 items-center gap-2 text-sm text-ink">
-                <input type="checkbox" checked={releaseConfirmedAmount === releaseAmount} onChange={(e) => setReleaseConfirmedAmount(e.target.checked ? releaseAmount : null)} required />
-                {t(`${releaseOrderNo}-এর ${money(releaseAmount)} ছাড় নিশ্চিত করছি। টাকা পাঠানো হবে না।`, `I confirm the ${money(releaseAmount)} release for ${releaseOrderNo}. No money will be sent.`)}
-              </label>}
-              <Button type="submit" size="sm" isLoading={busy} disabled={releaseAmount <= 0 || releaseConfirmedAmount !== releaseAmount || releaseReason.trim().length < 10 || (currentUserRequiresTotp && releaseTotp.length !== 6)}>
-                {releaseAmount > 0 ? t(`${money(releaseAmount)} উত্তোলনযোগ্য করুন`, `Release ${money(releaseAmount)} to balance`) : t('উত্তোলনযোগ্য করুন', 'Release to balance')}
-              </Button>
-              <p className="text-xs text-muted">{t('এরপর বাইরে টাকা পাঠালে পেআউট রেজিস্টারে TrxID দিয়ে রেকর্ড করুন।', 'After sending money externally, record the transfer with its reference in the payout register.')}</p>
-            </form>
+            <VendorEscrowReleaseForm
+              key={activeEscrowVendor.profile.vendorId}
+              vendorId={activeEscrowVendor.profile.vendorId}
+              locale={locale}
+              ledgerEntries={ledgerEntries}
+              currentUserRequiresTotp={currentUserRequiresTotp}
+              busy={busy}
+              postWorkspace={postWorkspace}
+            />
           )}
 
           {/* Escrow Waterfall Strip for Active Vendor */}

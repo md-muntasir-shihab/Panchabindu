@@ -34,6 +34,11 @@ import {
 } from './phase7-service';
 import { readPhase4BStore, recordManualCourierRemittance, writePhase4BStore } from './phase4b-service';
 import { readErpState } from '../db/repository';
+import {
+  placeDisputeHoldOnVendorOrder,
+  readPhase4GLStore,
+  writePhase4GLStore,
+} from '../finance/phase4-general-ledger-engine';
 
 test('Phase 7 Case 1: Self-Service Consignment Stock Dispatch Lot & Warehouse QC Approval', () => {
   const vendorCtx = getActorSecurityContext('usr-vendor-001')!;
@@ -187,6 +192,20 @@ test('early release refuses refunds and requires a fresh authenticator code when
     assert.equal(promoteMaturedEscrowEntriesBatch(ctx, false, input).success, false);
     writePhase7Store(snapshot);
 
+    const journalBefore = readPhase4GLStore();
+    try {
+      assert.equal(placeDisputeHoldOnVendorOrder({
+        vendorId: locked.vendorId, orderNo, holdAmountPoisha: locked.amountPoisha,
+        reasonBn: 'Fixture active dispute', actorUsername: ctx.username,
+      }).success, true);
+      const blocked = promoteMaturedEscrowEntriesBatch({ ...ctx, require2fa: false, totpEnrolled: false }, false, input);
+      assert.match(blocked.errorBn ?? '', /DISPUTE_HOLD_ACTIVE_RELEASE_BLOCKED/);
+      assert.deepEqual(readPhase4BStore().vendorLedger, before.vendorLedger);
+      assert.deepEqual(readPhase7Store().maturityBatches, snapshot.maturityBatches);
+    } finally {
+      writePhase4GLStore(journalBefore);
+    }
+
     const enrolled = { ...ctx, totpEnrolled: true };
     assert.match(promoteMaturedEscrowEntriesBatch(enrolled, false, input).errorBn ?? '', /অথেন্টিকেটর/);
     const now = Date.now();
@@ -201,6 +220,12 @@ test('early release refuses refunds and requires a fresh authenticator code when
     const released = promoteMaturedEscrowEntriesBatch(enrolled, false, { ...input, totpCode: code });
     assert.equal(released.success, true, released.errorBn);
     assert.equal(released.batch?.totalPromotedPoisha, locked.amountPoisha);
+    const journal = readPhase4GLStore().journals.find(row => row.idempotencyKey === `gl-escrow-mat-${locked.id}`);
+    assert.deepEqual(journal?.lines.map(({ accountCode, debitPoisha, creditPoisha }) =>
+      [accountCode, debitPoisha, creditPoisha]), [
+      ['2015', locked.amountPoisha, 0], ['2020', 0, locked.amountPoisha],
+    ]);
+    assert.equal(journal?.reasonBn, input.reasonBn);
     assert.equal(readAdminStore().users.find((user) => user.userId === ctx.userId)?.lastUsedTotpStep, currentStep);
     assert.deepEqual(readPhase4BStore().payoutRequests, before.payoutRequests);
   } finally {

@@ -1312,9 +1312,25 @@ export function promoteMaturedEscrowEntriesBatch(
   const adminStore = readAdminStore();
 
   let totalPromotedPoisha = 0;
+  let promotedEntriesCount = 0;
+  let blockedJournals = 0;
   const affectedVendors = new Set<string>();
 
   for (const { source: lockedEntry, amountPoisha } of eligibleLocked) {
+    // The subledger must not release money the accounting engine refuses to post.
+    const posted = postEscrowMaturityReleaseJournal({
+      orderNo: lockedEntry.orderNo ?? lockedEntry.id,
+      vendorId: lockedEntry.vendorId,
+      amountPoisha,
+      actorUsername: ctx.username,
+      idempotencyKey: `gl-escrow-mat-${lockedEntry.id}`,
+      earlyReleaseReasonBn: reason,
+    });
+    if (!posted.success) {
+      if (earlyRelease) return { success: false, errorBn: posted.errorBn };
+      blockedJournals += 1;
+      continue;
+    }
     const newEntry: ImmutableVendorLedgerRecord = {
       id: `vle-mat-${lockedEntry.id}`,
       vendorId: lockedEntry.vendorId,
@@ -1337,32 +1353,23 @@ export function promoteMaturedEscrowEntriesBatch(
       descriptionBn: `ম্যাচুরিটি ট্রান্সফার: ${lockedEntry.id}`,
     }, newEntry);
     totalPromotedPoisha += amountPoisha;
+    promotedEntriesCount += 1;
     affectedVendors.add(lockedEntry.vendorCode);
   }
 
-  writePhase4BStore(p4b);
-
-  for (const { source: lockedEntry, amountPoisha } of eligibleLocked) {
-    postEscrowMaturityReleaseJournal({
-      orderNo: lockedEntry.orderNo ?? lockedEntry.id,
-      vendorId: lockedEntry.vendorId,
-      amountPoisha,
-      actorUsername: ctx.username,
-      idempotencyKey: `gl-escrow-mat-${lockedEntry.id}`,
-    });
-  }
+  if (promotedEntriesCount > 0) writePhase4BStore(p4b);
 
   const batch: EscrowMaturityBatchRecord = {
     batchId: `MAT-${crypto.randomUUID()}`,
-    promotedEntriesCount: eligibleLocked.length,
+    promotedEntriesCount,
     totalPromotedPoisha,
     affectedVendorCodes: Array.from(affectedVendors),
     executedByUsername: ctx.username,
     executedAt: nowIso,
-    summaryBn:
-      eligibleLocked.length > 0
-        ? `${eligibleLocked.length}টি লকড এসক্রো এন্ট্রি (মোট ৳${(totalPromotedPoisha / 100).toFixed(2)}) উত্তোলনযোগ্য হয়েছে। টাকা পাঠানো হয়নি।`
-        : 'এই মুহূর্তে প্রমোশনযোগ্য কোনো নতুন লকড এসক্রো এন্ট্রি নেই।',
+    summaryBn: (promotedEntriesCount > 0
+      ? `${promotedEntriesCount}টি লকড এসক্রো এন্ট্রি (মোট ৳${(totalPromotedPoisha / 100).toFixed(2)}) উত্তোলনযোগ্য হয়েছে। টাকা পাঠানো হয়নি।`
+      : 'এই মুহূর্তে কোনো লকড এসক্রো এন্ট্রি উত্তোলনযোগ্য হয়নি।') +
+      (blockedJournals > 0 ? ` ${blockedJournals}টি জার্নাল পোস্ট করা যায়নি; সংশ্লিষ্ট অর্থ লকড আছে।` : ''),
   };
 
   store.maturityBatches.unshift(batch);

@@ -1402,6 +1402,7 @@ export function postEscrowMaturityReleaseJournal(params: {
   amountPoisha: Poisha;
   actorUsername: string;
   idempotencyKey?: string;
+  earlyReleaseReasonBn?: string;
 }): ReturnType<typeof postDoubleEntryJournal> {
   assertIntegerPoisha(params.amountPoisha, 'amountPoisha');
 
@@ -1428,8 +1429,10 @@ export function postEscrowMaturityReleaseJournal(params: {
     orderNo: params.orderNo,
     vendorId: params.vendorId,
     referenceId: `${params.orderNo}:${params.vendorId}`,
-    descriptionBn: `৭-দিন হোল্ড পূর্ণ হওয়ায় সাপ্লায়ার প্রদেয় উত্তোলনযোগ্য (Available) বাকেটে স্থানান্তর (${params.orderNo})।`,
-    reasonBn: `কোনো রিটার্ন বা ডিসপিউট না থাকায় লকড হোল্ডিং দায় থেকে উত্তোলনযোগ্য প্রদেয় হিসেবে প্রমোশন।`,
+    descriptionBn: params.earlyReleaseReasonBn
+      ? `সাপ্লায়ার প্রদেয় আগাম উত্তোলনযোগ্য (Available) বাকেটে স্থানান্তর (${params.orderNo})।`
+      : `৭-দিন হোল্ড পূর্ণ হওয়ায় সাপ্লায়ার প্রদেয় উত্তোলনযোগ্য (Available) বাকেটে স্থানান্তর (${params.orderNo})।`,
+    reasonBn: params.earlyReleaseReasonBn ?? `কোনো রিটার্ন বা ডিসপিউট না থাকায় লকড হোল্ডিং দায় থেকে উত্তোলনযোগ্য প্রদেয় হিসেবে প্রমোশন।`,
     makerUsername: params.actorUsername,
     lines: [
       {
