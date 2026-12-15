@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatPrintAddress, formatPrintAddressRouteHint } from './print-address';
+import {
+  formatPrintAddress,
+  formatPrintAddressRouteHint,
+  formatPrintAddressStructured,
+} from './print-address';
 
 test('complete address includes each stored component without inventing absent values', () => {
   assert.equal(formatPrintAddress({
@@ -44,4 +48,28 @@ test('removes repeated partial address across compound fields', () => {
     recipientArea: 'সিএন্ডবি মোড়,পুরাতন পঞ্চগড়, পঞ্চগড় সদর, রংপুর',
     postOffice: 'Panchagarh Sadar UPO', postCode: '5000',
   }), 'সিএন্ডবি মোড়, পুরাতন পঞ্চগড়, Dhakkamara, পঞ্চগড় সদর, রংপুর, Panchagarh Sadar UPO, 5000');
+});
+
+test('canonical deduplication catches Bangla spacing variants, zero-width chars, semicolons, and adjacent repeats without false positives', () => {
+  assert.equal(formatPrintAddress({
+    streetAddress: 'সি এন্ড বি মোড়; পুরাতন\u200B পঞ্চগড়, Dhakkamara',
+    recipientArea: 'সিএন্ডবি মোড়, পুরাতন পুরাতন পঞ্চগড়, পঞ্চগড় সদর',
+    districtNameBn: 'পঞ্চগড় সদর',
+    divisionNameBn: 'রংপুর',
+    postCode: '৫০০০',
+  }), 'সি এন্ড বি মোড়, পুরাতন পঞ্চগড়, Dhakkamara, পঞ্চগড় সদর, রংপুর, ৫০০০');
+
+  const structured = formatPrintAddressStructured({
+    streetAddress: 'সিএন্ডবি মোড়, পুরাতন পঞ্চগড়',
+    recipientArea: 'সি এন্ড বি মোড়, ধাক্কামারা',
+    upazilaNameBn: 'পঞ্চগড় সদর',
+    districtNameBn: 'পঞ্চগড়',
+    divisionNameBn: 'রংপুর',
+    postCode: '5000',
+    landmark: 'পুরাতন পঞ্চগড়',
+  });
+  assert.equal(structured.streetAndArea, 'সিএন্ডবি মোড়, পুরাতন পঞ্চগড়, ধাক্কামারা');
+  assert.equal(structured.adminRegion, 'রংপুর / পঞ্চগড় / পঞ্চগড় সদর');
+  assert.equal(structured.postCode, '5000');
+  assert.equal(structured.landmark, '');
 });

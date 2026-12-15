@@ -98,6 +98,21 @@ export interface PrintTemplateConfig {
   part3HeightMm: number;
   checklistItemsBn: string[];
   footerNoteBn: string;
+  autoSyncSiteSettings?: boolean;
+  overrideSupportPhone?: string;
+  overrideSenderNameBn?: string;
+  overrideSenderAddressBn?: string;
+  returnPolicyBn?: string;
+  supportInfoBn?: string;
+  defaultParcelTypeBn?: string;
+  showCourierDeliveryCharge?: boolean;
+  showPart1PaymentRef?: boolean;
+  showPart1Policies?: boolean;
+  showPart2ParcelType?: boolean;
+  showPart3PaymentSubmissions?: boolean;
+  showPart3ProfitFormula?: boolean;
+  showPart3QcChecklist?: boolean;
+  showPart3Confirmation?: boolean;
 }
 
 /** Customer-Safe Part 1 (Invoice) & Part 2 (Courier Box Sticker) DTO — ZERO Vendor/Cost Leak! */
@@ -132,6 +147,10 @@ export interface CustomerSafeSlipPartDTO {
   recipientZone?: string;
   recipientArea?: string;
   totalWeightGrams?: number;
+  parcelTypeBn?: string;
+  courierServiceTypeBn?: string;
+  returnPolicyBn?: string;
+  supportInfoBn?: string;
   specialInstruction?: string;
   bdPostServiceType?: string;
   bdPostDeclaredValuePoisha?: Poisha;
@@ -189,6 +208,7 @@ export interface InternalSlipPart3AccountingSummaryDTO {
     vendorContactPhone: string;
     payoutMethodBn: string;
     payoutAccountNo: string;
+    productLotSummary?: string;
     itemsCount: number;
     totalUnits: number;
     supplierCostPoisha: Poisha;
@@ -201,6 +221,7 @@ export interface InternalSlipPart3AccountingSummaryDTO {
 export interface InternalSlipPart3DTO {
   orderNo: string;
   createdAt?: string;
+  printedAtIso?: string;
   orderStatus?: string;
   orderSource?: string;
   callStatus?: string;
@@ -231,6 +252,15 @@ export interface InternalSlipPart3DTO {
   estimatedMaturityDaysLabelBn: string;
   internalStaffNote: string;
   checklistItemsBn: string[];
+  qcConfirmation?: {
+    warehouseStaff?: string | null;
+    supplierConfirmed?: boolean;
+    packingOfficer?: string | null;
+    qcReviewer?: string | null;
+    financialReviewer?: string | null;
+    verifiedAt?: string | null;
+    remarks?: string | null;
+  };
   accountingSummary?: InternalSlipPart3AccountingSummaryDTO;
   lines: Array<{
     lineNo?: number;
@@ -777,19 +807,37 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
     part1TitleEn: 'Customer Invoice',
     part2TitleBn: 'কুরিয়ার বক্স স্টিকার / Courier Box Label',
     part2TitleEn: 'Courier Box Sticker',
-    part3TitleBn: 'অভ্যন্তরীণ গুদাম ও প্যাকিং কপি / Internal QC Copy',
+    part3TitleBn: 'অভ্যন্তরীণ গুদাম ও সাপ্লায়ার কপি',
     part3TitleEn: 'Internal Warehouse & Supplier Copy',
     part1HeightMm: 98,
     part2HeightMm: 98,
     part3HeightMm: 98,
     checklistItemsBn: [
-      'পণ্যের রঙ, সাইজ ও কোয়ালিটি (QC) যাচাইকৃত',
+      'পণ্যের রং, সাইজ ও কোয়ালিটি যাচাই',
       'বাবল র‍্যাপ ও ওয়াটারপ্রুফ পলি সংযুক্ত',
-      'গ্রাহক ইনভয়েস (Part 1) ভেতরে দেওয়া হয়েছে',
-      'বক্সের ওপরে কুরিয়ার স্টিকার (Part 2) লাগানো হয়েছে',
+      'পণ্যের পরিমাণ যাচাই',
+      'পণ্য সঠিকভাবে প্যাকিং',
+      'পণ্য ও অর্ডারের তথ্য মিলিয়ে দেখা',
     ],
     footerNoteBn:
       'পণ্য গ্রহণের সময় ডেলিভারি ম্যানের সামনে আনবক্সিং ভিডিও করার অনুরোধ করা হলো।',
+    autoSyncSiteSettings: true,
+    overrideSupportPhone: '',
+    overrideSenderNameBn: '',
+    overrideSenderAddressBn: '',
+    returnPolicyBn:
+      'পণ্য গ্রহণের ৭ দিনের মধ্যে আনবক্সিং ভিডিওসহ রিটার্ন বা এক্সচেঞ্জের আবেদন করা যাবে।',
+    supportInfoBn:
+      'যেকোনো সহায়তায় আমাদের হেল্পলাইনে কল করুন (সকাল ১০টা – রাত ১০টা)।',
+    defaultParcelTypeBn: 'Standard Parcel',
+    showCourierDeliveryCharge: true,
+    showPart1PaymentRef: true,
+    showPart1Policies: true,
+    showPart2ParcelType: true,
+    showPart3PaymentSubmissions: true,
+    showPart3ProfitFormula: true,
+    showPart3QcChecklist: true,
+    showPart3Confirmation: true,
   };
 
   // Fully typed seed agreements: the admin filled these in for each founding vendor and the
@@ -1057,15 +1105,42 @@ export function writePhase4BStore(store: Phase4BPersistentStore): void {
  */
 /** Preserve the customer's details while suppressing repeated address components in internal reports. */
 export function formatInternalPrintAddress(parts: Array<string | undefined | null>): string {
-  const normalize = (text: string) => text.replace(/[০-৯]/gu, (digit) => String('০১২৩৪৫৬৭৮৯'.indexOf(digit)))
-    .normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+  const normalize = (text: string) =>
+    text
+      .replace(/[\u200B-\u200D\uFEFF]/gu, '')
+      .replace(/[০-৯]/gu, (digit) => String('০১২৩৪৫৬৭৮৯'.indexOf(digit)))
+      .normalize('NFKC')
+      .toLocaleLowerCase()
+      .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+      .trim()
+      .replace(/\s+/g, ' ');
+  const collapseWords = (fragment: string) => {
+    const words = fragment.trim().split(/\s+/u).filter(Boolean);
+    if (words.length < 2) return fragment.trim();
+    const out: string[] = [];
+    for (const w of words) {
+      const prev = out[out.length - 1];
+      if (prev && normalize(prev) === normalize(w)) continue;
+      out.push(w);
+    }
+    return out.join(' ');
+  };
   const result: string[] = [];
+  const seenNorm: string[] = [];
+  const seenCompact = new Set<string>();
   for (const raw of parts) {
-    for (const fragment of (raw ?? '').split(/[,，]/u)) {
-      const part = fragment.trim();
+    for (const fragment of (raw ?? '').split(/[,،，;|\r\n]+/u)) {
+      const part = collapseWords(fragment);
       const key = normalize(part);
-      if (!key || result.some((existing) => ` ${normalize(existing)} `.includes(` ${key} `))) continue;
+      if (!key) continue;
+      const compact = key.replace(/\s+/g, '');
+      const duplicate =
+        (compact.length >= 4 && seenCompact.has(compact)) ||
+        seenNorm.some((existing) => ` ${existing} `.includes(` ${key} `));
+      if (duplicate) continue;
       result.push(part);
+      seenNorm.push(key);
+      if (compact.length >= 4) seenCompact.add(compact);
     }
   }
   return result.join(', ');
@@ -1248,20 +1323,55 @@ export function generateOrderPrintSlips(
     const customerProfile = erpState.customerProfiles
       ? Object.values(erpState.customerProfiles).find((p) => p.phone === ord.customerPhone) ?? null
       : null;
+    const tplCfg = p4bStore.printConfig;
+    const useSiteSync = tplCfg.autoSyncSiteSettings !== false;
+    const syncedSupportPhone = useSiteSync
+      ? erpState.siteSettings.supportPhone || erpState.siteSettings.courierSenderPhone || ''
+      : tplCfg.overrideSupportPhone?.trim() ||
+        erpState.siteSettings.supportPhone ||
+        erpState.siteSettings.courierSenderPhone ||
+        '';
+    const syncedSenderBrandBn =
+      (useSiteSync
+        ? erpState.siteSettings.brandNameBn || erpState.siteSettings.courierSenderNameBn
+        : tplCfg.overrideSenderNameBn?.trim() ||
+          erpState.siteSettings.brandNameBn ||
+          erpState.siteSettings.courierSenderNameBn) || 'পঞ্চবিন্দু';
+    const syncedSenderAddressBn = useSiteSync
+      ? erpState.siteSettings.courierSenderAddressBn ||
+        erpState.siteSettings.aboutContactPage?.warehouseAddressBn ||
+        ''
+      : tplCfg.overrideSenderAddressBn?.trim() ||
+        erpState.siteSettings.courierSenderAddressBn ||
+        erpState.siteSettings.aboutContactPage?.warehouseAddressBn ||
+        '';
+    const ORDER_STATUS_BN_MAP: Record<string, string> = {
+      pending_confirmation: 'নিশ্চিতকরণ অপেক্ষমাণ',
+      confirmed: 'নিশ্চিত',
+      processing: 'প্রসেসিং',
+      packed: 'প্যাকিং সম্পন্ন',
+      shipped: 'কুরিয়ারে হস্তান্তরিত',
+      out_for_delivery: 'ডেলিভারির পথে',
+      delivered: 'ডেলিভারি সম্পন্ন',
+      partial_delivered: 'আংশিক ডেলিভারি',
+      return_initiated: 'রিটার্ন শুরু',
+      returned: 'ফেরত গৃহীত',
+      cancelled: 'বাতিল',
+    };
+    const courierLabelFromConfig =
+      p4bStore.printConfigV2?.courier?.[ord.courierProvider]?.labelBn?.trim() || '';
+    const courierServiceTypeBn =
+      ord.courierProvider === 'bd_post'
+        ? ord.bdPostServiceType || erpState.siteSettings.defaultBdPostServiceType || 'Bangladesh Post'
+        : courierLabelFromConfig || ord.courierProvider.toUpperCase();
     const customerAndCourierPart: CustomerSafeSlipPartDTO = {
       orderNo: ord.orderNo,
       createdAt: ord.createdAt,
-      senderBrandNameBn:
-        erpState.siteSettings.courierSenderNameBn ||
-        erpState.siteSettings.brandNameBn,
+      orderStatusBn: ORDER_STATUS_BN_MAP[ord.status] ?? ord.status,
+      senderBrandNameBn: syncedSenderBrandBn,
       senderBrandNameEn: erpState.siteSettings.brandNameEn,
-      senderSupportPhone:
-        erpState.siteSettings.courierSenderPhone ||
-        erpState.siteSettings.supportPhone,
-      senderAddressBn:
-        erpState.siteSettings.courierSenderAddressBn ||
-        erpState.siteSettings.aboutContactPage?.warehouseAddressBn ||
-        '',
+      senderSupportPhone: syncedSupportPhone,
+      senderAddressBn: syncedSenderAddressBn,
       senderPostCode: erpState.siteSettings.courierSenderPostCode || '',
       customerId: ord.customerId ?? null,
       customerName: ord.customerName,
@@ -1291,6 +1401,19 @@ export function generateOrderPrintSlips(
       recipientZone,
       recipientArea,
       totalWeightGrams,
+      parcelTypeBn:
+        ord.courierProvider === 'bd_post' && ord.bdPostServiceType
+          ? ord.bdPostServiceType
+          : tplCfg.defaultParcelTypeBn?.trim() || 'Standard Parcel',
+      courierServiceTypeBn,
+      returnPolicyBn:
+        tplCfg.returnPolicyBn?.trim() ||
+        'পণ্য গ্রহণের ৭ দিনের মধ্যে আনবক্সিং ভিডিওসহ রিটার্ন বা এক্সচেঞ্জের আবেদন করা যাবে।',
+      supportInfoBn:
+        tplCfg.supportInfoBn?.trim() ||
+        (erpState.siteSettings.supportEmail
+          ? `হেল্পলাইন: ${syncedSupportPhone} · ইমেইল: ${erpState.siteSettings.supportEmail}`
+          : `হেল্পলাইন: ${syncedSupportPhone}`),
       specialInstruction: Array.from(new Set([ord.specialInstruction?.trim(), ord.customerNote?.trim()].filter((value): value is string => Boolean(value)))).join('\n'),
       bdPostServiceType: ord.courierProvider === 'bd_post'
         ? ord.bdPostServiceType || erpState.siteSettings.defaultBdPostServiceType || undefined
@@ -1425,12 +1548,18 @@ export function generateOrderPrintSlips(
         totalSupplierPayableEscrowPoisha += linePayable;
         grossPlatformMarginPoisha += lineMargin;
 
+        const lotPieces = [
+          `${l.productNameBn} ×${l.quantity}`,
+          l.internalVendorSku ? `SKU: ${l.internalVendorSku}` : '',
+        ].filter(Boolean);
+        const lotSummaryItem = lotPieces.join(' · ');
         const existing = vendorMap.get(vCode) ?? {
           vendorCode: vCode,
           vendorNameBn: vName,
           vendorContactPhone: vendor?.contactPhone ?? '',
           payoutMethodBn: vendor?.payoutMethodBn ?? '',
           payoutAccountNo: vendor?.payoutAccountNo ?? '',
+          productLotSummary: '',
           itemsCount: 0,
           totalUnits: 0,
           supplierCostPoisha: 0,
@@ -1438,6 +1567,9 @@ export function generateOrderPrintSlips(
           supplierPayablePoisha: 0,
           platformMarginPoisha: 0,
         };
+        existing.productLotSummary = existing.productLotSummary
+          ? `${existing.productLotSummary}; ${lotSummaryItem}`
+          : lotSummaryItem;
         existing.itemsCount += 1;
         existing.totalUnits += l.quantity;
         existing.supplierCostPoisha += lineCost;
@@ -1539,9 +1671,13 @@ export function generateOrderPrintSlips(
     let internalPart3: InternalSlipPart3DTO | null = null;
     if (isSuperAdmin && !customerCopyOnly) {
       const holdDays = erpState.siteSettings.globalEscrowHoldDays;
+      const packagingRec = (p4bStore.orderPackagingRecords ?? []).find(
+        (rec) => rec.orderNo === ord.orderNo
+      );
       internalPart3 = {
         orderNo: ord.orderNo,
         createdAt: ord.createdAt,
+        printedAtIso: new Date().toISOString(),
         orderStatus: ord.status,
         orderSource: ord.source,
         callStatus: meta?.callStatus ?? 'confirmed_yes',
@@ -1579,6 +1715,15 @@ export function generateOrderPrintSlips(
         estimatedMaturityDaysLabelBn: `ডেলিভারির ${holdDays} দিন পর উত্তোলনযোগ্য (Available)`,
         internalStaffNote: meta?.internalStaffNote ?? '',
         checklistItemsBn: p4bStore.printConfig.checklistItemsBn,
+        qcConfirmation: {
+          warehouseStaff: packagingRec?.packingOfficerUsername ?? null,
+          supplierConfirmed: Boolean(packagingRec?.productCollected),
+          packingOfficer: packagingRec?.packingOfficerUsername ?? null,
+          qcReviewer: packagingRec?.qcReviewerUsername ?? null,
+          financialReviewer: packagingRec?.financialReviewerUsername ?? null,
+          verifiedAt: packagingRec?.completedAt ?? packagingRec?.updatedAt ?? null,
+          remarks: packagingRec?.noteBn ?? meta?.internalStaffNote ?? null,
+        },
         accountingSummary,
         lines: internalLines,
       };
@@ -1796,6 +1941,46 @@ export function updatePrintTemplateConfig(
       };
     }
     next.checklistItemsBn = cleanedList;
+  }
+
+  const optionalTextLimits: Array<[keyof PrintTemplateConfig, number, string]> = [
+    ['overrideSupportPhone', 40, 'সাপোর্ট নম্বর সর্বোচ্চ ৪০ অক্ষরের মধ্যে হতে হবে।'],
+    ['overrideSenderNameBn', 100, 'প্রেরকের নাম সর্বোচ্চ ১০০ অক্ষরের মধ্যে হতে হবে।'],
+    ['overrideSenderAddressBn', 240, 'প্রেরকের ঠিকানা সর্বোচ্চ ২৪০ অক্ষরের মধ্যে হতে হবে।'],
+    ['returnPolicyBn', 400, 'রিটার্ন/এক্সচেঞ্জ নীতিমালা সর্বোচ্চ ৪০০ অক্ষরের মধ্যে হতে হবে।'],
+    ['supportInfoBn', 300, 'সাপোর্ট তথ্য সর্বোচ্চ ৩০০ অক্ষরের মধ্যে হতে হবে।'],
+    ['defaultParcelTypeBn', 80, 'পার্সেলের ধরন সর্বোচ্চ ৮০ অক্ষরের মধ্যে হতে হবে।'],
+  ];
+  for (const [field, maxLen, errorMsg] of optionalTextLimits) {
+    const raw = patch[field];
+    if (raw !== undefined) {
+      if (typeof raw !== 'string') {
+        return { success: false, errorBn: errorMsg };
+      }
+      const cleaned = raw.trim();
+      if (cleaned.length > maxLen || hasControlChars(cleaned)) {
+        return { success: false, errorBn: errorMsg };
+      }
+      (next as unknown as Record<string, unknown>)[field] = cleaned;
+    }
+  }
+
+  const optionalBoolFields = [
+    'autoSyncSiteSettings',
+    'showCourierDeliveryCharge',
+    'showPart1PaymentRef',
+    'showPart1Policies',
+    'showPart2ParcelType',
+    'showPart3PaymentSubmissions',
+    'showPart3ProfitFormula',
+    'showPart3QcChecklist',
+    'showPart3Confirmation',
+  ] as const;
+  for (const field of optionalBoolFields) {
+    const raw = patch[field];
+    if (raw !== undefined) {
+      next[field] = Boolean(raw);
+    }
   }
 
   p4bStore.printConfig = next;

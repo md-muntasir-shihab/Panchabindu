@@ -419,3 +419,42 @@ test('invoice address removes repeated partial address across compound fields', 
     upazilaNameBn: '', districtNameBn: '', divisionNameBn: '', postOffice: 'Panchagarh Sadar UPO', postCode: '5000', landmark: '' };
   assert.equal(formatInvoiceAddress(address).address, 'সিএন্ডবি মোড়, পুরাতন পঞ্চগড়, Dhakkamara, পঞ্চগড় সদর, রংপুর, Panchagarh Sadar UPO, ৫০০০');
 });
+
+test('invoice address removes spacing-variant Bangla duplicates and zero-width chars while rendering Part 1/2 policy controls', async () => {
+  const input = baseInput();
+  input.address = {
+    ...input.address,
+    streetAddress: 'সি এন্ড বি মোড়; পুরাতন\u200B পঞ্চগড়',
+    recipientArea: 'সিএন্ডবি মোড়, পুরাতন পঞ্চগড়, পঞ্চগড় সদর',
+    upazilaNameBn: '',
+    districtNameBn: '',
+    divisionNameBn: 'রংপুর',
+    postOffice: 'Panchagarh Sadar UPO',
+    postCode: '5000',
+    landmark: '',
+  };
+  input.courier = {
+    ...input.courier,
+    serviceTypeBn: 'Steadfast Express',
+    parcelTypeBn: 'Fragile Glass',
+  };
+  input.policies = {
+    returnPolicyBn: '৭ দিনের মধ্যে রিটার্ন',
+    supportInfoBn: 'সকাল ৯টা থেকে রাত ১০টা',
+    showPart1Policies: true,
+    showPart1PaymentRef: true,
+    showCourierDeliveryCharge: true,
+    showPart2ParcelType: true,
+  };
+  const formatted = formatInvoiceAddress(input.address).address;
+  assert.equal((formatted.match(/মোড়/g) ?? []).length, 1);
+  assert.equal((formatted.match(/পুরাতন/g) ?? []).length, 1);
+  const sticker: Record<string, string[]> = {};
+  const result = await buildInvoicePage1Pdf(input, {
+    observeStickerLine: (field, text) => (sticker[field] ??= []).push(text),
+  });
+  assert.equal(result.pageCount, 1);
+  assert.equal((sticker['সার্ভিস'] ?? []).join(' '), 'Steadfast Express');
+  assert.equal((sticker['পার্সেল ধরন'] ?? []).join(' '), 'Fragile Glass');
+  assert.ok((sticker['ডেলিভারি চার্জ'] ?? []).length > 0);
+});

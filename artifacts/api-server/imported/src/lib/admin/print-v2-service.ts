@@ -21,7 +21,8 @@ import {
   dhakaBatchDate,
   type PrintDocumentCopy,
 } from '../pdf/naming';
-import { mapSlipToPage1Input, mapSlipToPage2Input } from '../pdf/order-document-mapper';
+import { mapSlipToCustomerInvoiceInput, mapSlipToPage1Input, mapSlipToPage2Input } from '../pdf/order-document-mapper';
+import { buildCustomerInvoiceOnlyPdf } from '../pdf/customer-invoice-pdf';
 import { buildOrderPrintDocumentPdf, PrintPageCountError, type OrderPrintDocumentInput } from '../pdf/order-print-document';
 import { buildOrderPrintBulkPdf } from '../pdf/order-print-bulk';
 import { summarizePrintedCourierSettlement } from './print-courier-settlement';
@@ -194,13 +195,22 @@ function buildPageInputs(
   config: OrderPrintConfig,
   itemImages: Array<Uint8Array | undefined>,
 ): OrderPrintDocumentInput {
+  const tpl = readPhase4BStore().printConfig;
   const page1 = mapSlipToPage1Input(bundle.customerAndCourierPart, {
     design,
     packagingChecklistBn: config.packaging.checklistItemsBn,
-    footerNoteBn: readPhase4BStore().printConfig.footerNoteBn,
+    footerNoteBn: tpl.footerNoteBn,
     trustedTrackingOrigin: (process.env.PDF_TRUSTED_TRACKING_ORIGIN ?? '').trim(),
     itemImages,
     courierConfig: config,
+    policies: {
+      returnPolicyBn: tpl.returnPolicyBn,
+      supportInfoBn: tpl.supportInfoBn,
+      showPart1Policies: tpl.showPart1Policies,
+      showPart1PaymentRef: tpl.showPart1PaymentRef,
+      showCourierDeliveryCharge: tpl.showCourierDeliveryCharge,
+      showPart2ParcelType: tpl.showPart2ParcelType,
+    },
   });
   if (copy === 'customer') return { page1 };
   const page2 = mapSlipToPage2Input(bundle.internalPart3, {
@@ -208,6 +218,12 @@ function buildPageInputs(
     brandNameBn: bundle.customerAndCourierPart.senderBrandNameBn,
     orderCreatedAt: bundle.customerAndCourierPart.createdAt,
     checklistItemsBn: bundle.internalPart3?.checklistItemsBn ?? [],
+    sectionVisibility: {
+      paymentSubmissions: tpl.showPart3PaymentSubmissions,
+      profitFormula: tpl.showPart3ProfitFormula,
+      qcChecklist: tpl.showPart3QcChecklist,
+      confirmation: tpl.showPart3Confirmation,
+    },
     ...(bundle.internalPart3 ? buildPage2Extras(bundle.customerAndCourierPart.orderNo, bundle.internalPart3) : {}),
   });
   return { page1, page2 };
@@ -387,8 +403,8 @@ export async function buildBulkOrderPdf(
 }
 
 /**
- * Customer copy for the signed-in buyer. The caller proves ownership first. Only Page 1 is
- * mapped and rendered: the internal page is never built on this path.
+ * Customer copy for the signed-in buyer. The caller proves ownership first.
+ * Renders a standalone Official Customer Invoice (no courier box sticker, no internal/admin sections).
  */
 export async function buildCustomerInvoicePdf(
   orderNo: string,
@@ -396,18 +412,27 @@ export async function buildCustomerInvoicePdf(
   const config = readPrintDesignSettings();
   const design = resolvePdfDesign(config);
   const bundle = await fetchBundle(CUSTOMER_SELF_ACTOR, orderNo, true);
-  const document = buildPageInputs(
-    CUSTOMER_SELF_ACTOR,
-    bundle,
-    'customer',
+  const tpl = readPhase4BStore().printConfig;
+  const erpState = readErpState();
+  const [itemImages, logoPng] = await Promise.all([
+    loadItemImages(bundle.customerAndCourierPart),
+    loadBrandLogoPng(),
+  ]);
+  const customerInput = mapSlipToCustomerInvoiceInput(bundle.customerAndCourierPart, {
     design,
-    config,
-    [],
-  );
-  const rendered = await buildOrderPrintDocumentPdf(document, {
-    copy: 'customer',
+    footerNoteBn: tpl.footerNoteBn,
+    supportEmail: erpState.siteSettings.supportEmail,
+    itemImages,
+    policies: {
+      returnPolicyBn: tpl.returnPolicyBn,
+      supportInfoBn: tpl.supportInfoBn,
+      showPart1Policies: tpl.showPart1Policies,
+      showPart1PaymentRef: tpl.showPart1PaymentRef,
+    },
+  });
+  const rendered = await buildCustomerInvoiceOnlyPdf(customerInput, {
     design,
-    logoPng: (await loadBrandLogoPng()) ?? undefined,
+    logoPng: logoPng ?? undefined,
   });
   return {
     bytes: rendered.bytes,

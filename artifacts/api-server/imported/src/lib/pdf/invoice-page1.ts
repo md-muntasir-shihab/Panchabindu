@@ -185,7 +185,17 @@ export interface InvoicePage1Input {
     trustedTrackingOrigin?: string;
     totalWeightGrams: number;
     bdPostServiceType?: string;
+    serviceTypeBn?: string;
+    parcelTypeBn?: string;
     declaredValuePoisha?: number;
+  };
+  policies?: {
+    returnPolicyBn?: string;
+    supportInfoBn?: string;
+    showPart1Policies?: boolean;
+    showPart1PaymentRef?: boolean;
+    showCourierDeliveryCharge?: boolean;
+    showPart2ParcelType?: boolean;
   };
    /** Legacy input retained for compatibility; never rendered on a customer/courier copy. */
    packagingChecklistBn: string[];
@@ -281,30 +291,33 @@ function drawHeader(
 
   draw(writer, sanitizeText(input.branding.brandNameBn), {
     x: textX,
-    y: A4.height - 20,
-    fontSize: 15,
+    y: A4.height - 19,
+    fontSize: 14.5,
     color: onBrand,
     maxWidth: A4.width - textX - 190,
   });
-  page.drawText(sanitizeText(input.branding.brandNameEn).toUpperCase(), {
+  page.drawText(`${sanitizeText(input.branding.brandNameEn).toUpperCase()} · PART 1 — CUSTOMER INVOICE (A4 OFFICIAL COPY)`, {
     x: textX,
-    y: A4.height - 32,
-    size: 7.5,
+    y: A4.height - 31,
+    size: 6.5,
     font: latin,
     color: softOnBrand,
   });
-  draw(writer, 'কাস্টমার ইনভয়েস ও কুরিয়ার স্টিকার', {
+  const supportLine = input.branding.supportPhone
+    ? `হেল্পলাইন: ${toBanglaDigitString(sanitizeText(input.branding.supportPhone))}`
+    : 'কাস্টমার ইনভয়েস ও কুরিয়ার স্টিকার';
+  draw(writer, supportLine, {
     x: textX,
-    y: A4.height - 44,
-    fontSize: 8,
+    y: A4.height - 43,
+    fontSize: 7.5,
     color: softOnBrand,
   });
 
   const rightX = A4.width - M - 150;
-  page.drawText('INVOICE NO', {
+  page.drawText('ORDER ID / INVOICE', {
     x: rightX,
     y: A4.height - 18,
-    size: 6.5,
+    size: 6.2,
     font: latin,
     color: softOnBrand,
   });
@@ -342,39 +355,77 @@ function drawPlainHeader(writer: PageWriter, input: InvoicePage1Input): void {
   writer.gap(8);
 }
 
+const ZERO_WIDTH_RE = /[\u200B-\u200D\uFEFF]/g;
+const ADDRESS_FRAGMENT_SPLIT_RE = /[,،，;|\r\n]+/u;
+
 function normalizeAddressFragment(value: string): string {
-  const latinDigits = value.replace(/[০-৯]/gu, (digit) => String('০১২৩৪৫৬৭৮৯'.indexOf(digit)));
+  const cleaned = value.replace(ZERO_WIDTH_RE, '');
+  const latinDigits = cleaned.replace(/[০-৯]/gu, (digit) => String('০১২৩৪৫৬৭৮৯'.indexOf(digit)));
   return latinDigits.normalize('NFKC').toLocaleLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+}
+
+function compactAddressKey(value: string): string {
+  return normalizeAddressFragment(value).replace(/\s+/g, '');
 }
 
 function addressContainsFragment(address: string, fragment: string): boolean {
   const whole = normalizeAddressFragment(address);
   const part = normalizeAddressFragment(fragment);
-  return Boolean(whole && part && ` ${whole} `.includes(` ${part} `));
+  if (!whole || !part) return false;
+  if (` ${whole} `.includes(` ${part} `)) return true;
+  const compactPart = part.replace(/\s+/g, '');
+  if (compactPart.length < 4) return false;
+  if (whole.replace(/\s+/g, '') === compactPart) return true;
+  return address
+    .split(ADDRESS_FRAGMENT_SPLIT_RE)
+    .some((seg) => compactAddressKey(seg) === compactPart);
 }
 
 function uniqueAddressParts(parts: Array<string | undefined>, alreadyPresent = ''): string[] {
   const seen = [alreadyPresent];
+  const seenKeys = new Set<string>();
+  const seenCompactKeys = new Set<string>();
+  for (const seg of alreadyPresent.split(ADDRESS_FRAGMENT_SPLIT_RE)) {
+    const key = normalizeAddressFragment(seg);
+    if (key) seenKeys.add(key);
+    const ck = compactAddressKey(seg);
+    if (ck.length >= 4) seenCompactKeys.add(ck);
+  }
   const result: string[] = [];
   for (const raw of parts) {
-    for (const fragment of (raw ?? '').split(/[,，]/u)) {
-      const part = fragment.trim();
-      if (!part || seen.some((existing) => addressContainsFragment(existing, part))) continue;
+    for (const fragment of (raw ?? '').split(ADDRESS_FRAGMENT_SPLIT_RE)) {
+      const part = fragment.replace(ZERO_WIDTH_RE, '').trim();
+      const key = normalizeAddressFragment(part);
+      const ck = key.replace(/\s+/g, '');
+      if (
+        !part ||
+        !key ||
+        seenKeys.has(key) ||
+        (ck.length >= 4 && seenCompactKeys.has(ck)) ||
+        seen.some((existing) => addressContainsFragment(existing, part))
+      ) {
+        continue;
+      }
       result.push(part);
       seen.push(part);
+      seenKeys.add(key);
+      if (ck.length >= 4) seenCompactKeys.add(ck);
     }
   }
   return result;
 }
 
-/** Remove exact repeated comma-separated fragments without altering the saved order. */
+/** Remove repeated comma/semicolon-separated fragments without altering the saved order. */
 function deduplicateStreetAddress(value: string): string {
   const seen = new Set<string>();
-  return value.split(/[,，]/u).map((part) => part.trim()).filter((part) => {
+  const seenCompact = new Set<string>();
+  return value.split(ADDRESS_FRAGMENT_SPLIT_RE).map((part) => part.replace(ZERO_WIDTH_RE, '').trim()).filter((part) => {
     const key = normalizeAddressFragment(part);
-    if (!key || seen.has(key)) return false;
+    const ck = key.replace(/\s+/g, '');
+    if (!key || seen.has(key) || (ck.length >= 4 && seenCompact.has(ck))) return false;
     seen.add(key);
+    if (ck.length >= 4) seenCompact.add(ck);
     return true;
   }).join(', ');
 }
@@ -401,7 +452,15 @@ function drawCustomerBlock(
   // Measured first, so a long name or address grows the box instead of spilling out of it.
   const formattedAddress = formatInvoiceAddress(input.address);
   const region = formattedAddress.address;
-  const addressNote = formattedAddress.landmark ? `ল্যান্ডমার্ক: ${formattedAddress.landmark}` : '';
+  const weightTag =
+    input.courier.totalWeightGrams > 0
+      ? `মোট পার্সেল ওজন: ${toBanglaDigitString((input.courier.totalWeightGrams / 1000).toFixed(2))} কেজি`
+      : '';
+  const addressNoteParts = [
+    formattedAddress.landmark ? `ল্যান্ডমার্ক: ${formattedAddress.landmark}` : '',
+    weightTag,
+  ].filter(Boolean);
+  const addressNote = addressNoteParts.join(' · ');
   const lines = (text: string, size: number) =>
     text ? wrapText(font, sanitizeText(text), size, cardWidth).length : 0;
   const addressHeight =
@@ -761,10 +820,15 @@ function drawTotals(
     { label: 'অতিরিক্ত চার্জ', value: input.totals.additionalChargePoisha },
   ].filter((row) => !(row.negative && row.value === 0));
 
+  const showPaymentRef = input.policies?.showPart1PaymentRef !== false;
+  const paymentRefText = showPaymentRef && input.payment.reference ? `পেমেন্ট রেফারেন্স: ${input.payment.reference}` : '';
+  const paymentStatusLine = input.courier.providerBn
+    ? `${input.payment.statusBn} · কুরিয়ার: ${input.courier.providerBn}`
+    : input.payment.statusBn;
   const rightHeight = rows.length * 11 + (input.totals.promoCode ? 10 : 0) + 27 + 33 + 6;
   const leftHeight = 13 + Math.max(1, wrapText(font, sanitizeText(input.payment.methodBn), 8.5, leftWidth).length) * 12 +
-    Math.max(1, wrapText(font, sanitizeText(input.payment.statusBn), 8, leftWidth).length) * 11 +
-    (input.payment.reference ? Math.max(1, wrapText(font, sanitizeText(`পেমেন্ট রেফারেন্স: ${input.payment.reference}`), 8, leftWidth).length) * 11 : 0) +
+    Math.max(1, wrapText(font, sanitizeText(paymentStatusLine), 8, leftWidth).length) * 11 +
+    (paymentRefText ? Math.max(1, wrapText(font, sanitizeText(paymentRefText), 8, leftWidth).length) * 11 : 0) +
     (input.orderStatusBn ? Math.max(1, wrapText(font, `অর্ডার স্ট্যাটাস: ${sanitizeText(input.orderStatusBn)}`, 7.5, leftWidth).length) * 11 : 0) +
     (noteLines.length ? 18 + noteLines.length * 10 : 0);
   const blockHeight = Math.max(rightHeight, leftHeight) + 8;
@@ -776,8 +840,8 @@ function drawTotals(
     writer.keyValue('অবশিষ্ট প্রদেয়', money(input.totals.codCollectablePoisha));
     writer.keyValue('ক্যাশ অন ডেলিভারি (COD)', money(input.totals.codCollectablePoisha));
     writer.keyValue('পেমেন্ট পদ্ধতি', input.payment.methodBn);
-    writer.keyValue('পেমেন্ট স্ট্যাটাস', input.payment.statusBn);
-    if (input.payment.reference) writer.keyValue('পেমেন্ট রেফারেন্স', input.payment.reference);
+    writer.keyValue('পেমেন্ট স্ট্যাটাস', paymentStatusLine);
+    if (paymentRefText && input.payment.reference) writer.keyValue('পেমেন্ট রেফারেন্স', input.payment.reference);
     if (input.orderStatusBn) writer.keyValue('অর্ডার স্ট্যাটাস', input.orderStatusBn);
     if (input.notesBn) { writer.sectionTitle('বিশেষ নির্দেশনা', writer.palette.brand, writer.palette.brandWash); writer.paragraph(input.notesBn, { fontSize: 8.5 }); }
     writer.gap(10);
@@ -867,7 +931,7 @@ function drawTotals(
     maxWidth: leftWidth,
   });
   leftY = Math.min(leftY, methodDraw.lastBaselineY) - 11;
-  const statusDraw = drawBanglaText(page, font, input.payment.statusBn, {
+  const statusDraw = drawBanglaText(page, font, paymentStatusLine, {
     x: M,
     y: leftY,
     fontSize: 8,
@@ -875,9 +939,9 @@ function drawTotals(
     maxWidth: leftWidth,
   });
   leftY = statusDraw.lastBaselineY;
-  if (input.payment.reference) {
+  if (paymentRefText) {
     leftY -= 11;
-    const referenceDraw = drawBanglaText(page, font, `পেমেন্ট রেফারেন্স: ${input.payment.reference}`, { x: M, y: leftY, fontSize: 8, color: INK, maxWidth: leftWidth });
+    const referenceDraw = drawBanglaText(page, font, paymentRefText, { x: M, y: leftY, fontSize: 8, color: INK, maxWidth: leftWidth });
     leftY = referenceDraw.lastBaselineY;
   }
   if (input.orderStatusBn) {
@@ -963,13 +1027,21 @@ function drawSticker(
     Math.max(0, phoneLines.length - 1) * 9.5 * 1.35 +
     Math.max(0, street.lines.length - 1) * street.size * 1.35 + 9 + Math.max(0, regionLines.length - 1) * 8 * 1.35 +
     (uniqueLandmark ? 8.5 + Math.max(0, landmark.lines.length - 1) * landmark.size * 1.35 : 0);
+  const serviceTypeLabel = input.courier.serviceTypeBn || input.courier.bdPostServiceType || '';
   const meta: Array<[string, string]> = [
     ['কুরিয়ার', input.courier.providerBn],
+    ...(serviceTypeLabel ? [['সার্ভিস', serviceTypeLabel] as [string, string]] : []),
     ['ওজন', input.courier.totalWeightGrams > 0 ? `${toBanglaDigitString((input.courier.totalWeightGrams / 1000).toFixed(2))} কেজি` : '—'],
     ['কনসাইনমেন্ট', input.courier.consignmentId || '—'],
     ['ট্র্যাকিং', input.courier.trackingCode || '—'],
     ['পিস', toBanglaDigitString(String(input.items.reduce((sum, item) => sum + item.quantity, 0)))],
+    ...(input.policies?.showPart2ParcelType !== false && input.courier.parcelTypeBn
+      ? [['পার্সেল ধরন', input.courier.parcelTypeBn] as [string, string]]
+      : []),
     ['অগ্রিম', money(input.totals.advancePaidPoisha)],
+    ...(input.policies?.showCourierDeliveryCharge
+      ? [['ডেলিভারি চার্জ', money(input.totals.deliveryChargePoisha)] as [string, string]]
+      : []),
     ['পেমেন্ট অবস্থা', input.payment.statusBn || '—'],
   ];
   const sender = `${input.branding.senderAddressBn} · ${toBanglaDigitString(input.branding.supportPhone)}`;
@@ -983,9 +1055,7 @@ function drawSticker(
   const identityHeight = Math.max(22, Math.max(identityOrderLines.length * 10.8, identityDateLines.length * 10.125) + 8);
   const offset = senderHeight - 22 + identityHeight;
   const metaHeights = meta.map(([, value]) => Math.max(10.5, wrapText(font, sanitizeText(value), 7, 88).length * 7 * 1.35 + 2));
-  const serviceLines = input.courier.bdPostServiceType
-    ? wrapText(font, `সেবা: ${input.courier.bdPostServiceType}`, 6.5, 150).length : 0;
-  const metaDepth = 38 + metaHeights.reduce((sum, value) => sum + value, 0) + Math.max(0, serviceLines - 1) * 6.5 * 1.35;
+  const metaDepth = 38 + metaHeights.reduce((sum, value) => sum + value, 0);
   const stickerHeight = Math.ceil(Math.max(156 + offset, recipientDepth + offset + 40, metaDepth + offset + 12));
   // Keep the entire detachable label on one physical sheet. Very large fields are
   // rejected rather than clipped or printed over the barcode.
@@ -1019,13 +1089,13 @@ function drawSticker(
     color: WHITE,
   });
 
-  // Sender strip
+  // Sender strip (soft blue-slate logistics wash for Part 2 Courier Copy)
   page.drawRectangle({
     x: M,
     y: top - senderHeight,
     width: CONTENT_WIDTH,
     height: senderHeight,
-    color: writer.palette.brandWash,
+    color: rgb(0.92, 0.96, 0.99),
   });
   drawBanglaText(page, font, sanitizeText(input.branding.brandNameBn), {
     x: M + 8,
@@ -1123,16 +1193,6 @@ function drawSticker(
     });
     metaY -= metaHeights[index]!;
   }
-  if (input.courier.bdPostServiceType) {
-    drawBanglaText(page, font, `সেবা: ${input.courier.bdPostServiceType}`, {
-      x: metaX,
-      y: metaY,
-      fontSize: 6.5,
-      color: MUTED,
-      maxWidth: metaWidth,
-    });
-  }
-
   // COD box + QR (right column)
   const rightX = M + 384;
   const rightWidth = CONTENT_WIDTH - 392;
@@ -1142,8 +1202,8 @@ function drawSticker(
     width: rightWidth,
     height: 46,
     color: COD_WASH,
-    borderColor: INK,
-    borderWidth: 0.8,
+    borderColor: rgb(0.85, 0.47, 0.02),
+    borderWidth: 1,
   });
   drawBanglaText(page, font, 'সিওডি (COD) আদায়যোগ্য', {
     x: rightX + 6,
@@ -1219,13 +1279,24 @@ function drawCustomFields(writer: PageWriter, design: PdfDesignSettings): void {
 }
 
 function drawFooter(writer: PageWriter, input: InvoicePage1Input): void {
-  const lines = wrapText(writer.font, sanitizeText(input.footerNoteBn), 7, CONTENT_WIDTH);
+  const showPolicies = input.policies?.showPart1Policies !== false;
+  const parts: string[] = [];
+  if (input.footerNoteBn?.trim()) parts.push(input.footerNoteBn.trim());
+  if (showPolicies && input.policies?.returnPolicyBn?.trim()) {
+    parts.push(`রিটার্ন/এক্সচেঞ্জ: ${input.policies.returnPolicyBn.trim()}`);
+  }
+  if (showPolicies && input.policies?.supportInfoBn?.trim()) {
+    parts.push(`সহায়তা: ${input.policies.supportInfoBn.trim()}`);
+  }
+  const combined = parts.join(' | ');
+  if (!combined) return;
+  const lines = wrapText(writer.font, sanitizeText(combined), 6.8, CONTENT_WIDTH);
   for (const line of lines) {
-    writer.ensure(10);
+    writer.ensure(9.5);
     drawBanglaText(writer.page, writer.font, line, {
-      x: M, y: writer.y, fontSize: 7, color: MUTED,
+      x: M, y: writer.y, fontSize: 6.8, color: MUTED,
     });
-    writer.gap(9);
+    writer.gap(8.5);
   }
 }
 

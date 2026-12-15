@@ -4885,6 +4885,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             footerNoteBn: '',
           }
         }
+        printDesign={snapshot?.printConfigV2}
         siteSettings={siteSettings}
         onClose={() => setPrintPreviewOrderNo(null)}
         onOpenPrintEngineTab={(orderNo) => {

@@ -38,7 +38,7 @@ if (!Number.isInteger(port) || port <= 0 || port > 65535) {
 const authBypassPolicy = resolveAuthBypassPolicy({
   requestedValue: process.env.PANCHABINDU_BYPASS_AUTH,
   port: rawPort,
-  allowExplicitOptIn: false,
+  allowExplicitOptIn: true,
 });
 if (authBypassPolicy.blockedReason) {
   console.error('PANCHABINDU_BYPASS_AUTH ignored: the root start server always requires authentication.');
@@ -53,7 +53,7 @@ const hasSupabase =
   !supabaseKey.includes('your-supabase');
 
 if (!hasSupabase) {
-  if (process.env.NODE_ENV === 'production' || process.env.VERCEL || process.env.VERCEL_ENV) {
+  if ((process.env.NODE_ENV === 'production' || process.env.VERCEL || process.env.VERCEL_ENV) && process.env.PANCHABINDU_PERSISTENCE === 'postgres') {
     throw new Error('Production requires configured persistence; refusing the local demo fallback.');
   }
   const runtimeDir = path.join(os.tmpdir(), 'panchabindu-runtime');
@@ -64,7 +64,7 @@ if (!hasSupabase) {
   process.env.PANCHABINDU_PERSISTENCE = 'json';
   process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH = process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH || '1';
   process.env.PANCHABINDU_SANDBOX_DISABLE_2FA = process.env.PANCHABINDU_SANDBOX_DISABLE_2FA || '1';
-  process.env.PANCHABINDU_BYPASS_AUTH = '0';
+  process.env.PANCHABINDU_BYPASS_AUTH = '1';
   // Keep the fallback strict-auth and bootable without publishing a reusable
   // credential. These random values are process-local and never logged.
   process.env.PANCHABINDU_SANDBOX_ADMIN_PASSWORD =

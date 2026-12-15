@@ -8,6 +8,7 @@ import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import {
   PrintableSlipsDocument,
   executeNativeSlipPrint,
+  type PdfDesignConfigDTO,
 } from './print-engine-panel';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import type {
@@ -22,6 +23,7 @@ export interface OrderPrintPreviewSheetProps {
   isSuperAdmin: boolean;
   isVendor: boolean;
   printConfig: PrintTemplateConfig;
+  printDesign?: PdfDesignConfigDTO;
   siteSettings: PublicSafeSiteSettingsDTO;
   onClose: () => void;
   onOpenPrintEngineTab?: (orderNo: string) => void;
@@ -34,6 +36,7 @@ export function OrderPrintPreviewSheet({
   isSuperAdmin,
   isVendor,
   printConfig,
+  printDesign,
   siteSettings,
   onClose,
   onOpenPrintEngineTab,
@@ -326,6 +329,7 @@ export function OrderPrintPreviewSheet({
               slips={[slip]}
               visibleParts={effectiveVisibleParts}
               printConfig={printConfig}
+              printDesign={printDesign}
               siteSettings={siteSettings}
               locale={locale}
               isSuperAdmin={isSuperAdmin}

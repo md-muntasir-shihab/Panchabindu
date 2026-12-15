@@ -65,6 +65,21 @@ export interface PrintTemplateConfig {
   part3HeightMm: number;
   checklistItemsBn: string[];
   footerNoteBn: string;
+  autoSyncSiteSettings?: boolean;
+  overrideSupportPhone?: string;
+  overrideSenderNameBn?: string;
+  overrideSenderAddressBn?: string;
+  returnPolicyBn?: string;
+  supportInfoBn?: string;
+  defaultParcelTypeBn?: string;
+  showCourierDeliveryCharge?: boolean;
+  showPart1PaymentRef?: boolean;
+  showPart1Policies?: boolean;
+  showPart2ParcelType?: boolean;
+  showPart3PaymentSubmissions?: boolean;
+  showPart3ProfitFormula?: boolean;
+  showPart3QcChecklist?: boolean;
+  showPart3Confirmation?: boolean;
 }
 
 /** Customer-Safe Part 1 (Invoice) & Part 2 (Courier Box Sticker) DTO — ZERO Vendor/Cost Leak! */
@@ -89,6 +104,10 @@ export interface CustomerSafeSlipPartDTO {
   recipientZone?: string;
   recipientArea?: string;
   totalWeightGrams?: number;
+  parcelTypeBn?: string;
+  courierServiceTypeBn?: string;
+  returnPolicyBn?: string;
+  supportInfoBn?: string;
   specialInstruction?: string;
   bdPostServiceType?: string;
   bdPostDeclaredValuePoisha?: Poisha;
@@ -144,6 +163,7 @@ export interface InternalSlipPart3AccountingSummaryDTO {
     vendorContactPhone: string;
     payoutMethodBn: string;
     payoutAccountNo: string;
+    productLotSummary?: string;
     itemsCount: number;
     totalUnits: number;
     supplierCostPoisha: Poisha;
@@ -156,6 +176,7 @@ export interface InternalSlipPart3AccountingSummaryDTO {
 export interface InternalSlipPart3DTO {
   orderNo: string;
   createdAt?: string;
+  printedAtIso?: string;
   orderStatus?: string;
   orderSource?: string;
   callStatus?: string;
@@ -184,6 +205,15 @@ export interface InternalSlipPart3DTO {
   estimatedMaturityDaysLabelBn: string;
   internalStaffNote: string;
   checklistItemsBn: string[];
+  qcConfirmation?: {
+    warehouseStaff?: string | null;
+    supplierConfirmed?: boolean;
+    packingOfficer?: string | null;
+    qcReviewer?: string | null;
+    financialReviewer?: string | null;
+    verifiedAt?: string | null;
+    remarks?: string | null;
+  };
   accountingSummary?: InternalSlipPart3AccountingSummaryDTO;
   lines: Array<{
     lineNo?: number;

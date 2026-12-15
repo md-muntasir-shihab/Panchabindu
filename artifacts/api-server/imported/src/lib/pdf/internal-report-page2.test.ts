@@ -306,3 +306,104 @@ test('multiple partial payments keep TrxID, status, dates and reviewed-by separa
   assert.ok(values('যাচাইকৃত জমা (রেকর্ডসমূহ)').includes('৩০'));
   assert.ok(values('যাচাই-অপেক্ষমাণ জমা (প্রাপ্তি নয়)').includes('৭০'));
 });
+
+test('part 3 PDF renders profit calculation formula, supplier product/lot split, confirmation fields, and honors visibility toggles', async () => {
+  const events: InternalReportLayoutEvent[] = [];
+  await buildInternalReportPage2Pdf({
+    orderNo: 'PB-P3-VERIFY',
+    createdAtIso: '2026-12-15T10:00:00Z',
+    printedAtIso: '2026-12-15T11:30:00Z',
+    printCount: 2,
+    isReprintWarning: true,
+    escrowHoldDays: 7,
+    estimatedMaturityDaysLabelBn: 'ডেলিভারির ৭ দিন পর উত্তোলনযোগ্য',
+    branding: { brandNameBn: 'পঞ্চবিন্দু' },
+    checklistItemsBn: ['পণ্যের রং, সাইজ ও কোয়ালিটি যাচাই'],
+    qcConfirmation: {
+      warehouseStaff: 'রহিম',
+      supplierConfirmed: true,
+      packingStaff: 'করিম',
+      qcCheckedBy: 'জামাল',
+      internalRemarks: 'ALL-VERIFIED-NOTE',
+    },
+    lines: [],
+    accountingSummary: {
+      grossMerchandiseSubtotalPoisha: 100000,
+      promoDiscountPoisha: 5000,
+      customerDeliveryChargePoisha: 10000,
+      estimatedActualCourierCostPoisha: 12000,
+      deliverySubsidyPoisha: 2000,
+      packagingMaterialCostPoisha: 1000,
+      totalCustomerPayablePoisha: 105000,
+      advancePaidPoisha: 20000,
+      codCollectablePoisha: 85000,
+      totalSupplierCostPoisha: 60000,
+      totalSupplierProfitPoisha: 10000,
+      totalSupplierPayableEscrowPoisha: 70000,
+      grossPlatformMarginPoisha: 30000,
+      estimatedVatOnMarginPoisha: 1500,
+      netPlatformRetainedProfitPoisha: 20500,
+      vendorSplitBreakdown: [
+        {
+          vendorCode: 'VND-01',
+          vendorNameBn: 'সাপ্লায়ার ১',
+          productLotSummary: 'সরিষার তেল ×২ (LOT-9)',
+          itemsCount: 1,
+          totalUnits: 2,
+          supplierCostPoisha: 60000,
+          supplierProfitPoisha: 10000,
+          supplierPayablePoisha: 70000,
+          platformMarginPoisha: 30000,
+        },
+      ],
+    },
+  }, { observeLine: (event) => events.push(event) });
+
+  const allText = events.map((e) => e.text).join(' ');
+  assert.ok(allText.includes('লাভের ফর্মুলা:'), 'Profit Calculation Formula must render');
+  assert.ok(allText.includes('LOT-9'), 'Vendor split product/lot summary must render');
+  assert.ok(allText.includes('রহিম'), 'Warehouse staff must render');
+  assert.ok(allText.includes('ALL-VERIFIED-NOTE'), 'Internal remarks must render');
+  assert.ok(allText.includes('Internal Warehouse Copy'), 'Final verification footer must render');
+
+  // Verify sectionVisibility can hide optional Part 3 sections cleanly.
+  const hiddenEvents: InternalReportLayoutEvent[] = [];
+  await buildInternalReportPage2Pdf({
+    orderNo: 'PB-P3-HIDDEN',
+    createdAtIso: '2026-12-15T10:00:00Z',
+    printCount: 1,
+    isReprintWarning: false,
+    escrowHoldDays: 7,
+    estimatedMaturityDaysLabelBn: '',
+    branding: { brandNameBn: 'পঞ্চবিন্দু' },
+    checklistItemsBn: [],
+    lines: [],
+    sectionVisibility: {
+      profitFormula: false,
+      qcChecklist: false,
+      confirmation: false,
+      paymentSubmissions: false,
+    },
+    accountingSummary: {
+      grossMerchandiseSubtotalPoisha: 100000,
+      promoDiscountPoisha: 0,
+      customerDeliveryChargePoisha: 0,
+      estimatedActualCourierCostPoisha: 0,
+      deliverySubsidyPoisha: 0,
+      packagingMaterialCostPoisha: 0,
+      totalCustomerPayablePoisha: 100000,
+      advancePaidPoisha: 0,
+      codCollectablePoisha: 100000,
+      totalSupplierCostPoisha: 60000,
+      totalSupplierProfitPoisha: 10000,
+      totalSupplierPayableEscrowPoisha: 70000,
+      grossPlatformMarginPoisha: 30000,
+      estimatedVatOnMarginPoisha: 0,
+      netPlatformRetainedProfitPoisha: 30000,
+    },
+  }, { observeLine: (event) => hiddenEvents.push(event) });
+  const hiddenText = hiddenEvents.map((e) => e.text).join(' ');
+  assert.ok(!hiddenText.includes('লাভের ফর্মুলা:'));
+  assert.ok(!hiddenText.includes('Order ID matches'));
+  assert.ok(!hiddenText.includes('Warehouse Staff'));
+});

@@ -1,10 +1,11 @@
 import type { CustomerSafeSlipPartDTO, InternalSlipPart3DTO, OrderPrintConfig } from '../admin/phase4b-service';
+import type { CustomerInvoiceOnlyInput } from './customer-invoice-pdf';
 import type { InvoicePage1Input } from './invoice-page1';
 import type { InternalReportLine, InternalReportPage2Input } from './internal-report-page2';
 import type { PdfDesignSettings } from './design';
 
 /**
- * Maps the role-safe print DTOs produced by `generateOrderPrintSlips` onto the two renderers.
+ * Maps the role-safe print DTOs produced by `generateOrderPrintSlips` onto the renderers.
  *
  * Reusing that service means the customer page cannot receive a supplier cost, a vendor code or
  * an internal SKU: those fields do not exist on `CustomerSafeSlipPartDTO` at all. Page 2 is built
@@ -73,6 +74,7 @@ export interface Page1MapOptions {
   /** Pre-fetched item thumbnails, aligned with `slip.items` by index. */
   itemImages?: Array<Uint8Array | undefined>;
   courierConfig?: OrderPrintConfig;
+  policies?: InvoicePage1Input['policies'];
 }
 
 export function mapSlipToPage1Input(
@@ -146,9 +148,101 @@ export function mapSlipToPage1Input(
       trustedTrackingOrigin: options.trustedTrackingOrigin,
       totalWeightGrams: slip.totalWeightGrams ?? 0,
       bdPostServiceType: slip.bdPostServiceType,
+      serviceTypeBn: slip.courierServiceTypeBn,
+      parcelTypeBn: slip.parcelTypeBn,
       declaredValuePoisha: slip.bdPostDeclaredValuePoisha,
     },
+    policies: {
+      returnPolicyBn: slip.returnPolicyBn ?? options.policies?.returnPolicyBn,
+      supportInfoBn: slip.supportInfoBn ?? options.policies?.supportInfoBn,
+      showPart1Policies: options.policies?.showPart1Policies,
+      showPart1PaymentRef: options.policies?.showPart1PaymentRef,
+      showCourierDeliveryCharge: options.policies?.showCourierDeliveryCharge,
+      showPart2ParcelType: options.policies?.showPart2ParcelType,
+    },
     packagingChecklistBn: options.packagingChecklistBn,
+    footerNoteBn: options.footerNoteBn,
+  };
+}
+
+export interface CustomerInvoiceMapOptions {
+  design: PdfDesignSettings;
+  footerNoteBn: string;
+  supportEmail?: string;
+  itemImages?: Array<Uint8Array | undefined>;
+  policies?: CustomerInvoiceOnlyInput['policies'];
+}
+
+export function mapSlipToCustomerInvoiceInput(
+  slip: CustomerSafeSlipPartDTO,
+  options: CustomerInvoiceMapOptions,
+): CustomerInvoiceOnlyInput {
+  const itemImages = options.itemImages ?? [];
+  return {
+    orderNo: slip.orderNo,
+    createdAtIso: slip.createdAt,
+    orderStatusBn: slip.orderStatusBn,
+    branding: {
+      brandNameBn: slip.senderBrandNameBn,
+      brandNameEn: slip.senderBrandNameEn,
+      supportPhone: slip.senderSupportPhone,
+      supportEmail: options.supportEmail,
+      senderAddressBn: slip.senderAddressBn ?? '',
+    },
+    customer: {
+      name: slip.customerName,
+      phone: slip.customerPhone,
+      alternatePhone: options.design.showField.customerAlternatePhone ? slip.customerAlternatePhone : undefined,
+      email: options.design.showField.customerEmail ? slip.customerEmail : undefined,
+      mobileCarrier: options.design.showField.customerCarrier ? slip.customerMobileCarrier : undefined,
+      customerTypeBn: options.design.showField.customerType ? slip.customerTypeBn : undefined,
+    },
+    address: {
+      divisionNameBn: slip.divisionNameBn,
+      districtNameBn: slip.districtNameBn,
+      upazilaNameBn: slip.upazilaNameBn,
+      postOffice: slip.postOffice,
+      postCode: slip.postCode,
+      streetAddress: slip.streetAddress,
+      landmark: slip.landmark,
+      recipientCity: slip.recipientCity,
+      recipientZone: slip.recipientZone,
+      recipientArea: slip.recipientArea,
+    },
+    totalWeightGrams: slip.totalWeightGrams ?? 0,
+    notesBn: slip.specialInstruction,
+    totals: {
+      subtotalPoisha: slip.subtotalPoisha,
+      productDiscountPoisha: slip.productDiscountPoisha,
+      couponDiscountPoisha: slip.couponDiscountPoisha,
+      deliveryChargePoisha: slip.deliveryChargePoisha,
+      additionalChargePoisha: slip.additionalChargePoisha,
+      totalPayablePoisha: slip.totalPayablePoisha,
+      advancePaidPoisha: slip.advancePaidPoisha,
+      codCollectablePoisha: slip.codCollectablePoisha,
+      promoCode: slip.promoCode ?? null,
+    },
+    payment: {
+      methodBn: paymentMethodBn(slip.paymentMethod),
+      statusBn: paymentStatusBn(slip.paymentStatus),
+      statusCode: slip.paymentStatus,
+      reference: slip.paymentReference,
+    },
+    items: slip.items.map((item, index) => ({
+      nameBn: item.productNameBn,
+      variantBn: item.variantTitleBn,
+      publicSku: item.publicSku,
+      quantity: item.quantity,
+      unitPricePoisha: item.unitSalePricePoisha,
+      lineTotalPoisha: item.lineSubtotalPoisha,
+      ...(itemImages[index] ? { imagePng: itemImages[index] } : {}),
+    })),
+    policies: {
+      returnPolicyBn: slip.returnPolicyBn ?? options.policies?.returnPolicyBn,
+      supportInfoBn: slip.supportInfoBn ?? options.policies?.supportInfoBn,
+      showPart1Policies: options.policies?.showPart1Policies,
+      showPart1PaymentRef: options.policies?.showPart1PaymentRef,
+    },
     footerNoteBn: options.footerNoteBn,
   };
 }
@@ -193,6 +287,7 @@ export interface Page2MapOptions {
     financialReviewer?: string | null;
     completedAt?: string | null;
   };
+  sectionVisibility?: InternalReportPage2Input['sectionVisibility'];
 }
 
 export function mapSlipToPage2Input(
@@ -273,6 +368,18 @@ export function mapSlipToPage2Input(
     courierSettlements: options.courierSettlements,
     refunds: options.refunds,
     qcSignoffs: options.qcSignoffs,
+    printedAtIso: slip.printedAtIso,
+    qcConfirmation: slip.qcConfirmation
+      ? {
+          warehouseStaff: slip.qcConfirmation.warehouseStaff ?? null,
+          supplierConfirmed: slip.qcConfirmation.supplierConfirmed,
+          packingStaff: slip.qcConfirmation.packingOfficer ?? null,
+          qcCheckedBy: slip.qcConfirmation.qcReviewer ?? null,
+          verifiedAt: slip.qcConfirmation.verifiedAt ?? null,
+          internalRemarks: slip.qcConfirmation.remarks ?? null,
+        }
+      : undefined,
+    sectionVisibility: options.sectionVisibility,
     checklistItemsBn: options.checklistItemsBn.length ? options.checklistItemsBn : slip.checklistItemsBn,
     ...(a
       ? {

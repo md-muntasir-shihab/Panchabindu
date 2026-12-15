@@ -187,3 +187,223 @@ test('print selection never silently expands to all orders when selected orders 
   assert.deepEqual(retainAvailablePrintSelection(['TEST-A', 'TEST-B'], ['TEST-B', 'TEST-C']), ['TEST-B']);
   assert.deepEqual(retainAvailablePrintSelection([], ['TEST-B']), []);
 });
+
+test('print queue starts with zero orders selected by default (auto-select-all is OFF)', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(PrintEnginePanel, {
+      locale: 'bn',
+      isSuperAdmin: true,
+      isVendor: false,
+      availableOrderNos: ['ORD-A', 'ORD-B', 'ORD-C'],
+      initialPrintConfig: printConfig,
+      siteSettings,
+      onRefreshWorkspace: async () => {},
+      initialSubTab: 'queue',
+    }),
+  );
+  // Queue selection counter must show 0 selected, never 3 selected.
+  assert.match(html, /০টি সিলেক্টেড/);
+  assert.doesNotMatch(html, /৩টি সিলেক্টেড/);
+});
+
+test('template settings exposes site settings auto-sync, policies, parcel type, and section visibility toggles', () => {
+  const html = renderPanel('templates');
+  assert.match(html, /সাইট সেটিংস থেকে ব্র্যান্ড নাম, হেল্পলাইন ও প্রেরক ঠিকানা অটো-সিংক করুন/);
+  assert.match(html, /রিটার্ন ও এক্সচেঞ্জ নীতিমালা/);
+  assert.match(html, /ডিফল্ট পার্সেল ধরন/);
+  assert.match(html, /৩-অংশের সেকশন দৃশ্যমানতা/);
+});
+
+test('redesigned 3-part document syncs support phone across Part 1 & Part 2 and renders all 10 Part 3 sections safely', () => {
+  type Props = React.ComponentProps<typeof PrintableSlipsDocument>;
+  const orderNo = 'PB-3PART-001';
+  const customer = {
+    orderNo,
+    createdAt: '2026-12-15T10:00:00Z',
+    customerName: 'আরিফুল ইসলাম',
+    customerPhone: '01700001122',
+    streetAddress: 'সিএন্ডবি মোড়, পুরাতন পঞ্চগড়',
+    recipientArea: 'সি এন্ড বি মোড়, পুরাতন পঞ্চগড়, ধাক্কামারা',
+    districtNameBn: 'পঞ্চগড়',
+    divisionNameBn: 'রংপুর',
+    postCode: '5000',
+    paymentReference: 'TRX-SYNC-99',
+    courierProvider: 'steadfast',
+    courierServiceTypeBn: 'Steadfast Home Delivery',
+    parcelTypeBn: 'Fragile Parcel',
+    senderBrandNameBn: 'পঞ্চবিন্দু',
+    senderSupportPhone: '01317138570',
+    returnPolicyBn: '৭ দিনের মধ্যে রিটার্ন',
+    supportInfoBn: 'সকাল ৯টা–রাত ১০টা সাপোর্ট',
+    items: [
+      {
+        productNameBn: 'খাঁটি সরিষার তেল',
+        variantTitleBn: '১ লিটার',
+        publicSku: 'PB-OIL-1L',
+        quantity: 2,
+        unitSalePricePoisha: 40000,
+        lineSubtotalPoisha: 80000,
+      },
+    ],
+    paymentMethod: 'cod',
+    paymentStatus: 'unpaid',
+    subtotalPoisha: 80000,
+    discountPoisha: 5000,
+    deliveryChargePoisha: 12000,
+    additionalChargePoisha: 0,
+    advancePaidPoisha: 10000,
+    totalPayablePoisha: 87000,
+    codCollectablePoisha: 77000,
+  };
+  const internal = {
+    orderNo,
+    createdAt: '2026-12-15T10:00:00Z',
+    printedAtIso: '2026-12-15T11:00:00Z',
+    customerName: 'আরিফুল ইসলাম',
+    customerPhone: '01700001122',
+    orderSource: 'Website',
+    callStatus: 'confirmed',
+    callAttempts: 1,
+    fraudRiskTierBn: 'নিরাপদ',
+    addressQualityScore: 95,
+    postCode: '5000',
+    totalWeightGrams: 1200,
+    printCount: 2,
+    isReprintWarning: true,
+    escrowHoldDays: 7,
+    estimatedMaturityDaysLabelBn: 'ডেলিভারির ৭ দিন পর উত্তোলনযোগ্য',
+    checklistItemsBn: [
+      'পণ্যের রং, সাইজ ও কোয়ালিটি যাচাই',
+      'বাবল র‍্যাপ ও ওয়াটারপ্রুফ পলি সংযুক্ত',
+      'পণ্যের পরিমাণ যাচাই',
+      'পণ্য সঠিকভাবে প্যাকিং',
+      'পণ্য ও অর্ডারের তথ্য মিলিয়ে দেখা',
+    ],
+    qcConfirmation: {
+      warehouseStaff: 'রহিম',
+      supplierConfirmed: true,
+      packingStaff: 'করিম',
+      qcCheckedBy: 'জামাল',
+      internalRemarks: 'QC PASSED',
+    },
+    lines: [
+      {
+        lineNo: 1,
+        vendorCode: 'VND-A1',
+        vendorBusinessName: 'নর্থ বেঙ্গল এগ্রো',
+        vendorContactPhone: '01800009988',
+        internalVendorSku: 'SUP-OIL-01',
+        publicSku: 'PB-OIL-1L',
+        productNameBn: 'খাঁটি সরিষার তেল',
+        variantTitleBn: '১ লিটার',
+        quantity: 2,
+        weightGrams: 1200,
+        unitSalePricePoisha: 40000,
+        lineSaleSubtotalPoisha: 80000,
+        snapSupplierCostPoisha: 25000,
+        lineSupplierCostTotalPoisha: 50000,
+        snapSupplierProfitPoisha: 5000,
+        lineSupplierProfitTotalPoisha: 10000,
+        snapSupplierPayablePoisha: 30000,
+        lineSupplierPayableTotalPoisha: 60000,
+        commissionBp: 2500,
+        linePlatformMarginTotalPoisha: 20000,
+        allocatedPromoDiscountPoisha: 5000,
+        lineNetPlatformMarginPoisha: 15000,
+      },
+    ],
+    accountingSummary: {
+      grossMerchandiseSubtotalPoisha: 80000,
+      promoDiscountPoisha: 5000,
+      customerDeliveryChargePoisha: 12000,
+      estimatedActualCourierCostPoisha: 14000,
+      deliverySubsidyPoisha: 2000,
+      packagingMaterialCostPoisha: 1500,
+      totalCustomerPayablePoisha: 87000,
+      advancePaidPoisha: 10000,
+      codCollectablePoisha: 77000,
+      totalSupplierCostPoisha: 50000,
+      totalSupplierProfitPoisha: 10000,
+      totalSupplierPayableEscrowPoisha: 60000,
+      grossPlatformMarginPoisha: 20000,
+      estimatedVatOnMarginPoisha: 1000,
+      netPlatformRetainedProfitPoisha: 10500,
+      vendorSplitBreakdown: [
+        {
+          vendorCode: 'VND-A1',
+          vendorNameBn: 'নর্থ বেঙ্গল এগ্রো',
+          vendorContactPhone: '01800009988',
+          productLotSummary: 'খাঁটি সরিষার তেল ×২',
+          itemsCount: 1,
+          totalUnits: 2,
+          supplierCostPoisha: 50000,
+          supplierProfitPoisha: 10000,
+          supplierPayablePoisha: 60000,
+          platformMarginPoisha: 20000,
+        },
+        {
+          vendorCode: 'VND-B2',
+          vendorNameBn: 'সুন্দরবন ফার্মস',
+          vendorContactPhone: '01900007766',
+          productLotSummary: 'মধু ×১',
+          itemsCount: 1,
+          totalUnits: 1,
+          supplierCostPoisha: 20000,
+          supplierProfitPoisha: 4000,
+          supplierPayablePoisha: 24000,
+          platformMarginPoisha: 8000,
+        },
+      ],
+    },
+    paymentSubmissions: [
+      {
+        trxId: 'TRX-SYNC-99',
+        provider: 'bkash',
+        amountPoisha: 10000,
+        status: 'approved',
+        reviewedByUsername: 'superadmin',
+        reviewNote: 'VERIFIED-INTERNAL-ONLY',
+      },
+    ],
+  };
+
+  const fullConfig = {
+    ...printConfig,
+    showCourierDeliveryCharge: true,
+    showPart1Policies: true,
+    showPart2ParcelType: true,
+    showPart3PaymentSubmissions: true,
+    showPart3ProfitFormula: true,
+    showPart3QcChecklist: true,
+    showPart3Confirmation: true,
+  };
+
+  const props = {
+    slips: [{ orderNo, customerAndCourierPart: customer, internalPart3: internal }],
+    visibleParts: [true, true, true],
+    printConfig: fullConfig,
+    siteSettings: { brandNameBn: 'পঞ্চবিন্দু', brandNameEn: 'Panchabindu', supportPhone: '01317138570' },
+    locale: 'bn',
+    isSuperAdmin: true,
+    isVendor: false,
+    containerRef: React.createRef<HTMLDivElement>(),
+  } as unknown as Props;
+
+  const html = renderToStaticMarkup(React.createElement(PrintableSlipsDocument, props));
+  const [page1, page2] = html.split('print-internal-sheet');
+
+  // Support phone synced identically on Part 1 & Part 2, and zero vendor/cost leak on Page 1.
+  assert.ok((page1!.match(/01317138570/g) ?? []).length >= 2, 'Part 1 and Part 2 must both display the synced support phone');
+  assert.match(page1!, /৭ দিনের মধ্যে রিটার্ন/);
+  assert.match(page1!, /Fragile Parcel/);
+  assert.doesNotMatch(page1!, /VND-A1|SUP-OIL-01|নর্থ বেঙ্গল এগ্রো|VERIFIED-INTERNAL-ONLY/);
+
+  // Part 3 includes multi-supplier split, profit formula, 5 QC checks, confirmation, and verification strip.
+  assert.match(page2!, /VND-A1/);
+  assert.match(page2!, /VND-B2/);
+  assert.match(page2!, /০৭\. নিট লাভ হিসাবের ফর্মুলা/);
+  assert.match(page2!, /বাবল র‍্যাপ ও ওয়াটারপ্রুফ পলি সংযুক্ত/);
+  assert.match(page2!, /০৯\. গুদাম ও সাপ্লায়ার কনফার্মেশন/);
+  assert.match(page2!, /১০\. অভ্যন্তরীণ গুদাম কপি/);
+  assert.match(page2!, /VERIFIED-INTERNAL-ONLY/);
+});
