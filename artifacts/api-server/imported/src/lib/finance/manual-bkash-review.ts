@@ -1,6 +1,7 @@
 // src/lib/finance/manual-bkash-review.ts
 // Maker-checker review of a manual bKash payment claim (extracted from db/repository.ts).
 import {
+  findDuplicateBkashTrxId,
   readErpState,
   writeErpState,
   type ManualBkashSubmissionRecord,
@@ -78,9 +79,14 @@ export function reviewManualBkashSubmission(
     };
   }
 
-  // Never report a verification as done when the claim cannot actually move the
-  // order: an already-approved TrxID used to fall through every guard below and
-  // return success with zero state change (the caller then showed a green toast).
+  // Terminal states (rejected / reversed / approved) can never be reopened or
+  // moved back to under_review / approved (REG-035).
+  if (sub.status === 'rejected' || sub.status === 'reversed') {
+    return {
+      success: false,
+      errorBn: `এই TrxID (${sub.trxId}) এর বর্তমান অবস্থা "${sub.status}" — চূড়ান্তভাবে বাতিল বা রিভার্স হওয়া দাবি পুনরায় রিভিউ বা অনুমোদন করা যাবে না।`,
+    };
+  }
   if (input.decision === 'approved' && sub.status === 'approved') {
     return {
       success: false,
@@ -95,6 +101,17 @@ export function reviewManualBkashSubmission(
       success: false,
       errorBn: `এই TrxID (${sub.trxId}) এর বর্তমান অবস্থা "${sub.status}" — শুধু অপেক্ষমাণ (pending) দাবি যাচাই করা যায়। নতুন পেমেন্ট হলে "+ অগ্রিম জমা দিন" দিয়ে TrxID লিখুন।`,
     };
+  }
+
+  // Re-verify global cross-order TrxID uniqueness before approval (REG-035).
+  if (input.decision === 'approved') {
+    const crossOrderDup = findDuplicateBkashTrxId(state, sub.trxId, targetOrder.orderNo);
+    if (crossOrderDup) {
+      return {
+        success: false,
+        errorBn: `এই বিকাশ TrxID (${sub.trxId}) ইতোমধ্যে অর্ডার ${crossOrderDup.conflictOrderNo}-এ ব্যবহৃত হয়েছে। একই TrxID একাধিক অর্ডারে অনুমোদন করা যাবে না।`,
+      };
+    }
   }
 
   // Maker-Checker guard: staff member who created/submitted the bKash entry cannot approve it themselves
@@ -167,8 +184,13 @@ export function reviewManualBkashSubmission(
         targetOrder.totalPayablePoisha - newAdvance
       );
     }
+    // Preserve paid_verified when order is already fully covered (REG-039).
     targetOrder.paymentStatus =
-      targetOrder.advancePaidPoisha > 0 ? 'partial_verified' : 'unpaid';
+      targetOrder.advancePaidPoisha <= 0
+        ? 'unpaid'
+        : targetOrder.codCollectablePoisha === 0
+        ? 'paid_verified'
+        : 'partial_verified';
   }
 
   sub.status = input.decision;
