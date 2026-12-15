@@ -52,3 +52,50 @@ test('the message field follows the same status-specific English fallback', asyn
   assert.equal(body.message, 'Please check the submitted details and try again.');
   assert.equal(body.code, 'VALIDATION_FAILED');
 });
+
+test('body caps match /api/admin/vendors (560KB) and /api/vendor/products (128KB) and emergency stop allows verify_mfa_login', async () => {
+  const vendorsRoute = backendRoute(async () => Response.json({ success: true }));
+  const okVendorBulk = await vendorsRoute(new NextRequest('http://localhost/api/admin/vendors', { method: 'POST', body: 'a'.repeat(100 * 1024) }));
+  assert.equal(okVendorBulk.status, 200);
+  const tooBigVendorBulk = await vendorsRoute(new NextRequest('http://localhost/api/admin/vendors', { method: 'POST', body: 'a'.repeat(561 * 1024) }));
+  assert.equal(tooBigVendorBulk.status, 413);
+
+  const vendorProdRoute = backendRoute(async () => Response.json({ success: true }));
+  const okVendorProd = await vendorProdRoute(new NextRequest('http://localhost/api/vendor/products', { method: 'POST', body: 'b'.repeat(100 * 1024) }));
+  assert.equal(okVendorProd.status, 200);
+  const tooBigVendorProd = await vendorProdRoute(new NextRequest('http://localhost/api/vendor/products', { method: 'POST', body: 'b'.repeat(129 * 1024) }));
+  assert.equal(tooBigVendorProd.status, 413);
+});
+
+test('emergency stop allows customer verify_mfa_login on /api/account/orders while blocking other writes', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const originalCwd = process.cwd();
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'panchabindu-emg-mfa-'));
+  process.chdir(fixture);
+  try {
+    fs.mkdirSync(path.join(fixture, '.data'), { recursive: true });
+    fs.writeFileSync(
+      path.join(fixture, '.data/erp-phase4c-store.json'),
+      JSON.stringify({ emergencyStopActive: true, automationKillSwitchActive: false, expenses: [], messageTemplates: [], messageLogs: [], automationRules: [], automationLogs: [], sheetsSyncHistory: [], scheduledJobs: [], encryptedCredentialsVault: {} })
+    );
+    const route = backendRoute(async () => Response.json({ success: true }));
+    const mfaRes = await route(new NextRequest('http://localhost/api/account/orders', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'verify_mfa_login', code: '123456' }),
+    }));
+    assert.equal(mfaRes.status, 200);
+    const blockedRes = await route(new NextRequest('http://localhost/api/account/orders', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'update_profile' }),
+    }));
+    assert.equal(blockedRes.status, 503);
+    assert.equal((await blockedRes.json()).code, 'EMERGENCY_STOP');
+  } finally {
+    process.chdir(originalCwd);
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});

@@ -483,6 +483,7 @@ export interface SqlRlsAndManifestAuditReport {
   manifestMigrationFiles: string[];
   manifestMatchesDiskFiles: boolean;
   manifestTablesMatchSqlDefinitions: boolean;
+  migrationChecksums: Record<string, string>;
   totalTablesCreatedInSql: number;
   allTablesHaveRlsEnabled: boolean;
   tablesWithoutRlsEnabled: string[];
@@ -508,6 +509,7 @@ export function verifySqlMigrationsAndRlsCoverage(): SqlRlsAndManifestAuditRepor
       manifestMigrationFiles: [],
       manifestMatchesDiskFiles: false,
       manifestTablesMatchSqlDefinitions: false,
+      migrationChecksums: {},
       totalTablesCreatedInSql: 0,
       allTablesHaveRlsEnabled: false,
       tablesWithoutRlsEnabled: [],
@@ -535,12 +537,14 @@ export function verifySqlMigrationsAndRlsCoverage(): SqlRlsAndManifestAuditRepor
   const createdTables = new Set<string>();
   const rlsEnabledTables = new Set<string>();
   const tablesWithPolicies = new Set<string>();
+  const migrationChecksums: Record<string, string> = {};
   let combinedSql = '';
   let manifestTablesMatchSqlDefinitions = true;
 
   for (const fileName of diskFiles) {
     const fullPath = path.join(migrationsDir, fileName);
     const sql = fs.readFileSync(fullPath, 'utf8');
+    migrationChecksums[fileName] = crypto.createHash('sha256').update(sql).digest('hex');
     combinedSql += `\n${sql}`;
 
     const createMatches = sql.matchAll(
@@ -597,7 +601,8 @@ export function verifySqlMigrationsAndRlsCoverage(): SqlRlsAndManifestAuditRepor
       combinedSql
     );
 
-  // Verify the final definitions of SECURITY DEFINER functions in 0008 have SET search_path = public, pg_temp
+  // Verify the final definitions of ALL SECURITY DEFINER functions across ALL migrations
+  // (plus fn_set_updated_at) pin SET search_path = public, pg_temp.
   const migration0008Path = path.join(
     migrationsDir,
     '0008_phase2_schema_rls_and_gl_completion.sql'
@@ -606,21 +611,28 @@ export function verifySqlMigrationsAndRlsCoverage(): SqlRlsAndManifestAuditRepor
     ? fs.readFileSync(migration0008Path, 'utf8')
     : '';
 
-  const securityDefinerFunctionsChecked = [
-    'fn_prevent_ledger_mutation',
-    'fn_current_role_slug',
-    'fn_current_vendor_id',
-    'fn_current_customer_phone',
-  ];
+  const securityDefinerLatestSafe = new Map<string, boolean>();
+  const fnDefRegex =
+    /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?([a-z0-9_]+)\s*\([^)]*\)([\s\S]*?)AS\s+\$\$/gi;
+  for (const m of combinedSql.matchAll(fnDefRegex)) {
+    const fnName = m[1].toLowerCase();
+    const header = m[2];
+    const isSecDef = /SECURITY\s+DEFINER/i.test(header);
+    const hasSafeSearchPath = /SET\s+search_path\s*=\s*public,\s*pg_temp/i.test(header);
+    if (isSecDef || fnName === 'fn_set_updated_at') {
+      securityDefinerLatestSafe.set(fnName, hasSafeSearchPath);
+    }
+  }
+  const alterFnRegex =
+    /ALTER\s+FUNCTION\s+(?:public\.)?([a-z0-9_]+)\s*\([^)]*\)\s+SET\s+search_path\s*=\s*public,\s*pg_temp/gi;
+  for (const m of combinedSql.matchAll(alterFnRegex)) {
+    securityDefinerLatestSafe.set(m[1].toLowerCase(), true);
+  }
 
+  const securityDefinerFunctionsChecked = [...securityDefinerLatestSafe.keys()].sort();
   const allSecurityDefinerFunctionsHaveSafeSearchPath =
-    securityDefinerFunctionsChecked.every((fnName) => {
-      const regex = new RegExp(
-        `CREATE\\s+OR\\s+REPLACE\\s+FUNCTION\\s+${fnName}\\s*\\([\\s\\S]*?SECURITY\\s+DEFINER\\s+SET\\s+search_path\\s*=\\s*public,\\s*pg_temp`,
-        'i'
-      );
-      return regex.test(sql0008);
-    });
+    securityDefinerFunctionsChecked.length > 0 &&
+    securityDefinerFunctionsChecked.every((fnName) => securityDefinerLatestSafe.get(fnName) === true);
 
   const storageBucketsConfigured =
     sql0008.includes("'public-catalog-media'") &&
@@ -632,6 +644,7 @@ export function verifySqlMigrationsAndRlsCoverage(): SqlRlsAndManifestAuditRepor
     manifestMigrationFiles: manifestFiles,
     manifestMatchesDiskFiles,
     manifestTablesMatchSqlDefinitions,
+    migrationChecksums,
     totalTablesCreatedInSql: createdTables.size,
     allTablesHaveRlsEnabled: tablesWithoutRlsEnabled.length === 0,
     tablesWithoutRlsEnabled,

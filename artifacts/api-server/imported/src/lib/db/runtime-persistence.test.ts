@@ -153,3 +153,51 @@ test('getClientIpFromRequest auto-trusts Vercel headers and requires explicit op
     }
   }
 });
+
+test('Postgres mode retries pure write conflicts up to 2 times and distinguishes read errors from uninitialized state', async () => {
+  const keys = ['PANCHABINDU_PERSISTENCE', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'];
+  const prior = Object.fromEntries(keys.map(k => [k, process.env[k]]));
+  const originalFetch = globalThis.fetch;
+  try {
+    process.env.PANCHABINDU_PERSISTENCE = 'postgres';
+    process.env.SUPABASE_URL = 'https://unit-test.supabase.co';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'unit-test-service-key';
+
+    // 1. Read RPC failure throws DATABASE_READ_FAILED (not DATABASE_INITIALIZATION_REQUIRED).
+    globalThis.fetch = (async () => Response.json({ message: 'upstream 503' }, { status: 503 })) as typeof fetch;
+    await assert.rejects(withRuntimePersistence(() => 'ok'), /DATABASE_READ_FAILED/);
+
+    // 2. Write conflict retries automatically when no external rollback hooks were registered.
+    let commitCalls = 0;
+    let opCalls = 0;
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith('/rpc/erp_read_runtime_state')) {
+        return Response.json({
+          revision: String(1 + commitCalls),
+          documents: { 'erp-store.json': { count: commitCalls } },
+        });
+      }
+      if (url.endsWith('/rpc/erp_commit_runtime_state')) {
+        commitCalls++;
+        if (commitCalls === 1) return Response.json({ message: 'DATABASE_WRITE_CONFLICT' }, { status: 409 });
+        return Response.json(String(commitCalls + 1));
+      }
+      return Response.json({});
+    }) as typeof fetch;
+
+    const result = await withRuntimePersistence(() => {
+      opCalls++;
+      writeLocalJsonStore('.data/erp-store.json', { count: opCalls });
+      return `attempt-${opCalls}`;
+    });
+    assert.equal(result, 'attempt-2');
+    assert.equal(commitCalls, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const key of keys) {
+      if (prior[key] === undefined) delete process.env[key];
+      else process.env[key] = prior[key];
+    }
+  }
+});
