@@ -12,10 +12,16 @@ function requiredEnv(name) {
   return value;
 }
 
+function requiredSupabaseUrl() {
+  const value = (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL)?.trim();
+  if (!value) throw new Error('SUPABASE_URL or NEXT_PUBLIC_SUPABASE_URL is required.');
+  return value;
+}
+
 function projectUrl(raw) {
   const url = new URL(raw);
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
-    throw new Error('NEXT_PUBLIC_SUPABASE_URL must be a plain HTTPS project URL.');
+    throw new Error('SUPABASE_URL / NEXT_PUBLIC_SUPABASE_URL must be a plain HTTPS project URL.');
   }
   return url.href.replace(/\/$/, '');
 }
@@ -126,7 +132,7 @@ async function rpc(rootUrl, serviceKey, name, body) {
 }
 
 const serviceKey = requiredEnv('SUPABASE_SERVICE_ROLE_KEY');
-const rootUrl = projectUrl(requiredEnv('NEXT_PUBLIC_SUPABASE_URL'));
+const rootUrl = projectUrl(requiredSupabaseUrl());
 const documents = JSON.parse(await fs.readFile(seedPath, 'utf8'));
 const current = await rpc(rootUrl, serviceKey, 'erp_read_runtime_state', {});
 
