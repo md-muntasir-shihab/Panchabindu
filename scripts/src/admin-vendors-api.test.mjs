@@ -35,6 +35,21 @@ const readDirectory = async (session) => {
   return res.json;
 };
 
+test('overview reconciles control balances, open requests and gross channel totals', async () => {
+  const { vendors, overviewTotals: totals } = await readDirectory(await loginAdmin(server.baseUrl));
+  assert.equal(totals.totalVendors, vendors.length);
+  for (const field of ['totalPaidPoisha', 'totalOwedPoisha', 'totalEarnedPoisha']) {
+    assert.equal(totals[field], vendors.reduce((sum, row) => sum + row[field], 0));
+  }
+  for (const field of ['pendingPoisha', 'lockedPoisha', 'withdrawablePoisha', 'payoutHoldPoisha']) {
+    assert.equal(totals[field], vendors.reduce((sum, row) => sum + row.balance[field], 0));
+  }
+  assert.equal(totals.requestedPoisha + totals.approvedPoisha, totals.outstandingPayoutRequestsPoisha);
+  assert.equal(totals.totalPaidPoisha, totals.payoutChannelBreakdown.reduce((sum, row) => sum + row.paidPoisha, 0));
+  assert.ok(totals.vendorInventory.units <= totals.totalStoreStockUnits);
+  assert.ok(Number.isSafeInteger(totals.orphanedHoldPoisha));
+});
+
 test('unauthenticated callers get 401 on GET and POST', async () => {
   const get = await adminRequest(server.baseUrl, null, 'GET', VENDORS);
   assert.equal(get.status, 401);

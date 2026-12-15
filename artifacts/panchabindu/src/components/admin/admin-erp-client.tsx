@@ -2677,8 +2677,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           key: 'vendors',
           labelBn: 'ভেন্ডরস',
           labelEn: 'Vendors',
-          fullLabelBn: 'ভেন্ডরস ড্যাশবোর্ড, সার্বিক হিসাব, পেআউট ও অনুমোদন',
-          fullLabelEn: 'Vendors Dashboard, Overview, Payouts & Approvals',
+          fullLabelBn: 'ভেন্ডর ব্যবস্থাপনা',
+          fullLabelEn: 'Vendor Management',
           icon: <Store className="w-4 h-4 shrink-0" aria-hidden="true" />,
           hidden: isVendor || (!isSuperAdmin && !snapshot.vendorEscrow),
           badge: (() => {
@@ -2913,6 +2913,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         aria-label={locale === 'bn' ? 'অ্যাডমিন নেভিগেশন' : 'Admin navigation'}
         className={`fixed lg:sticky top-0 lg:top-[var(--preview-banner-h,0px)] left-0 z-50 flex h-[100dvh] shrink-0 flex-col border-r border-border bg-surface shadow-[var(--shadow-md)] transition-[width,transform] duration-200 ease-out motion-reduce:transition-none lg:h-[calc(100dvh-var(--preview-banner-h,0px))] w-[min(17.5rem,86vw)] ${
           isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        } ${activeTab === 'vendors' && !isMobileSidebarOpen ? 'max-lg:invisible' : ''
         } ${isSidebarCollapsed ? 'lg:w-[4.75rem]' : 'lg:w-[17.5rem]'}`}
       >
         {/* Brand zone — vivid emerald brand crest + user badge */}
@@ -3187,7 +3188,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       {/* Main Content Workspace Layout */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Sticky Top Bar for Workspace Status, Title & Quick Actions */}
-        <header className="sticky top-[var(--preview-banner-h,0px)] z-40 flex min-h-[3.75rem] min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-bg/95 px-3 py-1.5 shadow-[var(--shadow-xs)] backdrop-blur-xs sm:flex-nowrap sm:gap-4 sm:px-6">
+        <header className={`${activeTab === 'vendors' ? 'sm:sticky max-sm:[&_button]:min-h-[44px] max-sm:[&_button]:min-w-[44px] max-sm:[&_button]:h-auto max-sm:[&_button]:w-auto max-sm:[&_button]:px-1 max-sm:[&_svg]:size-[18px]' : 'sticky'} top-[var(--preview-banner-h,0px)] z-40 flex min-h-[3.75rem] min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-bg/95 px-3 py-1.5 shadow-[var(--shadow-xs)] backdrop-blur-xs sm:flex-nowrap sm:gap-4 sm:px-6`}>
           <div className="flex flex-1 min-w-[200px] items-center gap-2.5 sm:gap-3">
             <button
               type="button"
@@ -3208,7 +3209,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 </p>
               )}
               <div className="flex items-center gap-2 min-w-0">
-                <h1 className="truncate text-[1.0625rem] leading-tight text-ink sm:text-xl">
+                <h1 className={`${activeTab === 'vendors' ? '[overflow-wrap:anywhere]' : 'truncate'} text-[1.0625rem] leading-tight text-ink sm:text-xl`}>
                   {locale === 'bn'
                     ? currentTabTitle?.fullLabelBn ?? currentTabTitle?.labelBn
                     : currentTabTitle?.fullLabelEn ?? currentTabTitle?.labelEn}
@@ -3231,7 +3232,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             </div>
           </div>
 
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0 ml-auto">
+          <div className={`flex items-center gap-1 sm:gap-2 shrink-0 ml-auto ${activeTab === 'vendors' ? 'max-w-full flex-wrap' : ''}`}>
             {/* Bilingual Toggle Button (EN / বাং) */}
             <button
               type="button"
@@ -3325,7 +3326,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             >
               <span className="hidden sm:inline">{locale === 'bn' ? 'প্রোফাইল ও 2FA' : 'Profile & 2FA'}</span>
             </Button>
-            {activeTab !== 'dashboard' && <Button
+            {activeTab !== 'dashboard' && activeTab !== 'vendors' && <Button
               variant="outline"
               size="sm"
               className="min-w-11 min-h-11 sm:min-w-0"
@@ -4498,7 +4499,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             TAB: UNIFIED 'ভেন্ডরস' DASHBOARD (Overview, Cards, Payouts, QC & Bulk)
            ================================================================== */}
         {activeTab === 'vendors' && !isVendor && (isSuperAdmin || Boolean(snapshot.vendorEscrow)) && (
-          <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
+          <React.Suspense fallback={<div role="status" className="p-6 text-xs text-muted">{locale === 'bn' ? 'লোড হচ্ছে…' : 'Loading vendors…'}</div>}>
           <VendorsUnifiedPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
@@ -4747,7 +4748,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         aria-label={uiText("Admin Mobile Bottom Navigation", locale)}
         className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-border bg-bg safe-bottom"
       >
-        <div className="flex h-14 text-[11px]">
+        <div className={`flex h-14 text-[11px] ${activeTab === 'vendors' ? '[&_button]:min-w-0 [overflow-wrap:anywhere]' : ''}`}>
           <button
             type="button"
             onClick={() => setActiveTab('dashboard')}

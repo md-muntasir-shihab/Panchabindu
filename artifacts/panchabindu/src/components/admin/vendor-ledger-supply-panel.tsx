@@ -89,9 +89,8 @@ function useCountUp(value: number, durationMs = 620): number {
   return display;
 }
 
-function AnimatedMoney({ value, locale, className }: { value: number; locale: 'bn' | 'en'; className?: string }) {
-  const animated = useCountUp(value);
-  return <span className={cn('font-mono tabular-nums', className)}>{formatPoishaToBdt(Math.round(animated) || 0, locale)}</span>;
+function LedgerMoney({ value, locale, className }: { value: number; locale: 'bn' | 'en'; className?: string }) {
+  return <span className={cn('font-mono tabular-nums', className)}>{formatPoishaToBdt(value, locale)}</span>;
 }
 
 function AnimatedCount({ value, locale, className }: { value: number; locale: 'bn' | 'en'; className?: string }) {
@@ -189,7 +188,7 @@ export function VendorLedgerSupplyPanel({
             <p className="text-xs text-muted">{t('ভেন্ডর মোট আয় (ক্রেডিট)', 'Vendor earnings (credit)')}</p>
             <Coins className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
           </div>
-          <AnimatedMoney value={report.totals.creditedPoisha} locale={locale} className="mt-1 block text-xl font-bold text-ink" />
+          <LedgerMoney value={report.totals.creditedPoisha} locale={locale} className="mt-1 block text-xl font-bold text-ink" />
           <p className="mt-0.5 text-[11px] text-muted">
             {t('লেজারে জমা হওয়া সব ক্রেডিট', 'Every credit written to the ledger')}
           </p>
@@ -200,7 +199,7 @@ export function VendorLedgerSupplyPanel({
             <p className="text-xs text-muted">{t('পরিশোধিত পেআউট', 'Payouts paid')}</p>
             <Banknote className="h-4 w-4 shrink-0 text-info" aria-hidden="true" />
           </div>
-          <AnimatedMoney value={report.totals.paidPoisha} locale={locale} className="mt-1 block text-xl font-bold text-ink" />
+          <LedgerMoney value={report.totals.paidPoisha} locale={locale} className="mt-1 block text-xl font-bold text-ink" />
           <p className="mt-0.5 text-[11px] text-muted">
             {t('শুধু paid স্ট্যাটাস', 'Only paid requests')}
             {pendingPayoutAmount > 0 && (
@@ -219,7 +218,7 @@ export function VendorLedgerSupplyPanel({
             <p className="text-xs text-muted">{t('এখন ভেন্ডর পাওনা', 'Owed to vendors now')}</p>
             <Wallet className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
           </div>
-          <AnimatedMoney value={report.totals.owedPoisha} locale={locale} className="mt-1 block text-xl font-bold text-ink" />
+          <LedgerMoney value={report.totals.owedPoisha} locale={locale} className="mt-1 block text-xl font-bold text-ink" />
           <p className="mt-0.5 text-[11px] text-muted">{t('পেন্ডিং + লকড + ছাড়যোগ্য', 'Pending + locked + available')}</p>
         </div>
 
@@ -298,14 +297,14 @@ export function VendorLedgerSupplyPanel({
               <li key={month.key} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1">
                 <div className="flex h-28 w-full items-end justify-center gap-[3px]">
                   <motion.div
-                    className="w-1/2 max-w-[18px] rounded-t-[3px] bg-gradient-to-t from-[#15803D] to-[#4ADE80]"
+                    className="w-1/2 max-w-[18px] rounded-t-[3px] bg-emerald-700"
                     initial={reduced ? false : { height: 0 }}
                     animate={{ height: `${Math.max(creditedHeight > 0 ? 3 : 0, creditedHeight)}%` }}
                     transition={{ duration: 0.55, delay: index * 0.03, ease: 'easeOut' }}
                     title={`${monthLabel(month.key, locale)} · ${t('ক্রেডিট', 'Credit')}: ${formatPoishaToBdt(month.creditedPoisha, locale)}`}
                   />
                   <motion.div
-                    className="w-1/2 max-w-[18px] rounded-t-[3px] bg-gradient-to-t from-[#1D4ED8] to-[#60A5FA]"
+                    className="w-1/2 max-w-[18px] rounded-t-[3px] bg-sky-700"
                     initial={reduced ? false : { height: 0 }}
                     animate={{ height: `${Math.max(paidHeight > 0 ? 3 : 0, paidHeight)}%` }}
                     transition={{ duration: 0.55, delay: index * 0.03 + 0.05, ease: 'easeOut' }}
@@ -402,33 +401,31 @@ export function VendorLedgerSupplyPanel({
               description={t('ভেন্ডর অনবোর্ড করলে তাদের হিসাব এখানে দেখা যাবে।', 'Onboard a vendor and their ledger appears here.')}
             />
           ) : (
-            <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+            <div tabIndex={0} role="region" aria-label={t('ভেন্ডর হিসাব', 'Vendor ledger')} className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
               <table className="w-full min-w-[860px] border-collapse text-left text-xs">
+                <caption className="sr-only">{t('ভেন্ডর হিসাব', 'Vendor ledger')}</caption>
                 <thead>
                   <tr className="border-b border-border bg-surface/60 text-[11px] font-semibold text-muted">
-                    <th className="py-2.5 px-3.5">{t('ভেন্ডর', 'Vendor')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('মোট আয়', 'Earned')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('পরিশোধিত', 'Paid')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('এখন পাওনা', 'Owed')}</th>
-                    <th className="py-2.5 px-3">{t('শেষ পেআউট', 'Last payout')}</th>
-                    <th className="py-2.5 px-3 text-right">{t('মাল বাকি', 'Stock pending')}</th>
-                    <th className="py-2.5 px-3.5" />
+                    <th scope="col" className="py-2.5 px-3.5">{t('ভেন্ডর', 'Vendor')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">{t('মোট আয়', 'Earned')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">{t('পরিশোধিত', 'Paid')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">{t('এখন পাওনা', 'Owed')}</th>
+                    <th scope="col" className="py-2.5 px-3">{t('শেষ পেআউট', 'Last payout')}</th>
+                    <th scope="col" className="py-2.5 px-3 text-right">{t('মাল বাকি', 'Stock pending')}</th>
+                    <th scope="col" className="py-2.5 px-3.5"><span className="sr-only">{t('কাজ', 'Actions')}</span></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
                   {sortedVendors.map((row) => (
                     <tr
                       key={row.vendorId}
-                      onClick={() => onOpenVendor?.(row.vendorId)}
-                      className={cn(
-                        'transition-colors',
-                        onOpenVendor ? 'cursor-pointer hover:bg-surface/70' : '',
-                      )}
                     >
                       <td className="py-2.5 px-3.5">
-                        <p className="font-semibold text-ink">
+                        {onOpenVendor ? <button type="button" className="min-h-8 font-semibold text-ink underline" onClick={() => onOpenVendor(row.vendorId)}>
                           {bn ? row.nameBn || row.nameEn || row.vendorCode : row.nameEn || row.nameBn || row.vendorCode}
-                        </p>
+                        </button> : <p className="font-semibold text-ink">
+                          {bn ? row.nameBn || row.nameEn || row.vendorCode : row.nameEn || row.nameBn || row.vendorCode}
+                        </p>}
                         <p className="font-mono text-[11px] text-muted">
                           {row.vendorCode || '—'}
                           {row.status ? ` · ${row.status}` : ''}
@@ -573,19 +570,20 @@ export function VendorLedgerSupplyPanel({
           </p>
         ) : (
           <>
-            <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+            <div tabIndex={0} role="region" aria-label={t('সরবরাহ', 'Supply lots')} className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
               <table className="w-full min-w-[900px] border-collapse text-left text-xs">
+                <caption className="sr-only">{t('সরবরাহ', 'Supply lots')}</caption>
                 <thead>
                   <tr className="border-b border-border bg-surface/60 text-[11px] font-semibold text-muted">
-                    <th className="py-2.5 px-3.5">{t('পণ্য ও ভেন্ডর', 'Product & vendor')}</th>
-                    <th className="py-2.5 px-2.5 text-right">{t('পাঠানো', 'Sent')}</th>
-                    <th className="py-2.5 px-2.5 text-right">{t('গৃহীত', 'Accepted')}</th>
-                    <th className="py-2.5 px-2.5 text-right">{t('রিজেক্ট', 'Rejected')}</th>
-                    <th className="py-2.5 px-2.5 text-right">{t('বাকি', 'Missing')}</th>
-                    <th className="py-2.5 px-3">{t('গৃহীতের অনুপাত', 'Receive rate')}</th>
-                    <th className="py-2.5 px-2.5 text-right">{t('বাকি টাকা', 'Value pending')}</th>
-                    <th className="py-2.5 px-2.5">{t('অপেক্ষা', 'Waiting')}</th>
-                    <th className="py-2.5 px-3.5">{t('অবস্থা', 'Status')}</th>
+                    <th scope="col" className="py-2.5 px-3.5">{t('পণ্য ও ভেন্ডর', 'Product & vendor')}</th>
+                    <th scope="col" className="py-2.5 px-2.5 text-right">{t('পাঠানো', 'Sent')}</th>
+                    <th scope="col" className="py-2.5 px-2.5 text-right">{t('গৃহীত', 'Accepted')}</th>
+                    <th scope="col" className="py-2.5 px-2.5 text-right">{t('রিজেক্ট', 'Rejected')}</th>
+                    <th scope="col" className="py-2.5 px-2.5 text-right">{t('বাকি', 'Missing')}</th>
+                    <th scope="col" className="py-2.5 px-3">{t('গৃহীতের অনুপাত', 'Receive rate')}</th>
+                    <th scope="col" className="py-2.5 px-2.5 text-right">{t('বাকি টাকা', 'Value pending')}</th>
+                    <th scope="col" className="py-2.5 px-2.5">{t('অপেক্ষা', 'Waiting')}</th>
+                    <th scope="col" className="py-2.5 px-3.5">{t('অবস্থা', 'Status')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">

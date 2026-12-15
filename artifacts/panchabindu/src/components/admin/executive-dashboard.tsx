@@ -105,7 +105,7 @@ export default function ExecutiveDashboard({ locale, userId, requiresTotp, onOpe
     {rows.length ? <ol className="mt-2 divide-y divide-border">{rows.map(r => <li key={r.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><span className="min-w-0 break-words">{t(r.nameBn, r.nameEn)}</span><strong className="tabular-nums">{bdt(r.grossSalesPoisha)}</strong></li>)}</ol> : <p className={small}>{t('র‍্যাংকিংয়ের জন্য ডেলিভার্ড অর্ডার লাইন নেই।', 'No delivered order lines to rank for this period.')}</p>}
   </section>;
 
-  return <section aria-label={t('ড্যাশবোর্ড', 'Dashboard')} className="unified-dashboard min-w-0 space-y-4 text-ink">
+  return <section aria-label={t('ড্যাশবোর্ড', 'Dashboard')} className="unified-dashboard max-md:[&_button]:min-h-11 max-md:[&_summary]:min-h-11 min-w-0 space-y-4 text-ink">
     <header className="relative overflow-hidden rounded-2xl border border-emerald-800 bg-[#0c3527] p-5 text-[#f1fff5] sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0"><p className="mb-2 text-[10px] font-semibold uppercase tracking-[.22em] text-[#b0e2c5]">Panchabindu · {t('এশিয়া/ঢাকা', 'Asia/Dhaka')}</p>

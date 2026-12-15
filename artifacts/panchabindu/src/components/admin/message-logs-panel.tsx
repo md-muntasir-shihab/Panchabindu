@@ -323,7 +323,7 @@ export function MessageLogsPanel({
                     : 'bg-surface text-muted border-border hover:text-ink'
                 }`}
               >
-                {label} <span className="tabular-nums opacity-80">({formatLocaleNumber(count, locale)})</span>
+                {label} <span className="tabular-nums">({formatLocaleNumber(count, locale)})</span>
               </button>
             ))}
           </div>

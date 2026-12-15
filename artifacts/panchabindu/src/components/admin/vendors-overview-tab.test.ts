@@ -152,3 +152,10 @@ test('the earned-card caption says net sales in both locales', async () => {
   assert.match(en, /Net Sales:/);
   assert.doesNotMatch(en, /Gross Sales:/);
 });
+
+
+test('clawback and unmatched holds explain the server liability without applying another debit', async () => {
+  const html = await renderTab({overviewTotals: {...totals, clawbackDebtPoisha: 1200, orphanedHoldPoisha: 800, totalOwedPoisha: 32500}}, 'en');
+  assert.match(html, /Net after clawback: ৳ 325/);
+  assert.match(html, /Unmatched holds[^<]+৳ 8/);
+});

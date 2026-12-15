@@ -1,12 +1,24 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { loginAdmin, startDisposableServer } from './admin-test-helpers.mjs';
 import { createRequire } from 'node:module';
 import { chromium, firefox, webkit } from 'playwright';
 
 const require = createRequire(import.meta.url);
 const AxeBuilder = require('@axe-core/playwright').default;
 
-const BASE_URL = (process.env.AUDIT_BASE_URL || 'http://127.0.0.1:3000').replace(/\/$/, '');
+let BASE_URL = (process.env.AUDIT_BASE_URL || '').replace(/\/$/, '');
+const sessions = new Map();
+async function openPage(context, route = '/admin') {
+  const session = sessions.get(route);
+  if (session) {
+    const [name, value] = session.cookie.split(';')[0].split('=');
+    await context.addCookies([{name, value, url: BASE_URL}]);
+    await context.addInitScript(csrf => sessionStorage.setItem('bg_admin_csrf_token', csrf), session.csrfToken);
+  }
+  return context.newPage();
+}
 const DEFAULT_LINUX_CHROME = '/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell';
 const CHROME_PATH =
   process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
@@ -216,7 +228,7 @@ async function runCrossBrowserSmoke() {
           { name: 'mobile-390', width: 390, height: 844, touch: true },
         ]) {
           const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, hasTouch: vp.touch });
-          const page = await context.newPage();
+          const page = await openPage(context, route);
           const errors = { console: [], page: [], server: [] };
           const nativeDialogs = [];
           attachGuards(page, errors, nativeDialogs);
@@ -250,7 +262,7 @@ async function runFullAdminSweep() {
     // 1. All 9 Viewports Check on /admin
     for (const vp of VIEWPORTS) {
       const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, hasTouch: vp.touch });
-      const page = await context.newPage();
+      const page = await openPage(context);
       const errors = { console: [], page: [], server: [] };
       const nativeDialogs = [];
       attachGuards(page, errors, nativeDialogs);
@@ -269,7 +281,7 @@ async function runFullAdminSweep() {
 
     // 2. All 15 Consolidated Admin Tabs + Interactive Functional Regression + Axe WCAG 2.1 AA (Desktop 1280x800 + Mobile 360x800)
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-    const page = await context.newPage();
+    const page = await openPage(context);
     const errors = { console: [], page: [], server: [] };
     const nativeDialogs = [];
     attachGuards(page, errors, nativeDialogs);
@@ -298,6 +310,9 @@ async function runFullAdminSweep() {
     for (const tab of ALL_ADMIN_TABS) {
       try {
       await openSidebarAndSelectTab(page, tab);
+      if (tab.key === 'finance_product360') {
+        await page.getByRole('navigation', { name: /Finance workspace tabs|ফাইন্যান্স ট্যাবসমূহ/ }).waitFor();
+      }
       // Wait slightly longer on async tabs (sync_health/analytics & phase5 auto-fetch)
       if (tab.key === 'sync_health' || tab.key === 'visitor_analytics' || tab.key === 'phase5_readiness') {
         await page.waitForTimeout(700);
@@ -307,8 +322,13 @@ async function runFullAdminSweep() {
       assert.ok(m.overflowX <= 1, `[${tab.key}][1280x800] horizontal overflow=${m.overflowX}px`);
 
       if (tab.key === 'phase5_readiness') {
+        await page.getByText('CHK-13', { exact: true }).waitFor();
         const auditText = await page.locator('main').textContent();
-        assert.match(auditText || '', /12-Point|১২-দফা/i, 'Phase5ReadinessPanel must render non-blank 12-point audit content');
+        // The original 12 checks plus CHK-13 are rendered individually, with a dynamic count.
+        for (let n = 1; n <= 13; n++) {
+          const id = `CHK-${String(n).padStart(2, '0')}`;
+          assert.ok(auditText?.includes(id), `Phase5ReadinessPanel missing audit result ${id}`);
+        }
       }
 
       if (tab.key === 'finance_product360') {
@@ -397,10 +417,22 @@ async function runFullAdminSweep() {
 }
 
 async function main() {
-  console.log(`Auditing full 15-tab Admin ERP at ${BASE_URL}`);
-  await runCrossBrowserSmoke();
-  await runFullAdminSweep();
-  console.log('ALL FULL ADMIN ERP BROWSER AUDITS PASSED!');
+  // Only the local disposable fixture receives generated test identities.
+  const vendorPassword = `Pass!9${randomBytes(18).toString('hex')}`;
+  const fixture = BASE_URL ? null : await startDisposableServer({label: 'admin-panel', vendorPassword});
+  try {
+    if (fixture) {
+      BASE_URL = fixture.baseUrl;
+      sessions.set('/admin', await loginAdmin(BASE_URL));
+      sessions.set('/vendor', await loginAdmin(BASE_URL, {username: 'rupganj_vendor', password: vendorPassword}));
+    }
+    console.log(`Auditing full 15-tab Admin ERP at ${BASE_URL}`);
+    await runCrossBrowserSmoke();
+    await runFullAdminSweep();
+    console.log('ALL FULL ADMIN ERP BROWSER AUDITS PASSED!');
+  } finally {
+    await fixture?.stop();
+  }
 }
 
 main().catch((err) => {

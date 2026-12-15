@@ -478,6 +478,10 @@ export interface AdminVendorOverviewTotalsDTO {
   pendingStockValuePoisha: number;
   totalActiveProducts: number;
   totalStoreStockUnits: number;
+  vendorInventory?: { activeSkus: number; units: number; costPoisha: number | null };
+  orphanedHoldPoisha?: number;
+  requestedPoisha?: number;
+  approvedPoisha?: number;
   totalStoreStockCostPoisha: number;
   payoutChannelBreakdown: Array<{
     methodBn: string;

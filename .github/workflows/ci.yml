@@ -40,8 +40,8 @@ jobs:
       - name: Lint artifacts (ESLint)
         run: pnpm run lint
 
-      - name: Install Chromium for preview regression
-        run: pnpm --filter @workspace/scripts exec playwright install --with-deps chromium
+      - name: Install browsers for preview and vendor regressions
+        run: pnpm --filter @workspace/scripts exec playwright install --with-deps chromium firefox webkit
 
       - name: Strict-auth disposable preview regression
         run: pnpm run test:preview
@@ -105,6 +105,12 @@ jobs:
 
       - name: Vendor money & supply checks
         run: pnpm run test:vendors
+
+      - name: Vendor admin API and workspace contracts
+        run: pnpm run test:admin:vendors && pnpm run test:admin:payouts && pnpm run test:admin:roundtrip && pnpm run test:admin:contracts
+
+      - name: Vendor portal and admin browser regressions
+        run: pnpm run test:vendors:browser && pnpm run test:vendors:admin-browser
 
       - name: Vendor per-product commission ledger
         run: pnpm run test:vendors:commission

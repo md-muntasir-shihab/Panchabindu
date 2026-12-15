@@ -422,7 +422,7 @@ export function VisitorVisibilityPanel({
                   type="button"
                   onClick={() => setRangeDays(opt.days)}
                   aria-pressed={active}
-                  className={`relative min-h-[38px] px-3 rounded-[var(--radius-sm)] text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`relative min-h-11 px-3 rounded-[var(--radius-sm)] text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                     active ? 'text-bg font-semibold' : 'text-muted hover:text-ink'
                   }`}
                 >
@@ -553,7 +553,7 @@ export function VisitorVisibilityPanel({
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('search')}
               aria-label={t('search')}
-              className="w-full min-h-[42px] ps-9 pe-3 rounded-[var(--radius-md)] border border-border bg-surface text-sm text-ink placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="w-full min-h-11 ps-9 pe-3 rounded-[var(--radius-md)] border border-border bg-surface text-sm text-ink placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             />
           </div>
 

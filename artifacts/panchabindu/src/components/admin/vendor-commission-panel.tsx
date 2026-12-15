@@ -63,7 +63,7 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
         errorBn?: string;
       };
       if (!res.ok || payload.success === false) {
-        setError(payload.errorBn ?? t('কমিশন হিস্টোরি লোড করা যায়নি।', 'Could not load commission history.'));
+        setError((locale === 'bn' ? payload.errorBn : undefined) ?? t('কমিশন হিস্টোরি লোড করা যায়নি।', 'Could not load commission history.'));
         setData(null);
         return;
       }
@@ -74,7 +74,7 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
     } finally {
       setLoading(false);
     }
-  }, [vendorId, t]);
+  }, [locale, vendorId, t]);
 
   React.useEffect(() => {
     void load();
@@ -197,17 +197,18 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
           <div className="border-b border-border px-3 py-2">
             <h4 className="text-xs font-bold text-ink">{t('ভেন্ডর অনুযায়ী রোল-আপ', 'Per-vendor roll-up')}</h4>
           </div>
-          <div tabIndex={0} role="region" className="overflow-x-auto">
+          <div tabIndex={0} role="region" aria-label={t('ভেন্ডর অনুযায়ী হিসাব', 'Commission by vendor')} className="overflow-x-auto">
             <table className="w-full min-w-[820px] text-left text-xs">
+                <caption className="sr-only">{t('ভেন্ডর অনুযায়ী হিসাব', 'Commission by vendor')}</caption>
               <thead className="text-muted">
                 <tr>
-                  <th className="p-2.5 font-semibold">{t('ভেন্ডর', 'Vendor')}</th>
-                  <th className="p-2.5 text-right font-semibold">{t('লাইন', 'Lines')}</th>
-                  <th className="p-2.5 text-right font-semibold">{t('নিট বিক্রয়', 'Net sale')}</th>
-                  <th className="p-2.5 text-right font-semibold">{t('কমিশন', 'Commission')}</th>
-                  <th className="p-2.5 text-right font-semibold">{t('প্রাপ্য', 'Payable')}</th>
-                  <th className="p-2.5 text-right font-semibold">{t('বাকি', 'Unsettled')}</th>
-                  <th className="p-2.5 font-semibold">{t('সর্বশেষ', 'Last')}</th>
+                  <th scope="col" className="p-2.5 font-semibold">{t('ভেন্ডর', 'Vendor')}</th>
+                  <th scope="col" className="p-2.5 text-right font-semibold">{t('লাইন', 'Lines')}</th>
+                  <th scope="col" className="p-2.5 text-right font-semibold">{t('নিট বিক্রয়', 'Net sale')}</th>
+                  <th scope="col" className="p-2.5 text-right font-semibold">{t('কমিশন', 'Commission')}</th>
+                  <th scope="col" className="p-2.5 text-right font-semibold">{t('প্রাপ্য', 'Payable')}</th>
+                  <th scope="col" className="p-2.5 text-right font-semibold">{t('বাকি', 'Unsettled')}</th>
+                  <th scope="col" className="p-2.5 font-semibold">{t('সর্বশেষ', 'Last')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -257,13 +258,13 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
       {/* Filters */}
       <Card surface="surface" padding="sm" className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[220px] flex-1">
+          <div className="relative min-w-0 basis-56 flex-1">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
               aria-hidden="true"
             />
             <input
-              type="search"
+              type="search" aria-label={t('খুঁজুন', 'Search')}
               value={filters.search}
               onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))}
               placeholder={t(
@@ -279,7 +280,7 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
               value={vendorFilter}
               onChange={(event) => setVendorFilter(event.target.value)}
               aria-label={t('ভেন্ডর', 'Vendor')}
-              className="min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-base md:text-xs text-ink"
+              className="max-w-full min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-base md:text-xs text-ink"
             >
               <option value="all">{t('সব ভেন্ডর', 'All vendors')}</option>
               {(data?.vendors ?? []).map((row) => (
@@ -294,7 +295,7 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
             value={filters.month}
             onChange={(event) => setFilters((current) => ({ ...current, month: event.target.value }))}
             aria-label={t('মাস', 'Month')}
-            className="min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-base md:text-xs text-ink"
+            className="max-w-full min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-base md:text-xs text-ink"
           >
             <option value="all">{t('সব মাস', 'All months')}</option>
             {months.map((month) => (
@@ -313,7 +314,7 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
               }))
             }
             aria-label={t('এসক্রো ধাপ', 'Escrow stage')}
-            className="min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-base md:text-xs text-ink"
+            className="max-w-full min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-2.5 text-base md:text-xs text-ink"
           >
             <option value="all">{t('সব ধাপ', 'All stages')}</option>
             {(Object.keys(COMMISSION_STAGE_META) as CommissionEscrowStage[]).map((stage) => (
@@ -366,20 +367,21 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
             }
           />
         ) : (
-          <div tabIndex={0} role="region" className="overflow-x-auto">
+          <div tabIndex={0} role="region" aria-label={t('কমিশন ইতিহাস', 'Commission history')} className="overflow-x-auto">
             <table className="w-full min-w-[1180px] text-left text-xs">
+                <caption className="sr-only">{t('কমিশন ইতিহাস', 'Commission history')}</caption>
               <thead className="bg-surface text-muted">
                 <tr>
-                  <th className="p-2.5 font-semibold">{t('তারিখ ও অর্ডার', 'Date & Order')}</th>
-                  {!vendorId && <th className="p-2.5 font-semibold">{t('ভেন্ডর', 'Vendor')}</th>}
-                  <th className="p-2.5 font-semibold">{t('পণ্য ও ভ্যারিয়েন্ট', 'Product & Variant')}</th>
-                  <th className="p-2.5 text-right font-semibold">{t('পরিমাণ', 'Qty')}</th>
-                  <th className="p-2.5 text-right font-semibold">{t('একক মূল্য', 'Unit')}</th>
-                  <th className="p-2.5 text-right font-semibold">{t('নিট বিক্রয়', 'Net sale')}</th>
-                  <th className="p-2.5 text-right font-semibold">{t('একক প্ল্যাটফর্ম ফি', 'Platform fee / unit')}</th>
-                  <th className="p-2.5 text-right font-semibold">{t('নিট প্ল্যাটফর্ম আয়', 'Net platform amount')}</th>
-                  <th className="p-2.5 text-right font-semibold">{t('ভেন্ডর প্রাপ্য', 'Payable')}</th>
-                  <th className="p-2.5 font-semibold">{t('এসক্রো ও পেআউট', 'Escrow & Payout')}</th>
+                  <th scope="col" className="p-2.5 font-semibold">{t('তারিখ ও অর্ডার', 'Date & Order')}</th>
+                  {!vendorId && <th scope="col" className="p-2.5 font-semibold">{t('ভেন্ডর', 'Vendor')}</th>}
+                  <th scope="col" className="p-2.5 font-semibold">{t('পণ্য ও ভ্যারিয়েন্ট', 'Product & Variant')}</th>
+                  <th scope="col" className="p-2.5 text-right font-semibold">{t('পরিমাণ', 'Qty')}</th>
+                  <th scope="col" className="p-2.5 text-right font-semibold">{t('একক মূল্য', 'Unit')}</th>
+                  <th scope="col" className="p-2.5 text-right font-semibold">{t('নিট বিক্রয়', 'Net sale')}</th>
+                  <th scope="col" className="p-2.5 text-right font-semibold">{t('একক প্ল্যাটফর্ম ফি', 'Platform fee / unit')}</th>
+                  <th scope="col" className="p-2.5 text-right font-semibold">{t('নিট প্ল্যাটফর্ম আয়', 'Net platform amount')}</th>
+                  <th scope="col" className="p-2.5 text-right font-semibold">{t('ভেন্ডর প্রাপ্য', 'Payable')}</th>
+                  <th scope="col" className="p-2.5 font-semibold">{t('এসক্রো ও পেআউট', 'Escrow & Payout')}</th>
                 </tr>
               </thead>
               <tbody>
