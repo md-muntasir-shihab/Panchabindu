@@ -6,6 +6,7 @@ import { BrandMark } from './brand-mark';
 import PatternWaves from './vendor/react-bits/PatternWaves';
 import './storefront-menu.css';
 import { uiText } from '@/lib/i18n/ui-text';
+import { fetchWithTimeout } from '@/lib/http/fetch-with-timeout';
 
 import { LocalizedText } from '@/components/ui/localized-text';
 
@@ -175,6 +176,7 @@ export function StorefrontShell({
   const [accountMenuOpen, setAccountMenuOpen] = React.useState(false);
   const [accountIdentifier, setAccountIdentifier] = React.useState<string | null>(null);
   const [accountBusy, setAccountBusy] = React.useState(false);
+  const [logoutFailed, setLogoutFailed] = React.useState(false);
 
   const refreshAccountStatus = React.useCallback(async () => {
     try {
@@ -194,6 +196,7 @@ export function StorefrontShell({
   }, []);
 
   const openAccountMenu = React.useCallback(() => {
+    setLogoutFailed(false);
     setIsMobileSearchOpen(false);
     setIsSearchFocused(false);
     setAccountMenuOpen((open) => !open);
@@ -203,25 +206,27 @@ export function StorefrontShell({
   const handleShellLogout = React.useCallback(async () => {
     if (accountBusy) return;
     setAccountBusy(true);
+    setLogoutFailed(false);
     try {
-      await fetch('/api/account/orders', {
+      const response = await fetchWithTimeout('/api/account/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'logout' }),
       });
-    } catch {
-      // Ignore: the menu is reset either way so a stale session cannot trap the shopper.
-    } finally {
+      if (!response.ok || (await response.json())?.success !== true) throw new Error('Logout unconfirmed');
       try {
         window.localStorage.removeItem('bg_recent_orders');
         window.localStorage.removeItem('bg_saved_addresses');
       } catch {
         // ignore storage errors
       }
-      setAccountBusy(false);
       setAccountMenuOpen(false);
       setAccountIdentifier(null);
       window.location.assign('/account');
+    } catch {
+      setLogoutFailed(true);
+    } finally {
+      setAccountBusy(false);
     }
   }, [accountBusy]);
 
@@ -829,7 +834,7 @@ export function StorefrontShell({
                       aria-label={dict.common.account}
                       className="absolute right-0 top-full z-50 mt-2 w-60 max-w-[calc(100vw-1.75rem)] overflow-hidden rounded-xl border border-border bg-bg shadow-[0_18px_40px_rgba(27,67,50,0.14)]"
                     >
-                      <p className="border-b border-border px-3.5 py-2.5 font-mono text-[10px] uppercase tracking-[0.1em] text-ink/60 break-all">
+                      <p className="border-b border-border px-3.5 py-2.5 font-mono text-[10px] uppercase tracking-[0.1em] text-ink/80 break-all">
                         {accountIdentifier
                           ? accountIdentifier
                           : locale === 'bn'
@@ -846,6 +851,10 @@ export function StorefrontShell({
                         {locale === 'bn' ? 'আমার অ্যাকাউন্ট' : 'My account'}
                       </Link>
                       {accountIdentifier ? (
+                        <>
+                        {logoutFailed && <p role="alert" className="px-3.5 py-2 text-xs text-danger">
+                          {locale === 'bn' ? 'লগ আউট নিশ্চিত করা যায়নি। আবার চেষ্টা করুন।' : 'Could not confirm sign out. Please try again.'}
+                        </p>}
                         <button
                           type="button"
                           role="menuitem"
@@ -856,6 +865,7 @@ export function StorefrontShell({
                           <LogOut className="w-4 h-4" aria-hidden="true" />
                           {locale === 'bn' ? 'লগ আউট' : 'Log out'}
                         </button>
+                        </>
                       ) : (
                         <Link
                           role="menuitem"

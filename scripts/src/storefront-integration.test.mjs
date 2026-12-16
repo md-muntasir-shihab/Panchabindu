@@ -385,6 +385,153 @@ test('wishlist reload, cart undo, guest COD, persisted order, tracking and clean
   await tracked();
 });
 
+test('customer UI: register, sign back in, submit a review, buy a selected SKU and find the order', async t => {
+  const page = await shopper(t, chromium);
+  const email = 'juniper-browser@example.test';
+  const phone = '01700000082';
+  const password = `Test-${randomUUID()}-9`;
+  const submit = async (endpoint, button) => {
+    const [response] = await Promise.all([
+      page.waitForResponse(r => new URL(r.url()).pathname === endpoint && r.request().method() === 'POST'),
+      button.click(),
+    ]);
+    assert.ok(response.ok(), `${endpoint}: ${response.status()}`);
+    return response.json();
+  };
+  const main = page.getByRole('main');
+  const logout = main.getByRole('button', { name: /log out/i });
+  await page.goto('/account?tab=orders');
+  const prompt = page.getByRole('dialog', { name: /create your account/i });
+  await prompt.getByRole('button', { name: /create account/i }).click();
+  await page.getByLabel('Email address *').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('Phone number (optional)').fill(phone);
+  const authSubmit = main.locator('form:has(#account-login-identifier) button[type="submit"]');
+  assert.ok((await submit(account, authSubmit)).success);
+  await logout.waitFor();
+  assert.ok((await submit(account, logout)).success);
+  await prompt.getByRole('button', { name: /sign in/i }).click();
+  await page.getByLabel('Phone Number or Email').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  assert.ok((await submit(account, authSubmit)).success);
+  await logout.waitFor();
+  await page.goto(`/product/${product.slug}`);
+  const write = main.getByRole('button', { name: /write a review/i });
+  await write.waitFor();
+  const decline = page.getByRole('button', { name: 'No, thanks' });
+  if (await decline.isVisible()) await decline.click();
+  await write.click();
+  const sheet = page.getByRole('dialog').filter({ has: page.locator('textarea') });
+  await sheet.getByLabel(/your name/i).fill('Fixture Customer');
+  await sheet.getByLabel(/mobile number/i).fill(phone);
+  await sheet.getByRole('button', { name: '4', exact: true }).click();
+  await sheet.getByPlaceholder(/share your experience/i).fill('A synthetic customer review.');
+  const { review } = await submit('/api/reviews', sheet.getByRole('button', { name: /submit review/i }));
+  assert.equal(review.rating, 4);
+  await page.getByText(/review submitted/i).waitFor();
+  const queue = (await workspace()).phase6Overview.moderatedReviews;
+  assert.ok(queue.some(r => r.reviewId === review.id && r.moderationStatus === 'pending'));
+  const buy = main.getByRole('button', { name: /buy now/i });
+  await main.getByRole('button', { name: /^S\s*\(/i }).click();
+  assert.equal(await buy.isDisabled(), true);
+  await main.getByRole('button', { name: /^M\s*\(/i }).click();
+  await main.getByRole('button', { name: /increase quantity/i }).click();
+  await main.getByRole('button', { name: /decrease quantity/i }).click();
+  await buy.click();
+  await page.getByLabel(/full name/i).fill('Fixture Customer');
+  await page.waitForFunction(() => document.querySelector('main input[type=tel]')?.value.length >= 11);
+  await page.getByLabel(/email \(optional\)/i).fill(email);
+  await page.locator('#checkout-district').selectOption('47');
+  await page.locator('#checkout-upazila').selectOption({ index: 1 });
+  await page.getByLabel(/street address/i).fill('House 10 Fixture Lane');
+  await page.getByLabel(/nearby landmark/i).fill('Test Park');
+  await page.getByLabel(/delivery note/i).fill('Synthetic note');
+  const postal = main.getByRole('button', { name: /Bangladesh Post Office/i });
+  const courier = main.getByRole('button', { name: /Courier Home Delivery/i });
+  await postal.click();
+  assert.equal(await postal.getAttribute('aria-pressed'), 'true');
+  await courier.click();
+  assert.equal(await courier.getAttribute('aria-pressed'), 'true');
+  const promo = page.getByLabel(/promo code/i);
+  await promo.fill('EID10');
+  const apply = main.getByRole('button', { name: /^apply$/i });
+  assert.equal((await submit('/api/promo/validate', apply)).discountPoisha, 6600);
+  await main.getByText(/-৳\s*66/).first().waitFor();
+  await main.getByRole('button', { name: /^remove$/i }).click();
+  assert.equal(await promo.inputValue(), '');
+  const { order } = await submit('/api/orders', page.locator('button.checkout-confirm:visible').first());
+  assert.equal(order.items[0].publicSku, 'JUNIPER-M');
+  assert.equal(order.subtotalPoisha, 66000);
+  assert.equal(order.discountPoisha, 0);
+  assert.ok(persisted().orders.some(o => o.orderNo === order.orderNo && o.customerId && o.customerNote === 'Synthetic note'));
+  await page.waitForFunction(() => location.pathname.startsWith('/order-tracking/'));
+  await page.goto('/account?tab=orders');
+  const searchHistory = page.getByRole('searchbox', { name: /search order history/i });
+  await searchHistory.fill('no-match');
+  await page.waitForFunction(no => !document.querySelector('main')?.innerText.includes(no), order.orderNo);
+  await searchHistory.fill(order.orderNo);
+  await page.waitForFunction(no => document.querySelector('main')?.innerText.includes(no), order.orderNo);
+  const [download, invoiceResponse] = await Promise.all([
+    page.waitForEvent('download'),
+    page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/invoice')),
+    main.getByRole('button', { name: /download invoice/i }).click(),
+  ]);
+  assert.equal(invoiceResponse.status(), 200);
+  assert.match(invoiceResponse.headers()['cache-control'], /no-store/);
+  assert.equal(await download.failure(), null);
+  const downloaded = readFileSync(await download.path());
+  assert.ok(downloaded.length > 500 && downloaded.subarray(0, 5).toString() === '%PDF-');
+  await download.delete();
+  await main.getByRole('link', { name: /track & details/i }).click();
+  await page.waitForFunction(no => location.pathname.startsWith('/order-tracking/') &&
+    document.querySelector('main')?.innerText.includes(no), order.orderNo);
+});
+
+test('failure injection: header logout never reports a failed revocation as success', async t => {
+  const page = await shopper(t, chromium);
+  const response = await page.request.post('/api/account/orders', {
+    headers: { Origin: server.baseUrl },
+    data: { action: 'register', email: 'logout@example.test', password: `Test-${randomUUID()}-9` },
+  });
+  assert.equal(response.status(), 200);
+  await page.goto('/shop');
+  await page.locator('header').getByRole('button', { name: /account/i }).click();
+  const logout = page.getByRole('menuitem', { name: /log out/i });
+  await logout.waitFor();
+  await page.route('**/api/account/orders', route => route.request().method() === 'POST'
+    ? route.fulfill({ status: 503, json: { success: false } }) : route.continue());
+  await logout.click();
+  await page.getByRole('alert').filter({ hasText: /sign out|log out/i }).waitFor({ timeout: 6000 });
+  assert.equal(new URL(page.url()).pathname, '/shop');
+  assert.equal((await (await page.request.get(account)).json()).authenticated, true);
+  await page.unroute('**/api/account/orders');
+  await logout.click();
+  await page.waitForURL('**/account');
+  assert.equal((await (await page.request.get(account)).json()).authenticated, false);
+});
+
+test('contact form submits to the unread admin queue and clears on success', async t => {
+  const page = await shopper(t, chromium, 390);
+  await page.goto('/contact');
+  const name = page.getByLabel('Your Name', { exact: false });
+  await name.waitFor();
+  const decline = page.getByRole('button', { name: 'No, thanks' });
+  if (await decline.isVisible()) await decline.click();
+  await name.fill('Test Visitor');
+  await page.getByLabel(/phone number/i).fill('01700000079');
+  await page.getByLabel('Subject').fill('Juniper question');
+  const message = 'Can I order the medium shirt?';
+  await page.getByLabel(/your message/i).fill(message);
+  const [reply] = await Promise.all([
+    page.waitForResponse(r => new URL(r.url()).pathname === '/api/storefront/inquiry' && r.request().method() === 'POST'),
+    page.getByRole('button', { name: /send message/i }).click(),
+  ]);
+  assert.ok(reply.ok() && (await reply.json()).success);
+  await page.getByText('Your message has been received.').waitFor();
+  assert.equal(await name.inputValue(), '');
+  assert.equal((await workspace()).inquiries.filter(i => i.message === message && i.status === 'unread').length, 1);
+});
+
 test('admin settings and publication round trip; contact reaches admin inbox', async t => {
   const page = await shopper(t, chromium);
   const update = async body => {
@@ -438,6 +585,27 @@ test('admin settings and publication round trip; contact reaches admin inbox', a
 });
 
 if (process.env.PB_STOREFRONT_MATRIX === '1') {
+  test('failure injection: unlinked background program leaves a usable CSS-only storefront', async t => {
+    const page = await shopper(t, chromium);
+    await page.addInitScript(() => {
+      const prototype = WebGL2RenderingContext.prototype;
+      const read = prototype.getProgramParameter;
+      prototype.getProgramParameter = function (program, parameter) {
+        if (parameter === this.LINK_STATUS) {
+          window.failedLinkObserved = true;
+          return false;
+        }
+        return read.call(this, program, parameter);
+      };
+    });
+    await page.goto('/shop');
+    await page.getByRole('article').first().waitFor();
+    await page.waitForFunction(() => window.failedLinkObserved);
+    await page.locator('.storefront-wave-background canvas').waitFor({ state: 'detached', timeout: 5000 });
+    await page.getByRole('article').getByRole('button', { name: /add to cart/i, disabled: false }).first().click();
+    await page.getByRole('dialog').locator('a[href="/checkout"]').waitFor();
+  });
+
   test('REG-091: navigate a clamped result page, Bangla search and category budget reset', async t => {
     const page = await shopper(t, chromium, 1440);
     const category = (await workspace()).categories.find(c => c.id === input.categoryId);

@@ -10,11 +10,39 @@ import {
 } from '../../artifacts/panchabindu/src/lib/admin/money-input';
 import { buildCashflowPipeline } from '../../artifacts/panchabindu/src/lib/admin/finance-analytics';
 import { parseRateTakaToPoisha } from '../../artifacts/panchabindu/src/components/admin/courier-receivables';
-import { calculateCartFreeDeliveryProgress } from '../../artifacts/panchabindu/src/store/use-cart-store';
+import { calculateCartFreeDeliveryProgress, useCartStoreBase } from '../../artifacts/panchabindu/src/store/use-cart-store';
 import { parseTaka as parseVendorTaka } from '../../artifacts/panchabindu/src/components/vendor/vendor-tabs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+
+test('storefront cart uses current stock and price on duplicate adds, rejects invalid units and caps quantities', () => {
+  const cart = useCartStoreBase.getState();
+  const item = {
+    productId: 'shirt', variantId: 'shirt-m', slug: 'shirt', publicSku: 'SHIRT-M',
+    nameEn: 'Shirt', nameBn: 'শার্ট', variantTitleBn: 'এম', variantTitleEn: 'M',
+    unitSalePricePoisha: 66000, compareAtPricePoisha: null, imageUrl: null,
+    maxStockAvailable: 150, weightGrams: 325, isFreeDeliveryProduct: false,
+  };
+  try {
+    cart.addItem({ ...item, maxStockAvailable: 0 });
+    for (const qty of [0, -1, 1.5, NaN, Infinity]) cart.addItem(item, qty);
+    assert.equal(cart.getTotalCount(), 0);
+    cart.addItem(item, 105);
+    assert.equal(cart.getTotalCount(), 100);
+    cart.updateQuantity(item.variantId, 120);
+    assert.equal(cart.getTotalCount(), 100);
+    cart.addItem({ ...item, maxStockAvailable: 2, unitSalePricePoisha: 67250 });
+    cart.updateQuantity(item.variantId, 3);
+    cart.updateQuantity(item.variantId, NaN);
+    assert.equal(cart.getTotalCount(), 2);
+    assert.equal(cart.getSubtotalPoisha(), 134500);
+    assert.equal(useCartStoreBase.getState().items.length, 1);
+  } finally {
+    cart.clearCart();
+    cart.setDrawerOpen(false);
+  }
+});
 
 test('REG-064: ForgotPasswordForm is never nested inside a login <form>', () => {
   for (const rel of [
