@@ -11,6 +11,12 @@ export interface OwnerDelivery {
   id: string; signalId: string; event: OwnerEvent | 'test'; channel: 'push' | 'email'; target: string; from?: string;
   at: string; status: DeliveryState; attempts: number; nextAt: number; claim?: string; providerId?: string; firstAttemptAt?: number;
   code?: string; retryable?: boolean; providerAt?: number; providerEventIds?: string[];
+  primaryProvider?: 'resend' | 'brevo';
+  providerUsed?: 'resend' | 'brevo' | null;
+  fallbackUsed?: boolean;
+  primaryFailedReason?: string | null;
+  attemptTraces?: import('./email-router').EmailAttemptTrace[];
+  testProvider?: 'auto' | 'resend' | 'brevo';
 }
 export interface OwnerNotificationStore {
   version: 1;
@@ -53,13 +59,13 @@ export function pruneOwnerHistory(store: OwnerNotificationStore, now: number): v
     if (!Object.keys(reads).length) delete store.reads[user];
   }
 }
-export function enqueueOwnerSignal(store: OwnerNotificationStore, input: { event: OwnerSignal['event']; key?: string; ref?: string; detail?: string; test?: { channel: 'email' | 'push'; target: string } }, now = Date.now()): boolean {
+export function enqueueOwnerSignal(store: OwnerNotificationStore, input: { event: OwnerSignal['event']; key?: string; ref?: string; detail?: string; test?: { channel: 'email' | 'push'; target: string; provider?: 'auto' | 'resend' | 'brevo' } }, now = Date.now()): boolean {
   const { settings } = store;
   if (!input.test && (!settings.enabled || input.event === 'test' || !settings.events[input.event])) return false;
   const id = input.key ? digest(`${input.event}:${input.key}`) : randomUUID();
   if (input.key && store.signals.some(row => row.id === id)) return false;
-  const sends: Array<{ channel: 'email' | 'push'; target: string }> = [];
-  if (input.test) sends.push(input.test);
+  const sends: Array<{ channel: 'email' | 'push'; target: string; testProvider?: 'auto' | 'resend' | 'brevo' }> = [];
+  if (input.test) sends.push({ channel: input.test.channel, target: input.test.target, testProvider: input.test.provider });
   else {
     if (settings.channels.email && settings.fromEmail) for (const target of new Set([settings.ownerEmail, ...settings.recipients].filter(Boolean))) sends.push({ channel: 'email', target });
     if (settings.channels.push) for (const { id: target } of store.devices) sends.push({ channel: 'push', target });
@@ -123,6 +129,14 @@ export function captureOwnerChanges(before: Docs, after: Docs, dirty: ReadonlySe
     }
   });
   diff(erp, 'inquiries', 'id', (i, prev) => { if (str(i, 'priority') === 'high' && str(prev ?? {}, 'priority') !== 'high') emit('important_inquiry'); });
+  diff(erp, 'abandonedCarts', 'updatedAt', (c, prev) => {
+    if (!prev) {
+      const itemsCount = Array.isArray(c.items) ? c.items.length : 0;
+      const subtotal = num(c, 'subtotalPoisha');
+      const totalLabel = Number.isFinite(subtotal) ? `BDT ${(subtotal / 100).toFixed(0)}` : 'unknown';
+      emit('abandoned_cart', digest(`${str(c, 'updatedAt')}:${itemsCount}:${totalLabel}`), undefined, `${itemsCount} item(s) · ${totalLabel}`);
+    }
+  });
   diff(erp, 'products', 'productId', (p, prev) => {
     if (str(p, 'status') !== 'active') return;
     const classify = (v: Row, product: Row) => num(v, 'stockAvailable') <= 0 ? 'out_of_stock' : num(v, 'stockAvailable') <= num(product, 'lowStockThreshold') ? 'low_stock' : null;

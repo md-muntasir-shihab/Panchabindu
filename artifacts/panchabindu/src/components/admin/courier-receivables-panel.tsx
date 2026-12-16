@@ -17,6 +17,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
+import { focusTargetAttr } from './admin-deep-link';
 import type {
   CourierClaimRecord,
   CourierRemittanceLedgerRecord,
@@ -1573,7 +1574,11 @@ export function CourierReceivablesPanel({
             {claims
               .filter((c) => selectedProvider === 'all' || c.courierProvider === selectedProvider)
               .map((c, i) => (
-                <li key={`${c.claimId}-${i}`} className="border border-border p-2 rounded text-xs">
+                <li
+                  key={`${c.claimId}-${i}`}
+                  data-focus-target={c.claimId ? focusTargetAttr('courier_claim', c.claimId) : undefined}
+                  className="border border-border p-2 rounded text-xs"
+                >
                   <span>
                     {providerLabel(c.courierProvider || 'unassigned', bn)} · {c.orderNo || '—'} · {c.claimId || '—'}
                   </span>

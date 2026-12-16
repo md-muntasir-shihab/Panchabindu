@@ -23,7 +23,7 @@ test('install event is captured, used once, and confirmed installations suppress
     event.prompt = async () => { prompted++; };
     event.userChoice = Promise.resolve({ outcome: 'accepted' });
     win.dispatchEvent(event);
-    assert.equal(event.defaultPrevented, true);
+    assert.equal(event.defaultPrevented, false);
     assert.equal(pwa.getInstallPrompt(), event);
     assert.equal(await pwa.requestAppInstall(), true);
     assert.equal(prompted, 1);

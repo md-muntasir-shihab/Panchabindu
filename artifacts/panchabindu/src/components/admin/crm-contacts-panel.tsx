@@ -42,6 +42,7 @@ export interface CrmContactsPanelProps {
   locale: 'bn' | 'en';
   isSuperAdmin: boolean;
   openPendingCarts?: boolean;
+  openPendingCartsNonce?: number;
   customers360: Customer360ProfileDTO[];
   orders: ContactOrder[];
   inquiries: CustomerInquiryRecord[];
@@ -73,6 +74,7 @@ export function CrmContactsPanel({
   locale,
   isSuperAdmin,
   openPendingCarts = false,
+  openPendingCartsNonce = 0,
   customers360,
   orders,
   inquiries,
@@ -98,6 +100,13 @@ export function CrmContactsPanel({
   const [sortBy, setSortBy] = React.useState<SortOption>('recent');
   const [directoryPage, setDirectoryPage] = React.useState<number>(1);
   const [cartFilter, setCartFilter] = React.useState<'all' | 'pending' | 'recovered'>(openPendingCarts ? 'pending' : 'all');
+
+  React.useEffect(() => {
+    if (openPendingCartsNonce > 0 || openPendingCarts) {
+      setSubTab('abandoned');
+      setCartFilter('pending');
+    }
+  }, [openPendingCartsNonce, openPendingCarts]);
   const [blacklistSearch, setBlacklistSearch] = React.useState<string>('');
   const [selectedPhone, setSelectedPhone] = React.useState<string | null>(null);
   const [busyKey, setBusyKey] = React.useState<string | null>(null);

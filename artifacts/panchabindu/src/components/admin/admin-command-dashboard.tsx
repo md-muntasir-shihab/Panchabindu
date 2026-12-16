@@ -22,17 +22,32 @@ type Queue = Exclude<OrderQueueFilter, 'ALL' | 'MISSING_COURIER' | 'HIGH_RISK' |
 
 export type DashboardDestination =
   | { kind: 'orders'; date?: string; period?: { start: string; end: string } }
-  | { kind: 'order_record'; orderNo: string }
+  | { kind: 'order_record'; orderNo: string; focusTab?: 'top' | 'payment' | 'courier' }
+  | { kind: 'product_record'; productId: string; variantId?: string }
+  | { kind: 'vendor_record'; vendorId: string }
   | { kind: 'executive_module'; module: 'analytics' | 'courier' | 'vendor' | 'customers' | 'notifications' | 'security' }
   | { kind: 'queue'; queue: Queue }
-  | { kind: 'catalog'; view: 'stock' | 'low_stock' | 'out_of_stock' | 'reviews' }
-  | { kind: 'inbox' }
+  | { kind: 'catalog'; view: 'stock' | 'low_stock' | 'out_of_stock' | 'reviews' | 'drafts'; productId?: string; variantId?: string }
+  | { kind: 'inbox'; inquiryId?: string; supportTicketId?: string; channel?: 'customer' | 'vendor' }
   | { kind: 'cart_recovery' }
-  | { kind: 'vendor_approvals'; filter?: 'all' | 'lots' | 'proposals' | 'profile_kyc' }
-  | { kind: 'vendor_payouts'; status: 'requested' | 'approved' | 'paid' }
+  | {
+      kind: 'vendor_approvals';
+      filter?: 'all' | 'lots' | 'proposals' | 'profile_kyc';
+      focusScope?: 'lot' | 'proposal' | 'kyc' | 'vendor_request';
+      focusId?: string;
+    }
+  | {
+      kind: 'vendor_payouts';
+      status: 'requested' | 'approved' | 'paid';
+      vendorId?: string;
+      payoutId?: string;
+      subTab?: 'register' | 'ledger';
+    }
+  | { kind: 'courier_claim'; claimId?: string; orderNo?: string }
+  | { kind: 'system_alert'; tab?: 'control_center' | 'phase5_readiness'; section?: 'operations' | 'email_logs'; emailLogId?: string }
   | { kind: 'finance'; view: 'pnl' | 'money_map' | 'expenses' };
 
-interface DashboardSnapshot {
+export interface DashboardSnapshot {
   orders?: ReadonlyArray<{ createdAt?: string; nextBestAction?: string }>;
   inquiries?: ReadonlyArray<{ status?: string }>;
   phase6Overview?: { abandonedCarts?: ReadonlyArray<{ isRecovered?: boolean }> } | null;

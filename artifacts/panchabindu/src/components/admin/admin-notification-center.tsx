@@ -20,7 +20,8 @@ import * as React from 'react';
 import { ArrowUpRight, Bell, CheckCheck } from 'lucide-react';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
 import { adminFetch } from '@/lib/admin/admin-fetch';
-import { ownerEvents, type OwnerInboxItem } from '../../../../../lib/owner-notification-contract.mjs';
+import { ownerEvents, type OwnerEvent, type OwnerInboxItem } from '../../../../../lib/owner-notification-contract.mjs';
+import type { DashboardDestination } from './admin-command-dashboard';
 
 export interface AdminNotificationItem {
   id: string;
@@ -39,6 +40,9 @@ export interface AdminNotificationItem {
   timestampEn: string;
   targetTab: string;
   targetQueue?: string;
+  deepLink?: DashboardDestination;
+  entityRef?: string;
+  ownerEvent?: OwnerEvent;
   severity: 'info' | 'warning' | 'danger';
 }
 
@@ -139,10 +143,95 @@ export function AdminNotificationCenter({
   }, [loadOwnerInbox]);
   const notifications = React.useMemo(() => {
     if (!ownerInboxEnabled || !ownerInbox.length) return legacyNotifications;
-    const events: AdminNotificationItem[] = ownerInbox.map(item => ({ id: `owner:${item.id}`, type: ['new_order', 'payment_received', 'payment_verified', 'payment_rejected', 'order_status', 'order_cancelled', 'return_requested', 'courier_problem'].includes(item.event) ? 'order_alert' : ['low_stock', 'out_of_stock'].includes(item.event) ? 'stock_alert' : ['vendor_application', 'payout_request', 'payout_payment'].includes(item.event) ? 'vendor_approval' : item.event === 'important_inquiry' ? 'crm_inbox' : 'system_alert', titleBn: ownerEvents[item.event][1], titleEn: ownerEvents[item.event][0],
-      descBn: [item.ref, item.detail].filter(Boolean).join(' · '), descEn: [item.ref, item.detail].filter(Boolean).join(' · '),
-      timestampBn: new Date(item.at).toLocaleString('bn-BD'), timestampEn: new Date(item.at).toLocaleString('en-GB'), targetTab: ['new_order', 'payment_received', 'payment_verified', 'payment_rejected', 'order_status', 'order_cancelled', 'return_requested'].includes(item.event) ? 'orders_grid' : item.event === 'courier_problem' ? 'courier_360' : ['low_stock', 'out_of_stock'].includes(item.event) ? 'product_studio' : ['vendor_application', 'payout_request', 'payout_payment'].includes(item.event) ? 'vendors' : item.event === 'important_inquiry' ? 'messaging_hub' : 'control_center',
-      severity: ['security_alert', 'financial_mismatch', 'system_failure'].includes(item.event) ? 'danger' : 'info' }));
+    const events: AdminNotificationItem[] = ownerInbox.map((item) => {
+      const isOrderEvent = [
+        'new_order',
+        'payment_received',
+        'payment_verified',
+        'payment_rejected',
+        'order_status',
+        'order_cancelled',
+        'return_requested',
+      ].includes(item.event);
+      const isStockEvent = item.event === 'low_stock' || item.event === 'out_of_stock';
+      const isVendorEvent = [
+        'vendor_application',
+        'payout_request',
+        'payout_payment',
+      ].includes(item.event);
+
+      let deepLink: DashboardDestination | undefined;
+      if (isOrderEvent) {
+        deepLink = item.ref
+          ? {
+              kind: 'order_record',
+              orderNo: item.ref,
+              focusTab: item.event.startsWith('payment_') ? 'payment' : 'top',
+            }
+          : { kind: 'orders' };
+      } else if (item.event === 'courier_problem') {
+        deepLink = item.ref
+          ? { kind: 'order_record', orderNo: item.ref, focusTab: 'courier' }
+          : { kind: 'executive_module', module: 'courier' };
+      } else if (isStockEvent) {
+        deepLink = {
+          kind: 'catalog',
+          view: item.event === 'out_of_stock' ? 'out_of_stock' : 'low_stock',
+        };
+      } else if (item.event === 'vendor_application') {
+        deepLink = { kind: 'vendor_approvals', filter: 'profile_kyc' };
+      } else if (item.event === 'payout_request' || item.event === 'payout_payment') {
+        deepLink = {
+          kind: 'vendor_payouts',
+          status: item.event === 'payout_payment' ? 'paid' : 'requested',
+        };
+      } else if (item.event === 'important_inquiry') {
+        deepLink = { kind: 'inbox', channel: 'customer', inquiryId: item.ref || undefined };
+      } else if (item.event === 'security_alert') {
+        deepLink = { kind: 'executive_module', module: 'security' };
+      } else if (item.event === 'system_failure') {
+        deepLink = { kind: 'system_alert', tab: 'control_center', section: 'operations' };
+      }
+
+      return {
+        id: `owner:${item.id}`,
+        type:
+          isOrderEvent || item.event === 'courier_problem'
+            ? 'order_alert'
+            : isStockEvent
+            ? 'stock_alert'
+            : isVendorEvent
+            ? 'vendor_approval'
+            : item.event === 'important_inquiry'
+            ? 'crm_inbox'
+            : 'system_alert',
+        titleBn: ownerEvents[item.event][1],
+        titleEn: ownerEvents[item.event][0],
+        descBn: [item.ref, item.detail].filter(Boolean).join(' · '),
+        descEn: [item.ref, item.detail].filter(Boolean).join(' · '),
+        timestampBn: new Date(item.at).toLocaleString('bn-BD'),
+        timestampEn: new Date(item.at).toLocaleString('en-GB'),
+        targetTab: isOrderEvent
+          ? 'orders_grid'
+          : item.event === 'courier_problem'
+          ? 'courier_360'
+          : isStockEvent
+          ? 'product_studio'
+          : isVendorEvent
+          ? 'vendors'
+          : item.event === 'important_inquiry'
+          ? 'messaging_hub'
+          : item.event === 'financial_mismatch'
+          ? 'dashboard'
+          : 'control_center',
+        deepLink,
+        entityRef: item.ref,
+        ownerEvent: item.event,
+        severity: ['security_alert', 'financial_mismatch', 'system_failure'].includes(item.event)
+          ? 'danger'
+          : 'info',
+      };
+    });
     return [...events, ...legacyNotifications];
   }, [legacyNotifications, ownerInbox, ownerInboxEnabled]);
 

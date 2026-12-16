@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
 import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
+import { focusTargetAttr } from './admin-deep-link';
 import { CatalogImportPanel } from './catalog-import-panel';
 import { CatalogIntakePanel } from '@/components/shared/catalog-intake-panel';
 import { WeightUnitInput } from '@/components/shared/weight-unit-input';
@@ -85,6 +86,12 @@ interface ProductStudioPanelProps {
   locale?: 'bn' | 'en';
   initialTab?: StudioTab;
   initialStockAlertFilter?: boolean;
+  initialStockMode?: 'low_stock' | 'out_of_stock';
+  initialStatusFilter?: 'draft' | 'published' | 'archived';
+  focusedProductId?: string | null;
+  focusedVariantId?: string | null;
+  deepLinkNonce?: number;
+  onConsumeDeepLink?: () => void;
 }
 
 interface VariantFormData {
@@ -168,6 +175,12 @@ export function ProductManagementStudioPanel({
   locale: propLocale,
   initialTab = 'overview',
   initialStockAlertFilter = false,
+  initialStockMode,
+  initialStatusFilter,
+  focusedProductId = null,
+  focusedVariantId = null,
+  deepLinkNonce = 0,
+  onConsumeDeepLink,
 }: ProductStudioPanelProps) {
   const idPrefix = useId();
   const storeLocale = useLocaleStore((s) => s.adminLocale);
@@ -183,8 +196,14 @@ export function ProductManagementStudioPanel({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
   const [selectedVendorFilter, setSelectedVendorFilter] = useState<string>('all');
-  const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('all');
+  const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>(initialStatusFilter ?? 'all');
   const [stockAlertFilter, setStockAlertFilter] = useState(initialStockAlertFilter);
+  const [stockModeFilter, setStockModeFilter] = useState<'all' | 'low_stock' | 'out_of_stock'>(
+    initialStockMode ?? 'all'
+  );
+  const handledDeepLinkRef = useRef<string>('');
+  const consumeDeepLinkRef = useRef(onConsumeDeepLink);
+  consumeDeepLinkRef.current = onConsumeDeepLink;
 
   // Feedback banner
   const [feedbackMsg, setFeedbackMsg] = useState<{
@@ -297,7 +316,9 @@ export function ProductManagementStudioPanel({
     Boolean(searchQuery.trim()) ||
     selectedCategoryFilter !== 'all' ||
     selectedVendorFilter !== 'all' ||
-    selectedStatusFilter !== 'all' || stockAlertFilter;
+    selectedStatusFilter !== 'all' ||
+    stockAlertFilter ||
+    stockModeFilter !== 'all';
 
   const clearFilters = () => {
     setSearchQuery('');
@@ -305,6 +326,7 @@ export function ProductManagementStudioPanel({
     setSelectedVendorFilter('all');
     setSelectedStatusFilter('all');
     setStockAlertFilter(false);
+    setStockModeFilter('all');
   };
 
   // Filtered Products
@@ -313,7 +335,16 @@ export function ProductManagementStudioPanel({
       if (selectedCategoryFilter !== 'all' && p.categoryId !== selectedCategoryFilter) return false;
       if (selectedVendorFilter !== 'all' && p.vendorId !== selectedVendorFilter) return false;
       if (selectedStatusFilter !== 'all' && p.status !== selectedStatusFilter) return false;
-      if (stockAlertFilter && !countStockAlerts([p])) return false;
+      if (stockModeFilter === 'out_of_stock') {
+        const hasOut = p.variants.some((v) => v.stockAvailable <= 0);
+        if (!hasOut) return false;
+      } else if (stockModeFilter === 'low_stock') {
+        const threshold = p.lowStockThreshold ?? 5;
+        const hasLow = p.variants.some((v) => v.stockAvailable > 0 && v.stockAvailable <= threshold);
+        if (!hasLow) return false;
+      } else if (stockAlertFilter && !countStockAlerts([p])) {
+        return false;
+      }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const matchName = p.nameBn.toLowerCase().includes(q) || p.nameEn.toLowerCase().includes(q);
@@ -326,7 +357,7 @@ export function ProductManagementStudioPanel({
       }
       return true;
     });
-  }, [products, selectedCategoryFilter, selectedVendorFilter, selectedStatusFilter, searchQuery, stockAlertFilter]);
+  }, [products, selectedCategoryFilter, selectedVendorFilter, selectedStatusFilter, searchQuery, stockAlertFilter, stockModeFilter]);
 
   // Storefront coverage at a glance: a draft product simply never reaches /api/storefront.
   const storefrontVisibilitySummary = useMemo(() => {
@@ -649,6 +680,43 @@ export function ProductManagementStudioPanel({
     });
     setIsEditorOpen(true);
   };
+
+  const handleEditProductRef = useRef(handleEditProduct);
+  handleEditProductRef.current = handleEditProduct;
+  const productsRef = useRef(products);
+  productsRef.current = products;
+
+  useEffect(() => {
+    const token = `${deepLinkNonce}:${initialTab}:${initialStockAlertFilter}:${initialStockMode ?? ''}:${initialStatusFilter ?? ''}:${focusedProductId ?? ''}:${focusedVariantId ?? ''}`;
+    if (deepLinkNonce === 0 && !focusedProductId) return;
+    if (handledDeepLinkRef.current === token) return;
+
+    if (initialTab) setActiveTab(initialTab);
+    setStockAlertFilter(initialStockAlertFilter);
+    setStockModeFilter(initialStockMode ?? 'all');
+    setSelectedStatusFilter(initialStatusFilter ?? 'all');
+
+    if (focusedProductId) {
+      const target = productsRef.current.find((item) => item.productId === focusedProductId);
+      if (target) {
+        handledDeepLinkRef.current = token;
+        setActiveTab('products');
+        handleEditProductRef.current(target);
+        consumeDeepLinkRef.current?.();
+      }
+    } else {
+      handledDeepLinkRef.current = token;
+    }
+  }, [
+    deepLinkNonce,
+    initialTab,
+    initialStockAlertFilter,
+    initialStockMode,
+    initialStatusFilter,
+    focusedProductId,
+    focusedVariantId,
+    products.length,
+  ]);
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1407,7 +1475,11 @@ export function ProductManagementStudioPanel({
                         : 'bg-success/10 text-success-ink border-success/35';
 
                     return (
-                      <tr key={p.productId} className="align-top transition-colors">
+                      <tr
+                        key={p.productId}
+                        data-focus-target={p.productId ? focusTargetAttr('product', p.productId) : undefined}
+                        className="align-top transition-colors"
+                      >
                         {/* Product identity */}
                         <td className="p-3 min-w-[230px]">
                           <div className="flex items-start gap-3">
@@ -2298,6 +2370,7 @@ export function ProductManagementStudioPanel({
                     return (
                       <div
                         key={variant.variantId ?? `new-${vIdx}`}
+                        data-focus-target={variant.variantId ? focusTargetAttr('variant', variant.variantId) : undefined}
                         className={VARIANT_CARD_CLASS}
                       >
                         <div className="flex items-center justify-between pb-2 border-b border-border">

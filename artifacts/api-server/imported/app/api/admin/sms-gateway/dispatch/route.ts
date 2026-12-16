@@ -3,11 +3,18 @@ import { z } from 'zod';
 import { ApiRequest } from '@/src/lib/http';
 import { withRuntimePersistence } from '@/src/lib/db/runtime-persistence';
 import { getActorSecurityContext } from '@/src/lib/admin/phase4a-service';
-import { readPhase4CStore } from '@/src/lib/admin/phase4c-service';
+import { readIntegrationSecret, readPhase4CStore } from '@/src/lib/admin/phase4c-service';
 import { canAccessAdminWorkspace } from '@/src/types/permissions';
-import { extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf, checkRateLimit, decryptSecretAtRest } from '@/src/lib/security/crypto-session';
-import { claimQueuedSms, recordSmsAttempt, cancelClaimBeforeSend } from '@/src/lib/notifications/android-sms-outbox';
-import { enqueueGatewaySms } from '@/src/lib/notifications/android-sms-gateway';
+import { extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf, checkRateLimit } from '@/src/lib/security/crypto-session';
+import { claimQueuedSms, recordRoutedSmsAttempt, cancelClaimBeforeSend } from '@/src/lib/notifications/android-sms-outbox';
+import {
+  decodeAndroidGatewayCredentials,
+  getSmsRoutingSettings,
+  hasAnyReadySmsChannel,
+  maskPhoneForLog,
+  recordSmsDeliveryLog,
+  sendRoutedSms,
+} from '@/src/lib/notifications/sms-router';
 
 const schema = z.object({ id: z.string().uuid() }).strict();
 const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
@@ -16,13 +23,7 @@ function authorized(req: ApiRequest) {
   const actor = session && session.purpose !== 'enrollment' ? getActorSecurityContext(session.userId) : null;
   return session && actor && session.roleSlug === actor.roleSlug && actor.roleSlug === 'super_admin' && canAccessAdminWorkspace(actor) && verifyOriginAndCsrf(req, session).ok ? actor : null;
 }
-function decodeCredentials(encrypted: string) {
-  if (!encrypted.startsWith('enc:v1:')) throw new Error('SMS_INVALID_CREDENTIALS');
-  const value: unknown = JSON.parse(decryptSecretAtRest(encrypted));
-  const parsed = z.object({ username: z.string().min(1).max(128).regex(/^[^:\r\n]+$/), password: z.string().min(1).max(512).regex(/^[^\r\n]+$/) }).strict().safeParse(value);
-  if (!parsed.success) throw new Error('SMS_INVALID_CREDENTIALS');
-  return parsed.data;
-}
+
 export async function POST(req: ApiRequest): Promise<Response> {
   try {
     const raw = await req.text();
@@ -36,11 +37,23 @@ export async function POST(req: ApiRequest): Promise<Response> {
       if (!actor) throw new Error('SMS_FORBIDDEN');
       if (!checkRateLimit(`sms_dispatch:${actor.userId}`, 10, 60_000).allowed) throw new Error('SMS_RATE_LIMIT');
       const store = readPhase4CStore();
+      if (!hasAnyReadySmsChannel(store)) throw new Error('SMS_NOT_CONFIGURED');
       const encrypted = store.smsGatewayCredentials?.encrypted;
-      if (!encrypted) throw new Error('SMS_NOT_CONFIGURED');
-      const credentials = decodeCredentials(encrypted);
+      const androidCredentials = decodeAndroidGatewayCredentials(encrypted);
+      const routing = getSmsRoutingSettings(store);
+      const httpApiKey = readIntegrationSecret('HTTP_SMS_API_KEY');
+      const outboxRow = store.smsGatewayOutbox?.find((item) => item.id === id);
       const message = claimQueuedSms(actor, id);
-      return { actor, credentials, message, encrypted };
+      return {
+        actor,
+        routing,
+        androidCredentials,
+        httpApiKey,
+        message,
+        encrypted,
+        orderNo: outboxRow?.orderNo ?? 'MANUAL',
+        eventKey: outboxRow?.eventKey ?? 'MANUAL_SMS',
+      };
     });
     // A second committed check catches revocation/kill-switch changes before sending.
     const ready = await withRuntimePersistence(() => {
@@ -51,9 +64,34 @@ export async function POST(req: ApiRequest): Promise<Response> {
       return permitted;
     });
     if (!ready) return Response.json({ success: false, code: 'SMS_STOPPED_BEFORE_SEND' }, { status: 409, headers });
-    const result = await enqueueGatewaySms(claim.credentials, claim.message);
+    const result = await sendRoutedSms({
+      message: claim.message,
+      routing: claim.routing,
+      androidCredentials: claim.androidCredentials,
+      httpApiKey: claim.httpApiKey,
+    });
     try {
-      const message = await withRuntimePersistence(() => recordSmsAttempt(claim.actor, id, result));
+      const message = await withRuntimePersistence(() => {
+        const meta = recordRoutedSmsAttempt(claim.actor, id, result);
+        recordSmsDeliveryLog(
+          {
+            outboxId: id,
+            orderNo: claim.orderNo,
+            eventKey: claim.eventKey,
+            recipientMasked: maskPhoneForLog(claim.message.phone),
+            primaryChannel: result.primaryChannel,
+            channelUsed: result.channelUsed,
+            fallbackUsed: result.fallbackUsed,
+            primaryFailedReason: result.primaryFailedReason,
+            status: result.status,
+            providerMessageId: result.providerMessageId ?? null,
+            errorEn: result.ok ? null : result.errorEn ?? 'SMS dispatch failed.',
+            attempts: result.attempts,
+          },
+          claim.actor
+        );
+        return meta;
+      });
       return Response.json({ success: true, message }, { headers });
     } catch {
       // The external request may have succeeded: NEVER retry automatically.

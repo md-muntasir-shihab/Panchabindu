@@ -63,7 +63,6 @@ import {
 import { useWishlistStore } from '@/store/use-wishlist-store';
 import { Button, EmptyState } from '../ui/primitives';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
-import { AppInstallPrompt } from './app-install-prompt';
 import { StorefrontFooter } from './storefront-footer';
 
 export interface StorefrontShellProps {
@@ -74,7 +73,6 @@ export interface StorefrontShellProps {
   onSearchChange?: (query: string) => void;
   activeCategorySlug?: string | null;
   onSelectCategory?: (slug: string | null) => void;
-  hideInstallPrompt?: boolean;
   children: React.ReactNode;
 }
 
@@ -85,7 +83,6 @@ export function StorefrontShell({
   searchQuery: controlledQuery = '',
   onSearchChange: controlledSearchChange,
   onSelectCategory,
-  hideInstallPrompt = false,
   children,
 }: StorefrontShellProps) {
   const [pathname, navigate] = useLocation();
@@ -1046,8 +1043,6 @@ export function StorefrontShell({
           )}
         </div>
       </header>
-
-      {!hideInstallPrompt && <AppInstallPrompt locale={locale} siteSettings={siteSettings} />}
 
       {/* 3. Main Content */}
       <main className={`storefront-main flex-1 min-w-0 ${pathname === '/' ? 'storefront-home' : pathname === '/account' ? 'storefront-account' : 'storefront-inner'}`}><div className="storefront-wave-background" aria-hidden="true">

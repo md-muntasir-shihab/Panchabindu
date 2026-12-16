@@ -226,6 +226,13 @@ import { OrdersGridMinimal } from './orders-grid-minimal';
 import { OrderDetailsSheet } from './order-details-sheet';
 import { OrderPrintPreviewSheet } from './order-print-preview-sheet';
 import {
+  useEntityHighlight,
+  type FocusHighlight,
+  type FocusScope,
+} from './admin-deep-link';
+import type { LowStockQuickItem } from './dashboard-command-overview';
+import type { AdminNotificationItem } from './admin-notification-center';
+import {
   filterOrdersMinimal,
   findClientDuplicateBkashTrx,
   type OrderQueueFilter,
@@ -347,7 +354,12 @@ interface WorkspaceSnapshotResponse {
     adminEmail: string;
     fromEmail: string;
     events: Record<string, boolean>;
+    resendEnabled?: boolean;
+    brevoEnabled?: boolean;
+    primaryProvider?: 'resend' | 'brevo';
+    fallbackEnabled?: boolean;
     resendKeyConfigured: boolean;
+    brevoKeyConfigured?: boolean;
   } | null;
   notificationEmailLogs?: Array<{
     id: string;
@@ -357,6 +369,21 @@ interface WorkspaceSnapshotResponse {
     subject: string;
     status: 'sent' | 'failed';
     errorEn: string | null;
+    primaryProvider?: 'resend' | 'brevo';
+    providerUsed?: 'resend' | 'brevo' | null;
+    fallbackUsed?: boolean;
+    primaryFailedReason?: string | null;
+    messageId?: string | null;
+    attempts?: Array<{
+      provider: 'resend' | 'brevo';
+      role: 'primary' | 'fallback' | 'direct_test';
+      attemptedAt: string;
+      durationMs: number;
+      ok: boolean;
+      httpStatus?: number;
+      messageId?: string;
+      errorEn?: string;
+    }>;
     createdAt: string;
   }>;
   scheduledJobs?: ScheduledJobRecord[];
@@ -615,6 +642,26 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const [payoutsOpenCreateMode, setPayoutsOpenCreateMode] = React.useState<'request' | 'direct' | null>(null);
   const [messagingSubTab, setMessagingSubTab] = React.useState<MessagingHubSubTab>('customer');
   const [focusedInquiryId, setFocusedInquiryId] = React.useState<string | null>(null);
+  const [focusedSupportTicketId, setFocusedSupportTicketId] = React.useState<string | null>(null);
+  const [focusedProductId, setFocusedProductId] = React.useState<string | null>(null);
+  const [focusedVariantId, setFocusedVariantId] = React.useState<string | null>(null);
+  const [productStudioViewNonce, setProductStudioViewNonce] = React.useState<number>(0);
+  const [productStudioStockView, setProductStudioStockView] = React.useState<
+    'all' | 'stock' | 'low_stock' | 'out_of_stock' | 'drafts' | 'reviews'
+  >('all');
+  const [focusedCourierClaimId, setFocusedCourierClaimId] = React.useState<string | null>(null);
+  const [crmAbandonedNonce, setCrmAbandonedNonce] = React.useState<number>(0);
+  const [dashboardExpandSection, setDashboardExpandSection] = React.useState<
+    'reconciliation' | 'alerts' | null
+  >(null);
+  const [focusHighlight, setFocusHighlight] = React.useState<FocusHighlight | null>(null);
+  const triggerFocusHighlight = React.useCallback((scope: FocusScope, id: string) => {
+    if (!id) return;
+    setFocusHighlight({ scope, id, nonce: Date.now() });
+  }, []);
+  useEntityHighlight(focusHighlight, {
+    onSettled: () => setFocusHighlight(null),
+  });
   const [controlInitialSection, setControlInitialSection] = React.useState<'storefront' | 'operations'>('storefront');
   const [openNavGroups, setOpenNavGroups] = React.useState<string[]>(['overview', 'settings']);
   React.useEffect(() => {
@@ -687,25 +734,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
   const allNotifications = React.useMemo(() => {
     if (!snapshot) return [];
-    const list: Array<{
-      id: string;
-      type:
-        | 'vendor_approval'
-        | 'stock_alert'
-        | 'order_alert'
-        | 'address_alert'
-        | 'crm_inbox'
-        | 'system_alert';
-      titleBn: string;
-      titleEn: string;
-      descBn: string;
-      descEn: string;
-      timestampBn: string;
-      timestampEn: string;
-      targetTab: AdminTabKey;
-      targetQueue?: string;
-      severity: 'info' | 'warning' | 'danger';
-    }> = [];
+    const list: Array<
+      AdminNotificationItem & {
+        targetTab: AdminTabKey;
+      }
+    > = [];
 
     // 0. System, Security, Audit & Email Alerts
     if (snapshot.emergencyStopActive) {
@@ -719,24 +752,27 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         timestampBn: 'জরুরি',
         timestampEn: 'Critical',
         targetTab: 'control_center',
+        deepLink: { kind: 'system_alert', tab: 'control_center', section: 'operations' },
         severity: 'danger',
       });
     }
 
     if (
       snapshot.notificationEmailSettings?.enabled &&
-      !snapshot.notificationEmailSettings.resendKeyConfigured
+      !snapshot.notificationEmailSettings.resendKeyConfigured &&
+      !snapshot.notificationEmailSettings.brevoKeyConfigured
     ) {
       list.push({
         id: 'sys-resend-key-missing',
         type: 'system_alert',
-        titleBn: 'অ্যাডমিন ইমেইল অ্যালার্ট চালু, কিন্তু Resend API Key অনুপস্থিত',
-        titleEn: 'Order Email Alerts Enabled Without Resend API Key',
-        descBn: 'কন্ট্রোল সেন্টারে Resend API Key সেভ না করা পর্যন্ত ইমেইল যাবে না।',
-        descEn: 'Configure Resend API Key in Control Center so alerts can deliver.',
+        titleBn: 'অ্যাডমিন ইমেইল অ্যালার্ট চালু, কিন্তু কোনো Email API Key নেই',
+        titleEn: 'Order Email Alerts Enabled Without Email API Key',
+        descBn: 'কন্ট্রোল সেন্টারে Resend বা Brevo API Key সেভ না করা পর্যন্ত ইমেইল যাবে না।',
+        descEn: 'Configure a Resend or Brevo API Key in Control Center so alerts can deliver.',
         timestampBn: 'কনফিগ',
         timestampEn: 'Config',
         targetTab: 'control_center',
+        deepLink: { kind: 'system_alert', tab: 'control_center', section: 'operations' },
         severity: 'warning',
       });
     }
@@ -755,6 +791,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           timestampBn: 'ইমেইল ব্যর্থ',
           timestampEn: 'Email Failed',
           targetTab: 'control_center',
+          deepLink: {
+            kind: 'system_alert',
+            tab: 'control_center',
+            section: 'email_logs',
+            emailLogId: emailLog.id,
+          },
           severity: 'warning',
         });
       }
@@ -774,6 +816,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         timestampBn: 'অডিট',
         timestampEn: 'Audit',
         targetTab: 'phase5_readiness',
+        deepLink: { kind: 'system_alert', tab: 'phase5_readiness' },
         severity: 'warning',
       });
     }
@@ -793,6 +836,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             timestampEn: 'Onboarding',
             targetTab: 'vendors',
             targetQueue: `VENDORS_ONBOARDING:${v.profile.vendorId}`,
+            deepLink: { kind: 'vendor_record', vendorId: v.profile.vendorId },
             severity: 'warning',
           });
         }
@@ -813,6 +857,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             timestampEn: 'Payout Request',
             targetTab: 'vendors',
             targetQueue: `PAYOUTS_REQUESTED:${pr.vendorId}`,
+            deepLink: {
+              kind: 'vendor_payouts',
+              status: 'requested',
+              vendorId: pr.vendorId,
+              payoutId: pr.payoutId,
+            },
             severity: 'warning',
           });
         } else if (pr.status === 'approved') {
@@ -827,6 +877,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             timestampEn: 'Ready to Pay',
             targetTab: 'vendors',
             targetQueue: `PAYOUTS_APPROVED:${pr.vendorId}`,
+            deepLink: {
+              kind: 'vendor_payouts',
+              status: 'approved',
+              vendorId: pr.vendorId,
+              payoutId: pr.payoutId,
+            },
             severity: 'info',
           });
         }
@@ -854,6 +910,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           timestampEn: 'Profile Request',
           targetTab: 'vendors',
           targetQueue: 'VENDORS_APPROVALS',
+          deepLink: {
+            kind: 'vendor_approvals',
+            filter: 'profile_kyc',
+            focusScope: 'vendor_request',
+            focusId: req.requestId,
+          },
           severity: 'warning',
         });
       }
@@ -872,6 +934,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           timestampEn: 'KYC Pending',
           targetTab: 'vendors',
           targetQueue: 'VENDORS_APPROVALS',
+          deepLink: {
+            kind: 'vendor_approvals',
+            filter: 'profile_kyc',
+            focusScope: 'kyc',
+            focusId: doc.documentId,
+          },
           severity: 'warning',
         });
       }
@@ -891,6 +959,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             timestampEn: 'Lot QC',
             targetTab: 'vendors',
             targetQueue: 'VENDORS_APPROVALS',
+            deepLink: {
+              kind: 'vendor_approvals',
+              filter: 'lots',
+              focusScope: 'lot',
+              focusId: lot.lotId,
+            },
             severity: 'warning',
           });
         }
@@ -911,6 +985,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             timestampEn: 'Price Proposal',
             targetTab: 'vendors',
             targetQueue: 'VENDORS_APPROVALS',
+            deepLink: {
+              kind: 'vendor_approvals',
+              filter: 'proposals',
+              focusScope: 'proposal',
+              focusId: prop.proposalId,
+            },
             severity: 'warning',
           });
         }
@@ -931,6 +1011,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             timestampEn: 'Reversal',
             targetTab: 'vendors',
             targetQueue: 'PAYOUTS_LEDGER',
+            deepLink: {
+              kind: 'vendor_payouts',
+              status: 'requested',
+              subTab: 'ledger',
+            },
             severity: 'danger',
           });
         }
@@ -951,6 +1036,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             timestampEn: st.lastSender === 'vendor' ? 'Reply Needed' : 'Open',
             targetTab: 'messaging_hub',
             targetQueue: 'VENDOR_SUPPORT_INBOX',
+            deepLink: {
+              kind: 'inbox',
+              channel: 'vendor',
+              supportTicketId: st.ticketId,
+            },
             severity: st.lastSender === 'vendor' ? 'warning' : 'info',
           });
         }
@@ -976,6 +1066,13 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 timestampBn: isOut ? 'স্টক শূন্য' : 'জরুরি',
                 timestampEn: isOut ? 'Out of Stock' : 'Urgent',
                 targetTab: 'product_studio',
+                deepLink: p.productId
+                  ? {
+                      kind: 'product_record',
+                      productId: p.productId,
+                      variantId: varItem.variantId,
+                    }
+                  : { kind: 'catalog', view: isOut ? 'out_of_stock' : 'low_stock' },
                 severity: 'danger',
               });
             }
@@ -993,6 +1090,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           timestampBn: 'ড্রাফট পণ্য',
           timestampEn: 'Draft Catalog',
           targetTab: 'product_studio',
+          deepLink: { kind: 'catalog', view: 'drafts' },
           severity: 'info',
         });
       }
@@ -1014,6 +1112,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           timestampBn: 'রিভিউ',
           timestampEn: 'Reviews',
           targetTab: 'product_studio',
+          deepLink: { kind: 'catalog', view: 'reviews' },
           severity: 'info',
         });
       }
@@ -1032,6 +1131,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         timestampEn: 'Live Queue',
         targetTab: 'orders_grid',
         targetQueue: 'CALL_TO_CONFIRM',
+        deepLink: { kind: 'queue', queue: 'CALL_TO_CONFIRM' },
         severity: 'info',
       });
     }
@@ -1049,6 +1149,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         timestampEn: 'Live Queue',
         targetTab: 'orders_grid',
         targetQueue: 'FIX_ADDRESS',
+        deepLink: { kind: 'queue', queue: 'FIX_ADDRESS' },
         severity: 'warning',
       });
     }
@@ -1066,6 +1167,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         timestampEn: 'Live Queue',
         targetTab: 'orders_grid',
         targetQueue: 'VERIFY_BKASH_TRX',
+        deepLink: { kind: 'queue', queue: 'VERIFY_BKASH_TRX' },
         severity: 'warning',
       });
     }
@@ -1084,6 +1186,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             timestampEn: 'Payment Claim',
             targetTab: 'orders_grid',
             targetQueue: 'VERIFY_BKASH_TRX',
+            deepLink: { kind: 'order_record', orderNo: sub.orderNo, focusTab: 'payment' },
             severity: 'warning',
           });
         }
@@ -1103,6 +1206,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         timestampEn: 'Packing Queue',
         targetTab: 'orders_grid',
         targetQueue: 'READY_TO_PACK',
+        deepLink: { kind: 'queue', queue: 'READY_TO_PACK' },
         severity: 'info',
       });
     }
@@ -1122,6 +1226,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         timestampEn: 'Dispatch Pending',
         targetTab: 'orders_grid',
         targetQueue: 'READY_TO_BOOK_COURIER',
+        deepLink: { kind: 'queue', queue: 'READY_TO_BOOK_COURIER' },
         severity: 'warning',
       });
     }
@@ -1140,7 +1245,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         timestampBn: 'তথ্য বাকি',
         timestampEn: 'Missing Info',
         targetTab: 'orders_grid',
-        targetQueue: 'ALL',
+        targetQueue: 'MISSING_COURIER',
         severity: 'warning',
       });
     }
@@ -1159,6 +1264,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         timestampBn: 'COD আদায়',
         timestampEn: 'COD Pending',
         targetTab: 'courier_360',
+        deepLink: { kind: 'executive_module', module: 'courier' },
         severity: 'info',
       });
     }
@@ -1176,6 +1282,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             timestampBn: claim.status === 'open' ? 'খোলা ক্লেইম' : 'পর্যালোচনায়',
             timestampEn: claim.status === 'open' ? 'Open Claim' : 'Under Review',
             targetTab: 'courier_360',
+            deepLink: {
+              kind: 'courier_claim',
+              claimId: claim.claimId,
+              orderNo: claim.orderNo,
+            },
             severity: claim.status === 'open' ? 'danger' : 'warning',
           });
         }
@@ -1197,6 +1308,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           timestampEn: 'New Inquiry',
           targetTab: 'messaging_hub',
           targetQueue: `CUSTOMER_INQUIRY:${inq.id}`,
+          deepLink: { kind: 'inbox', channel: 'customer', inquiryId: inq.id },
           severity: 'info',
         });
       }
@@ -1221,6 +1333,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           timestampBn: 'কার্ট রিকভারি',
           timestampEn: 'Abandoned Cart',
           targetTab: 'crm_contacts',
+          deepLink: { kind: 'cart_recovery' },
           severity: 'warning',
         });
       }
@@ -2407,11 +2520,18 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   };
 
   const openDashboardDestination = (target: DashboardDestination) => {
-    if ((target.kind === 'executive_module' || target.kind === 'order_record') && !isSuperAdmin) return;
-    if ((target.kind === 'finance' && !canOpenFinance) ||
-        (target.kind === 'catalog' && target.view === 'reviews' && !canModerateReviews) ||
-        ((target.kind === 'vendor_payouts' || target.kind === 'vendor_approvals') && !isSuperAdmin) ||
-        ((target.kind === 'inbox' || target.kind === 'cart_recovery') && isVendor)) return;
+    if (target.kind === 'executive_module' && !isSuperAdmin) return;
+    if (
+      (target.kind === 'finance' && !canOpenFinance) ||
+      (target.kind === 'catalog' && target.view === 'reviews' && !canModerateReviews) ||
+      ((target.kind === 'vendor_payouts' ||
+        target.kind === 'vendor_approvals' ||
+        target.kind === 'vendor_record') &&
+        !isSuperAdmin) ||
+      ((target.kind === 'inbox' || target.kind === 'cart_recovery') && isVendor)
+    ) {
+      return;
+    }
     focusWorkspaceOnChange.current = true;
     setDashboardEntry(target);
     switch (target.kind) {
@@ -2423,25 +2543,74 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       case 'order_record': {
         openOrderQueue('ALL');
         setOrderSearch(target.orderNo);
+        triggerFocusHighlight('order', target.orderNo);
+        setDetailsSheetState({
+          orderNo: target.orderNo,
+          initialFocus: target.focusTab ?? 'top',
+        });
+        break;
+      }
+      case 'product_record': {
+        setFocusedProductId(target.productId);
+        setFocusedVariantId(target.variantId ?? null);
+        setProductStudioStockView('all');
+        setProductStudioViewNonce((v) => v + 1);
+        setActiveTab('product_studio');
+        triggerFocusHighlight(
+          target.variantId ? 'variant' : 'product',
+          target.variantId ?? target.productId
+        );
+        break;
+      }
+      case 'vendor_record': {
+        setVendorsStatusFilter('all');
+        setVendorsSubTab('directory');
+        setFocusedVendorId(target.vendorId);
+        setActiveTab('vendors');
+        triggerFocusHighlight('vendor', target.vendorId);
         break;
       }
       case 'executive_module': {
         if (target.module === 'vendor') setVendorsSubTab('overview');
-        setActiveTab(({ analytics: 'visitor_analytics', courier: 'courier_360', vendor: 'vendors', customers: 'crm_contacts', notifications: 'control_center', security: 'users_and_rbac' } as const)[target.module]);
+        setActiveTab(
+          (
+            {
+              analytics: 'visitor_analytics',
+              courier: 'courier_360',
+              vendor: 'vendors',
+              customers: 'crm_contacts',
+              notifications: 'control_center',
+              security: 'users_and_rbac',
+            } as const
+          )[target.module]
+        );
         break;
       }
       case 'queue':
         openOrderQueue(target.queue);
         break;
       case 'catalog':
+        setFocusedProductId(target.productId ?? null);
+        setFocusedVariantId(target.variantId ?? null);
+        setProductStudioStockView(target.view);
+        setProductStudioViewNonce((v) => v + 1);
         setActiveTab('product_studio');
+        if (target.variantId) triggerFocusHighlight('variant', target.variantId);
+        else if (target.productId) triggerFocusHighlight('product', target.productId);
         break;
       case 'inbox':
-        setFocusedInquiryId(null);
-        setMessagingSubTab('customer');
+        setFocusedInquiryId(target.inquiryId ?? null);
+        setFocusedSupportTicketId(target.supportTicketId ?? null);
+        setMessagingSubTab(target.channel ?? (target.supportTicketId ? 'vendor' : 'customer'));
         setActiveTab('messaging_hub');
+        if (target.supportTicketId) {
+          triggerFocusHighlight('support_ticket', target.supportTicketId);
+        } else if (target.inquiryId) {
+          triggerFocusHighlight('inquiry', target.inquiryId);
+        }
         break;
       case 'cart_recovery':
+        setCrmAbandonedNonce((v) => v + 1);
         setActiveTab('crm_contacts');
         break;
       case 'vendor_approvals':
@@ -2449,19 +2618,137 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         setVendorsApprovalFilter(target.filter ?? 'all');
         setVendorsSubTab('approvals');
         setActiveTab('vendors');
+        if (target.focusScope && target.focusId) {
+          triggerFocusHighlight(target.focusScope, target.focusId);
+        }
         break;
       case 'vendor_payouts':
         setFocusedVendorId(null);
-        setPayoutsSubTab('register');
-        setPayoutsVendorFilter(null);
+        setPayoutsSubTab(target.subTab ?? 'register');
+        setPayoutsVendorFilter(target.vendorId ?? null);
         setPayoutsStatusFilter(target.status);
         setPayoutsOpenCreateMode(null);
         setVendorsSubTab('payouts');
         setActiveTab('vendors');
+        if (target.payoutId) {
+          triggerFocusHighlight('payout', target.payoutId);
+        }
+        break;
+      case 'courier_claim':
+        setFocusedCourierClaimId(target.claimId ?? null);
+        setActiveTab('courier_360');
+        if (target.claimId) {
+          triggerFocusHighlight('courier_claim', target.claimId);
+        } else if (target.orderNo) {
+          setDetailsSheetState({ orderNo: target.orderNo, initialFocus: 'courier' });
+        }
+        break;
+      case 'system_alert':
+        if (target.tab === 'phase5_readiness') {
+          setActiveTab('phase5_readiness');
+        } else {
+          setControlInitialSection('operations');
+          setActiveTab('control_center');
+          if (target.emailLogId) {
+            triggerFocusHighlight('email_log', target.emailLogId);
+          }
+        }
         break;
       case 'finance':
         setActiveTab('finance_product360');
         break;
+    }
+  };
+
+  const handleOpenNotification = (n: AdminNotificationItem) => {
+    // 1. Owner Inbox financial mismatch jumps to single Dashboard with Reconciliation expanded inline
+    if (n.ownerEvent === 'financial_mismatch') {
+      setDashboardExpandSection('reconciliation');
+      setActiveTab('dashboard');
+      return;
+    }
+
+    // 2. Owner Inbox stock/vendor/order events with entityRef resolve to exact record when found
+    if (n.entityRef) {
+      const ref = n.entityRef.trim();
+      if (n.type === 'stock_alert') {
+        for (const p of products) {
+          if (p.productId === ref || p.nameEn === ref || p.nameBn === ref) {
+            if (p.productId) {
+              openDashboardDestination({ kind: 'product_record', productId: p.productId });
+              return;
+            }
+          }
+          const matchedVariant = (p.variants ?? []).find(
+            (v) =>
+              v.variantId === ref ||
+              v.publicSku === ref ||
+              v.internalVendorSku === ref
+          );
+          if (matchedVariant && p.productId) {
+            openDashboardDestination({
+              kind: 'product_record',
+              productId: p.productId,
+              variantId: matchedVariant.variantId,
+            });
+            return;
+          }
+        }
+      }
+      if (n.type === 'vendor_approval') {
+        const matchedVendor = (snapshot.vendorEscrow?.vendors ?? []).find(
+          (v) => v.profile.vendorId === ref || v.profile.vendorCode === ref
+        );
+        if (matchedVendor && n.ownerEvent === 'vendor_application') {
+          openDashboardDestination({ kind: 'vendor_record', vendorId: matchedVendor.profile.vendorId });
+          return;
+        }
+        const matchedPayout = (snapshot.vendorEscrow?.payoutRequests ?? []).find(
+          (p) => p.payoutId === ref || p.vendorId === ref
+        );
+        if (matchedPayout && (n.ownerEvent === 'payout_request' || n.ownerEvent === 'payout_payment')) {
+          openDashboardDestination({
+            kind: 'vendor_payouts',
+            status: n.ownerEvent === 'payout_payment' ? 'paid' : 'requested',
+            vendorId: matchedPayout.vendorId,
+            payoutId: matchedPayout.payoutId,
+          });
+          return;
+        }
+      }
+    }
+
+    // 3. Primary typed deepLink path
+    if (n.deepLink) {
+      openDashboardDestination(n.deepLink);
+      return;
+    }
+
+    // 4. Legacy fallback path
+    if (n.targetTab === 'control_center') setControlInitialSection('operations');
+    if (n.targetQueue === 'VENDOR_SUPPORT_INBOX') {
+      openDashboardDestination({ kind: 'inbox', channel: 'vendor' });
+    } else if (n.targetQueue === 'VENDORS_APPROVALS') {
+      openDashboardDestination({ kind: 'vendor_approvals', filter: 'all' });
+    } else if (n.targetQueue?.startsWith('VENDORS_ONBOARDING:')) {
+      const vid = n.targetQueue.slice('VENDORS_ONBOARDING:'.length);
+      if (vid) openDashboardDestination({ kind: 'vendor_record', vendorId: vid });
+      else openDashboardDestination({ kind: 'vendor_approvals', filter: 'profile_kyc' });
+    } else if (n.targetQueue?.startsWith('PAYOUTS_REQUESTED:')) {
+      const vid = n.targetQueue.slice('PAYOUTS_REQUESTED:'.length);
+      openDashboardDestination({ kind: 'vendor_payouts', status: 'requested', vendorId: vid || undefined });
+    } else if (n.targetQueue?.startsWith('PAYOUTS_APPROVED:')) {
+      const vid = n.targetQueue.slice('PAYOUTS_APPROVED:'.length);
+      openDashboardDestination({ kind: 'vendor_payouts', status: 'approved', vendorId: vid || undefined });
+    } else if (n.targetQueue === 'PAYOUTS_LEDGER') {
+      openDashboardDestination({ kind: 'vendor_payouts', status: 'requested', subTab: 'ledger' });
+    } else if (n.targetQueue?.startsWith('CUSTOMER_INQUIRY:')) {
+      const inqId = n.targetQueue.slice('CUSTOMER_INQUIRY:'.length);
+      openDashboardDestination({ kind: 'inbox', channel: 'customer', inquiryId: inqId || undefined });
+    } else if (n.targetQueue) {
+      openOrderQueue(n.targetQueue);
+    } else {
+      setActiveTab(n.targetTab as AdminTabKey);
     }
   };
 
@@ -3265,50 +3552,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               locale={locale}
               notifications={allNotifications}
               ownerInboxEnabled={isSuperAdmin}
-              onOpenNotification={(n) => {
-                if (n.targetTab === 'control_center') setControlInitialSection('operations');
-                if (n.targetQueue === 'VENDOR_SUPPORT_INBOX') {
-                  setMessagingSubTab('vendor');
-                  setActiveTab('messaging_hub');
-                } else if (n.targetQueue === 'VENDORS_APPROVALS') {
-                  setVendorsApprovalFilter('all');
-                  setVendorsSubTab('approvals');
-                  setFocusedVendorId(null);
-                  setActiveTab('vendors');
-                } else if (n.targetQueue?.startsWith('VENDORS_ONBOARDING:')) {
-                  const vid = n.targetQueue.slice('VENDORS_ONBOARDING:'.length);
-                  setVendorsStatusFilter('pending_onboarding');
-                  setVendorsSubTab('directory');
-                  setFocusedVendorId(vid || null);
-                  setActiveTab('vendors');
-                } else if (n.targetQueue?.startsWith('PAYOUTS_REQUESTED:')) {
-                  const vid = n.targetQueue.slice('PAYOUTS_REQUESTED:'.length);
-                  setPayoutsSubTab('register');
-                  setPayoutsVendorFilter(vid || null);
-                  setPayoutsStatusFilter('requested');
-                  setVendorsSubTab('payouts');
-                  setActiveTab('vendors');
-                } else if (n.targetQueue?.startsWith('PAYOUTS_APPROVED:')) {
-                  const vid = n.targetQueue.slice('PAYOUTS_APPROVED:'.length);
-                  setPayoutsSubTab('register');
-                  setPayoutsVendorFilter(vid || null);
-                  setPayoutsStatusFilter('approved');
-                  setVendorsSubTab('payouts');
-                  setActiveTab('vendors');
-                } else if (n.targetQueue === 'PAYOUTS_LEDGER') {
-                  setPayoutsSubTab('ledger');
-                  setVendorsSubTab('payouts');
-                  setActiveTab('vendors');
-                } else if (n.targetQueue?.startsWith('CUSTOMER_INQUIRY:')) {
-                  setFocusedInquiryId(n.targetQueue.slice('CUSTOMER_INQUIRY:'.length));
-                  setMessagingSubTab('customer');
-                  setActiveTab('messaging_hub');
-                } else if (n.targetQueue) {
-                  openOrderQueue(n.targetQueue);
-                } else {
-                  setActiveTab(n.targetTab as AdminTabKey);
-                }
-              }}
+              onOpenNotification={handleOpenNotification}
               onRefresh={() => void fetchWorkspace()}
             />
             <Button
@@ -3567,23 +3811,67 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               </div>
             }
           >
-          {isSuperAdmin ? <ExecutiveDashboard locale={locale} userId={currentUser.userId} requiresTotp={Boolean(currentUser.require2fa || currentUser.totpEnrolled)} onOpen={openDashboardDestination} onRefreshWorkspace={fetchWorkspace}>
-            <AdminCommandDashboard embedded locale={locale} snapshot={snapshot} loadedAt={snapshotLoadedAt} isSuperAdmin={isSuperAdmin} canOpenFinance={canOpenFinance} stockAlertCounts={summarizeStockAlertCounts(products)} pendingReviewCount={canModerateReviews ? catalogReviews.filter(review => review.moderationStatus === 'pending').length : undefined} onRefresh={fetchWorkspace} onOpen={openDashboardDestination} />
-          </ExecutiveDashboard> : <AdminCommandDashboard
-            locale={locale}
-            snapshot={snapshot}
-            loadedAt={snapshotLoadedAt}
-            isSuperAdmin={isSuperAdmin}
-            canOpenFinance={canOpenFinance}
-            roleLabel={roleDisplayName(currentUser.roleSlug, locale, snapshot.activeRole)}
-            brandName={brandName}
-            refreshError={workspaceLoadFailed ? (locale === 'bn' ? 'তথ্য রিফ্রেশ করা যায়নি' : 'Unable to refresh workspace') : null}
-            stockAlertCount={countStockAlerts(products)}
-            stockAlertCounts={summarizeStockAlertCounts(products)}
-            pendingReviewCount={canModerateReviews ? catalogReviews.filter((review) => review.moderationStatus === 'pending').length : undefined}
-            onRefresh={fetchWorkspace}
-            onOpen={openDashboardDestination}
-          />}
+          {isSuperAdmin ? (
+            <ExecutiveDashboard
+              locale={locale}
+              userId={currentUser.userId}
+              requiresTotp={Boolean(currentUser.require2fa || currentUser.totpEnrolled)}
+              onOpen={openDashboardDestination}
+              onRefreshWorkspace={fetchWorkspace}
+              opsSnapshot={snapshot}
+              pendingReviewCount={
+                canModerateReviews
+                  ? catalogReviews.filter((review) => review.moderationStatus === 'pending').length
+                  : undefined
+              }
+              draftProductCount={products.filter((p) => p.status === 'draft').length}
+              lowStockItems={products
+                .filter((p) => p.status !== 'archived' && p.productId)
+                .flatMap((p) =>
+                  (p.variants ?? [])
+                    .filter((v) => v.stockAvailable <= (p.lowStockThreshold ?? 5))
+                    .map(
+                      (v): LowStockQuickItem => ({
+                        productId: p.productId!,
+                        variantId: v.variantId,
+                        productNameBn: p.nameBn ?? '',
+                        productNameEn: p.nameEn ?? p.nameBn ?? '',
+                        variantTitleBn: v.titleBn ?? '',
+                        variantTitleEn: v.titleEn ?? v.titleBn ?? '',
+                        stockAvailable: v.stockAvailable,
+                      })
+                    )
+                )
+                .sort((a, b) => a.stockAvailable - b.stockAvailable)}
+              initialExpandSection={dashboardExpandSection}
+            />
+          ) : (
+            <AdminCommandDashboard
+              locale={locale}
+              snapshot={snapshot}
+              loadedAt={snapshotLoadedAt}
+              isSuperAdmin={isSuperAdmin}
+              canOpenFinance={canOpenFinance}
+              roleLabel={roleDisplayName(currentUser.roleSlug, locale, snapshot.activeRole)}
+              brandName={brandName}
+              refreshError={
+                workspaceLoadFailed
+                  ? locale === 'bn'
+                    ? 'তথ্য রিফ্রেশ করা যায়নি'
+                    : 'Unable to refresh workspace'
+                  : null
+              }
+              stockAlertCount={countStockAlerts(products)}
+              stockAlertCounts={summarizeStockAlertCounts(products)}
+              pendingReviewCount={
+                canModerateReviews
+                  ? catalogReviews.filter((review) => review.moderationStatus === 'pending').length
+                  : undefined
+              }
+              onRefresh={fetchWorkspace}
+              onOpen={openDashboardDestination}
+            />
+          )}
           </React.Suspense>
         )}
 
@@ -4565,18 +4853,30 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
              moderatedReviews={catalogReviews}
              canModerateReviews={canModerateReviews}
              initialTab={
-               dashboardEntry?.kind === 'catalog'
-                 ? dashboardEntry.view === 'reviews'
-                   ? 'reviews'
-                   : 'products'
+               productStudioStockView === 'reviews'
+                 ? 'reviews'
+                 : productStudioStockView !== 'all' || focusedProductId
+                 ? 'products'
                  : undefined
              }
              initialStockAlertFilter={
-               dashboardEntry?.kind === 'catalog' &&
-               (dashboardEntry.view === 'stock' ||
-                 dashboardEntry.view === 'low_stock' ||
-                 dashboardEntry.view === 'out_of_stock')
+               productStudioStockView === 'stock' ||
+               productStudioStockView === 'low_stock' ||
+               productStudioStockView === 'out_of_stock'
              }
+             initialStockMode={
+               productStudioStockView === 'low_stock' || productStudioStockView === 'out_of_stock'
+                 ? productStudioStockView
+                 : undefined
+             }
+             initialStatusFilter={productStudioStockView === 'drafts' ? 'draft' : undefined}
+             focusedProductId={focusedProductId}
+             focusedVariantId={focusedVariantId}
+             deepLinkNonce={productStudioViewNonce}
+             onConsumeDeepLink={() => {
+               setFocusedProductId(null);
+               setFocusedVariantId(null);
+             }}
             onRefresh={fetchWorkspace}
             currentUserId={currentUser.userId}
             userRole={currentUser.roleSlug}
@@ -4619,7 +4919,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           <CrmContactsPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
-             openPendingCarts={dashboardEntry?.kind === 'cart_recovery'}
+            openPendingCarts={dashboardEntry?.kind === 'cart_recovery'}
+            openPendingCartsNonce={crmAbandonedNonce}
             customers360={snapshot.phase6Overview?.customers360 ?? []}
             orders={orders}
             inquiries={snapshot.inquiries ?? []}
@@ -4662,6 +4963,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             initialSubTab={messagingSubTab}
             logsCompose={logsCompose}
             initialInquiryId={focusedInquiryId}
+            initialSupportTicketId={focusedSupportTicketId}
             inquiries={snapshot.inquiries ?? []}
             users={snapshot.users ?? []}
             vendors={(
@@ -5125,47 +5427,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                         <button
                           type="button"
                           onClick={() => {
-                            if (n.targetQueue === 'VENDOR_SUPPORT_INBOX') {
-                              setMessagingSubTab('vendor');
-                              setActiveTab('messaging_hub');
-                            } else if (n.targetQueue === 'VENDORS_APPROVALS') {
-                              setVendorsApprovalFilter('all');
-                              setVendorsSubTab('approvals');
-                              setFocusedVendorId(null);
-                              setActiveTab('vendors');
-                            } else if (n.targetQueue?.startsWith('VENDORS_ONBOARDING:')) {
-                              const vid = n.targetQueue.slice('VENDORS_ONBOARDING:'.length);
-                              setVendorsStatusFilter('pending_onboarding');
-                              setVendorsSubTab('directory');
-                              setFocusedVendorId(vid || null);
-                              setActiveTab('vendors');
-                            } else if (n.targetQueue?.startsWith('PAYOUTS_REQUESTED:')) {
-                              const vid = n.targetQueue.slice('PAYOUTS_REQUESTED:'.length);
-                              setPayoutsSubTab('register');
-                              setPayoutsVendorFilter(vid || null);
-                              setPayoutsStatusFilter('requested');
-                              setVendorsSubTab('payouts');
-                              setActiveTab('vendors');
-                            } else if (n.targetQueue?.startsWith('PAYOUTS_APPROVED:')) {
-                              const vid = n.targetQueue.slice('PAYOUTS_APPROVED:'.length);
-                              setPayoutsSubTab('register');
-                              setPayoutsVendorFilter(vid || null);
-                              setPayoutsStatusFilter('approved');
-                              setVendorsSubTab('payouts');
-                              setActiveTab('vendors');
-                            } else if (n.targetQueue === 'PAYOUTS_LEDGER') {
-                              setPayoutsSubTab('ledger');
-                              setVendorsSubTab('payouts');
-                              setActiveTab('vendors');
-                            } else if (n.targetQueue?.startsWith('CUSTOMER_INQUIRY:')) {
-                              setFocusedInquiryId(n.targetQueue.slice('CUSTOMER_INQUIRY:'.length));
-                              setMessagingSubTab('customer');
-                              setActiveTab('messaging_hub');
-                            } else if (n.targetQueue) {
-                              openOrderQueue(n.targetQueue);
-                            } else {
-                              setActiveTab(n.targetTab);
-                            }
+                            handleOpenNotification(n);
                             setIsNotificationOpen(false);
                           }}
                           className="inline-flex items-center gap-1 min-h-11 px-3 py-1.5 rounded-[var(--radius-sm)] bg-ink text-surface text-[11px] font-semibold hover:opacity-90 cursor-pointer transition-opacity"

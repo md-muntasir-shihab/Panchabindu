@@ -10,9 +10,10 @@ import { readRuntimeDocument, withRuntimePersistence } from '../db/runtime-persi
 import { getActorSecurityContext } from '../admin/phase4a-service';
 import { canAccessAdminWorkspace } from '../../types/permissions';
 import { decryptSecretAtRest } from '../security/crypto-session';
+import { appendImmutableAuditLog, readAdminStore, writeAdminStore } from '../admin/admin-store';
 import { enqueueOwnerSignal, pruneOwnerHistory, type OwnerDelivery, type OwnerNotificationStore } from './owner-notification-state';
 import { deliverOwnerPush, ownerVapid, type OwnerPushSubscription } from './owner-web-push';
-import { sendResendEmail } from './resend-client';
+import { emailProviderLabel, sendRoutedEmail, type EmailAttemptTrace, type EmailProviderId } from './email-router';
 
 const day = 86_400_000;
 const maxAttempts = 4;
@@ -120,23 +121,70 @@ export async function runOwnerWorker(onlyId?: string, now = Date.now()) {
     if (doc.emergencyStopActive || !channelAllowed(store, row) || (row.channel === 'push' && (!owner || owner.roleSlug !== 'super_admin' || !canAccessAdminWorkspace(owner)))) {
       row.status = 'cancelled'; row.code = 'disabled_or_removed'; writePhase4CStore(doc); return null;
     }
-    return { signal, device, apiKey: claim.channel === 'email' ? readIntegrationSecret('RESEND_API_KEY') : null };
+    const emailCfg = doc.notificationEmailSettings;
+    return {
+      signal,
+      device,
+      emailKeys: claim.channel === 'email' ? { resend: readIntegrationSecret('RESEND_API_KEY'), brevo: readIntegrationSecret('BREVO_API_KEY') } : null,
+      emailRouting: {
+        resendEnabled: typeof emailCfg?.resendEnabled === 'boolean' ? emailCfg.resendEnabled : true,
+        brevoEnabled: emailCfg?.brevoEnabled === true,
+        primaryProvider: (emailCfg?.primaryProvider === 'brevo' ? 'brevo' : 'resend') as EmailProviderId,
+        fallbackEnabled: typeof emailCfg?.fallbackEnabled === 'boolean' ? emailCfg.fallbackEnabled : true,
+      },
+    };
   });
   if (!ready) return false;
 
-  const outcome: { status: OwnerDelivery['status']; code?: string; providerId?: string; retry?: boolean; expired?: boolean } = { status: 'failed' };
+  const outcome: {
+    status: OwnerDelivery['status'];
+    code?: string;
+    providerId?: string;
+    retry?: boolean;
+    expired?: boolean;
+    primaryProvider?: EmailProviderId;
+    providerUsed?: EmailProviderId | null;
+    fallbackUsed?: boolean;
+    primaryFailedReason?: string | null;
+    attemptTraces?: EmailAttemptTrace[];
+  } = { status: 'failed' };
   if (claim.channel === 'email') {
-    if (!ready.apiKey) { outcome.code = 'resend_not_configured'; outcome.retry = true; }
+    const keys = ready.emailKeys ?? { resend: null, brevo: null };
+    const forceProvider = claim.testProvider === 'resend' || claim.testProvider === 'brevo' ? claim.testProvider : undefined;
+    if (!keys.resend && !keys.brevo) { outcome.code = 'resend_not_configured'; outcome.retry = true; }
     else {
       const signal = ready.signal;
       const title = signal.event === 'test' ? 'Owner notification test' : ownerEvents[signal.event][0];
       const app = (process.env.APP_URL ?? '').trim();
       let link = '';
       try { const url = new URL(app); if (url.protocol === 'https:') link = new URL('/admin', url).href; } catch { /* optional */ }
-      const result = await sendResendEmail({ apiKey: ready.apiKey, from: claim.from ?? '', to: claim.target, subject: `[Panchabindu] ${title}`,
-        text: [title, signal.ref, signal.detail, link].filter(Boolean).join('\n\n'), idempotencyKey: `owner-notification/${claim.id}` });
-      if (result.ok) { outcome.status = 'accepted'; outcome.providerId = result.messageId; }
-      else { const status = result.httpStatus; outcome.retry = !status || status === 429 || status >= 500 || status === 409; outcome.code = status ? `resend_${status}` : 'resend_result_unknown'; }
+      const result = await sendRoutedEmail({
+        from: claim.from ?? '',
+        to: claim.target,
+        subject: `[Panchabindu] ${title}`,
+        text: [title, signal.ref, signal.detail, link].filter(Boolean).join('\n\n'),
+        idempotencyKey: `owner-notification/${claim.id}`,
+        routing: ready.emailRouting,
+        keys,
+        forceProvider,
+      });
+      outcome.primaryProvider = result.primaryProvider;
+      outcome.providerUsed = result.usedProvider;
+      outcome.fallbackUsed = result.fallbackUsed;
+      outcome.primaryFailedReason = result.primaryFailedReason;
+      outcome.attemptTraces = result.attempts;
+      if (result.ok) {
+        outcome.status = 'accepted';
+        outcome.providerId = result.messageId;
+        if (result.fallbackUsed && result.usedProvider) {
+          outcome.code = `fallback_${result.usedProvider}`;
+        }
+      } else {
+        const status = result.httpStatus;
+        const failedProvider = result.usedProvider ?? result.primaryProvider;
+        outcome.retry = !status || status === 429 || status >= 500 || status === 409;
+        outcome.code = status ? `${failedProvider}_${status}` : `${failedProvider}_result_unknown`;
+      }
     }
   } else {
     const vapid = ownerVapid();
@@ -156,11 +204,38 @@ export async function runOwnerWorker(onlyId?: string, now = Date.now()) {
     const row = store?.deliveries.find(d => d.id === claim.id && d.claim === claim.claim && d.status === 'sending');
     if (!store || !row) return;
     row.code = outcome.code; row.providerId = outcome.providerId; row.retryable = !!outcome.retry && row.attempts < maxAttempts;
+    row.primaryProvider = outcome.primaryProvider;
+    row.providerUsed = outcome.providerUsed;
+    row.fallbackUsed = outcome.fallbackUsed;
+    row.primaryFailedReason = outcome.primaryFailedReason;
+    if (outcome.attemptTraces?.length) row.attemptTraces = outcome.attemptTraces;
     row.status = row.retryable ? 'queued' : outcome.status;
-    if (row.status === 'failed' && row.code === 'resend_result_unknown') row.status = 'unknown';
+    if (row.status === 'failed' && (row.code === 'resend_result_unknown' || row.code === 'brevo_result_unknown')) row.status = 'unknown';
     row.nextAt = now + 60_000 * 2 ** row.attempts;
     if (outcome.expired) store.devices = store.devices.filter(d => d.id !== row.target);
     writePhase4CStore(doc);
+    if (outcome.fallbackUsed && outcome.primaryProvider) {
+      try {
+        const adminStore = readAdminStore();
+        appendImmutableAuditLog(adminStore, {
+          actorUserId: 'system:owner-notifications',
+          actorUsername: 'system',
+          actorRole: 'super_admin',
+          actionCode: 'EMAIL_FALLBACK_TRIGGERED',
+          targetType: 'system',
+          targetId: row.id,
+          summaryBn: `ওনার অ্যালার্ট ইমেইল ফলব্যাক (${emailProviderLabel(outcome.primaryProvider)} -> ${outcome.providerUsed ? emailProviderLabel(outcome.providerUsed) : 'none'}): ${outcome.status === 'accepted' ? 'সফল' : 'ব্যর্থ'}। কারণ: ${outcome.primaryFailedReason ?? 'unknown'}`,
+          metadata: {
+            event: row.event,
+            primaryProvider: outcome.primaryProvider,
+            providerUsed: outcome.providerUsed,
+            primaryFailedReason: outcome.primaryFailedReason,
+            fallbackSucceeded: outcome.status === 'accepted',
+          },
+        });
+        writeAdminStore(adminStore);
+      } catch { /* non-blocking */ }
+    }
   });
   return true;
 }

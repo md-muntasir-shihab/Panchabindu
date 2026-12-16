@@ -28,7 +28,11 @@ import {
   Palette,
   Database,
   Clock3,
+  ChevronDown,
+  ArrowLeftRight,
+  Send,
 } from 'lucide-react';
+import { focusTargetAttr } from './admin-deep-link';
 import type { SiteSettingsRecord } from '@/lib/db/repository';
 import type { SystemBackupSnapshotMeta } from '@/lib/admin/phase6-service';
 import type {
@@ -50,12 +54,30 @@ export {
 // 3. SUPER ADMIN CONTROL CENTER, MASKED CREDENTIALS VAULT & CRON JOBS PANEL
 // ============================================================================
 
+export type EmailProviderIdDTO = 'resend' | 'brevo';
+
+export interface EmailAttemptTraceDTO {
+  provider: EmailProviderIdDTO;
+  role: 'primary' | 'fallback' | 'direct_test';
+  attemptedAt: string;
+  durationMs: number;
+  ok: boolean;
+  httpStatus?: number;
+  messageId?: string;
+  errorEn?: string;
+}
+
 export interface NotificationEmailSettingsDTO {
   enabled: boolean;
   adminEmail: string;
   fromEmail: string;
   events: Record<string, boolean>;
+  resendEnabled?: boolean;
+  brevoEnabled?: boolean;
+  primaryProvider?: EmailProviderIdDTO;
+  fallbackEnabled?: boolean;
   resendKeyConfigured: boolean;
+  brevoKeyConfigured?: boolean;
 }
 
 export interface NotificationEmailLogDTO {
@@ -66,10 +88,16 @@ export interface NotificationEmailLogDTO {
   subject: string;
   status: 'sent' | 'failed';
   errorEn: string | null;
+  primaryProvider?: EmailProviderIdDTO;
+  providerUsed?: EmailProviderIdDTO | null;
+  fallbackUsed?: boolean;
+  primaryFailedReason?: string | null;
+  messageId?: string | null;
+  attempts?: EmailAttemptTraceDTO[];
   createdAt: string;
 }
 
-/** The order events that can reach the admin inbox; kept in server order. */
+/** The order & cart events that can reach the admin inbox; kept in server order. */
 export const NOTIFICATION_EMAIL_EVENT_OPTIONS: Array<{ key: string; bn: string; en: string }> = [
   { key: 'ORDER_CONFIRMED', bn: 'অর্ডার কনফার্মড', en: 'Order confirmed' },
   { key: 'ORDER_PACKED', bn: 'প্যাকিং সম্পন্ন', en: 'Order packed' },
@@ -78,6 +106,7 @@ export const NOTIFICATION_EMAIL_EVENT_OPTIONS: Array<{ key: string; bn: string; 
   { key: 'ORDER_DELIVERED', bn: 'ডেলিভারি সম্পন্ন', en: 'Order delivered' },
   { key: 'RETURN_INITIATED', bn: 'রিটার্ন শুরু / ফেরত', en: 'Return initiated' },
   { key: 'ORDER_CANCELLED', bn: 'অর্ডার বাতিল', en: 'Order cancelled' },
+  { key: 'ABANDONED_CART', bn: 'কার্ট অ্যাবানডনমেন্ট', en: 'Cart abandonment' },
 ];
 
 export interface SuperAdminControlCenterPanelProps {
@@ -170,17 +199,38 @@ export function SuperAdminControlCenterPanel({
   const [savingSettings, setSavingSettings] = React.useState(false);
 
   // Masked Credentials Input State
-  // Admin email notification settings (Resend)
+  // Admin email notification settings (Resend + Brevo Primary -> Fallback)
   const [emailAdminInput, setEmailAdminInput] = React.useState(notificationEmail?.adminEmail ?? '');
   const [emailFromInput, setEmailFromInput] = React.useState(notificationEmail?.fromEmail ?? '');
   const [emailEnabledInput, setEmailEnabledInput] = React.useState(notificationEmail?.enabled ?? false);
   const [emailEventInputs, setEmailEventInputs] = React.useState<Record<string, boolean>>(
     notificationEmail?.events ?? {}
   );
+  const [resendEnabledInput, setResendEnabledInput] = React.useState(
+    notificationEmail?.resendEnabled !== false
+  );
+  const [brevoEnabledInput, setBrevoEnabledInput] = React.useState(
+    notificationEmail?.brevoEnabled === true
+  );
+  const [primaryEmailProviderInput, setPrimaryEmailProviderInput] =
+    React.useState<EmailProviderIdDTO>(
+      notificationEmail?.primaryProvider === 'brevo' ? 'brevo' : 'resend'
+    );
+  const [emailFallbackEnabledInput, setEmailFallbackEnabledInput] = React.useState(
+    notificationEmail?.fallbackEnabled !== false
+  );
   const [resendKeyInput, setResendKeyInput] = React.useState('');
+  const [brevoKeyInput, setBrevoKeyInput] = React.useState('');
   const [savingEmailSettings, setSavingEmailSettings] = React.useState(false);
   const [savingResendKey, setSavingResendKey] = React.useState(false);
-  const [sendingTestEmail, setSendingTestEmail] = React.useState(false);
+  const [savingBrevoKey, setSavingBrevoKey] = React.useState(false);
+  const [testingEmailMode, setTestingEmailMode] = React.useState<
+    null | 'auto' | 'resend' | 'brevo'
+  >(null);
+  const [emailLogFilter, setEmailLogFilter] = React.useState<
+    'all' | 'sent' | 'failed' | 'fallback' | 'resend' | 'brevo'
+  >('all');
+  const [expandedEmailLogId, setExpandedEmailLogId] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!notificationEmail) return;
@@ -188,6 +238,12 @@ export function SuperAdminControlCenterPanel({
     setEmailFromInput(notificationEmail.fromEmail);
     setEmailEnabledInput(notificationEmail.enabled);
     setEmailEventInputs(notificationEmail.events);
+    setResendEnabledInput(notificationEmail.resendEnabled !== false);
+    setBrevoEnabledInput(notificationEmail.brevoEnabled === true);
+    setPrimaryEmailProviderInput(
+      notificationEmail.primaryProvider === 'brevo' ? 'brevo' : 'resend'
+    );
+    setEmailFallbackEnabledInput(notificationEmail.fallbackEnabled !== false);
   }, [notificationEmail]);
 
   const [selectedCredKey, setSelectedCredKey] =
@@ -365,12 +421,22 @@ export function SuperAdminControlCenterPanel({
           enabled: emailEnabledInput,
           adminEmail: emailAdminInput.trim(),
           fromEmail: emailFromInput.trim(),
+          resendEnabled: resendEnabledInput,
+          brevoEnabled: brevoEnabledInput,
+          primaryProvider: primaryEmailProviderInput,
+          fallbackEnabled: emailFallbackEnabledInput,
           events: emailEventInputs,
         }),
       });
       const data = (await res.json()) as { success: boolean; errorBn?: string };
       if (res.ok && data.success) {
-        setFeedback({ type: 'success', text: 'ইমেইল নোটিফিকেশন সেটিংস সংরক্ষিত হয়েছে।' });
+        setFeedback({
+          type: 'success',
+          text: t(
+            'ইমেইল প্রোভাইডার রাউটিং ও নোটিফিকেশন সেটিংস সংরক্ষিত হয়েছে।',
+            'Email provider routing & notification settings saved.'
+          ),
+        });
         await onRefreshWorkspace();
       } else {
         setFeedback({ type: 'error', text: data.errorBn ?? 'ইমেইল সেটিংস সংরক্ষণ ব্যর্থ।' });
@@ -385,24 +451,42 @@ export function SuperAdminControlCenterPanel({
     }
   };
 
-  const handleSendTestEmail = async () => {
-    setSendingTestEmail(true);
+  const handleSendTestEmail = async (provider: 'auto' | 'resend' | 'brevo' = 'auto') => {
+    setTestingEmailMode(provider);
     setFeedback(null);
     try {
       const res = await fetch('/api/admin/workspace', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ operation: 'send_test_notification_email' }),
+        body: JSON.stringify({ operation: 'send_test_notification_email', provider }),
       });
-      const data = (await res.json()) as { success: boolean; errorBn?: string; errorEn?: string };
+      const data = (await res.json()) as {
+        success: boolean;
+        errorBn?: string;
+        errorEn?: string;
+        providerUsed?: EmailProviderIdDTO | null;
+        fallbackUsed?: boolean;
+        primaryFailedReason?: string | null;
+      };
       if (res.ok && data.success) {
-        setFeedback({ type: 'success', text: 'টেস্ট ইমেইল পাঠানো হয়েছে (ডেলিভারি লগ দেখুন)।' });
+        const usedLabel = data.providerUsed === 'brevo' ? 'Brevo' : 'Resend';
+        const fallbackNote = data.fallbackUsed
+          ? t(
+              ` (প্রাইমারি ব্যর্থ হওয়ায় স্বয়ংক্রিয়ভাবে ${usedLabel} ফলব্যাকে পাঠানো হয়েছে — কারণ: ${data.primaryFailedReason ?? 'provider error'})`,
+              ` (Auto-switched to ${usedLabel} fallback after primary failed: ${data.primaryFailedReason ?? 'provider error'})`
+            )
+          : ` (${usedLabel})`;
+        setFeedback({
+          type: 'success',
+          text: `${t('টেস্ট ইমেইল পাঠানো হয়েছে', 'Test email sent')}${fallbackNote}.`,
+        });
         await onRefreshWorkspace();
       } else {
         setFeedback({
           type: 'error',
           text: [data.errorBn, data.errorEn].filter(Boolean).join(' — ') || 'টেস্ট ইমেইল ব্যর্থ।',
         });
+        await onRefreshWorkspace();
       }
     } catch {
       setFeedback({
@@ -410,12 +494,17 @@ export function SuperAdminControlCenterPanel({
         text: t('টেস্ট ইমেইল পাঠাতে নেটওয়ার্ক ত্রুটি হয়েছে।', 'Network error while sending test email.'),
       });
     } finally {
-      setSendingTestEmail(false);
+      setTestingEmailMode(null);
     }
   };
 
-  const handleSaveResendKey = async () => {
-    setSavingResendKey(true);
+  const handleSaveProviderKey = async (
+    keyName: 'RESEND_API_KEY' | 'BREVO_API_KEY',
+    action: 'save' | 'revoke'
+  ) => {
+    const isBrevo = keyName === 'BREVO_API_KEY';
+    if (isBrevo) setSavingBrevoKey(true);
+    else setSavingResendKey(true);
     setFeedback(null);
     try {
       const res = await fetch('/api/admin/workspace', {
@@ -423,26 +512,38 @@ export function SuperAdminControlCenterPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           operation: 'save_or_revoke_credential',
-          keyName: 'RESEND_API_KEY',
-          action: 'save',
-          rawSecretValue: resendKeyInput,
+          keyName,
+          action,
+          rawSecretValue: action === 'save' ? (isBrevo ? brevoKeyInput : resendKeyInput) : undefined,
         }),
       });
       const data = (await res.json()) as { success: boolean; errorBn?: string };
+      const label = isBrevo ? 'Brevo' : 'Resend';
       if (res.ok && data.success) {
-        setResendKeyInput('');
-        setFeedback({ type: 'success', text: 'Resend API Key এনক্রিপ্টেড ভল্টে সংরক্ষিত হয়েছে।' });
+        if (isBrevo) setBrevoKeyInput('');
+        else setResendKeyInput('');
+        setFeedback({
+          type: 'success',
+          text:
+            action === 'save'
+              ? t(
+                  `${label} API Key এনক্রিপ্টেড ভল্টে সংরক্ষিত হয়েছে।`,
+                  `${label} API Key saved in encrypted vault.`
+                )
+              : t(`${label} API Key প্রত্যাহার করা হয়েছে।`, `${label} API Key revoked.`),
+        });
         await onRefreshWorkspace();
       } else {
-        setFeedback({ type: 'error', text: data.errorBn ?? 'Resend কী সংরক্ষণ ব্যর্থ।' });
+        setFeedback({ type: 'error', text: data.errorBn ?? `${label} কী আপডেট ব্যর্থ।` });
       }
     } catch {
       setFeedback({
         type: 'error',
-        text: t('Resend কী সংরক্ষণে নেটওয়ার্ক ত্রুটি হয়েছে।', 'Network error while saving Resend key.'),
+        text: t('API কী আপডেটে নেটওয়ার্ক ত্রুটি হয়েছে।', 'Network error while updating API key.'),
       });
     } finally {
-      setSavingResendKey(false);
+      if (isBrevo) setSavingBrevoKey(false);
+      else setSavingResendKey(false);
     }
   };
 
@@ -614,20 +715,21 @@ export function SuperAdminControlCenterPanel({
         </div>
 
         <div className="p-4 border border-border rounded-[var(--radius-md)] bg-surface space-y-1">
-          <span className="text-xs text-muted">{t('ইমেইল অ্যালার্ট (Resend)', 'Email Alerts (Resend)')}</span>
+          <span className="text-xs text-muted">{t('ইমেইল চ্যানেল (Resend · Brevo)', 'Email Channel (Resend · Brevo)')}</span>
           <p
             className={`text-base font-bold ${
-              notificationEmail?.enabled
+              notificationEmail?.resendKeyConfigured || notificationEmail?.brevoKeyConfigured
                 ? 'text-emerald-700 dark:text-emerald-400'
                 : 'text-amber-700 dark:text-amber-400'
             }`}
           >
-            {notificationEmail?.enabled ? t('সক্রিয়', 'Active') : t('নিষ্ক্রিয়', 'Inactive')}
+            {t('প্রাইমারি:', 'Primary:')}{' '}
+            {notificationEmail?.primaryProvider === 'brevo' ? 'Brevo' : 'Resend'}
           </p>
           <p className="text-[11px] text-muted">
-            {notificationEmail?.resendKeyConfigured
-              ? t('Resend API কী সংরক্ষিত', 'Resend API key saved')
-              : t('Resend API কী যুক্ত নেই', 'Resend API key missing')}
+            Resend: {notificationEmail?.resendKeyConfigured ? t('কী আছে', 'Key set') : t('নেই', 'None')}
+            {' · '}
+            Brevo: {notificationEmail?.brevoKeyConfigured ? t('কী আছে', 'Key set') : t('নেই', 'None')}
           </p>
         </div>
 
@@ -1084,162 +1186,508 @@ export function SuperAdminControlCenterPanel({
           </Card>
 
           <OwnerNotificationsPanel locale={locale} onConfigured={setOwnerAlertsConfigured} />
-          {/* Legacy email history and existing Resend credential control. */}
+          {/* Email Channel Routing (Resend & Brevo Primary -> Fallback), API Keys & Detailed Delivery History */}
           <Card surface="surface" padding="md" className="lg:col-span-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
               <h2 className="text-sm font-bold text-ink flex items-center gap-2">
                 <Mail className="w-4 h-4 text-muted" aria-hidden="true" />
-                <span>{t('অ্যাডমিন ইমেইল অ্যালার্ট (Resend)', 'Admin Email Alerts (Resend)')}</span>
+                <span>
+                  {t(
+                    'ইমেইল প্রোভাইডার ও ফলব্যাক কন্ট্রোল (Resend · Brevo)',
+                    'Email Providers & Fallback Control (Resend · Brevo)'
+                  )}
+                </span>
               </h2>
-              <Badge status={notificationEmail?.enabled ? 'success' : 'warning'}>
-                {notificationEmail?.enabled ? t('চালু', 'Active') : t('বন্ধ', 'Off')}
+              <Badge
+                status={
+                  notificationEmail?.resendKeyConfigured || notificationEmail?.brevoKeyConfigured
+                    ? 'success'
+                    : 'warning'
+                }
+              >
+                {t('প্রাইমারি:', 'Primary:')}{' '}
+                {primaryEmailProviderInput === 'brevo' ? 'Brevo' : 'Resend'}
                 {' · '}
-                {notificationEmail?.resendKeyConfigured
-                  ? t('কী সংরক্ষিত', 'Key saved')
-                  : t('কী নেই', 'No key')}
+                {emailFallbackEnabledInput
+                  ? t('ফলব্যাক চালু', 'Fallback ON')
+                  : t('ফলব্যাক বন্ধ', 'Fallback OFF')}
               </Badge>
             </div>
 
-            {ownerAlertsConfigured && <p className="text-xs text-muted">{t('স্বয়ংক্রিয় ইমেইল এখন মালিকের সতর্কতা থেকে পরিচালিত হয়। নিচে পুরোনো ইতিহাস ও API কী রয়েছে।', 'Automatic delivery is now managed in Owner alerts. The legacy history and Resend credential are below.')}</p>}
-            {!ownerAlertsConfigured && <form onSubmit={handleSaveNotificationEmail} className="space-y-3 text-xs">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <Input
-                  label={t('অ্যাডমিন ইমেইল (অ্যালার্ট কোথায় যাবে)', 'Admin Email (Recipient)')}
-                  type="email"
-                  value={emailAdminInput}
-                  onChange={(e) => setEmailAdminInput(e.target.value)}
-                  placeholder="owner@yourdomain.com"
-                />
-                <Input
-                  label={t('প্রেরক ইমেইল (Resend-এ ভেরিফাইড)', 'From Email (Verified in Resend)')}
-                  type="email"
-                  value={emailFromInput}
-                  onChange={(e) => setEmailFromInput(e.target.value)}
-                  placeholder="orders@yourdomain.com"
-                />
-              </div>
+            {ownerAlertsConfigured && (
+              <p className="text-xs text-muted rounded-[var(--radius-sm)] border border-border bg-bg px-3 py-2">
+                {t(
+                  'মালিকের সতর্কতা (Owner Alerts) চালু থাকায় ইভেন্ট ও প্রাপক উপরের কার্ড থেকে নিয়ন্ত্রিত হয়। Resend বনাম Brevo প্রাইমারি/ফলব্যাক রাউটিং, API কী এবং টেস্ট এখানেই নিয়ন্ত্রণ করুন।',
+                  'Owner Alerts manages recipients and schedules above. Configure Resend vs Brevo Primary/Fallback routing, API keys, and direct tests right here.'
+                )}
+              </p>
+            )}
 
-              <label className="flex items-center gap-2.5 min-h-[44px] px-3 py-2 rounded-[var(--radius-sm)] border border-border bg-bg text-ink font-medium cursor-pointer">
-                <input
-                  type="checkbox"
-                  className="w-4 h-4"
-                  checked={emailEnabledInput}
-                  onChange={(e) => setEmailEnabledInput(e.target.checked)}
-                />
-                <span>{t('অর্ডার আপডেট ইমেইল চালু রাখুন', 'Enable order update emails')}</span>
-                <FunctionInfoBadge
-                  locale={locale}
-                  titleBn="অ্যাডমিন ইমেইল অ্যালার্ট ও ইভেন্ট ট্রিগার সুইচ (On / Off)"
-                  titleEn="Admin Email Alert & Event Trigger Switches (On / Off)"
-                  descriptionBn="অর্ডার কনফার্ম, প্যাকিং, শিপমেন্ট, ডেলিভারি বা রিটার্ন হলে স্বয়ংক্রিয়ভাবে অ্যাডমিনের ইমেইলে নোটিফিকেশন পাঠানোর ফাংশন।"
-                  descriptionEn="Sends automated email notifications via Resend to the admin inbox when selected order lifecycle events occur."
-                  whereItWorksBn="কন্ট্রোল সেন্টারের 'অ্যাডমিন ইমেইল অ্যালার্ট (Resend)' কার্ডে এবং অর্ডার স্ট্যাটাস ট্রানজিশন ইঞ্জিনে কাজ করে।"
-                  whereItWorksEn="Works inside the Admin Email Alerts card and hooks into the order status transition engine."
-                  onOffBehaviorBn="• 'অর্ডার আপডেট ইমেইল চালু রাখুন' অন (On) থাকলে নিচের যে ইভেন্টগুলোতে টিক দেওয়া আছে সেগুলোর জন্য ইমেইল যাবে। • মূল সুইচটি অফ (Off) করলে বা কোনো ইভেন্টের টিক তুলে দিলে সেই ইভেন্টে আর ইমেইল যাবে না।"
-                  onOffBehaviorEn="• When 'Enable order update emails' is On, emails are dispatched for each checked trigger event below. • Turning the master switch Off or unchecking an event stops emails for that event."
-                  impactBn="অ্যাডমিনকে রিয়েল-টাইমে ইমেইলের মাধ্যমে অর্ডারের গুরুত্বপূর্ণ আপডেট জানায়।"
-                  impactEn="Keeps the admin informed of critical order lifecycle events in real time."
-                />
-              </label>
+            <form onSubmit={handleSaveNotificationEmail} className="space-y-3.5 text-xs">
+              {/* Primary -> Fallback Routing Box */}
+              <div className="rounded-[var(--radius-md)] border border-border bg-bg p-3 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold text-ink flex items-center gap-1.5">
+                    <ArrowLeftRight className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
+                    <span>
+                      {t('ইমেইল চ্যানেল রাউটিং (এক সময়ে শুধু ১টি সক্রিয়)', 'Email Channel Routing (Single Active at a Time)')}
+                    </span>
+                  </p>
+                  <span className="text-[11px] text-muted">
+                    {t(
+                      `সক্রিয় প্রাইমারি: ${primaryEmailProviderInput === 'brevo' ? 'Brevo' : 'Resend'} → ফলব্যাক: ${primaryEmailProviderInput === 'brevo' ? 'Resend' : 'Brevo'}`,
+                      `Primary: ${primaryEmailProviderInput === 'brevo' ? 'Brevo' : 'Resend'} → Fallback: ${primaryEmailProviderInput === 'brevo' ? 'Resend' : 'Brevo'}`
+                    )}
+                  </span>
+                </div>
 
-              <fieldset className="space-y-2">
-                <legend className="font-medium text-ink">
-                  {t('কোন কোন ইভেন্টে ইমেইল যাবে', 'Trigger events')}
-                </legend>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  {NOTIFICATION_EMAIL_EVENT_OPTIONS.map((option) => (
-                    <label
-                      key={option.key}
-                      className="flex items-center gap-2 min-h-[44px] px-2.5 rounded-[var(--radius-sm)] border border-border bg-bg cursor-pointer"
-                    >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label className="flex items-center justify-between gap-2 min-h-[44px] px-3 py-2 rounded-[var(--radius-sm)] border border-border bg-surface cursor-pointer">
+                    <span className="flex items-center gap-2">
                       <input
                         type="checkbox"
                         className="w-4 h-4"
-                        checked={emailEventInputs[option.key] !== false}
-                        onChange={(e) =>
-                          setEmailEventInputs((prev) => ({
-                            ...prev,
-                            [option.key]: e.target.checked,
-                          }))
-                        }
+                        checked={resendEnabledInput}
+                        onChange={(e) => setResendEnabledInput(e.target.checked)}
                       />
-                      <span className="text-ink">{bn ? option.bn : option.en}</span>
-                    </label>
-                  ))}
+                      <span className="font-semibold text-ink">Resend</span>
+                    </span>
+                    <Badge status={notificationEmail?.resendKeyConfigured ? 'success' : 'warning'}>
+                      {notificationEmail?.resendKeyConfigured ? t('কী আছে', 'Key set') : t('কী নেই', 'No key')}
+                    </Badge>
+                  </label>
+
+                  <label className="flex items-center justify-between gap-2 min-h-[44px] px-3 py-2 rounded-[var(--radius-sm)] border border-border bg-surface cursor-pointer">
+                    <span className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="w-4 h-4"
+                        checked={brevoEnabledInput}
+                        onChange={(e) => setBrevoEnabledInput(e.target.checked)}
+                      />
+                      <span className="font-semibold text-ink">Brevo</span>
+                    </span>
+                    <Badge status={notificationEmail?.brevoKeyConfigured ? 'success' : 'warning'}>
+                      {notificationEmail?.brevoKeyConfigured ? t('কী আছে', 'Key set') : t('কী নেই', 'No key')}
+                    </Badge>
+                  </label>
                 </div>
-              </fieldset>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+                  <div>
+                    <label
+                      htmlFor="email-primary-provider"
+                      className="block font-medium text-ink mb-1"
+                    >
+                      {t('প্রাইমারি ইমেইল প্রোভাইডার', 'Primary Email Provider')}
+                    </label>
+                    <select
+                      id="email-primary-provider"
+                      value={primaryEmailProviderInput}
+                      onChange={(e) =>
+                        setPrimaryEmailProviderInput(
+                          e.target.value === 'brevo' ? 'brevo' : 'resend'
+                        )
+                      }
+                      className="w-full min-h-[40px] px-3 rounded-[var(--radius-sm)] border border-border bg-surface text-ink text-xs"
+                    >
+                      <option value="resend">
+                        {t('Resend (প্রাইমারি) → Brevo (ফলব্যাক)', 'Resend (Primary) → Brevo (Fallback)')}
+                      </option>
+                      <option value="brevo">
+                        {t('Brevo (প্রাইমারি) → Resend (ফলব্যাক)', 'Brevo (Primary) → Resend (Fallback)')}
+                      </option>
+                    </select>
+                  </div>
+
+                  <label className="flex items-center gap-2 min-h-[40px] px-3 rounded-[var(--radius-sm)] border border-border bg-surface cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="w-4 h-4"
+                      checked={emailFallbackEnabledInput}
+                      onChange={(e) => setEmailFallbackEnabledInput(e.target.checked)}
+                    />
+                    <span className="text-ink font-medium">
+                      {t('প্রাইমারি ব্যর্থ হলে অটো-ফলব্যাক', 'Auto-fallback if Primary fails')}
+                    </span>
+                  </label>
+                </div>
+                <p className="text-[11px] text-muted">
+                  {t(
+                    'প্রাইমারি সফল হলে ফলব্যাক কখনোই চলবে না (ডুপ্লিকেট ইমেইল যাবে না)। শুধু API এরর, টাইমআউট বা প্রাইমারি বন্ধ থাকলে স্বয়ংক্রিয়ভাবে ফলব্যাক চেষ্টা করবে।',
+                    'Fallback never fires when Primary succeeds (zero duplicate emails). It triggers only on API error, timeout, or if Primary is disabled/unconfigured.'
+                  )}
+                </p>
+              </div>
+
+              {!ownerAlertsConfigured && (
+                <>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <Input
+                      label={t('অ্যাডমিন ইমেইল (অ্যালার্ট কোথায় যাবে)', 'Admin Email (Recipient)')}
+                      type="email"
+                      value={emailAdminInput}
+                      onChange={(e) => setEmailAdminInput(e.target.value)}
+                      placeholder="owner@yourdomain.com"
+                    />
+                    <Input
+                      label={t('প্রেরক ইমেইল (ভেরিফাইড সেন্ডার)', 'From Email (Verified Sender)')}
+                      type="email"
+                      value={emailFromInput}
+                      onChange={(e) => setEmailFromInput(e.target.value)}
+                      placeholder="orders@yourdomain.com"
+                    />
+                  </div>
+
+                  <label className="flex items-center gap-2.5 min-h-[44px] px-3 py-2 rounded-[var(--radius-sm)] border border-border bg-bg text-ink font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="w-4 h-4"
+                      checked={emailEnabledInput}
+                      onChange={(e) => setEmailEnabledInput(e.target.checked)}
+                    />
+                    <span>{t('অর্ডার ও কার্ট আপডেট ইমেইল চালু রাখুন', 'Enable order & cart update emails')}</span>
+                    <FunctionInfoBadge
+                      locale={locale}
+                      titleBn="অ্যাডমিন ইমেইল অ্যালার্ট ও প্রাইমারি/ফলব্যাক সুইচ"
+                      titleEn="Admin Email Alert & Primary/Fallback Switches"
+                      descriptionBn="অর্ডার কনফার্ম, প্যাকিং, শিপমেন্ট, ডেলিভারি, রিটার্ন বা কার্ট অ্যাবানডনমেন্টে Resend/Brevo দিয়ে অ্যাডমিনের ইমেইলে অ্যালার্ট পাঠায়।"
+                      descriptionEn="Sends automated emails via Resend/Brevo (strict Primary → Fallback) for checked lifecycle events."
+                      whereItWorksBn="কন্ট্রোল সেন্টারের ইমেইল কার্ড এবং অর্ডার/অ্যালার্ট ইঞ্জিনে কাজ করে।"
+                      whereItWorksEn="Operates in Control Center and hooks into order & alert engines."
+                      onOffBehaviorBn="• মূল সুইচ অন (On) থাকলে টিক দেওয়া ইভেন্টে প্রাইমারি প্রোভাইডার দিয়ে ইমেইল যাবে; ব্যর্থ হলে ফলব্যাক চলবে। • অফ (Off) থাকলে ইমেইল বন্ধ থাকবে।"
+                      onOffBehaviorEn="• When On, checked events dispatch via Primary and auto-fallback on failure. • When Off, automatic emails stop."
+                      impactBn="কোনো একটি ইমেইল সার্ভিস ডাউন থাকলেও অ্যালার্ট ডেলিভারি সচল রাখে।"
+                      impactEn="Keeps critical order notifications delivering even if one provider has an outage."
+                    />
+                  </label>
+
+                  <fieldset className="space-y-2">
+                    <legend className="font-medium text-ink">
+                      {t('কোন কোন ইভেন্টে ইমেইল যাবে', 'Trigger events')}
+                    </legend>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {NOTIFICATION_EMAIL_EVENT_OPTIONS.map((option) => (
+                        <label
+                          key={option.key}
+                          className="flex items-center gap-2 min-h-[40px] px-2.5 rounded-[var(--radius-sm)] border border-border bg-bg cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            className="w-4 h-4"
+                            checked={emailEventInputs[option.key] !== false}
+                            onChange={(e) =>
+                              setEmailEventInputs((prev) => ({
+                                ...prev,
+                                [option.key]: e.target.checked,
+                              }))
+                            }
+                          />
+                          <span className="text-ink">{bn ? option.bn : option.en}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                </>
+              )}
 
               <div className="flex flex-wrap gap-2">
-                <Button type="submit" variant="primary" size="sm" disabled={savingEmailSettings} isLoading={savingEmailSettings}>
-                  {t('ইমেইল সেটিংস সংরক্ষণ', 'Save Email Settings')}
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  disabled={savingEmailSettings}
+                  isLoading={savingEmailSettings}
+                >
+                  {t('ইমেইল রাউটিং ও সেটিংস সংরক্ষণ', 'Save Email Routing & Settings')}
                 </Button>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={sendingTestEmail}
-                  onClick={() => void handleSendTestEmail()}
+                  disabled={testingEmailMode !== null}
+                  isLoading={testingEmailMode === 'auto'}
+                  leftIcon={<Send className="w-3.5 h-3.5" aria-hidden="true" />}
+                  onClick={() => void handleSendTestEmail('auto')}
                 >
-                  {t('টেস্ট ইমেইল পাঠান', 'Send Test Email')}
+                  {t('টেস্ট (প্রাইমারি → ফলব্যাক)', 'Test Primary → Fallback')}
                 </Button>
-              </div>
-            </form>}
-
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end border-t border-border pt-3">
-              <div className="sm:col-span-8">
-                <Input
-                  label="Resend API Key (re_...)"
-                  type="password"
-                  value={resendKeyInput}
-                  onChange={(e) => setResendKeyInput(e.target.value)}
-                  placeholder="re_xxxxxxxx"
-                />
-              </div>
-              <div className="sm:col-span-4">
                 <Button
                   type="button"
-                  variant="primary"
+                  variant="outline"
                   size="sm"
-                  className="w-full"
-                  disabled={savingResendKey || resendKeyInput.trim().length < 6} isLoading={savingResendKey}
-                  onClick={() => void handleSaveResendKey()}
+                  disabled={testingEmailMode !== null || !notificationEmail?.resendKeyConfigured}
+                  isLoading={testingEmailMode === 'resend'}
+                  onClick={() => void handleSendTestEmail('resend')}
                 >
-                  {t('কী সংরক্ষণ করুন', 'Save Key')}
+                  {t('টেস্ট Resend', 'Test Resend')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={testingEmailMode !== null || !notificationEmail?.brevoKeyConfigured}
+                  isLoading={testingEmailMode === 'brevo'}
+                  onClick={() => void handleSendTestEmail('brevo')}
+                >
+                  {t('টেস্ট Brevo', 'Test Brevo')}
                 </Button>
               </div>
-            </div>
-            <p className="text-[11px] text-muted leading-relaxed">
-              {t(
-                'resend.com → Domains-এ ডোমেইন ভেরিফাই করে re_ কী নিন। কী AES-256-GCM এনক্রিপ্টেড অবস্থায় সার্ভারে থাকে; ব্রাউজারে কখনোই ফেরত আসে না।',
-                'Verify your domain in Resend → Domains and paste your re_ key. Keys are encrypted at rest with AES-256-GCM and never returned to the browser.'
-              )}
-            </p>
+            </form>
 
-            <div className="border-t border-border pt-3 text-xs space-y-2">
-              <p className="font-semibold text-ink">
-                {t('সাম্প্রতিক ইমেইল ডেলিভারি', 'Recent Email Deliveries')}
+            {/* Encrypted API Keys for Resend & Brevo */}
+            <div className="space-y-3 border-t border-border pt-3">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                <div className="sm:col-span-7">
+                  <Input
+                    label="Resend API Key (re_...)"
+                    type="password"
+                    value={resendKeyInput}
+                    onChange={(e) => setResendKeyInput(e.target.value)}
+                    placeholder="re_xxxxxxxx"
+                  />
+                </div>
+                <div className="sm:col-span-5 flex gap-1.5">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    className="flex-1"
+                    disabled={savingResendKey || resendKeyInput.trim().length < 6}
+                    isLoading={savingResendKey}
+                    onClick={() => void handleSaveProviderKey('RESEND_API_KEY', 'save')}
+                  >
+                    {t('সেভ', 'Save')}
+                  </Button>
+                  {notificationEmail?.resendKeyConfigured && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={savingResendKey}
+                      onClick={() => void handleSaveProviderKey('RESEND_API_KEY', 'revoke')}
+                    >
+                      {t('মুছুন', 'Revoke')}
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                <div className="sm:col-span-7">
+                  <Input
+                    label="Brevo API Key (xkeysib-...)"
+                    type="password"
+                    value={brevoKeyInput}
+                    onChange={(e) => setBrevoKeyInput(e.target.value)}
+                    placeholder="xkeysib-xxxxxxxx"
+                  />
+                </div>
+                <div className="sm:col-span-5 flex gap-1.5">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    className="flex-1"
+                    disabled={savingBrevoKey || brevoKeyInput.trim().length < 6}
+                    isLoading={savingBrevoKey}
+                    onClick={() => void handleSaveProviderKey('BREVO_API_KEY', 'save')}
+                  >
+                    {t('সেভ', 'Save')}
+                  </Button>
+                  {notificationEmail?.brevoKeyConfigured && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={savingBrevoKey}
+                      onClick={() => void handleSaveProviderKey('BREVO_API_KEY', 'revoke')}
+                    >
+                      {t('মুছুন', 'Revoke')}
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              <p className="text-[11px] text-muted leading-relaxed">
+                {t(
+                  'Resend (resend.com → Domains) এবং Brevo (app.brevo.com → SMTP & API) থেকে ভেরিফাইড সেন্ডার ও API কী নিন। সব কী AES-256-GCM এনক্রিপ্টেড অবস্থায় সার্ভারে থাকে; ব্রাউজারে কখনোই ফেরত আসে না।',
+                  'Verify your sender in Resend (Domains) and Brevo (SMTP & API) before pasting keys. All keys are stored AES-256-GCM encrypted server-side and never returned to the browser.'
+                )}
               </p>
-              {notificationEmailLogs.length === 0 ? (
-                <p className="text-muted text-[11px]">
-                  {t('এখনো কোনো ইমেইল পাঠানো হয়নি।', 'No emails sent yet.')}
+            </div>
+
+            {/* Detailed Email Delivery & Fallback History */}
+            <div className="border-t border-border pt-3 text-xs space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-semibold text-ink">
+                  {t('সম্পূর্ণ ইমেইল ডেলিভারি ও ফলব্যাক ইতিহাস', 'Email Delivery & Fallback History')}
+                  <span className="ml-1.5 font-mono text-[11px] text-muted">
+                    ({notificationEmailLogs.length})
+                  </span>
                 </p>
-              ) : (
-                <ul className="divide-y divide-border border border-border rounded-[var(--radius-sm)] bg-bg">
-                  {notificationEmailLogs.map((entry) => (
-                    <li key={entry.id} className="px-3 py-2 flex items-center justify-between gap-2">
-                      <span className="min-w-0 truncate text-ink">{entry.subject}</span>
-                      <span className="flex items-center gap-2 shrink-0">
-                        <span className="font-mono text-[10px] text-muted tabular-nums">
-                          {new Date(entry.createdAt).toLocaleString(bn ? 'bn-BD' : 'en-GB')}
-                        </span>
-                        <Badge status={entry.status === 'sent' ? 'success' : 'danger'}>
-                          {entry.status === 'sent' ? t('পাঠানো হয়েছে', 'Sent') : t('ব্যর্থ', 'Failed')}
-                        </Badge>
-                      </span>
-                    </li>
+                <div className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      ['all', t('সব', 'All')],
+                      ['sent', t('সফল', 'Sent')],
+                      ['failed', t('ব্যর্থ', 'Failed')],
+                      ['fallback', t('ফলব্যাক', 'Fallback')],
+                      ['resend', 'Resend'],
+                      ['brevo', 'Brevo'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setEmailLogFilter(key)}
+                      className={`px-2 py-1 rounded-[var(--radius-sm)] text-[11px] border transition-colors cursor-pointer ${
+                        emailLogFilter === key
+                          ? 'bg-ink text-bg border-ink font-semibold'
+                          : 'bg-bg text-muted border-border hover:text-ink'
+                      }`}
+                    >
+                      {label}
+                    </button>
                   ))}
-                </ul>
-              )}
+                </div>
+              </div>
+
+              {(() => {
+                const filtered = notificationEmailLogs.filter((entry) => {
+                  if (emailLogFilter === 'sent') return entry.status === 'sent';
+                  if (emailLogFilter === 'failed') return entry.status === 'failed';
+                  if (emailLogFilter === 'fallback') return entry.fallbackUsed === true;
+                  if (emailLogFilter === 'resend') return entry.providerUsed === 'resend';
+                  if (emailLogFilter === 'brevo') return entry.providerUsed === 'brevo';
+                  return true;
+                });
+
+                if (filtered.length === 0) {
+                  return (
+                    <p className="text-muted text-[11px]">
+                      {t('এই ফিল্টারে কোনো ইমেইল লগ নেই।', 'No email logs match this filter.')}
+                    </p>
+                  );
+                }
+
+                return (
+                  <ul className="divide-y divide-border border border-border rounded-[var(--radius-sm)] bg-bg max-h-[380px] overflow-y-auto">
+                    {filtered.map((entry) => {
+                      const expanded = expandedEmailLogId === entry.id;
+                      const usedName =
+                        entry.providerUsed === 'brevo'
+                          ? 'Brevo'
+                          : entry.providerUsed === 'resend'
+                          ? 'Resend'
+                          : '—';
+                      return (
+                        <li
+                          key={entry.id}
+                          data-focus-target={focusTargetAttr('email_log', entry.id)}
+                          className="p-2.5 space-y-1.5"
+                        >
+                          <button
+                            type="button"
+                            aria-expanded={expanded}
+                            onClick={() => setExpandedEmailLogId(expanded ? null : entry.id)}
+                            className="w-full text-left flex flex-wrap items-start justify-between gap-2 cursor-pointer"
+                          >
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <ChevronDown
+                                  className={`w-3.5 h-3.5 text-muted shrink-0 transition-transform ${expanded ? 'rotate-180' : ''}`}
+                                  aria-hidden="true"
+                                />
+                                <span className="font-semibold text-ink truncate">
+                                  {entry.subject}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-muted pl-5">
+                                <span className="font-mono">{entry.orderNo}</span> · {entry.eventKey} ·{' '}
+                                {entry.recipientMasked} ·{' '}
+                                <span className="tabular-nums">
+                                  {new Date(entry.createdAt).toLocaleString(bn ? 'bn-BD' : 'en-GB')}
+                                </span>
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              <Badge status="info">{usedName}</Badge>
+                              {entry.fallbackUsed && (
+                                <Badge status="warning">{t('ফলব্যাক', 'Fallback')}</Badge>
+                              )}
+                              <Badge status={entry.status === 'sent' ? 'success' : 'danger'}>
+                                {entry.status === 'sent' ? t('পাঠানো', 'Sent') : t('ব্যর্থ', 'Failed')}
+                              </Badge>
+                            </div>
+                          </button>
+
+                          {entry.fallbackUsed && entry.primaryFailedReason && (
+                            <p className="ml-5 px-2 py-1 rounded bg-amber-500/10 border border-amber-500/30 text-[11px] text-ink">
+                              <strong>{t('ফলব্যাক কারণ:', 'Fallback reason:')}</strong>{' '}
+                              {entry.primaryFailedReason}
+                            </p>
+                          )}
+
+                          {entry.status === 'failed' && entry.errorEn && (
+                            <p className="ml-5 text-[11px] text-danger break-words">{entry.errorEn}</p>
+                          )}
+
+                          {expanded && (
+                            <div className="ml-5 mt-1.5 pt-2 border-t border-border space-y-1.5 text-[11px]">
+                              <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted">
+                                <span>
+                                  {t('প্রাইমারি:', 'Primary:')}{' '}
+                                  <strong className="text-ink">
+                                    {entry.primaryProvider === 'brevo' ? 'Brevo' : 'Resend'}
+                                  </strong>
+                                </span>
+                                <span>
+                                  {t('ব্যবহৃত:', 'Used:')}{' '}
+                                  <strong className="text-ink">{usedName}</strong>
+                                </span>
+                                {entry.messageId && (
+                                  <span className="font-mono">ID: {entry.messageId}</span>
+                                )}
+                              </div>
+                              {entry.attempts && entry.attempts.length > 0 && (
+                                <ol className="space-y-1">
+                                  {entry.attempts.map((att, idx) => (
+                                    <li
+                                      key={`${entry.id}-att-${idx}`}
+                                      className="flex flex-wrap items-center gap-x-2 text-muted bg-surface px-2 py-1 rounded border border-border"
+                                    >
+                                      <span className="font-semibold text-ink uppercase text-[10px]">
+                                        {att.role}
+                                      </span>
+                                      <span className="font-semibold text-ink">
+                                        {att.provider === 'brevo' ? 'Brevo' : 'Resend'}
+                                      </span>
+                                      <span className={att.ok ? 'text-success' : 'text-danger'}>
+                                        {att.ok ? 'OK' : 'FAIL'}
+                                      </span>
+                                      {att.httpStatus ? (
+                                        <span className="font-mono">HTTP {att.httpStatus}</span>
+                                      ) : null}
+                                      <span className="font-mono tabular-nums">{att.durationMs}ms</span>
+                                      {att.messageId && (
+                                        <span className="font-mono">({att.messageId})</span>
+                                      )}
+                                      {att.errorEn && (
+                                        <span className="text-danger break-words">· {att.errorEn}</span>
+                                      )}
+                                    </li>
+                                  ))}
+                                </ol>
+                              )}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                );
+              })()}
             </div>
           </Card>
         </div>

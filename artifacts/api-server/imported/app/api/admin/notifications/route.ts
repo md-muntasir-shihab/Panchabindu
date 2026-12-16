@@ -21,7 +21,7 @@ const actions = z.discriminatedUnion('action', [
     reportTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/), totp: z.string().regex(/^\d{6}$/).optional() }).strict(),
   z.object({ action: z.literal('subscribe'), label: z.string().trim().min(1).max(40).refine(s => Array.from(s).every(c => c.charCodeAt(0) >= 32 && c.charCodeAt(0) !== 127)), endpoint: z.string().max(2048), p256dh: z.string().max(90), auth: z.string().max(24) }).strict(),
   z.object({ action: z.literal('unsubscribe'), id: key }).strict(),
-  z.object({ action: z.literal('test_email') }).strict(),
+  z.object({ action: z.literal('test_email'), provider: z.enum(['auto', 'resend', 'brevo']).optional() }).strict(),
   z.object({ action: z.literal('process') }).strict(),
   z.object({ action: z.literal('test_push'), id: key }).strict(),
   z.object({ action: z.literal('retry'), id: key }).strict(),
@@ -38,7 +38,8 @@ const masked = (target: string) => target.replace(/^([^@]).*(@.*)$/, '$1••�
 export const GET = backendRoute(async (req: ApiRequest) => {
   const access = auth(req);
   if (!access) return fail(403, 'FORBIDDEN');
-  const store = readPhase4CStore().ownerNotifications;
+  const phase4c = readPhase4CStore();
+  const store = phase4c.ownerNotifications;
   const inbox = store?.settings.enabled && store.settings.channels.inApp ? store.signals.filter(s => s.event !== 'test' && s.inbox).slice(0, 100)
     .map(({ id, event, at, ref, detail }) => ({ id, event: event as OwnerEvent, at, ref, detail, read: store.reads[access.actor.userId]?.[id] === true })) : [];
   if (new URL(req.url).searchParams.get('view') === 'inbox') return Response.json({ inbox });
@@ -47,20 +48,52 @@ export const GET = backendRoute(async (req: ApiRequest) => {
   if (!store) issues.push('SAVE_SETTINGS_FIRST');
   if (store && !store.settings.enabled) issues.push('ALERTS_DISABLED');
   if (store?.settings.enabled && (process.env.CRON_SECRET?.trim().length ?? 0) < 24) issues.push('CRON_AUTH_MISSING');
-  if (store?.settings.channels.email && !readIntegrationSecret('RESEND_API_KEY')) issues.push('RESEND_KEY_MISSING');
+  const emailPrimary = phase4c.notificationEmailSettings?.primaryProvider === 'brevo' ? 'brevo' : 'resend';
+  const emailFallbackEnabled =
+    typeof phase4c.notificationEmailSettings?.fallbackEnabled === 'boolean'
+      ? phase4c.notificationEmailSettings.fallbackEnabled
+      : true;
+  const hasResend = !!readIntegrationSecret('RESEND_API_KEY');
+  const hasBrevo = !!readIntegrationSecret('BREVO_API_KEY');
+  const hasAnyEmailKey = hasResend || hasBrevo;
+  if (store?.settings.channels.email && !hasAnyEmailKey) issues.push('RESEND_KEY_MISSING');
   if (store?.settings.channels.email && (!store.settings.ownerEmail || !store.settings.fromEmail)) issues.push('EMAIL_SETTINGS_REQUIRED');
-  if (store?.settings.channels.email && !process.env.RESEND_WEBHOOK_SECRET?.trim()) issues.push('WEBHOOK_MISSING');
+  if (store?.settings.channels.email && hasResend && !process.env.RESEND_WEBHOOK_SECRET?.trim()) issues.push('WEBHOOK_MISSING');
   if (store?.settings.channels.push && !ownerVapid()) issues.push('VAPID_KEYS_MISSING');
   if (store?.settings.channels.push && !store.devices.length) issues.push('NO_PUSH_DEVICES');
   if (store && !store.lastRunAt) issues.push('WORKER_NEVER_RUN');
   else if (store?.lastRunAt && Date.now() - Date.parse(store.lastRunAt) > 15 * 60_000) issues.push('WORKER_STALE');
+  const signalById = new Map((store?.signals ?? []).map((s) => [s.id, s]));
   const response: OwnerNotificationView = {
     configured: !!store, inbox, settings: store?.settings ?? defaultOwnerNotificationSettings(getNotificationEmailSettings()),
-    ready: { pushPublicKey: ownerVapid()?.publicKey ?? null, resend: !!readIntegrationSecret('RESEND_API_KEY'), webhook: !!process.env.RESEND_WEBHOOK_SECRET?.trim(), cronAuth: (process.env.CRON_SECRET?.trim().length ?? 0) >= 24 },
+    ready: {
+      pushPublicKey: ownerVapid()?.publicKey ?? null,
+      resend: hasResend,
+      brevo: hasBrevo,
+      emailPrimary,
+      emailFallbackEnabled,
+      webhook: !!process.env.RESEND_WEBHOOK_SECRET?.trim(),
+      cronAuth: (process.env.CRON_SECRET?.trim().length ?? 0) >= 24,
+    },
     queue: { pending: pending.length, failed: store?.deliveries.filter(d => ['failed', 'unknown', 'bounced', 'complained'].includes(d.status)).length ?? 0, oldestQueuedAt: pending.map(d => d.at).sort()[0] ?? null, issues },
     devices: store?.devices.filter(d => d.userId === access.actor.userId).map(({ id, label, createdAt }) => ({ id, label, createdAt })) ?? [],
-    history: store?.deliveries.slice(0, 100).map(d => ({ id: d.id, event: d.event, channel: d.channel, at: d.at, status: d.status, attempts: d.attempts,
-      retryable: d.status === 'queued' && d.retryable === true && d.nextAt > Date.now(), target: d.channel === 'email' ? masked(d.target) : 'Device', code: d.code })) ?? [],
+    history: store?.deliveries.slice(0, 100).map(d => {
+      const sig = signalById.get(d.signalId);
+      return {
+        id: d.id, event: d.event, channel: d.channel, at: d.at, status: d.status, attempts: d.attempts,
+        retryable: d.status === 'queued' && d.retryable === true && d.nextAt > Date.now(),
+        target: d.channel === 'email' ? masked(d.target) : 'Device',
+        code: d.code,
+        providerUsed: d.providerUsed,
+        primaryProvider: d.primaryProvider,
+        fallbackUsed: d.fallbackUsed,
+        primaryFailedReason: d.primaryFailedReason,
+        providerId: d.providerId,
+        ref: sig?.ref,
+        detail: sig?.detail,
+        attemptTraces: d.attemptTraces,
+      };
+    }) ?? [],
     lastRunAt: store?.lastRunAt ?? null,
   };
   return Response.json(response);
@@ -102,9 +135,16 @@ const mutate = backendRoute(async (req: ApiRequest) => {
   } else if (input.action === 'test_email' || input.action === 'test_push') {
     const channel = input.action === 'test_email' ? 'email' : 'push';
     const target = input.action === 'test_email' ? store.settings.ownerEmail : store.devices.find(d => d.id === input.id && d.userId === actor.userId)?.id;
-    if (!target || (channel === 'email' ? !store.settings.fromEmail || !readIntegrationSecret('RESEND_API_KEY') : !ownerVapid())) return fail(422, 'CHANNEL_NOT_CONFIGURED');
+    const providerChoice = input.action === 'test_email' ? input.provider ?? 'auto' : undefined;
+    const emailReady =
+      providerChoice === 'resend'
+        ? !!readIntegrationSecret('RESEND_API_KEY')
+        : providerChoice === 'brevo'
+        ? !!readIntegrationSecret('BREVO_API_KEY')
+        : Boolean(readIntegrationSecret('RESEND_API_KEY') || readIntegrationSecret('BREVO_API_KEY'));
+    if (!target || (channel === 'email' ? !store.settings.fromEmail || !emailReady : !ownerVapid())) return fail(422, 'CHANNEL_NOT_CONFIGURED');
     if (store.deliveries.some(d => d.event === 'test' && d.channel === channel && d.target === target && now - Date.parse(d.at) < 60_000)) return fail(429, 'TEST_RATE_LIMITED');
-    enqueueOwnerSignal(store, { event: 'test', test: { channel, target } }, now);
+    enqueueOwnerSignal(store, { event: 'test', test: { channel, target, provider: providerChoice } }, now);
     targetId = store.deliveries[0]!.id;
   } else if (input.action === 'retry') {
     const item = store.deliveries.find(d => d.id === input.id);

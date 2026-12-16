@@ -202,7 +202,9 @@ export type IntegrationCredentialKey =
   | 'PATHAO_CLIENT_ID'
   | 'REDX_ACCESS_TOKEN'
   | 'RESEND_API_KEY'
+  | 'BREVO_API_KEY'
   | 'HTTP_SMS_GATEWAY_URL'
+  | 'HTTP_SMS_API_KEY'
   | 'WHATSAPP_CLOUD_TOKEN'
   | 'GOOGLE_SHEETS_WEBHOOK_URL';
 
@@ -242,12 +244,20 @@ interface Phase4CPersistentStore {
   smsBackgroundWorker?: { enabled: boolean; ownerUserId: string; updatedAt: string };
   /** Operator-enabled order-status SMS; sends only BD phone numbers, not inferred consent. */
   smsStatusAutoSms?: { enabled: boolean; ownerUserId: string; updatedAt: string };
-  /** Admin inbox alerts for order events (Resend). */
+  /** Unified SMS channel routing (Phone Gateway <-> Third-Party HTTP SMS Provider). */
+  smsRoutingSettings?: import('../notifications/sms-router').SmsRoutingSettings;
+  /** Detailed SMS delivery & fallback log. */
+  smsDeliveryLog?: import('../notifications/sms-router').SmsDeliveryLogRecord[];
+  /** Admin inbox alerts & email provider routing (Resend <-> Brevo). */
   notificationEmailSettings?: {
     enabled: boolean;
     adminEmail: string;
     fromEmail: string;
     events?: Record<string, boolean>;
+    resendEnabled?: boolean;
+    brevoEnabled?: boolean;
+    primaryProvider?: 'resend' | 'brevo';
+    fallbackEnabled?: boolean;
   };
   ownerNotifications?: import('../notifications/owner-notification-state').OwnerNotificationStore;
   notificationEmailLog?: Array<{
@@ -258,6 +268,12 @@ interface Phase4CPersistentStore {
     subject: string;
     status: 'sent' | 'failed';
     errorEn: string | null;
+    primaryProvider?: 'resend' | 'brevo';
+    providerUsed?: 'resend' | 'brevo' | null;
+    fallbackUsed?: boolean;
+    primaryFailedReason?: string | null;
+    messageId?: string | null;
+    attempts?: import('../notifications/email-router').EmailAttemptTrace[];
     createdAt: string;
   }>;
   automationKillSwitchActive: boolean;
@@ -2058,11 +2074,25 @@ const CREDENTIAL_DEFINITIONS: Array<{
       'resend.com-এ ডোমেইন ভেরিফাই (SPF/DKIM) করে re_... API Key পেস্ট করুন।',
   },
   {
-    keyName: 'HTTP_SMS_GATEWAY_URL',
-    labelBn: 'Generic BD HTTP SMS Gateway Endpoint & Token',
+    keyName: 'BREVO_API_KEY',
+    labelBn: 'Brevo Transactional Email API Key (ফ্রি ৩০০ ইমেইল/দিন)',
     category: 'messaging',
     setupGuideBn:
-      'স্থানীয় যেকোনো বিডি SMS গেটওয়ে (যেমন BulkSMSBD / GreenWeb / TextBee) API URL ও Token দিন।',
+      'app.brevo.com → SMTP & API → API Keys থেকে xkeysib-... কী তৈরি করে পেস্ট করুন। Resend-এর সাথে প্রাইমারি বা ফলব্যাক হিসেবে কাজ করে।',
+  },
+  {
+    keyName: 'HTTP_SMS_GATEWAY_URL',
+    labelBn: 'Third-Party SMS Provider Endpoint URL (HTTPS)',
+    category: 'messaging',
+    setupGuideBn:
+      'স্থানীয় বা আন্তর্জাতিক HTTPS SMS প্রোভাইডার (BulkSMSBD / GreenWeb / TextBee) API Endpoint URL দিন।',
+  },
+  {
+    keyName: 'HTTP_SMS_API_KEY',
+    labelBn: 'Third-Party SMS Provider API Key / Token',
+    category: 'messaging',
+    setupGuideBn:
+      'থার্ড-পার্টি SMS প্রোভাইডারের গোপন API Key / Bearer Token এখানে সংরক্ষণ করুন। সার্ভারে AES-256-GCM এনক্রিপ্টেড থাকবে।',
   },
   {
     keyName: 'WHATSAPP_CLOUD_TOKEN',

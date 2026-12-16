@@ -1021,7 +1021,7 @@ export function AccountClient({
     'w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-full border border-border bg-surface text-accent flex items-center justify-center';
 
   return (
-    <StorefrontShell siteSettings={siteSettings} categories={categories} hideInstallPrompt={accountPromptOpen}>
+    <StorefrontShell siteSettings={siteSettings} categories={categories}>
       <Dialog open={accountPromptOpen} onOpenChange={setAccountPromptOpen}>
         <DialogContent className="w-[calc(100%-2rem)] max-w-md rounded-2xl bg-[#fffdf8] p-6 sm:p-8">
           <DialogTitle className="pr-8 text-xl text-[#173524]">{locale === 'bn' ? 'আপনার অ্যাকাউন্ট তৈরি করুন' : 'Create your account'}</DialogTitle>

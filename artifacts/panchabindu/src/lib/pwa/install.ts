@@ -18,7 +18,7 @@ function rememberInstallation() {
 
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (event) => {
-    event.preventDefault();
+    // Allow the browser (e.g. Chrome Android) to show its native top install banner.
     pendingPrompt = event as InstallPromptEvent;
     // A new native install prompt is positive evidence the app can be installed
     // again, e.g. after uninstalling; clear any previous installation marker.

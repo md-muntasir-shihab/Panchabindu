@@ -272,7 +272,7 @@ async function handleGET(req: NextRequest) {
     sheetsSyncHistory: isSuperAdmin ? p4c.sheetsSyncHistory : [],
     maskedCredentials: isSuperAdmin ? getMaskedCredentialsList() : [],
     notificationEmailSettings: isSuperAdmin ? getNotificationEmailSettings() : null,
-    notificationEmailLogs: isSuperAdmin ? getRecentNotificationEmailLogs(8) : [],
+    notificationEmailLogs: isSuperAdmin ? getRecentNotificationEmailLogs(60) : [],
     scheduledJobs: isSuperAdmin ? p4c.scheduledJobs : [],
     // Phase 5 Pre-Launch Audit & Verification Center
     phase5Audit: null,
@@ -955,7 +955,9 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
       'PATHAO_CLIENT_ID',
       'REDX_ACCESS_TOKEN',
       'RESEND_API_KEY',
+      'BREVO_API_KEY',
       'HTTP_SMS_GATEWAY_URL',
+      'HTTP_SMS_API_KEY',
       'WHATSAPP_CLOUD_TOKEN',
       'GOOGLE_SHEETS_WEBHOOK_URL',
     ]),
@@ -967,6 +969,10 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     enabled: z.boolean(),
     adminEmail: z.string().max(254),
     fromEmail: z.string().max(254),
+    resendEnabled: z.boolean().optional(),
+    brevoEnabled: z.boolean().optional(),
+    primaryProvider: z.enum(['resend', 'brevo']).optional(),
+    fallbackEnabled: z.boolean().optional(),
     events: z
       .object({
         ORDER_CONFIRMED: z.boolean().optional(),
@@ -976,11 +982,13 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
         ORDER_DELIVERED: z.boolean().optional(),
         RETURN_INITIATED: z.boolean().optional(),
         ORDER_CANCELLED: z.boolean().optional(),
+        ABANDONED_CART: z.boolean().optional(),
       })
       .optional(),
   }),
   z.object({
     operation: z.literal('send_test_notification_email'),
+    provider: z.enum(['auto', 'resend', 'brevo']).optional(),
   }),
   z.object({
     operation: z.literal('update_storefront_content'),
@@ -2001,12 +2009,16 @@ async function handlePOST(req: NextRequest) {
         adminEmail: payload.adminEmail,
         fromEmail: payload.fromEmail,
         events: payload.events,
+        resendEnabled: payload.resendEnabled,
+        brevoEnabled: payload.brevoEnabled,
+        primaryProvider: payload.primaryProvider,
+        fallbackEnabled: payload.fallbackEnabled,
       });
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }
 
     if (payload.operation === 'send_test_notification_email') {
-      const res = await sendTestAdminEmail(ctx);
+      const res = await sendTestAdminEmail(ctx, { provider: payload.provider });
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }
 

@@ -38,7 +38,7 @@ if (!Number.isInteger(port) || port <= 0 || port > 65535) {
 const authBypassPolicy = resolveAuthBypassPolicy({
   requestedValue: process.env.PANCHABINDU_BYPASS_AUTH,
   port: rawPort,
-  allowExplicitOptIn: true,
+  allowExplicitOptIn: false,
 });
 if (authBypassPolicy.blockedReason) {
   console.error('PANCHABINDU_BYPASS_AUTH ignored: the root start server always requires authentication.');
@@ -52,9 +52,16 @@ const hasSupabase =
   !supabaseUrl.includes('your-project-ref') &&
   !supabaseKey.includes('your-supabase');
 
+const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+
 if (!hasSupabase) {
-  if ((process.env.NODE_ENV === 'production' || process.env.VERCEL || process.env.VERCEL_ENV) && process.env.PANCHABINDU_PERSISTENCE === 'postgres') {
+  if (isVercel && process.env.PANCHABINDU_PERSISTENCE === 'postgres') {
     throw new Error('Production requires configured persistence; refusing the local demo fallback.');
+  }
+  if (process.env.NODE_ENV === 'production' || process.env.PANCHABINDU_PERSISTENCE === 'postgres') {
+    console.warn(
+      '[server] SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY not configured; starting with ephemeral tmpdir JSON fallback and strict authentication.',
+    );
   }
   const runtimeDir = path.join(os.tmpdir(), 'panchabindu-runtime');
   fs.mkdirSync(path.join(runtimeDir, '.data'), { recursive: true, mode: 0o700 });
@@ -64,7 +71,6 @@ if (!hasSupabase) {
   process.env.PANCHABINDU_PERSISTENCE = 'json';
   process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH = process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH || '1';
   process.env.PANCHABINDU_SANDBOX_DISABLE_2FA = process.env.PANCHABINDU_SANDBOX_DISABLE_2FA || '1';
-  process.env.PANCHABINDU_BYPASS_AUTH = '1';
   // Keep the fallback strict-auth and bootable without publishing a reusable
   // credential. These random values are process-local and never logged.
   process.env.PANCHABINDU_SANDBOX_ADMIN_PASSWORD =
@@ -216,7 +222,7 @@ app.use(async (req, res, next) => {
   }
 });
 
-const host = hasSupabase ? '0.0.0.0' : '127.0.0.1';
+const host = process.env.HOST?.trim() || '0.0.0.0';
 const server = app.listen(port, host, () => {
   console.log(`Server listening on http://${host}:${port}`);
 });

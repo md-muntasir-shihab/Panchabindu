@@ -159,6 +159,7 @@ export const manifest = backendRoute(async () => {
     display: 'standalone',
     display_override: ['standalone', 'minimal-ui'],
     orientation: 'any',
+    prefer_related_applications: false,
     background_color: '#FDFCF8',
     theme_color: config.accentColor,
     icons: [

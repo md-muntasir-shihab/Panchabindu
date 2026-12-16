@@ -1,6 +1,6 @@
 import type { StorefrontConfig } from '../storefront/storefront-config';
 import { getStorefrontConfig, safeStoreUrl } from '../storefront/storefront-config';
-import { queueOrderStatusSmsIfEnabled } from '../notifications/android-sms-order-status';
+import { queueAbandonedCartSmsIfEnabled, queueOrderStatusSmsIfEnabled } from '../notifications/android-sms-order-status';
 // src/lib/db/repository.ts
 // Enforces:
 //   - Rule A1/A2: Server-side field hiding (Customer NEVER sees vendor_id, internal_vendor_sku, supplier_cost_poisha, or margin)
@@ -2778,6 +2778,7 @@ export function saveAbandonedCartSnapshot(input: {
   const existingIdx = state.abandonedCarts.findIndex(
     (c) => c.customerPhone === input.customerPhone
   );
+  const isNewAbandonedCart = existingIdx < 0;
   if (existingIdx >= 0) {
     state.abandonedCarts[existingIdx] = snapshot;
   } else {
@@ -2785,6 +2786,14 @@ export function saveAbandonedCartSnapshot(input: {
   }
 
   writeErpState(state);
+  if (isNewAbandonedCart) {
+    queueAbandonedCartSmsIfEnabled({
+      customerPhone: snapshot.customerPhone,
+      customerName: snapshot.customerName,
+      subtotalPoisha: snapshot.subtotalPoisha,
+      eventId: `abandoned-cart-${snapshot.customerPhone.replace(/\D/g, '')}-${snapshot.updatedAt.slice(0, 13)}`,
+    });
+  }
   return { saved: true };
 }
 

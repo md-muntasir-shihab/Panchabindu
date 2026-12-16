@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { adminFetch } from '@/lib/admin/admin-fetch';
 import { localizedFetch } from '@/lib/i18n/localized-fetch';
+import { focusTargetAttr } from '@/components/admin/admin-deep-link';
 
 type Doc = {
   documentId: string;
@@ -167,6 +168,7 @@ export function KycPanel({ locale, mode, vendorId, compact = false }: Props) {
             return (
               <li
                 key={doc.documentId}
+                data-focus-target={focusTargetAttr('kyc', doc.documentId)}
                 className="border border-border rounded-[var(--radius-md)] p-3 space-y-2 text-xs"
               >
                 <div className="flex flex-wrap items-center gap-2 text-muted">

@@ -10,6 +10,7 @@ import { readPhase4CStore, writePhase4CStore } from '../admin/phase4c-service';
 import { decryptSecretAtRest, encryptSecretAtRest } from '../security/crypto-session';
 import type { ActorSecurityContext } from '../../types/permissions';
 import type { GatewayMessage, GatewayResult, GatewayState } from './android-sms-gateway';
+import { hasAnyReadySmsChannel, type RoutedSmsResult, type SmsChannelId } from './sms-router';
 
 export type SmsOutboxStatus = 'queued' | 'dispatching' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'cancelled' | 'unknown';
 export interface SmsOutboxEntry {
@@ -20,11 +21,25 @@ export interface SmsOutboxEntry {
   status: SmsOutboxStatus;
   createdAt: string;
   updatedAt: string;
+  orderNo?: string;
+  eventKey?: string;
+  primaryChannel?: SmsChannelId;
+  channelUsed?: SmsChannelId | null;
+  fallbackUsed?: boolean;
+  primaryFailedReason?: string | null;
+  providerMessageId?: string | null;
   history: Array<{ status: SmsOutboxStatus; at: string; reason: string }>;
 }
 interface SecretPayload extends GatewayMessage { consentEvidence: string }
 export interface SmsOutboxMetadata {
   id: string; status: SmsOutboxStatus; createdAt: string; updatedAt: string;
+  orderNo?: string;
+  eventKey?: string;
+  primaryChannel?: SmsChannelId;
+  channelUsed?: SmsChannelId | null;
+  fallbackUsed?: boolean;
+  primaryFailedReason?: string | null;
+  providerMessageId?: string | null;
   history: SmsOutboxEntry['history'];
 }
 const ID_KEY = /^[A-Za-z0-9_-]{16,100}$/;
@@ -36,7 +51,20 @@ function requireTransactionAndAdmin(actor: ActorSecurityContext) {
   if (actor.roleSlug !== 'super_admin' || !actor.userId) throw new Error('SMS_FORBIDDEN');
 }
 function metadata(entry: SmsOutboxEntry): SmsOutboxMetadata {
-  return { id: entry.id, status: entry.status, createdAt: entry.createdAt, updatedAt: entry.updatedAt, history: entry.history.map((value) => ({ ...value })) };
+  return {
+    id: entry.id,
+    status: entry.status,
+    createdAt: entry.createdAt,
+    updatedAt: entry.updatedAt,
+    ...(entry.orderNo ? { orderNo: entry.orderNo } : {}),
+    ...(entry.eventKey ? { eventKey: entry.eventKey } : {}),
+    ...(entry.primaryChannel ? { primaryChannel: entry.primaryChannel } : {}),
+    ...(entry.channelUsed !== undefined ? { channelUsed: entry.channelUsed } : {}),
+    ...(entry.fallbackUsed !== undefined ? { fallbackUsed: entry.fallbackUsed } : {}),
+    ...(entry.primaryFailedReason !== undefined ? { primaryFailedReason: entry.primaryFailedReason } : {}),
+    ...(entry.providerMessageId !== undefined ? { providerMessageId: entry.providerMessageId } : {}),
+    history: entry.history.map((value) => ({ ...value })),
+  };
 }
 function decryptPayload(entry: SmsOutboxEntry): SecretPayload {
   if (!entry.encryptedPayload.startsWith('enc:v1:')) throw new Error('SMS_INVALID_PAYLOAD');
@@ -90,6 +118,7 @@ export function enqueueOrderStatusSms(input: {
   phone: string;
   text: string;
   nextStatus: string;
+  eventKey?: string;
 }): (SmsOutboxMetadata & { createdNew: boolean }) | null {
   if (!hasActiveRuntimeContext()) throw new Error('SMS_TRANSACTION_REQUIRED');
   const eventId = input.eventId.trim();
@@ -99,7 +128,7 @@ export function enqueueOrderStatusSms(input: {
   if (stopped(store)) return null;
   const config = store.smsStatusAutoSms;
   if (config?.enabled !== true || typeof config.ownerUserId !== 'string' || typeof config.updatedAt !== 'string') return null;
-  if (!store.smsGatewayCredentials?.encrypted?.startsWith('enc:v1:')) return null;
+  if (!hasAnyReadySmsChannel(store)) return null;
   const idempotencyKey = `auto-${crypto.createHash('sha256').update(`order-status:${eventId}`).digest('base64url')}`;
   const items = store.smsGatewayOutbox ?? [];
   const previous = items.find((item) => item.idempotencyKey === idempotencyKey && item.actorUserId === 'system:order-status-sms');
@@ -125,6 +154,8 @@ export function enqueueOrderStatusSms(input: {
     status: 'queued',
     createdAt: at,
     updatedAt: at,
+    orderNo: input.orderNo.trim().slice(0, 64),
+    eventKey: input.eventKey ?? input.nextStatus.slice(0, 48),
     history: [{ status: 'queued', at, reason: `automatic_order_status:${input.nextStatus.slice(0, 80)}` }],
   };
   store.smsGatewayOutbox = [...items, entry];
@@ -154,6 +185,39 @@ export function recordSmsAttempt(actor: ActorSecurityContext, id: string, result
   if (result.kind === 'accepted' && result.id !== id) throw new Error('SMS_INVALID_RESPONSE');
   const state = result.kind === 'accepted' ? mapGatewayState(result.state) : result.kind === 'rejected' ? 'failed' : 'unknown';
   update(entry, state, result.kind === 'accepted' ? `gateway_${result.state}` : `${result.kind}_${result.reason}`);
+  writePhase4CStore(store);
+  return metadata(entry);
+}
+
+/** Records a routed Primary->Fallback SMS attempt (Phone Gateway or Third-Party HTTP Provider). */
+export function recordRoutedSmsAttempt(
+  actor: ActorSecurityContext,
+  id: string,
+  result: RoutedSmsResult
+): SmsOutboxMetadata {
+  requireTransactionAndAdmin(actor);
+  const store = readPhase4CStore();
+  const entry = store.smsGatewayOutbox?.find((item) => item.id === id);
+  if (!entry || entry.status !== 'dispatching') throw new Error('SMS_NOT_DISPATCHING');
+  entry.primaryChannel = result.primaryChannel;
+  entry.channelUsed = result.channelUsed;
+  entry.fallbackUsed = result.fallbackUsed;
+  entry.primaryFailedReason = result.primaryFailedReason;
+  entry.providerMessageId = result.providerMessageId ?? null;
+
+  let nextStatus: SmsOutboxStatus = result.status;
+  let reason = `${result.channelUsed ?? result.primaryChannel}_${result.status}`;
+  if (result.channelUsed === 'android_gateway' && result.gatewayResult) {
+    const gr = result.gatewayResult;
+    if (gr.kind === 'accepted' && gr.id !== id) throw new Error('SMS_INVALID_RESPONSE');
+    nextStatus = gr.kind === 'accepted' ? mapGatewayState(gr.state) : gr.kind === 'rejected' ? 'failed' : 'unknown';
+    reason = gr.kind === 'accepted'
+      ? `${result.fallbackUsed ? 'fallback_' : ''}gateway_${gr.state}`
+      : `${result.fallbackUsed ? 'fallback_' : ''}${gr.kind}_${gr.reason}`;
+  } else if (result.fallbackUsed) {
+    reason = `fallback_${result.channelUsed ?? 'none'}_${result.ok ? 'sent' : 'failed'}`;
+  }
+  update(entry, nextStatus, reason);
   writePhase4CStore(store);
   return metadata(entry);
 }

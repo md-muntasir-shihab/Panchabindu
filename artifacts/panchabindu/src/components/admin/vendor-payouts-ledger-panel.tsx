@@ -14,6 +14,7 @@ import { VendorEscrowReleaseForm } from './vendor-escrow-release-form';
 import * as React from 'react';
 import { isSafeProofHref } from '@/lib/security/safe-url';
 import { tryParseNonNegativeTakaToPoisha } from '@/lib/admin/money-input';
+import { focusTargetAttr } from './admin-deep-link';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -1133,7 +1134,11 @@ export function VendorPayoutsLedgerPanel({
                 const meta = STATUS_META[row.status];
                 const open = openPayoutId === row.payoutId;
                 return (
-                  <div key={row.payoutId} className="p-3.5">
+                  <div
+                    key={row.payoutId}
+                    data-focus-target={focusTargetAttr('payout', row.payoutId)}
+                    className="p-3.5"
+                  >
                     <button
                       type="button"
                       onClick={() => setOpenPayoutId(open ? null : row.payoutId)}

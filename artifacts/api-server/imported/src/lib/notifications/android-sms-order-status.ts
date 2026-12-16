@@ -1,21 +1,33 @@
 /**
- * Operator-enabled Android SIM SMS for actual order-status mutations. The order
- * transaction commits before the network request is attempted; failures never roll
- * back or block an order change.
+ * Operator-enabled transactional SMS (Order status + Cart abandonment) routed through
+ * Primary -> Fallback SMS channels (Phone SMS Gateway <-> Third-Party HTTP SMS Provider).
+ * The order/cart transaction commits before network I/O; failures never roll back mutations.
  */
 import crypto from 'node:crypto';
 import { runOutsideRuntimePersistence, withRuntimePersistence } from '../db/runtime-persistence';
 import { readErpState } from '../db/repository';
-import { readPhase4CStore, renderOrderMessageText, type MessageEventKey } from '../admin/phase4c-service';
+import { readIntegrationSecret, readPhase4CStore, renderOrderMessageText, type MessageEventKey } from '../admin/phase4c-service';
 import { getActorSecurityContext } from '../admin/phase4a-service';
-import { enqueueOrderStatusSms, claimQueuedSms, cancelClaimBeforeSend, cancelQueuedSms, recordSmsAttempt } from './android-sms-outbox';
-import { enqueueGatewaySms, type GatewayResult } from './android-sms-gateway';
+import {
+  enqueueOrderStatusSms,
+  claimQueuedSms,
+  cancelClaimBeforeSend,
+  cancelQueuedSms,
+  recordRoutedSmsAttempt,
+} from './android-sms-outbox';
+import {
+  decodeAndroidGatewayCredentials,
+  getSmsRoutingSettings,
+  hasAnyReadySmsChannel,
+  maskPhoneForLog,
+  recordSmsDeliveryLog,
+  sendRoutedSms,
+  type SmsNotificationEventKey,
+} from './sms-router';
 import { trackPostResponseTask } from './post-response-tasks';
 import { canAccessAdminWorkspace } from '../../types/permissions';
-import { decryptSecretAtRest } from '../security/crypto-session';
-import { z } from 'zod';
 
-const STATUS_TO_EVENT: Partial<Record<string, MessageEventKey>> = {
+const STATUS_TO_EVENT: Partial<Record<string, MessageEventKey & SmsNotificationEventKey>> = {
   confirmed: 'ORDER_CONFIRMED',
   packed: 'ORDER_PACKED',
   shipped: 'ORDER_SHIPPED',
@@ -40,16 +52,6 @@ function statusLabelBn(status: string): string {
   return labels[status] ?? status;
 }
 
-function credentials(encrypted: string | undefined): { username: string; password: string } | null {
-  if (!encrypted?.startsWith('enc:v1:')) return null;
-  try {
-    const value: unknown = JSON.parse(decryptSecretAtRest(encrypted));
-    return z.object({ username: z.string().min(1).max(128).regex(/^[^:\r\n]+$/), password: z.string().min(1).max(512).regex(/^[^\r\n]+$/) }).strict().parse(value);
-  } catch {
-    return null;
-  }
-}
-
 function scheduleDispatch(id: string): void {
   trackPostResponseTask((async () => {
     // Let the parent runtime transaction commit before this code performs I/O.
@@ -67,12 +69,16 @@ export function queueOrderStatusSmsIfEnabled(input: {
 }): { id: string; status: string } | null {
   try {
     if (input.previousStatus === input.nextStatus) return null;
+    const store = readPhase4CStore();
+    const routing = getSmsRoutingSettings(store);
+    const eventKey = STATUS_TO_EVENT[input.nextStatus];
+    if (eventKey && routing.events[eventKey] === false) return null;
+
     const state = readErpState();
     const order = state.orders.find((item) => item.orderNo === input.orderNo);
     if (!order) return null;
     const phone = plus880Phone(order.customerPhone);
     if (!phone) return null;
-    const eventKey = STATUS_TO_EVENT[input.nextStatus];
     const rendered = eventKey
       ? renderOrderMessageText({ orderNo: order.orderNo, eventKey, locale: 'bn' })
       : { success: false as const };
@@ -86,11 +92,43 @@ export function queueOrderStatusSmsIfEnabled(input: {
       phone,
       text,
       nextStatus: input.nextStatus,
+      eventKey: eventKey ?? input.nextStatus,
     });
     if (queued?.createdNew) scheduleDispatch(queued.id);
     return queued ? { id: queued.id, status: queued.status } : null;
   } catch {
     // SMS failure must never block an order transition.
+    return null;
+  }
+}
+
+/** Queue cart-abandonment SMS when both auto-SMS and ABANDONED_CART event toggle are enabled. */
+export function queueAbandonedCartSmsIfEnabled(input: {
+  customerPhone: string;
+  customerName: string;
+  subtotalPoisha: number;
+  eventId: string;
+}): { id: string; status: string } | null {
+  try {
+    const store = readPhase4CStore();
+    const routing = getSmsRoutingSettings(store);
+    if (routing.events.ABANDONED_CART === false) return null;
+    const phone = plus880Phone(input.customerPhone);
+    if (!phone) return null;
+    const brand = readErpState().siteSettings.brandNameBn || 'পঞ্চবিন্দু';
+    const taka = Math.round(input.subtotalPoisha / 100);
+    const text = `প্রিয় ${input.customerName || 'গ্রাহক'}, ${brand}-তে আপনার কার্টে ৳${taka} মূল্যের পণ্য অপেক্ষা করছে। অর্ডারটি সম্পন্ন করতে আমাদের সাইটে ফিরে আসুন।`;
+    const queued = enqueueOrderStatusSms({
+      eventId: input.eventId,
+      orderNo: 'CART-RECOVERY',
+      phone,
+      text,
+      nextStatus: 'abandoned_cart',
+      eventKey: 'ABANDONED_CART',
+    });
+    if (queued?.createdNew) scheduleDispatch(queued.id);
+    return queued ? { id: queued.id, status: queued.status } : null;
+  } catch {
     return null;
   }
 }
@@ -115,18 +153,28 @@ function claimQueuedEntry(id: string) {
     }
     const actor = getActorSecurityContext(config.ownerUserId);
     if (!actor || actor.roleSlug !== 'super_admin' || !canAccessAdminWorkspace(actor)) return null;
+    if (!hasAnyReadySmsChannel(store)) return null;
+    const routing = getSmsRoutingSettings(store);
     const encryptedCredentials = store.smsGatewayCredentials?.encrypted;
-    const decoded = credentials(encryptedCredentials);
-    if (!decoded) return null;
+    const androidCredentials = decodeAndroidGatewayCredentials(encryptedCredentials);
+    const httpApiKey = readIntegrationSecret('HTTP_SMS_API_KEY');
+    const outboxRow = store.smsGatewayOutbox?.find((item) => item.id === id);
     const message = claimQueuedSms(actor, id);
-    return { actor, credentials: decoded, message, encryptedCredentials };
+    return {
+      actor,
+      routing,
+      androidCredentials,
+      httpApiKey,
+      message,
+      encryptedCredentials,
+      orderNo: outboxRow?.orderNo ?? 'ORDER',
+      eventKey: outboxRow?.eventKey ?? 'ORDER_STATUS',
+    };
   }).catch(() => null);
 }
 
 /**
- * Dispatch a queued order-status SMS after commit. Never automatically retries an ambiguous outcome.
- * The committed outbox entry can lag the caller's commit by a few hundred ms, so visibility is
- * polled briefly before claiming; nothing here ever sends an SMS twice.
+ * Dispatch a queued transactional SMS after commit via Primary -> Fallback routing.
  */
 export async function dispatchOrderStatusSms(id: string): Promise<void> {
   const pollDelaysMs = [0, 150, 300, 500, 800, 1200, 1800, 2500];
@@ -137,10 +185,9 @@ export async function dispatchOrderStatusSms(id: string): Promise<void> {
     if (status === 'queued') {
       claimed = await claimQueuedEntry(id);
       if (claimed) break;
-      // Lost a visibility race; check once more rather than assume terminal failure.
       continue;
     }
-    if (status !== undefined && status !== null) return; // authoritative terminal/other state
+    if (status !== undefined && status !== null) return;
   }
   const claim = claimed;
   if (!claim) return;
@@ -158,8 +205,33 @@ export async function dispatchOrderStatusSms(id: string): Promise<void> {
   }).catch(() => false);
   if (!ready) return;
 
-  const result: GatewayResult = await enqueueGatewaySms(claim.credentials, claim.message);
-  await withRuntimePersistence(() => recordSmsAttempt(claim.actor, id, result)).catch(() => undefined);
+  const result = await sendRoutedSms({
+    message: claim.message,
+    routing: claim.routing,
+    androidCredentials: claim.androidCredentials,
+    httpApiKey: claim.httpApiKey,
+  });
+
+  await withRuntimePersistence(() => {
+    recordRoutedSmsAttempt(claim.actor, id, result);
+    recordSmsDeliveryLog(
+      {
+        outboxId: id,
+        orderNo: claim.orderNo,
+        eventKey: claim.eventKey,
+        recipientMasked: maskPhoneForLog(claim.message.phone),
+        primaryChannel: result.primaryChannel,
+        channelUsed: result.channelUsed,
+        fallbackUsed: result.fallbackUsed,
+        primaryFailedReason: result.primaryFailedReason,
+        status: result.status,
+        providerMessageId: result.providerMessageId ?? null,
+        errorEn: result.ok ? null : result.errorEn ?? 'SMS delivery failed.',
+        attempts: result.attempts,
+      },
+      claim.actor
+    );
+  }).catch(() => undefined);
 }
 
 export function newOrderStatusEventId(prefix: string): string {

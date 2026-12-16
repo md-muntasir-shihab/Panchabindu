@@ -1,13 +1,19 @@
-// Admin order-email notifications (Resend).
-// Every order status change can reach the owner's inbox; the API key lives in the
-// encrypted credential vault, the recipient/sender/events are configured in the admin panel,
-// and every attempt is logged (never the key, never a full customer payload dump).
+// Admin order-email notifications with Primary -> Fallback routing (Resend & Brevo).
+// API keys live in the encrypted credential vault (RESEND_API_KEY, BREVO_API_KEY),
+// routing/recipients/sender/events are controlled from the admin panel,
+// and every delivery attempt and fallback event is logged (never raw keys or full PII dumps).
 
 import type { ActorSecurityContext } from '../../types/permissions';
 import { readErpState } from '../db/repository';
 import { readIntegrationSecret, readPhase4CStore, writePhase4CStore } from '../admin/phase4c-service';
 import { appendImmutableAuditLog, readAdminStore, writeAdminStore } from '../admin/admin-store';
-import { extractEmailAddress, isEmailAddress, sendResendEmail } from './resend-client';
+import { extractEmailAddress, isEmailAddress } from './resend-client';
+import {
+  emailProviderLabel,
+  sendRoutedEmail,
+  type EmailAttemptTrace,
+  type EmailProviderId,
+} from './email-router';
 import { cryptoRandomBase36 } from '../security/secure-id';
 
 export const ORDER_EMAIL_EVENTS = [
@@ -18,6 +24,7 @@ export const ORDER_EMAIL_EVENTS = [
   { eventKey: 'ORDER_DELIVERED', labelBn: 'ডেলিভারি সম্পন্ন', labelEn: 'Order delivered' },
   { eventKey: 'RETURN_INITIATED', labelBn: 'রিটার্ন শুরু / ফেরত', labelEn: 'Return initiated' },
   { eventKey: 'ORDER_CANCELLED', labelBn: 'অর্ডার বাতিল', labelEn: 'Order cancelled' },
+  { eventKey: 'ABANDONED_CART', labelBn: 'কার্ট অ্যাবানডনমেন্ট', labelEn: 'Cart abandonment' },
 ] as const;
 
 export type OrderEmailEventKey = (typeof ORDER_EMAIL_EVENTS)[number]['eventKey'];
@@ -27,7 +34,12 @@ export interface NotificationEmailSettings {
   adminEmail: string;
   fromEmail: string;
   events: Record<OrderEmailEventKey, boolean>;
+  resendEnabled: boolean;
+  brevoEnabled: boolean;
+  primaryProvider: EmailProviderId;
+  fallbackEnabled: boolean;
   resendKeyConfigured: boolean;
+  brevoKeyConfigured: boolean;
 }
 
 export interface NotificationEmailLogRecord {
@@ -38,6 +50,12 @@ export interface NotificationEmailLogRecord {
   subject: string;
   status: 'sent' | 'failed';
   errorEn: string | null;
+  primaryProvider: EmailProviderId;
+  providerUsed: EmailProviderId | null;
+  fallbackUsed: boolean;
+  primaryFailedReason: string | null;
+  messageId: string | null;
+  attempts: EmailAttemptTrace[];
   createdAt: string;
 }
 
@@ -52,7 +70,7 @@ const EVENT_STATUS_MAP: Record<string, OrderEmailEventKey> = {
   cancelled: 'ORDER_CANCELLED',
 };
 
-const EMAIL_LOG_LIMIT = 100;
+const EMAIL_LOG_LIMIT = 200;
 const TEST_EMAIL_EVENT: OrderEmailEventKey = 'ORDER_CONFIRMED';
 
 export function defaultEventToggles(): Record<OrderEmailEventKey, boolean> {
@@ -102,16 +120,27 @@ export function getNotificationEmailSettings(): NotificationEmailSettings {
     adminEmail: (saved?.adminEmail ?? siteSettings.supportEmail ?? '').trim(),
     fromEmail: (saved?.fromEmail ?? '').trim(),
     events: resolveEventToggles(saved?.events),
+    resendEnabled: typeof saved?.resendEnabled === 'boolean' ? saved.resendEnabled : true,
+    brevoEnabled: saved?.brevoEnabled === true,
+    primaryProvider: saved?.primaryProvider === 'brevo' ? 'brevo' : 'resend',
+    fallbackEnabled: typeof saved?.fallbackEnabled === 'boolean' ? saved.fallbackEnabled : true,
     resendKeyConfigured: Boolean(readIntegrationSecret('RESEND_API_KEY')),
+    brevoKeyConfigured: Boolean(readIntegrationSecret('BREVO_API_KEY')),
   };
 }
 
-export function getRecentNotificationEmailLogs(limit = 8): NotificationEmailLogRecord[] {
+export function getRecentNotificationEmailLogs(limit = 50): NotificationEmailLogRecord[] {
   const logs = readPhase4CStore().notificationEmailLog ?? [];
   return logs.slice(0, Math.max(0, limit)).map((entry) => ({
     ...entry,
     eventKey: (isOrderEmailEventKey(entry.eventKey) ? entry.eventKey : 'ORDER_CONFIRMED') as OrderEmailEventKey,
     status: entry.status === 'sent' ? 'sent' : 'failed',
+    primaryProvider: entry.primaryProvider === 'brevo' ? 'brevo' : 'resend',
+    providerUsed: entry.providerUsed === 'brevo' || entry.providerUsed === 'resend' ? entry.providerUsed : entry.status === 'sent' ? 'resend' : null,
+    fallbackUsed: entry.fallbackUsed === true,
+    primaryFailedReason: entry.primaryFailedReason ?? null,
+    messageId: entry.messageId ?? null,
+    attempts: Array.isArray(entry.attempts) ? entry.attempts : [],
   }));
 }
 
@@ -119,7 +148,10 @@ function isOrderEmailEventKey(value: string): value is OrderEmailEventKey {
   return ORDER_EMAIL_EVENTS.some((event) => event.eventKey === value);
 }
 
-function recordEmailLog(entry: Omit<NotificationEmailLogRecord, 'id' | 'createdAt'>): void {
+function recordEmailLog(
+  entry: Omit<NotificationEmailLogRecord, 'id' | 'createdAt'>,
+  actor?: { userId: string; username: string; roleSlug: string }
+): void {
   const store = readPhase4CStore();
   const log = store.notificationEmailLog ?? [];
   log.unshift({
@@ -129,6 +161,32 @@ function recordEmailLog(entry: Omit<NotificationEmailLogRecord, 'id' | 'createdA
   });
   store.notificationEmailLog = log.slice(0, EMAIL_LOG_LIMIT);
   writePhase4CStore(store);
+
+  if (entry.fallbackUsed) {
+    try {
+      const adminStore = readAdminStore();
+      appendImmutableAuditLog(adminStore, {
+        actorUserId: actor?.userId ?? 'system:email-router',
+        actorUsername: actor?.username ?? 'system',
+        actorRole: (actor?.roleSlug as 'super_admin') ?? 'super_admin',
+        actionCode: 'EMAIL_FALLBACK_TRIGGERED',
+        targetType: 'system',
+        targetId: entry.orderNo || 'email_router',
+        summaryBn: `ইমেইল ফলব্যাক (${emailProviderLabel(entry.primaryProvider)} -> ${entry.providerUsed ? emailProviderLabel(entry.providerUsed) : 'none'}): ${entry.status === 'sent' ? 'সফল' : 'ব্যর্থ'}। কারণ: ${entry.primaryFailedReason ?? 'unknown'}`,
+        metadata: {
+          orderNo: entry.orderNo,
+          eventKey: entry.eventKey,
+          primaryProvider: entry.primaryProvider,
+          providerUsed: entry.providerUsed,
+          primaryFailedReason: entry.primaryFailedReason,
+          fallbackSucceeded: entry.status === 'sent',
+        },
+      });
+      writeAdminStore(adminStore);
+    } catch {
+      // Never block email logging on audit write error.
+    }
+  }
 }
 
 export function updateNotificationEmailSettings(
@@ -138,6 +196,10 @@ export function updateNotificationEmailSettings(
     adminEmail: string;
     fromEmail: string;
     events?: Partial<Record<OrderEmailEventKey, boolean>>;
+    resendEnabled?: boolean;
+    brevoEnabled?: boolean;
+    primaryProvider?: EmailProviderId;
+    fallbackEnabled?: boolean;
   }
 ): { success: boolean; errorBn?: string; settings: NotificationEmailSettings } {
   if (ctx.roleSlug !== 'super_admin') {
@@ -159,23 +221,54 @@ export function updateNotificationEmailSettings(
   if (input.enabled && !isEmailAddress(extractEmailAddress(fromEmail))) {
     return {
       success: false,
-      errorBn: 'প্রেরক (From) ইমেইল ঠিকানাটি সঠিক নয়। Resend-এ ভেরিফাই করা ডোমেইন ব্যবহার করুন।',
+      errorBn: 'প্রেরক (From) ইমেইল ঠিকানাটি সঠিক নয়। ভেরিফাই করা প্রেরক ইমেইল ব্যবহার করুন।',
       settings: getNotificationEmailSettings(),
     };
   }
   if (fromEmail && !isEmailAddress(extractEmailAddress(fromEmail))) {
     return {
       success: false,
-      errorBn: 'প্রেরক (From) ইমেইল ঠিকানাটি সঠিক নয়। Resend-এ ভেরিফাই করা ডোমেইন ব্যবহার করুন।',
+      errorBn: 'প্রেরক (From) ইমেইল ঠিকানাটি সঠিক নয়। ভেরিফাই করা প্রেরক ইমেইল ব্যবহার করুন।',
       settings: getNotificationEmailSettings(),
     };
   }
 
-  // `events` is optional on the API (`update_notification_email_settings`): treat it
-  // as a partial patch instead of resetting every omitted toggle to its default.
   const store = readPhase4CStore();
-  const events = mergeEventToggles(store.notificationEmailSettings?.events, input.events);
-  store.notificationEmailSettings = { enabled: input.enabled, adminEmail, fromEmail, events };
+  const prev = store.notificationEmailSettings;
+  const events = mergeEventToggles(prev?.events, input.events);
+  const resendEnabled =
+    typeof input.resendEnabled === 'boolean'
+      ? input.resendEnabled
+      : typeof prev?.resendEnabled === 'boolean'
+      ? prev.resendEnabled
+      : true;
+  const brevoEnabled =
+    typeof input.brevoEnabled === 'boolean'
+      ? input.brevoEnabled
+      : prev?.brevoEnabled === true;
+  const primaryProvider: EmailProviderId =
+    input.primaryProvider === 'brevo' || input.primaryProvider === 'resend'
+      ? input.primaryProvider
+      : prev?.primaryProvider === 'brevo'
+      ? 'brevo'
+      : 'resend';
+  const fallbackEnabled =
+    typeof input.fallbackEnabled === 'boolean'
+      ? input.fallbackEnabled
+      : typeof prev?.fallbackEnabled === 'boolean'
+      ? prev.fallbackEnabled
+      : true;
+
+  store.notificationEmailSettings = {
+    enabled: input.enabled,
+    adminEmail,
+    fromEmail,
+    events,
+    resendEnabled,
+    brevoEnabled,
+    primaryProvider,
+    fallbackEnabled,
+  };
   writePhase4CStore(store);
 
   const adminStore = readAdminStore();
@@ -186,8 +279,8 @@ export function updateNotificationEmailSettings(
     actionCode: 'NOTIFICATION_EMAIL_SETTINGS_UPDATED',
     targetType: 'system',
     targetId: 'notification_email',
-    summaryBn: `অ্যাডমিন ইমেইল নোটিফিকেশন ${input.enabled ? 'চালু' : 'বন্ধ'} করা হয়েছে (${adminEmail || 'ঠিকানা নেই'})।`,
-    metadata: { enabled: input.enabled, events },
+    summaryBn: `অ্যাডমিন ইমেইল নোটিফিকেশন ${input.enabled ? 'চালু' : 'বন্ধ'} (${emailProviderLabel(primaryProvider)} প্রাইমারি, ফলব্যাক ${fallbackEnabled ? 'চালু' : 'বন্ধ'})।`,
+    metadata: { enabled: input.enabled, events, resendEnabled, brevoEnabled, primaryProvider, fallbackEnabled },
   });
   writeAdminStore(adminStore);
 
@@ -198,21 +291,46 @@ function formatTaka(poisha: number): string {
   return `৳${Math.round(poisha / 100).toLocaleString('en-US')}`;
 }
 
-export async function sendTestAdminEmail(ctx: ActorSecurityContext): Promise<{
+export async function sendTestAdminEmail(
+  ctx: ActorSecurityContext,
+  options?: { provider?: 'auto' | EmailProviderId }
+): Promise<{
   success: boolean;
   errorBn?: string;
   errorEn?: string;
+  providerUsed?: EmailProviderId | null;
+  fallbackUsed?: boolean;
+  primaryFailedReason?: string | null;
+  attempts?: EmailAttemptTrace[];
   settings: NotificationEmailSettings;
 }> {
   const settings = getNotificationEmailSettings();
   if (ctx.roleSlug !== 'super_admin') {
     return { success: false, errorBn: 'শুধুমাত্র সুপার অ্যাডমিন টেস্ট ইমেইল পাঠাতে পারবেন।', settings };
   }
-  const apiKey = readIntegrationSecret('RESEND_API_KEY');
-  if (!apiKey) {
+  const resendKey = readIntegrationSecret('RESEND_API_KEY');
+  const brevoKey = readIntegrationSecret('BREVO_API_KEY');
+  const forceProvider =
+    options?.provider === 'resend' || options?.provider === 'brevo' ? options.provider : undefined;
+
+  if (forceProvider === 'resend' && !resendKey) {
     return {
       success: false,
       errorBn: 'Resend API Key সংরক্ষিত নেই। প্রথমে re_... কী পেস্ট করে সংরক্ষণ করুন।',
+      settings,
+    };
+  }
+  if (forceProvider === 'brevo' && !brevoKey) {
+    return {
+      success: false,
+      errorBn: 'Brevo API Key সংরক্ষিত নেই। প্রথমে xkeysib-... কী পেস্ট করে সংরক্ষণ করুন।',
+      settings,
+    };
+  }
+  if (!forceProvider && !resendKey && !brevoKey) {
+    return {
+      success: false,
+      errorBn: 'কোনো ইমেইল প্রোভাইডার API Key সংরক্ষিত নেই। Resend বা Brevo কী সংরক্ষণ করুন।',
       settings,
     };
   }
@@ -224,33 +342,61 @@ export async function sendTestAdminEmail(ctx: ActorSecurityContext): Promise<{
   }
 
   const brand = readErpState().siteSettings.brandNameEn || 'Panchabindu';
-  const subject = `[${brand}] টেস্ট নোটিফিকেশন / Test notification`;
-  const result = await sendResendEmail({
-    apiKey,
+  const modeTag = forceProvider ? ` [${emailProviderLabel(forceProvider)} Test]` : '';
+  const subject = `[${brand}] টেস্ট নোটিফিকেশন / Test notification${modeTag}`;
+  const result = await sendRoutedEmail({
     from: settings.fromEmail,
     to: settings.adminEmail,
     subject,
     text: [
-      'এটি একটি টেস্ট ইমেইল। অ্যাডমিন প্যানেলের অর্ডার আপডেট ইমেইল সঠিকভাবে কনফিগার হয়েছে।',
-      'This is a test email from the admin panel. Order status alerts will arrive at this address.',
+      'এটি একটি টেস্ট ইমেইল। অ্যাডমিন প্যানেলের ইমেইল নোটিফিকেশন ও প্রাইমারি/ফলব্যাক সিস্টেম সঠিকভাবে কাজ করছে।',
+      'This is a test email from the admin panel verifying email delivery and failover configuration.',
     ].join('\n\n'),
+    routing: {
+      resendEnabled: settings.resendEnabled,
+      brevoEnabled: settings.brevoEnabled,
+      primaryProvider: settings.primaryProvider,
+      fallbackEnabled: settings.fallbackEnabled,
+    },
+    keys: { resend: resendKey, brevo: brevoKey },
+    forceProvider,
   });
 
-  recordEmailLog({
-    orderNo: 'TEST',
-    eventKey: TEST_EMAIL_EVENT,
-    recipientMasked: maskEmailForLog(extractEmailAddress(settings.adminEmail)),
-    subject,
-    status: result.ok ? 'sent' : 'failed',
-    errorEn: result.ok ? null : result.errorEn ?? 'Unknown Resend error.',
-  });
+  recordEmailLog(
+    {
+      orderNo: forceProvider ? `TEST-${forceProvider.toUpperCase()}` : 'TEST',
+      eventKey: TEST_EMAIL_EVENT,
+      recipientMasked: maskEmailForLog(extractEmailAddress(settings.adminEmail)),
+      subject,
+      status: result.ok ? 'sent' : 'failed',
+      errorEn: result.ok ? null : result.errorEn ?? 'Unknown email provider error.',
+      primaryProvider: result.primaryProvider,
+      providerUsed: result.usedProvider,
+      fallbackUsed: result.fallbackUsed,
+      primaryFailedReason: result.primaryFailedReason,
+      messageId: result.messageId ?? null,
+      attempts: result.attempts,
+    },
+    ctx
+  );
 
   return result.ok
-    ? { success: true, settings: getNotificationEmailSettings() }
+    ? {
+        success: true,
+        providerUsed: result.usedProvider,
+        fallbackUsed: result.fallbackUsed,
+        primaryFailedReason: result.primaryFailedReason,
+        attempts: result.attempts,
+        settings: getNotificationEmailSettings(),
+      }
     : {
         success: false,
         errorBn: 'টেস্ট ইমেইল পাঠানো যায়নি। নিচের কারণ দেখুন।',
         errorEn: result.errorEn,
+        providerUsed: result.usedProvider,
+        fallbackUsed: result.fallbackUsed,
+        primaryFailedReason: result.primaryFailedReason,
+        attempts: result.attempts,
         settings: getNotificationEmailSettings(),
       };
 }
@@ -291,7 +437,7 @@ function buildOrderEmailBody(params: {
 
 /**
  * Fire-and-forget: an order status change must never fail because email failed.
- * Records the attempt in notificationEmailLog so the admin panel can show delivery state.
+ * Routes strictly Primary -> Fallback and records full attempt traces in notificationEmailLog.
  */
 export async function sendOrderStatusEmail(params: {
   orderNo: string;
@@ -312,27 +458,34 @@ export async function sendOrderStatusEmail(params: {
     const eventKey = EVENT_STATUS_MAP[order.status];
     if (!eventKey || settings.events[eventKey] === false) return;
 
-    const apiKey = readIntegrationSecret('RESEND_API_KEY');
-    if (!apiKey) {
+    const resendKey = readIntegrationSecret('RESEND_API_KEY');
+    const brevoKey = readIntegrationSecret('BREVO_API_KEY');
+    const brand = erp.siteSettings.brandNameEn || 'Panchabindu';
+
+    if (!resendKey && !brevoKey) {
       recordEmailLog({
         orderNo: order.orderNo,
         eventKey,
         recipientMasked: maskEmailForLog(adminEmail),
-        subject: `[${erp.siteSettings.brandNameEn || 'Panchabindu'}] ${order.orderNo}`,
+        subject: `[${brand}] ${order.orderNo}`,
         status: 'failed',
-        errorEn: 'The Resend API key is not configured.',
+        errorEn: 'No email provider API key is configured (Resend/Brevo).',
+        primaryProvider: settings.primaryProvider,
+        providerUsed: null,
+        fallbackUsed: false,
+        primaryFailedReason: 'No email provider API key is configured.',
+        messageId: null,
+        attempts: [],
       });
       return;
     }
 
     const label =
       ORDER_EMAIL_EVENTS.find((event) => event.eventKey === eventKey)?.labelEn ?? order.status;
-    const brand = erp.siteSettings.brandNameEn || 'Panchabindu';
     const subject = `[${brand}] ${label}: ${order.orderNo}`;
     const itemCount = erp.orderLines.filter((line) => line.orderId === order.id).length;
 
-    const result = await sendResendEmail({
-      apiKey,
+    const result = await sendRoutedEmail({
       from: fromEmail,
       to: adminEmail,
       subject,
@@ -354,6 +507,13 @@ export async function sendOrderStatusEmail(params: {
         brand,
         adminUrl: `${(process.env.APP_URL || '').replace(/\/+$/, '')}/admin`,
       }),
+      routing: {
+        resendEnabled: settings.resendEnabled,
+        brevoEnabled: settings.brevoEnabled,
+        primaryProvider: settings.primaryProvider,
+        fallbackEnabled: settings.fallbackEnabled,
+      },
+      keys: { resend: resendKey, brevo: brevoKey },
     });
 
     recordEmailLog({
@@ -362,7 +522,13 @@ export async function sendOrderStatusEmail(params: {
       recipientMasked: maskEmailForLog(adminEmail),
       subject,
       status: result.ok ? 'sent' : 'failed',
-      errorEn: result.ok ? null : result.errorEn ?? 'Unknown Resend error.',
+      errorEn: result.ok ? null : result.errorEn ?? 'Unknown email provider error.',
+      primaryProvider: result.primaryProvider,
+      providerUsed: result.usedProvider,
+      fallbackUsed: result.fallbackUsed,
+      primaryFailedReason: result.primaryFailedReason,
+      messageId: result.messageId ?? null,
+      attempts: result.attempts,
     });
   } catch {
     // Notifications must never break the order transaction.

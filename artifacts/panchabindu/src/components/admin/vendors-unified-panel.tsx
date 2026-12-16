@@ -11,6 +11,7 @@
 
 import * as React from 'react';
 import { isSafeProofHref } from '@/lib/security/safe-url';
+import { focusTargetAttr } from './admin-deep-link';
 import { motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowDownUp,
@@ -949,6 +950,7 @@ export function VendorsUnifiedPanel({
                 return (
                   <button
                     key={row.profile.vendorId}
+                    data-focus-target={focusTargetAttr('vendor', row.profile.vendorId)}
                     type="button"
                     onClick={() => {
                       setDrawerVendorId(row.profile.vendorId);
@@ -1201,7 +1203,11 @@ export function VendorsUnifiedPanel({
                   {lots.map((lot) => {
                     const isPending = lot.status === 'pending_qc';
                     return (
-                      <div key={lot.lotId} className="p-3.5 space-y-2.5">
+                      <div
+                        key={lot.lotId}
+                        data-focus-target={focusTargetAttr('lot', lot.lotId)}
+                        className="p-3.5 space-y-2.5"
+                      >
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="min-w-0">
                             <p className="text-xs font-semibold text-ink">
@@ -1377,7 +1383,11 @@ export function VendorsUnifiedPanel({
                   {proposals.map((prop) => {
                     const pending = prop.status === 'pending_review';
                     return (
-                      <div key={prop.proposalId} className="p-3.5 space-y-2">
+                      <div
+                        key={prop.proposalId}
+                        data-focus-target={focusTargetAttr('proposal', prop.proposalId)}
+                        className="p-3.5 space-y-2"
+                      >
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
                             <p className="text-xs font-semibold text-ink">
@@ -1507,11 +1517,14 @@ export function VendorsUnifiedPanel({
                 ) : (
                   <div className="space-y-2">
                     {vendorRequests.map((req) => (
-                      <VendorRequestRow
+                      <div
                         key={req.requestId}
-                        request={req}
-                        locale={locale}
-                        busy={busyAction === `req-${req.requestId}`}
+                        data-focus-target={focusTargetAttr('vendor_request', req.requestId)}
+                      >
+                        <VendorRequestRow
+                          request={req}
+                          locale={locale}
+                          busy={busyAction === `req-${req.requestId}`}
                         onOpenVendor={() => {
                           setDrawerVendorId(req.vendorId);
                           setProfileTab('overview');
@@ -1531,6 +1544,7 @@ export function VendorsUnifiedPanel({
                           )
                         }
                       />
+                      </div>
                     ))}
                   </div>
                 )}

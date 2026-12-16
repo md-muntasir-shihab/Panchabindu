@@ -25,6 +25,7 @@ import {
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { FunctionInfoBadge } from '@/components/ui/primitives';
+import { focusTargetAttr } from './admin-deep-link';
 import type { OrderStatus } from '@/types/database.types';
 import type { OrderGridRowDTO } from '@/types/domain';
 import {
@@ -861,6 +862,7 @@ export function OrdersGridMinimal({
                 <React.Fragment key={ord.id ?? orderNo}>
                 {first && dayControls(date, index, count, rows)}
                 {(dayOpen[date] ?? index === 0) && <article
+                  data-focus-target={ord.orderNo ? focusTargetAttr('order', ord.orderNo) : undefined}
                   className="rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-xs)] space-y-3 text-xs transition-shadow hover:shadow-[var(--shadow-sm)]"
                 >
                   {/* Card Top: Order No + Status */}
@@ -1189,6 +1191,7 @@ export function OrdersGridMinimal({
                       <React.Fragment key={ord.id ?? orderNo}>
                       {first && <tr><td colSpan={isVendor ? 6 : 7}>{dayControls(date, index, count, rows)}</td></tr>}
                       {(dayOpen[date] ?? index === 0) && <tr
+                        data-focus-target={ord.orderNo ? focusTargetAttr('order', ord.orderNo) : undefined}
                         className="hover:bg-surface/60 transition-colors align-top"
                       >
                         {!isVendor && (

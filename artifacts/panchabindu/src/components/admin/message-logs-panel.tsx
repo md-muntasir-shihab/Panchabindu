@@ -51,6 +51,9 @@ const SIM_STATUS_LABELS: Record<string, { bn: string; en: string; badge: BadgeSt
 interface SimOutboxLogEntry {
   id: string;
   status: string;
+  channelUsed?: 'android_gateway' | 'http_provider' | null;
+  fallbackUsed?: boolean;
+  primaryFailedReason?: string | null;
   createdAt: string;
   updatedAt: string;
   history: Array<{ status: string; at: string; reason: string }>;
@@ -58,6 +61,7 @@ interface SimOutboxLogEntry {
 
 interface GatewayLogState {
   configured: boolean;
+  anyChannelReady?: boolean;
   stopped: boolean;
   messages: SimOutboxLogEntry[];
 }
@@ -110,12 +114,14 @@ export function MessageLogsPanel({
       const data = (await res.json()) as {
         success?: boolean;
         configured?: boolean;
+        anyChannelReady?: boolean;
         stopped?: boolean;
         messages?: SimOutboxLogEntry[];
       };
       if (!res.ok || !data.success) throw new Error('load failed');
       setGateway({
         configured: data.configured === true,
+        anyChannelReady: data.anyChannelReady === true,
         stopped: data.stopped === true,
         messages: Array.isArray(data.messages) ? data.messages : [],
       });
@@ -504,14 +510,25 @@ export function MessageLogsPanel({
                         />
                         <span className="min-w-0">
                           <span className="block text-xs font-semibold text-ink font-mono truncate">
-                            {t('Android SIM', 'Android SIM')} · {item.id.slice(0, 8)}
+                            {item.channelUsed === 'http_provider'
+                              ? t('SMS প্রোভাইডার (API)', 'SMS Provider (API)')
+                              : t('ফোন SMS গেটওয়ে', 'Phone SMS Gateway')}{' '}
+                            · {item.id.slice(0, 8)}
                           </span>
                           <span className="block text-[10px] text-muted tabular-nums">
                             {formatLocaleDateTime(item.createdAt, locale)}
+                            {item.fallbackUsed && item.primaryFailedReason
+                              ? ` · ${t('ফলব্যাক কারণ:', 'Fallback:')} ${item.primaryFailedReason}`
+                              : ''}
                           </span>
                         </span>
                       </span>
-                      <Badge status={meta.badge}>{bn ? meta.bn : meta.en}</Badge>
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        {item.fallbackUsed && (
+                          <Badge status="warning">{t('ফলব্যাক', 'Fallback')}</Badge>
+                        )}
+                        <Badge status={meta.badge}>{bn ? meta.bn : meta.en}</Badge>
+                      </span>
                     </button>
                     {open && (
                       <ol className="px-3 pb-3 pl-8 space-y-1.5 text-[11px]">

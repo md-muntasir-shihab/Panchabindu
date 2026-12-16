@@ -22,6 +22,7 @@ import { SmsGatewayPanel } from './sms-gateway-panel';
 import { MessageHistoryPanel } from './message-history-panel';
 import { MessageLogsPanel } from './message-logs-panel';
 import { MessageAvatar } from './message-avatar';
+import { focusTargetAttr } from './admin-deep-link';
 import type { CustomerInquiryRecord } from '@/lib/db/repository';
 import type { SanitizedAdminUserDTO } from '@/lib/admin/phase4a-service';
 import type {
@@ -90,6 +91,7 @@ export interface MessagingHubPanelProps {
   isSuperAdmin: boolean;
   initialSubTab?: MessagingHubSubTab;
   initialInquiryId?: string | null;
+  initialSupportTicketId?: string | null;
   openUnreadOnly?: boolean;
   /** Compose pre-fill requested from the order screens (order → message flows here). */
   logsCompose?: { phone: string; text: string } | null;
@@ -345,6 +347,7 @@ export function MessagingHubPanel({
   isSuperAdmin,
   initialSubTab = 'customer',
   initialInquiryId = null,
+  initialSupportTicketId = null,
   openUnreadOnly = false,
   logsCompose = null,
   inquiries,
@@ -417,9 +420,18 @@ export function MessagingHubPanel({
   React.useEffect(() => {
     if (initialInquiryId) {
       setSelectedInquiryId(initialInquiryId);
+      setCustomerStatusFilter('all');
       setSubTab('customer');
     }
   }, [initialInquiryId]);
+
+  React.useEffect(() => {
+    if (initialSupportTicketId) {
+      setSelectedTicketId(initialSupportTicketId);
+      setVendorFilter('all');
+      setSubTab('vendor');
+    }
+  }, [initialSupportTicketId]);
 
   // Keep the generator's selection valid when orders/templates arrive after mount, so the
   // dropdown and the state can never disagree (a stuck '' left Generate disabled; a stale
@@ -456,7 +468,7 @@ export function MessagingHubPanel({
         throw new Error();
       }
       setVendorTickets(data.tickets);
-      setSelectedTicketId((prev) => prev ?? data.tickets?.[0]?.ticketId ?? null);
+      setSelectedTicketId((prev) => prev ?? initialSupportTicketId ?? data.tickets?.[0]?.ticketId ?? null);
     } catch {
       setVendorError(
         t(
@@ -467,7 +479,7 @@ export function MessagingHubPanel({
     } finally {
       setVendorLoading(false);
     }
-  }, [isSuperAdmin, t]);
+  }, [isSuperAdmin, initialSupportTicketId, t]);
 
   React.useEffect(() => {
     if (isSuperAdmin) {
@@ -968,6 +980,7 @@ export function MessagingHubPanel({
                   return (
                     <button
                       key={inq.id}
+                      data-focus-target={focusTargetAttr('inquiry', inq.id)}
                       type="button"
                       onClick={() => setSelectedInquiryId(inq.id)}
                       className={`w-full min-h-[64px] text-left p-3 transition-colors cursor-pointer ${
@@ -1125,6 +1138,7 @@ export function MessagingHubPanel({
                   return (
                     <button
                       key={tkt.ticketId}
+                      data-focus-target={focusTargetAttr('support_ticket', tkt.ticketId)}
                       type="button"
                       onClick={() => {
                         setSelectedTicketId(tkt.ticketId);

@@ -88,3 +88,66 @@ test('root start server ignores auth bypass and rejects anonymous admin access',
     fs.rmSync(fixture, { recursive: true, force: true });
   }
 });
+
+test('root start server boots on 0.0.0.0 in Cloud Run production env without Supabase while enforcing strict auth', { timeout: 60_000 }, async () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'panchabindu-start-cloudrun-'));
+  const port = await getFreePort();
+  const child = spawn(process.execPath, [serverEntry], {
+    cwd: root,
+    env: {
+      PATH: process.env.PATH || '',
+      ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+      HOME: fixture,
+      TEMP: fixture,
+      TMP: fixture,
+      TMPDIR: fixture,
+      NODE_ENV: 'production',
+      PANCHABINDU_PERSISTENCE: 'postgres',
+      K_SERVICE: 'panchabindu-test',
+      PORT: String(port),
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk; });
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => reject(new Error(`Cloud Run server startup timed out. stdout=${stdout} stderr=${stderr}`)),
+        30_000,
+      );
+      const inspect = () => {
+        if (!stdout.includes(`Server listening on http://0.0.0.0:${port}`)) return;
+        clearTimeout(timer);
+        child.off('exit', onExit);
+        resolve();
+      };
+      const onExit = (code, signal) => {
+        clearTimeout(timer);
+        reject(new Error(`Cloud Run server exited before ready (${code ?? signal}). stdout=${stdout} stderr=${stderr}`));
+      };
+      child.stdout.on('data', inspect);
+      child.once('exit', onExit);
+      inspect();
+    });
+
+    assert.match(stderr, /ephemeral tmpdir JSON fallback/);
+    const base = `http://127.0.0.1:${port}`;
+    const health = await fetch(`${base}/api/healthz`);
+    assert.equal(health.status, 200);
+    const workspace = await fetch(`${base}/api/admin/workspace`);
+    assert.equal(workspace.status, 401);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit');
+      child.kill('SIGTERM');
+      const force = setTimeout(() => child.kill('SIGKILL'), 5_000);
+      try { await exited; } finally { clearTimeout(force); }
+    }
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});

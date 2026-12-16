@@ -168,7 +168,6 @@ export function OrderTrackingClient({
     setGuestCopyStatus('idle');
   }, [initialOrderNo, order, signedIn]);
   const [justOrdered, setJustOrdered] = React.useState<string | null>(null);
-  const [suppressShellInstall, setSuppressShellInstall] = React.useState(false);
   React.useEffect(() => {
     if (!order) return;
     try {
@@ -177,7 +176,6 @@ export function OrderTrackingClient({
       const record = JSON.parse(raw) as { trackingRef?: string; orderNo?: string };
       if (record.trackingRef !== initialOrderNo || record.orderNo !== order.orderNo) return;
       window.sessionStorage.removeItem('pb_install_after_order');
-      setSuppressShellInstall(true);
       setJustOrdered(record.orderNo);
     } catch { /* Continue showing the order if session storage is unavailable. */ }
   }, [initialOrderNo, order]);
@@ -207,7 +205,7 @@ export function OrderTrackingClient({
   const statusMeta = order ? getTrackingStatusMeta(order.status, locale) : null;
 
   return (
-    <StorefrontShell siteSettings={siteSettings} categories={categories} hideInstallPrompt={suppressShellInstall}>
+    <StorefrontShell siteSettings={siteSettings} categories={categories}>
       {justOrdered && (
         <AppInstallPrompt
           locale={locale}
