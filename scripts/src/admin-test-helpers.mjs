@@ -40,7 +40,7 @@ export function getFreePort() {
  * Boots the sandbox fixture app on a free port with authentication enabled.
  * Resolves with { baseUrl, fixture, stop } once the server reports ready.
  */
-export async function startDisposableServer({ label = 'admin-suite', vendorPassword } = {}) {
+export async function startDisposableServer({ label = 'admin-suite', vendorPassword, built = false } = {}) {
   const port = await getFreePort();
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), `panchabindu-${label}-`));
   fs.mkdirSync(path.join(fixture, '.data'), { mode: 0o700 });
@@ -59,6 +59,7 @@ export async function startDisposableServer({ label = 'admin-suite', vendorPassw
       TSX_TSCONFIG_PATH: path.join(REPO_ROOT, 'artifacts/api-server/tsconfig.json'),
       PANCHABINDU_SANDBOX_FIXTURE: fixture,
       PANCHABINDU_ISOLATED_PREVIEW: '1',
+      PANCHABINDU_TEST_BUILT: built ? '1' : '0',
       PANCHABINDU_PREVIEW_PORT: port,
       PANCHABINDU_PERSISTENCE: 'json',
       PANCHABINDU_ENABLE_SANDBOX_AUTH: '1',
@@ -73,7 +74,7 @@ export async function startDisposableServer({ label = 'admin-suite', vendorPassw
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
   });
 
-  const startedPort = await new Promise((resolve, reject) => {
+  const ready = new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Disposable server startup timeout')), 60_000);
     child.on('message', (msg) => {
       if (msg?.type === 'ready') {
@@ -104,7 +105,13 @@ export async function startDisposableServer({ label = 'admin-suite', vendorPassw
     fs.rmSync(fixture, { recursive: true, force: true, maxRetries: 12, retryDelay: 200 });
   };
 
-  return { baseUrl: `http://127.0.0.1:${startedPort}`, fixture, stop };
+  try {
+    const startedPort = await ready;
+    return { baseUrl: `http://127.0.0.1:${startedPort}`, fixture, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
 }
 
 /** Cookie jar header ("a=1; b=2") from a response, independent of Node version. */

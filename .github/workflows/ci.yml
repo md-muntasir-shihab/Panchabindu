@@ -58,6 +58,11 @@ jobs:
       - name: Serverless gateway and page-data routes
         run: pnpm run test:vercel:routes
 
+      - name: Storefront purchase and ownership (built storefront, isolated API)
+        env:
+          PANCHABINDU_TEST_BUILT: '1'
+        run: pnpm run test:storefront:e2e
+
       - name: Security baseline contracts
         run: node --test scripts/src/security-baseline.test.mjs
 
