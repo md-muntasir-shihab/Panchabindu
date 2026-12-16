@@ -115,7 +115,8 @@ export const useCartStoreBase = create<CartState>()(
 
       addItem: (newItem, qty = 1) => {
         assertIntegerPoisha(newItem.unitSalePricePoisha, 'unitSalePricePoisha');
-        const safeQty = Math.max(1, Math.floor(qty));
+        if (!Number.isSafeInteger(qty) || qty <= 0 || !Number.isSafeInteger(newItem.maxStockAvailable) || newItem.maxStockAvailable <= 0) return;
+        const safeQty = Math.min(100, qty);
 
         let didAdd = false;
         set((state) => {
@@ -127,10 +128,10 @@ export const useCartStoreBase = create<CartState>()(
             const updated = [...state.items];
             const current = updated[existingIndex];
             const nextQty = Math.min(
-              current.maxStockAvailable,
+              newItem.maxStockAvailable, 100,
               current.quantity + safeQty
             );
-            updated[existingIndex] = { ...current, quantity: nextQty };
+            updated[existingIndex] = { ...newItem, quantity: nextQty };
             didAdd = nextQty > current.quantity;
             return { items: updated, isDrawerOpen: true };
           }
@@ -150,6 +151,7 @@ export const useCartStoreBase = create<CartState>()(
       },
 
       updateQuantity: (variantId, quantity) => {
+        if (!Number.isSafeInteger(quantity)) return;
         set((state) => {
           if (quantity <= 0) {
             const target = state.items.find((i) => i.variantId === variantId) ?? null;
@@ -164,7 +166,7 @@ export const useCartStoreBase = create<CartState>()(
               item.variantId === variantId
                 ? {
                     ...item,
-                    quantity: Math.min(item.maxStockAvailable, Math.floor(quantity)),
+                    quantity: Math.min(item.maxStockAvailable, 100, quantity),
                   }
                 : item
             ),

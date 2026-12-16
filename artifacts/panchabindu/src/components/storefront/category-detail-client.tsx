@@ -30,6 +30,7 @@ import { Button, EmptyState } from '../ui/primitives';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
 import { ProductCard } from './product-card';
 import { StorefrontShell } from './storefront-shell';
+import { displayVariant } from '@/lib/storefront/display-variant';
 
 export interface CategoryDetailClientProps {
   siteSettings: PublicSafeSiteSettingsDTO;
@@ -85,7 +86,7 @@ export function CategoryDetailClient({
       }
 
       // Budget filter
-      const primaryVariant = p.variants[0];
+      const primaryVariant = displayVariant(p.variants);
       if (primaryVariant && primaryVariant.salePricePoisha > maxPoisha) {
         return false;
       }
@@ -102,8 +103,8 @@ export function CategoryDetailClient({
 
     // Sorting
     return list.sort((a, b) => {
-      const priceA = a.variants[0]?.salePricePoisha ?? 0;
-      const priceB = b.variants[0]?.salePricePoisha ?? 0;
+      const priceA = displayVariant(a.variants)?.salePricePoisha ?? 0;
+      const priceB = displayVariant(b.variants)?.salePricePoisha ?? 0;
       if (sortBy === 'price_asc') return priceA - priceB;
       if (sortBy === 'price_desc') return priceB - priceA;
       if (sortBy === 'rating') return b.ratingAvgBp - a.ratingAvgBp;
@@ -111,11 +112,11 @@ export function CategoryDetailClient({
     });
   }, [categoryProducts, inStockOnly, maxPriceBdt, searchFilter, sortBy]);
 
-  const activeFiltersCount = (inStockOnly ? 1 : 0) + (maxPriceBdt < 10000 ? 1 : 0);
+  const activeFiltersCount = (inStockOnly ? 1 : 0) + (maxPriceBdt < budgetLimit ? 1 : 0);
 
   const resetFilters = () => {
     setInStockOnly(false);
-    setMaxPriceBdt(10000);
+    setMaxPriceBdt(budgetLimit);
     setSearchFilter('');
     setSortBy('popular');
   };
@@ -207,7 +208,7 @@ export function CategoryDetailClient({
             </span>
           </div>
           <input
-            type="range"
+            type="range" aria-label={locale === 'bn' ? 'সর্বোচ্চ বাজেট' : 'Max Budget'}
             min={500}
             max={budgetLimit}
             step={100}

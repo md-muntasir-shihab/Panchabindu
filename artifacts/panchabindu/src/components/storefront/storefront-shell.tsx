@@ -1,5 +1,6 @@
 'use client';
 import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
+import { displayVariant } from '@/lib/storefront/display-variant';
 import { getStorefrontConfig, safeStoreUrl } from '@/lib/storefront/storefront-config';
 import { BrandMark } from './brand-mark';
 import PatternWaves from './vendor/react-bits/PatternWaves';
@@ -607,7 +608,7 @@ export function StorefrontShell({
                           {matchingProducts.length > 0 ? (
                             <div className="divide-y divide-border">
                               {matchingProducts.map((p) => {
-                                const variant = p.variants[0];
+                                const variant = displayVariant(p.variants);
                                 return (
                                   <Link
                                     key={p.productId}
@@ -776,18 +777,18 @@ export function StorefrontShell({
                 type="button"
                 onClick={toggleLocale}
                 title={uiText("Toggle language", locale)}
-                className="hidden sm:inline-flex min-h-[40px] items-center gap-0.5 rounded-full border border-border/80 bg-surface/70 p-0.5 font-mono text-[11px] tracking-[0.06em] text-ink cursor-pointer whitespace-nowrap shrink-0 transition-colors hover:border-[var(--store-accent)]"
+                className="hidden sm:inline-flex min-h-[44px] items-center gap-0.5 rounded-full border border-border/80 bg-surface/70 p-0.5 font-mono text-[11px] tracking-[0.06em] text-ink cursor-pointer whitespace-nowrap shrink-0 transition-colors hover:border-[var(--store-accent)]"
               >
                 <span
                   className={`inline-flex min-h-[32px] items-center rounded-full px-2.5 transition-colors ${
-                    locale === 'bn' ? 'bg-bg font-bold text-ink shadow-[var(--store-shadow-chrome)]' : 'text-ink/65'
+                    locale === 'bn' ? 'bg-bg font-bold text-ink shadow-[var(--store-shadow-chrome)]' : 'text-ink/80'
                   }`}
                 >
                   <LocalizedText source={"BN"} area="storefront" />
                 </span>
                 <span
                   className={`inline-flex min-h-[32px] items-center rounded-full px-2.5 transition-colors ${
-                    locale === 'en' ? 'bg-bg font-bold text-ink shadow-[var(--store-shadow-chrome)]' : 'text-ink/65'
+                    locale === 'en' ? 'bg-bg font-bold text-ink shadow-[var(--store-shadow-chrome)]' : 'text-ink/80'
                   }`}
                 >
                   <LocalizedText source={"EN"} area="storefront" />
@@ -892,7 +893,7 @@ export function StorefrontShell({
                 type="button"
                 onClick={() => setCartOpen(true)}
                 data-fly-target="cart"
-                aria-label={dict.common.cart}
+                aria-expanded={isCartOpen}
                 className="hidden md:inline-flex items-center justify-center gap-1.5 sm:gap-2 min-h-[44px] px-3 sm:px-4 rounded-full bg-[var(--store-accent)] text-white hover:bg-[var(--store-accent-hover)] font-mono text-[11px] uppercase tracking-[0.08em] tabular-nums cursor-pointer transition-colors whitespace-nowrap shrink-0 shadow-[var(--store-shadow-card)]"
               >
                 <ShoppingBag className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
@@ -955,7 +956,7 @@ export function StorefrontShell({
                       {matchingProducts.length > 0 ? (
                         <div className="divide-y divide-border">
                           {matchingProducts.map((p) => {
-                            const variant = p.variants[0];
+                            const variant = displayVariant(p.variants);
                             return (
                               <Link
                                 key={p.productId}
@@ -1012,7 +1013,7 @@ export function StorefrontShell({
                     </>
                   ) : (
                     <div className="space-y-2.5">
-                      <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-ink/60">
+                      <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-ink/80">
                         {locale === 'bn' ? 'জনপ্রিয় অনুসন্ধান' : 'Popular Searches'}
                       </p>
                       <div className="flex flex-wrap gap-2">
@@ -1159,7 +1160,6 @@ export function StorefrontShell({
             data-fly-target="cart"
             data-active={isCartOpen ? 'true' : undefined}
             aria-expanded={isCartOpen}
-            aria-label={dict.common.cart}
             className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold leading-none cursor-pointer active:scale-95 transition-[color,transform] duration-150 ${isCartOpen ? 'text-[var(--store-accent)]' : 'text-ink/75 hover:text-ink'}`}
           >
             <span className="relative inline-flex">
@@ -1508,14 +1508,14 @@ export function StorefrontShell({
                 <button
                   type="button"
                   onClick={toggleLocale}
-                  aria-label={uiText("Toggle language", locale)}
-                  className="inline-flex min-h-[40px] items-center gap-0.5 rounded-full border border-border bg-bg p-0.5 font-mono text-[11px] tracking-[0.06em] cursor-pointer transition-colors hover:border-[var(--store-accent)]"
+                  title={uiText("Toggle language", locale)}
+                  className="inline-flex min-h-[44px] items-center gap-0.5 rounded-full border border-border bg-bg p-0.5 font-mono text-[11px] tracking-[0.06em] cursor-pointer transition-colors hover:border-[var(--store-accent)]"
                 >
                   <span
                     className={`inline-flex min-h-[32px] items-center rounded-full px-3 transition-colors ${
                       locale === 'bn'
                         ? 'bg-[var(--store-accent)] font-bold text-white'
-                        : 'text-ink/65'
+                        : 'text-ink/80'
                     }`}
                   >
                     BN
@@ -1524,11 +1524,12 @@ export function StorefrontShell({
                     className={`inline-flex min-h-[32px] items-center rounded-full px-3 transition-colors ${
                       locale === 'en'
                         ? 'bg-[var(--store-accent)] font-bold text-white'
-                        : 'text-ink/65'
+                        : 'text-ink/80'
                     }`}
                   >
                     EN
                   </span>
+                  <span className="sr-only"> — {uiText("Toggle language", locale)}</span>
                 </button>
               </div>
 

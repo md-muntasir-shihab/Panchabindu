@@ -239,6 +239,8 @@ export function calculateOrderRiskScore(params: {
 export const createOrderInputSchema = z
   .object({
     idempotencyKey: z.string().min(8, 'Idempotency key is required'),
+    // Optional for older clients. Used only to reject a changed, server-priced quote.
+    expectedTotalPoisha: poishaSchema.optional(),
     customerName: z.string().trim().min(2, 'গ্রাহকের নাম কমপক্ষে ২ অক্ষরের হতে হবে').max(120),
     customerPhone: bdPhoneSchema,
     customerEmail: z.union([z.literal(''), z.string().trim().max(254).email('সঠিক ইমেইল ঠিকানা দিন')]).optional(),

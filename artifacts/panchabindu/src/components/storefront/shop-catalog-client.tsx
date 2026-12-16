@@ -838,7 +838,7 @@ export function ShopCatalogClient({
                       variant="outline"
                       size="sm"
                       disabled={!queryResult.hasPrevPage}
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      onClick={() => setPage(Math.max(1, queryResult.page - 1))}
                       leftIcon={<ChevronLeft className="w-4 h-4" />}
                       className="min-h-[44px]"
                     >
@@ -854,6 +854,7 @@ export function ShopCatalogClient({
                           key={pageNum}
                           type="button"
                           onClick={() => setPage(pageNum)}
+                          aria-current={pageNum === queryResult.page ? 'page' : undefined}
                           className={`min-w-[38px] min-h-[38px] px-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                             pageNum === queryResult.page
                               ? 'bg-[var(--store-accent)] text-[#FAF9F5]'
@@ -870,11 +871,7 @@ export function ShopCatalogClient({
                       variant="outline"
                       size="sm"
                       disabled={!queryResult.hasNextPage}
-                      onClick={() =>
-                        setPage((p) =>
-                          Math.min(queryResult.totalPages, p + 1)
-                        )
-                      }
+                      onClick={() => setPage(Math.min(queryResult.totalPages, queryResult.page + 1))}
                       rightIcon={<ChevronRight className="w-4 h-4" />}
                       className="min-h-[44px]"
                     >

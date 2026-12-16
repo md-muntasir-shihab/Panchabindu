@@ -1,5 +1,6 @@
 'use client';
 import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
+import { displayVariant } from '@/lib/storefront/display-variant';
 
 // src/components/storefront/product-card.tsx
 // Botanical Heritage Calm — Editorial 4:5 Portrait Product Card
@@ -45,7 +46,7 @@ export function ProductCard({ product }: ProductCardProps) {
     };
   }, []);
 
-  const primaryVariant = product.variants[0];
+  const primaryVariant = displayVariant(product.variants);
   if (!primaryVariant) return null;
 
   const totalStock = product.variants.reduce((sum, v) => sum + v.stockAvailable, 0);
@@ -79,8 +80,7 @@ export function ProductCard({ product }: ProductCardProps) {
     e.stopPropagation();
     if (isOutOfStock) return;
 
-    const targetVariant =
-      product.variants.find((v) => v.stockAvailable > 0) ?? primaryVariant;
+    const targetVariant = primaryVariant;
 
     const fly = prepareFlyToControl(e.currentTarget, 'cart', primaryImage);
     const before = useCartStoreBase.getState().items.find(item => item.variantId === targetVariant.variantId)?.quantity ?? 0;
