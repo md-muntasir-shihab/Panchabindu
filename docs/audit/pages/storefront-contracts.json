@@ -1,0 +1,163 @@
+{
+  "sourceRoot": "artifacts/panchabindu/src/",
+  "siteId": "component:line[.occurrence]",
+  "evidenceFile": "scripts/src/storefront-integration.test.mjs",
+  "fields": [
+    "roleAndPrerequisites",
+    "stateOrServiceAndPersistence",
+    "intendedSuccess",
+    "failureExpectation"
+  ],
+  "contracts": {
+    "ui": [
+      "Any; control visible",
+      "Component state",
+      "Update selection, focus or displayed state",
+      "Retain usable controls and previous valid state"
+    ],
+    "link": [
+      "Any; destination configured",
+      "Link / browser navigation",
+      "Follow configured destination",
+      "Do not navigate to invalid URLs"
+    ],
+    "catalog": [
+      "Any; public catalog",
+      "GET /api/page-data → getPublicStorefrontData → ERP active catalog; local filters",
+      "Show matching products and accurate counts",
+      "Empty state or retry; no stale or duplicate cards"
+    ],
+    "product": [
+      "Any; public SKU",
+      "GET /api/page-data → getPublicProductBySlug → ERP; local selection",
+      "Show selected SKU, quantity, availability and pricing",
+      "Do not add an unavailable selection"
+    ],
+    "cart": [
+      "Any; valid item",
+      "useCartStore → browser storage",
+      "Reflect bounded quantity and subtotal in drawer",
+      "No unavailable addition or false increment"
+    ],
+    "wishlist": [
+      "Any; public product",
+      "useWishlistStore → browser storage",
+      "Reflect membership and count after reload",
+      "Do not claim account synchronization"
+    ],
+    "address": [
+      "Shopper; address editor",
+      "BangladeshAddressPicker → local district/thana directory",
+      "Synchronize dependent address fields",
+      "Reject incompatible district/thana"
+    ],
+    "checkout": [
+      "Shopper; populated cart",
+      "CheckoutClient state → POST /api/orders → createStorefrontOrder → ERP orders/lines/reservations",
+      "Validate and persist once; clear only after confirmation",
+      "Explain rejection and keep cart for retry"
+    ],
+    "quote": [
+      "Shopper; populated cart",
+      "GET /api/page-data → getPublicCheckoutData → ERP stock/settings; no write",
+      "Show current validated server amounts",
+      "Reject incomplete or stale response; retry"
+    ],
+    "promo": [
+      "Shopper; populated cart",
+      "POST /api/promo/validate → validatePromoForCart → ERP promo rules; requote",
+      "Apply valid promotion once",
+      "Display rejection without stale discount"
+    ],
+    "payment": [
+      "Shopper; manual bKash selected",
+      "POST /api/orders → createStorefrontOrder → manualBkashSubmissions",
+      "Record pending evidence; no paid balance",
+      "Reject invalid claim; do not duplicate"
+    ],
+    "contact": [
+      "Any; contact form",
+      "POST /api/storefront/inquiry → submitCustomerInquiry → ERP inquiries",
+      "Unread inquiry in admin inbox",
+      "Validation or retry; no false confirmation"
+    ],
+    "review": [
+      "Customer; product detail",
+      "POST /api/reviews → submitProductReview → ERP reviews / moderation",
+      "Pending review, public only after approval",
+      "Require sign-in; preserve unsent input"
+    ],
+    "auth": [
+      "Visitor or account owner",
+      "POST /api/account/orders → crypto-session → customer identity/session",
+      "Update session and customer-scoped state",
+      "Stay signed out or report failed logout"
+    ],
+    "security": [
+      "Customer; signed in",
+      "POST /api/account/orders → customer security / session records",
+      "Apply authorized password or MFA action",
+      "Reject invalid challenge without state mutation"
+    ],
+    "reset": [
+      "Visitor; reset flow",
+      "GET/POST /api/auth/password-reset → auth service",
+      "Respect configuration and recovery proof",
+      "No account disclosure or invalid reset"
+    ],
+    "profile": [
+      "Customer; signed in",
+      "POST /api/account/orders → ERP customerProfiles",
+      "Save current profile for next read",
+      "No cross-account or invalid update"
+    ],
+    "localAddress": [
+      "Customer; local address book",
+      "AccountClient → bg_saved_addresses",
+      "Update this browser only",
+      "Reject incomplete address"
+    ],
+    "history": [
+      "Customer; signed in",
+      "GET /api/account/orders → getAuthenticatedCustomerOrders → ERP",
+      "Show only owned orders",
+      "Do not show previous session data"
+    ],
+    "invoice": [
+      "Customer; owned order",
+      "GET /api/account/orders/:orderNo/invoice → customer PDF service",
+      "Download private customer PDF",
+      "401 guest or 404 not owner"
+    ],
+    "returns": [
+      "Customer; eligible order",
+      "POST /api/orders/return-request → submitCustomerReturnRequest → phase6",
+      "Record eligible request once",
+      "Reject unowned or ineligible requests"
+    ],
+    "tracking": [
+      "Secure reference or owner",
+      "GET /api/page-data → getPublicOrderTrackingByToken / owned orders → ERP",
+      "Show safe recorded state",
+      "No order data on invalid reference"
+    ],
+    "install": [
+      "Supported browser; prompt available",
+      "AppInstallPrompt → browser install lifecycle",
+      "Show platform instructions or dismiss",
+      "No fake installation confirmation"
+    ],
+    "consent": [
+      "Visitor",
+      "ConsentBanner → browser consent preferences",
+      "Honor chosen tracking preference",
+      "No analytics without permission"
+    ]
+  },
+  "siteCounts": {
+    "PASS": 63,
+    "NOT TESTED": 254,
+    "FIXED-VERIFIED": 7
+  },
+  "description": "Component contract defaults; untested site bindings and runtime visibility need manual confirmation. Empty observation is not a pass."
+}
