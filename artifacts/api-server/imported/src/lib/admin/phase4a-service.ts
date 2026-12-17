@@ -2347,6 +2347,16 @@ export function updateFullOrderDetails(
   ord.trackingCode = payload.trackingCode?.trim() || null;
   const orderStatusBeforeFullDetailsEdit = ord.status;
   ord.status = payload.status;
+  if (payload.status === 'delivered') {
+    const deliveredIso = ord.deliveredAt ?? new Date().toISOString();
+    ord.deliveredAt = deliveredIso;
+    for (const line of erpState.orderLines) {
+      if (line.orderId === ord.id) {
+        line.itemStatus = 'delivered';
+        line.deliveredAt = line.deliveredAt ?? deliveredIso;
+      }
+    }
+  }
   ord.source = payload.source;
   ord.riskScore = riskResult.riskScore;
   ord.estimatedNetProfitPoisha = profitCalc.netProfitPoisha;

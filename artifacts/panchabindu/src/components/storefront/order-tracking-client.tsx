@@ -337,6 +337,19 @@ export function OrderTrackingClient({
                     </button>
                   </div>
                   <p role="status" className="text-xs text-[#405b48]">{guestCopyStatus === 'failed' ? (locale === 'bn' ? 'স্বয়ংক্রিয়ভাবে কপি করা যায়নি। উপরের লিংকটি নির্বাচন করে কপি করুন।' : 'Could not copy automatically. Select and copy the link above.') : guestCopyStatus === 'copied' ? (locale === 'bn' ? 'লিংক কপি হয়েছে। নিরাপদ জায়গায় সংরক্ষণ করুন।' : 'Link copied. Save it somewhere safe.') : ''}</p>
+                  <div className="pt-2 border-t border-[#bdd9c2] flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-[#2b4d37]">
+                      {locale === 'bn'
+                        ? 'ইনভয়েস ডাউনলোড, ২৪ ঘণ্টার রিটার্ন সুবিধা ও স্থায়ী অর্ডার হিস্ট্রির জন্য অ্যাকাউন্ট তৈরি করে এই অর্ডারটি যুক্ত করুন।'
+                        : 'Create an account to save this order permanently for invoice downloads, 24h returns, and order history.'}
+                    </p>
+                    <Link
+                      href={`/account?tab=orders&claimOrder=${encodeURIComponent(order.orderNo)}`}
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#245c39] bg-white px-4 text-xs font-semibold text-[#173524] hover:bg-[#245c39] hover:text-white transition-colors"
+                    >
+                      {locale === 'bn' ? 'অ্যাকাউন্ট তৈরি করে অর্ডার সংরক্ষণ করুন' : 'Create account & save this order'}
+                    </Link>
+                  </div>
                 </section>
               )}
               {/* 2. Order Masthead & 5-Step Architectural Timeline */}

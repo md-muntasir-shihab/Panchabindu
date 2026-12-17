@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, rgb, type Color, type PDFImage } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, type Color, type PDFImage, type PDFPage } from 'pdf-lib';
 import { formatPoishaToBdt } from '../money';
 import {
   drawBanglaText,
@@ -45,8 +45,15 @@ const AMBER_BORDER = rgb(0.84, 0.52, 0.05);
 const AMBER_INK = rgb(0.58, 0.32, 0.02);
 const DISCOUNT_INK = rgb(0.68, 0.16, 0.16);
 
+const IVORY_BG = rgb(0.980, 0.980, 0.969);       // #FAFAF7 warm paper
+const HERITAGE_GREEN = rgb(0.078, 0.325, 0.176);  // #14532D deep Bengal green
+const BAMBOO_EARTH = rgb(0.545, 0.369, 0.235);    // #8B5E3C bamboo/terracotta
+const HARVEST_GOLD = rgb(0.706, 0.325, 0.035);    // #B45309 golden paddy
+const RIVER_TEAL = rgb(0.16, 0.45, 0.48);
+
 export interface CustomerInvoiceOnlyInput {
   orderNo: string;
+  invoiceNo?: string;
   createdAtIso: string;
   orderStatusBn?: string;
   branding: {
@@ -58,8 +65,10 @@ export interface CustomerInvoiceOnlyInput {
     websiteUrl?: string;
   };
   customer: {
+    customerPublicId?: string;
     name: string;
     phone: string;
+    recipientPhone?: string;
     alternatePhone?: string;
     email?: string;
     mobileCarrier?: string;
@@ -88,6 +97,9 @@ export interface CustomerInvoiceOnlyInput {
     totalPayablePoisha: number;
     advancePaidPoisha: number;
     codCollectablePoisha: number;
+    refundAmountPoisha?: number;
+    courierDeductionPoisha?: number;
+    netPaidPoisha?: number;
     promoCode?: string | null;
   };
   payment: {
@@ -199,6 +211,346 @@ function drawRightBangla(
   return width;
 }
 
+/**
+ * Draws the warm ivory paper canvas and subtle 5.5% Rural Bangla heritage watermark
+ * (blooming Shapla water lily, river ripples, curved paddy sheaves, Pitha floral medallion).
+ * Strictly nature, flora, crops & craft geometry — ZERO human or animal figures.
+ */
+function drawRuralBanglaBackdrop(page: PDFPage): void {
+  // Warm ivory paper wash
+  page.drawRectangle({
+    x: 0,
+    y: 0,
+    width: A4.width,
+    height: A4.height,
+    color: IVORY_BG,
+  });
+
+  // Subtle centered heritage medallion watermark (5.5% opacity, never impairs legibility)
+  const cx = A4.width / 2;
+  const cy = A4.height * 0.45;
+  page.drawCircle({
+    x: cx,
+    y: cy,
+    size: 112,
+    borderColor: HERITAGE_GREEN,
+    borderWidth: 1.2,
+    borderOpacity: 0.06,
+  });
+  page.drawCircle({
+    x: cx,
+    y: cy,
+    size: 102,
+    borderColor: HARVEST_GOLD,
+    borderWidth: 0.7,
+    borderOpacity: 0.055,
+  });
+
+  // Stylized blooming Shapla (water lily) petals at center of watermark
+  const petals: Array<{ dx: number; dy: number; rx: number; ry: number }> = [
+    { dx: 0, dy: 28, rx: 14, ry: 34 },
+    { dx: -22, dy: 20, rx: 13, ry: 28 },
+    { dx: 22, dy: 20, rx: 13, ry: 28 },
+    { dx: -40, dy: 6, rx: 12, ry: 22 },
+    { dx: 40, dy: 6, rx: 12, ry: 22 },
+  ];
+  for (const p of petals) {
+    page.drawEllipse({
+      x: cx + p.dx,
+      y: cy + p.dy,
+      xScale: p.rx,
+      yScale: p.ry,
+      color: HERITAGE_GREEN,
+      opacity: 0.045,
+      borderColor: HERITAGE_GREEN,
+      borderWidth: 0.8,
+      borderOpacity: 0.075,
+    });
+  }
+
+  // Gentle river wave ripples beneath the Shapla
+  for (let row = 0; row < 3; row += 1) {
+    const wy = cy - 28 - row * 12;
+    const span = 78 - row * 14;
+    page.drawLine({
+      start: { x: cx - span, y: wy },
+      end: { x: cx + span, y: wy },
+      thickness: 1.1,
+      color: RIVER_TEAL,
+      opacity: 0.07,
+    });
+  }
+
+  // Symmetrical golden paddy sheaves (ধানের শীষ) flanking the Shapla
+  for (const dir of [-1, 1] as const) {
+    for (let g = 0; g < 7; g += 1) {
+      const gx = cx + dir * (64 + g * 5.2);
+      const gy = cy - 18 + g * 11;
+      page.drawEllipse({
+        x: gx,
+        y: gy,
+        xScale: 5.5,
+        yScale: 2.6,
+        color: HARVEST_GOLD,
+        opacity: 0.065,
+      });
+    }
+  }
+}
+
+/**
+ * Draws the subtle Rural Bangla landscape frieze along the bottom of the header banner:
+ * curved dochala village cottages, flowing river waves, traditional wooden boat (নৌকা),
+ * blooming water lilies (শাপলা), and golden paddy grains. ZERO humans, ZERO animals.
+ */
+function drawHeaderRuralLandscapeFrieze(
+  page: PDFPage,
+  bandBottom: number,
+  strokeColor: Color,
+): void {
+  const baseY = bandBottom + 3;
+
+  // Flowing river wave lines across bottom of banner
+  for (let i = 0; i < 6; i += 1) {
+    const startX = M + i * 56;
+    page.drawLine({
+      start: { x: startX, y: baseY + 2 },
+      end: { x: startX + 36, y: baseY + 2 },
+      thickness: 0.6,
+      color: strokeColor,
+      opacity: 0.22,
+    });
+  }
+
+  // Stylized rural thatched cottage (কুঁড়েঘর / বাংলা ঘর) — left bank
+  const hx = M + 210;
+  page.drawRectangle({
+    x: hx,
+    y: baseY + 3,
+    width: 22,
+    height: 11,
+    borderColor: strokeColor,
+    borderWidth: 0.7,
+    borderOpacity: 0.28,
+  });
+  page.drawLine({
+    start: { x: hx - 4, y: baseY + 14 },
+    end: { x: hx + 11, y: baseY + 23 },
+    thickness: 0.9,
+    color: strokeColor,
+    opacity: 0.3,
+  });
+  page.drawLine({
+    start: { x: hx + 11, y: baseY + 23 },
+    end: { x: hx + 26, y: baseY + 14 },
+    thickness: 0.9,
+    color: strokeColor,
+    opacity: 0.3,
+  });
+  // Secondary smaller cottage beside it
+  const h2x = hx + 28;
+  page.drawRectangle({
+    x: h2x,
+    y: baseY + 3,
+    width: 15,
+    height: 8,
+    borderColor: strokeColor,
+    borderWidth: 0.6,
+    borderOpacity: 0.22,
+  });
+  page.drawLine({
+    start: { x: h2x - 3, y: baseY + 11 },
+    end: { x: h2x + 7.5, y: baseY + 18 },
+    thickness: 0.8,
+    color: strokeColor,
+    opacity: 0.25,
+  });
+  page.drawLine({
+    start: { x: h2x + 7.5, y: baseY + 18 },
+    end: { x: h2x + 18, y: baseY + 11 },
+    thickness: 0.8,
+    color: strokeColor,
+    opacity: 0.25,
+  });
+
+  // Traditional Bangla wooden boat (নৌকা) with curved bamboo chhoi canopy on river
+  const bx = hx + 64;
+  page.drawLine({
+    start: { x: bx, y: baseY + 7 },
+    end: { x: bx + 8, y: baseY + 3 },
+    thickness: 0.9,
+    color: strokeColor,
+    opacity: 0.32,
+  });
+  page.drawLine({
+    start: { x: bx + 8, y: baseY + 3 },
+    end: { x: bx + 32, y: baseY + 3 },
+    thickness: 0.9,
+    color: strokeColor,
+    opacity: 0.32,
+  });
+  page.drawLine({
+    start: { x: bx + 32, y: baseY + 3 },
+    end: { x: bx + 40, y: baseY + 8 },
+    thickness: 0.9,
+    color: strokeColor,
+    opacity: 0.32,
+  });
+  page.drawLine({
+    start: { x: bx + 2, y: baseY + 7 },
+    end: { x: bx + 38, y: baseY + 7 },
+    thickness: 0.65,
+    color: strokeColor,
+    opacity: 0.26,
+  });
+  // Boat canopy (ছই)
+  page.drawEllipse({
+    x: bx + 20,
+    y: baseY + 9,
+    xScale: 9,
+    yScale: 4.5,
+    borderColor: strokeColor,
+    borderWidth: 0.7,
+    borderOpacity: 0.28,
+  });
+
+  // Small blooming Shapla lotus accent next to the river
+  const sx = bx + 54;
+  page.drawEllipse({ x: sx, y: baseY + 8, xScale: 2.6, yScale: 5.5, color: strokeColor, opacity: 0.24 });
+  page.drawEllipse({ x: sx - 4, y: baseY + 6.5, xScale: 2.3, yScale: 4.2, color: strokeColor, opacity: 0.2 });
+  page.drawEllipse({ x: sx + 4, y: baseY + 6.5, xScale: 2.3, yScale: 4.2, color: strokeColor, opacity: 0.2 });
+}
+
+/**
+ * Draws the full-page Rural Bangla double heritage border:
+ * - Outer deep forest-green border & inner earthy terracotta/bamboo border
+ * - Traditional Nakshi Kantha running-stitch & diamond accents along edges
+ * - Stylized bamboo-joint corner ornaments
+ * - Subtle traditional Pitha floral seal motif centered above the footer
+ */
+function drawRuralBanglaPageFrame(page: PDFPage): void {
+  const outer = 12;
+  const inner = 16.5;
+
+  // Outer deep Bengal green border
+  page.drawRectangle({
+    x: outer,
+    y: outer,
+    width: A4.width - outer * 2,
+    height: A4.height - outer * 2,
+    borderColor: HERITAGE_GREEN,
+    borderWidth: 1.1,
+    borderOpacity: 0.55,
+  });
+
+  // Inner bamboo-terracotta hairline border
+  page.drawRectangle({
+    x: inner,
+    y: inner,
+    width: A4.width - inner * 2,
+    height: A4.height - inner * 2,
+    borderColor: BAMBOO_EARTH,
+    borderWidth: 0.6,
+    borderOpacity: 0.45,
+  });
+
+  // Nakshi Kantha stitched dash motif along left, right, and bottom margins
+  const stitchGap = 14;
+  for (let x = inner + 22; x < A4.width - inner - 22; x += stitchGap) {
+    page.drawLine({
+      start: { x, y: (outer + inner) / 2 },
+      end: { x: x + 6, y: (outer + inner) / 2 },
+      thickness: 0.65,
+      color: HARVEST_GOLD,
+      opacity: 0.45,
+    });
+  }
+  for (let y = inner + 24; y < A4.height - 110; y += stitchGap) {
+    page.drawLine({
+      start: { x: (outer + inner) / 2, y },
+      end: { x: (outer + inner) / 2, y: y + 6 },
+      thickness: 0.65,
+      color: HARVEST_GOLD,
+      opacity: 0.4,
+    });
+    page.drawLine({
+      start: { x: A4.width - (outer + inner) / 2, y },
+      end: { x: A4.width - (outer + inner) / 2, y: y + 6 },
+      thickness: 0.65,
+      color: HARVEST_GOLD,
+      opacity: 0.4,
+    });
+  }
+
+  // Stylized bamboo-joint corner flourishes (bottom-left and bottom-right)
+  const corners = [
+    { x: inner + 3, y: inner + 3, dx: 1, dy: 1 },
+    { x: A4.width - inner - 3, y: inner + 3, dx: -1, dy: 1 },
+  ];
+  for (const c of corners) {
+    // Horizontal & vertical bamboo stalks
+    page.drawLine({
+      start: { x: c.x, y: c.y },
+      end: { x: c.x + c.dx * 18, y: c.y },
+      thickness: 1.2,
+      color: HERITAGE_GREEN,
+      opacity: 0.55,
+    });
+    page.drawLine({
+      start: { x: c.x, y: c.y },
+      end: { x: c.x, y: c.y + c.dy * 18 },
+      thickness: 1.2,
+      color: HERITAGE_GREEN,
+      opacity: 0.55,
+    });
+    // Bamboo joint node dots
+    page.drawCircle({
+      x: c.x + c.dx * 9,
+      y: c.y,
+      size: 1.4,
+      color: HARVEST_GOLD,
+      opacity: 0.7,
+    });
+    page.drawCircle({
+      x: c.x,
+      y: c.y + c.dy * 9,
+      size: 1.4,
+      color: HARVEST_GOLD,
+      opacity: 0.7,
+    });
+  }
+
+  // Subtle traditional Nakshi Pitha floral seal centered on the footer divider rule
+  const fx = A4.width / 2;
+  const fy = M + 8;
+  page.drawCircle({
+    x: fx,
+    y: fy,
+    size: 4.2,
+    color: IVORY_BG,
+    borderColor: HARVEST_GOLD,
+    borderWidth: 0.7,
+    borderOpacity: 0.65,
+  });
+  page.drawCircle({
+    x: fx,
+    y: fy,
+    size: 1.6,
+    color: HERITAGE_GREEN,
+    opacity: 0.65,
+  });
+  for (const dir of [-1, 1] as const) {
+    page.drawEllipse({
+      x: fx + dir * 9,
+      y: fy,
+      xScale: 3.2,
+      yScale: 1.4,
+      color: HARVEST_GOLD,
+      opacity: 0.55,
+    });
+  }
+}
+
 function drawHeader(
   writer: PageWriter,
   input: CustomerInvoiceOnlyInput,
@@ -209,13 +561,17 @@ function drawHeader(
   const isLightAccent = accentLuminance(design.accentHex) > 0.6;
   const softOnBrand = isLightAccent ? rgb(0.2, 0.24, 0.3) : rgb(0.89, 0.94, 1);
 
-  const badgeWidth = 178;
+  const badgeWidth = 186;
   const badgeX = A4.width - M - badgeWidth;
   const orderText = sanitizeText(input.orderNo);
+  const invoiceNoText = sanitizeText(input.invoiceNo);
   const dateText = formatOrderDate(input.createdAtIso);
   const statusText = sanitizeText(input.orderStatusBn);
   const orderLines = wrapText(writer.font, orderText, writer.size(9.5), badgeWidth - 20);
-  const bandHeight = Math.max(82, 62 + orderLines.length * 12 + (statusText ? 14 : 0));
+  const bandHeight = Math.max(
+    86,
+    62 + orderLines.length * 12 + (invoiceNoText ? 11 : 0) + (statusText ? 13 : 0),
+  );
 
   // Top dark accent trim + branded banner
   page.drawRectangle({
@@ -241,6 +597,7 @@ function drawHeader(
 
   const bandTop = A4.height - 4;
   const bandBottom = bandTop - bandHeight;
+  drawHeaderRuralLandscapeFrieze(page, bandBottom, palette.onBrand);
 
   // Brand logo plate (optional)
   const logoBox = 40;
@@ -350,31 +707,43 @@ function drawHeader(
 
   const ordDraw = drawBanglaText(page, writer.font, orderText, {
     x: infoX,
-    y: cardY + cardH - 25.5,
+    y: cardY + cardH - 24.5,
     fontSize: writer.size(9.5),
     color: INK,
     maxWidth: infoMaxW,
-    onLine: (line) => writer.recordIdentity('header-order', line, infoX, cardY + cardH - 25.5),
+    onLine: (line) => writer.recordIdentity('header-order', line, infoX, cardY + cardH - 24.5),
   });
 
-  const dateY = Math.min(cardY + cardH - 38, ordDraw.lastBaselineY - 11);
+  let infoY = Math.min(cardY + cardH - 36, ordDraw.lastBaselineY - 10.5);
+  if (invoiceNoText && invoiceNoText !== orderText) {
+    const invDraw = drawBanglaText(page, writer.font, `ইনভয়েস: ${invoiceNoText}`, {
+      x: infoX,
+      y: infoY,
+      fontSize: writer.size(7.2),
+      color: palette.brandDark,
+      maxWidth: infoMaxW,
+      onLine: (line) => writer.recordIdentity('header-invoice', line, infoX, infoY),
+    });
+    infoY = invDraw.lastBaselineY - 10.5;
+  }
+
   drawBanglaText(page, writer.font, `তারিখ: ${dateText}`, {
     x: infoX,
-    y: dateY,
-    fontSize: writer.size(7.3),
+    y: infoY,
+    fontSize: writer.size(7.2),
     color: MUTED,
     maxWidth: infoMaxW,
-    onLine: (line) => writer.recordIdentity('header-date', line, infoX, dateY),
+    onLine: (line) => writer.recordIdentity('header-date', line, infoX, infoY),
   });
 
   if (statusText) {
     drawBanglaText(page, writer.font, `অবস্থা: ${statusText}`, {
       x: infoX,
-      y: dateY - 11.5,
-      fontSize: writer.size(7.4),
+      y: infoY - 10.5,
+      fontSize: writer.size(7.3),
       color: palette.brandDark,
       maxWidth: infoMaxW,
-      onLine: (line) => writer.recordLine('value', 'অবস্থা', line, infoX, dateY - 11.5),
+      onLine: (line) => writer.recordLine('value', 'অবস্থা', line, infoX, infoY - 10.5),
     });
   }
 
@@ -426,10 +795,19 @@ function drawCustomerAndPaymentCards(
 
   const formattedAddress = formatInvoiceAddress(input.address);
   const fullAddress = formattedAddress.address;
+  const customerPublicId = sanitizeText(input.customer.customerPublicId);
+  const recipientPhone =
+    input.customer.recipientPhone &&
+    input.customer.recipientPhone.trim() !== input.customer.phone.trim()
+      ? sanitizeText(input.customer.recipientPhone)
+      : '';
   const alternate = design.showField.customerAlternatePhone ? input.customer.alternatePhone : undefined;
   const phoneDisplay = alternate
     ? `${toBanglaDigitString(input.customer.phone)} · বিকল্প: ${toBanglaDigitString(alternate)}`
     : toBanglaDigitString(input.customer.phone);
+  const recipientPhoneLine = recipientPhone
+    ? `প্রাপকের মোবাইল: ${toBanglaDigitString(recipientPhone)}`
+    : '';
   const extras = [
     design.showField.customerCarrier ? input.customer.mobileCarrier : undefined,
     design.showField.customerEmail ? input.customer.email : undefined,
@@ -452,7 +830,9 @@ function drawCustomerAndPaymentCards(
   const leftHeight =
     26 + // top strip + title
     Math.max(1, lineCount(input.customer.name, 10.5, leftInnerW)) * 13 +
+    (customerPublicId ? 12 : 0) +
     Math.max(1, lineCount(phoneDisplay, 9, leftInnerW)) * 11.5 +
+    (recipientPhoneLine ? 11.5 : 0) +
     (extras ? lineCount(extras, 7.8, leftInnerW) * 10.5 : 0) +
     (customerTypeBadge ? 17 : 0) +
     12 + // divider
@@ -488,7 +868,9 @@ function drawCustomerAndPaymentCards(
   if (cardHeight + 16 > A4.height - 2 * M - 60) {
     writer.sectionTitle('গ্রাহক ও ডেলিভারি ঠিকানা', palette.brandDark, palette.brandWash);
     writer.keyValue('গ্রাহকের নাম', input.customer.name);
+    if (customerPublicId) writer.keyValue('গ্রাহক আইডি', customerPublicId);
     writer.keyValue('মোবাইল নম্বর', phoneDisplay);
+    if (recipientPhoneLine) writer.keyValue('প্রাপকের মোবাইল', toBanglaDigitString(recipientPhone));
     if (extras) writer.keyValue('যোগাযোগ', extras);
     writer.keyValue('সম্পূর্ণ ঠিকানা', fullAddress);
     if (landmarkLine) writer.keyValue('ল্যান্ডমার্ক', formattedAddress.landmark);
@@ -561,7 +943,19 @@ function drawCustomerAndPaymentCards(
     kind: 'value',
     label: 'গ্রাহকের নাম',
   });
-  ly = Math.min(ly, nameDraw.lastBaselineY) - 12.5;
+  ly = Math.min(ly, nameDraw.lastBaselineY) - 11.5;
+  if (customerPublicId) {
+    const idDraw = draw(writer, `গ্রাহক আইডি: ${customerPublicId}`, {
+      x: lx,
+      y: ly,
+      fontSize: 8.1,
+      color: palette.brandDark,
+      maxWidth: leftInnerW,
+      kind: 'identity',
+      label: 'customer-public-id',
+    });
+    ly = idDraw.lastBaselineY - 11.5;
+  }
   const phoneDraw = draw(writer, `মোবাইল: ${phoneDisplay}`, {
     x: lx,
     y: ly,
@@ -572,6 +966,20 @@ function drawCustomerAndPaymentCards(
     label: 'মোবাইল',
   });
   ly = phoneDraw.lastBaselineY;
+
+  if (recipientPhoneLine) {
+    ly -= 11;
+    const recDraw = draw(writer, recipientPhoneLine, {
+      x: lx,
+      y: ly,
+      fontSize: 8.2,
+      color: palette.brandDark,
+      maxWidth: leftInnerW,
+      kind: 'value',
+      label: 'প্রাপকের মোবাইল',
+    });
+    ly = recDraw.lastBaselineY;
+  }
 
   if (extras) {
     ly -= 11;
@@ -1037,12 +1445,35 @@ function drawBottomSummaryAndPolicies(
       : []),
   ];
 
+  const refundAmount = Math.max(0, Math.round(input.totals.refundAmountPoisha ?? 0));
+  const courierDeduction = Math.max(0, Math.round(input.totals.courierDeductionPoisha ?? 0));
+  const hasRefundSummary =
+    refundAmount > 0 ||
+    courierDeduction > 0 ||
+    typeof input.totals.netPaidPoisha === 'number';
+  const netPaid =
+    typeof input.totals.netPaidPoisha === 'number'
+      ? Math.max(0, Math.round(input.totals.netPaidPoisha))
+      : Math.max(0, input.totals.totalPayablePoisha - refundAmount);
+
+  const refundRows: Array<{ label: string; value: number; negative?: boolean; accent?: boolean }> = [];
+  if (refundAmount > 0) {
+    refundRows.push({ label: 'রিফান্ড সমন্বয়', value: -refundAmount, negative: true });
+  }
+  if (courierDeduction > 0) {
+    refundRows.push({ label: 'কুরিয়ার চার্জ কর্তন', value: courierDeduction });
+  }
+  if (hasRefundSummary) {
+    refundRows.push({ label: 'নিট পরিশোধিত', value: netPaid, accent: true });
+  }
+
   const finHeaderH = 21;
   const finBodyH = finRows.length * 15.5 + 8;
   const grandBarH = 24;
   const advRowH = 19;
+  const refundBlockH = refundRows.length > 0 ? refundRows.length * 14.5 + 8 : 0;
   const settlementH = 38;
-  const rightCardH = finHeaderH + finBodyH + grandBarH + advRowH + settlementH + 14;
+  const rightCardH = finHeaderH + finBodyH + grandBarH + advRowH + refundBlockH + settlementH + 14;
 
   const blockHeight = Math.max(leftTotalH, rightCardH);
 
@@ -1054,6 +1485,9 @@ function drawBottomSummaryAndPolicies(
     }
     writer.keyValue(design.labels.page1GrandTotal, money(input.totals.totalPayablePoisha));
     writer.keyValue('অগ্রিম পরিশোধিত', money(input.totals.advancePaidPoisha));
+    for (const r of refundRows) {
+      writer.keyValue(r.label, r.negative ? `− ${money(Math.abs(r.value))}` : money(r.value));
+    }
     writer.keyValue(
       input.totals.codCollectablePoisha > 0 ? 'ডেলিভারিতে প্রদেয় (COD)' : 'অবশিষ্ট প্রদেয়',
       money(Math.max(0, input.totals.codCollectablePoisha)),
@@ -1287,10 +1721,44 @@ function drawBottomSummaryAndPolicies(
       label: 'অগ্রিম পরিশোধিত',
     });
 
+    // Refund, Courier Deduction & Net Paid rows (only when refund/adjustment recorded)
+    let afterAdvY = advY;
+    if (refundRows.length > 0) {
+      afterAdvY -= 6;
+      page.drawLine({
+        start: { x: rxLeft, y: afterAdvY },
+        end: { x: rxRight, y: afterAdvY },
+        thickness: 0.5,
+        color: palette.rule,
+      });
+      afterAdvY -= 12;
+      for (const rr of refundRows) {
+        draw(writer, rr.label, {
+          x: rxLeft,
+          y: afterAdvY,
+          fontSize: rr.accent ? 8.4 : 8,
+          color: rr.accent ? palette.brandDark : MUTED,
+          kind: 'label',
+          label: rr.label,
+        });
+        const valText = rr.negative ? `− ${money(Math.abs(rr.value))}` : money(rr.value);
+        drawRightBangla(writer, valText, {
+          xRight: rxRight,
+          y: afterAdvY,
+          fontSize: rr.accent ? 8.8 : 8.2,
+          color: rr.negative ? DISCOUNT_INK : rr.accent ? EMERALD_INK : INK,
+          kind: 'value',
+          label: rr.label,
+        });
+        afterAdvY -= 14.5;
+      }
+      afterAdvY += 10;
+    }
+
     // Settlement Status Box
     const codDue = Math.max(0, input.totals.codCollectablePoisha);
     const isFullyPaid = codDue <= 0;
-    const boxTop = advY - 9;
+    const boxTop = afterAdvY - 9;
     page.drawRectangle({
       x: rightX + 8,
       y: boxTop - settlementH,
@@ -1370,6 +1838,7 @@ function drawPageFooters(
 
   for (let i = 0; i < totalPages; i += 1) {
     const page = pages[i]!;
+    drawRuralBanglaPageFrame(page);
     const ruleY = M + 8;
     const textY = M - 6;
     page.drawLine({
@@ -1435,6 +1904,7 @@ export async function buildCustomerInvoiceOnlyPdf(
     observeLine: options?.observeLine,
   });
   writer.newPage();
+  drawRuralBanglaBackdrop(writer.page);
 
   let logoImage: PDFImage | undefined;
   if (options?.logoPng) {

@@ -15,6 +15,7 @@ import {
   Phone,
   ShieldCheck,
   ShoppingBag,
+  UserCog,
 } from 'lucide-react';
 import type { CustomerInquiryRecord } from '@/lib/db/repository';
 import type { ManagedAbandonedCartRecord } from '@/lib/admin/phase6-service';
@@ -34,6 +35,10 @@ import {
   type CustomerActivityEvent,
   type CustomerConsentRecord,
 } from './customer-privacy-sections';
+import {
+  CustomerAdminControls,
+  type AdminCustomerAccountSummary,
+} from './customer-admin-controls';
 
 export type ContactOrder = Partial<OrderGridRowDTO> & {
   callAttempts?: number;
@@ -106,10 +111,20 @@ export interface CustomerAZProfile {
   messageLogs: MessageDispatchLogRecord[];
   abandonedCarts: ManagedAbandonedCartRecord[];
   auditEvents: ImmutableAuditLogRecord[];
+  customerPublicId?: string | null;
+  accountStatus?: 'active' | 'suspended' | 'blocked' | null;
+  registeredAccount?: AdminCustomerAccountSummary | null;
 }
 
-type ProfileTab = 'overview' | 'orders' | 'timeline' | 'messages' | 'privacy';
-const PROFILE_TAB_ICONS = { overview: ContactRound, orders: ShoppingBag, timeline: Clock3, messages: MessageSquare, privacy: ShieldCheck } as const;
+type ProfileTab = 'overview' | 'orders' | 'governance' | 'timeline' | 'messages' | 'privacy';
+const PROFILE_TAB_ICONS = {
+  overview: ContactRound,
+  orders: ShoppingBag,
+  governance: UserCog,
+  timeline: Clock3,
+  messages: MessageSquare,
+  privacy: ShieldCheck,
+} as const;
 type OrderFilter = 'all' | 'active' | 'delivered' | 'returned_cancelled';
 type TimelineFilter = 'all' | 'orders' | 'payments' | 'comms' | 'audit';
 
@@ -129,6 +144,8 @@ export interface CustomerAZProfileViewProps {
   customer: CustomerAZProfile;
   locale: 'bn' | 'en';
   isSuperAdmin: boolean;
+  actorRole?: string;
+  returnWindowHours?: number;
   busyKey: string | null;
   feedback: { tone: 'success' | 'error'; text: string } | null;
   onBack: () => void;
@@ -136,6 +153,7 @@ export interface CustomerAZProfileViewProps {
   onRecordCartReminder: (cart: ManagedAbandonedCartRecord, channel: 'wa_me' | 'sms') => Promise<void>;
   onRecoverCart: (cartId: string) => Promise<void>;
   onOpenInquiryInInbox?: (inquiryId: string) => void;
+  onRefreshWorkspace?: () => Promise<void>;
 }
 
 const ORDER_STATUS_LABELS: Record<string, { bn: string; en: string; tone: 'neutral' | 'success' | 'warning' | 'danger' }> = {
@@ -291,6 +309,8 @@ export function CustomerAZProfileView({
   customer,
   locale,
   isSuperAdmin,
+  actorRole,
+  returnWindowHours = 24,
   busyKey,
   feedback,
   onBack,
@@ -298,6 +318,7 @@ export function CustomerAZProfileView({
   onRecordCartReminder,
   onRecoverCart,
   onOpenInquiryInInbox,
+  onRefreshWorkspace,
 }: CustomerAZProfileViewProps) {
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
@@ -674,6 +695,24 @@ export function CustomerAZProfileView({
           <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="break-words text-xl font-bold tracking-tight text-ink sm:text-2xl">{customer.name}</h1>
+              {customer.customerPublicId && (
+                <span className="inline-flex items-center rounded-lg border border-border bg-bg px-2.5 py-1 font-mono text-xs font-semibold text-ink">
+                  {customer.customerPublicId}
+                </span>
+              )}
+              {customer.accountStatus && customer.accountStatus !== 'active' && (
+                <span
+                  className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                    customer.accountStatus === 'blocked'
+                      ? 'border-danger/40 bg-danger/10 text-danger'
+                      : 'border-warning/40 bg-warning/10 text-warning'
+                  }`}
+                >
+                  {customer.accountStatus === 'blocked'
+                    ? t('অ্যাকাউন্ট ব্লকড', 'Account Blocked')
+                    : t('অ্যাকাউন্ট স্থগিত', 'Account Suspended')}
+                </span>
+              )}
               <span className={`inline-flex items-center rounded-full border border-border bg-bg px-2.5 py-1 text-[11px] font-semibold ${riskLabel.cls}`}>{riskLabel.text}</span>
             </div>
             <div className="flex flex-wrap gap-2 text-xs">
@@ -744,6 +783,7 @@ export function CustomerAZProfileView({
             [
               ['overview', t('সংক্ষিপ্ত তথ্য', 'Overview'), null],
               ['orders', t('অর্ডার ইতিহাস', 'Orders'), customer.orders.length],
+              ['governance', t('অ্যাকাউন্ট ও নিয়ন্ত্রণ', 'Account & Controls'), null],
               ['timeline', t('সম্পূর্ণ টাইমলাইন', 'Timeline'), timeline.length],
               ['messages', t('মেসেজ ও কার্ট', 'Messages'), totalCommsCount],
               ['privacy', t('গোপনীয়তা', 'Privacy'), null],
@@ -863,9 +903,13 @@ export function CustomerAZProfileView({
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-muted">{t('গ্রাহক আইডি', 'Customer Account ID')}</dt>
+                    <dt className="text-muted">{t('স্থায়ী গ্রাহক আইডি', 'Permanent Customer ID')}</dt>
                     <dd className="text-ink font-mono mt-0.5">
-                      {customer.customerIds.length > 0 ? customer.customerIds.join(', ') : t('গেস্ট চেকআউট', 'Guest checkout')}
+                      {customer.customerPublicId
+                        ? customer.customerPublicId
+                        : customer.customerIds.length > 0
+                          ? customer.customerIds.join(', ')
+                          : t('গেস্ট চেকআউট', 'Guest checkout')}
                     </dd>
                   </div>
                   <div>
@@ -1747,6 +1791,22 @@ export function CustomerAZProfileView({
             )}
           </div>
         </div>
+      )}
+
+      {/* ====================================================================
+          TAB: ACCOUNT GOVERNANCE & RBAC CONTROLS (USER-xxxxxx, OTP Phone Edit,
+          Password/2FA Reset, Return Override, Refund Accounting, Reviews)
+         ==================================================================== */}
+      {activeTab === 'governance' && (
+        <CustomerAdminControls
+          account={customer.registeredAccount ?? null}
+          orders={customer.orders}
+          locale={locale}
+          actorRole={actorRole}
+          isSuperAdmin={isSuperAdmin}
+          returnWindowHours={returnWindowHours}
+          onRefreshWorkspace={onRefreshWorkspace}
+        />
       )}
 
       {/* ====================================================================

@@ -911,6 +911,16 @@ export function updateBangladeshPostManualStatus(
   order.trackingCode = input.receiptTrackingCode.trim().toUpperCase();
   order.consignmentId = `BDP-${order.trackingCode}`;
   order.status = input.newStatus;
+  if (input.newStatus === 'delivered') {
+    const deliveredIso = order.deliveredAt ?? new Date().toISOString();
+    order.deliveredAt = deliveredIso;
+    for (const line of erp.orderLines) {
+      if (line.orderId === order.id) {
+        line.itemStatus = 'delivered';
+        line.deliveredAt = line.deliveredAt ?? deliveredIso;
+      }
+    }
+  }
   writeErpState(erp);
   queueOrderStatusSmsIfEnabled({ orderNo: order.orderNo, previousStatus: orderStatusBeforeBdPost, nextStatus: order.status, eventId: newOrderStatusEventId('bd-post') });
 

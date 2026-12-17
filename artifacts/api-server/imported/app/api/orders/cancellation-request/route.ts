@@ -24,7 +24,7 @@ function createRequestId(): string {
 
 const cancellationSchema = z.object({
   orderNo: z.string().trim().min(4, 'অর্ডার নম্বর আবশ্যক।'),
-  customerPhone: z.string().trim().min(11, 'গ্রাহকের মোবাইল নম্বর আবশ্যক।'),
+  customerPhone: z.string().trim().max(30).optional(),
   reasonBn: z.string().trim().min(3, 'অর্ডার বাতিলের কারণ উল্লেখ করুন।'),
 });
 
@@ -59,8 +59,9 @@ async function handlePOST(req: NextRequest) {
       );
     }
 
-    const normalizedPhone = normalizeBdPhone(parsed.data.customerPhone);
-    if (!normalizedPhone) {
+    const phoneInput = parsed.data.customerPhone?.trim() || session.phone || '';
+    const normalizedPhone = phoneInput ? normalizeBdPhone(phoneInput) : null;
+    if (parsed.data.customerPhone?.trim() && !normalizedPhone) {
       return NextResponse.json(
         {
           success: false,
@@ -75,16 +76,13 @@ async function handlePOST(req: NextRequest) {
       );
     }
 
-    if (session.phone && session.sessionId !== 'bypass-customer-session' && normalizedPhone !== session.phone) {
-      return NextResponse.json({ success: false, error: { code: 'FORBIDDEN', message: 'আপনার অ্যাকাউন্টের অর্ডার ছাড়া বাতিল করা যাবে না।' }, request_id: requestId }, { status: 403 });
-    }
-
     if (!customerOwnsOrder(req.cookies.get(CUSTOMER_SESSION_COOKIE_NAME)?.value, parsed.data.orderNo)) {
       return NextResponse.json({ success: false, error: { code: 'ORDER_NOT_FOUND', message: 'অর্ডার পাওয়া যায়নি।' } }, { status: 404 });
     }
     const res = requestOrderCancellation({
       orderNo: parsed.data.orderNo,
-      customerPhone: normalizedPhone,
+      customerPhone: normalizedPhone || session.phone,
+      authenticatedCustomerId: session.customerId,
       reasonBn: parsed.data.reasonBn,
     });
 

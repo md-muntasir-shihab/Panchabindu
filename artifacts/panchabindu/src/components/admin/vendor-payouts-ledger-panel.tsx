@@ -1093,7 +1093,10 @@ export function VendorPayoutsLedgerPanel({
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-1 rounded-[var(--radius-md)] border border-border bg-surface p-1">
+            <div
+              data-focus-target={focusTargetAttr('section', 'vendor-payouts')}
+              className="flex flex-wrap items-center gap-1 rounded-[var(--radius-md)] border border-border bg-surface p-1"
+            >
               <Filter className="mx-1.5 h-3.5 w-3.5 text-muted" aria-hidden="true" />
               {(['all', 'requested', 'approved', 'paid', 'rejected'] as const).map((status) => (
                 <button
@@ -1576,7 +1579,11 @@ export function VendorPayoutsLedgerPanel({
               {ledgerReversals.length > 0 && (
                 <div className="divide-y divide-border rounded-[var(--radius-sm)] border border-border bg-bg">
                   {ledgerReversals.map((rev) => (
-                    <div key={rev.reversalId} className="p-3 space-y-1.5">
+                    <div
+                      key={rev.reversalId}
+                      data-focus-target={focusTargetAttr('reversal', rev.reversalId)}
+                      className="p-3 space-y-1.5"
+                    >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-mono font-semibold text-ink">
                           {rev.reversalCode} · {rev.originalLedgerEntryId}

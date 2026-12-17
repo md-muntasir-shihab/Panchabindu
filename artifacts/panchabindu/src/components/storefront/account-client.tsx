@@ -43,6 +43,11 @@ import {
   Search,
   FileText,
   UserRound,
+  Lock,
+  Star,
+  KeyRound,
+  Link2,
+  AlertTriangle,
 } from 'lucide-react';
 import { AccountSecurity } from '@/components/security/account-security';
 import type {
@@ -139,9 +144,47 @@ function getAccountOrderStatusMeta(
   return { label, toneClass: 'text-[#B45309]', Icon: Clock };
 }
 
+function getReturnWindowInfo(
+  ord: PublicOrderTrackingDTO,
+  returnWindowHours: number,
+  nowMs: number,
+): { eligible: boolean; expired: boolean; remainingLabel: string | null; isOverride: boolean } {
+  if (ord.status !== 'delivered') {
+    return { eligible: false, expired: false, remainingLabel: null, isOverride: false };
+  }
+  if (ord.returnPolicyOverrideAt) {
+    return { eligible: true, expired: false, remainingLabel: null, isOverride: true };
+  }
+  if (!ord.deliveredAt) {
+    return { eligible: true, expired: false, remainingLabel: null, isOverride: false };
+  }
+  const deliveredMs = Date.parse(ord.deliveredAt);
+  if (!Number.isFinite(deliveredMs)) {
+    return { eligible: true, expired: false, remainingLabel: null, isOverride: false };
+  }
+  const windowMs = Math.max(1, returnWindowHours) * 3_600_000;
+  const remainingMs = deliveredMs + windowMs - nowMs;
+  if (remainingMs <= 0) {
+    return { eligible: false, expired: true, remainingLabel: null, isOverride: false };
+  }
+  const totalMinutes = Math.ceil(remainingMs / 60_000);
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return {
+    eligible: true,
+    expired: false,
+    remainingLabel: `${hours}h ${mins}m`,
+    isOverride: false,
+  };
+}
+
 export interface SavedCustomerAddress {
   id: string;
   label: string;
+  addressType?: 'home' | 'office' | 'business' | 'other';
+  recipientName?: string;
+  deliveryPhone?: string;
+  isDefault?: boolean;
   divisionId?: number;
   districtId: number;
   upazilaId: number;
@@ -211,7 +254,6 @@ export function AccountClient({
     streetAddress: string;
     landmark: string;
   } | null>(null);
-  const [personalSaving, setPersonalSaving] = React.useState(false);
   const [personalFeedback, setPersonalFeedback] = React.useState<{
     type: 'success' | 'error';
     text: string;
@@ -233,18 +275,28 @@ export function AccountClient({
   const [profStreet, setProfStreet] = React.useState('');
   const [profLandmark, setProfLandmark] = React.useState('');
   const [orderLookupNo, setOrderLookupNo] = React.useState('');
+  const [guestLookupOrderNo, setGuestLookupOrderNo] = React.useState('');
+  const [guestLookupPhone, setGuestLookupPhone] = React.useState('');
+  const [guestLookupLoading, setGuestLookupLoading] = React.useState(false);
+  const [guestLookupError, setGuestLookupError] = React.useState<string | null>(null);
+  const [guestLookupResult, setGuestLookupResult] = React.useState<PublicOrderTrackingDTO | null>(null);
   const [recentOrders, setRecentOrders] = React.useState<string[]>([]);
 
   const [loginPhone, setLoginPhone] = React.useState('');
+  const [registerFullName, setRegisterFullName] = React.useState('');
   const [registerPhone, setRegisterPhone] = React.useState('');
+  const [registerEmail, setRegisterEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [registering, setRegistering] = React.useState(false);
   const [showPassword, setShowPassword] = React.useState(false);
   const [verifiedPhone, setVerifiedPhone] = React.useState<string | null>(null);
+  const [customerPublicId, setCustomerPublicId] = React.useState<string>('');
+  const [mustChangePassword, setMustChangePassword] = React.useState(false);
+  const [returnWindowHours, setReturnWindowHours] = React.useState<number>(24);
+  const [nowMs, setNowMs] = React.useState<number>(() => Date.now());
   // Signed-in state must not depend on a phone number: email accounts have no phone yet.
   const [isAuthenticated, setIsAuthenticated] = React.useState(false);
   const [accountPromptOpen, setAccountPromptOpen] = React.useState(false);
-  const [showAuthForm, setShowAuthForm] = React.useState(() => Boolean(new URLSearchParams(searchString).get('returnTo')));
   const [pendingTab, setPendingTab] = React.useState<'tracking' | 'orders' | 'addresses'>('orders');
   const [authBypassed, setAuthBypassed] = React.useState(false);
   const [totpEnabled, setTotpEnabled] = React.useState(false);
@@ -262,12 +314,47 @@ export function AccountClient({
   const [authError, setAuthError] = React.useState<string | null>(null);
   const [authNotice, setAuthNotice] = React.useState<string | null>(null);
 
-  // Saved Delivery Addresses
-  const [savedAddresses, setSavedAddresses] = React.useState<
-    SavedCustomerAddress[]
-  >([]);
+  // OTP Password Reset State
+  const [otpResetOpen, setOtpResetOpen] = React.useState(false);
+  const [otpResetIdentifier, setOtpResetIdentifier] = React.useState('');
+  const [otpResetSent, setOtpResetSent] = React.useState(false);
+  const [otpResetCode, setOtpResetCode] = React.useState('');
+  const [otpResetNewPassword, setOtpResetNewPassword] = React.useState('');
+  const [otpResetBusy, setOtpResetBusy] = React.useState(false);
+  const [otpResetFeedback, setOtpResetFeedback] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // OTP-Verified Email Change State
+  const [emailChangeInput, setEmailChangeInput] = React.useState('');
+  const [emailChangeOtpSent, setEmailChangeOtpSent] = React.useState(false);
+  const [emailChangeOtp, setEmailChangeOtp] = React.useState('');
+  const [emailChangeBusy, setEmailChangeBusy] = React.useState(false);
+
+  // OTP-Verified Guest Order Claiming State
+  const initialClaimParams = React.useMemo(() => {
+    const p = new URLSearchParams(searchString);
+    return {
+      orderNo: p.get('claimOrder') ?? '',
+      phone: p.get('claimPhone') ?? '',
+    };
+  }, [searchString]);
+  const [claimPanelOpen, setClaimPanelOpen] = React.useState(() => Boolean(initialClaimParams.orderNo || initialClaimParams.phone));
+  const [claimOrderNo, setClaimOrderNo] = React.useState(initialClaimParams.orderNo);
+  const [claimPhone, setClaimPhone] = React.useState(initialClaimParams.phone);
+  const [claimOtpSent, setClaimOtpSent] = React.useState(false);
+  const [claimOtpCode, setClaimOtpCode] = React.useState('');
+  const [claimBusy, setClaimBusy] = React.useState(false);
+  const [claimFeedback, setClaimFeedback] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Saved Delivery Addresses (Backend-Synced Multi-Address Book)
+  const [savedAddresses, setSavedAddresses] = React.useState<SavedCustomerAddress[]>([]);
   const [isAddAddressOpen, setIsAddAddressOpen] = React.useState(false);
+  const [addrSaving, setAddrSaving] = React.useState(false);
+  const [addrFeedback, setAddrFeedback] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [addrType, setAddrType] = React.useState<'home' | 'office' | 'business' | 'other'>('home');
   const [addrLabel, setAddrLabel] = React.useState('');
+  const [addrRecipientName, setAddrRecipientName] = React.useState('');
+  const [addrDeliveryPhone, setAddrDeliveryPhone] = React.useState('');
+  const [addrIsDefault, setAddrIsDefault] = React.useState(false);
   const [addrDivisionId, setAddrDivisionId] = React.useState<number>(6);
   const [addrDistrictId, setAddrDistrictId] = React.useState<number>(47);
   const [addrUpazilaId, setAddrUpazilaId] = React.useState<number>(365);
@@ -302,17 +389,44 @@ export function AccountClient({
     [addrDistrictId, addrUpazilaId, addrLocalityArea, addrStreet, addrPostCode]
   );
 
-  // Policy-Aware Return Request State (Phase 6 Section 9.3)
+  // Policy-Aware Return Request State (24h window + partial item selection + evidence URLs)
   const [returnTargetOrderNo, setReturnTargetOrderNo] = React.useState<string | null>(null);
   const [returnReasonCode, setReturnReasonCode] = React.useState<
-    'damaged_in_transit' | 'wrong_item_sent' | 'quality_defect' | 'size_or_variant_mismatch'
+    'damaged_in_transit' | 'wrong_item_sent' | 'quality_defect' | 'size_or_variant_mismatch' | 'missing_parts'
   >('quality_defect');
   const [returnDetailsBn, setReturnDetailsBn] = React.useState('');
+  const [returnSelectedItems, setReturnSelectedItems] = React.useState<Record<string, number>>({});
+  const [returnEvidenceText, setReturnEvidenceText] = React.useState('');
   const [returnSubmitting, setReturnSubmitting] = React.useState(false);
   const [returnFeedback, setReturnFeedback] = React.useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+
+  // Inline Verified Review State
+  const [reviewTargetKey, setReviewTargetKey] = React.useState<string | null>(null);
+  const [reviewRating, setReviewRating] = React.useState<number>(5);
+  const [reviewComment, setReviewComment] = React.useState('');
+  const [reviewEvidenceText, setReviewEvidenceText] = React.useState('');
+  const [reviewSubmitting, setReviewSubmitting] = React.useState(false);
+  const [reviewFeedback, setReviewFeedback] = React.useState<{
+    key: string;
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  React.useEffect(() => {
+    if (initialClaimParams.orderNo || initialClaimParams.phone) {
+      setClaimPanelOpen(true);
+      if (initialClaimParams.orderNo) setClaimOrderNo(initialClaimParams.orderNo);
+      if (initialClaimParams.phone) setClaimPhone(initialClaimParams.phone);
+    }
+  }, [initialClaimParams.orderNo, initialClaimParams.phone]);
 
   const wishlistedProducts = products.filter((p) =>
     wishlistIds.includes(p.productId)
@@ -332,10 +446,16 @@ export function AccountClient({
         const data = await response.json() as {
           authenticated?: boolean;
           authBypassed?: boolean;
+          customerPublicId?: string;
+          fullName?: string;
+          phone?: string;
           customerPhone?: string;
           customerEmail?: string | null;
+          mustChangePassword?: boolean;
+          returnWindowHours?: number;
           identifier?: string;
           totpEnabled?: boolean;
+          savedAddresses?: SavedCustomerAddress[];
           deliveryProfile?: {
             customerName: string;
             customerPhone: string;
@@ -354,10 +474,15 @@ export function AccountClient({
           orders?: PublicOrderTrackingDTO[];
         };
         if (controller.signal.aborted) return;
+        if (typeof data.returnWindowHours === 'number' && data.returnWindowHours > 0) {
+          setReturnWindowHours(data.returnWindowHours);
+        }
         if (!data.authenticated) {
           // A session may have expired since this page was last loaded. Never
           // keep showing the previous customer's data after the server says guest.
           setVerifiedPhone(null);
+          setCustomerPublicId('');
+          setMustChangePassword(false);
           setIsAuthenticated(false);
           setCustomerOrders([]);
           setDeliveryProfile(null);
@@ -365,46 +490,56 @@ export function AccountClient({
           setTotpEnabled(false);
           return;
         }
-        if (typeof data.customerPhone === 'string') {
-          setVerifiedPhone(data.identifier || data.customerPhone);
-          setIsAuthenticated(true);
-          setAuthBypassed(Boolean(data.authBypassed));
-          setTotpEnabled(Boolean(data.totpEnabled));
-          setLoginPhone(data.identifier || data.customerPhone);
-          setCustomerOrders(Array.isArray(data.orders) ? data.orders : []);
-          const prof = data.deliveryProfile ?? null;
-          setDeliveryProfile(prof);
-          setProfPhone(prof?.customerPhone || data.customerPhone || '');
-          setProfEmail(prof?.customerEmail || data.customerEmail || '');
-          if (prof) {
-            const dId = prof.districtId ?? 47;
-            const uId =
-              prof.upazilaId ?? getThanasByDistrict(dId)[0]?.id ?? 365;
-            const extractedArea = extractLocalityArea(
-              prof.recipientArea,
-              prof.streetAddress
-            );
-            const dirDefaults = resolveDirectoryDefaultsForGeo({
-              districtId: dId,
-              upazilaId: uId,
-              existingPostCode: prof.postCode,
-              existingArea: extractedArea,
-              existingPostOffice: prof.postOffice,
-            });
-            setProfName(prof.customerName || '');
-            setProfDivisionId(
-              prof.divisionId ??
-                getDivisionForDistrict(dId)?.id ??
-                dirDefaults.divisionId
-            );
-            setProfDistrictId(dId);
-            setProfUpazilaId(uId);
-            setProfLocalityArea(extractedArea || dirDefaults.area);
-            setProfPostOffice(prof.postOffice || dirDefaults.postOffice);
-            setProfPostCode(prof.postCode || dirDefaults.postCode);
-            setProfStreet(prof.streetAddress || '');
-            setProfLandmark(prof.landmark || '');
-          }
+        const resolvedPhone = data.phone || data.customerPhone || data.identifier || '';
+        setVerifiedPhone(data.identifier || resolvedPhone || data.customerPublicId || 'member');
+        setCustomerPublicId(data.customerPublicId || '');
+        setMustChangePassword(Boolean(data.mustChangePassword));
+        setIsAuthenticated(true);
+        setAuthBypassed(Boolean(data.authBypassed));
+        setTotpEnabled(Boolean(data.totpEnabled));
+        setLoginPhone(data.identifier || resolvedPhone);
+        setCustomerOrders(Array.isArray(data.orders) ? data.orders : []);
+        if (Array.isArray(data.savedAddresses)) {
+          setSavedAddresses(
+            data.savedAddresses.map((a) => ({
+              ...a,
+              landmark: a.landmark ?? '',
+            })),
+          );
+        }
+        const prof = data.deliveryProfile ?? null;
+        setDeliveryProfile(prof);
+        setProfName(data.fullName || prof?.customerName || '');
+        setProfPhone(resolvedPhone || prof?.customerPhone || '');
+        setProfEmail(data.customerEmail ?? prof?.customerEmail ?? '');
+        setEmailChangeInput(data.customerEmail ?? prof?.customerEmail ?? '');
+        if (prof) {
+          const dId = prof.districtId ?? 47;
+          const uId =
+            prof.upazilaId ?? getThanasByDistrict(dId)[0]?.id ?? 365;
+          const extractedArea = extractLocalityArea(
+            prof.recipientArea,
+            prof.streetAddress
+          );
+          const dirDefaults = resolveDirectoryDefaultsForGeo({
+            districtId: dId,
+            upazilaId: uId,
+            existingPostCode: prof.postCode,
+            existingArea: extractedArea,
+            existingPostOffice: prof.postOffice,
+          });
+          setProfDivisionId(
+            prof.divisionId ??
+              getDivisionForDistrict(dId)?.id ??
+              dirDefaults.divisionId
+          );
+          setProfDistrictId(dId);
+          setProfUpazilaId(uId);
+          setProfLocalityArea(extractedArea || dirDefaults.area);
+          setProfPostOffice(prof.postOffice || dirDefaults.postOffice);
+          setProfPostCode(prof.postCode || dirDefaults.postCode);
+          setProfStreet(prof.streetAddress || '');
+          setProfLandmark(prof.landmark || '');
         }
       })
       .catch(() => {
@@ -414,10 +549,8 @@ export function AccountClient({
       try {
         const recent: unknown = JSON.parse(window.localStorage.getItem('bg_recent_orders') ?? '[]');
         if (Array.isArray(recent)) setRecentOrders(recent.filter((value): value is string => typeof value === 'string').slice(0, 10));
-        const addresses: unknown = JSON.parse(window.localStorage.getItem('bg_saved_addresses') ?? '[]');
-        if (Array.isArray(addresses)) setSavedAddresses(addresses.filter((value): value is SavedCustomerAddress => Boolean(value && typeof value === 'object' && typeof value.id === 'string' && typeof value.label === 'string' && typeof value.streetAddress === 'string' && typeof value.landmark === 'string' && Number.isInteger(value.districtId) && Number.isInteger(value.upazilaId))));
       } catch {
-        setAuthError('এই ব্রাউজারে সংরক্ষিত তথ্য পড়া যায়নি।');
+        // Ignore storage read errors
       }
       const tab = new URLSearchParams(window.location.search).get('tab');
       if (tab === 'orders' || tab === 'addresses' || tab === 'wishlist' || tab === 'tracking') setActiveTab(tab);
@@ -425,37 +558,36 @@ export function AccountClient({
     return () => { disposed = true; window.clearTimeout(sessionTimer); controller.abort(); window.cancelAnimationFrame(frame); };
   }, [sessionRetry, locale]);
 
-  React.useEffect(() => {
-    if (sessionLoading || isAuthenticated) return;
-    const tab = new URLSearchParams(searchString).get('tab');
-    if (tab === 'tracking' || tab === 'orders' || tab === 'addresses') {
-      setPendingTab(tab);
-      setActiveTab('wishlist');
-      setShowAuthForm(false);
-      setAccountPromptOpen(true);
-    } else if (!new URLSearchParams(searchString).get('returnTo')) {
-      setActiveTab('wishlist');
-    }
-  }, [searchString, sessionLoading, isAuthenticated]);
-
+  // Guests can freely browse `tracking` (Order Status), `orders` (inline Sign-In / Register), and `wishlist`.
+  // Only `addresses` prompts sign-in when unauthenticated.
   const selectAccountTab = (tab: 'tracking' | 'orders' | 'addresses' | 'wishlist') => {
-    if (tab === 'wishlist') { setShowAuthForm(false); setActiveTab(tab); return; }
-    if (!isAuthenticated) {
-      if (!sessionLoading) { setPendingTab(tab); setAccountPromptOpen(true); }
+    if (tab === 'wishlist' || tab === 'tracking') {
+      setActiveTab(tab);
       return;
     }
-    setShowAuthForm(false);
+    if (!isAuthenticated) {
+      if (tab === 'orders') {
+        setActiveTab('orders');
+        return;
+      }
+      if (!sessionLoading) {
+        setPendingTab(tab);
+        setAccountPromptOpen(true);
+      }
+      return;
+    }
     setActiveTab(tab);
   };
 
   const handleCopyUserId = async () => {
-    if (!verifiedPhone) return;
+    const copyVal = customerPublicId || verifiedPhone;
+    if (!copyVal) return;
     try {
-      await navigator.clipboard.writeText(verifiedPhone);
+      await navigator.clipboard.writeText(copyVal);
       setIsCopiedId(true);
       setTimeout(() => setIsCopiedId(false), 1500);
     } catch {
-      setAuthError('কপি করা যায়নি। নম্বরটি নির্বাচন করে কপি করুন।');
+      setAuthError('কপি করা যায়নি। আইডি নির্বাচন করে কপি করুন।');
     }
   };
 
@@ -473,9 +605,10 @@ export function AccountClient({
       if (!response.ok || !data.success) throw new Error('Logout failed');
       queryClient.removeQueries({ predicate: query => query.queryKey[0] === 'page-data' && String(query.queryKey[1]).startsWith('/order-tracking') });
       setVerifiedPhone(null);
+      setCustomerPublicId('');
+      setMustChangePassword(false);
       setIsAuthenticated(false);
-      setActiveTab('wishlist');
-      setShowAuthForm(false);
+      setActiveTab('orders');
       setAuthBypassed(false);
       setTotpEnabled(false);
       setMfaChallengeToken(null);
@@ -491,7 +624,6 @@ export function AccountClient({
       setProfLocalityArea('');
       setProfPostOffice('');
       setProfPostCode('');
-      setRecentOrders([]);
       setSavedAddresses([]);
       try {
         window.localStorage.removeItem('bg_recent_orders');
@@ -516,27 +648,82 @@ export function AccountClient({
     }
   };
 
+  const handleGuestOrderStatusLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGuestLookupError(null);
+    setGuestLookupResult(null);
+    const cleanOrder = guestLookupOrderNo.trim();
+    const cleanPhone = guestLookupPhone.trim();
+    if (!cleanOrder && !orderLookupNo.trim()) {
+      setGuestLookupError(locale === 'bn' ? 'অর্ডার নম্বর এবং অর্ডারের মোবাইল নম্বর দিন।' : 'Enter your order number and mobile number.');
+      return;
+    }
+    setGuestLookupLoading(true);
+    try {
+      const res = await fetch('/api/account/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(
+          cleanOrder.startsWith('trk_')
+            ? { action: 'guest_order_status', trackingToken: cleanOrder }
+            : { action: 'guest_order_status', orderNo: cleanOrder, phone: cleanPhone },
+        ),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        errorBn?: string;
+        order?: PublicOrderTrackingDTO;
+      };
+      if (!res.ok || !data.success || !data.order) {
+        setGuestLookupError(
+          data.errorBn ??
+            (locale === 'bn'
+              ? 'প্রদত্ত তথ্যের সাথে মিলছে এমন কোনো অর্ডার পাওয়া যায়নি।'
+              : 'No matching order was found.'),
+        );
+      } else {
+        setGuestLookupResult(data.order);
+      }
+    } catch {
+      setGuestLookupError(locale === 'bn' ? 'নেটওয়ার্ক ত্রুটি। আবার চেষ্টা করুন।' : 'Network error. Please try again.');
+    } finally {
+      setGuestLookupLoading(false);
+    }
+  };
+
   const handlePasswordAuth = async (e: React.FormEvent) => {
     e.preventDefault(); setAuthError(null); setAuthNotice(null); setAuthLoading(true);
     try {
       const identifier = loginPhone.trim();
-      // Consent-gated: only a consented browser hands over its anonymous visitor id, so the
-      // server can attribute already-stored events to this account. The choice only labels the
-      // server-side record ("accepted" vs "chose"); the consent cookie remains the gate.
       const analyticsVid = analyticsEnabled() ? getAnalyticsVisitorId() : null;
       const analyticsFields = analyticsVid
         ? { vid: analyticsVid, consentChoice: getConsent()?.choice === 'choose' ? ('choose' as const) : ('accept' as const) }
         : {};
-      // Email is mandatory for every account (it is the only self-service recovery channel).
-      if (!mfaChallengeToken && registering && !identifier.includes('@')) {
-        setAuthError(locale === 'bn' ? 'অ্যাকাউন্ট খুলতে ইমেইল ঠিকানা আবশ্যক।' : 'An email address is required to create an account.');
-        setAuthLoading(false);
-        return;
+
+      if (!mfaChallengeToken && registering) {
+        if (registerFullName.trim().length < 2) {
+          setAuthError(locale === 'bn' ? 'পূর্ণ নাম কমপক্ষে ২ অক্ষরের হতে হবে।' : 'Full name must be at least 2 characters.');
+          setAuthLoading(false);
+          return;
+        }
+        if (registerPhone.trim().length < 10) {
+          setAuthError(locale === 'bn' ? 'সঠিক ১১ সংখ্যার মোবাইল নম্বর দিন।' : 'Enter a valid 11-digit mobile number.');
+          setAuthLoading(false);
+          return;
+        }
       }
+
       const payload = mfaChallengeToken
         ? { action: 'verify_mfa_login', mfaChallengeToken, totpCode: mfaCode.trim(), ...analyticsFields }
         : registering
-        ? { action: 'register', email: identifier, ...(registerPhone.trim() ? { phone: registerPhone.trim() } : {}), password, ...analyticsFields }
+        ? {
+            action: 'register',
+            fullName: registerFullName.trim(),
+            phone: registerPhone.trim(),
+            email: registerEmail.trim() || undefined,
+            password,
+            ...analyticsFields,
+          }
         : { action: 'login', identifier, password, ...analyticsFields };
       const res = await fetchWithTimeout('/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       const data = await res.json() as {
@@ -546,8 +733,15 @@ export function AccountClient({
         totpEnabled?: boolean;
         errorBn?: string;
         errorEn?: string;
+        customerPublicId?: string;
+        fullName?: string;
+        phone?: string;
         customerPhone?: string;
+        customerEmail?: string | null;
+        mustChangePassword?: boolean;
+        returnWindowHours?: number;
         identifier?: string;
+        savedAddresses?: SavedCustomerAddress[];
         deliveryProfile?: { customerName: string; customerPhone: string; customerEmail: string | null; divisionId?: number; districtId?: number; upazilaId?: number; postOffice?: string; postCode?: string; recipientCity?: string; recipientZone?: string; recipientArea?: string; streetAddress: string; landmark: string } | null;
         orders?: PublicOrderTrackingDTO[];
       };
@@ -560,20 +754,29 @@ export function AccountClient({
       if (!res.ok || !data.success) setAuthError((locale === 'bn' ? data.errorBn : data.errorEn) ?? (locale === 'bn' ? 'লগইন করা যায়নি।' : 'Unable to sign in.'));
       else {
         queryClient.removeQueries({ predicate: query => query.queryKey[0] === 'page-data' && String(query.queryKey[1]).startsWith('/order-tracking') });
-        setVerifiedPhone(data.identifier || identifier);
+        const resolvedPhone = data.phone || data.customerPhone || (registering ? registerPhone.trim() : identifier);
+        setVerifiedPhone(data.identifier || resolvedPhone);
+        setCustomerPublicId(data.customerPublicId || '');
+        setMustChangePassword(Boolean(data.mustChangePassword));
+        if (typeof data.returnWindowHours === 'number' && data.returnWindowHours > 0) {
+          setReturnWindowHours(data.returnWindowHours);
+        }
         setIsAuthenticated(true);
         setAccountPromptOpen(false);
-        setShowAuthForm(false);
         setActiveTab(pendingTab);
         setTotpEnabled(Boolean(data.totpEnabled));
         setMfaChallengeToken(null);
         setMfaCode('');
         setCustomerOrders(data.orders ?? []);
+        if (Array.isArray(data.savedAddresses)) {
+          setSavedAddresses(data.savedAddresses.map((a) => ({ ...a, landmark: a.landmark ?? '' })));
+        }
         const prof = data.deliveryProfile ?? null;
         setDeliveryProfile(prof);
-        setProfName(prof?.customerName || '');
-        setProfPhone(prof?.customerPhone || data.customerPhone || (identifier.includes('@') ? '' : identifier));
-        setProfEmail(prof?.customerEmail || (identifier.includes('@') ? identifier : ''));
+        setProfName(data.fullName || prof?.customerName || registerFullName.trim());
+        setProfPhone(resolvedPhone);
+        setProfEmail(data.customerEmail ?? prof?.customerEmail ?? (registering ? registerEmail.trim() : ''));
+        setEmailChangeInput(data.customerEmail ?? prof?.customerEmail ?? '');
         if (prof) {
           const dId = prof.districtId ?? 47;
           const uId = prof.upazilaId ?? getThanasByDistrict(dId)[0]?.id ?? 365;
@@ -623,10 +826,237 @@ export function AccountClient({
     finally { setAuthLoading(false); }
   };
 
+  const handleRequestOtpReset = async () => {
+    if (!otpResetIdentifier.trim()) return;
+    setOtpResetBusy(true);
+    setOtpResetFeedback(null);
+    try {
+      const res = await fetch('/api/account/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'request_password_reset_otp', identifier: otpResetIdentifier.trim() }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        messageBn?: string;
+        errorBn?: string;
+        sandboxOtpCode?: string;
+      };
+      if (!res.ok || !data.success) {
+        setOtpResetFeedback({ type: 'error', text: data.errorBn ?? 'ওটিপি পাঠানো যায়নি।' });
+      } else {
+        setOtpResetSent(true);
+        const sandboxHint = data.sandboxOtpCode ? ` (Sandbox OTP: ${data.sandboxOtpCode})` : '';
+        setOtpResetFeedback({
+          type: 'success',
+          text: `${data.messageBn ?? 'ওটিপি পাঠানো হয়েছে।'}${sandboxHint}`,
+        });
+      }
+    } catch {
+      setOtpResetFeedback({ type: 'error', text: 'নেটওয়ার্ক ত্রুটি। আবার চেষ্টা করুন।' });
+    } finally {
+      setOtpResetBusy(false);
+    }
+  };
+
+  const handleConfirmOtpReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setOtpResetBusy(true);
+    setOtpResetFeedback(null);
+    try {
+      const res = await fetch('/api/account/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'reset_password_with_otp',
+          identifier: otpResetIdentifier.trim(),
+          otpCode: otpResetCode.trim(),
+          newPassword: otpResetNewPassword,
+        }),
+      });
+      const data = (await res.json()) as { success?: boolean; messageBn?: string; errorBn?: string };
+      if (!res.ok || !data.success) {
+        setOtpResetFeedback({ type: 'error', text: data.errorBn ?? 'পাসওয়ার্ড রিসেট করা যায়নি।' });
+      } else {
+        setOtpResetFeedback({ type: 'success', text: data.messageBn ?? 'পাসওয়ার্ড রিসেট সম্পন্ন হয়েছে।' });
+        setOtpResetSent(false);
+        setOtpResetCode('');
+        setOtpResetNewPassword('');
+      }
+    } catch {
+      setOtpResetFeedback({ type: 'error', text: 'নেটওয়ার্ক ত্রুটি। আবার চেষ্টা করুন।' });
+    } finally {
+      setOtpResetBusy(false);
+    }
+  };
+
+  const handleRequestEmailChangeOtp = async () => {
+    if (!emailChangeInput.trim()) return;
+    setEmailChangeBusy(true);
+    setPersonalFeedback(null);
+    try {
+      const res = await fetch('/api/account/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'request_email_change_otp', newEmail: emailChangeInput.trim() }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        messageBn?: string;
+        errorBn?: string;
+        sandboxOtpCode?: string;
+      };
+      if (!res.ok || !data.success) {
+        setPersonalFeedback({ type: 'error', text: data.errorBn ?? 'ইমেইল ওটিপি পাঠানো যায়নি।' });
+      } else {
+        setEmailChangeOtpSent(true);
+        const hint = data.sandboxOtpCode ? ` (Sandbox OTP: ${data.sandboxOtpCode})` : '';
+        setPersonalFeedback({
+          type: 'success',
+          text: `${data.messageBn ?? 'নতুন ইমেইলে যাচাইকরণ ওটিপি পাঠানো হয়েছে।'}${hint}`,
+        });
+      }
+    } catch {
+      setPersonalFeedback({ type: 'error', text: 'নেটওয়ার্ক ত্রুটি। আবার চেষ্টা করুন।' });
+    } finally {
+      setEmailChangeBusy(false);
+    }
+  };
+
+  const handleVerifyEmailChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setEmailChangeBusy(true);
+    setPersonalFeedback(null);
+    try {
+      const res = await fetch('/api/account/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'verify_email_change',
+          newEmail: emailChangeInput.trim(),
+          otpCode: emailChangeOtp.trim(),
+        }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        customerEmail?: string;
+        messageBn?: string;
+        errorBn?: string;
+      };
+      if (!res.ok || !data.success) {
+        setPersonalFeedback({ type: 'error', text: data.errorBn ?? 'ইমেইল যাচাই ব্যর্থ হয়েছে।' });
+      } else {
+        const updatedEmail = data.customerEmail || emailChangeInput.trim().toLowerCase();
+        setProfEmail(updatedEmail);
+        setDeliveryProfile((prev) => (prev ? { ...prev, customerEmail: updatedEmail } : prev));
+        setEmailChangeOtpSent(false);
+        setEmailChangeOtp('');
+        setPersonalFeedback({
+          type: 'success',
+          text: data.messageBn ?? 'ইমেইল সফলভাবে যাচাই ও সংরক্ষণ করা হয়েছে।',
+        });
+      }
+    } catch {
+      setPersonalFeedback({ type: 'error', text: 'নেটওয়ার্ক ত্রুটি। আবার চেষ্টা করুন।' });
+    } finally {
+      setEmailChangeBusy(false);
+    }
+  };
+
+  const handleRequestClaimOtp = async () => {
+    setClaimBusy(true);
+    setClaimFeedback(null);
+    try {
+      const res = await fetch('/api/account/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'request_claim_guest_orders_otp',
+          phone: claimPhone.trim() || undefined,
+          orderNo: claimOrderNo.trim() || undefined,
+        }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        claimableCount?: number;
+        sandboxOtpCode?: string;
+        errorBn?: string;
+      };
+      if (!res.ok || !data.success) {
+        setClaimFeedback({ type: 'error', text: data.errorBn ?? 'যুক্ত করার মতো কোনো গেস্ট অর্ডার পাওয়া যায়নি।' });
+      } else {
+        setClaimOtpSent(true);
+        const hint = data.sandboxOtpCode ? ` (Sandbox OTP: ${data.sandboxOtpCode})` : '';
+        setClaimFeedback({
+          type: 'success',
+          text:
+            locale === 'bn'
+              ? `${formatLocaleNumber(data.claimableCount ?? 1, 'bn')}টি গেস্ট অর্ডার পাওয়া গেছে। মোবাইলে পাঠানো ওটিপি দিয়ে নিশ্চিত করুন।${hint}`
+              : `Found ${data.claimableCount ?? 1} guest order(s). Enter the OTP sent to verify ownership.${hint}`,
+        });
+      }
+    } catch {
+      setClaimFeedback({ type: 'error', text: 'নেটওয়ার্ক ত্রুটি। আবার চেষ্টা করুন।' });
+    } finally {
+      setClaimBusy(false);
+    }
+  };
+
+  const handleConfirmClaimOrders = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setClaimBusy(true);
+    setClaimFeedback(null);
+    try {
+      const res = await fetch('/api/account/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'claim_guest_orders',
+          phone: claimPhone.trim() || undefined,
+          orderNo: claimOrderNo.trim() || undefined,
+          otpCode: claimOtpCode.trim(),
+        }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        claimedOrderNos?: string[];
+        orders?: CustomerAccountOrder[];
+        errorBn?: string;
+      };
+      if (!res.ok || !data.success) {
+        setClaimFeedback({ type: 'error', text: data.errorBn ?? 'ওটিপি যাচাই ব্যর্থ হয়েছে।' });
+      } else {
+        if (Array.isArray(data.orders)) setCustomerOrders(data.orders);
+        setClaimOtpSent(false);
+        setClaimOtpCode('');
+        setClaimOrderNo('');
+        setClaimFeedback({
+          type: 'success',
+          text:
+            locale === 'bn'
+              ? `${(data.claimedOrderNos ?? []).join(', ')} সফলভাবে আপনার অ্যাকাউন্টে যুক্ত হয়েছে।`
+              : `Linked ${(data.claimedOrderNos ?? []).join(', ')} to your account.`,
+        });
+      }
+    } catch {
+      setClaimFeedback({ type: 'error', text: 'নেটওয়ার্ক ত্রুটি। আবার চেষ্টা করুন।' });
+    } finally {
+      setClaimBusy(false);
+    }
+  };
+
   const handleSubmitReturnRequest = async (ord: PublicOrderTrackingDTO) => {
     setReturnFeedback(null);
     setReturnSubmitting(true);
     try {
+      const selectedItems = Object.entries(returnSelectedItems)
+        .filter(([, qty]) => qty > 0)
+        .map(([variantId, quantity]) => ({ variantId, quantity }));
+      const evidenceImageUrls = returnEvidenceText
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter((s) => /^https?:\/\//i.test(s))
+        .slice(0, 5);
       const res = await fetch('/api/orders/return-request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -635,6 +1065,8 @@ export function AccountClient({
           secureTrackingToken: ord.secureTrackingToken,
           reasonCode: returnReasonCode,
           detailsBn: returnDetailsBn,
+          ...(selectedItems.length > 0 ? { selectedItems } : {}),
+          ...(evidenceImageUrls.length > 0 ? { evidenceImageUrls } : {}),
         }),
       });
       const data = (await res.json()) as {
@@ -661,6 +1093,8 @@ export function AccountClient({
         );
         setReturnTargetOrderNo(null);
         setReturnDetailsBn('');
+        setReturnSelectedItems({});
+        setReturnEvidenceText('');
       }
     } catch {
       setReturnFeedback({
@@ -669,6 +1103,67 @@ export function AccountClient({
       });
     } finally {
       setReturnSubmitting(false);
+    }
+  };
+
+  const handleSubmitInlineReview = async (
+    orderNo: string,
+    productId: string,
+    targetKey: string,
+  ) => {
+    if (reviewComment.trim().length < 5) {
+      setReviewFeedback({
+        key: targetKey,
+        type: 'error',
+        text: locale === 'bn' ? 'মন্তব্য কমপক্ষে ৫ অক্ষরের হতে হবে।' : 'Comment must be at least 5 characters.',
+      });
+      return;
+    }
+    setReviewSubmitting(true);
+    setReviewFeedback(null);
+    try {
+      const evidenceImageUrls = reviewEvidenceText
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter((s) => /^https?:\/\//i.test(s))
+        .slice(0, 5);
+      const res = await fetch('/api/account/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'submit_review',
+          productId,
+          orderNo,
+          rating: reviewRating,
+          comment: reviewComment.trim(),
+          ...(evidenceImageUrls.length > 0 ? { evidenceImageUrls } : {}),
+        }),
+      });
+      const data = (await res.json()) as { success?: boolean; errorBn?: string; messageBn?: string };
+      if (!res.ok || !data.success) {
+        setReviewFeedback({
+          key: targetKey,
+          type: 'error',
+          text: data.errorBn ?? 'রিভিউ জমা দেওয়া যায়নি।',
+        });
+      } else {
+        setReviewFeedback({
+          key: targetKey,
+          type: 'success',
+          text: data.messageBn ?? (locale === 'bn' ? 'আপনার যাচাইকৃত রিভিউ সফলভাবে জমা হয়েছে!' : 'Your verified review has been submitted!'),
+        });
+        setReviewComment('');
+        setReviewEvidenceText('');
+        setReviewTargetKey(null);
+      }
+    } catch {
+      setReviewFeedback({
+        key: targetKey,
+        type: 'error',
+        text: 'নেটওয়ার্ক ত্রুটি। আবার চেষ্টা করুন।',
+      });
+    } finally {
+      setReviewSubmitting(false);
     }
   };
 
@@ -776,73 +1271,8 @@ export function AccountClient({
     }
   };
 
-  const handleSavePersonalProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    // Backend requires customerName min 2 chars; never fail silently.
-    if (profName.trim().length < 2) {
-      setPersonalFeedback({
-        type: 'error',
-        text:
-          locale === 'bn'
-            ? 'পূর্ণ নাম কমপক্ষে ২ অক্ষরের হতে হবে।'
-            : 'Full name must be at least 2 characters.',
-      });
-      return;
-    }
-    setPersonalSaving(true);
-    setPersonalFeedback(null);
-    try {
-      const res = await fetch('/api/account/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'update_personal_profile',
-          customerName: profName.trim(),
-          customerPhone: profPhone.trim() || undefined,
-          customerEmail: profEmail.trim() || null,
-        }),
-      });
-      const data = (await res.json()) as {
-        success?: boolean;
-        errorBn?: string;
-        deliveryProfile?: typeof deliveryProfile;
-      };
-      if (!res.ok || !data.success) {
-        setPersonalFeedback({
-          type: 'error',
-          text:
-            data.errorBn ??
-            (locale === 'bn'
-              ? 'ব্যক্তিগত তথ্য সেভ করা যায়নি।'
-              : 'Could not update personal details.'),
-        });
-      } else {
-        if (data.deliveryProfile) {
-          setDeliveryProfile(data.deliveryProfile);
-          setProfName(data.deliveryProfile.customerName || profName.trim());
-          setProfPhone(data.deliveryProfile.customerPhone || profPhone.trim());
-          setProfEmail(data.deliveryProfile.customerEmail || '');
-        }
-        setPersonalFeedback({
-          type: 'success',
-          text:
-            locale === 'bn'
-              ? 'আপনার নাম, মোবাইল নম্বর ও ইমেইল সংরক্ষিত হয়েছে।'
-              : 'Your name, mobile number, and email have been updated.',
-        });
-      }
-    } catch {
-      setPersonalFeedback({
-        type: 'error',
-        text:
-          locale === 'bn'
-            ? 'নেটওয়ার্ক ত্রুটি। আবার চেষ্টা করুন।'
-            : 'Network error. Please try again.',
-      });
-    } finally {
-      setPersonalSaving(false);
-    }
-  };
+  // Full name and primary mobile are admin-governed immutable identity fields;
+  // email changes use OTP verification via handleRequestEmailChangeOtp / handleVerifyEmailChange.
 
   const handleSaveDefaultProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -921,40 +1351,80 @@ export function AccountClient({
     }
   };
 
-  const handleSaveAddress = (e: React.FormEvent) => {
+  const handleSaveAddress = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!addrStreet.trim()) return;
-    const next: SavedCustomerAddress[] = [
-      {
-        id: `addr-${Date.now()}`,
-        label: addrLabel.trim() || (locale === 'bn' ? 'ডেলিভারি ঠিকানা' : 'Delivery Address'),
-        divisionId: addrDivisionId,
-        districtId: addrDistrictId,
-        upazilaId: addrUpazilaId,
-        area: addrLocalityArea.trim() || undefined,
-        postOffice: addrPostOffice.trim() || undefined,
-        postCode: addrPostCode.trim() || addrCourier.postCode,
-        recipientCity: addrCourier.recipientCity,
-        recipientZone: addrCourier.recipientZone,
-        recipientArea: addrCourier.recipientArea,
-        streetAddress: addrStreet.trim(),
-        landmark: addrLandmark.trim(),
-      },
-      ...savedAddresses,
-    ];
-    setSavedAddresses(next);
-    setAddrLabel('');
-    setAddrStreet('');
-    setAddrLandmark('');
-    setIsAddAddressOpen(false);
+    if (addrStreet.trim().length < 6) {
+      setAddrFeedback({
+        type: 'error',
+        text:
+          locale === 'bn'
+            ? 'বিস্তারিত ঠিকানা কমপক্ষে ৬ অক্ষরের হতে হবে।'
+            : 'Street address must be at least 6 characters.',
+      });
+      return;
+    }
+    setAddrSaving(true);
+    setAddrFeedback(null);
     try {
-      window.localStorage.setItem('bg_saved_addresses', JSON.stringify(next));
+      const res = await fetch('/api/account/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'upsert_address',
+          addressType: addrType,
+          label: addrLabel.trim() || (addrType === 'office' ? 'অফিস' : addrType === 'business' ? 'ব্যবসা' : 'বাসা'),
+          recipientName: addrRecipientName.trim() || undefined,
+          deliveryPhone: addrDeliveryPhone.trim() || undefined,
+          divisionId: addrDivisionId,
+          districtId: addrDistrictId,
+          upazilaId: addrUpazilaId,
+          postOffice: addrPostOffice.trim() || undefined,
+          postCode: addrPostCode.trim() || addrCourier.postCode,
+          recipientCity: addrCourier.recipientCity,
+          recipientZone: addrCourier.recipientZone,
+          recipientArea: addrCourier.recipientArea,
+          streetAddress: addrStreet.trim(),
+          landmark: addrLandmark.trim(),
+          isDefault: addrIsDefault || savedAddresses.length === 0,
+        }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        errorBn?: string;
+        savedAddresses?: SavedCustomerAddress[];
+        deliveryProfile?: typeof deliveryProfile;
+      };
+      if (!res.ok || !data.success) {
+        setAddrFeedback({
+          type: 'error',
+          text: data.errorBn ?? (locale === 'bn' ? 'ঠিকানা সংরক্ষণ করা যায়নি।' : 'Could not save address.'),
+        });
+      } else {
+        if (Array.isArray(data.savedAddresses)) {
+          setSavedAddresses(data.savedAddresses.map((a) => ({ ...a, landmark: a.landmark ?? '' })));
+        }
+        if (data.deliveryProfile) setDeliveryProfile(data.deliveryProfile);
+        setAddrLabel('');
+        setAddrRecipientName('');
+        setAddrDeliveryPhone('');
+        setAddrStreet('');
+        setAddrLandmark('');
+        setAddrIsDefault(false);
+        setIsAddAddressOpen(false);
+        setAddrFeedback({
+          type: 'success',
+          text: locale === 'bn' ? 'নতুন ঠিকানা আপনার অ্যাকাউন্টে সংরক্ষিত হয়েছে।' : 'Address saved to your account.',
+        });
+      }
     } catch {
-      // Ignore storage error
+      setAddrFeedback({ type: 'error', text: locale === 'bn' ? 'নেটওয়ার্ক ত্রুটি।' : 'Network error.' });
+    } finally {
+      setAddrSaving(false);
     }
   };
 
-  const handlePromoteAddressToDefault = (addr: SavedCustomerAddress) => {
+  const handlePromoteAddressToDefault = async (addr: SavedCustomerAddress) => {
+    setAddrFeedback(null);
     const extractedArea =
       addr.area?.trim() ||
       extractLocalityArea(addr.recipientArea, addr.streetAddress);
@@ -977,22 +1447,82 @@ export function AccountClient({
     setProfPostCode(addr.postCode || dirDefaults.postCode);
     setProfStreet(addr.streetAddress);
     setProfLandmark(addr.landmark);
-    setProfileFeedback({
-      type: 'success',
-      text:
-        locale === 'bn'
-          ? 'ঠিকানাটি ডিফল্ট ফর্মে লোড হয়েছে — সংরক্ষণ করতে "ঠিকানা আপডেট করুন" চাপুন।'
-          : 'Loaded into Default Delivery Address — click "Update Address" to save.',
-    });
+    try {
+      const res = await fetch('/api/account/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'upsert_address',
+          id: addr.id,
+          addressType: addr.addressType ?? 'home',
+          label: addr.label,
+          recipientName: addr.recipientName,
+          deliveryPhone: addr.deliveryPhone,
+          divisionId: addr.divisionId ?? dirDefaults.divisionId,
+          districtId: addr.districtId,
+          upazilaId: addr.upazilaId,
+          postCode: addr.postCode || dirDefaults.postCode,
+          postOffice: addr.postOffice || dirDefaults.postOffice,
+          recipientCity: addr.recipientCity,
+          recipientZone: addr.recipientZone,
+          recipientArea: addr.recipientArea,
+          streetAddress: addr.streetAddress,
+          landmark: addr.landmark,
+          isDefault: true,
+        }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        savedAddresses?: SavedCustomerAddress[];
+        deliveryProfile?: typeof deliveryProfile;
+      };
+      if (res.ok && data.success) {
+        if (Array.isArray(data.savedAddresses)) {
+          setSavedAddresses(data.savedAddresses.map((a) => ({ ...a, landmark: a.landmark ?? '' })));
+        }
+        if (data.deliveryProfile) setDeliveryProfile(data.deliveryProfile);
+        setProfileFeedback({
+          type: 'success',
+          text:
+            locale === 'bn'
+              ? 'ঠিকানাটি ডিফল্ট ডেলিভারি ঠিকানা হিসেবে সেট করা হয়েছে।'
+              : 'Address set as your default delivery address.',
+        });
+      }
+    } catch {
+      // Fall back to form prefill
+    }
   };
 
-  const handleRemoveAddress = (id: string) => {
-    const next = savedAddresses.filter((a) => a.id !== id);
-    setSavedAddresses(next);
+  const handleRemoveAddress = async (id: string) => {
+    setAddrFeedback(null);
     try {
-      window.localStorage.setItem('bg_saved_addresses', JSON.stringify(next));
+      const res = await fetch('/api/account/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete_address', addressId: id }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        errorBn?: string;
+        savedAddresses?: SavedCustomerAddress[];
+        deliveryProfile?: typeof deliveryProfile;
+      };
+      if (res.ok && data.success) {
+        if (Array.isArray(data.savedAddresses)) {
+          setSavedAddresses(data.savedAddresses.map((a) => ({ ...a, landmark: a.landmark ?? '' })));
+        } else {
+          setSavedAddresses((prev) => prev.filter((a) => a.id !== id));
+        }
+        if (data.deliveryProfile !== undefined) setDeliveryProfile(data.deliveryProfile);
+      } else {
+        setAddrFeedback({
+          type: 'error',
+          text: data.errorBn ?? (locale === 'bn' ? 'ঠিকানা মুছে ফেলা যায়নি।' : 'Could not delete address.'),
+        });
+      }
     } catch {
-      // Ignore storage error
+      setAddrFeedback({ type: 'error', text: locale === 'bn' ? 'নেটওয়ার্ক ত্রুটি।' : 'Network error.' });
     }
   };
 
@@ -1027,8 +1557,8 @@ export function AccountClient({
           <DialogTitle className="pr-8 text-xl text-[#173524]">{locale === 'bn' ? 'আপনার অ্যাকাউন্ট তৈরি করুন' : 'Create your account'}</DialogTitle>
           <DialogDescription className="text-sm leading-relaxed text-[#506357]">{locale === 'bn' ? 'অর্ডার স্ট্যাটাস, হিস্ট্রি এবং প্রোফাইল ও ঠিকানা দেখতে অ্যাকাউন্ট তৈরি করুন বা লগইন করুন। গেস্ট হিসেবে করা অর্ডার স্বয়ংক্রিয়ভাবে অ্যাকাউন্টে যুক্ত হয় না। আপনার উইশলিস্ট গেস্ট হিসেবেও দেখতে পারবেন।' : 'Create an account or sign in to view order status, history, profile and addresses. Guest orders are not linked automatically. Your wishlist is available without signing in.'}</DialogDescription>
           <div className="grid gap-2 sm:grid-cols-2">
-            <button type="button" className="min-h-[44px] rounded-xl bg-[#245c39] px-4 text-sm font-semibold text-white" onClick={() => { setRegistering(true); setAuthError(null); setAccountPromptOpen(false); setShowAuthForm(true); setActiveTab('orders'); }}>{locale === 'bn' ? 'অ্যাকাউন্ট তৈরি করুন' : 'Create account'}</button>
-            <button type="button" className="min-h-[44px] rounded-xl border border-[#a8c4ae] px-4 text-sm font-semibold text-[#245c39]" onClick={() => { setRegistering(false); setAuthError(null); setAccountPromptOpen(false); setShowAuthForm(true); setActiveTab('orders'); }}>{locale === 'bn' ? 'লগইন করুন' : 'Sign in'}</button>
+            <button type="button" className="min-h-[44px] rounded-xl bg-[#245c39] px-4 text-sm font-semibold text-white" onClick={() => { setRegistering(true); setAuthError(null); setAccountPromptOpen(false); setActiveTab('orders'); }}>{locale === 'bn' ? 'অ্যাকাউন্ট তৈরি করুন' : 'Create account'}</button>
+            <button type="button" className="min-h-[44px] rounded-xl border border-[#a8c4ae] px-4 text-sm font-semibold text-[#245c39]" onClick={() => { setRegistering(false); setAuthError(null); setAccountPromptOpen(false); setActiveTab('orders'); }}>{locale === 'bn' ? 'লগইন করুন' : 'Sign in'}</button>
           </div>
         </DialogContent>
       </Dialog>
@@ -1095,20 +1625,20 @@ export function AccountClient({
               <div className="mt-4 space-y-2.5 text-xs text-ink/85">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink/80 shrink-0">
-                    {locale === 'bn' ? 'আইডি' : 'ID'}
+                    {locale === 'bn' ? 'গ্রাহক আইডি' : 'Customer ID'}
                   </span>
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="font-mono text-[11px] text-ink truncate">
-                      {verifiedPhone ?? '—'}
+                    <span className="font-mono text-[11px] font-bold text-accent truncate">
+                      {customerPublicId || verifiedPhone || '—'}
                     </span>
-                    {verifiedPhone && (
+                    {(customerPublicId || verifiedPhone) && (
                       <button
                         type="button"
                         onClick={handleCopyUserId}
                         aria-label={
                           locale === 'bn'
-                            ? 'অ্যাকাউন্ট পরিচয় কপি করুন'
-                            : 'Copy account identifier'
+                            ? 'গ্রাহক আইডি কপি করুন'
+                            : 'Copy customer ID'
                         }
                         className="p-1 rounded-md text-ink/60 hover:text-ink hover:bg-white cursor-pointer inline-flex items-center shrink-0"
                       >
@@ -1268,54 +1798,193 @@ export function AccountClient({
               </button>
             </nav>
 
-            {/* 3. Tab Panel 1: Order Lookup */}
-            {isAuthenticated && activeTab === 'tracking' && (
+            {isAuthenticated && mustChangePassword && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#B45309]/45 bg-[#FEF3C7]/60 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs text-ink"
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <AlertTriangle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" aria-hidden="true" />
+                  <p className="font-medium leading-relaxed">
+                    {locale === 'bn'
+                      ? 'আপনার অ্যাকাউন্টে অস্থায়ী পাসওয়ার্ড সেট করা আছে। নিরাপত্তার জন্য এখনই নতুন ব্যক্তিগত পাসওয়ার্ড সেট করুন।'
+                      : 'Your account is using a temporary password. Please update your password now for security.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('addresses');
+                    window.setTimeout(() => {
+                      document.getElementById('customer-2fa-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }, 80);
+                  }}
+                  className="min-h-[44px] px-4 rounded-lg bg-accent text-white font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {locale === 'bn' ? 'এখনই পাসওয়ার্ড পরিবর্তন করুন' : 'Change Password Now'}
+                </button>
+              </div>
+            )}
+
+            {/* 3. Tab Panel 1: Order Status Lookup (Open for BOTH Guests & Signed-In Customers) */}
+            {activeTab === 'tracking' && (
               <section className="bg-white p-4 sm:p-8 rounded-xl border border-border shadow-[0_8px_24px_rgba(27,67,50,0.03)] space-y-5 sm:space-y-6">
                 <div className="flex flex-wrap items-baseline justify-between gap-3">
                   <h2 className="font-display text-2xl sm:text-[1.75rem] font-semibold text-ink">
                     {locale === 'bn' ? 'অর্ডারের অবস্থা দেখুন' : 'Check Order Status'}
                   </h2>
                   <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-ink/55">
-                    {locale === 'bn' ? 'নিরাপদ ট্র্যাকিং' : 'Secure Lookup'}
+                    {locale === 'bn' ? 'গেস্ট ও মেম্বার ট্র্যাকিং' : 'Guest & Member Lookup'}
                   </span>
                 </div>
 
                 <p className="text-sm text-ink/70 max-w-2xl">
                   {locale === 'bn'
-                    ? 'নিরাপদ ট্র্যাকিং টোকেন দিন, অথবা নিজের অর্ডার নম্বর দেখতে অ্যাকাউন্টে লগইন করুন। এখানে কুরিয়ারের লাইভ আপডেট দেখানো হয় না।'
-                    : 'Enter a secure tracking token, or sign in to view your own order number. Live courier updates are not connected.'}
+                    ? 'লগইন ছাড়াই অর্ডার নম্বর ও অর্ডারের মোবাইল নম্বর দিয়ে অথবা সিকিউর ট্র্যাকিং টোকেন (trk_...) দিয়ে অর্ডারের বর্তমান অবস্থা দেখতে পারবেন।'
+                    : 'Check any order status without signing in using your Order Number + Phone Number, or a secure tracking token (trk_...).'}
                 </p>
 
+                {/* Primary Lookup: Order Number + Phone Number (Works for Guests & Logged-In) */}
+                <form
+                  onSubmit={handleGuestOrderStatusLookup}
+                  className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end pt-1"
+                >
+                  <div className="space-y-1.5">
+                    <label htmlFor="guest-lookup-order" className={editorialFieldLabel}>
+                      {locale === 'bn' ? 'অর্ডার নম্বর (বা trk_ টোকেন) *' : 'Order Number (or trk_ token) *'}
+                    </label>
+                    <input
+                      id="guest-lookup-order"
+                      type="text"
+                      value={guestLookupOrderNo}
+                      onChange={(e) => setGuestLookupOrderNo(e.target.value)}
+                      placeholder="PB-2026-..."
+                      required
+                      className={`${editorialInputClass} font-mono text-base sm:text-sm`}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="guest-lookup-phone" className={editorialFieldLabel}>
+                      {locale === 'bn' ? 'অর্ডারের মোবাইল নম্বর (১১ ডিজিট)' : 'Order Mobile Number (11 digits)'}
+                    </label>
+                    <input
+                      id="guest-lookup-phone"
+                      type="tel"
+                      inputMode="tel"
+                      value={guestLookupPhone}
+                      onChange={(e) => setGuestLookupPhone(e.target.value)}
+                      placeholder="017XXXXXXXX"
+                      className={`${editorialInputClass} font-mono text-base sm:text-sm`}
+                    />
+                  </div>
+                  <button type="submit" disabled={guestLookupLoading} className={primaryEditorialBtn}>
+                    <span>
+                      {guestLookupLoading
+                        ? locale === 'bn' ? 'খোঁজা হচ্ছে…' : 'Checking…'
+                        : locale === 'bn' ? 'স্ট্যাটাস দেখুন' : 'Check Status'}
+                    </span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </form>
+
+                {guestLookupError && (
+                  <p role="alert" className="text-xs font-medium text-danger p-3.5 rounded-lg border border-danger/30 bg-surface">
+                    {guestLookupError}
+                  </p>
+                )}
+
+                {guestLookupResult && (() => {
+                  const meta = getAccountOrderStatusMeta(guestLookupResult.status, locale);
+                  const StatusIcon = meta.Icon;
+                  return (
+                    <div className="rounded-xl border border-accent/35 bg-surface/65 p-4 sm:p-5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-sm font-bold text-ink">{guestLookupResult.orderNo}</span>
+                            {guestLookupResult.invoiceNo && (
+                              <span className="font-mono text-[11px] text-muted">({guestLookupResult.invoiceNo})</span>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted">
+                            {formatLocaleDateTime(guestLookupResult.createdAt, locale)} · {guestLookupResult.upazilaNameBn}, {guestLookupResult.districtNameBn}
+                          </p>
+                        </div>
+                        <span className={`inline-flex items-center gap-1.5 text-xs font-bold ${meta.toneClass}`}>
+                          <StatusIcon className="w-4 h-4" aria-hidden="true" />
+                          <span>{meta.label}</span>
+                        </span>
+                      </div>
+
+                      <div className="divide-y divide-border/60 border-y border-border/60 py-1 text-xs">
+                        {guestLookupResult.items.map((it, idx) => (
+                          <div key={`${it.publicSku}-${idx}`} className="py-2 flex items-center justify-between gap-2">
+                            <span className="text-ink font-medium truncate">
+                              {localizedField(it, 'productNameBn', locale)} ({localizedField(it, 'variantTitleBn', locale)}) × {formatLocaleNumber(it.quantity, locale)}
+                            </span>
+                            <span className="font-mono font-semibold text-ink tabular-nums shrink-0">
+                              {formatPoishaToBdt(it.lineSubtotalPoisha, locale)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <span className="font-semibold text-ink tabular-nums">
+                          {locale === 'bn' ? 'মোট প্রদেয়:' : 'Total:'} {formatPoishaToBdt(guestLookupResult.totalPayablePoisha, locale)}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            href={`/order-tracking/${encodeURIComponent(guestLookupResult.secureTrackingToken || guestLookupResult.orderNo)}`}
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border bg-white px-3.5 font-semibold text-ink hover:border-accent"
+                          >
+                            <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{locale === 'bn' ? 'বিস্তারিত টাইমলাইন' : 'Full Timeline'}</span>
+                          </Link>
+                          {!isAuthenticated && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setClaimOrderNo(guestLookupResult.orderNo);
+                                setClaimPhone(guestLookupPhone.trim());
+                                setClaimPanelOpen(true);
+                                setActiveTab('orders');
+                              }}
+                              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-accent px-3.5 font-semibold text-white hover:opacity-90 cursor-pointer"
+                            >
+                              <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>{locale === 'bn' ? 'অ্যাকাউন্টে যুক্ত করুন' : 'Save to Account'}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Direct Tracking Token Jump */}
                 <form
                   onSubmit={handleTrackOrder}
-                  className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-4 items-end pt-1"
+                  className="pt-4 border-t border-border grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-end"
                 >
                   <div className="space-y-1.5">
                     <label htmlFor="order-lookup-input" className={editorialFieldLabel}>
                       {locale === 'bn'
-                        ? 'ট্র্যাকিং টোকেন বা অর্ডার নম্বর'
-                        : 'Tracking Token or Order Number'}
+                        ? 'অথবা সরাসরি সিকিউর ট্র্যাকিং টোকেন দিয়ে খুলুন'
+                        : 'Or open directly with a Secure Tracking Token'}
                     </label>
                     <input
                       id="order-lookup-input"
                       type="text"
                       value={orderLookupNo}
                       onChange={(e) => setOrderLookupNo(e.target.value)}
-                      placeholder={
-                        locale === 'bn'
-                          ? 'trk_... অথবা নিজের অর্ডার নম্বর'
-                          : 'trk_... or your order number'
-                      }
-                      aria-label={
-                        locale === 'bn'
-                          ? 'ট্র্যাকিং টোকেন বা অর্ডার নম্বর'
-                          : 'Tracking token or order number'
-                      }
-                      className={`${editorialInputClass} font-mono`}
+                      placeholder="trk_..."
+                      aria-label={locale === 'bn' ? 'ট্র্যাকিং টোকেন' : 'Tracking token'}
+                      className={`${editorialInputClass} font-mono text-base sm:text-sm`}
                     />
                   </div>
-                  <button type="submit" className={primaryEditorialBtn}>
-                    <span>{locale === 'bn' ? 'ট্র্যাক করুন' : 'Track Order'}</span>
+                  <button type="submit" className={outlineEditorialBtn}>
+                    <span>{locale === 'bn' ? 'ট্র্যাকিং পেজ খুলুন' : 'Open Tracking Page'}</span>
                     <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </form>
@@ -1340,7 +2009,7 @@ export function AccountClient({
             )}
 
             {/* 4. Tab Panel 2: Account Order History & Auth */}
-            {(isAuthenticated || showAuthForm) && activeTab === 'orders' && (
+            {activeTab === 'orders' && (
               <div className="space-y-5 sm:space-y-6">
                 <section className="bg-white p-4 sm:p-8 rounded-xl border border-border shadow-[0_8px_24px_rgba(27,67,50,0.03)] space-y-5 sm:space-y-6">
                   <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -1475,26 +2144,80 @@ export function AccountClient({
                           </div>
                         ) : (
                           <>
-                            <div className="space-y-1.5">
-                              <label htmlFor="account-login-identifier" className={editorialFieldLabel}>
-                                {registering
-                                  ? locale === 'bn' ? 'ইমেইল ঠিকানা *' : 'Email address *'
-                                  : locale === 'bn' ? 'ফোন নম্বর অথবা ইমেইল' : 'Phone Number or Email'}
-                              </label>
-                              <input
-                                id="account-login-identifier"
-                                type={registering ? 'email' : 'text'}
-                                value={loginPhone}
-                                onChange={(e) => setLoginPhone(e.target.value)}
-                                autoComplete="username"
-                                required
-                                className={editorialInputClass}
-                              />
-                            </div>
+                            {registering ? (
+                              <>
+                                <div className="space-y-1.5">
+                                  <label htmlFor="account-register-fullname" className={editorialFieldLabel}>
+                                    {locale === 'bn' ? 'পূর্ণ নাম *' : 'Full Name *'}
+                                  </label>
+                                  <input
+                                    id="account-register-fullname"
+                                    type="text"
+                                    value={registerFullName}
+                                    onChange={(e) => setRegisterFullName(e.target.value)}
+                                    minLength={2}
+                                    maxLength={120}
+                                    autoComplete="name"
+                                    placeholder={locale === 'bn' ? 'যেমন: রফিকুল ইসলাম' : 'e.g. Rafiqul Islam'}
+                                    required
+                                    className={`${editorialInputClass} text-base sm:text-sm`}
+                                  />
+                                </div>
+
+                                <div className="space-y-1.5">
+                                  <label htmlFor="account-register-phone" className={editorialFieldLabel}>
+                                    {locale === 'bn' ? 'প্রাইমারি মোবাইল নম্বর (১১ ডিজিট) *' : 'Primary Mobile Number (11 digits) *'}
+                                  </label>
+                                  <input
+                                    id="account-register-phone"
+                                    type="tel"
+                                    inputMode="tel"
+                                    value={registerPhone}
+                                    onChange={(e) => setRegisterPhone(e.target.value)}
+                                    autoComplete="tel"
+                                    placeholder="017XXXXXXXX"
+                                    required
+                                    className={`${editorialInputClass} font-mono text-base sm:text-sm`}
+                                  />
+                                </div>
+
+                                <div className="space-y-1.5">
+                                  <label htmlFor="account-register-email" className={editorialFieldLabel}>
+                                    {locale === 'bn' ? 'ইমেইল ঠিকানা (ঐচ্ছিক)' : 'Email Address (Optional)'}
+                                  </label>
+                                  <input
+                                    id="account-register-email"
+                                    type="email"
+                                    inputMode="email"
+                                    value={registerEmail}
+                                    onChange={(e) => setRegisterEmail(e.target.value)}
+                                    autoComplete="email"
+                                    placeholder="name@example.com"
+                                    className={`${editorialInputClass} text-base sm:text-sm`}
+                                  />
+                                </div>
+                              </>
+                            ) : (
+                              <div className="space-y-1.5">
+                                <label htmlFor="account-login-identifier" className={editorialFieldLabel}>
+                                  {locale === 'bn' ? 'মোবাইল নম্বর অথবা ইমেইল *' : 'Mobile Number or Email *'}
+                                </label>
+                                <input
+                                  id="account-login-identifier"
+                                  type="text"
+                                  value={loginPhone}
+                                  onChange={(e) => setLoginPhone(e.target.value)}
+                                  autoComplete="username"
+                                  placeholder="017XXXXXXXX / name@example.com"
+                                  required
+                                  className={`${editorialInputClass} text-base sm:text-sm`}
+                                />
+                              </div>
+                            )}
 
                             <div className="space-y-1.5">
                               <label htmlFor="account-login-password" className={editorialFieldLabel}>
-                                {locale === 'bn' ? 'পাসওয়ার্ড' : 'Password'}
+                                {locale === 'bn' ? 'পাসওয়ার্ড *' : 'Password *'}
                               </label>
                               <div className="relative">
                                 <input
@@ -1506,7 +2229,7 @@ export function AccountClient({
                                   maxLength={128}
                                   autoComplete={registering ? 'new-password' : 'current-password'}
                                   required
-                                  className={`${editorialInputClass} pr-12`}
+                                  className={`${editorialInputClass} pr-12 text-base sm:text-sm`}
                                 />
                                 <button
                                   type="button"
@@ -1533,27 +2256,10 @@ export function AccountClient({
                               {registering && (
                                 <p className="text-xs text-ink/65">
                                   {locale === 'bn'
-                                    ? 'পাসওয়ার্ড অন্তত ১০ অক্ষরের হতে হবে।'
-                                    : 'Use at least 10 characters for your password.'}
+                                    ? 'পাসওয়ার্ড অন্তত ১০ অক্ষরের (অক্ষর + সংখ্যা) হতে হবে।'
+                                    : 'Use at least 10 characters (letters + digits) for your password.'}
                                 </p>
                               )}
-
-                              {registering ? (
-                                <div className="space-y-1.5">
-                                  <label htmlFor="account-register-phone" className={editorialFieldLabel}>
-                                    {locale === 'bn' ? 'মোবাইল নম্বর (ঐচ্ছিক)' : 'Phone number (optional)'}
-                                  </label>
-                                  <input
-                                    id="account-register-phone"
-                                    type="tel"
-                                    value={registerPhone}
-                                    onChange={(e) => setRegisterPhone(e.target.value)}
-                                    autoComplete="tel"
-                                    placeholder="01711002233"
-                                    className={editorialInputClass}
-                                  />
-                                </div>
-                              ) : null}
                             </div>
 
                             <button
@@ -1577,7 +2283,96 @@ export function AccountClient({
                         )}
                       </form>
                       {!mfaChallengeToken && !registering && (
-                        <div className="mt-3">
+                        <div className="mt-4 space-y-3 max-w-md">
+                          <div className="rounded-xl border border-border bg-surface/60 p-3.5 space-y-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOtpResetOpen((v) => !v);
+                                setOtpResetFeedback(null);
+                              }}
+                              aria-expanded={otpResetOpen}
+                              className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left text-xs font-semibold text-ink hover:text-accent cursor-pointer"
+                            >
+                              <span className="inline-flex items-center gap-2">
+                                <KeyRound className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
+                                <span>
+                                  {locale === 'bn'
+                                    ? 'মোবাইল / ইমেইল ওটিপি দিয়ে পাসওয়ার্ড রিসেট'
+                                    : 'Reset password via SMS / Email OTP'}
+                                </span>
+                              </span>
+                              <span className="font-mono text-[10px] uppercase text-muted">
+                                {otpResetOpen ? (locale === 'bn' ? 'বন্ধ' : 'Hide') : (locale === 'bn' ? 'খুলুন' : 'Open')}
+                              </span>
+                            </button>
+
+                            {otpResetOpen && (
+                              <form onSubmit={handleConfirmOtpReset} className="space-y-3 pt-2 border-t border-border">
+                                <div className="flex flex-col sm:flex-row gap-2">
+                                  <input
+                                    type="text"
+                                    value={otpResetIdentifier}
+                                    onChange={(e) => setOtpResetIdentifier(e.target.value)}
+                                    placeholder={locale === 'bn' ? 'মোবাইল (017...) বা ইমেইল' : 'Mobile (017...) or Email'}
+                                    required
+                                    className={`${editorialInputClass} flex-1 text-base sm:text-sm`}
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={otpResetBusy || !otpResetIdentifier.trim()}
+                                    onClick={() => void handleRequestOtpReset()}
+                                    className="min-h-[44px] px-4 rounded-lg border border-accent text-accent hover:bg-accent hover:text-white text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+                                  >
+                                    {locale === 'bn' ? 'ওটিপি পাঠান' : 'Send OTP'}
+                                  </button>
+                                </div>
+
+                                {otpResetSent && (
+                                  <div className="space-y-2.5">
+                                    <input
+                                      type="text"
+                                      inputMode="numeric"
+                                      value={otpResetCode}
+                                      onChange={(e) => setOtpResetCode(e.target.value)}
+                                      placeholder={locale === 'bn' ? '৬ সংখ্যার ওটিপি কোড' : '6-digit OTP code'}
+                                      required
+                                      className={`${editorialInputClass} font-mono text-base sm:text-sm`}
+                                    />
+                                    <input
+                                      type="password"
+                                      value={otpResetNewPassword}
+                                      onChange={(e) => setOtpResetNewPassword(e.target.value)}
+                                      minLength={10}
+                                      placeholder={locale === 'bn' ? 'নতুন পাসওয়ার্ড (কমপক্ষে ১০ অক্ষর)' : 'New password (min 10 chars)'}
+                                      required
+                                      className={`${editorialInputClass} text-base sm:text-sm`}
+                                    />
+                                    <button
+                                      type="submit"
+                                      disabled={otpResetBusy}
+                                      className={`${primaryEditorialBtn} w-full`}
+                                    >
+                                      {locale === 'bn' ? 'নতুন পাসওয়ার্ড সেট করুন' : 'Set New Password'}
+                                    </button>
+                                  </div>
+                                )}
+
+                                {otpResetFeedback && (
+                                  <p
+                                    role={otpResetFeedback.type === 'success' ? 'status' : 'alert'}
+                                    className={`text-xs font-medium p-2.5 rounded-lg border ${
+                                      otpResetFeedback.type === 'success'
+                                        ? 'text-success border-success/35 bg-white'
+                                        : 'text-danger border-danger/35 bg-white'
+                                    }`}
+                                  >
+                                    {otpResetFeedback.text}
+                                  </p>
+                                )}
+                              </form>
+                            )}
+                          </div>
                           <ForgotPasswordForm scope="customer" locale={locale === 'bn' ? 'bn' : 'en'} />
                         </div>
                       )}
@@ -1649,18 +2444,117 @@ export function AccountClient({
                       );
                     });
 
-                    const catalogBySku = new Map<string, { slug: string; imageUrl: string | null }>();
+                    const catalogBySku = new Map<
+                      string,
+                      { slug: string; imageUrl: string | null; productId: string; variantId: string }
+                    >();
                     for (const prod of products) {
                       for (const variant of prod.variants) {
                         catalogBySku.set(variant.publicSku, {
                           slug: prod.slug,
                           imageUrl: variant.imageUrl ?? prod.images[0] ?? null,
+                          productId: prod.productId,
+                          variantId: variant.variantId,
                         });
                       }
                     }
 
                     return (
                       <div className="space-y-5">
+                        {/* OTP-Verified Guest Order Claiming Panel */}
+                        <div className="rounded-xl border border-border bg-surface/65 p-4 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Link2 className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
+                              <span className="text-xs font-bold text-ink">
+                                {locale === 'bn'
+                                  ? 'আগের গেস্ট অর্ডার অ্যাকাউন্টে যুক্ত করুন (OTP যাচাই)'
+                                  : 'Link Previous Guest Orders (OTP Verified)'}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setClaimPanelOpen((v) => !v);
+                                setClaimFeedback(null);
+                              }}
+                              aria-expanded={claimPanelOpen}
+                              className="min-h-[36px] px-3 rounded-lg border border-border bg-white text-xs font-semibold text-ink hover:border-accent cursor-pointer"
+                            >
+                              {claimPanelOpen
+                                ? locale === 'bn' ? 'বন্ধ করুন' : 'Hide'
+                                : locale === 'bn' ? 'অর্ডার যুক্ত করুন' : 'Claim Orders'}
+                            </button>
+                          </div>
+
+                          {claimPanelOpen && (
+                            <form onSubmit={handleConfirmClaimOrders} className="space-y-3 pt-2 border-t border-border">
+                              <p className="text-xs text-muted">
+                                {locale === 'bn'
+                                  ? 'গেস্ট হিসেবে করা অর্ডারটি আপনার অ্যাকাউন্টে আনতে অর্ডার নম্বর (ঐচ্ছিক) ও অর্ডারের মোবাইল নম্বর দিয়ে ওটিপি যাচাই করুন।'
+                                  : 'Verify via OTP using the guest order mobile number (and optional order number) to link guest orders to your account.'}
+                              </p>
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                                <input
+                                  type="text"
+                                  value={claimOrderNo}
+                                  onChange={(e) => setClaimOrderNo(e.target.value)}
+                                  placeholder={locale === 'bn' ? 'অর্ডার নম্বর (ঐচ্ছিক, যেমন PB-...)' : 'Order No (optional)'}
+                                  className={`${editorialInputClass} font-mono text-base sm:text-sm`}
+                                />
+                                <input
+                                  type="tel"
+                                  inputMode="tel"
+                                  value={claimPhone}
+                                  onChange={(e) => setClaimPhone(e.target.value)}
+                                  placeholder={profPhone || '017XXXXXXXX'}
+                                  className={`${editorialInputClass} font-mono text-base sm:text-sm`}
+                                />
+                                <button
+                                  type="button"
+                                  disabled={claimBusy}
+                                  onClick={() => void handleRequestClaimOtp()}
+                                  className="min-h-[44px] px-4 rounded-lg border border-accent bg-white text-accent hover:bg-accent hover:text-white text-xs font-semibold whitespace-nowrap disabled:opacity-50 cursor-pointer"
+                                >
+                                  {claimBusy
+                                    ? locale === 'bn' ? 'খোঁজা হচ্ছে…' : 'Checking…'
+                                    : locale === 'bn' ? 'ওটিপি পাঠান' : 'Send OTP'}
+                                </button>
+                              </div>
+
+                              {claimOtpSent && (
+                                <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={claimOtpCode}
+                                    onChange={(e) => setClaimOtpCode(e.target.value)}
+                                    placeholder={locale === 'bn' ? '৬ সংখ্যার ওটিপি কোড দিন' : 'Enter 6-digit OTP'}
+                                    required
+                                    className={`${editorialInputClass} sm:max-w-[220px] font-mono text-base sm:text-sm`}
+                                  />
+                                  <button type="submit" disabled={claimBusy} className={primaryEditorialBtn}>
+                                    {locale === 'bn' ? 'যাচাই করে যুক্ত করুন' : 'Verify & Link'}
+                                  </button>
+                                </div>
+                              )}
+
+                              {claimFeedback && (
+                                <p
+                                  role={claimFeedback.type === 'success' ? 'status' : 'alert'}
+                                  className={`text-xs font-medium p-3 rounded-lg border ${
+                                    claimFeedback.type === 'success'
+                                      ? 'text-success border-success/35 bg-white'
+                                      : 'text-danger border-danger/35 bg-white'
+                                  }`}
+                                >
+                                  {claimFeedback.text}
+                                </p>
+                              )}
+                            </form>
+                          )}
+                        </div>
+
                         {customerOrders.length === 0 ? (
                           <div className="p-8 rounded-xl border border-border bg-surface/60 text-center space-y-3">
                             <Package className="w-8 h-8 text-muted mx-auto" aria-hidden="true" />
@@ -1850,6 +2744,11 @@ export function AccountClient({
                                             >
                                               {ord.orderNo}
                                             </Link>
+                                            {ord.invoiceNo && (
+                                              <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-white border border-border text-ink/75">
+                                                {ord.invoiceNo}
+                                              </span>
+                                            )}
                                             <span className="text-ink/25" aria-hidden="true">·</span>
                                             <span
                                               className={`inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold ${statusMeta.toneClass}`}
@@ -1862,6 +2761,22 @@ export function AccountClient({
                                             <span>{formatLocaleDateTime(ord.createdAt, locale)}</span>
                                             <span className="text-ink/25" aria-hidden="true">·</span>
                                             <span>{paymentLabel}</span>
+                                            {ord.deliveredAt && (
+                                              <>
+                                                <span className="text-ink/25" aria-hidden="true">·</span>
+                                                <span className="text-[#15803D]">
+                                                  {locale === 'bn' ? 'ডেলিভারি:' : 'Delivered:'} {formatLocaleDateTime(ord.deliveredAt, locale)}
+                                                </span>
+                                              </>
+                                            )}
+                                            {ord.recipientPhoneMasked && ord.recipientPhoneMasked !== ord.customerPhoneMasked && (
+                                              <>
+                                                <span className="text-ink/25" aria-hidden="true">·</span>
+                                                <span className="font-mono">
+                                                  {locale === 'bn' ? 'প্রাপক:' : 'Recipient:'} {ord.recipientPhoneMasked}
+                                                </span>
+                                              </>
+                                            )}
                                             {ord.trackingCode && (
                                               <>
                                                 <span className="text-ink/25" aria-hidden="true">·</span>
@@ -1883,60 +2798,169 @@ export function AccountClient({
                                         </div>
                                       </div>
 
-                                      {/* Itemized Lines */}
+                                      {/* Itemized Lines (with per-item status & inline verified review) */}
                                       <div className="divide-y divide-border/60 px-4 sm:px-6">
                                         {ord.items.map((item, idx) => {
                                           const catalogHit = catalogBySku.get(item.publicSku);
                                           const itemName = localizedField(item, 'productNameBn', locale);
                                           const variantName = localizedField(item, 'variantTitleBn', locale);
+                                          const resolvedProductId = item.productId || catalogHit?.productId || '';
+                                          const itemReviewKey = `${ord.orderNo}:${resolvedProductId || item.publicSku}`;
+                                          const itemStatusMeta = item.itemStatus
+                                            ? getAccountOrderStatusMeta(item.itemStatus, locale)
+                                            : null;
+                                          const canInlineReview =
+                                            (ord.status === 'delivered' || item.itemStatus === 'delivered') &&
+                                            Boolean(resolvedProductId);
 
                                           return (
                                             <div
                                               key={`${ord.orderNo}-${item.publicSku}-${idx}`}
-                                              className="py-3.5 flex items-center justify-between gap-3"
+                                              className="py-3.5 space-y-2.5"
                                             >
-                                              <div className="flex items-center gap-3 min-w-0">
-                                                <div className="w-11 h-11 shrink-0 rounded-lg border border-border bg-surface overflow-hidden flex items-center justify-center">
-                                                  {catalogHit?.imageUrl ? (
-                                                    <img
-                                                      src={productImageUrl(catalogHit.imageUrl)}
-                                                      onError={productImageFallback}
-                                                      alt={itemName}
-                                                      referrerPolicy="no-referrer"
-                                                      loading="lazy"
-                                                      className="w-full h-full object-cover"
-                                                    />
-                                                  ) : (
-                                                    <Package className="w-4 h-4 text-muted" aria-hidden="true" />
-                                                  )}
+                                              <div className="flex items-center justify-between gap-3">
+                                                <div className="flex items-center gap-3 min-w-0">
+                                                  <div className="w-11 h-11 shrink-0 rounded-lg border border-border bg-surface overflow-hidden flex items-center justify-center">
+                                                    {catalogHit?.imageUrl ? (
+                                                      <img
+                                                        src={productImageUrl(catalogHit.imageUrl)}
+                                                        onError={productImageFallback}
+                                                        alt={itemName}
+                                                        referrerPolicy="no-referrer"
+                                                        loading="lazy"
+                                                        className="w-full h-full object-cover"
+                                                      />
+                                                    ) : (
+                                                      <Package className="w-4 h-4 text-muted" aria-hidden="true" />
+                                                    )}
+                                                  </div>
+
+                                                  <div className="min-w-0 space-y-0.5">
+                                                    {catalogHit?.slug ? (
+                                                      <Link
+                                                        href={`/product/${encodeURIComponent(catalogHit.slug)}`}
+                                                        className="block text-sm font-semibold text-ink hover:text-accent hover:underline truncate"
+                                                      >
+                                                        {itemName}
+                                                      </Link>
+                                                    ) : (
+                                                      <p className="text-sm font-semibold text-ink truncate">
+                                                        {itemName}
+                                                      </p>
+                                                    )}
+                                                    <p className="text-xs text-muted truncate">
+                                                      {variantName} ·{' '}
+                                                      <span className="tabular-nums">
+                                                        {formatLocaleNumber(item.quantity, locale)} ×{' '}
+                                                        {formatPoishaToBdt(item.unitSalePricePoisha, locale)}
+                                                      </span>
+                                                      {itemStatusMeta && (
+                                                        <>
+                                                          {' · '}
+                                                          <span className={`font-semibold ${itemStatusMeta.toneClass}`}>
+                                                            {itemStatusMeta.label}
+                                                          </span>
+                                                        </>
+                                                      )}
+                                                    </p>
+                                                  </div>
                                                 </div>
 
-                                                <div className="min-w-0 space-y-0.5">
-                                                  {catalogHit?.slug ? (
-                                                    <Link
-                                                      href={`/product/${encodeURIComponent(catalogHit.slug)}`}
-                                                      className="block text-sm font-semibold text-ink hover:text-accent hover:underline truncate"
+                                                <div className="flex items-center gap-2.5 shrink-0">
+                                                  {canInlineReview && (
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => {
+                                                        setReviewTargetKey(
+                                                          reviewTargetKey === itemReviewKey ? null : itemReviewKey,
+                                                        );
+                                                        setReviewRating(5);
+                                                        setReviewComment('');
+                                                        setReviewEvidenceText('');
+                                                      }}
+                                                      className="inline-flex min-h-[36px] items-center gap-1 px-2.5 rounded-lg border border-border bg-surface text-xs font-semibold text-ink hover:border-accent hover:text-accent cursor-pointer"
                                                     >
-                                                      {itemName}
-                                                    </Link>
-                                                  ) : (
-                                                    <p className="text-sm font-semibold text-ink truncate">
-                                                      {itemName}
-                                                    </p>
+                                                      <Star className="w-3.5 h-3.5 text-[#D97706]" aria-hidden="true" />
+                                                      <span>{locale === 'bn' ? 'রিভিউ' : 'Review'}</span>
+                                                    </button>
                                                   )}
-                                                  <p className="text-xs text-muted truncate">
-                                                    {variantName} ·{' '}
-                                                    <span className="tabular-nums">
-                                                      {formatLocaleNumber(item.quantity, locale)} ×{' '}
-                                                      {formatPoishaToBdt(item.unitSalePricePoisha, locale)}
-                                                    </span>
-                                                  </p>
+                                                  <span className="font-display text-base font-semibold text-ink tabular-nums">
+                                                    {formatPoishaToBdt(item.lineSubtotalPoisha, locale)}
+                                                  </span>
                                                 </div>
                                               </div>
 
-                                              <span className="font-display text-base font-semibold text-ink tabular-nums shrink-0">
-                                                {formatPoishaToBdt(item.lineSubtotalPoisha, locale)}
-                                              </span>
+                                              {reviewTargetKey === itemReviewKey && resolvedProductId && (
+                                                <div className="rounded-xl border border-border bg-surface/65 p-3.5 space-y-3">
+                                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <span className="text-xs font-bold text-ink">
+                                                      {locale === 'bn' ? `${itemName} — যাচাইকৃত রিভিউ` : `Verified Review — ${itemName}`}
+                                                    </span>
+                                                    <div className="flex items-center gap-1" role="radiogroup" aria-label={locale === 'bn' ? 'রেটিং' : 'Rating'}>
+                                                      {[1, 2, 3, 4, 5].map((starVal) => (
+                                                        <button
+                                                          key={starVal}
+                                                          type="button"
+                                                          onClick={() => setReviewRating(starVal)}
+                                                          aria-label={`${starVal} star`}
+                                                          aria-pressed={reviewRating === starVal}
+                                                          className={`min-w-[36px] min-h-[36px] inline-flex items-center justify-center rounded-md cursor-pointer ${
+                                                            starVal <= reviewRating ? 'text-[#D97706]' : 'text-ink/25'
+                                                          }`}
+                                                        >
+                                                          <Star className="w-4 h-4 fill-current" aria-hidden="true" />
+                                                        </button>
+                                                      ))}
+                                                    </div>
+                                                  </div>
+                                                  <textarea
+                                                    rows={2}
+                                                    value={reviewComment}
+                                                    onChange={(e) => setReviewComment(e.target.value)}
+                                                    placeholder={locale === 'bn' ? 'পণ্যের মান ও অভিজ্ঞতা সম্পর্কে লিখুন (কমপক্ষে ৫ অক্ষর)...' : 'Share your experience with this item (min 5 chars)...'}
+                                                    className={`${editorialInputClass} text-base sm:text-sm`}
+                                                  />
+                                                  <input
+                                                    type="text"
+                                                    value={reviewEvidenceText}
+                                                    onChange={(e) => setReviewEvidenceText(e.target.value)}
+                                                    placeholder={locale === 'bn' ? 'ছবির URL (ঐচ্ছিক, কমা দিয়ে আলাদা করুন)' : 'Photo URLs (optional, comma-separated)'}
+                                                    className={`${editorialInputClass} text-base sm:text-sm`}
+                                                  />
+                                                  <div className="flex justify-end gap-2">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => setReviewTargetKey(null)}
+                                                      className="min-h-[40px] px-3.5 rounded-lg border border-border bg-white text-xs font-semibold text-ink cursor-pointer"
+                                                    >
+                                                      {locale === 'bn' ? 'বাতিল' : 'Cancel'}
+                                                    </button>
+                                                    <button
+                                                      type="button"
+                                                      disabled={reviewSubmitting || reviewComment.trim().length < 5}
+                                                      onClick={() => void handleSubmitInlineReview(ord.orderNo, resolvedProductId, itemReviewKey)}
+                                                      className="min-h-[40px] px-4 rounded-lg bg-accent text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                                                    >
+                                                      {reviewSubmitting
+                                                        ? locale === 'bn' ? 'জমা হচ্ছে…' : 'Submitting…'
+                                                        : locale === 'bn' ? 'রিভিউ জমা দিন' : 'Submit Review'}
+                                                    </button>
+                                                  </div>
+                                                </div>
+                                              )}
+
+                                              {reviewFeedback?.key === itemReviewKey && (
+                                                <p
+                                                  role={reviewFeedback.type === 'success' ? 'status' : 'alert'}
+                                                  className={`text-xs font-medium p-2.5 rounded-lg border ${
+                                                    reviewFeedback.type === 'success'
+                                                      ? 'text-success border-success/35 bg-surface'
+                                                      : 'text-danger border-danger/35 bg-surface'
+                                                  }`}
+                                                >
+                                                  {reviewFeedback.text}
+                                                </p>
+                                              )}
                                             </div>
                                           );
                                         })}
@@ -1979,7 +3003,7 @@ export function AccountClient({
                                         )}
                                       </section>
 
-                                      {/* Quiet Financial & Delivery Strip */}
+                                      {/* Quiet Financial & Delivery Strip (including Refund & Courier Deduction when present) */}
                                       <div className="px-4 sm:px-6 py-2.5 bg-surface/35 border-t border-border/70 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted">
                                         <span className="inline-flex items-center gap-1.5 min-w-0">
                                           <MapPin className="w-3.5 h-3.5 shrink-0 text-accent" aria-hidden="true" />
@@ -2006,6 +3030,24 @@ export function AccountClient({
                                               {formatPoishaToBdt(ord.advancePaidPoisha, locale)}
                                             </span>
                                           )}
+                                          {(ord.refundAmountPoisha ?? 0) > 0 && (
+                                            <span className="font-semibold text-[#15803D]">
+                                              {locale === 'bn' ? 'রিফান্ড:' : 'Refund:'}{' '}
+                                              {formatPoishaToBdt(ord.refundAmountPoisha ?? 0, locale)}
+                                            </span>
+                                          )}
+                                          {(ord.courierDeductionPoisha ?? 0) > 0 && (
+                                            <span className="text-[#B45309]">
+                                              {locale === 'bn' ? 'কুরিয়ার কর্তন:' : 'Courier deduction:'}{' '}
+                                              {formatPoishaToBdt(ord.courierDeductionPoisha ?? 0, locale)}
+                                            </span>
+                                          )}
+                                          {typeof ord.netPaidPoisha === 'number' && (ord.refundAmountPoisha ?? 0) > 0 && (
+                                            <span className="font-semibold text-ink">
+                                              {locale === 'bn' ? 'নিট পরিশোধিত:' : 'Net paid:'}{' '}
+                                              {formatPoishaToBdt(ord.netPaidPoisha, locale)}
+                                            </span>
+                                          )}
                                           {ord.codCollectablePoisha > 0 && (
                                             <span className="font-medium text-ink">
                                               {locale === 'bn' ? 'বাকি (COD):' : 'COD due:'}{' '}
@@ -2015,186 +3057,291 @@ export function AccountClient({
                                         </div>
                                       </div>
 
-                                      {/* Action Bar */}
-                                      <div className="px-4 sm:px-6 py-3.5 border-t border-border bg-surface/50 space-y-3">
-                                        {cardInvoiceError && (
-                                          <p
-                                            role="alert"
-                                            className="text-xs font-medium text-danger p-3 rounded-lg border border-danger/30 bg-white"
-                                          >
-                                            {cardInvoiceError}
-                                          </p>
-                                        )}
-
-                                        <div className="flex flex-wrap items-center justify-between gap-2.5">
-                                          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                                            <button
-                                              type="button"
-                                              disabled={isDownloading}
-                                              onClick={() => void handleDownloadInvoice(ord.orderNo)}
-                                              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 rounded-lg border border-accent/40 bg-white text-ink hover:border-accent hover:bg-accent hover:text-white text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer transition-colors"
-                                            >
-                                              {isDownloading ? (
-                                                <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
-                                              ) : (
-                                                <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-                                              )}
-                                              <span>
-                                                {isDownloading
-                                                  ? locale === 'bn'
-                                                    ? 'ইনভয়েস তৈরি হচ্ছে…'
-                                                    : 'Preparing invoice…'
-                                                  : locale === 'bn'
-                                                    ? 'ইনভয়েস ডাউনলোড'
-                                                    : 'Download invoice'}
-                                              </span>
-                                            </button>
-
-                                            <Link
-                                              href={`/order-tracking/${encodeURIComponent(
-                                                ord.secureTrackingToken || ord.orderNo
-                                              )}`}
-                                              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 rounded-lg border border-border bg-white text-ink hover:border-accent hover:text-accent text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
-                                            >
-                                              <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                                              <span>{locale === 'bn' ? 'ট্র্যাক ও বিস্তারিত' : 'Track & Details'}</span>
-                                            </Link>
-
-                                            {ord.status === 'delivered' &&
-                                              ord.reviewProducts?.map((product) => (
-                                                <Link
-                                                  key={product.slug}
-                                                  href={`/product/${encodeURIComponent(product.slug)}#reviews`}
-                                                  className="inline-flex min-h-[44px] items-center justify-center px-3.5 rounded-lg border border-border bg-white text-ink hover:border-accent hover:text-accent text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
-                                                >
-                                                  {locale === 'bn' ? `${product.name} — রিভিউ দিন` : `Review ${product.name}`}
-                                                </Link>
-                                              ))}
+                                      {/* Action Bar (with strict 24h return countdown & auto-hide) */}
+                                      {(() => {
+                                        const retWin = getReturnWindowInfo(ord, returnWindowHours, nowMs);
+                                        return (
+                                          <div className="px-4 sm:px-6 py-3.5 border-t border-border bg-surface/50 space-y-3">
+                                            {cardInvoiceError && (
+                                              <p
+                                                role="alert"
+                                                className="text-xs font-medium text-danger p-3 rounded-lg border border-danger/30 bg-white"
+                                              >
+                                                {cardInvoiceError}
+                                              </p>
+                                            )}
 
                                             {ord.status === 'delivered' && (
+                                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                                {retWin.eligible ? (
+                                                  <span className="inline-flex items-center gap-1.5 font-medium text-[#B45309]">
+                                                    <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                    <span>
+                                                      {retWin.isOverride
+                                                        ? locale === 'bn'
+                                                          ? 'অ্যাডমিন অনুমোদনে রিটার্ন উন্মুক্ত'
+                                                          : 'Return enabled via Admin Override'
+                                                        : retWin.remainingLabel
+                                                        ? locale === 'bn'
+                                                          ? `রিটার্নের সময় বাকি: ${retWin.remainingLabel} (${formatLocaleNumber(returnWindowHours, 'bn')} ঘণ্টার নীতি)`
+                                                          : `Return window remaining: ${retWin.remainingLabel} (${returnWindowHours}h policy)`
+                                                        : locale === 'bn'
+                                                        ? `${formatLocaleNumber(returnWindowHours, 'bn')} ঘণ্টার মধ্যে রিটার্ন অনুরোধ করতে পারবেন`
+                                                        : `Eligible for return within ${returnWindowHours}h of delivery`}
+                                                    </span>
+                                                  </span>
+                                                ) : retWin.expired ? (
+                                                  <span className="inline-flex items-center gap-1.5 text-muted">
+                                                    <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                    <span>
+                                                      {locale === 'bn'
+                                                        ? `রিটার্নের সময়সীমা (${formatLocaleNumber(returnWindowHours, 'bn')} ঘণ্টা) শেষ হয়েছে`
+                                                        : `Return window (${returnWindowHours}h) has expired`}
+                                                    </span>
+                                                  </span>
+                                                ) : null}
+                                              </div>
+                                            )}
+
+                                            <div className="flex flex-wrap items-center justify-between gap-2.5">
+                                              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                                                <button
+                                                  type="button"
+                                                  disabled={isDownloading}
+                                                  onClick={() => void handleDownloadInvoice(ord.orderNo)}
+                                                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 rounded-lg border border-accent/40 bg-white text-ink hover:border-accent hover:bg-accent hover:text-white text-xs font-semibold whitespace-nowrap shrink-0 disabled:opacity-60 cursor-pointer transition-colors"
+                                                >
+                                                  {isDownloading ? (
+                                                    <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                                                  ) : (
+                                                    <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                                  )}
+                                                  <span>
+                                                    {isDownloading
+                                                      ? locale === 'bn'
+                                                        ? 'ইনভয়েস তৈরি হচ্ছে…'
+                                                        : 'Preparing invoice…'
+                                                      : locale === 'bn'
+                                                        ? 'ইনভয়েস ডাউনলোড'
+                                                        : 'Download invoice'}
+                                                  </span>
+                                                </button>
+
+                                                <Link
+                                                  href={`/order-tracking/${encodeURIComponent(
+                                                    ord.secureTrackingToken || ord.orderNo
+                                                  )}`}
+                                                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-4 rounded-lg border border-border bg-white text-ink hover:border-accent hover:text-accent text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+                                                >
+                                                  <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                  <span>{locale === 'bn' ? 'ট্র্যাক ও বিস্তারিত' : 'Track & Details'}</span>
+                                                </Link>
+
+                                                {retWin.eligible && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                      const nextOpen = returnTargetOrderNo === ord.orderNo ? null : ord.orderNo;
+                                                      setReturnTargetOrderNo(nextOpen);
+                                                      setReturnFeedback(null);
+                                                      if (nextOpen) {
+                                                        const defaults: Record<string, number> = {};
+                                                        for (const it of ord.items) {
+                                                          const vId = it.variantId || catalogBySku.get(it.publicSku)?.variantId;
+                                                          if (vId) defaults[vId] = it.quantity;
+                                                        }
+                                                        setReturnSelectedItems(defaults);
+                                                      }
+                                                    }}
+                                                    className="inline-flex min-h-[44px] items-center justify-center px-3.5 rounded-lg border border-[var(--store-terracotta)]/60 bg-white text-[var(--store-terracotta)] hover:bg-[var(--store-terracotta)] hover:text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                                                  >
+                                                    {locale === 'bn' ? 'রিটার্ন অনুরোধ' : 'Return'}
+                                                  </button>
+                                                )}
+                                              </div>
+
                                               <button
                                                 type="button"
-                                                onClick={() => {
-                                                  setReturnTargetOrderNo(
-                                                    returnTargetOrderNo === ord.orderNo ? null : ord.orderNo
-                                                  );
-                                                  setReturnFeedback(null);
-                                                }}
-                                                className="inline-flex min-h-[44px] items-center justify-center px-3.5 rounded-lg border border-[var(--store-terracotta)]/60 bg-white text-[var(--store-terracotta)] hover:bg-[var(--store-terracotta)] hover:text-white text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                                                onClick={() => handleReorder(ord)}
+                                                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 px-4 rounded-lg bg-accent text-white hover:opacity-90 text-xs font-semibold whitespace-nowrap shrink-0 transition-opacity cursor-pointer"
                                               >
-                                                {locale === 'bn' ? 'রিটার্ন অনুরোধ' : 'Return'}
+                                                <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                                <span>{locale === 'bn' ? 'পুনরায় অর্ডার' : 'Reorder'}</span>
                                               </button>
+                                            </div>
+
+                                            {returnTargetOrderNo === ord.orderNo && retWin.eligible && (
+                                              <div className="w-full pt-4 mt-2 border-t border-border space-y-4">
+                                                <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink">
+                                                  {locale === 'bn'
+                                                    ? `${ord.orderNo}-এর জন্য রিটার্ন অনুরোধ ফর্ম (আংশিক বা সম্পূর্ণ)`
+                                                    : `Return Request for ${ord.orderNo} (Partial or Full)`}
+                                                </p>
+
+                                                {/* Partial-item selection checkboxes & quantity */}
+                                                <div className="space-y-2 rounded-lg border border-border bg-white p-3">
+                                                  <span className="block text-[11px] font-semibold text-ink/80">
+                                                    {locale === 'bn' ? 'কোন পণ্য(গুলো) রিটার্ন করবেন নির্বাচন করুন:' : 'Select item(s) to return:'}
+                                                  </span>
+                                                  {ord.items.map((it, idx) => {
+                                                    const vId = it.variantId || catalogBySku.get(it.publicSku)?.variantId || it.publicSku;
+                                                    const selectedQty = returnSelectedItems[vId] ?? 0;
+                                                    const checked = selectedQty > 0;
+                                                    return (
+                                                      <div key={`${vId}-${idx}`} className="flex flex-wrap items-center justify-between gap-2 text-xs py-1">
+                                                        <label className="inline-flex items-center gap-2 min-w-0 cursor-pointer">
+                                                          <input
+                                                            type="checkbox"
+                                                            checked={checked}
+                                                            onChange={(e) =>
+                                                              setReturnSelectedItems((prev) => ({
+                                                                ...prev,
+                                                                [vId]: e.target.checked ? it.quantity : 0,
+                                                              }))
+                                                            }
+                                                            className="w-4 h-4 accent-accent"
+                                                          />
+                                                          <span className="truncate font-medium text-ink">
+                                                            {localizedField(it, 'productNameBn', locale)} ({localizedField(it, 'variantTitleBn', locale)})
+                                                          </span>
+                                                        </label>
+                                                        {checked && it.quantity > 1 && (
+                                                          <select
+                                                            aria-label={locale === 'bn' ? 'রিটার্ন পরিমাণ' : 'Return quantity'}
+                                                            value={selectedQty}
+                                                            onChange={(e) =>
+                                                              setReturnSelectedItems((prev) => ({
+                                                                ...prev,
+                                                                [vId]: Number(e.target.value),
+                                                              }))
+                                                            }
+                                                            className="min-h-[36px] rounded border border-border bg-surface px-2 text-xs font-mono"
+                                                          >
+                                                            {Array.from({ length: it.quantity }, (_, n) => n + 1).map((qty) => (
+                                                              <option key={qty} value={qty}>
+                                                                {formatLocaleNumber(qty, locale)} / {formatLocaleNumber(it.quantity, locale)}
+                                                              </option>
+                                                            ))}
+                                                          </select>
+                                                        )}
+                                                      </div>
+                                                    );
+                                                  })}
+                                                </div>
+
+                                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                                  <div className="space-y-1.5">
+                                                    <label
+                                                      htmlFor={`ret-reason-${ord.orderNo}`}
+                                                      className={editorialFieldLabel}
+                                                    >
+                                                      {locale === 'bn' ? 'রিটার্নের কারণ *' : 'Reason *'}
+                                                    </label>
+                                                    <select
+                                                      id={`ret-reason-${ord.orderNo}`}
+                                                      value={returnReasonCode}
+                                                      onChange={(e) =>
+                                                        setReturnReasonCode(
+                                                          e.target.value as typeof returnReasonCode
+                                                        )
+                                                      }
+                                                      className={editorialSelectClass}
+                                                    >
+                                                      <option value="quality_defect">
+                                                        {locale === 'bn'
+                                                          ? 'পণ্যের মান বা বুননে ত্রুটি (Quality Defect)'
+                                                          : 'Quality Defect'}
+                                                      </option>
+                                                      <option value="damaged_in_transit">
+                                                        {locale === 'bn'
+                                                          ? 'পরিবহনে ক্ষতিগ্রস্ত (Damaged in Transit)'
+                                                          : 'Damaged in Transit'}
+                                                      </option>
+                                                      <option value="wrong_item_sent">
+                                                        {locale === 'bn'
+                                                          ? 'ভুল পণ্য বা ভ্যারিয়েন্ট এসেছে (Wrong Item)'
+                                                          : 'Wrong Item Sent'}
+                                                      </option>
+                                                      <option value="size_or_variant_mismatch">
+                                                        {locale === 'bn'
+                                                          ? 'মাপ বা সাইজ অমিল (Size Mismatch)'
+                                                          : 'Size Mismatch'}
+                                                      </option>
+                                                      <option value="missing_parts">
+                                                        {locale === 'bn'
+                                                          ? 'অংশ বা আইটেম কম এসেছে (Missing Parts)'
+                                                          : 'Missing Parts'}
+                                                      </option>
+                                                    </select>
+                                                  </div>
+                                                  <div className="space-y-1.5">
+                                                    <label
+                                                      htmlFor={`ret-details-${ord.orderNo}`}
+                                                      className={editorialFieldLabel}
+                                                    >
+                                                      {locale === 'bn'
+                                                        ? 'বিস্তারিত বিবরণ (কমপক্ষে ৫ অক্ষর) *'
+                                                        : 'Details (Min 5 chars) *'}
+                                                    </label>
+                                                    <input
+                                                      id={`ret-details-${ord.orderNo}`}
+                                                      type="text"
+                                                      value={returnDetailsBn}
+                                                      onChange={(e) => setReturnDetailsBn(e.target.value)}
+                                                      placeholder={
+                                                        locale === 'bn'
+                                                          ? 'যেমন: শাড়ির পাড়ে সামান্য সুতা ছেঁড়া রয়েছে...'
+                                                          : 'Describe the issue...'
+                                                      }
+                                                      className={`${editorialInputClass} text-base sm:text-sm`}
+                                                    />
+                                                  </div>
+                                                </div>
+
+                                                <div className="space-y-1.5">
+                                                  <label htmlFor={`ret-evidence-${ord.orderNo}`} className={editorialFieldLabel}>
+                                                    {locale === 'bn' ? 'প্রমাণের ছবির লিংক (ঐচ্ছিক, সর্বোচ্চ ৫টি)' : 'Photo Evidence URLs (Optional, up to 5)'}
+                                                  </label>
+                                                  <input
+                                                    id={`ret-evidence-${ord.orderNo}`}
+                                                    type="text"
+                                                    value={returnEvidenceText}
+                                                    onChange={(e) => setReturnEvidenceText(e.target.value)}
+                                                    placeholder="https://..."
+                                                    className={`${editorialInputClass} text-base sm:text-sm`}
+                                                  />
+                                                </div>
+
+                                                <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => setReturnTargetOrderNo(null)}
+                                                    className="min-h-[44px] px-4 rounded-lg border border-border text-ink font-mono text-[11px] uppercase tracking-[0.1em] hover:border-accent cursor-pointer"
+                                                  >
+                                                    {locale === 'bn' ? 'বাতিল' : 'Cancel'}
+                                                  </button>
+                                                  <button
+                                                    type="button"
+                                                    disabled={
+                                                      returnSubmitting || returnDetailsBn.trim().length < 5
+                                                    }
+                                                    onClick={() => handleSubmitReturnRequest(ord)}
+                                                    className="min-h-[44px] px-4 rounded-lg bg-accent text-white font-mono text-[11px] uppercase tracking-[0.1em] hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                                                  >
+                                                    {returnSubmitting
+                                                      ? locale === 'bn'
+                                                        ? 'জমা হচ্ছে...'
+                                                        : 'Submitting...'
+                                                      : locale === 'bn'
+                                                      ? 'রিটার্ন জমা দিন'
+                                                      : 'Submit Return'}
+                                                  </button>
+                                                </div>
+                                              </div>
                                             )}
                                           </div>
-
-                                          <button
-                                            type="button"
-                                            onClick={() => handleReorder(ord)}
-                                            className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 px-4 rounded-lg bg-accent text-white hover:opacity-90 text-xs font-semibold whitespace-nowrap shrink-0 transition-opacity cursor-pointer"
-                                          >
-                                            <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                                            <span>{locale === 'bn' ? 'পুনরায় অর্ডার' : 'Reorder'}</span>
-                                          </button>
-                                        </div>
-
-                                        {returnTargetOrderNo === ord.orderNo && (
-                                          <div className="w-full pt-4 mt-2 border-t border-border space-y-4">
-                                            <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-ink">
-                                              {locale === 'bn'
-                                                ? `${ord.orderNo}-এর জন্য রিটার্ন অনুরোধ ফর্ম`
-                                                : `Return Request for ${ord.orderNo}`}
-                                            </p>
-                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                              <div className="space-y-1.5">
-                                                <label
-                                                  htmlFor={`ret-reason-${ord.orderNo}`}
-                                                  className={editorialFieldLabel}
-                                                >
-                                                  {locale === 'bn' ? 'রিটার্নের কারণ *' : 'Reason *'}
-                                                </label>
-                                                <select
-                                                  id={`ret-reason-${ord.orderNo}`}
-                                                  value={returnReasonCode}
-                                                  onChange={(e) =>
-                                                    setReturnReasonCode(
-                                                      e.target.value as typeof returnReasonCode
-                                                    )
-                                                  }
-                                                  className={editorialSelectClass}
-                                                >
-                                                  <option value="quality_defect">
-                                                    {locale === 'bn'
-                                                      ? 'পণ্যের মান বা বুননে ত্রুটি (Quality Defect)'
-                                                      : 'Quality Defect'}
-                                                  </option>
-                                                  <option value="damaged_in_transit">
-                                                    {locale === 'bn'
-                                                      ? 'পরিবহনে ক্ষতিগ্রস্ত (Damaged in Transit)'
-                                                      : 'Damaged in Transit'}
-                                                  </option>
-                                                  <option value="wrong_item_sent">
-                                                    {locale === 'bn'
-                                                      ? 'ভুল পণ্য বা ভ্যারিয়েন্ট এসেছে (Wrong Item)'
-                                                      : 'Wrong Item Sent'}
-                                                  </option>
-                                                  <option value="size_or_variant_mismatch">
-                                                    {locale === 'bn'
-                                                      ? 'মাপ বা সাইজ অমিল (Size Mismatch)'
-                                                      : 'Size Mismatch'}
-                                                  </option>
-                                                </select>
-                                              </div>
-                                              <div className="space-y-1.5">
-                                                <label
-                                                  htmlFor={`ret-details-${ord.orderNo}`}
-                                                  className={editorialFieldLabel}
-                                                >
-                                                  {locale === 'bn'
-                                                    ? 'বিস্তারিত বিবরণ (কমপক্ষে ৫ অক্ষর) *'
-                                                    : 'Details (Min 5 chars) *'}
-                                                </label>
-                                                <input
-                                                  id={`ret-details-${ord.orderNo}`}
-                                                  type="text"
-                                                  value={returnDetailsBn}
-                                                  onChange={(e) => setReturnDetailsBn(e.target.value)}
-                                                  placeholder={
-                                                    locale === 'bn'
-                                                      ? 'যেমন: শাড়ির পাড়ে সামান্য সুতা ছেঁড়া রয়েছে...'
-                                                      : 'Describe the issue...'
-                                                  }
-                                                  className={editorialInputClass}
-                                                />
-                                              </div>
-                                            </div>
-                                            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
-                                              <button
-                                                type="button"
-                                                onClick={() => setReturnTargetOrderNo(null)}
-                                                className="min-h-[44px] px-4 rounded-lg border border-border text-ink font-mono text-[11px] uppercase tracking-[0.1em] hover:border-accent cursor-pointer"
-                                              >
-                                                {locale === 'bn' ? 'বাতিল' : 'Cancel'}
-                                              </button>
-                                              <button
-                                                type="button"
-                                                disabled={
-                                                  returnSubmitting || returnDetailsBn.trim().length < 5
-                                                }
-                                                onClick={() => handleSubmitReturnRequest(ord)}
-                                                className="min-h-[44px] px-4 rounded-lg bg-accent text-white font-mono text-[11px] uppercase tracking-[0.1em] hover:opacity-90 disabled:opacity-50 cursor-pointer"
-                                              >
-                                                {returnSubmitting
-                                                  ? locale === 'bn'
-                                                    ? 'জমা হচ্ছে...'
-                                                    : 'Submitting...'
-                                                  : locale === 'bn'
-                                                  ? 'রিটার্ন জমা দিন'
-                                                  : 'Submit Return'}
-                                              </button>
-                                            </div>
-                                          </div>
-                                        )}
-                                      </div>
+                                        );
+                                      })()}
                                     </article>
                                   );
                                 })}
@@ -2227,80 +3374,117 @@ export function AccountClient({
               <div className="flex flex-col gap-5 sm:gap-6">
                 {verifiedPhone ? (
                   <>
-                    {/* 5A. Dedicated Personal Information Card (Name, Mobile, Email) */}
+                    {/* 5A. Locked Customer Identity (USER-xxxxxx, Name, Primary Mobile) + OTP-Verified Email */}
                     <section className="bg-white p-4 sm:p-8 rounded-xl border border-border shadow-[0_8px_24px_rgba(27,67,50,0.03)] space-y-4 sm:space-y-5">
                       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
                         <div className="min-w-0">
-                          <div className="flex items-center gap-3">
+                          <div className="flex flex-wrap items-center gap-3">
                             <span aria-hidden="true" className={sectionIconChip}>
                               <ContactRound className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
                             </span>
                             <h2 className="font-display text-2xl sm:text-[1.65rem] font-semibold text-ink">
-                              {locale === 'bn' ? 'ব্যক্তিগত তথ্য' : 'Personal Information'}
+                              {locale === 'bn' ? 'ব্যক্তিগত পরিচয় ও তথ্য' : 'Personal Identity'}
                             </h2>
+                            {customerPublicId && (
+                              <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-surface border border-accent/35 text-accent">
+                                {customerPublicId}
+                              </span>
+                            )}
                           </div>
-                          <p className="text-xs text-ink/65 mt-1.5">
-                            {locale === 'bn'
-                              ? 'আপনার নাম, মোবাইল নম্বর ও ইমেইল এখান থেকে আপডেট করুন।'
-                              : 'Keep your name, mobile number, and email updated for order notifications.'}
+                          <p className="text-xs text-ink/65 mt-1.5 flex items-center gap-1.5">
+                            <Lock className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+                            <span>
+                              {locale === 'bn'
+                                ? 'নিরাপত্তার কারণে নিবন্ধিত পূর্ণ নাম ও প্রাইমারি মোবাইল নম্বর স্বয়ংক্রিয়ভাবে পরিবর্তন করা যায় না। পরিবর্তনের জন্য সাপোর্টে যোগাযোগ করুন।'
+                                : 'Registered full name and primary mobile number are locked for security. Contact customer support for verified identity updates.'}
+                            </span>
                           </p>
                         </div>
                       </div>
 
-                      <form onSubmit={handleSavePersonalProfile} className="space-y-5">
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                          <div className="space-y-1.5">
-                            <label htmlFor="prof-name" className={editorialFieldLabel}>
-                              {locale === 'bn' ? 'পূর্ণ নাম *' : 'Full Name *'}
-                            </label>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="space-y-1.5">
+                          <label htmlFor="prof-name" className={editorialFieldLabel}>
+                            {locale === 'bn' ? 'নিবন্ধিত পূর্ণ নাম (লকড)' : 'Registered Full Name (Locked)'}
+                          </label>
+                          <div className="relative">
                             <input
                               id="prof-name"
                               type="text"
                               value={profName}
-                              onChange={(e) => setProfName(e.target.value)}
-                              placeholder={locale === 'bn' ? 'আপনার পূর্ণ নাম' : 'Your full name'}
-                              minLength={2}
-                              maxLength={120}
-                              autoComplete="name"
-                              required
-                              className={editorialInputClass}
+                              readOnly
+                              aria-readonly="true"
+                              className={`${editorialInputClass} bg-surface/80 text-ink/80 pr-9 cursor-not-allowed`}
                             />
+                            <Lock className="w-4 h-4 text-muted absolute right-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
                           </div>
+                        </div>
 
-                          <div className="space-y-1.5">
-                            <label htmlFor="prof-phone" className={editorialFieldLabel}>
-                              {locale === 'bn' ? 'মোবাইল নম্বর' : 'Mobile Number'}
-                            </label>
+                        <div className="space-y-1.5">
+                          <label htmlFor="prof-phone" className={editorialFieldLabel}>
+                            {locale === 'bn' ? 'প্রাইমারি মোবাইল নম্বর (লকড)' : 'Primary Mobile Number (Locked)'}
+                          </label>
+                          <div className="relative">
                             <input
                               id="prof-phone"
                               type="tel"
-                              inputMode="tel"
                               value={profPhone}
-                              onChange={(e) => setProfPhone(e.target.value)}
-                              placeholder="01XXXXXXXXX"
-                              autoComplete="tel"
-                              maxLength={30}
-                              className={`${editorialInputClass} font-mono`}
+                              readOnly
+                              aria-readonly="true"
+                              className={`${editorialInputClass} font-mono bg-surface/80 text-ink/80 pr-9 cursor-not-allowed`}
                             />
+                            <Lock className="w-4 h-4 text-muted absolute right-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
                           </div>
+                        </div>
+                      </div>
 
+                      {/* OTP-Verified Email Update */}
+                      <form onSubmit={handleVerifyEmailChange} className="pt-4 border-t border-border space-y-3">
+                        <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-3 items-end">
                           <div className="space-y-1.5">
                             <label htmlFor="prof-email" className={editorialFieldLabel}>
-                              {locale === 'bn' ? 'ইমেইল' : 'Email Address'}
+                              {locale === 'bn' ? 'ইমেইল ঠিকানা (ওটিপি যাচাইয়ের মাধ্যমে যোগ/পরিবর্তন)' : 'Email Address (Add / Update via OTP)'}
                             </label>
                             <input
                               id="prof-email"
                               type="email"
                               inputMode="email"
-                              value={profEmail}
-                              onChange={(e) => setProfEmail(e.target.value)}
+                              value={emailChangeInput}
+                              onChange={(e) => setEmailChangeInput(e.target.value)}
                               placeholder="name@example.com"
                               autoComplete="email"
                               maxLength={254}
-                              className={editorialInputClass}
+                              className={`${editorialInputClass} text-base sm:text-sm`}
                             />
                           </div>
+                          <button
+                            type="button"
+                            disabled={emailChangeBusy || !emailChangeInput.includes('@')}
+                            onClick={() => void handleRequestEmailChangeOtp()}
+                            className={`${outlineEditorialBtn} w-full md:w-auto`}
+                          >
+                            {emailChangeBusy
+                              ? locale === 'bn' ? 'পাঠানো হচ্ছে…' : 'Sending…'
+                              : locale === 'bn' ? 'যাচাইকরণ ওটিপি পাঠান' : 'Send Verification OTP'}
+                          </button>
                         </div>
+
+                        {emailChangeOtpSent && (
+                          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={emailChangeOtp}
+                              onChange={(e) => setEmailChangeOtp(e.target.value)}
+                              placeholder={locale === 'bn' ? 'ইমেইলে পাঠানো ৬ সংখ্যার ওটিপি' : '6-digit Email OTP'}
+                              required
+                              className={`${editorialInputClass} sm:max-w-[240px] font-mono text-base sm:text-sm`}
+                            />
+                            <button type="submit" disabled={emailChangeBusy} className={primaryEditorialBtn}>
+                              {locale === 'bn' ? 'ইমেইল নিশ্চিত করুন' : 'Verify & Save Email'}
+                            </button>
+                          </div>
+                        )}
 
                         {personalFeedback && (
                           <p
@@ -2317,22 +3501,6 @@ export function AccountClient({
                             <span>{personalFeedback.text}</span>
                           </p>
                         )}
-
-                        <div className="flex justify-end">
-                          <button
-                            type="submit"
-                            disabled={personalSaving}
-                            className={`${primaryEditorialBtn} w-full sm:w-auto`}
-                          >
-                            {personalSaving
-                              ? locale === 'bn'
-                                ? 'সংরক্ষণ হচ্ছে...'
-                                : 'Saving...'
-                              : locale === 'bn'
-                              ? 'তথ্য সংরক্ষণ করুন'
-                              : 'Save Profile'}
-                          </button>
-                        </div>
                       </form>
                     </section>
 
@@ -2576,6 +3744,19 @@ export function AccountClient({
                     </div>
                   ) : null}
 
+                  {addrFeedback && (
+                    <p
+                      role={addrFeedback.type === 'success' ? 'status' : 'alert'}
+                      className={`text-xs font-medium p-3 rounded-lg border ${
+                        addrFeedback.type === 'success'
+                          ? 'text-success border-success/35 bg-surface'
+                          : 'text-danger border-danger/35 bg-surface'
+                      }`}
+                    >
+                      {addrFeedback.text}
+                    </p>
+                  )}
+
                   {savedAddresses.length > 0 && (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {savedAddresses.map((addr) => {
@@ -2591,21 +3772,44 @@ export function AccountClient({
                           streetAddress: addr.streetAddress,
                           postCode: addr.postCode,
                         });
+                        const typeLabel =
+                          addr.addressType === 'office'
+                            ? locale === 'bn' ? 'অফিস' : 'Office'
+                            : addr.addressType === 'business'
+                            ? locale === 'bn' ? 'ব্যবসা' : 'Business'
+                            : addr.addressType === 'other'
+                            ? locale === 'bn' ? 'অন্যান্য' : 'Other'
+                            : locale === 'bn' ? 'বাসা' : 'Home';
                         return (
                           <div
                             key={addr.id}
-                            className="p-4 border border-border rounded-xl bg-surface flex flex-col justify-between gap-3 text-xs"
+                            className={`p-4 border rounded-xl bg-surface flex flex-col justify-between gap-3 text-xs ${
+                              addr.isDefault ? 'border-accent' : 'border-border'
+                            }`}
                           >
                             <div className="flex items-start justify-between gap-3">
                               <div className="space-y-1 min-w-0">
-                                <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-[0.08em] text-ink/65">
+                                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-ink/65">
                                   <span className="font-bold text-ink">{addr.label}</span>
+                                  <span className="px-1.5 py-0.5 rounded bg-white border border-border text-ink/75">{typeLabel}</span>
+                                  {addr.isDefault && (
+                                    <span className="px-1.5 py-0.5 rounded bg-accent text-white font-semibold">
+                                      {locale === 'bn' ? 'ডিফল্ট' : 'Default'}
+                                    </span>
+                                  )}
                                   <span aria-hidden="true">·</span>
                                   <span>{geo.postCode}</span>
                                 </div>
                                 <p className="font-medium text-sm text-ink pt-0.5">
                                   {addr.streetAddress}
                                 </p>
+                                {(addr.recipientName || addr.deliveryPhone) && (
+                                  <p className="text-ink/80 font-mono text-[11px]">
+                                    {addr.recipientName ? `${addr.recipientName}` : ''}
+                                    {addr.recipientName && addr.deliveryPhone ? ' · ' : ''}
+                                    {addr.deliveryPhone ?? ''}
+                                  </p>
+                                )}
                                 <p className="text-ink/70">
                                   {savedLocality ? `${savedLocality}, ` : ''}
                                   {addr.postOffice ? `${addr.postOffice}, ` : ''}
@@ -2624,7 +3828,7 @@ export function AccountClient({
                                         : 'Remove this address?'
                                     )
                                   ) {
-                                    handleRemoveAddress(addr.id);
+                                    void handleRemoveAddress(addr.id);
                                   }
                                 }}
                                 aria-label={uiText('Remove address', locale)}
@@ -2639,13 +3843,15 @@ export function AccountClient({
                                 <span className="font-mono text-[10px] text-ink/55 truncate">
                                   {geo.recipientCity} → {geo.recipientZone}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() => handlePromoteAddressToDefault(addr)}
-                                  className="inline-flex min-h-[36px] items-center font-mono text-[11px] uppercase tracking-[0.06em] text-ink hover:text-[var(--store-terracotta)] underline underline-offset-4 cursor-pointer"
-                                >
-                                  {locale === 'bn' ? 'ডিফল্ট হিসেবে ব্যবহার করুন' : 'Use as Default'}
-                                </button>
+                                {!addr.isDefault && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handlePromoteAddressToDefault(addr)}
+                                    className="inline-flex min-h-[36px] items-center font-mono text-[11px] uppercase tracking-[0.06em] text-ink hover:text-[var(--store-terracotta)] underline underline-offset-4 cursor-pointer"
+                                  >
+                                    {locale === 'bn' ? 'ডিফল্ট হিসেবে ব্যবহার করুন' : 'Use as Default'}
+                                  </button>
+                                )}
                               </div>
                             )}
                           </div>
@@ -2654,27 +3860,85 @@ export function AccountClient({
                     </div>
                   )}
 
-                  {/* On-Demand Unified Add New Address Form */}
+                  {/* On-Demand Unified Add New Address Form (Backend-Synced) */}
                   {isAddAddressOpen && (
                     <form
                       onSubmit={handleSaveAddress}
                       className="p-4 sm:p-6 rounded-xl bg-surface border border-border space-y-4"
                     >
-                      <div className="space-y-1.5">
-                        <label htmlFor="addr-label" className={editorialFieldLabel}>
-                          {locale === 'bn'
-                            ? 'ঠিকানার নাম (বাসা / অফিস)'
-                            : 'Address Label (Home / Office)'}
-                        </label>
-                        <input
-                          id="addr-label"
-                          type="text"
-                          value={addrLabel}
-                          onChange={(e) => setAddrLabel(e.target.value)}
-                          placeholder={locale === 'bn' ? 'যেমন: অফিস' : 'e.g. Office'}
-                          className={editorialInputClass}
-                        />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="space-y-1.5">
+                          <label htmlFor="addr-type" className={editorialFieldLabel}>
+                            {locale === 'bn' ? 'ঠিকানার ধরন *' : 'Address Type *'}
+                          </label>
+                          <select
+                            id="addr-type"
+                            value={addrType}
+                            onChange={(e) => setAddrType(e.target.value as typeof addrType)}
+                            className={editorialSelectClass}
+                          >
+                            <option value="home">{locale === 'bn' ? 'বাসা (Home)' : 'Home'}</option>
+                            <option value="office">{locale === 'bn' ? 'অফিস (Office)' : 'Office'}</option>
+                            <option value="business">{locale === 'bn' ? 'ব্যবসা (Business)' : 'Business'}</option>
+                            <option value="other">{locale === 'bn' ? 'অন্যান্য (Other)' : 'Other'}</option>
+                          </select>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label htmlFor="addr-label" className={editorialFieldLabel}>
+                            {locale === 'bn' ? 'ঠিকানার নাম (যেমন: ধানমন্ডি বাসা)' : 'Address Label (e.g. Dhanmondi Home)'}
+                          </label>
+                          <input
+                            id="addr-label"
+                            type="text"
+                            value={addrLabel}
+                            onChange={(e) => setAddrLabel(e.target.value)}
+                            placeholder={locale === 'bn' ? 'যেমন: অফিস' : 'e.g. Office'}
+                            className={`${editorialInputClass} text-base sm:text-sm`}
+                          />
+                        </div>
                       </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="space-y-1.5">
+                          <label htmlFor="addr-recipient-name" className={editorialFieldLabel}>
+                            {locale === 'bn' ? 'প্রাপকের নাম (ঐচ্ছিক)' : 'Recipient Name (Optional)'}
+                          </label>
+                          <input
+                            id="addr-recipient-name"
+                            type="text"
+                            value={addrRecipientName}
+                            onChange={(e) => setAddrRecipientName(e.target.value)}
+                            placeholder={locale === 'bn' ? 'যেমন: মায়ের বাসা / ভিন্ন প্রাপক' : 'Optional recipient name'}
+                            className={`${editorialInputClass} text-base sm:text-sm`}
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label htmlFor="addr-delivery-phone" className={editorialFieldLabel}>
+                            {locale === 'bn' ? 'ডেলিভারি মোবাইল নম্বর (ঐচ্ছিক)' : 'Delivery Phone (Optional)'}
+                          </label>
+                          <input
+                            id="addr-delivery-phone"
+                            type="tel"
+                            inputMode="tel"
+                            value={addrDeliveryPhone}
+                            onChange={(e) => setAddrDeliveryPhone(e.target.value)}
+                            placeholder="017XXXXXXXX"
+                            className={`${editorialInputClass} font-mono text-base sm:text-sm`}
+                          />
+                        </div>
+                      </div>
+
+                      <label className="inline-flex items-center gap-2 text-xs font-medium text-ink cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={addrIsDefault}
+                          onChange={(e) => setAddrIsDefault(e.target.checked)}
+                          className="w-4 h-4 accent-accent"
+                        />
+                        <span>{locale === 'bn' ? 'এটি ডিফল্ট ডেলিভারি ঠিকানা হিসেবে সেট করুন' : 'Set as default delivery address'}</span>
+                      </label>
 
                       {/* Unified Address Cascade: Quick Search -> Division -> District -> Upazila -> Area -> Post Office -> Post Code */}
                       <BangladeshAddressPicker
@@ -2744,8 +4008,16 @@ export function AccountClient({
                         >
                           {locale === 'bn' ? 'বাতিল' : 'Cancel'}
                         </button>
-                        <button type="submit" className={primaryEditorialBtn}>
-                          <span>{locale === 'bn' ? 'ঠিকানা সংরক্ষণ করুন' : 'Save Address'}</span>
+                        <button type="submit" disabled={addrSaving} className={primaryEditorialBtn}>
+                          <span>
+                            {addrSaving
+                              ? locale === 'bn'
+                                ? 'সংরক্ষণ হচ্ছে…'
+                                : 'Saving…'
+                              : locale === 'bn'
+                                ? 'ঠিকানা সংরক্ষণ করুন'
+                                : 'Save Address'}
+                          </span>
                         </button>
                       </div>
                     </form>

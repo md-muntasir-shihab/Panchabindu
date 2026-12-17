@@ -95,7 +95,7 @@ export interface ImmutableAuditLogRecord {
   actorUsername: string;
   actorRole: string;
   actionCode: string;
-  targetType: 'order' | 'user' | 'role' | 'product' | 'system';
+  targetType: 'order' | 'user' | 'role' | 'product' | 'system' | 'customer' | 'settings' | 'review';
   targetId: string;
   summaryBn: string;
   metadata: Record<string, unknown>;
@@ -247,6 +247,46 @@ function getInitialAdminStore(): AdminPersistentStore {
       maxDiscountBp: 5000, // 50%
       maskCustomerPiiForVendor: false,
       permissions: buildDefaultRolePermissions('super_admin'),
+    },
+    {
+      roleSlug: 'admin',
+      nameBn: 'অ্যাডমিন (Admin)',
+      nameEn: 'Admin',
+      isSystem: true,
+      require2fa: require2faByDefault,
+      maxDiscountBp: 3000,
+      maskCustomerPiiForVendor: false,
+      permissions: buildDefaultRolePermissions('admin'),
+    },
+    {
+      roleSlug: 'customer_support',
+      nameBn: 'কাস্টমার সাপোর্ট (Customer Support)',
+      nameEn: 'Customer Support',
+      isSystem: true,
+      require2fa: require2faByDefault,
+      maxDiscountBp: 1000,
+      maskCustomerPiiForVendor: false,
+      permissions: buildDefaultRolePermissions('customer_support'),
+    },
+    {
+      roleSlug: 'order_manager',
+      nameBn: 'অর্ডার ম্যানেজার (Order Manager)',
+      nameEn: 'Order Manager',
+      isSystem: true,
+      require2fa: require2faByDefault,
+      maxDiscountBp: 1000,
+      maskCustomerPiiForVendor: false,
+      permissions: buildDefaultRolePermissions('order_manager'),
+    },
+    {
+      roleSlug: 'finance_manager',
+      nameBn: 'ফাইন্যান্স ম্যানেজার (Finance Manager)',
+      nameEn: 'Finance Manager',
+      isSystem: true,
+      require2fa: require2faByDefault,
+      maxDiscountBp: 0,
+      maskCustomerPiiForVendor: false,
+      permissions: buildDefaultRolePermissions('finance_manager'),
     },
     {
       roleSlug: 'vendor',
@@ -539,13 +579,38 @@ export function readAdminStore(): AdminPersistentStore {
         };
       });
 
-      const roles = localTwoFactorDisabled
+      const baseRoles = localTwoFactorDisabled
         ? parsed.roles.map((role) => {
             if (!role.require2fa) return role;
             migratedSecrets = true;
             return { ...role, require2fa: false };
           })
-        : parsed.roles;
+        : [...parsed.roles];
+
+      // Ensure new built-in system roles exist on pre-existing stores without overwriting custom overrides.
+      const existingRoleSlugs = new Set(baseRoles.map((r) => r.roleSlug));
+      const extraSystemRoles: Array<{ roleSlug: SystemRoleSlug; nameBn: string; nameEn: string; maxDiscountBp: number }> = [
+        { roleSlug: 'admin', nameBn: 'অ্যাডমিন (Admin)', nameEn: 'Admin', maxDiscountBp: 3000 },
+        { roleSlug: 'customer_support', nameBn: 'কাস্টমার সাপোর্ট (Customer Support)', nameEn: 'Customer Support', maxDiscountBp: 1000 },
+        { roleSlug: 'order_manager', nameBn: 'অর্ডার ম্যানেজার (Order Manager)', nameEn: 'Order Manager', maxDiscountBp: 1000 },
+        { roleSlug: 'finance_manager', nameBn: 'ফাইন্যান্স ম্যানেজার (Finance Manager)', nameEn: 'Finance Manager', maxDiscountBp: 0 },
+      ];
+      for (const spec of extraSystemRoles) {
+        if (!existingRoleSlugs.has(spec.roleSlug)) {
+          baseRoles.push({
+            roleSlug: spec.roleSlug,
+            nameBn: spec.nameBn,
+            nameEn: spec.nameEn,
+            isSystem: true,
+            require2fa: localTwoFactorDisabled ? false : requireTwoFactorByDefault(),
+            maxDiscountBp: spec.maxDiscountBp,
+            maskCustomerPiiForVendor: false,
+            permissions: buildDefaultRolePermissions(spec.roleSlug),
+          });
+          migratedSecrets = true;
+        }
+      }
+      const roles = baseRoles;
 
       const store: AdminPersistentStore = {
         users: sanitizedUsers,

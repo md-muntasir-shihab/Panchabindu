@@ -167,7 +167,27 @@ export function CheckoutClient({
         if (!response.ok) throw new Error('Account unavailable');
         const data = await response.json() as {
           authenticated?: boolean;
+          fullName?: string;
           customerPhone?: string;
+          customerEmail?: string | null;
+          savedAddresses?: Array<{
+            id: string;
+            addressType?: 'home' | 'office' | 'business' | 'other';
+            label: string;
+            recipientName?: string;
+            deliveryPhone?: string;
+            divisionId?: number;
+            districtId: number;
+            upazilaId: number;
+            postCode?: string;
+            postOffice?: string;
+            recipientCity?: string;
+            recipientZone?: string;
+            recipientArea?: string;
+            streetAddress: string;
+            landmark?: string;
+            isDefault?: boolean;
+          }>;
           deliveryProfile?: {
             customerName: string;
             customerPhone: string;
@@ -188,29 +208,80 @@ export function CheckoutClient({
         setSessionStatus(data.authenticated ? 'authenticated' : 'anonymous');
         if (data.authenticated) {
           const profile = data.deliveryProfile;
-          setCustomerPhone(current => current || profile?.customerPhone || data.customerPhone || '');
-          if (profile) {
-            setCustomerName(current => current || profile.customerName);
-            setCustomerEmail(current => current || profile.customerEmail || '');
-            setStreetAddress(current => current || profile.streetAddress);
-            setLandmark(current => current || profile.landmark);
-            if (getDistrictById(profile.districtId) && getThanasByDistrict(profile.districtId).some(t => t.id === profile.upazilaId)) {
-              setDistrictId(profile.districtId); setUpazilaId(profile.upazilaId);
+          const accountAddresses: SavedCustomerAddress[] = Array.isArray(data.savedAddresses)
+            ? data.savedAddresses
+                .filter(
+                  (a) =>
+                    Boolean(
+                      a &&
+                        typeof a.id === 'string' &&
+                        typeof a.label === 'string' &&
+                        typeof a.streetAddress === 'string' &&
+                        getDistrictById(a.districtId) &&
+                        getThanasByDistrict(a.districtId).some((t) => t.id === a.upazilaId),
+                    ),
+                )
+                .map((a) => ({
+                  id: a.id,
+                  label: a.label,
+                  addressType: a.addressType,
+                  recipientName: a.recipientName,
+                  deliveryPhone: a.deliveryPhone,
+                  isDefault: a.isDefault,
+                  divisionId: a.divisionId,
+                  districtId: a.districtId,
+                  upazilaId: a.upazilaId,
+                  postCode: a.postCode,
+                  postOffice: a.postOffice,
+                  recipientCity: a.recipientCity,
+                  recipientZone: a.recipientZone,
+                  recipientArea: a.recipientArea,
+                  streetAddress: a.streetAddress,
+                  landmark: a.landmark ?? '',
+                }))
+            : [];
+          if (accountAddresses.length > 0) {
+            setSavedAddresses(accountAddresses);
+          }
+          const defaultAddr = accountAddresses.find((a) => a.isDefault) ?? accountAddresses[0];
+          setCustomerPhone(
+            (current) =>
+              current ||
+              defaultAddr?.deliveryPhone ||
+              profile?.customerPhone ||
+              data.customerPhone ||
+              '',
+          );
+          setCustomerName(
+            (current) =>
+              current ||
+              defaultAddr?.recipientName ||
+              profile?.customerName ||
+              data.fullName ||
+              '',
+          );
+          setCustomerEmail((current) => current || profile?.customerEmail || data.customerEmail || '');
+          const seedGeo = defaultAddr ?? profile;
+          if (seedGeo) {
+            setStreetAddress((current) => current || seedGeo.streetAddress);
+            setLandmark((current) => current || seedGeo.landmark || '');
+            if (getDistrictById(seedGeo.districtId) && getThanasByDistrict(seedGeo.districtId).some(t => t.id === seedGeo.upazilaId)) {
+              setDistrictId(seedGeo.districtId); setUpazilaId(seedGeo.upazilaId);
               setDistrictConfirmed(true); setThanaConfirmed(true);
               const extractedArea = extractLocalityArea(
-                profile.recipientArea,
-                profile.streetAddress
+                seedGeo.recipientArea,
+                seedGeo.streetAddress
               );
               const dirDefaults = resolveDirectoryDefaultsForGeo({
-                districtId: profile.districtId,
-                upazilaId: profile.upazilaId,
-                existingPostCode: profile.postCode,
+                districtId: seedGeo.districtId,
+                upazilaId: seedGeo.upazilaId,
+                existingPostCode: seedGeo.postCode,
                 existingArea: extractedArea,
-                existingPostOffice: profile.postOffice,
+                existingPostOffice: seedGeo.postOffice,
               });
-              setDivisionId(profile.divisionId ?? getDivisionForDistrict(profile.districtId)?.id ?? dirDefaults.divisionId);
-              setPostCode(profile.postCode || dirDefaults.postCode);
-              setPostOffice(profile.postOffice || dirDefaults.postOffice);
+              setDivisionId(seedGeo.divisionId ?? getDivisionForDistrict(seedGeo.districtId)?.id ?? dirDefaults.divisionId);
+              setPostCode(seedGeo.postCode || dirDefaults.postCode);
+              setPostOffice(seedGeo.postOffice || dirDefaults.postOffice);
               setLocalityArea(extractedArea || dirDefaults.area);
             }
           }
@@ -225,12 +296,13 @@ export function CheckoutClient({
   }, []);
 
   React.useEffect(() => {
+    if (sessionStatus === 'authenticated') return;
     try {
       const saved: unknown = JSON.parse(localStorage.getItem('bg_saved_addresses') ?? '[]');
-      if (Array.isArray(saved)) setSavedAddresses(saved.filter((a): a is SavedCustomerAddress =>
+      if (Array.isArray(saved)) setSavedAddresses((prev) => prev.length > 0 ? prev : saved.filter((a): a is SavedCustomerAddress =>
         Boolean(a && typeof a.id === 'string' && typeof a.label === 'string' && typeof a.streetAddress === 'string' && typeof a.landmark === 'string' && getDistrictById(a.districtId) && getThanasByDistrict(a.districtId).some(t => t.id === a.upazilaId))));
     } catch { /* A missing or invalid local address never blocks checkout. */ }
-  }, []);
+  }, [sessionStatus]);
 
   // Only identifiers and quantities go to the server; stored cart prices are not trusted.
   const quoteItems = React.useMemo(() => cartItems.map(({ productId, variantId, quantity }) =>
@@ -665,9 +737,11 @@ export function CheckoutClient({
                   />
                 </div>
 
-                {savedAddresses.length > 0 && <div className="space-y-1"><label htmlFor="saved-checkout-address" className="text-xs font-medium">{locale === 'bn' ? 'সংরক্ষিত ঠিকানা (শুধু এই ব্রাউজারে)' : 'Saved address (this browser only)'}</label><select id="saved-checkout-address" className="w-full min-h-[44px] border border-border rounded bg-bg px-3 text-base sm:text-sm" defaultValue="" onChange={e => {
+                {savedAddresses.length > 0 && <div className="space-y-1"><label htmlFor="saved-checkout-address" className="text-xs font-medium">{sessionStatus === 'authenticated' ? (locale === 'bn' ? 'অ্যাকাউন্টের সংরক্ষিত ঠিকানা বেছে নিন' : 'Choose from your saved addresses') : (locale === 'bn' ? 'সংরক্ষিত ঠিকানা (শুধু এই ব্রাউজারে)' : 'Saved address (this browser only)')}</label><select id="saved-checkout-address" className="w-full min-h-[44px] border border-border rounded bg-bg px-3 text-base sm:text-sm" defaultValue="" onChange={e => {
                   const address = savedAddresses.find(a => a.id === e.target.value);
                   if (!address) return;
+                  if (address.recipientName) setCustomerName(address.recipientName);
+                  if (address.deliveryPhone) setCustomerPhone(address.deliveryPhone);
                   setDistrictId(address.districtId); setDistrictConfirmed(true); setUpazilaId(address.upazilaId); setThanaConfirmed(true);
                   setStreetAddress(address.streetAddress); setLandmark(address.landmark);
                   const extractedArea =
@@ -684,7 +758,14 @@ export function CheckoutClient({
                   setPostCode(address.postCode || dirDefaults.postCode);
                   setPostOffice(address.postOffice || dirDefaults.postOffice);
                   setLocalityArea(extractedArea || dirDefaults.area);
-                }}><option value="">{locale === 'bn' ? 'ঠিকানা নির্বাচন করুন' : 'Choose an address'}</option>{savedAddresses.map(a => <option key={a.id} value={a.id}>{a.label} — {a.streetAddress}</option>)}</select></div>}
+                }}><option value="">{locale === 'bn' ? 'ঠিকানা নির্বাচন করুন' : 'Choose an address'}</option>{savedAddresses.map(a => <option key={a.id} value={a.id}>{a.label}{a.isDefault ? (locale === 'bn' ? ' (ডিফল্ট)' : ' (Default)') : ''} — {a.streetAddress}{a.deliveryPhone ? ` · ${a.deliveryPhone}` : ''}</option>)}</select></div>}
+                {sessionStatus === 'authenticated' && (
+                  <p className="text-xs text-muted">
+                    {locale === 'bn'
+                      ? 'প্রয়োজনে অন্য কারও (যেমন পরিবার বা উপহারের) নাম ও মোবাইল নম্বর দিয়েও ডেলিভারি নিতে পারবেন — অর্ডার আপনার অ্যাকাউন্টেই সংরক্ষিত থাকবে।'
+                      : 'You can enter a different recipient name and mobile number for family or gift deliveries — the order stays linked to your account.'}
+                  </p>
+                )}
                 <Input type="email" autoComplete="email" maxLength={254} label={locale === 'bn' ? 'ইমেইল (ঐচ্ছিক)' : 'Email (optional)'} placeholder="name@example.com" value={customerEmail} onChange={e => setCustomerEmail(e.target.value)} />
 
                 {/* Global Search + Cascading Division / District / Upazila / Area / Post Office / Post Code */}

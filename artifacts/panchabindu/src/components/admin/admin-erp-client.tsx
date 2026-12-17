@@ -37,6 +37,7 @@ import type { DashboardDestination } from './admin-command-dashboard';
 import { dashboardDayKey } from './dashboard-summary';
 import { countStockAlerts, summarizeStockAlertCounts } from '@/lib/admin/variant-stock';
 import { resolveVisibleFinanceTabs } from '@/lib/admin/finance-analytics';
+import type { AdminCustomerAccountSummary } from './customer-admin-controls';
 
 /**
  * Custom API request wrapper for Admin ERP dashboard.
@@ -226,6 +227,7 @@ import { OrdersGridMinimal } from './orders-grid-minimal';
 import { OrderDetailsSheet } from './order-details-sheet';
 import { OrderPrintPreviewSheet } from './order-print-preview-sheet';
 import {
+  focusTargetAttr,
   useEntityHighlight,
   type FocusHighlight,
   type FocusScope,
@@ -426,6 +428,8 @@ interface WorkspaceSnapshotResponse {
   }>;
   inquiries?: CustomerInquiryRecord[];
   aboutContactPage?: AboutContactPageSettings;
+  customerAccounts?: AdminCustomerAccountSummary[];
+  returnWindowHours?: number;
 }
 
 /** Customer-facing order status uses a secret, expiring token, not a sequential order number. */
@@ -620,12 +624,17 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const [activeTab, setActiveTab] = React.useState<AdminTabKey>('dashboard');
   const [dashboardEntry, setDashboardEntry] = React.useState<DashboardDestination | null>(null);
   const focusWorkspaceOnChange = React.useRef(false);
+  const skipNextTabScrollReset = React.useRef(false);
   const workspaceBody = React.useRef<HTMLElement>(null);
   React.useEffect(() => {
     if (activeTab === 'dashboard') setDashboardEntry(null);
     if (!focusWorkspaceOnChange.current) return;
     focusWorkspaceOnChange.current = false;
     workspaceBody.current?.focus({ preventScroll: true });
+    if (skipNextTabScrollReset.current) {
+      skipNextTabScrollReset.current = false;
+      return;
+    }
     window.scrollTo(0, 0);
   }, [activeTab]);
   const [vendorsSubTab, setVendorsSubTab] = React.useState<VendorsUnifiedSubTab>('overview');
@@ -657,6 +666,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const [focusHighlight, setFocusHighlight] = React.useState<FocusHighlight | null>(null);
   const triggerFocusHighlight = React.useCallback((scope: FocusScope, id: string) => {
     if (!id) return;
+    skipNextTabScrollReset.current = true;
     setFocusHighlight({ scope, id, nonce: Date.now() });
   }, []);
   useEntityHighlight(focusHighlight, {
@@ -752,7 +762,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         timestampBn: 'জরুরি',
         timestampEn: 'Critical',
         targetTab: 'control_center',
-        deepLink: { kind: 'system_alert', tab: 'control_center', section: 'operations' },
+        deepLink: { kind: 'system_alert', tab: 'control_center', section: 'emergency_stop' },
         severity: 'danger',
       });
     }
@@ -772,7 +782,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         timestampBn: 'কনফিগ',
         timestampEn: 'Config',
         targetTab: 'control_center',
-        deepLink: { kind: 'system_alert', tab: 'control_center', section: 'operations' },
+        deepLink: { kind: 'system_alert', tab: 'control_center', section: 'email_settings' },
         severity: 'warning',
       });
     }
@@ -1014,6 +1024,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             deepLink: {
               kind: 'vendor_payouts',
               status: 'requested',
+              reversalId: rev.reversalId,
               subTab: 'ledger',
             },
             severity: 'danger',
@@ -1246,6 +1257,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         timestampEn: 'Missing Info',
         targetTab: 'orders_grid',
         targetQueue: 'MISSING_COURIER',
+        deepLink: { kind: 'queue', queue: 'MISSING_COURIER' },
         severity: 'warning',
       });
     }
@@ -2539,6 +2551,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         openOrderQueue('ALL');
         setOrderDate(target.date ?? '');
         setOrderPeriod(target.period);
+        triggerFocusHighlight('section', 'orders-queue');
         break;
       case 'order_record': {
         openOrderQueue('ALL');
@@ -2572,6 +2585,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       }
       case 'executive_module': {
         if (target.module === 'vendor') setVendorsSubTab('overview');
+        if (target.module === 'notifications') setControlInitialSection('operations');
         setActiveTab(
           (
             {
@@ -2584,10 +2598,15 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             } as const
           )[target.module]
         );
+        if (target.module === 'courier') triggerFocusHighlight('section', 'courier-cod');
+        else if (target.module === 'security') triggerFocusHighlight('section', 'security-rbac');
+        else if (target.module === 'notifications') triggerFocusHighlight('section', 'email-settings');
+        else if (target.module === 'customers') triggerFocusHighlight('section', 'crm-abandoned-carts');
         break;
       }
       case 'queue':
         openOrderQueue(target.queue);
+        triggerFocusHighlight('section', 'orders-queue');
         break;
       case 'catalog':
         setFocusedProductId(target.productId ?? null);
@@ -2597,6 +2616,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         setActiveTab('product_studio');
         if (target.variantId) triggerFocusHighlight('variant', target.variantId);
         else if (target.productId) triggerFocusHighlight('product', target.productId);
+        else if (target.view === 'reviews') triggerFocusHighlight('section', 'catalog-reviews');
+        else triggerFocusHighlight('section', 'catalog-products');
         break;
       case 'inbox':
         setFocusedInquiryId(target.inquiryId ?? null);
@@ -2607,11 +2628,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           triggerFocusHighlight('support_ticket', target.supportTicketId);
         } else if (target.inquiryId) {
           triggerFocusHighlight('inquiry', target.inquiryId);
+        } else {
+          triggerFocusHighlight('section', 'messaging-inbox');
         }
         break;
       case 'cart_recovery':
         setCrmAbandonedNonce((v) => v + 1);
         setActiveTab('crm_contacts');
+        triggerFocusHighlight('section', 'crm-abandoned-carts');
         break;
       case 'vendor_approvals':
         setFocusedVendorId(null);
@@ -2620,6 +2644,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         setActiveTab('vendors');
         if (target.focusScope && target.focusId) {
           triggerFocusHighlight(target.focusScope, target.focusId);
+        } else {
+          triggerFocusHighlight('section', 'vendor-approvals');
         }
         break;
       case 'vendor_payouts':
@@ -2630,8 +2656,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         setPayoutsOpenCreateMode(null);
         setVendorsSubTab('payouts');
         setActiveTab('vendors');
-        if (target.payoutId) {
+        if (target.reversalId) {
+          triggerFocusHighlight('reversal', target.reversalId);
+        } else if (target.payoutId) {
           triggerFocusHighlight('payout', target.payoutId);
+        } else {
+          triggerFocusHighlight('section', 'vendor-payouts');
         }
         break;
       case 'courier_claim':
@@ -2640,17 +2670,25 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         if (target.claimId) {
           triggerFocusHighlight('courier_claim', target.claimId);
         } else if (target.orderNo) {
+          triggerFocusHighlight('order', target.orderNo);
           setDetailsSheetState({ orderNo: target.orderNo, initialFocus: 'courier' });
+        } else {
+          triggerFocusHighlight('section', 'courier-cod');
         }
         break;
       case 'system_alert':
         if (target.tab === 'phase5_readiness') {
           setActiveTab('phase5_readiness');
+          triggerFocusHighlight('section', 'phase5-audit');
         } else {
           setControlInitialSection('operations');
           setActiveTab('control_center');
           if (target.emailLogId) {
             triggerFocusHighlight('email_log', target.emailLogId);
+          } else if (target.section === 'emergency_stop') {
+            triggerFocusHighlight('section', 'emergency-stop');
+          } else {
+            triggerFocusHighlight('section', 'email-settings');
           }
         }
         break;
@@ -3600,6 +3638,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         <main ref={workspaceBody} tabIndex={-1} className="mx-auto w-full min-w-0 max-w-7xl flex-1 space-y-5 px-3 py-4 focus:outline-none sm:space-y-6 sm:px-6 sm:py-6 lg:px-8">
         {activeTab === 'control_center' && isSuperAdmin && (
           <section
+            data-focus-target={focusTargetAttr('section', 'emergency-stop')}
             className={`border rounded-[var(--radius-md)] p-4 space-y-3 ${
               snapshot.emergencyStopActive
                 ? 'border-danger bg-surface'
@@ -4690,6 +4729,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             TAB 4: USERS, OPTIONAL 2FA & GRANULAR RBAC MATRIX
            ================================================================== */}
         {activeTab === 'users_and_rbac' && (
+          <div data-focus-target={focusTargetAttr('section', 'security-rbac')}>
           <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
           <UsersRbacPanel
             locale={locale}
@@ -4734,6 +4774,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             onRefreshWorkspace={fetchWorkspace}
           />
           </React.Suspense>
+          </div>
         )}
 
         {/* ==================================================================
@@ -4919,6 +4960,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           <CrmContactsPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
+            actorRole={currentUser.roleSlug}
+            customerAccounts={snapshot.customerAccounts ?? []}
+            returnWindowHours={snapshot.returnWindowHours ?? 24}
             openPendingCarts={dashboardEntry?.kind === 'cart_recovery'}
             openPendingCartsNonce={crmAbandonedNonce}
             customers360={snapshot.phase6Overview?.customers360 ?? []}
@@ -5021,6 +5065,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             notificationEmailLogs={snapshot.notificationEmailLogs ?? []}
             scheduledJobs={snapshot.scheduledJobs ?? []}
             backupSnapshots={snapshot.phase6Overview?.backupSnapshots ?? []}
+            platformVendors={snapshot.vendorEscrow?.vendors?.map((v) => v.profile) ?? []}
             onRefreshWorkspace={fetchWorkspace}
             locale={locale}
           />
@@ -5031,6 +5076,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             TAB: PRE-LAUNCH SECURITY AUDIT & GO-LIVE CENTER
            ================================================================== */}
         {activeTab === 'phase5_readiness' && isSuperAdmin && (
+            <div data-focus-target={focusTargetAttr('section', 'phase5-audit')}>
             <React.Suspense fallback={<div className="p-6 text-xs text-muted">লোড হচ্ছে…</div>}>
             <Phase5ReadinessPanel
               locale={locale}
@@ -5040,6 +5086,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               onRefreshWorkspace={fetchWorkspace}
             />
             </React.Suspense>
+            </div>
           )}
 
       </main>
@@ -5205,6 +5252,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             onCloseProfile={() => setCrmOrderNo(null)}
             locale={locale}
             isSuperAdmin={isSuperAdmin}
+            actorRole={currentUser.roleSlug}
+            customerAccounts={snapshot.customerAccounts ?? []}
+            returnWindowHours={snapshot.returnWindowHours ?? 24}
             customers360={snapshot.phase6Overview?.customers360 ?? []}
             orders={orders}
             inquiries={snapshot.inquiries ?? []}

@@ -162,7 +162,16 @@ function socialPresetIndexes(items: Array<{ labelEn?: string; href?: string }>):
 }
 
 const hiddenTopKeys = new Set(['delayBanner']);
-const hiddenNestedKeys = new Set(['showSupportPhone', 'badgeBn', 'badgeEn']);
+const hiddenNestedKeys = new Set([
+  'showSupportPhone',
+  'badgeBn',
+  'badgeEn',
+  'contactAlbum',
+  'contactAlbumEnabled',
+  'contactAlbumConfigured',
+  'aboutStorySections',
+  'contactVendors',
+]);
 
 function initialContent(settings: SiteSettingsRecord): StorefrontContent {
   return storefrontContentSchema.parse({
@@ -199,9 +208,11 @@ function ImagePreview({ src, label, bn }: { src: string; label: string; bn: bool
 export function StorefrontContentPanel({
   siteSettings,
   onRefresh,
+  onOpenAboutStudio,
 }: {
   siteSettings: SiteSettingsRecord;
   onRefresh: () => Promise<void>;
+  onOpenAboutStudio?: () => void;
 }) {
   const locale = useLocaleStore((s) => s.adminLocale);
   const bn = locale === 'bn';
@@ -213,6 +224,11 @@ export function StorefrontContentPanel({
   const [newSlug, setNewSlug] = React.useState('');
   const [dirty, setDirty] = React.useState(false);
   const [heroUploadError, setHeroUploadError] = React.useState<{ path: string; message: string } | null>(null);
+
+  const serverSnapshotKey = React.useMemo(() => JSON.stringify(siteSettings), [siteSettings]);
+  React.useEffect(() => {
+    if (!dirty) setDraft(initialContent(siteSettings));
+  }, [serverSnapshotKey, dirty, siteSettings]);
 
   React.useEffect(() => {
     if (!dirty) return;
@@ -580,7 +596,19 @@ export function StorefrontContentPanel({
     event.preventDefault();
     setFeedback('');
     setFeedbackError(false);
-    const parsed = storefrontContentSchema.safeParse(draft);
+    const latestAboutSf = getStorefrontConfig(siteSettings);
+    const mergedDraft: StorefrontContent = {
+      ...draft,
+      storefront: {
+        ...draft.storefront,
+        contactAlbumEnabled: latestAboutSf.contactAlbumEnabled,
+        contactAlbumConfigured: latestAboutSf.contactAlbumConfigured,
+        contactAlbum: latestAboutSf.contactAlbum,
+        aboutStorySections: latestAboutSf.aboutStorySections,
+        contactVendors: latestAboutSf.contactVendors,
+      },
+    };
+    const parsed = storefrontContentSchema.safeParse(mergedDraft);
     if (!parsed.success) {
       setFeedbackError(true);
       setFeedback(parsed.error.issues.map((v) => `${v.path.map((part) => typeof part === 'string' ? label(part) : Number(part) + 1).join(' › ')}: ${v.message}`).join('\n'));
@@ -667,11 +695,16 @@ export function StorefrontContentPanel({
         <div><h3 className="text-sm font-bold text-ink">{bn ? 'কী পরিবর্তন করতে চান?' : 'What would you like to edit?'}</h3><p className="text-xs text-muted mt-1">{bn ? 'বিভাগ নির্বাচন করে সম্পাদনা করুন। সব পরিবর্তন একসাথে নিচের সেভ বাটনে প্রকাশ হবে।' : 'Choose a section to edit. Publish all changes together with the save button below.'}</p></div>
         <div className="flex flex-wrap gap-2">
           {objectEntries.map(([key]) => <a key={key} href={`#store-section-${key}`} onClick={() => { const node = document.getElementById(`store-section-${key}`); if (node instanceof HTMLDetailsElement) node.open = true; }} className="inline-flex min-h-10 items-center rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-ink hover:border-ink">{label(key)}</a>)}
-          <a href="#store-album" onClick={() => { const node = document.getElementById('store-section-storefront'); if (node instanceof HTMLDetailsElement) node.open = true; }} className="inline-flex min-h-10 items-center rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-ink hover:border-ink">{bn ? 'পরিচিতির ছবি আপলোড ↗' : 'About photo uploads ↗'}</a>
           <a href="#store-socials" onClick={() => { const node = document.getElementById('store-section-storefront'); if (node instanceof HTMLDetailsElement) node.open = true; }} className="inline-flex min-h-10 items-center rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-ink hover:border-ink">{bn ? 'সামাজিক লিংক ↗' : 'Social links ↗'}</a>
-          <a href="#store-about-editor" className="inline-flex min-h-10 items-center rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-ink hover:border-ink">{bn ? 'পরিচিতি ও যোগাযোগের মূল লেখা ↗' : 'About & contact details ↗'}</a>
+          {onOpenAboutStudio ? (
+            <button type="button" onClick={onOpenAboutStudio} className="inline-flex min-h-10 items-center rounded-lg border border-ink/30 bg-surface px-3 text-xs font-semibold text-ink hover:border-ink cursor-pointer">
+              {bn ? 'আমাদের পরিচিতি, ছবি (২০টি), ইতিহাস ও ভেন্ডর স্টুডিও →' : 'About Us, Gallery (20), Story & Vendors Studio →'}
+            </button>
+          ) : (
+            <a href="#store-about-editor" className="inline-flex min-h-10 items-center rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-ink hover:border-ink">{bn ? 'আমাদের পরিচিতি, ছবি ও ভেন্ডর ↗' : 'About page studio ↗'}</a>
+          )}
         </div>
-        <p className="text-xs text-muted">{bn ? 'ক্যাটাগরির নাম ও ছবি পরিবর্তন করতে প্রোডাক্ট স্টুডিওর ক্যাটাগরি ম্যানেজমেন্ট ব্যবহার করুন। নিচের পরিচিতি ও যোগাযোগ সম্পাদকের আলাদা সেভ বাটন আছে।' : 'Edit category names and images in Product Studio → Category Management. The About & Contact editor below has its own save button.'}</p>
+        <p className="text-xs text-muted">{bn ? 'ক্যাটাগরির নাম ও ছবি পরিবর্তন করতে প্রোডাক্ট স্টুডিওর ক্যাটাগরি ম্যানেজমেন্ট ব্যবহার করুন। আমাদের পরিচিতি পেজের ছবি, ইতিহাস ও ভেন্ডর সাজাতে উপরের পরিচিতি স্টুডিও ট্যাব ব্যবহার করুন।' : 'Edit category names and images in Product Studio → Category Management. Use the dedicated About Page Studio tab for gallery photos, history chapters, and vendors.'}</p>
       </div>
       <form onSubmit={save} className="space-y-4">
         <fieldset disabled={busy} className="space-y-4 min-w-0">

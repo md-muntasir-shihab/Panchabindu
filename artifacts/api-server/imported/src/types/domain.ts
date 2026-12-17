@@ -265,8 +265,32 @@ export interface CourierBulkExportBundleDTO {
   filename: string;
 }
 
+export type CustomerAddressType = 'home' | 'office' | 'business' | 'other';
+
+export interface CustomerSavedAddress {
+  id: string;
+  addressType: CustomerAddressType;
+  label: string;
+  recipientName?: string;
+  deliveryPhone?: string;
+  divisionId?: number;
+  districtId: number;
+  upazilaId: number;
+  postCode?: string;
+  postOffice?: string;
+  recipientCity?: string;
+  recipientZone?: string;
+  recipientArea?: string;
+  streetAddress: string;
+  landmark?: string;
+  isDefault?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CustomerDefaultProfileRecord {
   customerId: string;
+  customerPublicId?: string;
   fullName: string;
   phone: string;
   email?: string | null;
@@ -282,6 +306,7 @@ export interface CustomerDefaultProfileRecord {
   recipientArea: string;
   streetAddress: string;
   landmark: string;
+  savedAddresses?: CustomerSavedAddress[];
   updatedAt: string;
 }
 
@@ -289,9 +314,12 @@ export interface CustomerDefaultProfileRecord {
 export interface OrderGridRowDTO {
   id: string;
   customerId?: string | null;
+  customerPublicId?: string | null;
   orderNo: string;
+  invoiceNo?: string;
   customerName: string;
   customerPhone: string;
+  recipientPhone?: string | null;
   customerEmail?: string | null;
   divisionId?: number;
   divisionNameBn?: string;
@@ -339,6 +367,9 @@ export interface OrderGridRowDTO {
   totalPayablePoisha: Poisha;
   advancePaidPoisha: Poisha;
   codCollectablePoisha: Poisha;
+  refundAmountPoisha?: Poisha;
+  courierDeductionPoisha?: Poisha;
+  netPaidPoisha?: Poisha;
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
   manualPaymentTrxId: string | null;
@@ -351,6 +382,13 @@ export interface OrderGridRowDTO {
   snapTotalSupplierPayablePoisha?: Poisha;
   secureTrackingToken?: string;
   trackingTokenExpiresAt?: string | null;
+  deliveredAt?: string | null;
+  updatedAt?: string;
+  returnPolicyOverrideAt?: string | null;
+  returnPolicyOverrideBy?: string | null;
+  returnPolicyOverrideReason?: string | null;
+  claimedFromGuestAt?: string | null;
+  claimedByCustomerId?: string | null;
   createdAt: string;
 }
 

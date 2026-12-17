@@ -69,7 +69,7 @@ test('Customer TOTP 2FA setup, 2-step login challenge, single-use backup codes &
 
   // 1. Register customer
   const regRes = await accountPOST(
-    accountReq({ action: 'register', phone, email, password }),
+    accountReq({ action: 'register', fullName: 'MFA Test Customer', phone, email, password }),
   );
   assert.equal(regRes.status, 200, await regRes.clone().text());
   const regData = (await regRes.json()) as { success: boolean; totpEnabled?: boolean };

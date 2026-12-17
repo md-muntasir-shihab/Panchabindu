@@ -1149,6 +1149,10 @@ export function VendorsUnifiedPanel({
               ))}
             </div>
 
+            <div
+              data-focus-target={focusTargetAttr('section', 'vendor-approvals')}
+              className="flex flex-wrap items-center gap-1"
+            >
             <Button
               variant={showIntakeForm ? 'secondary' : 'primary'}
               size="sm"
@@ -1159,6 +1163,7 @@ export function VendorsUnifiedPanel({
                 ? t('ফর্ম বন্ধ করুন', 'Close Intake Form')
                 : t('নতুন স্টক রিসিভ এন্ট্রি', 'Record Stock Received')}
             </Button>
+            </div>
           </div>
 
           {showIntakeForm && (

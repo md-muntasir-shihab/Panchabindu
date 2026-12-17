@@ -51,6 +51,7 @@ const suites = {
     'lib/security/emergency-stop.test.ts',
     'lib/security/customer-route-guards.test.ts',
     'lib/security/customer-mfa.test.ts',
+    'lib/security/customer-ecosystem.test.ts',
     'lib/security/backend-endpoints.test.ts',
     'lib/security/phase1-reconciliation.test.ts',
     'lib/admin/admin-fetch.test.ts',

@@ -1,5 +1,5 @@
 import type { StorefrontConfig } from '../storefront/storefront-config';
-import { getStorefrontConfig, safeStoreUrl } from '../storefront/storefront-config';
+import { buildAboutPageDemoPreset, getStorefrontConfig, safeStoreUrl } from '../storefront/storefront-config';
 import { queueAbandonedCartSmsIfEnabled, queueOrderStatusSmsIfEnabled } from '../notifications/android-sms-order-status';
 // src/lib/db/repository.ts
 // Enforces:
@@ -16,7 +16,9 @@ import type {
 } from '../../types/database.types';
 import type {
   BdPostServiceType,
+  CustomerAddressType,
   CustomerDefaultProfileRecord,
+  CustomerSavedAddress,
   OrderGridRowDTO,
   PathaoItemType,
   Poisha,
@@ -56,7 +58,7 @@ import {
   type CreateOrderInput,
 } from '../validators';
 import { readLocalJsonStore, writeLocalJsonStore } from './local-json-store';
-import { verifyCustomerSessionToken } from '../security/crypto-session';
+import { getCustomerSessionProfile, verifyCustomerSessionToken } from '../security/crypto-session';
 
 
 export interface HomepageSectionConfig {
@@ -116,13 +118,20 @@ export interface CategoryRecord {
 export interface ProductReviewRecord {
   id: string;
   productId: string;
+  customerId?: string;
+  customerPublicId?: string;
   customerName: string;
   rating: number; // 1..5
   comment: string;
+  evidenceImageUrls?: string[];
+  moderationStatus?: 'approved' | 'pending' | 'hidden';
+  moderatedBy?: string | null;
+  moderatedAt?: string | null;
   isVerifiedPurchase: boolean;
   purchaseOrderNo?: string;
   purchasePublicSku?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface InternalVariantRecord {
@@ -244,6 +253,7 @@ export interface SiteSettingsRecord {
   courierSenderAddressBn?: string;
   courierSenderPostCode?: string;
   defaultBdPostServiceType?: BdPostServiceType;
+  returnWindowHours?: number;
   districtRateOverrides?: Record<
     number,
     {
@@ -289,6 +299,8 @@ export interface CustomerInquiryRecord {
 }
 
 export interface PublicOrderTrackingItemDTO {
+  productId?: string;
+  variantId?: string;
   productNameBn: string;
   productNameEn?: string;
   variantTitleBn: string;
@@ -297,14 +309,21 @@ export interface PublicOrderTrackingItemDTO {
   quantity: number;
   unitSalePricePoisha: Poisha;
   lineSubtotalPoisha: Poisha;
+  itemStatus?: OrderStatus;
+  deliveredAt?: string | null;
+  returnedQty?: number;
+  refundedPoisha?: Poisha;
 }
 
 export interface PublicOrderTrackingDTO {
   orderNo: string;
+  invoiceNo?: string;
+  customerPublicId?: string | null;
   secureTrackingToken: string;
   status: OrderStatus;
   customerName: string;
   customerPhoneMasked: string;
+  recipientPhoneMasked?: string;
   districtNameBn: string;
   upazilaNameBn: string;
   deliveryMethod: DeliveryMethod;
@@ -318,6 +337,11 @@ export interface PublicOrderTrackingDTO {
   totalPayablePoisha: Poisha;
   advancePaidPoisha: Poisha;
   codCollectablePoisha: Poisha;
+  refundAmountPoisha?: Poisha;
+  courierDeductionPoisha?: Poisha;
+  netPaidPoisha?: Poisha;
+  deliveredAt?: string | null;
+  returnPolicyOverrideAt?: string | null;
   createdAt: string;
   items: PublicOrderTrackingItemDTO[];
 }
@@ -384,6 +408,10 @@ export interface InternalOrderLineRecord {
   lineSubtotalPoisha: Poisha;
   lineDiscountPoisha: Poisha;
   lineNetPlatformMarginPoisha: Poisha;
+  itemStatus?: OrderStatus;
+  deliveredAt?: string | null;
+  returnedQty?: number;
+  refundedPoisha?: Poisha;
 }
 
 export interface AbandonedCartSnapshot {
@@ -1298,24 +1326,16 @@ function getInitialSeedState(): ErpPersistentState {
 
   const defaultInquiries: CustomerInquiryRecord[] = [];
 
-  const defaultAboutContact: AboutContactPageSettings = {
-    titleBn: 'যোগাযোগ ও আমাদের পরিচিতি',
-    titleEn: 'Contact & About Us',
-    subtitleBn: 'বাংলাদেশের তৃণমূল কারিগর ও গ্রাহকদের মাঝে নির্ভরযোগ্য, কিউসি-যাচাইকৃত কনসাইনমেন্ট প্ল্যাটফর্ম।',
-    subtitleEn: 'Reliable, QC-verified consignment platform bridging authentic artisans and valued customers.',
-    storyTitleBn: 'পঞ্চবিন্দু (PANCHABINDU) কীভাবে কাজ করে?',
-    storyTitleEn: 'How PANCHABINDU Works',
-    storyParagraph1Bn: 'পঞ্চবিন্দু একটি আধুনিক মাল্টি-ভেন্ডর কনসাইনমেন্ট কমার্স প্ল্যাটফর্ম। আমরা বাংলাদেশের স্থানীয় তাঁতি, চাষী ও কারিগরদের সাথে সরাসরি কাজ করি। প্রতিটি পণ্য আমাদের নিজস্ব সেন্ট্রাল ওয়্যারহাউসে রিসিভ করে অভিজ্ঞ টিম দ্বারা গুণগত মান (QC) নিশ্চিত করার পর প্যাকেজিং ও ডেলিভারি করা হয়।',
-    storyParagraph1En: 'PANCHABINDU is a transparent consignment commerce platform connecting verified regional artisans with consumers nationwide. Every consignment lot undergoes strict physical quality checks at our central warehouse prior to customer dispatch.',
-    storyParagraph2Bn: 'আমাদের প্রধান লক্ষ্য হলো—ক্রেতা যেন ঘরে বসেই শতভাগ খাঁটি পণ্য পান, এবং প্রান্তিক উৎপাদক যেন তাদের পণ্যের সঠিক ন্যায্যমূল্য ও সঠিক সময়ে পেমেন্ট পান।',
-    storyParagraph2En: 'Our mission is simple: ensure authentic provenance and fair trade for suppliers, while guaranteeing pristine product quality and peace of mind for every customer.',
-    warehouseAddressBn: 'প্লট ১২, রোড ৪/এ, ধানমন্ডি আ/এ, ঢাকা-১২০৯',
-    warehouseAddressEn: 'Plot 12, Road 4/A, Dhanmondi R/A, Dhaka-1209',
-    helplineHoursBn: 'সকাল ৯টা – রাত ১০টা (প্রতিদিন)',
-    helplineHoursEn: '9 AM – 10 PM Everyday',
+  const demoAboutPreset = buildAboutPageDemoPreset();
+  siteSettings.aboutContactPage = demoAboutPreset.aboutContactPage;
+  siteSettings.storefront = {
+    ...getStorefrontConfig(siteSettings),
+    contactAlbumEnabled: demoAboutPreset.contactAlbumEnabled,
+    contactAlbumConfigured: true,
+    contactAlbum: demoAboutPreset.contactAlbum,
+    aboutStorySections: demoAboutPreset.aboutStorySections,
+    contactVendors: demoAboutPreset.contactVendors,
   };
-
-  siteSettings.aboutContactPage = defaultAboutContact;
 
   return {
     siteSettings,
@@ -1509,13 +1529,16 @@ function mapInternalProductToPublicDTO(p: InternalProductRecord, reviews: readon
   };
 }
 
-function approvedReviewsByProduct(state: ErpPersistentState) {
+export function approvedReviewsByProduct(state: ErpPersistentState) {
   const moderation = readLocalJsonStore<{ reviewModerationStatus: Record<string, { status: string }> }>(
     path.join(DATA_DIR, 'erp-phase6-store.json'), { objects: ['reviewModerationStatus'] },
   )?.reviewModerationStatus;
   const byProduct = new Map<string, ProductReviewRecord[]>();
   for (const review of state.reviews) {
-    if (moderation?.[review.id]?.status !== 'approved') continue;
+    const phase6Status = moderation?.[review.id]?.status;
+    if (review.moderationStatus === 'hidden' || review.moderationStatus === 'pending') continue;
+    if (phase6Status === 'rejected' || phase6Status === 'hidden') continue;
+    if (review.moderationStatus !== 'approved' && phase6Status !== 'approved') continue;
     const reviews = byProduct.get(review.productId) ?? [];
     reviews.push(review);
     byProduct.set(review.productId, reviews);
@@ -1792,15 +1815,10 @@ export function createStorefrontOrder(input: CreateOrderInput, customerSessionTo
   const state = readErpState();
 
   const principal = customerSessionToken ? verifyCustomerSessionToken(customerSessionToken) : null;
-  if (
-    customerSessionToken &&
-    (!principal ||
-      (principal.sessionId !== 'bypass-customer-session' &&
-        principal.phone &&
-        principal.phone !== input.customerPhone))
-  ) {
+  if (customerSessionToken && !principal) {
     return { success: false, errorBn: 'অ্যাকাউন্টের পরিচয় যাচাই ব্যর্থ হয়েছে।' };
   }
+  const principalProfile = principal ? getCustomerSessionProfile(principal) : null;
   if (!['cod', 'bkash_manual'].includes(input.paymentMethod)) {
     return { success: false, errorBn: 'শুধু COD ও ম্যানুয়াল বিকাশ অনুমোদিত।' };
   }
@@ -2132,9 +2150,12 @@ function isCustomerPhoneBlacklisted(rawPhone: string): boolean {
   const newOrderRow: OrderGridRowDTO = {
     id: orderId,
     customerId: principal?.customerId ?? null,
+    customerPublicId: principalProfile?.customerPublicId || null,
     orderNo,
+    invoiceNo: orderNo.replace(/^ORD-/, 'INV-'),
     customerName: input.customerName,
     customerPhone: input.customerPhone,
+    recipientPhone: input.customerPhone,
     customerEmail: input.customerEmail?.trim() || null,
     divisionId: district.division_id,
     divisionNameBn: getDivisionForDistrict(district.id)?.name_bn,
@@ -2205,19 +2226,24 @@ function isCustomerPhoneBlacklisted(rawPhone: string): boolean {
 
   if (principal?.customerId) {
     state.customerProfiles = state.customerProfiles ?? {};
+    const existingProfile = state.customerProfiles[principal.customerId];
     state.customerProfiles[principal.customerId] = {
       customerId: principal.customerId,
-      fullName: input.customerName.trim(),
-      phone: input.customerPhone,
-      email: input.customerEmail?.trim() || null,
+      customerPublicId: principalProfile?.customerPublicId || existingProfile?.customerPublicId,
+      fullName: principalProfile?.fullName || existingProfile?.fullName || input.customerName.trim(),
+      phone: principalProfile?.phone || existingProfile?.phone || input.customerPhone,
+      email: principalProfile?.email || existingProfile?.email || input.customerEmail?.trim() || null,
+      divisionId: district.division_id,
       districtId: district.id,
       upazilaId: upazila.id,
       postCode: effectivePostCode,
+      postOffice: input.postOffice?.trim() || existingProfile?.postOffice,
       recipientCity: effectiveCity,
       recipientZone: effectiveZone,
       recipientArea: effectiveArea,
       streetAddress: input.streetAddress.trim(),
       landmark: (input.landmark ?? '').trim(),
+      savedAddresses: existingProfile?.savedAddresses ?? [],
       updatedAt: nowIso,
     };
   }
@@ -2328,11 +2354,14 @@ function mapOrderRowToPublicTrackingDTO(
 ): PublicOrderTrackingDTO {
   return {
     orderNo: order.orderNo,
+    invoiceNo: order.invoiceNo ?? order.orderNo.replace(/^ORD-/, 'INV-'),
+    customerPublicId: order.customerPublicId ?? null,
     secureTrackingToken:
       order.secureTrackingToken ?? generateSecureOrderTrackingToken(order.orderNo),
     status: order.status,
     customerName: maskCustomerDisplayName(order.customerName),
     customerPhoneMasked: maskBdPhone(order.customerPhone),
+    recipientPhoneMasked: order.recipientPhone ? maskBdPhone(order.recipientPhone) : undefined,
     districtNameBn: order.districtNameBn,
     upazilaNameBn: order.upazilaNameBn,
     deliveryMethod: order.deliveryMethod,
@@ -2346,8 +2375,15 @@ function mapOrderRowToPublicTrackingDTO(
     totalPayablePoisha: order.totalPayablePoisha,
     advancePaidPoisha: order.advancePaidPoisha,
     codCollectablePoisha: order.codCollectablePoisha,
+    refundAmountPoisha: order.refundAmountPoisha,
+    courierDeductionPoisha: order.courierDeductionPoisha,
+    netPaidPoisha: order.netPaidPoisha,
+    deliveredAt: order.deliveredAt ?? null,
+    returnPolicyOverrideAt: order.returnPolicyOverrideAt ?? null,
     createdAt: order.createdAt,
     items: lines.map((l) => ({
+      productId: l.productId,
+      variantId: l.variantId,
       productNameBn: l.productNameBn,
       productNameEn: l.productNameEn,
       variantTitleBn: l.variantTitleBn,
@@ -2356,6 +2392,10 @@ function mapOrderRowToPublicTrackingDTO(
       quantity: l.quantity,
       unitSalePricePoisha: l.snapUnitSalePricePoisha,
       lineSubtotalPoisha: l.lineSubtotalPoisha,
+      itemStatus: l.itemStatus ?? order.status,
+      deliveredAt: l.deliveredAt ?? order.deliveredAt ?? null,
+      returnedQty: l.returnedQty,
+      refundedPoisha: l.refundedPoisha,
     })),
   };
 }
@@ -2540,7 +2580,25 @@ export function getCustomerLastDeliveryProfile(sessionToken: string | undefined)
   if (!session) return null;
   const state = readErpState();
   const saved = state.customerProfiles?.[session.customerId];
-  if (saved) {
+  const defaultAddr = saved?.savedAddresses?.find((a) => a.isDefault) ?? saved?.savedAddresses?.[0];
+  if (defaultAddr && defaultAddr.streetAddress.trim().length > 0) {
+    return {
+      customerName: defaultAddr.recipientName || saved?.fullName || '',
+      customerPhone: defaultAddr.deliveryPhone || saved?.phone || session.phone,
+      customerEmail: saved?.email ?? null,
+      divisionId: defaultAddr.divisionId ?? saved?.divisionId,
+      districtId: defaultAddr.districtId,
+      upazilaId: defaultAddr.upazilaId,
+      postCode: defaultAddr.postCode || saved?.postCode || '',
+      postOffice: defaultAddr.postOffice ?? saved?.postOffice,
+      recipientCity: defaultAddr.recipientCity || saved?.recipientCity || '',
+      recipientZone: defaultAddr.recipientZone || saved?.recipientZone || '',
+      recipientArea: defaultAddr.recipientArea || saved?.recipientArea || '',
+      streetAddress: defaultAddr.streetAddress,
+      landmark: defaultAddr.landmark ?? '',
+    };
+  }
+  if (saved && saved.streetAddress && saved.streetAddress.trim().length > 0) {
     return {
       customerName: saved.fullName,
       customerPhone: saved.phone || session.phone,
@@ -2632,13 +2690,17 @@ export function saveCustomerDeliveryProfile(
     landmark: input.landmark,
     existingPostCode: input.postCode,
   });
+  const principalProfile = getCustomerSessionProfile(session);
   const state = readErpState();
   state.customerProfiles = state.customerProfiles ?? {};
+  const existing = state.customerProfiles[session.customerId];
+  const nowIso = new Date().toISOString();
   state.customerProfiles[session.customerId] = {
     customerId: session.customerId,
-    fullName: input.customerName.trim(),
-    phone: (input.customerPhone || session.phone || '').trim(),
-    email: input.customerEmail?.trim() || null,
+    customerPublicId: principalProfile?.customerPublicId || existing?.customerPublicId,
+    fullName: principalProfile?.fullName || existing?.fullName || input.customerName.trim(),
+    phone: principalProfile?.phone || existing?.phone || session.phone,
+    email: principalProfile?.email ?? existing?.email ?? (input.customerEmail?.trim() || null),
     divisionId: input.divisionId ?? district.division_id,
     districtId: district.id,
     upazilaId: upazila.id,
@@ -2649,7 +2711,8 @@ export function saveCustomerDeliveryProfile(
     recipientArea: input.recipientArea?.trim() || geo.recipientArea,
     streetAddress: input.streetAddress.trim(),
     landmark: (input.landmark ?? '').trim(),
-    updatedAt: new Date().toISOString(),
+    savedAddresses: existing?.savedAddresses,
+    updatedAt: nowIso,
   };
   writeErpState(state);
   return {
@@ -2704,12 +2767,271 @@ export function customerOwnsOrder(sessionToken: string | undefined, orderNo: str
   );
 }
 
+export function getPublicGuestOrderStatus(
+  orderNo: string,
+  phone: string,
+): PublicOrderTrackingDTO | null {
+  const cleanOrderNo = (orderNo ?? '').trim().toUpperCase();
+  const cleanPhone = normalizeBdPhone(phone ?? '');
+  if (!cleanOrderNo || !cleanPhone) return null;
+  const state = readErpState();
+  const order = state.orders.find((o) => {
+    if (o.orderNo.toUpperCase() !== cleanOrderNo) return false;
+    const op = normalizeBdPhone(o.customerPhone);
+    const rp = o.recipientPhone ? normalizeBdPhone(o.recipientPhone) : null;
+    return op === cleanPhone || rp === cleanPhone;
+  });
+  if (!order) return null;
+  const lines = state.orderLines.filter((l) => l.orderId === order.id);
+  return mapOrderRowToPublicTrackingDTO(order, lines);
+}
+
+export function listCustomerSavedAddresses(
+  sessionToken: string | undefined,
+): CustomerSavedAddress[] {
+  const session = verifyCustomerSessionToken(sessionToken);
+  if (!session) return [];
+  const state = readErpState();
+  return state.customerProfiles?.[session.customerId]?.savedAddresses ?? [];
+}
+
+export function upsertCustomerSavedAddress(
+  sessionToken: string | undefined,
+  input: {
+    id?: string;
+    addressType: CustomerAddressType;
+    label: string;
+    recipientName?: string;
+    deliveryPhone?: string;
+    divisionId?: number;
+    districtId: number;
+    upazilaId: number;
+    postCode?: string;
+    postOffice?: string;
+    recipientCity?: string;
+    recipientZone?: string;
+    recipientArea?: string;
+    streetAddress: string;
+    landmark?: string;
+    isDefault?: boolean;
+  },
+): {
+  success: boolean;
+  errorBn?: string;
+  address?: CustomerSavedAddress;
+  savedAddresses?: CustomerSavedAddress[];
+} {
+  const session = verifyCustomerSessionToken(sessionToken);
+  if (!session) {
+    return { success: false, errorBn: 'অনুগ্রহ করে আগে অ্যাকাউন্টে লগইন করুন।' };
+  }
+  const district = getDistrictById(input.districtId);
+  const upazila = getUpazilaById(input.upazilaId);
+  if (!district || !upazila || upazila.district_id !== district.id) {
+    return { success: false, errorBn: 'সঠিক জেলা এবং উপজেলা/থানা নির্বাচন করুন।' };
+  }
+  if (input.streetAddress.trim().length < 6) {
+    return { success: false, errorBn: 'বিস্তারিত ঠিকানা কমপক্ষে ৬ অক্ষরের হতে হবে।' };
+  }
+  const cleanDeliveryPhone = input.deliveryPhone?.trim()
+    ? normalizeBdPhone(input.deliveryPhone.trim())
+    : undefined;
+  if (input.deliveryPhone?.trim() && !cleanDeliveryPhone) {
+    return { success: false, errorBn: 'সঠিক ১১ সংখ্যার ডেলিভারি মোবাইল নম্বর দিন।' };
+  }
+  const geo = resolveGeoCourierDefaults({
+    districtId: district.id,
+    upazilaId: upazila.id,
+    streetAddress: input.streetAddress,
+    landmark: input.landmark,
+    existingPostCode: input.postCode,
+  });
+  const principalProfile = getCustomerSessionProfile(session);
+  const state = readErpState();
+  state.customerProfiles = state.customerProfiles ?? {};
+  const existingProfile = state.customerProfiles[session.customerId];
+  const list = [...(existingProfile?.savedAddresses ?? [])];
+  const nowIso = new Date().toISOString();
+
+  const existingIdx = input.id ? list.findIndex((a) => a.id === input.id) : -1;
+  const shouldBeDefault = Boolean(input.isDefault) || list.length === 0;
+  if (shouldBeDefault) {
+    for (const item of list) item.isDefault = false;
+  }
+
+  const record: CustomerSavedAddress = {
+    id: existingIdx >= 0 ? list[existingIdx].id : `addr-${crypto.randomUUID()}`,
+    addressType: input.addressType,
+    label: input.label.trim().slice(0, 80) || 'ঠিকানা',
+    recipientName: input.recipientName?.trim() || principalProfile?.fullName || existingProfile?.fullName || '',
+    deliveryPhone: cleanDeliveryPhone || session.phone,
+    divisionId: input.divisionId ?? district.division_id,
+    districtId: district.id,
+    upazilaId: upazila.id,
+    postCode: isValidBdPostCode(input.postCode) ? input.postCode!.trim() : geo.postCode,
+    postOffice: input.postOffice?.trim() || undefined,
+    recipientCity: input.recipientCity?.trim() || geo.recipientCity,
+    recipientZone: input.recipientZone?.trim() || geo.recipientZone,
+    recipientArea: input.recipientArea?.trim() || geo.recipientArea,
+    streetAddress: input.streetAddress.trim(),
+    landmark: (input.landmark ?? '').trim(),
+    isDefault: shouldBeDefault,
+    createdAt: existingIdx >= 0 ? list[existingIdx].createdAt : nowIso,
+    updatedAt: nowIso,
+  };
+
+  if (existingIdx >= 0) {
+    list[existingIdx] = record;
+  } else {
+    if (list.length >= 20) {
+      return { success: false, errorBn: 'সর্বোচ্চ ২০টি ঠিকানা সংরক্ষণ করা যাবে।' };
+    }
+    list.unshift(record);
+  }
+
+  const defaultEntry = list.find((a) => a.isDefault) ?? list[0];
+  state.customerProfiles[session.customerId] = {
+    customerId: session.customerId,
+    customerPublicId: principalProfile?.customerPublicId || existingProfile?.customerPublicId,
+    fullName: principalProfile?.fullName || existingProfile?.fullName || record.recipientName || '',
+    phone: principalProfile?.phone || existingProfile?.phone || session.phone,
+    email: principalProfile?.email ?? existingProfile?.email ?? null,
+    divisionId: defaultEntry.divisionId,
+    districtId: defaultEntry.districtId,
+    upazilaId: defaultEntry.upazilaId,
+    postCode: defaultEntry.postCode || geo.postCode,
+    postOffice: defaultEntry.postOffice,
+    recipientCity: defaultEntry.recipientCity || geo.recipientCity,
+    recipientZone: defaultEntry.recipientZone || geo.recipientZone,
+    recipientArea: defaultEntry.recipientArea || geo.recipientArea,
+    streetAddress: defaultEntry.streetAddress,
+    landmark: defaultEntry.landmark ?? '',
+    savedAddresses: list,
+    updatedAt: nowIso,
+  };
+  writeErpState(state);
+  return { success: true, address: record, savedAddresses: list };
+}
+
+export function deleteCustomerSavedAddress(
+  sessionToken: string | undefined,
+  addressId: string,
+): { success: boolean; errorBn?: string; savedAddresses?: CustomerSavedAddress[] } {
+  const session = verifyCustomerSessionToken(sessionToken);
+  if (!session) {
+    return { success: false, errorBn: 'অনুগ্রহ করে আগে অ্যাকাউন্টে লগইন করুন।' };
+  }
+  const state = readErpState();
+  const profile = state.customerProfiles?.[session.customerId];
+  if (!profile || !profile.savedAddresses) {
+    return { success: false, errorBn: 'ঠিকানা খুঁজে পাওয়া যায়নি।' };
+  }
+  const next = profile.savedAddresses.filter((a) => a.id !== addressId);
+  if (next.length === profile.savedAddresses.length) {
+    return { success: false, errorBn: 'ঠিকানা খুঁজে পাওয়া যায়নি।' };
+  }
+  if (next.length > 0 && !next.some((a) => a.isDefault)) {
+    next[0].isDefault = true;
+  }
+  profile.savedAddresses = next;
+  profile.updatedAt = new Date().toISOString();
+  writeErpState(state);
+  return { success: true, savedAddresses: next };
+}
+
+export function findClaimableGuestOrdersForPhone(
+  phone: string,
+  orderNo?: string,
+): OrderGridRowDTO[] {
+  const cleanPhone = normalizeBdPhone(phone);
+  if (!cleanPhone) return [];
+  const cleanOrderNo = orderNo?.trim().toUpperCase();
+  return readErpState().orders.filter((o) => {
+    if (o.customerId) return false;
+    const op = normalizeBdPhone(o.customerPhone);
+    const rp = o.recipientPhone ? normalizeBdPhone(o.recipientPhone) : null;
+    if (op !== cleanPhone && rp !== cleanPhone) return false;
+    if (cleanOrderNo && o.orderNo.toUpperCase() !== cleanOrderNo) return false;
+    return true;
+  });
+}
+
+export function claimGuestOrdersForCustomer(
+  sessionToken: string | undefined,
+  phone: string,
+  orderNo?: string,
+): { success: boolean; errorBn?: string; claimedOrderNos: string[] } {
+  const session = verifyCustomerSessionToken(sessionToken);
+  if (!session) {
+    return { success: false, errorBn: 'অনুগ্রহ করে আগে অ্যাকাউন্টে লগইন করুন।', claimedOrderNos: [] };
+  }
+  const cleanPhone = normalizeBdPhone(phone);
+  if (!cleanPhone) {
+    return { success: false, errorBn: 'সঠিক মোবাইল নম্বর দিন।', claimedOrderNos: [] };
+  }
+  const cleanOrderNo = orderNo?.trim().toUpperCase();
+  const profile = getCustomerSessionProfile(session);
+  const state = readErpState();
+  const nowIso = new Date().toISOString();
+  const claimedOrderNos: string[] = [];
+
+  for (const order of state.orders) {
+    if (order.customerId) continue;
+    const op = normalizeBdPhone(order.customerPhone);
+    const rp = order.recipientPhone ? normalizeBdPhone(order.recipientPhone) : null;
+    if (op !== cleanPhone && rp !== cleanPhone) continue;
+    if (cleanOrderNo && order.orderNo.toUpperCase() !== cleanOrderNo) continue;
+    order.customerId = session.customerId;
+    order.customerPublicId = profile?.customerPublicId || order.customerPublicId || null;
+    order.claimedFromGuestAt = nowIso;
+    order.claimedByCustomerId = session.customerId;
+    order.updatedAt = nowIso;
+    claimedOrderNos.push(order.orderNo);
+  }
+
+  if (claimedOrderNos.length === 0) {
+    return {
+      success: false,
+      errorBn: 'এই নম্বরে যুক্ত করার মতো কোনো গেস্ট অর্ডার পাওয়া যায়নি।',
+      claimedOrderNos: [],
+    };
+  }
+  writeErpState(state);
+  return { success: true, claimedOrderNos };
+}
+
+export function syncCustomerIdentityInStore(input: {
+  customerId: string;
+  customerPublicId: string;
+  fullName: string;
+  phone: string;
+}): void {
+  const state = readErpState();
+  state.customerProfiles = state.customerProfiles ?? {};
+  const existing = state.customerProfiles[input.customerId];
+  const nowIso = new Date().toISOString();
+  if (existing) {
+    existing.customerPublicId = input.customerPublicId;
+    existing.fullName = input.fullName;
+    existing.phone = input.phone;
+    existing.updatedAt = nowIso;
+  }
+  for (const order of state.orders) {
+    if (order.customerId === input.customerId && !order.customerPublicId) {
+      order.customerPublicId = input.customerPublicId;
+    }
+  }
+  writeErpState(state);
+}
+
 export function submitProductReview(input: {
   productId: string;
   customerName: string;
   customerPhone: string;
   rating: number;
   comment: string;
+  orderNo?: string;
+  evidenceImageUrls?: string[];
 }, customerSessionToken?: string): {
   success: boolean;
   errorBn?: string;
@@ -2722,28 +3044,88 @@ export function submitProductReview(input: {
   }
 
   const principal = verifyCustomerSessionToken(customerSessionToken);
+  const principalProfile = principal ? getCustomerSessionProfile(principal) : null;
+  const cleanOrderNo = input.orderNo?.trim().toUpperCase();
   const customerOrders = state.orders.filter(
-    (o) => principal && o.customerId === principal.customerId && o.status === 'delivered'
+    (o) =>
+      principal &&
+      o.customerId === principal.customerId &&
+      o.status === 'delivered' &&
+      (!cleanOrderNo || o.orderNo.toUpperCase() === cleanOrderNo),
   );
   const orderById = new Map(customerOrders.map((order) => [order.id, order]));
   const purchaseLine = state.orderLines.find((line) => orderById.has(line.orderId) && line.productId === input.productId);
 
   const clampedRating = Math.min(5, Math.max(1, Math.round(input.rating)));
+  const cleanEvidence = Array.isArray(input.evidenceImageUrls)
+    ? input.evidenceImageUrls.filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u.trim())).slice(0, 5)
+    : undefined;
+  const nowIso = new Date().toISOString();
+  const matchedOrderNo = purchaseLine ? orderById.get(purchaseLine.orderId)?.orderNo : undefined;
+
+  // Prevent duplicate reviews for the same customer + product + delivered order (update in place instead)
+  if (principal && matchedOrderNo) {
+    const existing = state.reviews.find(
+      (r) =>
+        r.customerId === principal.customerId &&
+        r.productId === input.productId &&
+        r.purchaseOrderNo === matchedOrderNo,
+    );
+    if (existing) {
+      existing.rating = clampedRating;
+      existing.comment = input.comment.trim();
+      if (cleanEvidence && cleanEvidence.length > 0) existing.evidenceImageUrls = cleanEvidence;
+      existing.updatedAt = nowIso;
+      writeErpState(state);
+      return {
+        success: true,
+        review: pickFields(existing, [
+          'id',
+          'productId',
+          'customerName',
+          'rating',
+          'comment',
+          'isVerifiedPurchase',
+          'purchaseOrderNo',
+          'moderationStatus',
+          'createdAt',
+        ]),
+      };
+    }
+  }
+
   const newReview: ProductReviewRecord = {
     id: `rev-${crypto.randomUUID()}`,
     productId: input.productId,
+    customerId: principal?.customerId,
+    customerPublicId: principalProfile?.customerPublicId || undefined,
     customerName: input.customerName.trim(),
     rating: clampedRating,
     comment: input.comment.trim(),
+    evidenceImageUrls: cleanEvidence,
+    moderationStatus: 'approved',
     isVerifiedPurchase: !!purchaseLine,
-    purchaseOrderNo: purchaseLine ? orderById.get(purchaseLine.orderId)?.orderNo : undefined,
+    purchaseOrderNo: matchedOrderNo,
     purchasePublicSku: purchaseLine?.publicSku,
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso,
   };
 
   state.reviews.unshift(newReview);
   writeErpState(state);
-  return { success: true, review: pickFields(newReview, ['id', 'productId', 'customerName', 'rating', 'comment', 'isVerifiedPurchase', 'createdAt']) };
+  return {
+    success: true,
+    review: pickFields(newReview, [
+      'id',
+      'productId',
+      'customerName',
+      'rating',
+      'comment',
+      'isVerifiedPurchase',
+      'purchaseOrderNo',
+      'moderationStatus',
+      'createdAt',
+    ]),
+  };
 }
 
 /**
@@ -3717,6 +4099,7 @@ export function correctPendingManualBkashAmount(
 export function requestOrderCancellation(input: {
   orderNo: string;
   customerPhone: string;
+  authenticatedCustomerId?: string;
   reasonBn: string;
 }): {
   success: boolean;
@@ -3738,14 +4121,19 @@ export function requestOrderCancellation(input: {
     };
   }
 
-  const cleanOrderPhone = targetOrder.customerPhone.replace(/\D/g, '').slice(-11);
-  const cleanInputPhone = input.customerPhone.replace(/\D/g, '').slice(-11);
-  if (cleanOrderPhone !== cleanInputPhone) {
-    return {
-      success: false,
-      code: 'PHONE_MISMATCH',
-      errorBn: 'অর্ডারের মোবাইল নম্বরের সাথে প্রদত্ত নম্বরটি মেলেনি।',
-    };
+  const ownedByCustomerId =
+    Boolean(input.authenticatedCustomerId) &&
+    targetOrder.customerId === input.authenticatedCustomerId;
+  if (!ownedByCustomerId) {
+    const cleanOrderPhone = targetOrder.customerPhone.replace(/\D/g, '').slice(-11);
+    const cleanInputPhone = input.customerPhone.replace(/\D/g, '').slice(-11);
+    if (cleanOrderPhone !== cleanInputPhone) {
+      return {
+        success: false,
+        code: 'PHONE_MISMATCH',
+        errorBn: 'অর্ডারের মোবাইল নম্বরের সাথে প্রদত্ত নম্বরটি মেলেনি।',
+      };
+    }
   }
 
   if (!['pending_confirmation', 'confirmed', 'cancelled'].includes(targetOrder.status)) {

@@ -145,10 +145,36 @@ export function ContactClient({
     }
   };
 
+  const albumItems =
+    storefront.contactAlbumEnabled === false
+      ? []
+      : storefront.contactAlbumConfigured
+        ? storefront.contactAlbum
+        : storefront.contactAlbum.length > 0
+          ? storefront.contactAlbum
+          : siteSettings.heroBanners.map((banner) => ({
+              id: banner.id,
+              imageUrl: banner.imageUrl,
+              labelBn: banner.titleBn,
+              labelEn: banner.titleEn,
+              enabled: true,
+            }));
+
+  const storyChapters = storefront.aboutStorySections.filter(
+    (section) =>
+      section.enabled &&
+      (section.titleBn.trim() ||
+        section.titleEn.trim() ||
+        section.contentBn.trim() ||
+        section.contentEn.trim())
+  );
+
   return (
     <StorefrontShell siteSettings={siteSettings} categories={categories}>
       <div className="max-w-7xl mx-auto px-3.5 sm:px-4 py-5 sm:py-12 space-y-8 sm:space-y-12">
-        {mode === 'about' && <ContactAlbum locale={locale} items={storefront.contactAlbum.length ? storefront.contactAlbum : siteSettings.heroBanners.map(banner => ({ id: banner.id, imageUrl: banner.imageUrl, labelBn: banner.titleBn, labelEn: banner.titleEn, enabled: true }))} />}
+        {mode === 'about' && albumItems.length > 0 && (
+          <ContactAlbum locale={locale} items={albumItems} />
+        )}
 
         {/* Breadcrumb & Title */}
         <div className="space-y-3 rounded-3xl border border-[#dce9dd] bg-gradient-to-br from-[#f3faf1] via-[#fbfcf7] to-[#f8f4ea] p-5 sm:p-8 shadow-[0_14px_45px_rgba(27,67,50,0.05)]">
@@ -197,10 +223,97 @@ export function ContactClient({
             </section>
             {hasVendors && <ContactVendors items={storefront.contactVendors} locale={locale} />}
         </div>}
-        {mode === 'about' && storefront.aboutStorySections.filter(section => section.enabled && (section.titleBn.trim() || section.titleEn.trim() || section.contentBn.trim() || section.contentEn.trim())).map(section => <section key={section.id} className="rounded-3xl border border-[#e2e9df] bg-[#fffdf8] p-5 sm:p-8 shadow-[0_14px_40px_rgba(27,67,50,0.05)] min-w-0">
-          {(section.titleBn || section.titleEn) && <h2 className="text-lg sm:text-2xl font-bold text-[#162119] [overflow-wrap:anywhere]">{locale === 'bn' ? section.titleBn || section.titleEn : section.titleEn || section.titleBn}</h2>}
-          <p className="mt-3 text-sm leading-relaxed text-[#5A655D] whitespace-pre-wrap [overflow-wrap:anywhere]">{locale === 'bn' ? section.contentBn || section.contentEn : section.contentEn || section.contentBn}</p>
-        </section>)}
+
+        {/* Structured History & Story Chapters */}
+        {mode === 'about' && storyChapters.length > 0 && (
+          <div className="space-y-6">
+            <div className="space-y-1 px-1">
+              <p className="text-xs font-semibold text-[var(--store-accent)] tracking-wide">
+                {locale === 'bn' ? 'আমাদের যাত্রা ও ইতিহাস' : 'Our Journey & Milestones'}
+              </p>
+              <h2 className="text-xl sm:text-2xl font-bold text-[#162119]">
+                {locale === 'bn' ? 'ইতিহাস ও গল্পের অধ্যায়সমূহ' : 'History & Story Chapters'}
+              </h2>
+            </div>
+
+            <div className="space-y-5">
+              {storyChapters.map((section, idx) => {
+                const tag = (
+                  locale === 'bn'
+                    ? section.yearOrTagBn || section.yearOrTagEn
+                    : section.yearOrTagEn || section.yearOrTagBn
+                )?.trim();
+                const heading = (
+                  locale === 'bn'
+                    ? section.titleBn || section.titleEn
+                    : section.titleEn || section.titleBn
+                ).trim();
+                const body = (
+                  locale === 'bn'
+                    ? section.contentBn || section.contentEn
+                    : section.contentEn || section.contentBn
+                ).trim();
+                const hasImage = Boolean(section.imageUrl?.trim());
+                const reverseOnDesktop = idx % 2 === 1;
+
+                return (
+                  <section
+                    key={section.id}
+                    className="rounded-3xl border border-[#e2e9df] bg-[#fffdf8] p-5 sm:p-8 shadow-[0_14px_40px_rgba(27,67,50,0.05)] min-w-0"
+                  >
+                    <div
+                      className={
+                        hasImage
+                          ? 'grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-8 items-center'
+                          : ''
+                      }
+                    >
+                      <div
+                        className={
+                          hasImage
+                            ? `md:col-span-7 space-y-3 ${reverseOnDesktop ? 'md:order-2' : ''}`
+                            : 'space-y-3'
+                        }
+                      >
+                        {tag && (
+                          <p className="text-xs font-semibold text-[var(--store-accent)] tracking-wide">
+                            {tag}
+                          </p>
+                        )}
+                        {heading && (
+                          <h3 className="text-lg sm:text-2xl font-bold text-[#162119] leading-snug [overflow-wrap:anywhere]">
+                            {heading}
+                          </h3>
+                        )}
+                        {body && (
+                          <p className="text-sm leading-relaxed text-[#5A655D] whitespace-pre-wrap [overflow-wrap:anywhere]">
+                            {body}
+                          </p>
+                        )}
+                      </div>
+
+                      {hasImage && (
+                        <div
+                          className={`md:col-span-5 ${reverseOnDesktop ? 'md:order-1' : ''}`}
+                        >
+                          <div className="aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[#dce6da] bg-[#f4f2ec]">
+                            <img
+                              src={section.imageUrl}
+                              alt={heading || tag || `Story chapter ${idx + 1}`}
+                              className="h-full w-full object-cover"
+                              loading="lazy"
+                              decoding="async"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Contact methods and inquiry form form a separate responsive row. */}
         {mode === 'contact' && <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-7 lg:gap-9 items-start">

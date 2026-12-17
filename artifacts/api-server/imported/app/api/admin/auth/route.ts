@@ -26,6 +26,7 @@ import {
 import {
   ADMIN_SESSION_COOKIE_NAME,
   assertJsonBodySize,
+  buildSessionCookieHeader,
   checkRateLimit,
   createAdminSession,
   ADMIN_SESSION_TTL_MS,
@@ -108,10 +109,6 @@ async function handlePOST(req: NextRequest) {
     }
 
     const data = parsed.data;
-    const isHttps =
-      req.headers.get('x-forwarded-proto') === 'https' ||
-      new URL(req.url).protocol === 'https:';
-    const secureCookie = process.env.NODE_ENV === 'production' || isHttps;
 
     if (data.action === 'logout') {
       const existingToken =
@@ -121,8 +118,8 @@ async function handlePOST(req: NextRequest) {
       if (session && !verifyOriginAndCsrf(req, session).ok) return NextResponse.json({ success: false }, { status: 403 });
       revokeAdminSession(existingToken);
       const res = NextResponse.json({ success: true });
-      res.cookies.delete(ADMIN_SESSION_COOKIE_NAME);
-      res.cookies.delete('bg_admin_session_uid');
+      res.headers.append('set-cookie', buildSessionCookieHeader(ADMIN_SESSION_COOKIE_NAME, '', 0, req));
+      res.headers.append('set-cookie', buildSessionCookieHeader('bg_admin_session_uid', '', 0, req));
       return res;
     }
 
@@ -191,18 +188,17 @@ async function handlePOST(req: NextRequest) {
           },
           { status: 200 }
         );
-        res.cookies.set(ADMIN_SESSION_COOKIE_NAME, rotated.token, {
-          httpOnly: true,
-          sameSite: 'lax',
-          secure: secureCookie,
-          path: '/',
-          maxAge: ADMIN_SESSION_TTL_MS / 1000,
-        });
-        res.cookies.delete('bg_admin_session_uid');
+        res.headers.append(
+          'set-cookie',
+          buildSessionCookieHeader(ADMIN_SESSION_COOKIE_NAME, rotated.token, Math.floor(ADMIN_SESSION_TTL_MS / 1000), req),
+        );
+        res.headers.append('set-cookie', buildSessionCookieHeader('bg_admin_session_uid', '', 0, req));
         return res;
       }
       const res = NextResponse.json(result, { status: result.success ? 200 : 400 });
-      if (result.sessionRevoked && !skipPasswordCheck) res.cookies.delete(ADMIN_SESSION_COOKIE_NAME);
+      if (result.sessionRevoked && !skipPasswordCheck) {
+        res.headers.append('set-cookie', buildSessionCookieHeader(ADMIN_SESSION_COOKIE_NAME, '', 0, req));
+      }
       return res;
     }
 
@@ -243,14 +239,11 @@ async function handlePOST(req: NextRequest) {
           csrfToken: session.csrfToken,
         });
 
-        res.cookies.set(ADMIN_SESSION_COOKIE_NAME, session.token, {
-          httpOnly: true,
-          sameSite: 'lax',
-          secure: secureCookie,
-          path: '/',
-          maxAge: ADMIN_SESSION_TTL_MS / 1000,
-        });
-        res.cookies.delete('bg_admin_session_uid');
+        res.headers.append(
+          'set-cookie',
+          buildSessionCookieHeader(ADMIN_SESSION_COOKIE_NAME, session.token, Math.floor(ADMIN_SESSION_TTL_MS / 1000), req),
+        );
+        res.headers.append('set-cookie', buildSessionCookieHeader('bg_admin_session_uid', '', 0, req));
         return res;
       }
 
@@ -270,8 +263,8 @@ async function handlePOST(req: NextRequest) {
         sessionToken: enrollment.token,
         csrfToken: enrollment.csrfToken,
       });
-      res.cookies.set(ADMIN_SESSION_COOKIE_NAME, enrollment.token, { httpOnly: true, sameSite: 'lax', secure: secureCookie, path: '/', maxAge: 600 });
-      res.cookies.delete('bg_admin_session_uid');
+      res.headers.append('set-cookie', buildSessionCookieHeader(ADMIN_SESSION_COOKIE_NAME, enrollment.token, 600, req));
+      res.headers.append('set-cookie', buildSessionCookieHeader('bg_admin_session_uid', '', 0, req));
       return res;
     }
 
@@ -311,14 +304,11 @@ async function handlePOST(req: NextRequest) {
         sessionToken: undefined,
         csrfToken: session.csrfToken,
       });
-      res.cookies.set(ADMIN_SESSION_COOKIE_NAME, session.token, {
-        httpOnly: true,
-        sameSite: 'lax',
-        secure: secureCookie,
-        path: '/',
-        maxAge: ADMIN_SESSION_TTL_MS / 1000,
-      });
-      res.cookies.delete('bg_admin_session_uid');
+      res.headers.append(
+        'set-cookie',
+        buildSessionCookieHeader(ADMIN_SESSION_COOKIE_NAME, session.token, Math.floor(ADMIN_SESSION_TTL_MS / 1000), req),
+      );
+      res.headers.append('set-cookie', buildSessionCookieHeader('bg_admin_session_uid', '', 0, req));
       return res;
     }
 

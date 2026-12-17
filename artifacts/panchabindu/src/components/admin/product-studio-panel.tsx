@@ -1419,7 +1419,12 @@ export function ProductManagementStudioPanel({
           {/* Product Table — one row per product, one sub-row per variant so
               "কোন ভ্যারিয়েন্টের কত পিস আছে" is answered on sight instead of
               behind an aggregate number. */}
-          <div tabIndex={0} role="region" className="overflow-x-auto rounded-[var(--radius-lg)] border border-border bg-surface shadow-[var(--shadow-sm)]">
+          <div
+            data-focus-target={focusTargetAttr('section', 'catalog-products')}
+            tabIndex={0}
+            role="region"
+            className="overflow-x-auto rounded-[var(--radius-lg)] border border-border bg-surface shadow-[var(--shadow-sm)]"
+          >
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-border text-muted">
@@ -1867,10 +1872,12 @@ export function ProductManagementStudioPanel({
       )}
 
       {activeTab === 'reviews' && (
+        <div data-focus-target={focusTargetAttr('section', 'catalog-reviews')}>
         <StudioReviews idPrefix={idPrefix} locale={locale} reviews={moderatedReviews} products={products}
           categories={categoryById} vendors={vendorById} productId={reviewProductId} setProductId={setReviewProductId}
           busyId={moderatingReviewId} canModerate={canModerateReviews} onModerate={handleModerateReview}
           onInspect={setInspectProduct} />
+        </div>
       )}
 
       {activeTab === 'connectivity' && (

@@ -917,7 +917,7 @@ export function MessagingHubPanel({
           TAB 1: CUSTOMER INBOX (Storefront Inquiries)
          ==================================================================== */}
       {subTab === 'customer' && (
-        <div className="space-y-4">
+        <div data-focus-target={focusTargetAttr('section', 'messaging-inbox')} className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="relative flex-1 max-w-md">
               <Search

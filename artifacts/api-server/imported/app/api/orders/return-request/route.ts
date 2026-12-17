@@ -27,8 +27,22 @@ const returnRequestSchema = z.object({
     'wrong_item_sent',
     'quality_defect',
     'size_or_variant_mismatch',
+    'missing_parts',
   ]),
   detailsBn: z.string().trim().min(5).max(500),
+  selectedItems: z
+    .array(
+      z.object({
+        variantId: z.string().trim().min(1).max(120),
+        quantity: z.number().int().min(1).max(100),
+      }),
+    )
+    .max(50)
+    .optional(),
+  evidenceImageUrls: z
+    .array(z.string().trim().url().max(600))
+    .max(5)
+    .optional(),
 });
 
 async function handlePOST(req: NextRequest) {
@@ -92,6 +106,8 @@ async function handlePOST(req: NextRequest) {
       authenticatedCustomerId: customerSession.customerId,
       reasonCode: parsed.data.reasonCode,
       detailsBn: parsed.data.detailsBn,
+      selectedItems: parsed.data.selectedItems,
+      evidenceImageUrls: parsed.data.evidenceImageUrls,
     });
 
     const status = res.success

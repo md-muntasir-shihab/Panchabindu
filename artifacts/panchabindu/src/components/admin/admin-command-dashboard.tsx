@@ -26,7 +26,7 @@ export type DashboardDestination =
   | { kind: 'product_record'; productId: string; variantId?: string }
   | { kind: 'vendor_record'; vendorId: string }
   | { kind: 'executive_module'; module: 'analytics' | 'courier' | 'vendor' | 'customers' | 'notifications' | 'security' }
-  | { kind: 'queue'; queue: Queue }
+  | { kind: 'queue'; queue: Queue | 'MISSING_COURIER' }
   | { kind: 'catalog'; view: 'stock' | 'low_stock' | 'out_of_stock' | 'reviews' | 'drafts'; productId?: string; variantId?: string }
   | { kind: 'inbox'; inquiryId?: string; supportTicketId?: string; channel?: 'customer' | 'vendor' }
   | { kind: 'cart_recovery' }
@@ -41,10 +41,11 @@ export type DashboardDestination =
       status: 'requested' | 'approved' | 'paid';
       vendorId?: string;
       payoutId?: string;
+      reversalId?: string;
       subTab?: 'register' | 'ledger';
     }
   | { kind: 'courier_claim'; claimId?: string; orderNo?: string }
-  | { kind: 'system_alert'; tab?: 'control_center' | 'phase5_readiness'; section?: 'operations' | 'email_logs'; emailLogId?: string }
+  | { kind: 'system_alert'; tab?: 'control_center' | 'phase5_readiness'; section?: 'operations' | 'email_logs' | 'emergency_stop' | 'email_settings'; emailLogId?: string }
   | { kind: 'finance'; view: 'pnl' | 'money_map' | 'expenses' };
 
 export interface DashboardSnapshot {

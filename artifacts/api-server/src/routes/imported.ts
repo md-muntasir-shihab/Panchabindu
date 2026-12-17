@@ -7,6 +7,7 @@ import * as adminAuth from '../../imported/app/api/admin/auth/route';
 import * as passwordReset from '../../imported/app/api/auth/password-reset/route';
 import * as emergency from '../../imported/app/api/admin/emergency/route';
 import * as brandMedia from '../../imported/app/api/admin/brand-media/route';
+import * as brandMediaFile from '../../imported/app/api/brand-media/[filename]/route';
 import * as workspace from '../../imported/app/api/admin/workspace/route';
 import * as smsGateway from '../../imported/app/api/admin/sms-gateway/route';
 import * as smsGatewayDispatch from '../../imported/app/api/admin/sms-gateway/dispatch/route';
@@ -236,7 +237,7 @@ const routes: Array<[string, Record<string, unknown>]> = [
   ['/api/admin/sms-gateway/dispatch', smsGatewayDispatch],
   ['/api/admin/sms-gateway/status', smsGatewayStatus],
   ['/api/admin/sms-gateway', smsGateway],
-  ['/api/admin/emergency', emergency], ['/api/admin/brand-media', brandMedia], ['/api/admin/workspace', workspace],
+  ['/api/admin/emergency', emergency], ['/api/admin/brand-media', brandMedia], ['/api/brand-media/:filename', brandMediaFile], ['/api/admin/workspace', workspace],
   ['/api/admin/system-health', adminSystemHealth], ['/api/admin/analytics', adminAnalytics],
   ['/api/admin/analytics/visibility', adminAnalyticsVisibility],
   ['/api/admin/executive', adminExecutive],

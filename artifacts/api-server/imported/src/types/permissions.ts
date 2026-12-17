@@ -5,12 +5,20 @@
 
 export type SystemRoleSlug =
   | 'super_admin'
+  | 'admin'
+  | 'customer_support'
+  | 'order_manager'
+  | 'finance_manager'
   | 'vendor'
   | 'marketing_manager'
   | 'packaging_manager';
 
 export const APPROVED_SYSTEM_ROLES: readonly SystemRoleSlug[] = [
   'super_admin',
+  'admin',
+  'customer_support',
+  'order_manager',
+  'finance_manager',
   'vendor',
   'marketing_manager',
   'packaging_manager',
@@ -194,11 +202,16 @@ export function sanitizeRecordForRole<T extends Record<string, unknown>>(
     return clone as Partial<T>;
   }
 
-  if (roleSlug === 'super_admin') {
+  if (roleSlug === 'super_admin' || roleSlug === 'admin') {
     return clone as Partial<T>;
   }
 
-  if (roleSlug === 'marketing_manager' || roleSlug === 'packaging_manager') {
+  if (
+    roleSlug === 'marketing_manager' ||
+    roleSlug === 'packaging_manager' ||
+    roleSlug === 'customer_support' ||
+    roleSlug === 'order_manager'
+  ) {
     for (const field of STAFF_COST_AND_PROFIT_HIDDEN_FIELDS) {
       delete clone[field];
     }
@@ -287,6 +300,90 @@ export const DEFAULT_ROLE_MODULE_PERMISSIONS: Record<
     settings_control_center: { read: true, create: true, update: true, delete: true },
     users_security: { read: true, create: true, update: true, delete: true },
     audit_logs: { read: true, create: true, update: true, delete: true },
+  },
+  admin: {
+    today_screen: { read: true, create: true, update: true, delete: false },
+    orders: { read: true, create: true, update: true, delete: false },
+    print_engine: { read: true, create: true, update: true, delete: false },
+    packaging: { read: true, create: true, update: true, delete: false },
+    couriers: { read: true, create: true, update: true, delete: false },
+    vendors: { read: true, create: true, update: true, delete: false },
+    vendor_ledger: { read: true, create: false, update: false, delete: false },
+    payouts: { read: true, create: false, update: false, delete: false },
+    catalog: { read: true, create: true, update: true, delete: false },
+    inventory: { read: true, create: true, update: true, delete: false },
+    finance: { read: true, create: true, update: true, delete: false },
+    expenses: { read: true, create: true, update: true, delete: false },
+    promos: { read: true, create: true, update: true, delete: false },
+    messaging: { read: true, create: true, update: true, delete: false },
+    automation: { read: true, create: false, update: true, delete: false },
+    google_sync: { read: true, create: false, update: false, delete: false },
+    settings_control_center: { read: true, create: false, update: true, delete: false },
+    users_security: { read: true, create: false, update: true, delete: false },
+    audit_logs: { read: true, create: false, update: false, delete: false },
+  },
+  customer_support: {
+    today_screen: { read: true, create: false, update: false, delete: false },
+    orders: { read: true, create: true, update: true, delete: false },
+    print_engine: { read: true, create: true, update: false, delete: false },
+    packaging: { read: true, create: false, update: false, delete: false },
+    couriers: { read: true, create: false, update: false, delete: false },
+    vendors: { read: false, create: false, update: false, delete: false },
+    vendor_ledger: { read: false, create: false, update: false, delete: false },
+    payouts: { read: false, create: false, update: false, delete: false },
+    catalog: { read: true, create: false, update: true, delete: false },
+    inventory: { read: true, create: false, update: false, delete: false },
+    finance: { read: false, create: false, update: false, delete: false },
+    expenses: { read: false, create: false, update: false, delete: false },
+    promos: { read: true, create: false, update: false, delete: false },
+    messaging: { read: true, create: true, update: true, delete: false },
+    automation: { read: false, create: false, update: false, delete: false },
+    google_sync: { read: false, create: false, update: false, delete: false },
+    settings_control_center: { read: false, create: false, update: false, delete: false },
+    users_security: { read: false, create: false, update: false, delete: false },
+    audit_logs: { read: false, create: false, update: false, delete: false },
+  },
+  order_manager: {
+    today_screen: { read: true, create: true, update: true, delete: false },
+    orders: { read: true, create: true, update: true, delete: false },
+    print_engine: { read: true, create: true, update: false, delete: false },
+    packaging: { read: true, create: false, update: true, delete: false },
+    couriers: { read: true, create: true, update: true, delete: false },
+    vendors: { read: false, create: false, update: false, delete: false },
+    vendor_ledger: { read: false, create: false, update: false, delete: false },
+    payouts: { read: false, create: false, update: false, delete: false },
+    catalog: { read: true, create: false, update: false, delete: false },
+    inventory: { read: true, create: false, update: true, delete: false },
+    finance: { read: false, create: false, update: false, delete: false },
+    expenses: { read: false, create: false, update: false, delete: false },
+    promos: { read: true, create: false, update: false, delete: false },
+    messaging: { read: true, create: true, update: false, delete: false },
+    automation: { read: false, create: false, update: false, delete: false },
+    google_sync: { read: false, create: false, update: false, delete: false },
+    settings_control_center: { read: false, create: false, update: false, delete: false },
+    users_security: { read: false, create: false, update: false, delete: false },
+    audit_logs: { read: false, create: false, update: false, delete: false },
+  },
+  finance_manager: {
+    today_screen: { read: true, create: false, update: false, delete: false },
+    orders: { read: true, create: false, update: false, delete: false },
+    print_engine: { read: true, create: false, update: false, delete: false },
+    packaging: { read: false, create: false, update: false, delete: false },
+    couriers: { read: true, create: false, update: false, delete: false },
+    vendors: { read: true, create: false, update: false, delete: false },
+    vendor_ledger: { read: true, create: false, update: false, delete: false },
+    payouts: { read: true, create: false, update: true, delete: false },
+    catalog: { read: true, create: false, update: false, delete: false },
+    inventory: { read: true, create: false, update: false, delete: false },
+    finance: { read: true, create: true, update: true, delete: false },
+    expenses: { read: true, create: true, update: true, delete: false },
+    promos: { read: true, create: false, update: false, delete: false },
+    messaging: { read: false, create: false, update: false, delete: false },
+    automation: { read: false, create: false, update: false, delete: false },
+    google_sync: { read: false, create: false, update: false, delete: false },
+    settings_control_center: { read: false, create: false, update: false, delete: false },
+    users_security: { read: false, create: false, update: false, delete: false },
+    audit_logs: { read: true, create: false, update: false, delete: false },
   },
   vendor: {
     today_screen: { read: true, create: false, update: false, delete: false },

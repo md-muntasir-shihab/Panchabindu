@@ -1,5 +1,5 @@
 import type { StorefrontConfig } from '../storefront/storefront-config';
-import { getStorefrontConfig } from '../storefront/storefront-config';
+import { buildAboutPageDemoPreset, getStorefrontConfig } from '../storefront/storefront-config';
 // src/lib/db/repository.ts
 // Enforces:
 //   - Rule A1/A2: Server-side field hiding (Customer NEVER sees vendor_id, internal_vendor_sku, supplier_cost_poisha, or margin)
@@ -112,11 +112,20 @@ export interface CategoryRecord {
 export interface ProductReviewRecord {
   id: string;
   productId: string;
+  customerId?: string;
+  customerPublicId?: string;
   customerName: string;
   rating: number; // 1..5
   comment: string;
+  evidenceImageUrls?: string[];
+  moderationStatus?: 'approved' | 'pending' | 'hidden';
+  moderatedBy?: string | null;
+  moderatedAt?: string | null;
   isVerifiedPurchase: boolean;
+  purchaseOrderNo?: string;
+  purchasePublicSku?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface InternalVariantRecord {
@@ -283,6 +292,8 @@ export interface CustomerInquiryRecord {
 }
 
 export interface PublicOrderTrackingItemDTO {
+  productId?: string;
+  variantId?: string;
   productNameBn: string;
   productNameEn?: string;
   variantTitleBn: string;
@@ -291,14 +302,21 @@ export interface PublicOrderTrackingItemDTO {
   quantity: number;
   unitSalePricePoisha: Poisha;
   lineSubtotalPoisha: Poisha;
+  itemStatus?: OrderStatus;
+  deliveredAt?: string | null;
+  returnedQty?: number;
+  refundedPoisha?: Poisha;
 }
 
 export interface PublicOrderTrackingDTO {
   orderNo: string;
+  invoiceNo?: string;
+  customerPublicId?: string | null;
   secureTrackingToken: string;
   status: OrderStatus;
   customerName: string;
   customerPhoneMasked: string;
+  recipientPhoneMasked?: string;
   districtNameBn: string;
   upazilaNameBn: string;
   deliveryMethod: DeliveryMethod;
@@ -312,6 +330,11 @@ export interface PublicOrderTrackingDTO {
   totalPayablePoisha: Poisha;
   advancePaidPoisha: Poisha;
   codCollectablePoisha: Poisha;
+  refundAmountPoisha?: Poisha;
+  courierDeductionPoisha?: Poisha;
+  netPaidPoisha?: Poisha;
+  deliveredAt?: string | null;
+  returnPolicyOverrideAt?: string | null;
   createdAt: string;
   items: PublicOrderTrackingItemDTO[];
 }
@@ -1290,24 +1313,16 @@ function getInitialSeedState(): ErpPersistentState {
 
   const defaultInquiries: CustomerInquiryRecord[] = [];
 
-  const defaultAboutContact: AboutContactPageSettings = {
-    titleBn: 'যোগাযোগ ও আমাদের পরিচিতি',
-    titleEn: 'Contact & About Us',
-    subtitleBn: 'বাংলাদেশের তৃণমূল কারিগর ও গ্রাহকদের মাঝে নির্ভরযোগ্য, কিউসি-যাচাইকৃত কনসাইনমেন্ট প্ল্যাটফর্ম।',
-    subtitleEn: 'Reliable, QC-verified consignment platform bridging authentic artisans and valued customers.',
-    storyTitleBn: 'পঞ্চবিন্দু (PANCHABINDU) কীভাবে কাজ করে?',
-    storyTitleEn: 'How PANCHABINDU Works',
-    storyParagraph1Bn: 'পঞ্চবিন্দু একটি আধুনিক মাল্টি-ভেন্ডর কনসাইনমেন্ট কমার্স প্ল্যাটফর্ম। আমরা বাংলাদেশের স্থানীয় তাঁতি, চাষী ও কারিগরদের সাথে সরাসরি কাজ করি। প্রতিটি পণ্য আমাদের নিজস্ব সেন্ট্রাল ওয়্যারহাউসে রিসিভ করে অভিজ্ঞ টিম দ্বারা গুণগত মান (QC) নিশ্চিত করার পর প্যাকেজিং ও ডেলিভারি করা হয়।',
-    storyParagraph1En: 'PANCHABINDU is a transparent consignment commerce platform connecting verified regional artisans with consumers nationwide. Every consignment lot undergoes strict physical quality checks at our central warehouse prior to customer dispatch.',
-    storyParagraph2Bn: 'আমাদের প্রধান লক্ষ্য হলো—ক্রেতা যেন ঘরে বসেই শতভাগ খাঁটি পণ্য পান, এবং প্রান্তিক উৎপাদক যেন তাদের পণ্যের সঠিক ন্যায্যমূল্য ও সঠিক সময়ে পেমেন্ট পান।',
-    storyParagraph2En: 'Our mission is simple: ensure authentic provenance and fair trade for suppliers, while guaranteeing pristine product quality and peace of mind for every customer.',
-    warehouseAddressBn: 'প্লট ১২, রোড ৪/এ, ধানমন্ডি আ/এ, ঢাকা-১২০৯',
-    warehouseAddressEn: 'Plot 12, Road 4/A, Dhanmondi R/A, Dhaka-1209',
-    helplineHoursBn: 'সকাল ৯টা – রাত ১০টা (প্রতিদিন)',
-    helplineHoursEn: '9 AM – 10 PM Everyday',
+  const demoAboutPreset = buildAboutPageDemoPreset();
+  siteSettings.aboutContactPage = demoAboutPreset.aboutContactPage;
+  siteSettings.storefront = {
+    ...getStorefrontConfig(siteSettings),
+    contactAlbumEnabled: demoAboutPreset.contactAlbumEnabled,
+    contactAlbumConfigured: true,
+    contactAlbum: demoAboutPreset.contactAlbum,
+    aboutStorySections: demoAboutPreset.aboutStorySections,
+    contactVendors: demoAboutPreset.contactVendors,
   };
-
-  siteSettings.aboutContactPage = defaultAboutContact;
 
   return {
     siteSettings,

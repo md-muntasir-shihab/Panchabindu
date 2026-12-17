@@ -1493,6 +1493,14 @@ export function executeVendorFulfillmentGroupAction(
   if (activeGroups.length > 0) {
     if (activeGroups.every((g) => g.fulfillmentStatus === 'delivered')) {
       ord.status = 'delivered';
+      const deliveredIso = ord.deliveredAt ?? nowIso;
+      ord.deliveredAt = deliveredIso;
+      for (const line of erp.orderLines) {
+        if (line.orderId === ord.id) {
+          line.itemStatus = 'delivered';
+          line.deliveredAt = line.deliveredAt ?? deliveredIso;
+        }
+      }
       ord.nextBestAction = 'AWAITING_COD_REMITTANCE';
     } else if (
       activeGroups.some((g) => g.fulfillmentStatus === 'delivered') ||
@@ -1777,7 +1785,11 @@ export function executeOrderStateTransition(params: {
     }
     sideEffects.push('STOCK_MOVED_RESERVED_TO_IN_TRANSIT');
   } else if (params.toState === 'delivered') {
+    const deliveredIso = ord.deliveredAt ?? nowIso;
+    ord.deliveredAt = deliveredIso;
     for (const line of orderLines) {
+      line.itemStatus = 'delivered';
+      line.deliveredAt = line.deliveredAt ?? deliveredIso;
       for (const prod of erp.products) {
         const vr = prod.variants.find((v) => v.variantId === line.variantId);
         if (vr) {

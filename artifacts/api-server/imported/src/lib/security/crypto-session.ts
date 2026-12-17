@@ -364,10 +364,12 @@ export interface AdminSessionRecord {
 
 interface PersistedSessionStore {
   rateLimits?: Record<string, { timestamps: number[] }>;
+  nextCustomerPublicId?: number;
   customerPrincipals: CustomerPrincipal[];
   adminSessions: AdminSessionRecord[];
   customerSessions: CustomerSessionRecord[];
   customerOtpChallenges: Record<string, CustomerOtpChallengeRecord>;
+  unifiedOtpChallenges?: Record<string, UnifiedOtpChallengeRecord>;
 }
 
 const SESSION_STORE_PATH = path.join(
@@ -376,6 +378,27 @@ const SESSION_STORE_PATH = path.join(
   'erp-security-sessions.json'
 );
 
+function formatCustomerPublicId(seq: number): string {
+  return `USER-${String(Math.max(1, Math.floor(seq))).padStart(6, '0')}`;
+}
+
+function parseCustomerPublicIdSeq(publicId: string | undefined | null): number {
+  if (!publicId) return 0;
+  const m = /^USER-(\d{6,})$/.exec(publicId.trim());
+  return m ? Number(m[1]) : 0;
+}
+
+function allocateCustomerPublicId(store: PersistedSessionStore): string {
+  let maxExisting = 0;
+  for (const p of store.customerPrincipals) {
+    const seq = parseCustomerPublicIdSeq(p.customerPublicId);
+    if (seq > maxExisting) maxExisting = seq;
+  }
+  const next = Math.max(store.nextCustomerPublicId ?? 1, maxExisting + 1);
+  store.nextCustomerPublicId = next + 1;
+  return formatCustomerPublicId(next);
+}
+
 function readSessionStore(): PersistedSessionStore {
   try {
     const parsed = readLocalJsonStore<PersistedSessionStore>(SESSION_STORE_PATH, {
@@ -383,8 +406,12 @@ function readSessionStore(): PersistedSessionStore {
       objects: ['customerOtpChallenges'],
     });
     if (parsed) {
-      return {
+      const store: PersistedSessionStore = {
         rateLimits: parsed.rateLimits ?? {},
+        nextCustomerPublicId:
+          typeof parsed.nextCustomerPublicId === 'number' && Number.isFinite(parsed.nextCustomerPublicId)
+            ? parsed.nextCustomerPublicId
+            : undefined,
         customerPrincipals: Array.isArray(parsed.customerPrincipals) ? parsed.customerPrincipals : [],
         adminSessions: Array.isArray(parsed.adminSessions)
           ? parsed.adminSessions
@@ -397,16 +424,51 @@ function readSessionStore(): PersistedSessionStore {
           typeof parsed.customerOtpChallenges === 'object'
             ? parsed.customerOtpChallenges
             : {},
+        unifiedOtpChallenges:
+          parsed.unifiedOtpChallenges && typeof parsed.unifiedOtpChallenges === 'object'
+            ? parsed.unifiedOtpChallenges
+            : {},
       };
+      // Backfill permanent USER-xxxxxx IDs for any legacy customer principals on first read
+      let migrated = false;
+      const nowIso = new Date().toISOString();
+      for (const p of store.customerPrincipals) {
+        if (!p.customerPublicId || !/^USER-\d{6,}$/.test(p.customerPublicId)) {
+          p.customerPublicId = allocateCustomerPublicId(store);
+          migrated = true;
+        }
+        if (typeof p.fullName !== 'string') {
+          p.fullName = '';
+          migrated = true;
+        }
+        if (!p.accountStatus) {
+          p.accountStatus = p.isActive ? 'active' : 'suspended';
+          migrated = true;
+        }
+        if (!p.createdAt) {
+          p.createdAt = nowIso;
+          migrated = true;
+        }
+        if (!p.updatedAt) {
+          p.updatedAt = nowIso;
+          migrated = true;
+        }
+      }
+      if (migrated) {
+        writeSessionStore(store);
+      }
+      return store;
     }
   } catch {
     throw new Error('Security session store is unavailable.');
   }
   return {
+    nextCustomerPublicId: 1,
     customerPrincipals: [],
     adminSessions: [],
     customerSessions: [],
     customerOtpChallenges: {},
+    unifiedOtpChallenges: {},
   };
 }
 
@@ -605,6 +667,28 @@ export const CUSTOMER_OTP_TTL_MS = 5 * 60 * 1000; // 5 minutes
 export const CUSTOMER_OTP_MAX_ATTEMPTS = 5;
 export const CUSTOMER_OTP_RESEND_COOLDOWN_MS = 60 * 1000; // 60 seconds
 
+export type UnifiedOtpPurpose =
+  | 'claim_order'
+  | 'password_reset'
+  | '2fa_recovery'
+  | 'admin_phone_edit'
+  | 'email_change';
+
+export interface UnifiedOtpChallengeRecord {
+  purpose: UnifiedOtpPurpose;
+  targetKey: string;
+  customerId?: string;
+  channel: 'sms' | 'email';
+  deliveryStatus: 'SENT_LIVE_SMS' | 'SENT_LIVE_EMAIL' | 'SANDBOX_TEST_ONLY';
+  otpHash: string;
+  saltHex: string;
+  createdAtMs: number;
+  expiresAtMs: number;
+  attempts: number;
+  lockedUntilMs: number | null;
+  metadata?: Record<string, string>;
+}
+
 export interface CustomerOtpChallengeRecord {
   deliveryStatus?: 'SANDBOX_TEST_ONLY' | 'SENT_LIVE_SMS';
   phone: string;
@@ -618,18 +702,39 @@ export interface CustomerOtpChallengeRecord {
 
 export interface CustomerPrincipal {
   customerId: string;
+  customerPublicId?: string;
+  fullName?: string;
   phone: string;
   phoneConfirmationStatus: 'SANDBOX_TEST_ONLY' | 'VERIFIED' | 'UNVERIFIED';
   authMethod?: 'password';
   email?: string | null;
   passwordHash?: string;
   isActive: boolean;
+  accountStatus?: 'active' | 'suspended' | 'blocked';
+  mustChangePassword?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  lastPhoneChangedAt?: string | null;
   totpEnabled?: boolean;
   totpSecretEncrypted?: string;
   pendingTotpSecretEncrypted?: string | null;
   pendingTotpExpiresAt?: string | null;
   lastUsedTotpStep?: number | null;
   backupCodeHashes?: string[];
+}
+
+export interface SanitizedCustomerPrincipalDTO {
+  customerId: string;
+  customerPublicId: string;
+  fullName: string;
+  phone: string;
+  email: string | null;
+  accountStatus: 'active' | 'suspended' | 'blocked';
+  mustChangePassword: boolean;
+  totpEnabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+  lastPhoneChangedAt: string | null;
 }
 
 export interface CustomerSessionRecord {
@@ -836,7 +941,20 @@ export function verifyCustomerPhoneOtp(
   let principal = store.customerPrincipals.find((p) => p.phone === normalizedPhone && p.phoneConfirmationStatus === proof);
   if (principal && !principal.isActive) return { success: false, errorBn: 'অ্যাকাউন্ট নিষ্ক্রিয়।' };
   if (!principal) {
-    principal = { customerId: crypto.randomUUID(), phone: normalizedPhone, phoneConfirmationStatus: proof, isActive: true };
+    const nowIso = new Date(nowMs).toISOString();
+    principal = {
+      customerId: crypto.randomUUID(),
+      customerPublicId: allocateCustomerPublicId(store),
+      fullName: '',
+      phone: normalizedPhone,
+      phoneConfirmationStatus: proof,
+      isActive: true,
+      accountStatus: 'active',
+      mustChangePassword: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      lastPhoneChangedAt: null,
+    };
     store.customerPrincipals.push(principal);
   }
   // Rotate previous sessions for this principal when a fresh OTP is consumed.
@@ -879,7 +997,10 @@ export function verifyCustomerSessionToken(
       found.expiresAt > nowIso
     ) {
       const principal = store.customerPrincipals.find(
-        (p) => p.customerId === found.customerId && p.phone === found.phone && p.isActive
+        (p) =>
+          p.customerId === found.customerId &&
+          p.isActive &&
+          (p.accountStatus ?? 'active') === 'active'
       );
       if (
         principal &&
@@ -889,7 +1010,7 @@ export function verifyCustomerSessionToken(
           !(principal.authMethod === 'password' && principal.passwordHash)
         )
       ) {
-        return found;
+        return { ...found, phone: principal.phone };
       }
     }
   }
@@ -917,25 +1038,78 @@ function issuePasswordSession(store: PersistedSessionStore, principal: CustomerP
     phone: principal.phone, createdAt: new Date(now).toISOString(), expiresAt: new Date(now + CUSTOMER_SESSION_TTL_MS).toISOString(), revokedAt: null };
   store.customerSessions.unshift(session);
   writeSessionStore(store);
-  return { sessionToken: signSessionId(session.sessionId, 'customer'), session, identifier: principal.email || principal.phone };
+  return {
+    sessionToken: signSessionId(session.sessionId, 'customer'),
+    session,
+    identifier: principal.phone || principal.email || principal.customerPublicId || principal.customerId,
+    customerPublicId: principal.customerPublicId ?? '',
+    fullName: principal.fullName ?? '',
+    phone: principal.phone,
+    email: principal.email ?? null,
+    mustChangePassword: Boolean(principal.mustChangePassword),
+  };
 }
 
-export function registerPasswordCustomer(input: { phone?: string; email: string; password: string }) {
-  const email = normalizeEmail(input.email);
-  if (!email) {
-    return { success: false as const, errorBn: 'সঠিক ইমেইল ঠিকানা আবশ্যক — পাসওয়ার্ড রিসেট লিংক এই ঠিকানাতেই যাবে।' };
+export function registerPasswordCustomer(input: {
+  fullName?: string;
+  phone?: string;
+  email?: string | null;
+  password: string;
+}) {
+  const cleanName = (input.fullName ?? '').trim().replace(/\s+/g, ' ');
+  if (cleanName.length < 2 || cleanName.length > 120) {
+    return {
+      success: false as const,
+      statusCode: 400 as const,
+      errorBn: 'আপনার পূর্ণ নাম আবশ্যক (কমপক্ষে ২ অক্ষর)।',
+    };
   }
   const phone = input.phone ? normalizePhone(input.phone) : null;
-  if (input.phone && !phone) {
-    return { success: false as const, errorBn: 'মোবাইল নম্বরটি সঠিক নয় (উদাহরণ: 01711002233)।' };
+  if (!phone) {
+    return {
+      success: false as const,
+      statusCode: 400 as const,
+      errorBn: 'সঠিক ১১ সংখ্যার বাংলাদেশি মোবাইল নম্বর আবশ্যক (উদাহরণ: 01711002233)।',
+    };
+  }
+  const rawEmail = typeof input.email === 'string' ? input.email.trim() : '';
+  const email = rawEmail ? normalizeEmail(rawEmail) : null;
+  if (rawEmail && !email) {
+    return {
+      success: false as const,
+      statusCode: 400 as const,
+      errorBn: 'ইমেইল ঠিকানাটি সঠিক নয়।',
+    };
   }
   const store = readSessionStore();
-  if ((phone && store.customerPrincipals.some(p => p.phone === phone)) ||
-      store.customerPrincipals.some(p => p.email && normalizeEmail(p.email) === email)) {
-    return { success: false as const, errorBn: 'এই নম্বর বা ইমেইল দিয়ে অ্যাকাউন্ট ইতিমধ্যে রয়েছে। লগইন করুন অথবা সহায়তা নিন।' };
+  if (
+    store.customerPrincipals.some((p) => p.phone === phone) ||
+    (email && store.customerPrincipals.some((p) => p.email && normalizeEmail(p.email) === email))
+  ) {
+    return {
+      success: false as const,
+      statusCode: 409 as const,
+      errorBn: 'এই মোবাইল নম্বর বা ইমেইল দিয়ে ইতিমধ্যে একটি অ্যাকাউন্ট রয়েছে। অনুগ্রহ করে লগইন করুন।',
+    };
   }
-  const principal: CustomerPrincipal = { customerId: crypto.randomUUID(), phone: phone || '', email,
-    phoneConfirmationStatus: 'UNVERIFIED', authMethod: 'password', passwordHash: hashPassword(input.password), isActive: true };
+  const nowIso = new Date().toISOString();
+  const customerPublicId = allocateCustomerPublicId(store);
+  const principal: CustomerPrincipal = {
+    customerId: crypto.randomUUID(),
+    customerPublicId,
+    fullName: cleanName,
+    phone,
+    email,
+    phoneConfirmationStatus: 'UNVERIFIED',
+    authMethod: 'password',
+    passwordHash: hashPassword(input.password),
+    isActive: true,
+    accountStatus: 'active',
+    mustChangePassword: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    lastPhoneChangedAt: null,
+  };
   store.customerPrincipals.push(principal);
   return { success: true as const, ...issuePasswordSession(store, principal) };
 }
@@ -1029,8 +1203,20 @@ export function loginPasswordCustomer(
         (phoneKey !== null && p.phone === phoneKey)),
   );
   const valid = verifyPassword(password, principal?.passwordHash ?? CUSTOMER_DUMMY_PASSWORD_HASH);
-  if (!principal || !principal.isActive || !valid) {
+  if (!principal || !valid) {
     return { success: false as const, errorBn: 'নম্বর/ইমেইল বা পাসওয়ার্ড সঠিক নয়।' };
+  }
+  const status = principal.accountStatus ?? (principal.isActive ? 'active' : 'suspended');
+  if (!principal.isActive || status !== 'active') {
+    return {
+      success: false as const,
+      accountBlocked: true as const,
+      accountStatus: status,
+      errorBn:
+        status === 'blocked'
+          ? 'আপনার অ্যাকাউন্টটি ব্লক করা হয়েছে। অনুগ্রহ করে কাস্টমার সাপোর্টে যোগাযোগ করুন।'
+          : 'আপনার অ্যাকাউন্টটি সাময়িকভাবে স্থগিত (Suspended) করা হয়েছে। অনুগ্রহ করে কাস্টমার সাপোর্টে যোগাযোগ করুন।',
+    };
   }
   if (principal.totpEnabled && principal.totpSecretEncrypted) {
     const cleanCode = totpCode?.trim();
@@ -1118,20 +1304,48 @@ export function completeCustomerMfaLogin(challengeToken: string, totpCode: strin
 
 export function getCustomerSessionProfile(
   session: CustomerSessionRecord,
-): { identifier: string; email: string | null; phone: string; totpEnabled: boolean } | null {
+): {
+  customerId: string;
+  customerPublicId: string;
+  fullName: string;
+  identifier: string;
+  email: string | null;
+  phone: string;
+  totpEnabled: boolean;
+  mustChangePassword: boolean;
+  accountStatus: 'active' | 'suspended' | 'blocked';
+} | null {
   const principal = readSessionStore().customerPrincipals.find(
-    (p) => p.customerId === session.customerId && p.isActive,
+    (p) =>
+      p.customerId === session.customerId &&
+      p.isActive &&
+      (p.accountStatus ?? 'active') === 'active',
   );
   if (principal) {
     return {
-      identifier: principal.email || principal.phone,
+      customerId: principal.customerId,
+      customerPublicId: principal.customerPublicId ?? '',
+      fullName: principal.fullName ?? '',
+      identifier: principal.phone || principal.email || principal.customerPublicId || principal.customerId,
       email: principal.email ?? null,
       phone: principal.phone,
       totpEnabled: Boolean(principal.totpEnabled && principal.totpSecretEncrypted),
+      mustChangePassword: Boolean(principal.mustChangePassword),
+      accountStatus: principal.accountStatus ?? 'active',
     };
   }
   if (isAuthBypassEnabled() && session.sessionId === 'bypass-customer-session') {
-    return { identifier: session.phone, email: null, phone: session.phone, totpEnabled: false };
+    return {
+      customerId: session.customerId,
+      customerPublicId: 'USER-000001',
+      fullName: 'ডেমো গ্রাহক',
+      identifier: session.phone,
+      email: null,
+      phone: session.phone,
+      totpEnabled: false,
+      mustChangePassword: false,
+      accountStatus: 'active',
+    };
   }
   return null;
 }
@@ -1201,6 +1415,8 @@ export function changeCustomerPassword(
     }
   }
   principal.passwordHash = hashPassword(newPassword);
+  principal.mustChangePassword = false;
+  principal.updatedAt = new Date().toISOString();
   for (const current of store.customerSessions) if (current.customerId === principal.customerId) current.revokedAt = new Date().toISOString();
   writeSessionStore(store);
   return true;
@@ -1211,9 +1427,26 @@ export function findPasswordCustomerByEmail(email: string): { customerId: string
   const cleanEmail = normalizeEmail(email);
   if (!cleanEmail) return null;
   const principal = readSessionStore().customerPrincipals.find(
-    p => p.authMethod === 'password' && p.isActive && p.email && normalizeEmail(p.email) === cleanEmail
+    p => p.authMethod === 'password' && p.isActive && (p.accountStatus ?? 'active') === 'active' && p.email && normalizeEmail(p.email) === cleanEmail
   );
   return principal ? { customerId: principal.customerId, email: cleanEmail, phone: principal.phone } : null;
+}
+
+export function findPasswordCustomerByPhoneOrEmail(
+  identifier: string,
+): SanitizedCustomerPrincipalDTO | null {
+  const cleanEmail = normalizeEmail(identifier);
+  const cleanPhone = normalizePhone(identifier);
+  if (!cleanEmail && !cleanPhone) return null;
+  const principal = readSessionStore().customerPrincipals.find(
+    (p) =>
+      p.authMethod === 'password' &&
+      p.isActive &&
+      (p.accountStatus ?? 'active') === 'active' &&
+      ((cleanEmail !== null && p.email && normalizeEmail(p.email) === cleanEmail) ||
+        (cleanPhone !== null && p.phone === cleanPhone)),
+  );
+  return principal ? sanitizeCustomerPrincipal(principal) : null;
 }
 
 /** Applies a recovered password after the emailed token was verified; revokes live sessions. */
@@ -1226,12 +1459,425 @@ export function resetCustomerPasswordByEmail(email: string, newPassword: string)
   );
   if (!principal) return false;
   principal.passwordHash = hashPassword(newPassword);
+  principal.mustChangePassword = false;
   const nowIso = new Date().toISOString();
+  principal.updatedAt = nowIso;
   for (const session of store.customerSessions) {
     if (session.customerId === principal.customerId && !session.revokedAt) session.revokedAt = nowIso;
   }
   writeSessionStore(store);
   return true;
+}
+
+export function resetCustomerPasswordById(customerId: string, newPassword: string): boolean {
+  if (!customerId || typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 128) return false;
+  const store = readSessionStore();
+  const principal = store.customerPrincipals.find(
+    (p) => p.customerId === customerId && p.isActive && (p.accountStatus ?? 'active') === 'active',
+  );
+  if (!principal) return false;
+  principal.authMethod = 'password';
+  principal.passwordHash = hashPassword(newPassword);
+  principal.mustChangePassword = false;
+  const nowIso = new Date().toISOString();
+  principal.updatedAt = nowIso;
+  for (const session of store.customerSessions) {
+    if (session.customerId === principal.customerId && !session.revokedAt) session.revokedAt = nowIso;
+  }
+  writeSessionStore(store);
+  return true;
+}
+
+export function updateCustomerEmailVerified(
+  customerId: string,
+  newEmail: string,
+): { success: boolean; errorBn?: string; email?: string } {
+  const cleanEmail = normalizeEmail(newEmail);
+  if (!cleanEmail) {
+    return { success: false, errorBn: 'সঠিক ইমেইল ঠিকানা দিন।' };
+  }
+  const store = readSessionStore();
+  const duplicate = store.customerPrincipals.find(
+    (p) => p.customerId !== customerId && p.email && normalizeEmail(p.email) === cleanEmail,
+  );
+  if (duplicate) {
+    return { success: false, errorBn: 'এই ইমেইলটি ইতিমধ্যে অন্য একটি অ্যাকাউন্টে ব্যবহৃত হচ্ছে।' };
+  }
+  const target = store.customerPrincipals.find((p) => p.customerId === customerId && p.isActive);
+  if (!target) {
+    return { success: false, errorBn: 'অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।' };
+  }
+  target.email = cleanEmail;
+  target.updatedAt = new Date().toISOString();
+  writeSessionStore(store);
+  return { success: true, email: cleanEmail };
+}
+
+function sanitizeCustomerPrincipal(p: CustomerPrincipal): SanitizedCustomerPrincipalDTO {
+  return {
+    customerId: p.customerId,
+    customerPublicId: p.customerPublicId ?? '',
+    fullName: p.fullName ?? '',
+    phone: p.phone,
+    email: p.email ?? null,
+    accountStatus: p.accountStatus ?? (p.isActive ? 'active' : 'suspended'),
+    mustChangePassword: Boolean(p.mustChangePassword),
+    totpEnabled: Boolean(p.totpEnabled && p.totpSecretEncrypted),
+    createdAt: p.createdAt ?? new Date(0).toISOString(),
+    updatedAt: p.updatedAt ?? new Date(0).toISOString(),
+    lastPhoneChangedAt: p.lastPhoneChangedAt ?? null,
+  };
+}
+
+export function listCustomerPrincipals(): SanitizedCustomerPrincipalDTO[] {
+  return readSessionStore().customerPrincipals.map(sanitizeCustomerPrincipal);
+}
+
+export function getCustomerPrincipalById(idOrPublicId: string): SanitizedCustomerPrincipalDTO | null {
+  const clean = (idOrPublicId ?? '').trim();
+  if (!clean) return null;
+  const found = readSessionStore().customerPrincipals.find(
+    (p) => p.customerId === clean || p.customerPublicId === clean,
+  );
+  return found ? sanitizeCustomerPrincipal(found) : null;
+}
+
+export function adminUpdateCustomerIdentity(input: {
+  customerId: string;
+  fullName?: string;
+  phone?: string;
+}): {
+  success: boolean;
+  code?: string;
+  errorBn?: string;
+  conflictingCustomerPublicId?: string;
+  before?: { fullName: string; phone: string };
+  after?: SanitizedCustomerPrincipalDTO;
+} {
+  const store = readSessionStore();
+  const target = store.customerPrincipals.find(
+    (p) => p.customerId === input.customerId || p.customerPublicId === input.customerId,
+  );
+  if (!target) {
+    return { success: false, code: 'NOT_FOUND', errorBn: 'গ্রাহক অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।' };
+  }
+  const before = { fullName: target.fullName ?? '', phone: target.phone };
+
+  let nextName = target.fullName ?? '';
+  if (input.fullName !== undefined) {
+    const cleanName = input.fullName.trim().replace(/\s+/g, ' ');
+    if (cleanName.length < 2 || cleanName.length > 120) {
+      return { success: false, code: 'INVALID_NAME', errorBn: 'সঠিক পূর্ণ নাম দিন (কমপক্ষে ২ অক্ষর)।' };
+    }
+    nextName = cleanName;
+  }
+
+  let nextPhone = target.phone;
+  if (input.phone !== undefined) {
+    const cleanPhone = normalizePhone(input.phone);
+    if (!cleanPhone) {
+      return { success: false, code: 'INVALID_PHONE', errorBn: 'সঠিক ১১ সংখ্যার মোবাইল নম্বর দিন।' };
+    }
+    const conflict = store.customerPrincipals.find(
+      (p) => p.customerId !== target.customerId && p.phone === cleanPhone,
+    );
+    if (conflict) {
+      return {
+        success: false,
+        code: 'PHONE_CONFLICT',
+        conflictingCustomerPublicId: conflict.customerPublicId ?? conflict.customerId,
+        errorBn: `এই মোবাইল নম্বরটি ইতিমধ্যে অন্য একটি অ্যাকাউন্টে (${conflict.customerPublicId}) নিবন্ধিত আছে।`,
+      };
+    }
+    nextPhone = cleanPhone;
+  }
+
+  const nowIso = new Date().toISOString();
+  const phoneChanged = nextPhone !== target.phone;
+  target.fullName = nextName;
+  target.phone = nextPhone;
+  if (phoneChanged) {
+    target.lastPhoneChangedAt = nowIso;
+    target.phoneConfirmationStatus = 'VERIFIED';
+    for (const s of store.customerSessions) {
+      if (s.customerId === target.customerId && !s.revokedAt) {
+        s.phone = nextPhone;
+      }
+    }
+  }
+  target.updatedAt = nowIso;
+  writeSessionStore(store);
+
+  return {
+    success: true,
+    before,
+    after: sanitizeCustomerPrincipal(target),
+  };
+}
+
+export function adminResetCustomerPassword(input: {
+  customerId: string;
+  temporaryPassword: string;
+}): {
+  success: boolean;
+  errorBn?: string;
+  customer?: SanitizedCustomerPrincipalDTO;
+} {
+  if (
+    typeof input.temporaryPassword !== 'string' ||
+    input.temporaryPassword.length < 8 ||
+    input.temporaryPassword.length > 128
+  ) {
+    return { success: false, errorBn: 'অস্থায়ী পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।' };
+  }
+  const store = readSessionStore();
+  const target = store.customerPrincipals.find(
+    (p) => p.customerId === input.customerId || p.customerPublicId === input.customerId,
+  );
+  if (!target) {
+    return { success: false, errorBn: 'গ্রাহক অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।' };
+  }
+  const nowIso = new Date().toISOString();
+  target.authMethod = 'password';
+  target.passwordHash = hashPassword(input.temporaryPassword);
+  target.mustChangePassword = true;
+  target.updatedAt = nowIso;
+  for (const s of store.customerSessions) {
+    if (s.customerId === target.customerId && !s.revokedAt) {
+      s.revokedAt = nowIso;
+    }
+  }
+  writeSessionStore(store);
+  return { success: true, customer: sanitizeCustomerPrincipal(target) };
+}
+
+export function adminSetCustomerAccountStatus(input: {
+  customerId: string;
+  accountStatus: 'active' | 'suspended' | 'blocked';
+}): {
+  success: boolean;
+  errorBn?: string;
+  previousStatus?: 'active' | 'suspended' | 'blocked';
+  customer?: SanitizedCustomerPrincipalDTO;
+} {
+  const store = readSessionStore();
+  const target = store.customerPrincipals.find(
+    (p) => p.customerId === input.customerId || p.customerPublicId === input.customerId,
+  );
+  if (!target) {
+    return { success: false, errorBn: 'গ্রাহক অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।' };
+  }
+  const previousStatus = target.accountStatus ?? (target.isActive ? 'active' : 'suspended');
+  const nowIso = new Date().toISOString();
+  target.accountStatus = input.accountStatus;
+  target.isActive = input.accountStatus === 'active';
+  target.updatedAt = nowIso;
+  if (input.accountStatus !== 'active') {
+    for (const s of store.customerSessions) {
+      if (s.customerId === target.customerId && !s.revokedAt) {
+        s.revokedAt = nowIso;
+      }
+    }
+  }
+  writeSessionStore(store);
+  return { success: true, previousStatus, customer: sanitizeCustomerPrincipal(target) };
+}
+
+export function adminDisableCustomerMfa(input: {
+  customerId: string;
+}): {
+  success: boolean;
+  errorBn?: string;
+  customer?: SanitizedCustomerPrincipalDTO;
+} {
+  const store = readSessionStore();
+  const target = store.customerPrincipals.find(
+    (p) => p.customerId === input.customerId || p.customerPublicId === input.customerId,
+  );
+  if (!target) {
+    return { success: false, errorBn: 'গ্রাহক অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।' };
+  }
+  target.totpEnabled = false;
+  target.totpSecretEncrypted = undefined;
+  target.pendingTotpSecretEncrypted = null;
+  target.pendingTotpExpiresAt = null;
+  target.lastUsedTotpStep = null;
+  target.backupCodeHashes = [];
+  target.updatedAt = new Date().toISOString();
+  writeSessionStore(store);
+  return { success: true, customer: sanitizeCustomerPrincipal(target) };
+}
+
+export function issueUnifiedOtpChallenge(params: {
+  purpose: UnifiedOtpPurpose;
+  targetKey: string;
+  customerId?: string;
+  channel: 'sms' | 'email';
+  deliveryStatus: 'SENT_LIVE_SMS' | 'SENT_LIVE_EMAIL' | 'SANDBOX_TEST_ONLY';
+  metadata?: Record<string, string>;
+  nowMs?: number;
+}): {
+  success: boolean;
+  errorBn?: string;
+  otpCode?: string;
+  expiresInSeconds?: number;
+  retryAfterSeconds?: number;
+} {
+  const nowMs = params.nowMs ?? Date.now();
+  const store = readSessionStore();
+  if (!store.unifiedOtpChallenges) store.unifiedOtpChallenges = {};
+  const compositeKey = `${params.purpose}:${params.targetKey}`;
+  const existing = store.unifiedOtpChallenges[compositeKey];
+
+  if (existing) {
+    if (existing.lockedUntilMs && existing.lockedUntilMs > nowMs) {
+      const waitSec = Math.ceil((existing.lockedUntilMs - nowMs) / 1000);
+      return {
+        success: false,
+        retryAfterSeconds: waitSec,
+        errorBn: `অতিরিক্ত ভুল ওটিপি চেষ্টার কারণে সাময়িকভাবে লক করা হয়েছে। ${waitSec} সেকেন্ড পর চেষ্টা করুন।`,
+      };
+    }
+    const elapsedMs = nowMs - existing.createdAtMs;
+    const cooldownMs = process.env.NODE_ENV === 'test' ? 1000 : CUSTOMER_OTP_RESEND_COOLDOWN_MS;
+    if (elapsedMs < cooldownMs) {
+      const retryAfterSeconds = Math.ceil((cooldownMs - elapsedMs) / 1000);
+      return {
+        success: false,
+        retryAfterSeconds,
+        errorBn: `নতুন ওটিপি কোডের জন্য অনুগ্রহ করে ${retryAfterSeconds} সেকেন্ড অপেক্ষা করুন।`,
+      };
+    }
+  }
+
+  let otpNumber = crypto.randomInt(100000, 999999);
+  if (otpNumber === 123456) otpNumber = 654321;
+  const otpCode = String(otpNumber);
+  const saltHex = crypto.randomBytes(16).toString('hex');
+  const otpHash = hashCustomerOtp(otpCode, saltHex);
+
+  store.unifiedOtpChallenges[compositeKey] = {
+    purpose: params.purpose,
+    targetKey: params.targetKey,
+    customerId: params.customerId,
+    channel: params.channel,
+    deliveryStatus: params.deliveryStatus,
+    otpHash,
+    saltHex,
+    createdAtMs: nowMs,
+    expiresAtMs: nowMs + CUSTOMER_OTP_TTL_MS,
+    attempts: 0,
+    lockedUntilMs: null,
+    metadata: params.metadata,
+  };
+  writeSessionStore(store);
+
+  return {
+    success: true,
+    otpCode,
+    expiresInSeconds: Math.floor(CUSTOMER_OTP_TTL_MS / 1000),
+  };
+}
+
+export function verifyUnifiedOtpChallenge(params: {
+  purpose: UnifiedOtpPurpose;
+  targetKey: string;
+  submittedOtp: string;
+  customerId?: string;
+  nowMs?: number;
+}): {
+  valid: boolean;
+  errorBn?: string;
+  metadata?: Record<string, string>;
+} {
+  const cleanOtp = (params.submittedOtp ?? '').trim();
+  if (!/^\d{6}$/.test(cleanOtp)) {
+    return { valid: false, errorBn: 'সঠিক ৬ সংখ্যার ওটিপি কোড দিন।' };
+  }
+  const nowMs = params.nowMs ?? Date.now();
+  const store = readSessionStore();
+  const compositeKey = `${params.purpose}:${params.targetKey}`;
+  const challenge = store.unifiedOtpChallenges?.[compositeKey];
+  if (!challenge) {
+    return { valid: false, errorBn: 'কোনো সক্রিয় ওটিপি পাওয়া যায়নি। আগে নতুন ওটিপি পাঠান।' };
+  }
+  if (params.customerId && challenge.customerId && challenge.customerId !== params.customerId) {
+    return { valid: false, errorBn: 'ওটিপি যাচাই ব্যর্থ হয়েছে।' };
+  }
+  if (challenge.lockedUntilMs && challenge.lockedUntilMs > nowMs) {
+    const waitSec = Math.ceil((challenge.lockedUntilMs - nowMs) / 1000);
+    return {
+      valid: false,
+      errorBn: `অতিরিক্ত ভুল চেষ্টার কারণে ওটিপি যাচাই লক করা হয়েছে (${waitSec} সেকেন্ড পর চেষ্টা করুন)।`,
+    };
+  }
+  if (nowMs > challenge.expiresAtMs) {
+    delete store.unifiedOtpChallenges![compositeKey];
+    writeSessionStore(store);
+    return { valid: false, errorBn: 'ওটিপি কোডের মেয়াদ শেষ হয়ে গেছে। নতুন ওটিপি নিন।' };
+  }
+  const candidateHash = hashCustomerOtp(cleanOtp, challenge.saltHex);
+  let matched: boolean;
+  try {
+    matched = crypto.timingSafeEqual(
+      Buffer.from(challenge.otpHash, 'hex'),
+      Buffer.from(candidateHash, 'hex'),
+    );
+  } catch {
+    matched = false;
+  }
+  if (!matched) {
+    challenge.attempts += 1;
+    if (challenge.attempts >= CUSTOMER_OTP_MAX_ATTEMPTS) {
+      challenge.lockedUntilMs = nowMs + 15 * 60 * 1000;
+    }
+    writeSessionStore(store);
+    return {
+      valid: false,
+      errorBn: `ওটিপি কোড সঠিক নয় (${challenge.attempts}/${CUSTOMER_OTP_MAX_ATTEMPTS})।`,
+    };
+  }
+  const metadata = challenge.metadata;
+  delete store.unifiedOtpChallenges![compositeKey];
+  writeSessionStore(store);
+  return { valid: true, metadata };
+}
+
+export function resolveSessionCookieConfig(req?: Request): {
+  secure: boolean;
+  sameSite: 'none' | 'lax';
+  partitioned: boolean;
+} {
+  const forwardedProto = req?.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  const origin = req?.headers.get('origin')?.trim().toLowerCase();
+  const urlStr = req?.url?.trim().toLowerCase() ?? '';
+  const isHttps =
+    process.env.NODE_ENV === 'production' ||
+    forwardedProto === 'https' ||
+    (origin ? origin.startsWith('https://') : false) ||
+    urlStr.startsWith('https://');
+  return isHttps
+    ? { secure: true, sameSite: 'none', partitioned: true }
+    : { secure: false, sameSite: 'lax', partitioned: false };
+}
+
+export function buildSessionCookieHeader(
+  name: string,
+  value: string,
+  maxAgeSeconds: number,
+  req?: Request,
+): string {
+  const cfg = resolveSessionCookieConfig(req);
+  const parts = [
+    `${name}=${encodeURIComponent(value)}`,
+    'Path=/',
+    `Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`,
+    'HttpOnly',
+    `SameSite=${cfg.sameSite === 'none' ? 'None' : 'Lax'}`,
+  ];
+  if (cfg.secure) parts.push('Secure');
+  if (cfg.partitioned) parts.push('Partitioned');
+  return parts.join('; ');
 }
 
 export function startCustomerMfaSetup(

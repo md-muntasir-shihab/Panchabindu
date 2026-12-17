@@ -148,6 +148,19 @@
 .print-full-address { border-color: #256391; background: #f1f7fb; }
 .print-courier-part .bg-surface { background: #eef6fc; }
 .print-internal-part .bg-surface { background: #fff4df; }
+@media print {
+  .print-slips,
+  .print-a4-sheet {
+    font-family: var(--font-noto-bengali), 'Noto Sans Bengali', var(--font-sans), sans-serif !important;
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+  }
+  .print-customer-part {
+    background: #fafaf7 !important;
+    border: 2px solid #14532d !important;
+    box-shadow: inset 0 0 0 3px #fafaf7, inset 0 0 0 4px #8b5e3c !important;
+  }
+}
 
 /* Checkout is scoped to the storefront; ERP form controls are unaffected. */
 .checkout-page { color: #183127; }
@@ -800,7 +813,7 @@
   }
   30% {
     box-shadow: 0 0 0 3px rgba(22, 131, 74, 0.45);
-    background-color: rgba(22, 131, 74, 0.12);
+    background-color: rgba(22, 131, 74, 0.14);
   }
   75% {
     box-shadow: 0 0 0 2px rgba(22, 131, 74, 0.25);
@@ -811,18 +824,35 @@
     background-color: transparent;
   }
 }
+@keyframes admin-entity-cell-pulse {
+  0% {
+    background-color: rgba(22, 131, 74, 0.22);
+  }
+  70% {
+    background-color: rgba(22, 131, 74, 0.12);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
 .admin-entity-highlight {
   position: relative;
   z-index: 2;
   outline: 2px solid #16834a;
   outline-offset: -2px;
   border-radius: var(--radius-md);
-  animation: admin-entity-pulse 1.85s ease-out both;
+  scroll-margin-top: 96px;
+  animation: admin-entity-pulse 2s ease-out both;
+}
+tr.admin-entity-highlight > td {
+  animation: admin-entity-cell-pulse 2s ease-out both;
 }
 @media (prefers-reduced-motion: reduce) {
-  .admin-entity-highlight {
+  .admin-entity-highlight,
+  tr.admin-entity-highlight > td {
     animation: none;
-    background-color: rgba(22, 131, 74, 0.12);
+    background-color: rgba(22, 131, 74, 0.14);
   }
 }
+
 

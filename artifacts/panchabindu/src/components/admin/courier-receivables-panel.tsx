@@ -534,7 +534,7 @@ export function CourierReceivablesPanel({
   };
 
   return (
-    <div className="space-y-5">
+    <div data-focus-target={focusTargetAttr('section', 'courier-cod')} className="space-y-5">
       {/* Action Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5">

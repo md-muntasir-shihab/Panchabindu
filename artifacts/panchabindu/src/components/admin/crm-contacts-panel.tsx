@@ -33,6 +33,8 @@ import {
   type CustomerAddressSummary,
   type CustomerAZProfile,
 } from './customer-az-profile-view';
+import type { AdminCustomerAccountSummary } from './customer-admin-controls';
+import { focusTargetAttr } from './admin-deep-link';
 
 type CrmSubTab = 'directory' | 'abandoned' | 'blacklist';
 type SegmentFilter = 'all' | 'repeat' | 'high_risk' | 'blacklisted' | 'has_inquiry';
@@ -41,6 +43,9 @@ type SortOption = 'recent' | 'spend_desc' | 'orders_desc' | 'risk_desc';
 export interface CrmContactsPanelProps {
   locale: 'bn' | 'en';
   isSuperAdmin: boolean;
+  actorRole?: string;
+  customerAccounts?: AdminCustomerAccountSummary[];
+  returnWindowHours?: number;
   openPendingCarts?: boolean;
   openPendingCartsNonce?: number;
   customers360: Customer360ProfileDTO[];
@@ -73,6 +78,9 @@ function toNormalizedPhone(raw: string): string {
 export function CrmContactsPanel({
   locale,
   isSuperAdmin,
+  actorRole,
+  customerAccounts = [],
+  returnWindowHours = 24,
   openPendingCarts = false,
   openPendingCartsNonce = 0,
   customers360,
@@ -200,10 +208,31 @@ export function CrmContactsPanel({
         messageLogs: [],
         abandonedCarts: [],
         auditEvents: [],
+        customerPublicId: null,
+        accountStatus: null,
+        registeredAccount: null,
       };
       map.set(key, fresh);
       return fresh;
     };
+
+    // 0. Seed from Registered Customer Accounts (Permanent USER-xxxxxx identity & governance)
+    for (const acc of customerAccounts) {
+      if (!acc.phone) continue;
+      const entry = ensure(acc.phone, acc.fullName, acc.updatedAt || acc.createdAt);
+      if (!entry) continue;
+      entry.name = acc.fullName || entry.name;
+      entry.customerPublicId = acc.customerPublicId;
+      entry.accountStatus = acc.accountStatus;
+      entry.registeredAccount = acc;
+      if (acc.customerId && !entry.customerIds.includes(acc.customerId)) {
+        entry.customerIds.push(acc.customerId);
+      }
+      if (acc.email?.trim()) {
+        const em = acc.email.trim().toLowerCase();
+        if (!entry.emails.includes(em)) entry.emails.push(em);
+      }
+    }
 
     // 1. Seed from Customer 360 aggregates
     for (const c of customers360) {
@@ -428,6 +457,7 @@ export function CrmContactsPanel({
 
     return Array.from(map.values());
   }, [
+    customerAccounts,
     customers360,
     orders,
     inquiries,
@@ -471,6 +501,8 @@ export function CrmContactsPanel({
       return (
         c.name.toLowerCase().includes(q) ||
         c.alternateNames.some((n) => n.toLowerCase().includes(q)) ||
+        (c.customerPublicId?.toLowerCase().includes(q) ?? false) ||
+        c.customerIds.some((id) => id.toLowerCase().includes(q)) ||
         c.displayPhone.toLowerCase().includes(q) ||
         c.emails.some((e) => e.includes(q)) ||
         c.districtNameBn.toLowerCase().includes(q) ||
@@ -705,6 +737,8 @@ export function CrmContactsPanel({
         customer={selectedCustomer}
         locale={locale}
         isSuperAdmin={isSuperAdmin}
+        actorRole={actorRole}
+        returnWindowHours={returnWindowHours}
         busyKey={busyKey}
         feedback={feedback}
         onBack={() => profileOrderNo ? onCloseProfile?.() : setSelectedPhone(null)}
@@ -712,6 +746,7 @@ export function CrmContactsPanel({
         onRecordCartReminder={handleRecordCartReminder}
         onRecoverCart={handleRecoverCart}
         onOpenInquiryInInbox={onOpenInquiryInInbox}
+        onRefreshWorkspace={onRefreshWorkspace}
       />
     );
   }
@@ -875,8 +910,8 @@ export function CrmContactsPanel({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t(
-                  'নাম, ফোন, ইমেইল, জেলা বা অর্ডার নম্বর দিয়ে খুঁজুন...',
-                  'Search by name, phone, email, district, or order no...'
+                  'USER-xxxxxx, নাম, ফোন, ইমেইল, জেলা বা অর্ডার নম্বর দিয়ে খুঁজুন...',
+                  'Search by USER-xxxxxx, name, phone, email, district, or order no...'
                 )}
                 className="w-full min-h-[44px] pl-9 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-base md:text-sm text-ink focus:outline-none focus:border-ink"
               />
@@ -947,6 +982,8 @@ export function CrmContactsPanel({
                 onClick={() =>
                   downloadCsv('crm-contacts.csv', [
                     [
+                      'customerPublicId',
+                      'accountStatus',
                       'name',
                       'maskedPhone',
                       'district',
@@ -959,6 +996,8 @@ export function CrmContactsPanel({
                       'lastOrderNo',
                     ],
                     ...filteredContacts.map((c) => [
+                      c.customerPublicId ?? '',
+                      c.accountStatus ?? 'guest',
                       c.name,
                       c.displayPhone,
                       c.districtNameBn,
@@ -1004,10 +1043,18 @@ export function CrmContactsPanel({
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-sm font-semibold text-ink">{c.name}</span>
-                            {c.isBlacklisted && (
+                            {c.customerPublicId && (
+                              <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-bg border border-border text-ink">
+                                {c.customerPublicId}
+                              </span>
+                            )}
+                            {c.accountStatus === 'suspended' && (
+                              <Badge status="warning">{t('স্থগিত', 'Suspended')}</Badge>
+                            )}
+                            {(c.isBlacklisted || c.accountStatus === 'blocked') && (
                               <Badge status="danger">{t('ব্লকড', 'Blocked')}</Badge>
                             )}
-                            {c.isRepeatCustomer && !c.isBlacklisted && (
+                            {c.isRepeatCustomer && !c.isBlacklisted && c.accountStatus !== 'blocked' && (
                               <Badge status="success">{t('রিপিট', 'Repeat')}</Badge>
                             )}
                           </div>
@@ -1081,7 +1128,17 @@ export function CrmContactsPanel({
                               <span className="text-sm font-semibold text-ink group-hover:underline">
                                 {c.name}
                               </span>
-                              {c.isBlacklisted && (
+                              {c.customerPublicId && (
+                                <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-bg border border-border text-ink">
+                                  {c.customerPublicId}
+                                </span>
+                              )}
+                              {c.accountStatus === 'suspended' && (
+                                <span className="text-[11px] font-semibold text-warning">
+                                  · {t('স্থগিত', 'Suspended')}
+                                </span>
+                              )}
+                              {(c.isBlacklisted || c.accountStatus === 'blocked') && (
                                 <span className="text-[11px] font-semibold text-danger">
                                   · {t('ব্লকড', 'Blocked')}
                                 </span>
@@ -1204,7 +1261,7 @@ export function CrmContactsPanel({
           SUB-TAB 2: ABANDONED CARTS RECOVERY
          ==================================================================== */}
       {subTab === 'abandoned' && (
-        <div className="space-y-3">
+        <div data-focus-target={focusTargetAttr('section', 'crm-abandoned-carts')} className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-border bg-surface p-2 shadow-[var(--shadow-xs)] text-xs">
               {(

@@ -34,6 +34,7 @@ export const WORKSPACE_ACTIONS = {
   execute_customer_refund: ['finance', 'update'], resolve_customer_refund: ['finance', 'update'],
   upsert_product: ['catalog', 'update'], delete_product: ['catalog', 'delete'], upsert_category: ['catalog', 'update'],
   update_inquiry_status: ['messaging', 'update'], update_about_contact_settings: ['settings_control_center', 'update'],
+  update_about_page_cms: ['settings_control_center', 'update'],
   review_manual_bkash: ['finance', 'update'], input_manual_mfs: ['finance', 'create'],
   // এক ধাপে দাবি তৈরি + যাচাই: টাকা যোগ হয়, তাই finance:update দরকার।
   verify_advance: ['finance', 'update'],
@@ -44,12 +45,36 @@ export const WORKSPACE_ACTIONS = {
   update_order_courier_meta: ['orders', 'update'],
   auto_sync_orders_geo: ['orders', 'update'],
   preview_courier_bulk_csv: ['couriers', 'read'],
+  // Customer Identity Governance, 24h Return Override, Refund Settlement & Review Moderation
+  admin_request_customer_phone_otp: ['orders', 'update'],
+  admin_update_customer_identity: ['orders', 'update'],
+  admin_reset_customer_password: ['orders', 'update'],
+  admin_set_customer_status: ['users_security', 'update'],
+  admin_disable_customer_2fa: ['users_security', 'update'],
+  admin_update_return_window_hours: ['settings_control_center', 'update'],
+  admin_set_return_window_override: ['orders', 'update'],
+  admin_settle_return_refund: ['finance', 'update'],
+  admin_moderate_customer_review: ['catalog', 'update'],
 } as const satisfies Record<string, readonly [PermissionModuleKey, PermissionAction]>;
+
+const CUSTOMER_GOVERNANCE_ROLE_GUARDS: Partial<Record<keyof typeof WORKSPACE_ACTIONS, readonly string[]>> = {
+  admin_request_customer_phone_otp: ['super_admin', 'admin', 'customer_support'],
+  admin_update_customer_identity: ['super_admin', 'admin', 'customer_support'],
+  admin_reset_customer_password: ['super_admin', 'admin', 'customer_support'],
+  admin_set_customer_status: ['super_admin', 'admin'],
+  admin_disable_customer_2fa: ['super_admin', 'admin'],
+  admin_update_return_window_hours: ['super_admin', 'admin'],
+  admin_set_return_window_override: ['super_admin', 'admin', 'customer_support', 'order_manager'],
+  admin_settle_return_refund: ['super_admin', 'admin', 'finance_manager'],
+  admin_moderate_customer_review: ['super_admin', 'admin', 'customer_support', 'marketing_manager'],
+};
 
 export function canExecuteWorkspaceAction(ctx: ActorSecurityContext | null, operation: string): boolean {
   if (!canAccessAdminWorkspace(ctx) || !ctx || !Object.hasOwn(WORKSPACE_ACTIONS, operation)) return false;
   if (['create_flash_campaign', 'promote_matured_escrow', 'run_scheduled_job_now', 'sync_courier_tracking', 'simulate_courier_webhook'].includes(operation)) return false;
   if (operation === 'release_order_escrow_early' && ctx.roleSlug !== 'super_admin') return false;
+  const roleGuard = CUSTOMER_GOVERNANCE_ROLE_GUARDS[operation as keyof typeof WORKSPACE_ACTIONS];
+  if (roleGuard && !roleGuard.includes(ctx.roleSlug)) return false;
   const [module, action] = WORKSPACE_ACTIONS[operation as keyof typeof WORKSPACE_ACTIONS];
   // Catalog editing is cost-bearing; a separate field-safe staff editor remains gated.
   // generate_print_slips enforces server-side Part 3 redaction for non-super_admin roles with print_engine:create.

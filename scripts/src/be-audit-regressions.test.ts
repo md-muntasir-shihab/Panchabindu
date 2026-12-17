@@ -441,6 +441,7 @@ test('REG-047: customer change_password requires TOTP when 2FA enabled and verif
   } = await import('../../artifacts/api-server/imported/src/lib/security/crypto-session');
 
   const reg = registerPasswordCustomer({
+    fullName: 'Reg047 Customer',
     email: 'reg047@example.test',
     phone: '01755556666',
     password: 'CustomerPass123',

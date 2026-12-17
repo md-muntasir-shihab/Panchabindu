@@ -14,6 +14,8 @@ const reviewInputSchema = z.object({
   customerPhone: bdPhoneSchema,
   rating: z.number().int().min(1).max(5),
   comment: z.string().trim().min(5, 'রিভিউ কমপক্ষে ৫ অক্ষরের হতে হবে।').max(1000),
+  orderNo: z.string().trim().max(40).optional(),
+  evidenceImageUrls: z.array(z.string().trim().max(500)).max(5).optional(),
 });
 
 async function handlePOST(req: NextRequest) {

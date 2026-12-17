@@ -7,13 +7,15 @@ const account = (cookie: string) => GET(new ApiRequest('http://localhost/api/acc
 const cookieOf = (res: Response) => res.headers.get('set-cookie')!.split(';')[0];
 test('password registration, normalization, sessions, password change and throttling', async () => {
   const pass = 'correct horse battery staple';
-  const registered = await POST(req({ action: 'register', email: 'Test@Example.com', password: pass }));
+  const registered = await POST(req({ action: 'register', fullName: 'Test Buyer', phone: '01711000001', email: 'Test@Example.com', password: pass }));
   assert.equal(registered.status, 200, await registered.clone().text());
   const cookie = cookieOf(registered);
   assert.match(registered.headers.get('set-cookie')!, /HttpOnly/);
   assert.match(registered.headers.get('set-cookie')!, /Max-Age=604800/);
-  assert.equal((await (await account(cookie)).json()).identifier, 'test@example.com');
-  assert.equal((await POST(req({ action: 'register', email: 'test@example.com', password: pass }))).status, 409);
+  const accInfo = await (await account(cookie)).json();
+  assert.equal(accInfo.phone, '01711000001');
+  assert.equal(accInfo.customerEmail, 'test@example.com');
+  assert.equal((await POST(req({ action: 'register', fullName: 'Duplicate Email', phone: '01711000002', email: 'test@example.com', password: pass }))).status, 409);
   assert.equal((await POST(req({ action: 'login', identifier: 'TEST@example.com', password: 'wrong' }))).status, 401);
   const login = await POST(req({ action: 'login', identifier: 'TEST@example.com', password: pass }));
   assert.equal(login.status, 200);
@@ -28,10 +30,10 @@ test('password registration, normalization, sessions, password change and thrott
   const newCookie = cookieOf(newLogin);
   assert.equal((await POST(req({ action: 'logout' }, newCookie))).status, 200);
   assert.equal((await (await account(newCookie)).json()).authenticated, false);
-  // Email is mandatory now (recovery channel); the phone is normalised as before.
-  const phone = await POST(req({ action: 'register', phone: '+880 1712-345678', email: 'phone-owner@example.com', password: pass }));
+  // Full Name + Primary BD Phone + Password are required; Email is optional; phone is normalized.
+  const phone = await POST(req({ action: 'register', fullName: 'Phone Owner', phone: '+880 1712-345678', email: 'phone-owner@example.com', password: pass }));
   assert.equal(phone.status, 200);
-  assert.equal((await POST(req({ action: 'register', phone: '০১৭১২৩৪৫৬৭৮', email: 'phone-owner-2@example.com', password: pass }))).status, 409);
+  assert.equal((await POST(req({ action: 'register', fullName: 'Phone Owner Two', phone: '০১৭১২৩৪৫৬৭৮', email: 'phone-owner-2@example.com', password: pass }))).status, 409);
   assert.equal((await POST(req({ action: 'login', identifier: '01712345678', password: pass }))).status, 200);
   assert.equal((await POST(req({ action: 'request_otp', customerPhone: '01712345678' }))).status, 400);
   for (let i = 0; i < 10; i++) assert.equal((await POST(req({ action: 'login', identifier: 'unknown@example.com', password: 'wrong' }))).status, 401);
@@ -45,8 +47,8 @@ test('email accounts preserve order isolation and can use delivery phone for che
   const { POST: cart } = await import('../../../app/api/cart/abandoned/route');
   const { readErpState, writeErpState } = await import('../db/repository');
   const send = (path: string, body: object, cookie: string) => new ApiRequest(`http://localhost${path}`, { method: 'POST', headers: { origin: 'http://localhost', host: 'localhost', 'content-type': 'application/json', cookie }, body: JSON.stringify(body) });
-  const a = cookieOf(await POST(req({ action: 'register', email: 'audit-a@example.com', password: 'secure password A' })));
-  const b = cookieOf(await POST(req({ action: 'register', email: 'audit-b@example.com', password: 'secure password B' })));
+  const a = cookieOf(await POST(req({ action: 'register', fullName: 'Test Customer', phone: '01788889999', email: 'audit-a@example.com', password: 'secure password A' })));
+  const b = cookieOf(await POST(req({ action: 'register', fullName: 'Audit Customer B', phone: '01788889998', email: 'audit-b@example.com', password: 'secure password B' })));
   const state = readErpState();
   const product = state.products.find(p => p.status === 'active' && p.variants.length)!;
   product.variants[0].stockOnHand = product.variants[0].stockAvailable = 20;
@@ -74,7 +76,9 @@ test('email accounts preserve order isolation and can use delivery phone for che
   const cancelOrderNo = (await cancelOrder.json()).order.orderNo;
   assert.equal((await cancellation(send('/api/orders/cancellation-request', { orderNo: cancelOrderNo, customerPhone: phone, reasonBn: 'Test cancellation' }, a))).status, 200);
   const updated = readErpState();
-  updated.orders.find(o => o.orderNo === order.orderNo)!.status = 'delivered';
+  const targetOrd = updated.orders.find(o => o.orderNo === order.orderNo)!;
+  targetOrd.status = 'delivered';
+  targetOrd.deliveredAt = new Date().toISOString();
   writeErpState(updated);
   assert.equal((await returns(send('/api/orders/return-request', { orderNo: order.orderNo, reasonCode: 'quality_defect', detailsBn: 'Test details here' }, a))).status, 200);
 });
@@ -85,11 +89,11 @@ test('failed registration transaction does not leave an account behind', async (
   const original = fs.readFileSync(file, 'utf8');
   try {
     fs.writeFileSync(file, '{}');
-    const response = await POST(req({ action: 'register', email: 'rollback@example.com', password: 'rollback password' }));
+    const response = await POST(req({ action: 'register', fullName: 'Rollback User', phone: '01788887777', email: 'rollback@example.com', password: 'rollback password' }));
     assert.equal(response.status, 503);
   } finally { fs.writeFileSync(file, original); }
   assert.equal((await POST(req({ action: 'login', identifier: 'rollback@example.com', password: 'rollback password' }))).status, 401);
-  assert.equal((await POST(req({ action: 'register', email: 'rollback@example.com', password: 'rollback password' }))).status, 200);
+  assert.equal((await POST(req({ action: 'register', fullName: 'Rollback User', phone: '01788887777', email: 'rollback@example.com', password: 'rollback password' }))).status, 200);
 });
 
 test('guest checkout requires an unguessable retry key and does not associate orders by phone', async () => {
@@ -123,7 +127,7 @@ test('guest checkout requires an unguessable retry key and does not associate or
   const submission = readErpState().manualBkashSubmissions.find(s => s.trxId === 'AUDIT987654');
   assert.equal(submission?.status, 'pending_verification');
   assert.equal(submission?.submittedAmountPoisha, 1234);
-  const registered = await POST(req({ action: 'register', phone, email: 'guest-phone-owner@example.com', password: 'secure guest password' }));
+  const registered = await POST(req({ action: 'register', fullName: 'Guest Phone Owner', phone, email: 'guest-phone-owner@example.com', password: 'secure guest password' }));
   assert.equal(registered.status, 200);
   assert.equal((await (await account(cookieOf(registered))).json()).orders.some((o: { orderNo: string }) => o.orderNo === order.orderNo), false);
   assert.equal((await (await account(cookieOf(registered))).json()).deliveryProfile, null);

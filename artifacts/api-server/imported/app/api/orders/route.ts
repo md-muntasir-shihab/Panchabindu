@@ -116,12 +116,9 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json({ success: false, errorBn: 'নিরাপদ অর্ডার কী প্রয়োজন। পেজটি রিফ্রেশ করুন।' }, { status: 400 });
     }
 
-    if (session?.phone && session.sessionId !== 'bypass-customer-session' && parsed.data.customerPhone !== session.phone) {
-      return NextResponse.json(
-        { success: false, errorBn: 'অর্ডারের ফোন নম্বরটি লগইন করা অ্যাকাউন্টের সঙ্গে মিলতে হবে।' },
-        { status: 403 }
-      );
-    }
+    // Logged-in customers may place orders for alternate delivery recipients
+    // (family, office, gift). Ownership is bound to immutable session.customerId
+    // inside createStorefrontOrder while preserving the entered delivery phone.
 
     // The customer's declared advance is only a claim until an operator verifies
     // the TrxID. It must still travel through: dropping it made the recorded

@@ -75,6 +75,8 @@ export interface CustomerReturnRequestInput {
   reasonCode: CustomerReturnReasonCode;
   detailsBn: string;
   proofReferenceUrl?: string;
+  selectedItems?: Array<{ variantId: string; quantity: number }>;
+  evidenceImageUrls?: string[];
 }
 
 export interface CustomerReturnRequestResult {
@@ -84,10 +86,13 @@ export interface CustomerReturnRequestResult {
     | 'UNAUTHORIZED_OWNERSHIP'
     | 'ORDER_NOT_DELIVERED'
     | 'ALREADY_RETURNED'
+    | 'RETURN_WINDOW_EXPIRED'
+    | 'INVALID_ITEMS'
     | 'INVALID_REASON';
   errorBn?: string;
   orderNo?: string;
   newStatus?: string;
+  returnWindowHours?: number;
   returnPolicySummaryBn?: string;
 }
 
@@ -341,6 +346,53 @@ export function submitCustomerReturnRequest(
     };
   }
 
+  // Enforce configurable return window (default 24h) measured from canonical deliveredAt, unless admin override is granted
+  const returnWindowHours = Math.max(1, Math.min(720, state.siteSettings.returnWindowHours ?? 24));
+  const deliveredMs = order.deliveredAt ? Date.parse(order.deliveredAt) : NaN;
+  if (
+    Number.isFinite(deliveredMs) &&
+    !order.returnPolicyOverrideAt &&
+    Date.now() - deliveredMs > returnWindowHours * 3600 * 1000
+  ) {
+    return {
+      success: false,
+      code: 'RETURN_WINDOW_EXPIRED',
+      returnWindowHours,
+      errorBn: `রিটার্ন আবেদনের সময়সীমা (${returnWindowHours} ঘণ্টা) অতিক্রম হয়েছে। বিশেষ সহায়তার জন্য কাস্টমার সাপোর্টে যোগাযোগ করুন।`,
+    };
+  }
+
+  // Validate partial return items against actual order lines if provided
+  const orderLines = state.orderLines.filter((l) => l.orderId === order.id);
+  let validatedSelectedItems: Array<{ variantId: string; quantity: number; publicSku: string; productNameBn: string }> | undefined;
+  if (input.selectedItems && input.selectedItems.length > 0) {
+    validatedSelectedItems = [];
+    for (const sel of input.selectedItems) {
+      const line = orderLines.find((l) => l.variantId === sel.variantId);
+      const qty = Math.round(sel.quantity);
+      if (!line || !Number.isFinite(qty) || qty < 1 || qty > line.quantity) {
+        return {
+          success: false,
+          code: 'INVALID_ITEMS',
+          errorBn: 'রিটার্নের জন্য নির্বাচিত পণ্য বা পরিমাণ অর্ডারের সাথে মিলছে না।',
+        };
+      }
+      validatedSelectedItems.push({
+        variantId: line.variantId,
+        quantity: qty,
+        publicSku: line.publicSku,
+        productNameBn: line.productNameBn,
+      });
+    }
+  }
+
+  const safeEvidenceUrls = Array.isArray(input.evidenceImageUrls)
+    ? input.evidenceImageUrls
+        .map((u) => (typeof u === 'string' ? u.trim() : ''))
+        .filter((u) => /^https?:\/\//i.test(u))
+        .slice(0, 5)
+    : undefined;
+
   const orderStatusBeforeReturnRequest = order.status;
   order.status = 'return_initiated';
   order.nextBestAction = 'PROCESS_PENDING_RETURN';
@@ -349,11 +401,15 @@ export function submitCustomerReturnRequest(
       reasonCode: string;
       detailsBn: string;
       requestedAt: string;
+      selectedItems?: Array<{ variantId: string; quantity: number; publicSku: string; productNameBn: string }>;
+      evidenceImageUrls?: string[];
     };
   }).customerReturnRequest = {
     reasonCode: input.reasonCode,
     detailsBn: (input.detailsBn ?? '').trim().slice(0, 1000),
     requestedAt: new Date().toISOString(),
+    ...(validatedSelectedItems ? { selectedItems: validatedSelectedItems } : {}),
+    ...(safeEvidenceUrls && safeEvidenceUrls.length > 0 ? { evidenceImageUrls: safeEvidenceUrls } : {}),
   };
   writeErpState(state);
   queueOrderStatusSmsIfEnabled({ orderNo: order.orderNo, previousStatus: orderStatusBeforeReturnRequest, nextStatus: order.status, eventId: `customer-return-${order.orderNo}` });
@@ -362,8 +418,8 @@ export function submitCustomerReturnRequest(
     success: true,
     orderNo: order.orderNo,
     newStatus: 'return_initiated',
-    returnPolicySummaryBn:
-      'আপনার রিটার্ন আবেদন গৃহীত হয়েছে (স্ট্যাটাস: Return Initiated)। আমাদের ওয়্যারহাউস কিউসি টিম ৭ দিনের রিটার্ন পলিসি অনুযায়ী পণ্য যাচাই করে রিফান্ড/এক্সচেঞ্জ সম্পন্ন করবে।',
+    returnWindowHours,
+    returnPolicySummaryBn: `আপনার রিটার্ন আবেদন গৃহীত হয়েছে (স্ট্যাটাস: Return Initiated)। আমাদের ওয়্যারহাউস কিউসি টিম ${returnWindowHours} ঘণ্টার রিটার্ন পলিসি অনুযায়ী পণ্য যাচাই করে রিফান্ড/এক্সচেঞ্জ সম্পন্ন করবে।`,
   };
 }
 

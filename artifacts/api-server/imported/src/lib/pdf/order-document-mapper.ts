@@ -180,6 +180,7 @@ export function mapSlipToCustomerInvoiceInput(
   const itemImages = options.itemImages ?? [];
   return {
     orderNo: slip.orderNo,
+    ...(slip.invoiceNo ? { invoiceNo: slip.invoiceNo } : {}),
     createdAtIso: slip.createdAt,
     orderStatusBn: slip.orderStatusBn,
     branding: {
@@ -190,8 +191,10 @@ export function mapSlipToCustomerInvoiceInput(
       senderAddressBn: slip.senderAddressBn ?? '',
     },
     customer: {
+      ...(slip.customerPublicId ? { customerPublicId: slip.customerPublicId } : {}),
       name: slip.customerName,
       phone: slip.customerPhone,
+      ...(slip.recipientPhone ? { recipientPhone: slip.recipientPhone } : {}),
       alternatePhone: options.design.showField.customerAlternatePhone ? slip.customerAlternatePhone : undefined,
       email: options.design.showField.customerEmail ? slip.customerEmail : undefined,
       mobileCarrier: options.design.showField.customerCarrier ? slip.customerMobileCarrier : undefined,
@@ -220,6 +223,16 @@ export function mapSlipToCustomerInvoiceInput(
       totalPayablePoisha: slip.totalPayablePoisha,
       advancePaidPoisha: slip.advancePaidPoisha,
       codCollectablePoisha: slip.codCollectablePoisha,
+      ...(typeof slip.refundAmountPoisha === 'number' && slip.refundAmountPoisha > 0
+        ? { refundAmountPoisha: slip.refundAmountPoisha }
+        : {}),
+      ...(typeof slip.courierDeductionPoisha === 'number' && slip.courierDeductionPoisha > 0
+        ? { courierDeductionPoisha: slip.courierDeductionPoisha }
+        : {}),
+      ...(typeof slip.netPaidPoisha === 'number' &&
+      ((slip.refundAmountPoisha ?? 0) > 0 || (slip.courierDeductionPoisha ?? 0) > 0)
+        ? { netPaidPoisha: slip.netPaidPoisha }
+        : {}),
       promoCode: slip.promoCode ?? null,
     },
     payment: {

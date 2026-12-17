@@ -831,6 +831,7 @@ export function OrdersGridMinimal({
       </div>
 
       {/* 4. Empty State OR Minimalist Orders List / Table */}
+      <div data-focus-target={focusTargetAttr('section', 'orders-queue')}>
       {filteredOrders.length === 0 ? (
         <div className="py-12 px-4 text-center border border-border rounded-[var(--radius-md)] bg-bg">
           <p className="text-sm font-medium text-ink">
@@ -1578,6 +1579,7 @@ export function OrdersGridMinimal({
           </div>
         </>
       )}
+      </div>
     </section>
   );
 }

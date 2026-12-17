@@ -1,6 +1,6 @@
 import { parseTakaStringToPoisha } from '@/src/lib/money';
-import { getStorefrontConfig, storefrontContentSchema, safeStoreUrl } from '@/src/lib/storefront/storefront-config';
-import { updateStorefrontContent } from '@/src/lib/admin/storefront-settings-service';
+import { aboutPageCmsPayloadSchema, getStorefrontConfig, storefrontContentSchema, safeStoreUrl } from '@/src/lib/storefront/storefront-config';
+import { updateAboutPageCms, updateStorefrontContent } from '@/src/lib/admin/storefront-settings-service';
 import {
   getNotificationEmailSettings,
   getRecentNotificationEmailLogs,
@@ -148,6 +148,18 @@ import {
 } from '@/src/types/permissions';
 import { listVendorRequests } from '@/src/lib/vendor/vendor-request-store';
 import { listKycRecords } from '@/src/lib/vendor/vendor-kyc';
+import {
+  adminDisableCustomerMfaWithAudit,
+  adminModerateCustomerReview,
+  adminRequestCustomerPhoneEditOtp,
+  adminResetCustomerPasswordWithAudit,
+  adminSetCustomerStatusWithAudit,
+  adminSetOrderReturnWindowOverride,
+  adminSettleOrderReturnRefund,
+  adminUpdateCustomerIdentityWithOtp,
+  adminUpdateReturnWindowHours,
+  listAdminCustomerAccounts,
+} from '@/src/lib/admin/customer-admin-service';
 
 async function handleGET(req: NextRequest) {
   // CRITICAL SECURITY FIX (Phase 1): NEVER default to 'usr-super-admin' when token is missing or invalid!
@@ -347,6 +359,9 @@ async function handleGET(req: NextRequest) {
     // Customer Inquiries & About/Contact Page Content
     inquiries: isSuperAdmin ? erpState.inquiries ?? [] : [],
     aboutContactPage: erpState.siteSettings.aboutContactPage,
+    // Customer Governance & Return Window Policy
+    customerAccounts: listAdminCustomerAccounts(ctx),
+    returnWindowHours: erpState.siteSettings.returnWindowHours ?? 24,
   });
 }
 
@@ -995,6 +1010,10 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     content: storefrontContentSchema,
   }),
   z.object({
+    operation: z.literal('update_about_page_cms'),
+    content: aboutPageCmsPayloadSchema,
+  }),
+  z.object({
     operation: z.literal('update_branding_thresholds'),
     patch: z.object({
       brandNameBn: z.string().optional(),
@@ -1564,6 +1583,70 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     forceIncludeFlagged: z.boolean().optional(),
     orderNosFilter: z.array(z.string().min(1)).optional(),
   }),
+  // Customer Identity Governance, 24h Return Override, Refund Settlement & Review Moderation
+  z.object({
+    operation: z.literal('admin_request_customer_phone_otp'),
+    customerId: z.string().trim().min(1).max(80),
+    newPhone: z.string().trim().min(8).max(30),
+  }),
+  z.object({
+    operation: z.literal('admin_update_customer_identity'),
+    customerId: z.string().trim().min(1).max(80),
+    fullName: z.string().trim().min(2).max(120).optional(),
+    phone: z.string().trim().min(8).max(30).optional(),
+    otpCode: z.string().trim().min(4).max(10).optional(),
+    reasonBn: z.string().trim().min(3).max(400),
+  }),
+  z.object({
+    operation: z.literal('admin_reset_customer_password'),
+    customerId: z.string().trim().min(1).max(80),
+    temporaryPassword: z.string().min(8).max(128),
+    reasonBn: z.string().trim().min(3).max(400),
+  }),
+  z.object({
+    operation: z.literal('admin_set_customer_status'),
+    customerId: z.string().trim().min(1).max(80),
+    accountStatus: z.enum(['active', 'suspended', 'blocked']),
+    reasonBn: z.string().trim().min(3).max(400),
+  }),
+  z.object({
+    operation: z.literal('admin_disable_customer_2fa'),
+    customerId: z.string().trim().min(1).max(80),
+    reasonBn: z.string().trim().min(3).max(400),
+  }),
+  z.object({
+    operation: z.literal('admin_update_return_window_hours'),
+    returnWindowHours: z.number().int().min(1).max(720),
+  }),
+  z.object({
+    operation: z.literal('admin_set_return_window_override'),
+    orderNo: z.string().trim().min(1).max(60),
+    reasonBn: z.string().trim().min(3).max(400),
+  }),
+  z.object({
+    operation: z.literal('admin_settle_return_refund'),
+    orderNo: z.string().trim().min(1).max(60),
+    refundAmountPoisha: z.number().int().min(0).max(100_000_000),
+    courierDeductionPoisha: z.number().int().min(0).max(10_000_000),
+    reasonBn: z.string().trim().min(3).max(400),
+    lineReturns: z
+      .array(
+        z.object({
+          itemId: z.string().trim().max(80).optional(),
+          variantId: z.string().trim().max(80).optional(),
+          returnedQty: z.number().int().min(1).max(1000),
+          refundedPoisha: z.number().int().min(0).max(100_000_000),
+        }),
+      )
+      .max(100)
+      .optional(),
+  }),
+  z.object({
+    operation: z.literal('admin_moderate_customer_review'),
+    reviewId: z.string().trim().min(1).max(80),
+    moderationStatus: z.enum(['approved', 'hidden', 'pending']),
+    noteBn: z.string().trim().max(400).optional(),
+  }),
 ]);
 
 async function handlePOST(req: NextRequest) {
@@ -2024,6 +2107,11 @@ async function handlePOST(req: NextRequest) {
 
     if (payload.operation === 'update_storefront_content') {
       const res = updateStorefrontContent(ctx, payload.content);
+      return NextResponse.json(res, { status: res.success ? 200 : 400 });
+    }
+
+    if (payload.operation === 'update_about_page_cms') {
+      const res = updateAboutPageCms(ctx, payload.content);
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }
 
@@ -2614,6 +2702,86 @@ async function handlePOST(req: NextRequest) {
     if (payload.operation === 'direct_vendor_payout') {
       const res = adminDirectVendorSettlement(ctx, payload);
       return NextResponse.json(res, { status: res.success ? 201 : 400 });
+    }
+
+    if (payload.operation === 'admin_request_customer_phone_otp') {
+      const res = await adminRequestCustomerPhoneEditOtp(ctx, {
+        customerId: payload.customerId,
+        newPhone: payload.newPhone,
+      });
+      return NextResponse.json(res, { status: res.statusCode });
+    }
+
+    if (payload.operation === 'admin_update_customer_identity') {
+      const res = await adminUpdateCustomerIdentityWithOtp(ctx, {
+        customerId: payload.customerId,
+        fullName: payload.fullName,
+        phone: payload.phone,
+        otpCode: payload.otpCode,
+        reasonBn: payload.reasonBn,
+      });
+      return NextResponse.json(res, { status: res.statusCode });
+    }
+
+    if (payload.operation === 'admin_reset_customer_password') {
+      const res = await adminResetCustomerPasswordWithAudit(ctx, {
+        customerId: payload.customerId,
+        temporaryPassword: payload.temporaryPassword,
+        reasonBn: payload.reasonBn,
+      });
+      return NextResponse.json(res, { status: res.statusCode });
+    }
+
+    if (payload.operation === 'admin_set_customer_status') {
+      const res = await adminSetCustomerStatusWithAudit(ctx, {
+        customerId: payload.customerId,
+        accountStatus: payload.accountStatus,
+        reasonBn: payload.reasonBn,
+      });
+      return NextResponse.json(res, { status: res.statusCode });
+    }
+
+    if (payload.operation === 'admin_disable_customer_2fa') {
+      const res = await adminDisableCustomerMfaWithAudit(ctx, {
+        customerId: payload.customerId,
+        reasonBn: payload.reasonBn,
+      });
+      return NextResponse.json(res, { status: res.statusCode });
+    }
+
+    if (payload.operation === 'admin_update_return_window_hours') {
+      const res = adminUpdateReturnWindowHours(ctx, {
+        returnWindowHours: payload.returnWindowHours,
+      });
+      return NextResponse.json(res, { status: res.statusCode });
+    }
+
+    if (payload.operation === 'admin_set_return_window_override') {
+      const res = adminSetOrderReturnWindowOverride(ctx, {
+        orderNo: payload.orderNo,
+        reasonBn: payload.reasonBn,
+      });
+      return NextResponse.json(res, { status: res.statusCode });
+    }
+
+    if (payload.operation === 'admin_settle_return_refund') {
+      const res = adminSettleOrderReturnRefund(ctx, {
+        orderNo: payload.orderNo,
+        refundAmountPoisha: payload.refundAmountPoisha,
+        courierDeductionPoisha: payload.courierDeductionPoisha,
+        reasonBn: payload.reasonBn,
+        lineReturns: payload.lineReturns,
+      });
+      return NextResponse.json(res, { status: res.statusCode });
+    }
+
+    if (payload.operation === 'admin_moderate_customer_review') {
+      const res = adminModerateCustomerReview(ctx, {
+        reviewId: payload.reviewId,
+        moderationStatus: payload.moderationStatus,
+        noteBn: payload.noteBn,
+      });
+      return NextResponse.json(res, { status: res.statusCode });
     }
 
     return NextResponse.json(

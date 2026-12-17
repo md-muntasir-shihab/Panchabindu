@@ -47,6 +47,21 @@ export async function processCategoryImage(bytes: Uint8Array, name: string, mime
   return { bytes: data, width: info.width, height: info.height, mime: 'image/webp' as const };
 }
 
+/** Editorial gallery, story chapter, and artisan portraits preserve natural framing up to 1600×1200 WebP. */
+export async function processGalleryImage(bytes: Uint8Array, name: string, mime: string) {
+  const precheck = precheckProductImage({ filename: name, declaredMime: mime, sizeBytes: bytes.byteLength, header: bytes.subarray(0, 16) });
+  if (!precheck.ok) throw new Error('INVALID_IMAGE');
+  const image = sharp(bytes, { limitInputPixels: 16_000_000, failOn: 'error' });
+  const metadata = await image.metadata();
+  if (!metadata.width || !metadata.height || metadata.width < 32 || metadata.height < 32 || (metadata.pages ?? 1) !== 1) throw new Error('INVALID_IMAGE_DIMENSIONS');
+  const { data, info } = await image.rotate()
+    .flatten({ background: '#f6f4ee' })
+    .resize(1600, 1200, { fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: 86 })
+    .toBuffer({ resolveWithObject: true });
+  return { bytes: data, width: info.width, height: info.height, mime: 'image/webp' as const };
+}
+
 /** Remove symmetric near-black letterbox bars only when both edges have clear bands.
  * The deliberately conservative check avoids treating normal dark photos as bars. */
 async function heroLetterboxCrop(oriented: ReturnType<typeof sharp>, width: number, height: number) {

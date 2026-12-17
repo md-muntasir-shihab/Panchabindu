@@ -118,6 +118,7 @@ export interface PrintTemplateConfig {
 /** Customer-Safe Part 1 (Invoice) & Part 2 (Courier Box Sticker) DTO — ZERO Vendor/Cost Leak! */
 export interface CustomerSafeSlipPartDTO {
   orderNo: string;
+  invoiceNo?: string;
   createdAt: string;
   senderBrandNameBn: string;
   senderBrandNameEn: string;
@@ -126,7 +127,9 @@ export interface CustomerSafeSlipPartDTO {
   senderPostCode?: string;
   customerName: string;
   customerPhone: string;
+  recipientPhone?: string;
   customerId?: string | null;
+  customerPublicId?: string;
   customerEmail?: string;
   customerAlternatePhone?: string;
   customerMobileCarrier?: string;
@@ -167,6 +170,9 @@ export interface CustomerSafeSlipPartDTO {
   totalPayablePoisha: Poisha;
   advancePaidPoisha: Poisha;
   codCollectablePoisha: Poisha;
+  refundAmountPoisha?: Poisha;
+  courierDeductionPoisha?: Poisha;
+  netPaidPoisha?: Poisha;
   items: Array<{
     productNameBn: string;
     variantTitleBn: string;
@@ -1366,6 +1372,7 @@ export function generateOrderPrintSlips(
         : courierLabelFromConfig || ord.courierProvider.toUpperCase();
     const customerAndCourierPart: CustomerSafeSlipPartDTO = {
       orderNo: ord.orderNo,
+      ...(ord.invoiceNo ? { invoiceNo: ord.invoiceNo } : {}),
       createdAt: ord.createdAt,
       orderStatusBn: ORDER_STATUS_BN_MAP[ord.status] ?? ord.status,
       senderBrandNameBn: syncedSenderBrandBn,
@@ -1374,11 +1381,17 @@ export function generateOrderPrintSlips(
       senderAddressBn: syncedSenderAddressBn,
       senderPostCode: erpState.siteSettings.courierSenderPostCode || '',
       customerId: ord.customerId ?? null,
+      ...(ord.customerPublicId ? { customerPublicId: ord.customerPublicId } : {}),
       customerName: ord.customerName,
       customerPhone:
         ctx.roleSlug === 'vendor' && ctx.maskCustomerPiiForVendor
           ? `${ord.customerPhone.slice(0, 3)}****${ord.customerPhone.slice(-3)}`
           : ord.customerPhone,
+      ...(ord.recipientPhone &&
+      ord.recipientPhone !== ord.customerPhone &&
+      !(ctx.roleSlug === 'vendor' && ctx.maskCustomerPiiForVendor)
+        ? { recipientPhone: ord.recipientPhone }
+        : {}),
       customerEmail: ord.customerEmail ?? undefined,
       customerAlternatePhone: customerProfile?.alternatePhone ?? undefined,
       customerMobileCarrier: customerProfile?.mobileCarrier ?? undefined,
@@ -1440,6 +1453,16 @@ export function generateOrderPrintSlips(
       totalPayablePoisha: ord.totalPayablePoisha,
       advancePaidPoisha: ord.advancePaidPoisha,
       codCollectablePoisha: ord.codCollectablePoisha,
+      ...(typeof ord.refundAmountPoisha === 'number' && ord.refundAmountPoisha > 0
+        ? { refundAmountPoisha: ord.refundAmountPoisha }
+        : {}),
+      ...(typeof ord.courierDeductionPoisha === 'number' && ord.courierDeductionPoisha > 0
+        ? { courierDeductionPoisha: ord.courierDeductionPoisha }
+        : {}),
+      ...(typeof ord.netPaidPoisha === 'number' &&
+      ((ord.refundAmountPoisha ?? 0) > 0 || (ord.courierDeductionPoisha ?? 0) > 0)
+        ? { netPaidPoisha: ord.netPaidPoisha }
+        : {}),
       promoCode: (ord as { promoCode?: string | null }).promoCode ?? null,
       items: customerSafeItems,
     };
@@ -3349,6 +3372,14 @@ export function upsertManualCourierParcel(
       }
     } else if (record.status === 'delivered') {
       linkedOrder.status = 'delivered';
+      const deliveredIso = linkedOrder.deliveredAt ?? record.deliveredAt ?? nowIso;
+      linkedOrder.deliveredAt = deliveredIso;
+      for (const line of erpState.orderLines) {
+        if (line.orderId === linkedOrder.id) {
+          line.itemStatus = 'delivered';
+          line.deliveredAt = line.deliveredAt ?? deliveredIso;
+        }
+      }
     } else if (record.status === 'returned') {
       linkedOrder.status = 'returned';
     }
@@ -3617,6 +3648,14 @@ export function recordManualCourierRemittance(
   if (linkedOrder && !isClosedOrder) {
     if (fullyReconciled) linkedOrder.paymentStatus = 'remitted';
     if (linkedOrder.status !== 'delivered') linkedOrder.status = 'delivered';
+    const deliveredIso = linkedOrder.deliveredAt ?? linkedParcel?.deliveredAt ?? settledIso;
+    linkedOrder.deliveredAt = deliveredIso;
+    for (const line of erpState.orderLines) {
+      if (line.orderId === linkedOrder.id) {
+        line.itemStatus = 'delivered';
+        line.deliveredAt = line.deliveredAt ?? deliveredIso;
+      }
+    }
     linkedOrder.nextBestAction = deriveNextBestAction(linkedOrder);
 
     syncLinkedOrderVendorEscrow({

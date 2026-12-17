@@ -1,5 +1,9 @@
 'use client';
 import { StorefrontContentPanel } from './storefront-content-panel';
+import {
+  AboutPageCmsPanel,
+  type PlatformVendorImportOption,
+} from './about-page-cms-panel';
 import './control-center.css';
 import { localizedField } from '@/lib/i18n/ui-text';
 
@@ -31,6 +35,7 @@ import {
   ChevronDown,
   ArrowLeftRight,
   Send,
+  BookOpen,
 } from 'lucide-react';
 import { focusTargetAttr } from './admin-deep-link';
 import type { SiteSettingsRecord } from '@/lib/db/repository';
@@ -116,9 +121,10 @@ export interface SuperAdminControlCenterPanelProps {
   backupSnapshots?: SystemBackupSnapshotMeta[];
   notificationEmail?: NotificationEmailSettingsDTO | null;
   notificationEmailLogs?: NotificationEmailLogDTO[];
+  platformVendors?: PlatformVendorImportOption[];
   onRefreshWorkspace: () => Promise<void>;
   locale?: SupportedLocale;
-  initialSection?: 'storefront' | 'operations';
+  initialSection?: 'storefront' | 'about_cms' | 'operations';
 }
 
 export function SuperAdminControlCenterPanel({
@@ -128,6 +134,7 @@ export function SuperAdminControlCenterPanel({
   backupSnapshots = [],
   notificationEmail = null,
   notificationEmailLogs = [],
+  platformVendors = [],
   onRefreshWorkspace,
   locale = 'en',
   initialSection = 'storefront',
@@ -135,7 +142,7 @@ export function SuperAdminControlCenterPanel({
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
   const [controlSubTab, setControlSubTab] = React.useState<
-    'storefront' | 'operations' | 'vault' | 'jobs_backups'
+    'storefront' | 'about_cms' | 'operations' | 'vault' | 'jobs_backups'
   >(initialSection);
   const [ownerAlertsConfigured, setOwnerAlertsConfigured] = React.useState(false);
   const [creatingSnapshot, setCreatingSnapshot] = React.useState(false);
@@ -143,24 +150,6 @@ export function SuperAdminControlCenterPanel({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
-
-  // Contact Page Content Editor State
-  const aboutContact = siteSettings.aboutContactPage;
-  const [aboutTitleBn, setAboutTitleBn] = React.useState(aboutContact?.titleBn ?? 'যোগাযোগ ও আমাদের পরিচিতি');
-  const [aboutTitleEn, setAboutTitleEn] = React.useState(aboutContact?.titleEn ?? 'Contact & About Us');
-  const [aboutSubtitleBn, setAboutSubtitleBn] = React.useState(aboutContact?.subtitleBn ?? 'বাংলাদেশের তৃণমূল কারিগর ও গ্রাহকদের মাঝে নির্ভরযোগ্য, কিউসি-যাচাইকৃত কনসাইনমেন্ট প্ল্যাটফর্ম।');
-  const [aboutSubtitleEn, setAboutSubtitleEn] = React.useState(aboutContact?.subtitleEn ?? 'Reliable, QC-verified consignment platform bridging authentic artisans and valued customers.');
-  const [storyTitleBn, setStoryTitleBn] = React.useState(aboutContact?.storyTitleBn ?? 'পঞ্চবিন্দু (PANCHABINDU) কীভাবে কাজ করে?');
-  const [storyTitleEn, setStoryTitleEn] = React.useState(aboutContact?.storyTitleEn ?? 'How PANCHABINDU Works');
-  const [storyP1Bn, setStoryP1Bn] = React.useState(aboutContact?.storyParagraph1Bn ?? 'পঞ্চবিন্দু একটি আধুনিক মাল্টি-ভেন্ডর কনসাইনমেন্ট কমার্স প্ল্যাটফর্ম। আমরা বাংলাদেশের স্থানীয় তাঁতি, চাষী ও কারিগরদের সাথে সরাসরি কাজ করি। প্রতিটি পণ্য আমাদের নিজস্ব সেন্ট্রাল ওয়্যারহাউসে রিসিভ করে অভিজ্ঞ টিম দ্বারা গুণগত মান (QC) নিশ্চিত করার পর প্যাকেজিং ও ডেলিভারি করা হয়।');
-  const [storyP1En, setStoryP1En] = React.useState(aboutContact?.storyParagraph1En ?? 'PANCHABINDU is a transparent consignment commerce platform connecting verified regional artisans with consumers nationwide.');
-  const [storyP2Bn, setStoryP2Bn] = React.useState(aboutContact?.storyParagraph2Bn ?? 'আমাদের প্রধান লক্ষ্য হলো—ক্রেতা যেন ঘরে বসেই শতভাগ খাঁটি পণ্য পান, এবং প্রান্তিক উৎপাদক যেন তাদের পণ্যের সঠিক ন্যায্যমূল্য ও সঠিক সময়ে পেমেন্ট পান।');
-  const [storyP2En, setStoryP2En] = React.useState(aboutContact?.storyParagraph2En ?? 'Our mission is simple: ensure authentic provenance and fair trade for suppliers, while guaranteeing pristine product quality and peace of mind for every customer.');
-  const [warehouseAddressBn, setWarehouseAddressBn] = React.useState(aboutContact?.warehouseAddressBn ?? 'প্লট ১২, রোড ৪/এ, ধানমন্ডি আ/এ, ঢাকা-১২০৯');
-  const [warehouseAddressEn, setWarehouseAddressEn] = React.useState(aboutContact?.warehouseAddressEn ?? 'Plot 12, Road 4/A, Dhanmondi R/A, Dhaka-1209');
-  const [helplineHoursBn, setHelplineHoursBn] = React.useState(aboutContact?.helplineHoursBn ?? 'সকাল ৯টা – রাত ১০টা (প্রতিদিন)');
-  const [helplineHoursEn, setHelplineHoursEn] = React.useState(aboutContact?.helplineHoursEn ?? '9 AM – 10 PM Everyday');
-  const [savingAboutPage, setSavingAboutPage] = React.useState(false);
 
   // Branding, Thresholds & Courier Dispatch Defaults State
   const [bkashManualNumber, setBkashManualNumber] = React.useState(
@@ -252,56 +241,6 @@ export function SuperAdminControlCenterPanel({
   const [savingCred, setSavingCred] = React.useState(false);
   const [credentialAction, setCredentialAction] = React.useState<'save' | 'revoke' | null>(null);
 
-  const handleSaveAboutPage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingAboutPage(true);
-    setFeedback(null);
-    try {
-      const res = await fetch('/api/admin/workspace', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          operation: 'update_about_contact_settings',
-          patch: {
-            titleBn: aboutTitleBn,
-            titleEn: aboutTitleEn,
-            subtitleBn: aboutSubtitleBn,
-            subtitleEn: aboutSubtitleEn,
-            storyTitleBn,
-            storyTitleEn,
-            storyParagraph1Bn: storyP1Bn,
-            storyParagraph1En: storyP1En,
-            storyParagraph2Bn: storyP2Bn,
-            storyParagraph2En: storyP2En,
-            warehouseAddressBn,
-            warehouseAddressEn,
-            helplineHoursBn,
-            helplineHoursEn,
-          },
-        }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setFeedback({
-          type: 'success',
-          text: 'কন্টাক্ট ও আমাদের পরিচিতি পেজের তথ্য সফলভাবে সংরক্ষিত হয়েছে।',
-        });
-        await onRefreshWorkspace();
-      } else {
-        setFeedback({
-          type: 'error',
-          text: data.errorBn || 'সংরক্ষণ করতে সমস্যা হয়েছে।',
-        });
-      }
-    } catch {
-      setFeedback({
-        type: 'error',
-        text: t('সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে। আবার চেষ্টা করুন।', 'Failed to reach server. Please try again.'),
-      });
-    } finally {
-      setSavingAboutPage(false);
-    }
-  };
 
   const handleSaveBranding = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -786,22 +725,28 @@ export function SuperAdminControlCenterPanel({
               labelEn: '1. Store Design & Content',
             },
             {
+              key: 'about_cms' as const,
+              icon: BookOpen,
+              labelBn: '২. আমাদের পরিচিতি, ছবি ও ভেন্ডর',
+              labelEn: '2. About Page, Gallery & Vendors',
+            },
+            {
               key: 'operations' as const,
               icon: Settings,
-              labelBn: '২. ব্র্যান্ডিং, কুরিয়ার ও ইমেইল',
-              labelEn: '2. Branding, Courier & Email',
+              labelBn: '৩. ব্র্যান্ডিং, কুরিয়ার ও ইমেইল',
+              labelEn: '3. Branding, Courier & Email',
             },
             {
               key: 'vault' as const,
               icon: KeyRound,
-              labelBn: `৩. ক্রেডেনশিয়াল ভল্ট (${configuredCredCount}/${maskedCredentials.length})`,
-              labelEn: `3. Credential Vault (${configuredCredCount}/${maskedCredentials.length})`,
+              labelBn: `৪. ক্রেডেনশিয়াল ভল্ট (${configuredCredCount}/${maskedCredentials.length})`,
+              labelEn: `4. Credential Vault (${configuredCredCount}/${maskedCredentials.length})`,
             },
             {
               key: 'jobs_backups' as const,
               icon: Clock3,
-              labelBn: `৪. ক্রন জবস ও ব্যাকআপ (${scheduledJobs.length})`,
-              labelEn: `4. Cron Jobs & Backups (${scheduledJobs.length})`,
+              labelBn: `৫. ক্রন জবস ও ব্যাকআপ (${scheduledJobs.length})`,
+              labelEn: `5. Cron Jobs & Backups (${scheduledJobs.length})`,
             },
           ] as const
         ).map((tab) => {
@@ -825,179 +770,23 @@ export function SuperAdminControlCenterPanel({
         })}
       </div>
 
-      {/* SUB-TAB 1: STORE DESIGN, CONTENT & ABOUT PAGE EDITOR */}
+      {/* SUB-TAB 1: STORE DESIGN & CONTENT */}
       <div hidden={controlSubTab !== 'storefront'}>
-        <div className="space-y-6">
-          <StorefrontContentPanel siteSettings={siteSettings} onRefresh={onRefreshWorkspace} />
+        <StorefrontContentPanel
+          siteSettings={siteSettings}
+          onRefresh={onRefreshWorkspace}
+          onOpenAboutStudio={() => setControlSubTab('about_cms')}
+        />
+      </div>
 
-          <div id="store-about-editor" className="scroll-mt-24"><Card surface="surface" padding="md" className="space-y-4">
-            <div className="border-b border-border pb-3">
-              <h2 className="text-sm font-bold text-ink flex items-center gap-2">
-                <Settings className="w-4 h-4 text-muted" aria-hidden="true" />
-                <span>
-                  {t(
-                    'কন্টাক্ট ও আমাদের পরিচিতি পেজ কনটেন্ট এডিটর',
-                    'Contact & About Us Page Content Editor'
-                  )}
-                </span>
-              </h2>
-              <p className="text-xs text-muted mt-0.5">
-                {t(
-                  'আলাদা পরিচিতি ও যোগাযোগ পেজের মূল লেখা, ঠিকানা ও হেল্পলাইন সময় এখানে সম্পাদনা করুন। এই অংশের আলাদা সেভ বাটন আছে।',
-                  'Edit the main story, address and helpline hours for the separate About and Contact pages. This editor has its own save button.'
-                )}
-              </p>
-            </div>
-
-            <form onSubmit={handleSaveAboutPage} className="space-y-4 text-xs">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <Input
-                  label={t('পেজ টাইটেল (বাংলা) *', 'Page Title (Bangla) *')}
-                  value={aboutTitleBn}
-                  onChange={(e) => setAboutTitleBn(e.target.value)}
-                  required
-                />
-                <Input
-                  label="Page Title (English) *"
-                  value={aboutTitleEn}
-                  onChange={(e) => setAboutTitleEn(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <Input
-                  label={t('পেজ সাবটাইটেল (বাংলা) *', 'Page Subtitle (Bangla) *')}
-                  value={aboutSubtitleBn}
-                  onChange={(e) => setAboutSubtitleBn(e.target.value)}
-                  required
-                />
-                <Input
-                  label="Page Subtitle (English) *"
-                  value={aboutSubtitleEn}
-                  onChange={(e) => setAboutSubtitleEn(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <Input
-                  label={t('গল্প ও দর্শন শিরোনাম (বাংলা) *', 'Story Title (Bangla) *')}
-                  value={storyTitleBn}
-                  onChange={(e) => setStoryTitleBn(e.target.value)}
-                  required
-                />
-                <Input
-                  label="Story Title (English) *"
-                  value={storyTitleEn}
-                  onChange={(e) => setStoryTitleEn(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="brand-story-p1-bn" className="block font-medium text-ink mb-1.5">
-                    {t('আমাদের গল্প প্যারাগ্রাফ ১ (বাংলা) *', 'Our Story Paragraph 1 (Bangla) *')}
-                  </label>
-                  <textarea
-                    id="brand-story-p1-bn"
-                    rows={3}
-                    value={storyP1Bn}
-                    onChange={(e) => setStoryP1Bn(e.target.value)}
-                    required
-                    className="w-full p-2.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink text-base md:text-xs focus:outline-none focus:border-ink"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="brand-story-p1-en" className="block font-medium text-ink mb-1.5">
-                    Our Story Paragraph 1 (English) *
-                  </label>
-                  <textarea
-                    id="brand-story-p1-en"
-                    rows={3}
-                    value={storyP1En}
-                    onChange={(e) => setStoryP1En(e.target.value)}
-                    required
-                    className="w-full p-2.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink text-base md:text-xs focus:outline-none focus:border-ink"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="brand-story-p2-bn" className="block font-medium text-ink mb-1.5">
-                    {t('আমাদের গল্প প্যারাগ্রাফ ২ (বাংলা) *', 'Our Story Paragraph 2 (Bangla) *')}
-                  </label>
-                  <textarea
-                    id="brand-story-p2-bn"
-                    rows={3}
-                    value={storyP2Bn}
-                    onChange={(e) => setStoryP2Bn(e.target.value)}
-                    required
-                    className="w-full p-2.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink text-base md:text-xs focus:outline-none focus:border-ink"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="brand-story-p2-en" className="block font-medium text-ink mb-1.5">
-                    Our Story Paragraph 2 (English) *
-                  </label>
-                  <textarea
-                    id="brand-story-p2-en"
-                    rows={3}
-                    value={storyP2En}
-                    onChange={(e) => setStoryP2En(e.target.value)}
-                    required
-                    className="w-full p-2.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink text-base md:text-xs focus:outline-none focus:border-ink"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <Input
-                  label={t('সেন্ট্রাল ওয়্যারহাউস ঠিকানা (বাংলা) *', 'Central Warehouse Address (Bangla) *')}
-                  value={warehouseAddressBn}
-                  onChange={(e) => setWarehouseAddressBn(e.target.value)}
-                  required
-                />
-                <Input
-                  label="Central Warehouse Address (English) *"
-                  value={warehouseAddressEn}
-                  onChange={(e) => setWarehouseAddressEn(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <Input
-                  label={t('হেল্পলাইন কর্মঘণ্টা (বাংলা) *', 'Helpline Hours (Bangla) *')}
-                  value={helplineHoursBn}
-                  onChange={(e) => setHelplineHoursBn(e.target.value)}
-                  required
-                />
-                <Input
-                  label="Helpline Hours (English) *"
-                  value={helplineHoursEn}
-                  onChange={(e) => setHelplineHoursEn(e.target.value)}
-                  required
-                />
-              </div>
-
-              {feedback && <div role={feedback.type === 'error' ? 'alert' : 'status'} className={`rounded-lg border p-3 text-xs font-medium ${feedback.type === 'error' ? 'border-danger text-danger' : 'border-success text-success'}`}>{feedback.text}</div>}
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                disabled={savingAboutPage} isLoading={savingAboutPage}
-                className="w-full md:w-auto"
-              >
-                {savingAboutPage
-                  ? t('সংরক্ষণ হচ্ছে...', 'Saving...')
-                  : t('পরিচিতি ও যোগাযোগের লেখা সেভ করুন', 'Save About & Contact Content')}
-              </Button>
-            </form>
-          </Card></div>
-        </div>
+      {/* SUB-TAB 2: DEDICATED ABOUT PAGE, GALLERY (MAX 20), HISTORY & VENDORS STUDIO */}
+      <div hidden={controlSubTab !== 'about_cms'}>
+        <AboutPageCmsPanel
+          siteSettings={siteSettings}
+          platformVendors={platformVendors}
+          onRefresh={onRefreshWorkspace}
+          locale={locale}
+        />
       </div>
 
       {/* SUB-TAB 2: BRANDING, COURIER DEFAULTS, THRESHOLDS & EMAIL ALERTS */}
@@ -1187,7 +976,11 @@ export function SuperAdminControlCenterPanel({
 
           <OwnerNotificationsPanel locale={locale} onConfigured={setOwnerAlertsConfigured} />
           {/* Email Channel Routing (Resend & Brevo Primary -> Fallback), API Keys & Detailed Delivery History */}
-          <Card surface="surface" padding="md" className="lg:col-span-6 space-y-4">
+          <div
+            data-focus-target={focusTargetAttr('section', 'email-settings')}
+            className="lg:col-span-6"
+          >
+          <Card surface="surface" padding="md" className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
               <h2 className="text-sm font-bold text-ink flex items-center gap-2">
                 <Mail className="w-4 h-4 text-muted" aria-hidden="true" />
@@ -1690,6 +1483,7 @@ export function SuperAdminControlCenterPanel({
               })()}
             </div>
           </Card>
+          </div>
         </div>
       )}
 

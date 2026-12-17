@@ -8,6 +8,7 @@ export type FocusScope =
   | 'variant'
   | 'vendor'
   | 'payout'
+  | 'reversal'
   | 'lot'
   | 'proposal'
   | 'kyc'
@@ -28,25 +29,40 @@ export function focusTargetAttr(scope: FocusScope, id: string): string {
   return `${scope}:${id}`;
 }
 
+function isElementVisible(el: HTMLElement): boolean {
+  if (!el.isConnected) return false;
+  if (el.getClientRects().length === 0) return false;
+  const style = window.getComputedStyle(el);
+  if (style.display === 'none' || style.visibility === 'hidden') return false;
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 || rect.height > 0;
+}
+
 function findTargetElement(attrValue: string): HTMLElement | null {
   if (typeof document === 'undefined') return null;
   const escaped =
     typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
       ? CSS.escape(attrValue)
       : attrValue.replace(/(["\\])/g, '\\$1');
-  const direct = document.querySelector<HTMLElement>(`[data-focus-target="${escaped}"]`);
-  if (direct) return direct;
-  const nodes = document.querySelectorAll<HTMLElement>('[data-focus-target]');
-  for (const node of nodes) {
-    if (node.dataset.focusTarget === attrValue) return node;
+  const candidates = Array.from(
+    document.querySelectorAll<HTMLElement>(`[data-focus-target="${escaped}"]`)
+  );
+  for (const el of candidates) {
+    if (isElementVisible(el)) return el;
+  }
+  const allNodes = document.querySelectorAll<HTMLElement>('[data-focus-target]');
+  for (const node of allNodes) {
+    if (node.dataset.focusTarget === attrValue && isElementVisible(node)) {
+      return node;
+    }
   }
   return null;
 }
 
 /**
- * Watches a transient FocusHighlight token and, once the matching
+ * Watches a transient FocusHighlight token and, once the matching visible
  * `[data-focus-target="scope:id"]` element mounts in the DOM, smoothly scrolls
- * it to center and applies `.admin-entity-highlight` for ~1.8 seconds.
+ * it into view and applies `.admin-entity-highlight` for ~2 seconds.
  */
 export function useEntityHighlight(
   focus: FocusHighlight | null | undefined,
@@ -57,8 +73,8 @@ export function useEntityHighlight(
     onSettled?: () => void;
   }
 ) {
-  const durationMs = options?.durationMs ?? 1850;
-  const maxWaitMs = options?.maxWaitMs ?? 2400;
+  const durationMs = options?.durationMs ?? 2000;
+  const maxWaitMs = options?.maxWaitMs ?? 4500;
   const onSettledRef = React.useRef(options?.onSettled);
   onSettledRef.current = options?.onSettled;
   const scopesKey = options?.scopes ? options.scopes.join(',') : '';
@@ -75,6 +91,7 @@ export function useEntityHighlight(
     let activeEl: HTMLElement | null = null;
     let clearTimer: number | undefined;
     let pollTimer: number | undefined;
+    let settleScrollTimer: number | undefined;
     let cancelled = false;
 
     const triggerHighlight = (el: HTMLElement) => {
@@ -83,11 +100,27 @@ export function useEntityHighlight(
         typeof window !== 'undefined' &&
         typeof window.matchMedia === 'function' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const scrollBehavior: ScrollBehavior = prefersReducedMotion ? 'auto' : 'smooth';
 
       el.scrollIntoView({
-        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+        behavior: scrollBehavior,
         block: 'center',
+        inline: 'nearest',
       });
+
+      // Re-verify scroll position once any closing drawer releases body scroll lock.
+      settleScrollTimer = window.setTimeout(() => {
+        if (cancelled || !el.isConnected || !isElementVisible(el)) return;
+        const rect = el.getBoundingClientRect();
+        const vh = window.innerHeight || 800;
+        if (rect.top < 64 || rect.bottom > vh - 32) {
+          el.scrollIntoView({
+            behavior: scrollBehavior,
+            block: 'center',
+            inline: 'nearest',
+          });
+        }
+      }, 240);
 
       // Restart animation cleanly if the same target is highlighted twice
       el.classList.remove('admin-entity-highlight');
@@ -112,12 +145,13 @@ export function useEntityHighlight(
       }
     };
 
-    // Slight initial defer lets React commit tab switches and drawer mounts first.
-    pollTimer = window.setTimeout(attempt, 40);
+    // Wait briefly so closing drawers (Vaul scroll lock) and tab transitions settle first.
+    pollTimer = window.setTimeout(attempt, 160);
 
     return () => {
       cancelled = true;
       if (pollTimer !== undefined) window.clearTimeout(pollTimer);
+      if (settleScrollTimer !== undefined) window.clearTimeout(settleScrollTimer);
       if (clearTimer !== undefined) window.clearTimeout(clearTimer);
       activeEl?.classList.remove('admin-entity-highlight');
     };
