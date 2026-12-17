@@ -505,7 +505,6 @@ const PatternWaves = ({
     canvas.style.width = '100%';
     canvas.style.height = '100%';
     canvas.setAttribute('aria-hidden', 'true');
-    container.appendChild(canvas);
 
     const geometry = new Triangle(gl);
     const blank = new Texture(gl);
@@ -620,6 +619,19 @@ const PatternWaves = ({
       })
     });
 
+    // OGL logs a failed link but returns a Program without uniform locations.
+    // Never schedule a draw on that partial program; leave the CSS fallback in place.
+    const programs = [fieldMesh, rippleMesh, markMesh].map(mesh => mesh.program.program);
+    if (programs.some(program => !program || !gl.getProgramParameter(program, gl.LINK_STATUS))) {
+      programs.forEach(program => gl.deleteProgram(program));
+      dispose(fieldTarget);
+      gl.deleteTexture(blank.texture);
+      gl.deleteTexture(atlasTexture.texture);
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return undefined;
+    }
+    container.appendChild(canvas);
+
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     let reducedMotion = motionQuery.matches;
 
@@ -712,11 +724,11 @@ const PatternWaves = ({
 
     const frame = now => {
       raf = 0;
+      if (!alive || document.hidden || !visible || gl.isContextLost()) return;
       if (resizePending) {
         resizePending = false;
         applyResize();
       }
-      if (!alive || document.hidden || !visible) return;
       const s = settingsRef.current;
       const dt = Math.min(0.05, Math.max(1 / 240, (now - last) / 1000));
       last = now;

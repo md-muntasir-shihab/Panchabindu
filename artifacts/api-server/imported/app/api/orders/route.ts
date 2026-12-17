@@ -134,9 +134,10 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json(
         {
           success: false,
+          code: result.code,
           errorBn: result.errorBn ?? 'অর্ডার তৈরি করা সম্ভব হয়নি।',
         },
-        { status: 422 }
+        { status: result.code === 'QUOTE_CHANGED' ? 409 : 422 }
       );
     }
 

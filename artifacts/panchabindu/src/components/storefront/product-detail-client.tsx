@@ -1,5 +1,6 @@
 'use client';
 import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
+import { displayVariant } from '@/lib/storefront/display-variant';
 import { localizedFetch as fetch } from '@/lib/i18n/localized-fetch';
 import { uiText } from '@/lib/i18n/ui-text';
 
@@ -86,7 +87,7 @@ export function ProductDetailClient({
   const toggleWishlist = useWishlistStore((s) => s.toggleWishlist);
 
   const [selectedVariantId, setSelectedVariantId] = React.useState<string>(
-    product.variants[0]?.variantId ?? ''
+    displayVariant(product.variants)?.variantId ?? ''
   );
   const [selectedImageIdx, setSelectedImageIdx] = React.useState(0);
   React.useEffect(() => setSelectedImageIdx(0), [product.productId]);
@@ -118,7 +119,7 @@ export function ProductDetailClient({
 
   const selectedVariant =
     product.variants.find((v) => v.variantId === selectedVariantId) ??
-    product.variants[0];
+    displayVariant(product.variants);
 
   const initialPricePoishaRef = React.useRef<number | undefined>(
     selectedVariant?.salePricePoisha
@@ -464,11 +465,11 @@ export function ProductDetailClient({
                     type="button"
                     onClick={() =>
                       setQuantity((q) =>
-                        Math.min(selectedVariant.stockAvailable, q + 1)
+                        Math.min(selectedVariant.stockAvailable, 100, q + 1)
                       )
                     }
                     disabled={
-                      isOutOfStock || quantity >= selectedVariant.stockAvailable
+                      isOutOfStock || quantity >= Math.min(100, selectedVariant.stockAvailable)
                     }
                     aria-label={uiText("Increase quantity", locale)}
                     className="px-3.5 py-2.5 text-ink hover:bg-surface rounded-r-xl disabled:opacity-40 cursor-pointer"

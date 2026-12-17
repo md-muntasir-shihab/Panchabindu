@@ -1053,7 +1053,7 @@ export function AccountClient({
                 <UserRound className="h-7 w-7 sm:h-9 sm:w-9" strokeWidth={1.7} />
               </div>
 
-              <span className="block font-mono text-[10px] uppercase tracking-[0.12em] text-ink/60 mb-1">
+              <span className="block font-mono text-[10px] uppercase tracking-[0.12em] text-ink/80 mb-1">
                 {locale === 'bn' ? 'গ্রাহক প্রোফাইল' : 'Customer Profile'}
               </span>
 
@@ -1065,7 +1065,7 @@ export function AccountClient({
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 sm:pb-4 border-b border-border text-xs">
                 <span
                   className={`font-mono text-[11px] uppercase tracking-[0.06em] inline-flex items-center gap-1.5 ${
-                    isAuthenticated ? 'text-success' : 'text-ink/60'
+                    isAuthenticated ? 'text-success' : 'text-ink/80'
                   }`}
                 >
                   {isAuthenticated && <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />}
@@ -1094,7 +1094,7 @@ export function AccountClient({
               {/* Clean Contact Summary (ID, Mobile, Email — no repeated address clutter) */}
               <div className="mt-4 space-y-2.5 text-xs text-ink/85">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink/55 shrink-0">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink/80 shrink-0">
                     {locale === 'bn' ? 'আইডি' : 'ID'}
                   </span>
                   <div className="flex items-center gap-1.5 min-w-0">
@@ -1178,7 +1178,7 @@ export function AccountClient({
                   <span className="block font-display text-xl sm:text-2xl font-semibold text-ink tabular-nums leading-none">
                     {verifiedPhone ? formatPaddedStat(customerOrders.length) : '—'}
                   </span>
-                  <span className="block font-mono text-[10px] uppercase tracking-[0.06em] text-ink/55 mt-1.5">
+                  <span className="block font-mono text-[10px] uppercase tracking-[0.06em] text-ink/80 mt-1.5">
                     {locale === 'bn' ? 'অর্ডার' : 'Orders'}
                   </span>
                 </div>
@@ -1187,7 +1187,7 @@ export function AccountClient({
                   <span className="block font-display text-xl sm:text-2xl font-semibold text-ink tabular-nums leading-none">
                     {formatPaddedStat(wishlistedProducts.length)}
                   </span>
-                  <span className="block font-mono text-[10px] uppercase tracking-[0.06em] text-ink/55 mt-1.5">
+                  <span className="block font-mono text-[10px] uppercase tracking-[0.06em] text-ink/80 mt-1.5">
                     {locale === 'bn' ? 'উইশলিস্ট' : 'Wishlist'}
                   </span>
                 </div>
@@ -1196,7 +1196,7 @@ export function AccountClient({
                   <span className="block font-display text-xl sm:text-2xl font-semibold text-ink tabular-nums leading-none">
                     {isAuthenticated ? formatPaddedStat(savedAddresses.length + (deliveryProfile?.streetAddress ? 1 : 0)) : '—'}
                   </span>
-                  <span className="block font-mono text-[10px] uppercase tracking-[0.06em] text-ink/55 mt-1.5">
+                  <span className="block font-mono text-[10px] uppercase tracking-[0.06em] text-ink/80 mt-1.5">
                     {locale === 'bn' ? 'ঠিকানা' : 'Address'}
                   </span>
                 </div>
@@ -1218,7 +1218,7 @@ export function AccountClient({
                 className={`min-h-[44px] inline-flex items-center shrink-0 py-2.5 bg-transparent border-0 font-mono text-xs uppercase tracking-[0.1em] whitespace-nowrap cursor-pointer relative transition-opacity ${
                   activeTab === 'tracking'
                     ? 'opacity-100 text-ink after:content-[""] after:absolute after:bottom-0 after:left-0 after:w-full after:h-[2px] after:bg-accent'
-                    : 'opacity-50 hover:opacity-85 text-ink'
+                    : 'opacity-80 hover:opacity-100 text-ink'
                 }`}
               >
                 {locale === 'bn' ? 'অর্ডার স্ট্যাটাস' : 'Order Status'}
@@ -1231,7 +1231,7 @@ export function AccountClient({
                 className={`min-h-[44px] inline-flex items-center shrink-0 py-2.5 bg-transparent border-0 font-mono text-xs uppercase tracking-[0.1em] whitespace-nowrap cursor-pointer relative transition-opacity ${
                   activeTab === 'orders'
                     ? 'opacity-100 text-ink after:content-[""] after:absolute after:bottom-0 after:left-0 after:w-full after:h-[2px] after:bg-accent'
-                    : 'opacity-50 hover:opacity-85 text-ink'
+                    : 'opacity-80 hover:opacity-100 text-ink'
                 }`}
               >
                 {locale === 'bn'
@@ -1246,7 +1246,7 @@ export function AccountClient({
                 className={`min-h-[44px] inline-flex items-center shrink-0 py-2.5 bg-transparent border-0 font-mono text-xs uppercase tracking-[0.1em] whitespace-nowrap cursor-pointer relative transition-opacity ${
                   activeTab === 'addresses'
                     ? 'opacity-100 text-ink after:content-[""] after:absolute after:bottom-0 after:left-0 after:w-full after:h-[2px] after:bg-accent'
-                    : 'opacity-50 hover:opacity-85 text-ink'
+                    : 'opacity-80 hover:opacity-100 text-ink'
                 }`}
               >
                 {locale === 'bn' ? 'প্রোফাইল ও ঠিকানা' : 'Profile & Addresses'}
@@ -1259,7 +1259,7 @@ export function AccountClient({
                 className={`min-h-[44px] inline-flex items-center shrink-0 py-2.5 bg-transparent border-0 font-mono text-xs uppercase tracking-[0.1em] whitespace-nowrap cursor-pointer relative transition-opacity ${
                   activeTab === 'wishlist'
                     ? 'opacity-100 text-ink after:content-[""] after:absolute after:bottom-0 after:left-0 after:w-full after:h-[2px] after:bg-accent'
-                    : 'opacity-50 hover:opacity-85 text-ink'
+                    : 'opacity-80 hover:opacity-100 text-ink'
                 }`}
               >
                 {wishlistedProducts.length > 0

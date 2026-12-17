@@ -31,6 +31,7 @@ test('checkout quote equals order totals across districts, weights, discounts an
           const before = structuredClone(readErpState());
           const result = getPublicCheckoutData({ districtId, items, promoCode });
           const quote = result.quote!;
+          assert.deepEqual(quote.lines, [{ ...items[0], lineSubtotalPoisha: quote.subtotalPoisha }]);
           assert.deepEqual(readErpState(), before, 'quote must not reserve stock or write orders');
           const delivery = quote.deliveryQuotes.find(q => q.method === method)!;
           const order = createStorefrontOrder({
@@ -45,12 +46,76 @@ test('checkout quote equals order totals across districts, weights, discounts an
           assert.equal(order.order!.deliveryChargePoisha, delivery.finalChargePoisha);
           assert.equal(order.order!.totalPayablePoisha, delivery.totalPayablePoisha);
           assert.equal(order.order!.subtotalPoisha, quote.subtotalPoisha);
+          assert.equal(readErpState().orderLines[0].lineSubtotalPoisha, quote.lines[0].lineSubtotalPoisha);
           assert.equal(quote.hasItemRequiringAdvance, scenario === 'advance');
           assert.equal(delivery.requiredAdvancePoisha, scenario === 'advance' ? delivery.finalChargePoisha + 2468 : 0);
           assert.doesNotMatch(JSON.stringify(result), /supplierCost|supplierProfit|supplierPayable|platformMargin|vendorId|internalVendorSku/);
         }
       }
     }
+  } finally { writeErpState(original); }
+});
+
+test('a price change after quoting requires reconfirmation and leaves no order or reservation', () => {
+  const original = structuredClone(readErpState());
+  try {
+    const state = structuredClone(original);
+    const product = state.products.find(p => p.status === 'active')!;
+    const variant = product.variants[0];
+    variant.stockOnHand = variant.stockAvailable = 5;
+    variant.stockReserved = 0;
+    product.requiresAdvanceCourierCharge = false;
+    writeErpState(state);
+    const items = [{ productId: product.productId, variantId: variant.variantId, quantity: 1 }];
+    const quote = () => getPublicCheckoutData({ districtId: 47, items }).quote!.deliveryQuotes.find(q => q.method === 'courier')!;
+    const order = {
+      idempotencyKey: crypto.randomUUID(), customerName: 'Price fixture', customerPhone: '01700000000',
+      districtId: 47, upazilaId: getUpazilasByDistrict(47)[0].id, streetAddress: 'House 12 Test Road',
+      landmark: 'Test park', source: 'storefront', deliveryMethod: 'courier', paymentMethod: 'cod',
+      advancePaidPoisha: 0, customerNote: '', internalStaffNote: '', items,
+      expectedTotalPoisha: quote().totalPayablePoisha,
+    } as const;
+    variant.platformMarginPoisha += 1500;
+    writeErpState(state);
+    const before = structuredClone(readErpState());
+    assert.notEqual(quote().totalPayablePoisha, order.expectedTotalPoisha);
+    const rejected = createStorefrontOrder(order);
+    assert.equal(rejected.success, false);
+    assert.equal(rejected.code, 'QUOTE_CHANGED');
+    assert.deepEqual(readErpState(), before);
+    const retry = { ...order, expectedTotalPoisha: quote().totalPayablePoisha };
+    const placed = createStorefrontOrder(retry);
+    assert.equal(placed.order?.totalPayablePoisha, retry.expectedTotalPoisha);
+    assert.equal(createStorefrontOrder(retry).order?.orderNo, placed.order?.orderNo);
+    assert.equal(readErpState().orders.length, before.orders.length + 1);
+  } finally { writeErpState(original); }
+});
+
+test('REG-008: a platform-funded discount above the margin is fully recorded on the new lines', () => {
+  const original = structuredClone(readErpState());
+  try {
+    const state = structuredClone(original);
+    const product = state.products.find(p => p.status === 'active')!;
+    const variant = product.variants[0];
+    variant.stockOnHand = variant.stockAvailable = 4;
+    variant.stockReserved = 0;
+    variant.platformMarginPoisha = 300;
+    state.promoCodes.unshift({ code: 'FIXTURE', discountType: 'fixed_poisha', discountValue: 1101,
+      maxDiscountPoisha: null, minOrderSubtotalPoisha: 0, allowedVendorIds: [], isActive: true, expiresAt: null });
+    writeErpState(state);
+    const items = [{ productId: product.productId, variantId: variant.variantId, quantity: 2 }];
+    const placed = createStorefrontOrder({
+      idempotencyKey: crypto.randomUUID(), customerName: 'Discount fixture', customerPhone: '01700000000',
+      districtId: 47, upazilaId: getUpazilasByDistrict(47)[0].id, streetAddress: 'House 12 Test Road',
+      landmark: 'Test park', source: 'storefront', deliveryMethod: 'courier', paymentMethod: 'cod',
+      advancePaidPoisha: 0, customerNote: '', internalStaffNote: '', items, promoCode: 'FIXTURE',
+    });
+    assert.equal(placed.order?.discountPoisha, 1101);
+    const saved = readErpState();
+    const row = saved.orders.find(o => o.orderNo === placed.order?.orderNo)!;
+    const lines = saved.orderLines.filter(line => line.orderId === row.id);
+    assert.equal(lines.reduce((sum, line) => sum + line.lineDiscountPoisha, 0), row.discountPoisha);
+    assert.equal(row.snapTotalSupplierPayablePoisha, 2 * (variant.supplierCostPoisha + variant.supplierProfitPoisha));
   } finally { writeErpState(original); }
 });
 

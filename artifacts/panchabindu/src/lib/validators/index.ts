@@ -101,6 +101,10 @@ export const checkoutDataSchema = z.object({
     accountNumber: z.string(), instructionBn: z.string(), instructionEn: z.string(),
   })),
   quote: z.object({
+    lines: z.array(z.object({
+      productId: z.string().min(1), variantId: z.string().min(1),
+      quantity: z.number().int().positive(), lineSubtotalPoisha: poishaSchema,
+    })).min(1),
     subtotalPoisha: poishaSchema, discountPoisha: poishaSchema,
     totalWeightGrams: z.number().nonnegative(), isInsideDhaka: z.boolean(),
     hasItemRequiringAdvance: z.boolean(),
@@ -109,7 +113,7 @@ export const checkoutDataSchema = z.object({
       finalChargePoisha: poishaSchema, isFreeDeliveryApplied: z.boolean(),
       totalPayablePoisha: poishaSchema, requiredAdvancePoisha: poishaSchema,
     })).length(2),
-  }).nullable(),
+  }).refine(quote => quote.lines.reduce((sum, line) => sum + line.lineSubtotalPoisha, 0) === quote.subtotalPoisha).nullable(),
 });
 export type CheckoutData = z.infer<typeof checkoutDataSchema>;
 

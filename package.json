@@ -91,6 +91,7 @@
     "test:login": "node scripts/src/isolated-domain-tests.mjs login",
     "test:contacts": "node scripts/src/isolated-domain-tests.mjs contacts",
     "test:checkout": "node scripts/src/isolated-domain-tests.mjs checkout",
+    "test:storefront:e2e": "node --test scripts/src/storefront-integration.test.mjs",
     "test:order-management": "tsx --tsconfig artifacts/panchabindu/tsconfig.json --test artifacts/panchabindu/src/lib/admin/order-management.test.ts",
     "test:print:v2": "tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/pdf/bangla-typesetter.test.ts artifacts/api-server/imported/src/lib/pdf/invoice-page1.test.ts artifacts/api-server/imported/src/lib/pdf/internal-report-page2.test.ts artifacts/api-server/imported/src/lib/pdf/order-print-document.test.ts",
     "test:print:page1": "tsx --tsconfig artifacts/api-server/tsconfig.json --test artifacts/api-server/imported/src/lib/pdf/invoice-page1.test.ts",

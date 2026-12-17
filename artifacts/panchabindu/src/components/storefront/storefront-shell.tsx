@@ -1,10 +1,12 @@
 'use client';
 import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
+import { displayVariant } from '@/lib/storefront/display-variant';
 import { getStorefrontConfig, safeStoreUrl } from '@/lib/storefront/storefront-config';
 import { BrandMark } from './brand-mark';
 import PatternWaves from './vendor/react-bits/PatternWaves';
 import './storefront-menu.css';
 import { uiText } from '@/lib/i18n/ui-text';
+import { fetchWithTimeout } from '@/lib/http/fetch-with-timeout';
 
 import { LocalizedText } from '@/components/ui/localized-text';
 
@@ -174,6 +176,7 @@ export function StorefrontShell({
   const [accountMenuOpen, setAccountMenuOpen] = React.useState(false);
   const [accountIdentifier, setAccountIdentifier] = React.useState<string | null>(null);
   const [accountBusy, setAccountBusy] = React.useState(false);
+  const [logoutFailed, setLogoutFailed] = React.useState(false);
 
   const refreshAccountStatus = React.useCallback(async () => {
     try {
@@ -193,6 +196,7 @@ export function StorefrontShell({
   }, []);
 
   const openAccountMenu = React.useCallback(() => {
+    setLogoutFailed(false);
     setIsMobileSearchOpen(false);
     setIsSearchFocused(false);
     setAccountMenuOpen((open) => !open);
@@ -202,25 +206,27 @@ export function StorefrontShell({
   const handleShellLogout = React.useCallback(async () => {
     if (accountBusy) return;
     setAccountBusy(true);
+    setLogoutFailed(false);
     try {
-      await fetch('/api/account/orders', {
+      const response = await fetchWithTimeout('/api/account/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'logout' }),
       });
-    } catch {
-      // Ignore: the menu is reset either way so a stale session cannot trap the shopper.
-    } finally {
+      if (!response.ok || (await response.json())?.success !== true) throw new Error('Logout unconfirmed');
       try {
         window.localStorage.removeItem('bg_recent_orders');
         window.localStorage.removeItem('bg_saved_addresses');
       } catch {
         // ignore storage errors
       }
-      setAccountBusy(false);
       setAccountMenuOpen(false);
       setAccountIdentifier(null);
       window.location.assign('/account');
+    } catch {
+      setLogoutFailed(true);
+    } finally {
+      setAccountBusy(false);
     }
   }, [accountBusy]);
 
@@ -607,7 +613,7 @@ export function StorefrontShell({
                           {matchingProducts.length > 0 ? (
                             <div className="divide-y divide-border">
                               {matchingProducts.map((p) => {
-                                const variant = p.variants[0];
+                                const variant = displayVariant(p.variants);
                                 return (
                                   <Link
                                     key={p.productId}
@@ -776,18 +782,18 @@ export function StorefrontShell({
                 type="button"
                 onClick={toggleLocale}
                 title={uiText("Toggle language", locale)}
-                className="hidden sm:inline-flex min-h-[40px] items-center gap-0.5 rounded-full border border-border/80 bg-surface/70 p-0.5 font-mono text-[11px] tracking-[0.06em] text-ink cursor-pointer whitespace-nowrap shrink-0 transition-colors hover:border-[var(--store-accent)]"
+                className="hidden sm:inline-flex min-h-[44px] items-center gap-0.5 rounded-full border border-border/80 bg-surface/70 p-0.5 font-mono text-[11px] tracking-[0.06em] text-ink cursor-pointer whitespace-nowrap shrink-0 transition-colors hover:border-[var(--store-accent)]"
               >
                 <span
                   className={`inline-flex min-h-[32px] items-center rounded-full px-2.5 transition-colors ${
-                    locale === 'bn' ? 'bg-bg font-bold text-ink shadow-[var(--store-shadow-chrome)]' : 'text-ink/65'
+                    locale === 'bn' ? 'bg-bg font-bold text-ink shadow-[var(--store-shadow-chrome)]' : 'text-ink/80'
                   }`}
                 >
                   <LocalizedText source={"BN"} area="storefront" />
                 </span>
                 <span
                   className={`inline-flex min-h-[32px] items-center rounded-full px-2.5 transition-colors ${
-                    locale === 'en' ? 'bg-bg font-bold text-ink shadow-[var(--store-shadow-chrome)]' : 'text-ink/65'
+                    locale === 'en' ? 'bg-bg font-bold text-ink shadow-[var(--store-shadow-chrome)]' : 'text-ink/80'
                   }`}
                 >
                   <LocalizedText source={"EN"} area="storefront" />
@@ -828,7 +834,7 @@ export function StorefrontShell({
                       aria-label={dict.common.account}
                       className="absolute right-0 top-full z-50 mt-2 w-60 max-w-[calc(100vw-1.75rem)] overflow-hidden rounded-xl border border-border bg-bg shadow-[0_18px_40px_rgba(27,67,50,0.14)]"
                     >
-                      <p className="border-b border-border px-3.5 py-2.5 font-mono text-[10px] uppercase tracking-[0.1em] text-ink/60 break-all">
+                      <p className="border-b border-border px-3.5 py-2.5 font-mono text-[10px] uppercase tracking-[0.1em] text-ink/80 break-all">
                         {accountIdentifier
                           ? accountIdentifier
                           : locale === 'bn'
@@ -845,6 +851,10 @@ export function StorefrontShell({
                         {locale === 'bn' ? 'আমার অ্যাকাউন্ট' : 'My account'}
                       </Link>
                       {accountIdentifier ? (
+                        <>
+                        {logoutFailed && <p role="alert" className="px-3.5 py-2 text-xs text-danger">
+                          {locale === 'bn' ? 'লগ আউট নিশ্চিত করা যায়নি। আবার চেষ্টা করুন।' : 'Could not confirm sign out. Please try again.'}
+                        </p>}
                         <button
                           type="button"
                           role="menuitem"
@@ -855,6 +865,7 @@ export function StorefrontShell({
                           <LogOut className="w-4 h-4" aria-hidden="true" />
                           {locale === 'bn' ? 'লগ আউট' : 'Log out'}
                         </button>
+                        </>
                       ) : (
                         <Link
                           role="menuitem"
@@ -892,7 +903,7 @@ export function StorefrontShell({
                 type="button"
                 onClick={() => setCartOpen(true)}
                 data-fly-target="cart"
-                aria-label={dict.common.cart}
+                aria-expanded={isCartOpen}
                 className="hidden md:inline-flex items-center justify-center gap-1.5 sm:gap-2 min-h-[44px] px-3 sm:px-4 rounded-full bg-[var(--store-accent)] text-white hover:bg-[var(--store-accent-hover)] font-mono text-[11px] uppercase tracking-[0.08em] tabular-nums cursor-pointer transition-colors whitespace-nowrap shrink-0 shadow-[var(--store-shadow-card)]"
               >
                 <ShoppingBag className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
@@ -955,7 +966,7 @@ export function StorefrontShell({
                       {matchingProducts.length > 0 ? (
                         <div className="divide-y divide-border">
                           {matchingProducts.map((p) => {
-                            const variant = p.variants[0];
+                            const variant = displayVariant(p.variants);
                             return (
                               <Link
                                 key={p.productId}
@@ -1012,7 +1023,7 @@ export function StorefrontShell({
                     </>
                   ) : (
                     <div className="space-y-2.5">
-                      <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-ink/60">
+                      <p className="font-mono text-[10px] uppercase tracking-[0.1em] text-ink/80">
                         {locale === 'bn' ? 'জনপ্রিয় অনুসন্ধান' : 'Popular Searches'}
                       </p>
                       <div className="flex flex-wrap gap-2">
@@ -1159,7 +1170,6 @@ export function StorefrontShell({
             data-fly-target="cart"
             data-active={isCartOpen ? 'true' : undefined}
             aria-expanded={isCartOpen}
-            aria-label={dict.common.cart}
             className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-1 text-[10px] font-semibold leading-none cursor-pointer active:scale-95 transition-[color,transform] duration-150 ${isCartOpen ? 'text-[var(--store-accent)]' : 'text-ink/75 hover:text-ink'}`}
           >
             <span className="relative inline-flex">
@@ -1508,14 +1518,14 @@ export function StorefrontShell({
                 <button
                   type="button"
                   onClick={toggleLocale}
-                  aria-label={uiText("Toggle language", locale)}
-                  className="inline-flex min-h-[40px] items-center gap-0.5 rounded-full border border-border bg-bg p-0.5 font-mono text-[11px] tracking-[0.06em] cursor-pointer transition-colors hover:border-[var(--store-accent)]"
+                  title={uiText("Toggle language", locale)}
+                  className="inline-flex min-h-[44px] items-center gap-0.5 rounded-full border border-border bg-bg p-0.5 font-mono text-[11px] tracking-[0.06em] cursor-pointer transition-colors hover:border-[var(--store-accent)]"
                 >
                   <span
                     className={`inline-flex min-h-[32px] items-center rounded-full px-3 transition-colors ${
                       locale === 'bn'
                         ? 'bg-[var(--store-accent)] font-bold text-white'
-                        : 'text-ink/65'
+                        : 'text-ink/80'
                     }`}
                   >
                     BN
@@ -1524,11 +1534,12 @@ export function StorefrontShell({
                     className={`inline-flex min-h-[32px] items-center rounded-full px-3 transition-colors ${
                       locale === 'en'
                         ? 'bg-[var(--store-accent)] font-bold text-white'
-                        : 'text-ink/65'
+                        : 'text-ink/80'
                     }`}
                   >
                     EN
                   </span>
+                  <span className="sr-only"> — {uiText("Toggle language", locale)}</span>
                 </button>
               </div>
 

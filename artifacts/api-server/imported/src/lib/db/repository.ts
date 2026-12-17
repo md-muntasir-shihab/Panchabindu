@@ -1631,7 +1631,13 @@ export function getPublicCheckoutData(input?: {
   return {
     paymentMethods,
     quote: { subtotalPoisha, discountPoisha, totalWeightGrams, isInsideDhaka: rates.isInsideDhaka,
-      hasItemRequiringAdvance, deliveryQuotes },
+      hasItemRequiringAdvance, deliveryQuotes,
+      // Explicit allowlist: pricing snapshots also contain private supplier data.
+      lines: lines.map(({ product, variant, quantity, snapshot }) => ({
+        productId: product.productId, variantId: variant.variantId, quantity,
+        lineSubtotalPoisha: snapshot.lineSubtotalPoisha,
+      })),
+    },
   };
 }
 
@@ -1779,6 +1785,7 @@ export function maskBdPhone(phone: string): string {
  */
 export function createStorefrontOrder(input: CreateOrderInput, customerSessionToken?: string): {
   success: boolean;
+  code?: 'QUOTE_CHANGED';
   errorBn?: string;
   order?: PublicOrderTrackingDTO;
 } {
@@ -1834,7 +1841,7 @@ export function createStorefrontOrder(input: CreateOrderInput, customerSessionTo
     if (dupTrx) {
       return {
         success: false,
-        errorBn: `এই বিকাশ TrxID (${normalizedTrx}) ইতোমধ্যে অর্ডার ${dupTrx.conflictOrderNo}-এ ব্যবহৃত হয়েছে। ডুপ্লিকেট TrxID গ্রহণযোগ্য নয়।`,
+        errorBn: 'এই বিকাশ TrxID ইতোমধ্যে ব্যবহৃত হয়েছে। ডুপ্লিকেট TrxID গ্রহণযোগ্য নয়।',
       };
     }
   }
@@ -1942,6 +1949,7 @@ export function createStorefrontOrder(input: CreateOrderInput, customerSessionTo
 
   // 4. Evaluate Promo Code if provided
   let appliedDiscountPoisha = 0;
+  let eligibleVendorIds: readonly string[] = [];
   if (input.promoCode) {
     const codeUpper = input.promoCode.trim().toUpperCase();
     const rule = state.promoCodes.find((r) => r.code.toUpperCase() === codeUpper);
@@ -1953,6 +1961,7 @@ export function createStorefrontOrder(input: CreateOrderInput, customerSessionTo
       });
       if (promoEval.valid) {
         appliedDiscountPoisha = promoEval.discountPoisha;
+        eligibleVendorIds = rule.allowedVendorIds;
       }
     }
   }
@@ -1987,6 +1996,12 @@ export function createStorefrontOrder(input: CreateOrderInput, customerSessionTo
   const totalPayablePoisha =
     subtotalPoisha - appliedDiscountPoisha + deliveryCalc.finalChargePoisha;
 
+  // Replays have already returned the original order above. Never charge a new
+  // total without a chance to review it, or use a client value in pricing.
+  if (input.expectedTotalPoisha !== undefined && input.expectedTotalPoisha !== totalPayablePoisha) {
+    return { success: false, code: 'QUOTE_CHANGED', errorBn: 'মোট মূল্য পরিবর্তিত হয়েছে। নতুন হিসাব দেখে আবার নিশ্চিত করুন।' };
+  }
+
   // Calculate the requested advance from server-side product settings, just as
   // the checkout quote does. A submitted transaction is not a verified payment.
   const requiredDepositPoisha = resolvedLines.reduce((sum, line) => sum +
@@ -2004,17 +2019,6 @@ export function createStorefrontOrder(input: CreateOrderInput, customerSessionTo
         ? requiredAdvancePoisha
         : totalPayablePoisha
       : 0;
-
-  if (input.paymentMethod !== 'cod' && input.manualPaymentTrxId) {
-    const cleanTrx = normalizeTrxId(input.manualPaymentTrxId);
-    const dupTrx = findDuplicateBkashTrxId(state, cleanTrx);
-    if (dupTrx) {
-      return {
-        success: false,
-        errorBn: `এই বিকাশ TrxID (${cleanTrx}) ইতোমধ্যে অর্ডার ${dupTrx.conflictOrderNo}-এ ব্যবহৃত হয়েছে। ডুপ্লিকেট TrxID গ্রহণযোগ্য নয়।`,
-      };
-    }
-  }
 
   const advancePaidPoisha = 0;
   const codCollectablePoisha = totalPayablePoisha;
@@ -2249,10 +2253,11 @@ function isCustomerPhoneBlacklisted(rawPhone: string): boolean {
   }
 
   let remainingOrderDiscount = appliedDiscountPoisha;
+  const eligible = (vendorId: string) => !eligibleVendorIds.length || eligibleVendorIds.includes(vendorId);
   const newOrderLines: InternalOrderLineRecord[] = resolvedLines.map((l) => {
     const lineSub = l.snapshot.lineSubtotalPoisha;
     const lineGrossMargin = l.snapshot.linePlatformMarginPoisha;
-    const lineDisc = Math.min(remainingOrderDiscount, lineGrossMargin);
+    const lineDisc = eligible(l.product.vendorId) ? Math.min(remainingOrderDiscount, lineGrossMargin) : 0;
     remainingOrderDiscount -= lineDisc;
     return {
       orderId,
@@ -2277,6 +2282,16 @@ function isCustomerPhoneBlacklisted(rawPhone: string): boolean {
       lineNetPlatformMarginPoisha: Math.max(0, lineGrossMargin - lineDisc),
     };
   });
+
+  // Keep the original margin-first allocation. Any remaining platform subsidy
+  // belongs in the sale discount, not in the supplier payable or commission.
+  for (const line of newOrderLines) {
+    if (!remainingOrderDiscount) break;
+    if (!eligible(line.vendorId)) continue;
+    const extra = Math.min(remainingOrderDiscount, line.lineSubtotalPoisha - line.lineDiscountPoisha);
+    line.lineDiscountPoisha += extra;
+    remainingOrderDiscount -= extra;
+  }
 
   state.orders.unshift(newOrderRow);
   state.orderLines.push(...newOrderLines);

@@ -51,6 +51,7 @@ import {
   resolveDirectoryDefaultsForGeo,
 } from '@/lib/geo/bd-address-directory';
 import { formatPoishaToBdt as formatMoney } from '@/lib/money';
+import { productImageUrl, productImageFallback } from '@/lib/storefront/product-image';
 import {
   evaluateAddressQuality,
   normalizeBdPhone,
@@ -232,9 +233,11 @@ export function CheckoutClient({
   }, []);
 
   // Only identifiers and quantities go to the server; stored cart prices are not trusted.
+  const quoteItems = React.useMemo(() => cartItems.map(({ productId, variantId, quantity }) =>
+    ({ productId, variantId, quantity })), [cartItems]);
   const quoteQuery = JSON.stringify({
     districtId,
-    items: cartItems.map(({ productId, variantId, quantity }) => ({ productId, variantId, quantity })),
+    items: quoteItems,
     ...(appliedPromoCode ? { promoCode: appliedPromoCode } : {}),
   });
   const [checkoutResult, setCheckoutResult] = React.useState<{ key: string; data: CheckoutData } | null>(null);
@@ -243,6 +246,10 @@ export function CheckoutClient({
   React.useEffect(() => {
     if (!hasCartItems) return;
     const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setQuoteError(locale === 'bn' ? 'হিসাব পেতে দেরি হচ্ছে। আবার চেষ্টা করুন।' : 'Quote timed out. Please retry.');
+    }, 15_000);
     setQuoteError(null);
     fetch(`/api/page-data?${new URLSearchParams({ pagePath: '/checkout', q: quoteQuery })}`, {
       cache: 'no-store', signal: controller.signal,
@@ -251,6 +258,11 @@ export function CheckoutClient({
       if (!response.ok || !body.success) throw new Error(body.errorBn || 'হিসাব পাওয়া যায়নি।');
       const data = checkoutDataSchema.parse(body.data?.props?.checkout);
       if (!data.quote || !data.paymentMethods.length ||
+          data.quote.lines.length !== quoteItems.length ||
+          data.quote.lines.some((line, index) => {
+            const item = quoteItems[index];
+            return line.productId !== item.productId || line.variantId !== item.variantId || line.quantity !== item.quantity;
+          }) ||
         !data.quote.deliveryQuotes.some(q => q.method === 'courier') ||
         !data.quote.deliveryQuotes.some(q => q.method === 'post_office')) throw new Error('অসম্পূর্ণ চেকআউট তথ্য।');
       if (!controller.signal.aborted) setCheckoutResult({ key: quoteQuery, data });
@@ -258,9 +270,9 @@ export function CheckoutClient({
       if (!controller.signal.aborted) setQuoteError(locale === 'bn'
         ? 'ডেলিভারি ও পেমেন্টের তথ্য পাওয়া যায়নি। আবার চেষ্টা করুন।'
         : 'Delivery and payment information could not be loaded. Please retry.');
-    });
-    return () => controller.abort();
-  }, [quoteQuery, hasCartItems, quoteRetry, locale]);
+    }).finally(() => window.clearTimeout(timeout));
+    return () => { window.clearTimeout(timeout); controller.abort(); };
+  }, [quoteQuery, quoteItems, hasCartItems, quoteRetry, locale]);
 
   const checkoutData = checkoutResult?.data;
   const quote = checkoutData?.quote;
@@ -444,6 +456,7 @@ export function CheckoutClient({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           idempotencyKey,
+          expectedTotalPoisha: totalPayablePoisha,
           customerName: customerName.trim(),
           customerPhone: normalizedPhone,
           customerEmail: customerEmail.trim() || undefined,
@@ -478,11 +491,19 @@ export function CheckoutClient({
 
       const result = (await response.json()) as {
         success: boolean;
+        code?: string;
         errorBn?: string;
         order?: { orderNo: string; secureTrackingToken?: string };
       };
 
-      if (!response.ok || !result.success || !result.order) {
+      if (!response.ok || !result.success || !result.order?.orderNo) {
+        if (response.status === 409 && result.code === 'QUOTE_CHANGED') {
+          setCheckoutResult(null);
+          setQuoteRetry(value => value + 1);
+          setSubmitError(locale === 'bn' ? 'মোট মূল্য পরিবর্তিত হয়েছে। নতুন হিসাব দেখে আবার নিশ্চিত করুন।'
+            : 'Your total changed. Review the new quote and confirm again.');
+          return;
+        }
         if (response.status === 401) setSessionStatus('anonymous');
         // A definitive validation/stock rejection created nothing, so the next
         // attempt must not inherit this request's key: reusing it with edited
@@ -1061,7 +1082,8 @@ export function CheckoutClient({
                 </h2>
 
                 <ul className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-bg max-h-80 overflow-y-auto">
-                  {cartItems.map((item) => {
+                  {cartItems.map((item, index) => {
+                    const quotedLine = quoteReady ? quote?.lines[index] : undefined;
                     const name = locale === 'bn' ? item.nameBn : item.nameEn;
                     const vTitle =
                       locale === 'bn'
@@ -1070,13 +1092,12 @@ export function CheckoutClient({
                     return (
                       <li key={item.variantId} className="p-2.5 sm:p-3 flex gap-2.5 sm:gap-3">
                         <div className="relative w-14 h-14 shrink-0 border border-border rounded-[var(--radius-sm)] overflow-hidden bg-surface">
-                          {item.imageUrl && (
-                            <img
-                              src={item.imageUrl}
+                          <img
+                              src={productImageUrl(typeof item.imageUrl === 'string' ? item.imageUrl : null)}
+                              onError={productImageFallback}
                               alt={name}
                               referrerPolicy="no-referrer"
                               className="object-cover" loading="lazy" decoding="async" style={{ position: 'absolute', height: '100%', width: '100%', inset: 0, color: 'transparent' }} />
-                          )}
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-xs sm:text-sm font-semibold text-ink truncate">
@@ -1118,10 +1139,7 @@ export function CheckoutClient({
 
                             <div className="flex items-center gap-2">
                               <span className="text-xs sm:text-sm font-bold text-ink tabular-nums">
-                                {formatPoishaToBdt(
-                                  item.unitSalePricePoisha * item.quantity,
-                                  locale
-                                )}
+                                {quotedLine ? formatMoney(quotedLine.lineSubtotalPoisha, locale) : '…'}
                               </span>
                               <button
                                 type="button"
