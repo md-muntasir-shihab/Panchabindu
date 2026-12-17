@@ -554,6 +554,7 @@ async function registerCustomer(phone, tag) {
     headers: { 'Content-Type': 'application/json', Origin: BASE },
     body: JSON.stringify({
       action: 'register',
+      fullName: `Print Audit ${tag}`,
       phone,
       email: `print-audit-${tag}-${Date.now().toString(36)}@example.com`,
       password: 'PrintAudit#Pass2026',

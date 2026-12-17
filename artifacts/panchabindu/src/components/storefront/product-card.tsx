@@ -116,7 +116,7 @@ export function ProductCard({ product }: ProductCardProps) {
     addedTimerRef.current = window.setTimeout(() => {
       setJustAdded(false);
       addedTimerRef.current = null;
-    }, 950);
+    }, 1500);
   };
 
   return (

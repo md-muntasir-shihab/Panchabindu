@@ -25,9 +25,12 @@ import {
   readAdminStore,
   writeAdminStore,
 } from './phase4a-service';
+import crypto from 'node:crypto';
+import { getDistrictById, getUpazilaById } from '../geo/bd-geocode';
+import { isValidBdPostCode, resolveGeoCourierDefaults } from '../geo/bd-courier-geo';
 import { normalizePhone } from '../identity/contact';
 import type { ActorSecurityContext, SystemRoleSlug } from '../../types/permissions';
-import type { CustomerSavedAddress } from '../../types/domain';
+import type { CustomerAddressType, CustomerSavedAddress } from '../../types/domain';
 
 export interface AdminCustomerAccountSummaryDTO {
   customerId: string;
@@ -93,6 +96,28 @@ export function listAdminCustomerAccounts(
   const reviews = erpState.reviews ?? [];
   return principals.map((p) => {
     const profile = erpState.customerProfiles?.[p.customerId];
+    const rawSaved = [...(profile?.savedAddresses ?? [])];
+    if (profile?.streetAddress && !rawSaved.some((a) => a.isDefault)) {
+      rawSaved.unshift({
+        id: 'addr-default',
+        addressType: 'home',
+        label: 'মূল ঠিকানা',
+        divisionId: profile.divisionId,
+        districtId: profile.districtId,
+        upazilaId: profile.upazilaId,
+        postCode: profile.postCode,
+        postOffice: profile.postOffice,
+        recipientCity: profile.recipientCity,
+        recipientZone: profile.recipientZone,
+        recipientArea: profile.recipientArea,
+        streetAddress: profile.streetAddress,
+        landmark: profile.landmark,
+        isDefault: true,
+        createdAt: profile.updatedAt || p.createdAt,
+        updatedAt: profile.updatedAt || p.updatedAt,
+      });
+    }
+    rawSaved.sort((a, b) => (a.isDefault === b.isDefault ? 0 : a.isDefault ? -1 : 1));
     const customerReviews = reviews.filter(
       (r) =>
         r.customerId === p.customerId ||
@@ -110,10 +135,392 @@ export function listAdminCustomerAccounts(
       createdAt: p.createdAt,
       updatedAt: p.updatedAt,
       lastPhoneChangedAt: p.lastPhoneChangedAt,
-      savedAddresses: profile?.savedAddresses ?? [],
+      savedAddresses: rawSaved,
       reviews: customerReviews,
     };
   });
+}
+
+export function adminUpsertCustomerAddressWithAudit(
+  ctx: ActorSecurityContext,
+  input: {
+    customerId?: string;
+    customerPublicId?: string;
+    address: {
+      id?: string;
+      addressType: CustomerAddressType;
+      label: string;
+      recipientName?: string;
+      deliveryPhone?: string;
+      divisionId?: number;
+      districtId: number;
+      upazilaId: number;
+      postCode?: string;
+      postOffice?: string;
+      recipientCity?: string;
+      recipientZone?: string;
+      recipientArea?: string;
+      streetAddress: string;
+      landmark?: string;
+      isDefault?: boolean;
+    };
+    reasonBn: string;
+  },
+): {
+  success: boolean;
+  statusCode: number;
+  code?: string;
+  errorBn?: string;
+  address?: CustomerSavedAddress;
+  savedAddresses?: CustomerSavedAddress[];
+} {
+  if (!IDENTITY_EDIT_ROLES.has(ctx.roleSlug)) {
+    return {
+      success: false,
+      statusCode: 403,
+      code: 'FORBIDDEN',
+      errorBn: 'গ্রাহকের ঠিকানা বই পরিবর্তন করার অনুমতি আপনার রোলের নেই।',
+    };
+  }
+  const cleanReason = input.reasonBn.trim();
+  if (cleanReason.length < 3) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: 'REASON_REQUIRED',
+      errorBn: 'ঠিকানা পরিবর্তনের স্পষ্ট কারণ লিখুন (কমপক্ষে ৩ অক্ষর)।',
+    };
+  }
+  const lookupKey = (input.customerId || input.customerPublicId || '').trim();
+  const target = lookupKey ? getCustomerPrincipalById(lookupKey) : null;
+  if (!target) {
+    return {
+      success: false,
+      statusCode: 404,
+      code: 'NOT_FOUND',
+      errorBn: 'গ্রাহক অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।',
+    };
+  }
+
+  const addrInput = input.address;
+  const district = getDistrictById(addrInput.districtId);
+  const upazila = getUpazilaById(addrInput.upazilaId);
+  if (!district || !upazila || upazila.district_id !== district.id) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: 'INVALID_GEO',
+      errorBn: 'সঠিক জেলা এবং উপজেলা/থানা নির্বাচন করুন।',
+    };
+  }
+  const cleanStreet = addrInput.streetAddress.trim();
+  if (cleanStreet.length < 6) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: 'INVALID_ADDRESS',
+      errorBn: 'বিস্তারিত ঠিকানা কমপক্ষে ৬ অক্ষরের হতে হবে।',
+    };
+  }
+  const rawDeliveryPhone = addrInput.deliveryPhone?.trim();
+  const normalizedDeliveryPhone = rawDeliveryPhone ? normalizePhone(rawDeliveryPhone) : undefined;
+  if (rawDeliveryPhone && !normalizedDeliveryPhone) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: 'INVALID_PHONE',
+      errorBn: 'সঠিক ১১ সংখ্যার ডেলিভারি মোবাইল নম্বর দিন (01XXXXXXXXX)।',
+    };
+  }
+
+  const geo = resolveGeoCourierDefaults({
+    districtId: district.id,
+    upazilaId: upazila.id,
+    streetAddress: cleanStreet,
+    landmark: addrInput.landmark,
+    existingPostCode: addrInput.postCode,
+  });
+
+  const erpState = readErpState();
+  erpState.customerProfiles = erpState.customerProfiles ?? {};
+  const existingProfile = erpState.customerProfiles[target.customerId];
+  const nowIso = new Date().toISOString();
+  const list: CustomerSavedAddress[] = [...(existingProfile?.savedAddresses ?? [])];
+  if (existingProfile?.streetAddress && !list.some((a) => a.isDefault)) {
+    list.unshift({
+      id: 'addr-default',
+      addressType: 'home',
+      label: 'মূল ঠিকানা',
+      divisionId: existingProfile.divisionId,
+      districtId: existingProfile.districtId,
+      upazilaId: existingProfile.upazilaId,
+      postCode: existingProfile.postCode,
+      postOffice: existingProfile.postOffice,
+      recipientCity: existingProfile.recipientCity,
+      recipientZone: existingProfile.recipientZone,
+      recipientArea: existingProfile.recipientArea,
+      streetAddress: existingProfile.streetAddress,
+      landmark: existingProfile.landmark,
+      isDefault: true,
+      createdAt: existingProfile.updatedAt || target.createdAt,
+      updatedAt: existingProfile.updatedAt || target.updatedAt,
+    });
+  }
+
+  const existingIdx = addrInput.id ? list.findIndex((a) => a.id === addrInput.id) : -1;
+  const shouldBeDefault =
+    addrInput.isDefault === true ||
+    (existingIdx >= 0 && list[existingIdx].isDefault && addrInput.isDefault !== false) ||
+    list.length === 0;
+
+  if (shouldBeDefault) {
+    for (const item of list) {
+      item.isDefault = false;
+    }
+  }
+
+  const nextPostCode = isValidBdPostCode(addrInput.postCode) ? addrInput.postCode!.trim() : geo.postCode;
+  const nextPostOffice = addrInput.postOffice?.trim() || undefined;
+  const nextCity = addrInput.recipientCity?.trim() || geo.recipientCity;
+  const nextZone = addrInput.recipientZone?.trim() || geo.recipientZone;
+  const nextArea = addrInput.recipientArea?.trim() || geo.recipientArea;
+  const nextLandmark = (addrInput.landmark ?? '').trim();
+
+  const record: CustomerSavedAddress = {
+    id: existingIdx >= 0 ? list[existingIdx].id : shouldBeDefault ? 'addr-default' : `addr-${crypto.randomUUID()}`,
+    addressType: addrInput.addressType,
+    label: addrInput.label.trim().slice(0, 80) || (shouldBeDefault ? 'মূল ঠিকানা' : 'অতিরিক্ত ঠিকানা'),
+    recipientName: shouldBeDefault ? undefined : addrInput.recipientName?.trim() || undefined,
+    deliveryPhone: shouldBeDefault ? undefined : normalizedDeliveryPhone || undefined,
+    divisionId: addrInput.divisionId ?? district.division_id,
+    districtId: district.id,
+    upazilaId: upazila.id,
+    postCode: nextPostCode,
+    postOffice: nextPostOffice,
+    recipientCity: nextCity,
+    recipientZone: nextZone,
+    recipientArea: nextArea,
+    streetAddress: cleanStreet,
+    landmark: nextLandmark,
+    isDefault: shouldBeDefault,
+    createdAt: existingIdx >= 0 ? list[existingIdx].createdAt : nowIso,
+    updatedAt: nowIso,
+  };
+
+  if (existingIdx >= 0) {
+    list[existingIdx] = record;
+  } else {
+    if (list.length >= 20) {
+      return {
+        success: false,
+        statusCode: 400,
+        code: 'LIMIT_REACHED',
+        errorBn: 'সর্বোচ্চ ২০টি ঠিকানা সংরক্ষণ করা যাবে।',
+      };
+    }
+    if (shouldBeDefault) {
+      list.unshift(record);
+    } else {
+      list.push(record);
+    }
+  }
+
+  list.sort((a, b) => (a.isDefault === b.isDefault ? 0 : a.isDefault ? -1 : 1));
+  const defaultEntry = list.find((a) => a.isDefault) ?? list[0];
+  erpState.customerProfiles[target.customerId] = {
+    customerId: target.customerId,
+    customerPublicId: target.customerPublicId,
+    fullName: target.fullName,
+    phone: target.phone,
+    email: target.email,
+    divisionId: defaultEntry.divisionId,
+    districtId: defaultEntry.districtId,
+    upazilaId: defaultEntry.upazilaId,
+    postCode: defaultEntry.postCode || nextPostCode,
+    postOffice: defaultEntry.postOffice,
+    recipientCity: defaultEntry.recipientCity || nextCity,
+    recipientZone: defaultEntry.recipientZone || nextZone,
+    recipientArea: defaultEntry.recipientArea || nextArea,
+    streetAddress: defaultEntry.streetAddress,
+    landmark: defaultEntry.landmark ?? '',
+    savedAddresses: list,
+    updatedAt: nowIso,
+  };
+  writeErpState(erpState);
+
+  const adminStore = readAdminStore();
+  appendImmutableAuditLog(adminStore, {
+    actorUserId: ctx.userId,
+    actorUsername: ctx.username,
+    actorRole: ctx.roleSlug,
+    actionCode: 'ADMIN_CUSTOMER_ADDRESS_UPSERTED',
+    targetType: 'customer',
+    targetId: target.customerPublicId,
+    summaryBn: `গ্রাহক ${target.customerPublicId}-এর ${record.isDefault ? 'ডিফল্ট' : 'অতিরিক্ত'} ঠিকানা "${record.label}" ${existingIdx >= 0 ? 'আপডেট' : 'যুক্ত'} করা হয়েছে (পূর্বের অর্ডার অপরিবর্তিত)। কারণ: ${cleanReason}`,
+    metadata: {
+      customerId: target.customerId,
+      customerPublicId: target.customerPublicId,
+      addressId: record.id,
+      isDefault: record.isDefault,
+      label: record.label,
+      districtId: record.districtId,
+      upazilaId: record.upazilaId,
+      reasonBn: cleanReason,
+    },
+  });
+  writeAdminStore(adminStore);
+
+  return {
+    success: true,
+    statusCode: 200,
+    address: record,
+    savedAddresses: list,
+  };
+}
+
+export function adminDeleteCustomerAddressWithAudit(
+  ctx: ActorSecurityContext,
+  input: {
+    customerId?: string;
+    customerPublicId?: string;
+    addressId: string;
+    reasonBn: string;
+  },
+): {
+  success: boolean;
+  statusCode: number;
+  code?: string;
+  errorBn?: string;
+  savedAddresses?: CustomerSavedAddress[];
+} {
+  if (!IDENTITY_EDIT_ROLES.has(ctx.roleSlug)) {
+    return {
+      success: false,
+      statusCode: 403,
+      code: 'FORBIDDEN',
+      errorBn: 'গ্রাহকের ঠিকানা মুছে ফেলার অনুমতি আপনার রোলের নেই।',
+    };
+  }
+  const cleanReason = input.reasonBn.trim();
+  if (cleanReason.length < 3) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: 'REASON_REQUIRED',
+      errorBn: 'ঠিকানা মুছে ফেলার কারণ লিখুন (কমপক্ষে ৩ অক্ষর)।',
+    };
+  }
+  const lookupKey = (input.customerId || input.customerPublicId || '').trim();
+  const target = lookupKey ? getCustomerPrincipalById(lookupKey) : null;
+  if (!target) {
+    return {
+      success: false,
+      statusCode: 404,
+      code: 'NOT_FOUND',
+      errorBn: 'গ্রাহক অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।',
+    };
+  }
+
+  const erpState = readErpState();
+  const profile = erpState.customerProfiles?.[target.customerId];
+  if (!profile) {
+    return {
+      success: false,
+      statusCode: 404,
+      code: 'NOT_FOUND',
+      errorBn: 'ঠিকানা খুঁজে পাওয়া যায়নি।',
+    };
+  }
+
+  const currentList = [...(profile.savedAddresses ?? [])];
+  if (profile.streetAddress && !currentList.some((a) => a.isDefault)) {
+    currentList.unshift({
+      id: 'addr-default',
+      addressType: 'home',
+      label: 'মূল ঠিকানা',
+      divisionId: profile.divisionId,
+      districtId: profile.districtId,
+      upazilaId: profile.upazilaId,
+      postCode: profile.postCode,
+      postOffice: profile.postOffice,
+      recipientCity: profile.recipientCity,
+      recipientZone: profile.recipientZone,
+      recipientArea: profile.recipientArea,
+      streetAddress: profile.streetAddress,
+      landmark: profile.landmark,
+      isDefault: true,
+      createdAt: profile.updatedAt || target.createdAt,
+      updatedAt: profile.updatedAt || target.updatedAt,
+    });
+  }
+
+  const removed = currentList.find((a) => a.id === input.addressId);
+  if (!removed) {
+    return {
+      success: false,
+      statusCode: 404,
+      code: 'NOT_FOUND',
+      errorBn: 'ঠিকানা খুঁজে পাওয়া যায়নি।',
+    };
+  }
+  const nextList = currentList.filter((a) => a.id !== input.addressId);
+  const nowIso = new Date().toISOString();
+
+  if (nextList.length > 0 && !nextList.some((a) => a.isDefault)) {
+    nextList[0] = {
+      ...nextList[0],
+      isDefault: true,
+      recipientName: undefined,
+      deliveryPhone: undefined,
+      updatedAt: nowIso,
+    };
+  }
+  nextList.sort((a, b) => (a.isDefault === b.isDefault ? 0 : a.isDefault ? -1 : 1));
+
+  const nextDefault = nextList.find((a) => a.isDefault);
+  profile.savedAddresses = nextList;
+  if (nextDefault) {
+    profile.divisionId = nextDefault.divisionId;
+    profile.districtId = nextDefault.districtId;
+    profile.upazilaId = nextDefault.upazilaId;
+    profile.postCode = nextDefault.postCode || profile.postCode;
+    profile.postOffice = nextDefault.postOffice;
+    profile.recipientCity = nextDefault.recipientCity || profile.recipientCity;
+    profile.recipientZone = nextDefault.recipientZone || profile.recipientZone;
+    profile.recipientArea = nextDefault.recipientArea || profile.recipientArea;
+    profile.streetAddress = nextDefault.streetAddress;
+    profile.landmark = nextDefault.landmark ?? '';
+  } else {
+    profile.streetAddress = '';
+    profile.landmark = '';
+  }
+  profile.updatedAt = nowIso;
+  writeErpState(erpState);
+
+  const adminStore = readAdminStore();
+  appendImmutableAuditLog(adminStore, {
+    actorUserId: ctx.userId,
+    actorUsername: ctx.username,
+    actorRole: ctx.roleSlug,
+    actionCode: 'ADMIN_CUSTOMER_ADDRESS_DELETED',
+    targetType: 'customer',
+    targetId: target.customerPublicId,
+    summaryBn: `গ্রাহক ${target.customerPublicId}-এর ঠিকানা "${removed.label}" মুছে ফেলা হয়েছে। কারণ: ${cleanReason}`,
+    metadata: {
+      customerId: target.customerId,
+      customerPublicId: target.customerPublicId,
+      addressId: removed.id,
+      label: removed.label,
+      reasonBn: cleanReason,
+    },
+  });
+  writeAdminStore(adminStore);
+
+  return {
+    success: true,
+    statusCode: 200,
+    savedAddresses: nextList,
+  };
 }
 
 export async function adminRequestCustomerPhoneEditOtp(

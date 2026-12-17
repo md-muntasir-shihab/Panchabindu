@@ -22,11 +22,13 @@ function createRequestId(): string {
   return `req_${Date.now()}_${cryptoRandomBase36(6)}`;
 }
 
-const cancellationSchema = z.object({
-  orderNo: z.string().trim().min(4, 'অর্ডার নম্বর আবশ্যক।'),
-  customerPhone: z.string().trim().max(30).optional(),
-  reasonBn: z.string().trim().min(3, 'অর্ডার বাতিলের কারণ উল্লেখ করুন।'),
-});
+const cancellationSchema = z
+  .object({
+    orderNo: z.string().trim().min(4, 'অর্ডার নম্বর আবশ্যক।').max(64),
+    customerPhone: z.string().trim().max(30).optional(),
+    reasonBn: z.string().trim().min(3, 'অর্ডার বাতিলের কারণ উল্লেখ করুন।').max(500),
+  })
+  .strict();
 
 async function handlePOST(req: NextRequest) {
   const requestId = createRequestId();

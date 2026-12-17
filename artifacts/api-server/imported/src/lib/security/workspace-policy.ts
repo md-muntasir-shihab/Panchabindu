@@ -48,6 +48,8 @@ export const WORKSPACE_ACTIONS = {
   // Customer Identity Governance, 24h Return Override, Refund Settlement & Review Moderation
   admin_request_customer_phone_otp: ['orders', 'update'],
   admin_update_customer_identity: ['orders', 'update'],
+  admin_upsert_customer_address: ['orders', 'update'],
+  admin_delete_customer_address: ['orders', 'update'],
   admin_reset_customer_password: ['orders', 'update'],
   admin_set_customer_status: ['users_security', 'update'],
   admin_disable_customer_2fa: ['users_security', 'update'],
@@ -60,6 +62,8 @@ export const WORKSPACE_ACTIONS = {
 const CUSTOMER_GOVERNANCE_ROLE_GUARDS: Partial<Record<keyof typeof WORKSPACE_ACTIONS, readonly string[]>> = {
   admin_request_customer_phone_otp: ['super_admin', 'admin', 'customer_support'],
   admin_update_customer_identity: ['super_admin', 'admin', 'customer_support'],
+  admin_upsert_customer_address: ['super_admin', 'admin', 'customer_support'],
+  admin_delete_customer_address: ['super_admin', 'admin', 'customer_support'],
   admin_reset_customer_password: ['super_admin', 'admin', 'customer_support'],
   admin_set_customer_status: ['super_admin', 'admin'],
   admin_disable_customer_2fa: ['super_admin', 'admin'],

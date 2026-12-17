@@ -199,6 +199,9 @@ export interface InternalReportPage2Input {
   paymentSubmissions?: Array<{ trxId: string; provider?: string; amountPoisha: number; status: string; reviewNote?: string | null; submittedAt?: string; reviewedAt?: string | null; reviewedByUsername?: string | null }>;
   customerName?: string;
   customerPhone?: string;
+  customerPublicId?: string;
+  accountHolderName?: string;
+  accountHolderPhone?: string;
   customerFullAddressBn?: string;
   postCode?: string;
   recipientCity?: string;
@@ -335,8 +338,15 @@ function drawOrderInfo(writer: PageWriter, input: InternalReportPage2Input, desi
     ['ঝুঁকি', input.fraudRiskTierBn ?? '—'],
     ['ঠিকানা স্কোর', input.addressQualityScore == null ? '—' : toBn(input.addressQualityScore)],
     ['ঝুঁকি স্কোর', input.riskScore == null ? '—' : toBn(input.riskScore)],
-    ['গ্রাহক', input.customerName ?? '—'],
-    ['ফোন', input.customerPhone ?? '—'],
+    ['প্রাপক (ডেলিভারি)', input.customerName ?? '—'],
+    ['প্রাপক ফোন', input.customerPhone ?? '—'],
+    ...(input.customerPublicId ? [['গ্রাহক আইডি', input.customerPublicId] as const] : []),
+    ...(input.accountHolderName || input.accountHolderPhone
+      ? [[
+          'মূল অ্যাকাউন্টধারী',
+          [input.accountHolderName, input.accountHolderPhone].filter(Boolean).join(' · ') || '—',
+        ] as const]
+      : []),
     ['পূর্ণ ঠিকানা', input.customerFullAddressBn ?? '—'],
     ['পোস্ট কোড / শহর / জোন', `${input.postCode ?? '—'} · ${input.recipientCity ?? '—'}${input.recipientZone ? ` (${input.recipientZone})` : ''}`],
     ['ওজন', input.totalWeightGrams ? `${toBn((input.totalWeightGrams / 1000).toFixed(2))} কেজি` : '—'],

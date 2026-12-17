@@ -61,6 +61,7 @@ import {
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
 import { useCartStore } from '@/store/use-cart-store';
+import { useCustomerAuthModal } from '@/store/use-customer-auth-modal';
 import { Badge, Button, Card, EmptyState, Input } from '../ui/primitives';
 import { BangladeshAddressPicker } from '../geo/bangladesh-address-picker';
 import { StorefrontShell } from './storefront-shell';
@@ -90,6 +91,9 @@ export function CheckoutClient({
   const [customerPhone, setCustomerPhone] = React.useState('');
   const [customerEmail, setCustomerEmail] = React.useState('');
   const [savedAddresses, setSavedAddresses] = React.useState<SavedCustomerAddress[]>([]);
+  const mainAccountIdentityRef = React.useRef<{ name: string; phone: string }>({ name: '', phone: '' });
+  const openAuthModal = useCustomerAuthModal((s) => s.openAuthModal);
+  const sessionVersion = useCustomerAuthModal((s) => s.sessionVersion);
   const [districtConfirmed, setDistrictConfirmed] = React.useState(false);
   const [thanaConfirmed, setThanaConfirmed] = React.useState(false);
   const [divisionId, setDivisionId] = React.useState<number>(6); // Default Dhaka Division (6)
@@ -244,21 +248,20 @@ export function CheckoutClient({
             setSavedAddresses(accountAddresses);
           }
           const defaultAddr = accountAddresses.find((a) => a.isDefault) ?? accountAddresses[0];
+          const primaryName = data.fullName || profile?.customerName || '';
+          const primaryPhone = data.customerPhone || profile?.customerPhone || '';
+          mainAccountIdentityRef.current = { name: primaryName, phone: primaryPhone };
           setCustomerPhone(
             (current) =>
               current ||
               defaultAddr?.deliveryPhone ||
-              profile?.customerPhone ||
-              data.customerPhone ||
-              '',
+              primaryPhone,
           );
           setCustomerName(
             (current) =>
               current ||
               defaultAddr?.recipientName ||
-              profile?.customerName ||
-              data.fullName ||
-              '',
+              primaryName,
           );
           setCustomerEmail((current) => current || profile?.customerEmail || data.customerEmail || '');
           const seedGeo = defaultAddr ?? profile;
@@ -285,6 +288,8 @@ export function CheckoutClient({
               setLocalityArea(extractedArea || dirDefaults.area);
             }
           }
+        } else {
+          mainAccountIdentityRef.current = { name: '', phone: '' };
         }
       })
       .catch((error) => {
@@ -293,7 +298,7 @@ export function CheckoutClient({
       })
       .finally(() => window.clearTimeout(sessionTimer));
     return () => { disposed = true; window.clearTimeout(sessionTimer); controller.abort(); };
-  }, []);
+  }, [sessionVersion]);
 
   React.useEffect(() => {
     if (sessionStatus === 'authenticated') return;
@@ -680,7 +685,7 @@ export function CheckoutClient({
             <div className="lg:col-span-7 space-y-4 sm:space-y-5 min-w-0">
               {/* Step 1: Customer & Cascading 64-District -> Upazila Delivery Address */}
               <Card surface="bg" padding="md" className="checkout-card space-y-5">
-                <div className="checkout-section-heading flex items-center justify-between gap-3 pb-4">
+                <div className="checkout-section-heading flex flex-wrap items-center justify-between gap-3 pb-4">
                   <div className="flex items-center gap-2">
                     <span className="checkout-step-number">
                       {locale === 'bn' ? '১' : '1'}
@@ -691,7 +696,18 @@ export function CheckoutClient({
                         : 'Customer details & delivery address'}
                     </h2>
                   </div>
-                  <MapPin className="w-4 h-4 text-muted" aria-hidden="true" />
+                  <div className="flex items-center gap-2">
+                    {sessionStatus === 'anonymous' && (
+                      <button
+                        type="button"
+                        onClick={() => openAuthModal({ mode: 'login' })}
+                        className="inline-flex min-h-[36px] items-center rounded-lg border border-border bg-surface px-3 text-xs font-semibold text-ink hover:border-[var(--store-accent)] hover:text-[var(--store-accent)] transition-colors cursor-pointer"
+                      >
+                        {locale === 'bn' ? 'সাইন ইন করুন' : 'Sign in'}
+                      </button>
+                    )}
+                    <MapPin className="w-4 h-4 text-muted" aria-hidden="true" />
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -740,8 +756,10 @@ export function CheckoutClient({
                 {savedAddresses.length > 0 && <div className="space-y-1"><label htmlFor="saved-checkout-address" className="text-xs font-medium">{sessionStatus === 'authenticated' ? (locale === 'bn' ? 'অ্যাকাউন্টের সংরক্ষিত ঠিকানা বেছে নিন' : 'Choose from your saved addresses') : (locale === 'bn' ? 'সংরক্ষিত ঠিকানা (শুধু এই ব্রাউজারে)' : 'Saved address (this browser only)')}</label><select id="saved-checkout-address" className="w-full min-h-[44px] border border-border rounded bg-bg px-3 text-base sm:text-sm" defaultValue="" onChange={e => {
                   const address = savedAddresses.find(a => a.id === e.target.value);
                   if (!address) return;
-                  if (address.recipientName) setCustomerName(address.recipientName);
-                  if (address.deliveryPhone) setCustomerPhone(address.deliveryPhone);
+                  const nextName = address.recipientName?.trim() || mainAccountIdentityRef.current.name;
+                  const nextPhone = address.deliveryPhone?.trim() || mainAccountIdentityRef.current.phone;
+                  if (nextName) setCustomerName(nextName);
+                  if (nextPhone) setCustomerPhone(nextPhone);
                   setDistrictId(address.districtId); setDistrictConfirmed(true); setUpazilaId(address.upazilaId); setThanaConfirmed(true);
                   setStreetAddress(address.streetAddress); setLandmark(address.landmark);
                   const extractedArea =

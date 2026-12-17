@@ -231,7 +231,7 @@ export function ProductDetailClient({
       navigate('/checkout');
     } else {
       setJustAdded(true);
-      window.setTimeout(() => setJustAdded(false), 1000);
+      window.setTimeout(() => setJustAdded(false), 1500);
     }
   };
 

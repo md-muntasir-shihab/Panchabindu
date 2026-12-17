@@ -40,7 +40,7 @@ import {
   verifyOriginAndCsrf,
 } from '@/src/lib/security/crypto-session';
 import { dispatchCustomerOtp, verifyCustomerOtp } from '@/src/lib/identity/customer-otp-service';
-import { normalizeBdPhone } from '@/src/lib/validators';
+import { normalizeBdPhone, safeEvidenceImageUrlSchema } from '@/src/lib/validators';
 import { linkVisitorOnSignIn } from '@/src/lib/analytics/analytics-link';
 
 const password = z
@@ -189,7 +189,7 @@ const schema = z.discriminatedUnion('action', [
     orderNo: z.string().trim().max(40).optional(),
     rating: z.number().int().min(1).max(5),
     comment: z.string().trim().min(5, 'রিভিউ কমপক্ষে ৫ অক্ষরের হতে হবে।').max(1000),
-    evidenceImageUrls: z.array(z.string().trim().max(500)).max(5).optional(),
+    evidenceImageUrls: z.array(safeEvidenceImageUrlSchema).max(5).optional(),
   }),
   z.object({ action: z.literal('get_orders') }),
   z.object({ action: z.literal('logout') }),
@@ -412,6 +412,7 @@ async function handlePOST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       deliveryProfile: saved.deliveryProfile,
+      savedAddresses: listCustomerSavedAddresses(token),
     });
   }
 

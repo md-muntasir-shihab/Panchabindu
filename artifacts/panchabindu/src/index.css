@@ -139,11 +139,24 @@
 .print-brand-mark-compact .print-brand-fallback { font-size: 12px; }
 .print-brand-fallback { font-size: 16px; font-weight: 700; line-height: 1; }
 .print-brand-logo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; }
-.print-customer-part { border-color: #6aa78a; border-top: 3px solid #18724e; background: #fff; }
+.print-customer-part {
+  border: 1.5px solid #14532d;
+  background: #fafaf5;
+  box-shadow: inset 0 0 0 2px #fafaf5, inset 0 0 0 3px rgba(139, 94, 60, 0.38);
+}
 .print-courier-part { border-color: #84a9c5; border-top: 3px solid #256391; background: #fff; }
 .print-internal-part { border-color: #b68a43; border-top: 3px solid #a86a11; background: #fffaf0; }
-.print-customer-part thead tr { background: #eaf5ee; }
-.print-delivery-summary { border-color: #18724e; background: #f3f8f4; }
+.print-customer-part thead tr,
+.print-bamboo-thead {
+  background-color: #e6d3b3;
+  background-image:
+    repeating-linear-gradient(45deg, rgba(139, 94, 60, 0.14) 0 1px, transparent 1px 6px),
+    repeating-linear-gradient(-45deg, rgba(194, 156, 107, 0.18) 0 1px, transparent 1px 6px);
+  color: #14261c;
+  border-top: 1px solid #8b5e3c;
+  border-bottom: 1.5px solid #8b5e3c;
+}
+.print-delivery-summary { border-color: #14532d; background: #ffffff; }
 .print-address-note { color: #52635c; }
 .print-full-address { border-color: #256391; background: #f1f7fb; }
 .print-courier-part .bg-surface { background: #eef6fc; }
@@ -156,9 +169,15 @@
     -webkit-print-color-adjust: exact !important;
   }
   .print-customer-part {
-    background: #fafaf7 !important;
-    border: 2px solid #14532d !important;
-    box-shadow: inset 0 0 0 3px #fafaf7, inset 0 0 0 4px #8b5e3c !important;
+    background: #fafaf5 !important;
+    border: 1.5px solid #14532d !important;
+    box-shadow: inset 0 0 0 2px #fafaf5, inset 0 0 0 3px rgba(139, 94, 60, 0.45) !important;
+  }
+  .print-customer-part thead tr,
+  .print-bamboo-thead {
+    background-color: #e6d3b3 !important;
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
   }
 }
 

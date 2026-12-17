@@ -31,6 +31,8 @@ import {
   formatLocaleNumber,
 } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
+import { useCustomerAuthModal } from '@/store/use-customer-auth-modal';
+import { usePageDataRefresh } from '@/lib/page-data/context';
 import { StorefrontShell } from './storefront-shell';
 
 export interface OrderTrackingClientProps {
@@ -157,6 +159,8 @@ export function OrderTrackingClient({
   const [, navigate] = useLocation();
   const locale = useLocaleStore((s) => s.locale);
   const dict = useLocaleStore((s) => s.t());
+  const openAuthModal = useCustomerAuthModal((s) => s.openAuthModal);
+  const refreshPageData = usePageDataRefresh();
 
   const [lookupInput, setLookupInput] = React.useState(initialOrderNo);
   const [copiedTracking, setCopiedTracking] = React.useState(false);
@@ -306,13 +310,35 @@ export function OrderTrackingClient({
                     : 'To track by order ID, sign in to the account used to place the order. For guest orders, use the secure tracking link or token.')}
               </p>
               {!signedIn && (
-                <div className="pt-2">
-                  <Link
-                    href={`/account?returnTo=tracking&orderNo=${encodeURIComponent(initialOrderNo)}`}
-                    className="inline-flex min-h-[44px] items-center px-5 rounded-lg bg-[var(--atelier-ink)] hover:bg-[var(--atelier-bronze)] text-white text-xs sm:text-sm font-semibold transition-colors"
+                <div className="pt-2 flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openAuthModal({
+                        mode: 'login',
+                        onSuccess: () => {
+                          refreshPageData();
+                        },
+                      })
+                    }
+                    className="inline-flex min-h-[44px] items-center px-5 rounded-lg bg-[var(--atelier-ink)] hover:bg-[var(--atelier-bronze)] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
                   >
                     {locale === 'bn' ? 'লগইন করুন' : 'Sign in'}
-                  </Link>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openAuthModal({
+                        mode: 'register',
+                        onSuccess: () => {
+                          refreshPageData();
+                        },
+                      })
+                    }
+                    className="inline-flex min-h-[44px] items-center px-5 rounded-lg border border-[var(--atelier-border)] bg-[var(--atelier-bg)] hover:border-[var(--atelier-bronze)] text-[var(--atelier-ink)] text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                  >
+                    {locale === 'bn' ? 'অ্যাকাউন্ট তৈরি করুন' : 'Create account'}
+                  </button>
                 </div>
               )}
             </section>
@@ -343,12 +369,20 @@ export function OrderTrackingClient({
                         ? 'ইনভয়েস ডাউনলোড, ২৪ ঘণ্টার রিটার্ন সুবিধা ও স্থায়ী অর্ডার হিস্ট্রির জন্য অ্যাকাউন্ট তৈরি করে এই অর্ডারটি যুক্ত করুন।'
                         : 'Create an account to save this order permanently for invoice downloads, 24h returns, and order history.'}
                     </p>
-                    <Link
-                      href={`/account?tab=orders&claimOrder=${encodeURIComponent(order.orderNo)}`}
-                      className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#245c39] bg-white px-4 text-xs font-semibold text-[#173524] hover:bg-[#245c39] hover:text-white transition-colors"
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openAuthModal({
+                          mode: 'register',
+                          onSuccess: () => {
+                            navigate(`/account?tab=orders&claimOrder=${encodeURIComponent(order.orderNo)}`);
+                          },
+                        })
+                      }
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#245c39] bg-white px-4 text-xs font-semibold text-[#173524] hover:bg-[#245c39] hover:text-white transition-colors cursor-pointer"
                     >
                       {locale === 'bn' ? 'অ্যাকাউন্ট তৈরি করে অর্ডার সংরক্ষণ করুন' : 'Create account & save this order'}
-                    </Link>
+                    </button>
                   </div>
                 </section>
               )}

@@ -85,6 +85,7 @@ export interface PrintTemplateConfig {
 /** Customer-Safe Part 1 (Invoice) & Part 2 (Courier Box Sticker) DTO — ZERO Vendor/Cost Leak! */
 export interface CustomerSafeSlipPartDTO {
   orderNo: string;
+  invoiceNo?: string;
   createdAt: string;
   senderBrandNameBn: string;
   senderBrandNameEn: string;
@@ -93,8 +94,20 @@ export interface CustomerSafeSlipPartDTO {
   senderPostCode?: string;
   customerName: string;
   customerPhone: string;
+  recipientPhone?: string;
+  customerId?: string | null;
+  customerPublicId?: string;
+  customerEmail?: string;
+  customerAlternatePhone?: string;
+  customerMobileCarrier?: string;
+  customerTypeBn?: string;
   divisionNameBn?: string;
   postOffice?: string;
+  productDiscountPoisha?: Poisha;
+  couponDiscountPoisha?: Poisha;
+  additionalChargePoisha?: Poisha;
+  promoCode?: string | null;
+  orderStatusBn?: string;
   districtNameBn: string;
   upazilaNameBn: string;
   streetAddress: string;
@@ -124,6 +137,9 @@ export interface CustomerSafeSlipPartDTO {
   totalPayablePoisha: Poisha;
   advancePaidPoisha: Poisha;
   codCollectablePoisha: Poisha;
+  refundAmountPoisha?: Poisha;
+  courierDeductionPoisha?: Poisha;
+  netPaidPoisha?: Poisha;
   items: Array<{
     productNameBn: string;
     variantTitleBn: string;

@@ -56,15 +56,26 @@ import {
   WEBHOOK_SERVICE_CONTEXT,
 } from '../../types/permissions';
 
-test('auth bypass is fail-closed and requires an exact non-production opt-in', () => {
+test('auth bypass is fail-closed and requires an exact local non-production opt-in', () => {
   const env = process.env as Record<string, string | undefined>;
-  const previousNodeEnv = env.NODE_ENV;
-  const previousBypass = env.PANCHABINDU_BYPASS_AUTH;
-  const previousIsolatedPreview = env.PANCHABINDU_ISOLATED_PREVIEW;
+  const trackedKeys = [
+    'NODE_ENV',
+    'PANCHABINDU_BYPASS_AUTH',
+    'PANCHABINDU_ISOLATED_PREVIEW',
+    'VERCEL',
+    'VERCEL_ENV',
+    'K_SERVICE',
+    'CLOUD_RUN_JOB',
+    'RENDER',
+    'RAILWAY_ENVIRONMENT',
+    'FLY_APP_NAME',
+    'AWS_LAMBDA_FUNCTION_NAME',
+    'APP_URL',
+  ] as const;
+  const saved = Object.fromEntries(trackedKeys.map((k) => [k, env[k]]));
   try {
+    for (const k of trackedKeys) delete env[k];
     env.NODE_ENV = 'development';
-    delete env.PANCHABINDU_ISOLATED_PREVIEW;
-    delete env.PANCHABINDU_BYPASS_AUTH;
     assert.equal(isAuthBypassEnabled(), false);
     env.PANCHABINDU_BYPASS_AUTH = '0';
     assert.equal(isAuthBypassEnabled(), false);
@@ -74,17 +85,26 @@ test('auth bypass is fail-closed and requires an exact non-production opt-in', (
     assert.equal(isAuthBypassEnabled(), false);
     env.PANCHABINDU_ISOLATED_PREVIEW = '1';
     assert.equal(isAuthBypassEnabled(), true);
+    env.APP_URL = 'http://127.0.0.1:3000';
+    assert.equal(isAuthBypassEnabled(), true);
+    env.APP_URL = 'https://panchabindu.vercel.app';
+    assert.equal(isAuthBypassEnabled(), false);
+    delete env.APP_URL;
+    env.VERCEL = '1';
+    assert.equal(isAuthBypassEnabled(), false);
+    delete env.VERCEL;
+    env.K_SERVICE = 'panchabindu-preview';
+    assert.equal(isAuthBypassEnabled(), false);
+    delete env.K_SERVICE;
     env.NODE_ENV = 'test';
     assert.equal(isAuthBypassEnabled(), false);
     env.NODE_ENV = 'production';
     assert.equal(isAuthBypassEnabled(), false);
   } finally {
-    if (previousNodeEnv === undefined) delete env.NODE_ENV;
-    else env.NODE_ENV = previousNodeEnv;
-    if (previousBypass === undefined) delete env.PANCHABINDU_BYPASS_AUTH;
-    else env.PANCHABINDU_BYPASS_AUTH = previousBypass;
-    if (previousIsolatedPreview === undefined) delete env.PANCHABINDU_ISOLATED_PREVIEW;
-    else env.PANCHABINDU_ISOLATED_PREVIEW = previousIsolatedPreview;
+    for (const k of trackedKeys) {
+      if (saved[k] === undefined) delete env[k];
+      else env[k] = saved[k];
+    }
   }
 });
 

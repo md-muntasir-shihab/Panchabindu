@@ -8,7 +8,7 @@ import { findingStatuses } from '@/src/lib/admin/executive-reconciliation';
 import { dayKeyDhaka } from '@/src/lib/analytics/analytics-maintenance';
 import { backendRoute } from '@/src/lib/db/backend-route';
 import type { ApiRequest } from '@/src/lib/http';
-import { extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf } from '@/src/lib/security/crypto-session';
+import { assertJsonBodySize, checkRateLimit, extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf } from '@/src/lib/security/crypto-session';
 import { canAccessAdminWorkspace } from '@/src/types/permissions';
 
 const ranges: ExecutiveRange[] = ['today', 'yesterday', '7', '30', '90', 'custom'];
@@ -44,7 +44,12 @@ export const GET = backendRoute(async (req: ApiRequest) => {
 export const POST = backendRoute(async (req: ApiRequest) => {
   const auth = authenticate(req);
   if (!auth || !verifyOriginAndCsrf(req, auth.session).ok) return fail(403);
-  const parsed = action.safeParse(await req.json().catch(() => null));
+  if (!checkRateLimit(`admin-executive:${auth.actor.userId}`, 30, 60_000).allowed) return fail(429);
+  const rawBody = await req.text();
+  if (!assertJsonBodySize(rawBody, 16 * 1024).ok) return fail(413);
+  let rawJson: unknown;
+  try { rawJson = JSON.parse(rawBody); } catch { return fail(400); }
+  const parsed = action.safeParse(rawJson);
   if (!parsed.success) return fail(400);
   const input = parsed.data;
   const { actor } = auth;

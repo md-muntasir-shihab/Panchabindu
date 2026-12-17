@@ -18,32 +18,37 @@ import {
 } from '@/src/lib/security/crypto-session';
 import { submitCustomerReturnRequest } from '@/src/lib/storefront/phase6-storefront-engine';
 import { customerOwnsOrder } from '@/src/lib/db/repository';
+import { safeEvidenceImageUrlSchema } from '@/src/lib/validators';
 
-const returnRequestSchema = z.object({
-  orderNo: z.string().trim().min(5).max(64),
-  secureTrackingToken: z.string().trim().max(128).optional(),
-  reasonCode: z.enum([
-    'damaged_in_transit',
-    'wrong_item_sent',
-    'quality_defect',
-    'size_or_variant_mismatch',
-    'missing_parts',
-  ]),
-  detailsBn: z.string().trim().min(5).max(500),
-  selectedItems: z
-    .array(
-      z.object({
-        variantId: z.string().trim().min(1).max(120),
-        quantity: z.number().int().min(1).max(100),
-      }),
-    )
-    .max(50)
-    .optional(),
-  evidenceImageUrls: z
-    .array(z.string().trim().url().max(600))
-    .max(5)
-    .optional(),
-});
+const returnRequestSchema = z
+  .object({
+    orderNo: z.string().trim().min(5).max(64),
+    secureTrackingToken: z.string().trim().max(128).optional(),
+    reasonCode: z.enum([
+      'damaged_in_transit',
+      'wrong_item_sent',
+      'quality_defect',
+      'size_or_variant_mismatch',
+      'missing_parts',
+    ]),
+    detailsBn: z.string().trim().min(5).max(500),
+    selectedItems: z
+      .array(
+        z
+          .object({
+            variantId: z.string().trim().min(1).max(120),
+            quantity: z.number().int().min(1).max(100),
+          })
+          .strict(),
+      )
+      .max(50)
+      .optional(),
+    evidenceImageUrls: z
+      .array(safeEvidenceImageUrlSchema)
+      .max(5)
+      .optional(),
+  })
+  .strict();
 
 async function handlePOST(req: NextRequest) {
   try {

@@ -32,23 +32,27 @@ function createRequestId(): string {
   return `req_${Date.now()}_${cryptoRandomBase36(6)}`;
 }
 
-const manualBkashSubmissionSchema = z.object({
-  orderNo: z.string().trim().min(4, 'সঠিক অর্ডার নম্বর প্রদান করুন।'),
-  senderPhone: z.string().trim().min(11, 'বিকাশ প্রেরকের সঠিক মোবাইল নম্বর দিন।'),
-  trxId: z
-    .string()
-    .trim()
-    .min(5, 'বিকাশ TrxID কমপক্ষে ৫ অক্ষরের হতে হবে।')
-    .max(32, 'বিকাশ TrxID সর্বাধিক ৩২ অক্ষরের হতে পারে।'),
-  submittedAmountPoisha: z
-    .number()
-    .int()
-    .positive('জমাকৃত টাকার পরিমাণ পয়সায় (Poisha > 0) হতে হবে।'),
-  idempotencyKey: z
-    .string()
-    .trim()
-    .min(6, 'Idempotency Key আবশ্যক।'),
-});
+const manualBkashSubmissionSchema = z
+  .object({
+    orderNo: z.string().trim().min(4, 'সঠিক অর্ডার নম্বর প্রদান করুন।').max(64),
+    senderPhone: z.string().trim().min(11, 'বিকাশ প্রেরকের সঠিক মোবাইল নম্বর দিন।').max(24),
+    trxId: z
+      .string()
+      .trim()
+      .min(5, 'বিকাশ TrxID কমপক্ষে ৫ অক্ষরের হতে হবে।')
+      .max(32, 'বিকাশ TrxID সর্বাধিক ৩২ অক্ষরের হতে পারে।'),
+    submittedAmountPoisha: z
+      .number()
+      .int()
+      .positive('জমাকৃত টাকার পরিমাণ পয়সায় (Poisha > 0) হতে হবে।')
+      .max(100_000_000),
+    idempotencyKey: z
+      .string()
+      .trim()
+      .min(6, 'Idempotency Key আবশ্যক।')
+      .max(128),
+  })
+  .strict();
 
 async function handlePOST(req: NextRequest) {
   const requestId = createRequestId();

@@ -133,7 +133,7 @@ export const useCartStoreBase = create<CartState>()(
             );
             updated[existingIndex] = { ...newItem, quantity: nextQty };
             didAdd = nextQty > current.quantity;
-            return { items: updated, isDrawerOpen: true };
+            return { items: updated };
           }
 
           const boundedQty = Math.min(newItem.maxStockAvailable, safeQty);
@@ -142,7 +142,6 @@ export const useCartStoreBase = create<CartState>()(
           didAdd = true;
           return {
             items: [...state.items, { ...newItem, quantity: boundedQty }],
-            isDrawerOpen: true,
           };
         });
         if (didAdd) {

@@ -31,7 +31,7 @@ RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, pg_temp
 AS $$
   SELECT EXISTS (
     SELECT 1
@@ -40,6 +40,28 @@ AS $$
       AND au.is_active = TRUE
   );
 $$;
+
+-- Helper function: verifies if the current signed-in Supabase user is an active super_admin
+CREATE OR REPLACE FUNCTION public.fn_is_super_admin()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.admin_users au
+    WHERE au.id = auth.uid()
+      AND au.is_active = TRUE
+      AND au.role = 'super_admin'
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.fn_is_active_admin() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.fn_is_super_admin() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_is_active_admin() TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_is_super_admin() TO authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- 2. PRODUCTS TABLE (Supports WebP Image URLs from Supabase Storage)
@@ -122,13 +144,14 @@ CREATE POLICY pol_admin_users_self_read
   TO authenticated
   USING (id = auth.uid() AND is_active = TRUE);
 
+-- Only super_admin may create, update, promote, or delete records in admin_users
 DROP POLICY IF EXISTS pol_admin_users_super_manage ON public.admin_users;
 CREATE POLICY pol_admin_users_super_manage
   ON public.admin_users
   FOR ALL
   TO authenticated
-  USING (public.fn_is_active_admin())
-  WITH CHECK (public.fn_is_active_admin());
+  USING (public.fn_is_super_admin())
+  WITH CHECK (public.fn_is_super_admin());
 
 -- 4B. products Policies:
 -- Public visitors can ONLY read active products
@@ -149,7 +172,7 @@ CREATE POLICY pol_products_admin_write
   WITH CHECK (public.fn_is_active_admin());
 
 -- 4C. orders Policies:
--- Public visitors can ONLY insert new orders (cannot read, update, or delete any order)
+-- Public visitors can ONLY insert new orders starting in pending_confirmation (cannot read, update, or delete any order)
 DROP POLICY IF EXISTS pol_orders_public_insert ON public.orders;
 CREATE POLICY pol_orders_public_insert
   ON public.orders
@@ -160,6 +183,7 @@ CREATE POLICY pol_orders_public_insert
     AND customer_phone ~ '^(\+?8801|01)[3-9][0-9]{8}$'
     AND total_price >= 0
     AND delivery_charge >= 0
+    AND order_status = 'pending_confirmation'
   );
 
 -- ONLY authenticated admins can SELECT (read) customer orders

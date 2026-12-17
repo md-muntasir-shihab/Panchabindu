@@ -1,9 +1,6 @@
 import { Router, type IRouter } from "express";
 import { HealthCheckResponse } from "@workspace/api-zod";
-import {
-  probeRuntimePersistence,
-  usesPostgresPersistence,
-} from "../../imported/src/lib/db/runtime-persistence";
+import { probeRuntimePersistence } from "../../imported/src/lib/db/runtime-persistence";
 
 const router: IRouter = Router();
 
@@ -61,8 +58,7 @@ router.get("/health", async (_req, res) => {
     status: "ok",
     keepAlive: true,
     database: {
-      mode: usesPostgresPersistence() ? "postgres" : "json",
-      configured: persistence.configured || Boolean(supabaseUrl && anonKey),
+      mode: dbActive ? "ready" : "unavailable",
       active: dbActive,
       readMs:
         persistence.readMs ?? Math.round(performance.now() - started),

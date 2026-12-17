@@ -141,6 +141,8 @@ export interface PageWriterOptions {
   fontScale?: number;
   /** Compact fit profile used only when a caller needs a fixed page budget. */
   density?: DensityProfile;
+  /** Optional hook invoked immediately after adding a page, before running header or content. */
+  onPageCreated?: (page: PDFPage, pageNumber: number) => void;
 }
 
 /**
@@ -166,6 +168,7 @@ export class PageWriter {
   private readonly _palette: PdfPalette;
   private readonly _fontScale: number;
   private readonly _density: DensityFactors;
+  private readonly onPageCreated?: PageWriterOptions['onPageCreated'];
 
   constructor(
     doc: PDFDocument,
@@ -188,6 +191,7 @@ export class PageWriter {
     const scale = options.fontScale ?? 1;
     this._fontScale = Number.isFinite(scale) ? Math.min(1.15, Math.max(0.85, scale)) : 1;
     this._density = DENSITY_PROFILES[options.density ?? 'comfortable'];
+    this.onPageCreated = options.onPageCreated;
   }
 
   get palette(): PdfPalette {
@@ -210,6 +214,7 @@ export class PageWriter {
   newPage(withRunningHeader = false): void {
     this.page = this.doc.addPage([A4.width, A4.height]);
     this.pageCount += 1;
+    this.onPageCreated?.(this.page, this.pageCount);
     this.y = A4.height - this.margin;
     if (withRunningHeader || (this.runningHeader && this.pageCount > 1)) {
       this.drawRunningHeader();

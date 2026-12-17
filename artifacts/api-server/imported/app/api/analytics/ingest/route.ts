@@ -41,6 +41,7 @@ import {
 import {
   getClientIpFromRequest,
   hashIpForAnalytics,
+  verifyOriginAndCsrf,
 } from '@/src/lib/security/crypto-session';
 import { readErpState } from '@/src/lib/db/repository';
 
@@ -246,6 +247,7 @@ function sanitizeEvent(
 
 async function ingest(request: ApiRequest): Promise<void> {
   if (!analyticsEnabledServer()) return;
+  if (!verifyOriginAndCsrf(request).ok) return;
   // Privacy gate: no Accept, no storage. Also covered by the kill switch above.
   if (!hasAnalyticsConsent(request)) return;
 

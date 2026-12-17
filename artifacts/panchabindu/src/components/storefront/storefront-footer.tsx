@@ -4,17 +4,35 @@ import { ArrowUpRight, Globe, Mail, Phone } from 'lucide-react';
 import { FaFacebookF, FaInstagram, FaTiktok, FaWhatsapp, FaYoutube } from 'react-icons/fa';
 import { FaXTwitter, FaLinkedinIn, FaTelegram, FaThreads } from 'react-icons/fa6';
 import { getStorefrontConfig, safeStoreUrl } from '@/lib/storefront/storefront-config';
+import { resolveSocialPlatform, type SocialLinkLike } from '@/lib/storefront/social-platform';
 import { openConsentSettings } from '@/lib/analytics/consent-banner';
 import { useLocaleStore } from '@/store/use-locale-store';
 import type { PublicSafeSiteSettingsDTO } from '@/lib/db/repository';
 import { BrandMark } from './brand-mark';
 import './storefront-footer.css';
 
-function SocialIcon({ label, href }: { label: string; href: string }) {
-  let host = '';
-  try { host = new URL(href).hostname.toLowerCase(); } catch { /* relative links */ }
-  const key = `${label.toLowerCase()} ${host}`;
-  const Icon = /facebook|fb\.com|fb\.me/.test(key) ? FaFacebookF : /instagram/.test(key) ? FaInstagram : /twitter|x\.com|^x\s/.test(key) ? FaXTwitter : /linkedin/.test(key) ? FaLinkedinIn : /whatsapp|wa\.me/.test(key) ? FaWhatsapp : /telegram|t\.me/.test(key) ? FaTelegram : /threads/.test(key) ? FaThreads : /youtube|youtu\.be/.test(key) ? FaYoutube : /tiktok/.test(key) ? FaTiktok : Globe;
+function SocialIcon({ link }: { link: SocialLinkLike }) {
+  const platform = resolveSocialPlatform(link);
+  const Icon =
+    platform === 'facebook'
+      ? FaFacebookF
+      : platform === 'instagram'
+      ? FaInstagram
+      : platform === 'x'
+      ? FaXTwitter
+      : platform === 'linkedin'
+      ? FaLinkedinIn
+      : platform === 'whatsapp-channel' || platform === 'whatsapp'
+      ? FaWhatsapp
+      : platform === 'telegram'
+      ? FaTelegram
+      : platform === 'threads'
+      ? FaThreads
+      : platform === 'youtube'
+      ? FaYoutube
+      : platform === 'tiktok'
+      ? FaTiktok
+      : Globe;
   return <Icon size={17} aria-hidden="true" />;
 }
 
@@ -35,7 +53,7 @@ export function StorefrontFooter({ siteSettings }: { siteSettings: PublicSafeSit
           <Link href="/" aria-label={brandName}><BrandMark settings={siteSettings} compact /></Link>
           {text(config.footerTextBn, config.footerTextEn) && <p className="store-footer__description">{text(config.footerTextBn, config.footerTextEn)}</p>}
           {socials.length > 0 && <div className="store-footer__socials" aria-label={text('সামাজিক মাধ্যম', 'Social media')}>
-            {socials.map(link => <a key={link.id} href={link.href} target="_blank" rel="noopener noreferrer" aria-label={text(link.labelBn, link.labelEn)}><SocialIcon label={link.labelEn} href={link.href} /></a>)}
+            {socials.map(link => <a key={link.id} href={link.href} target="_blank" rel="noopener noreferrer" aria-label={text(link.labelBn, link.labelEn)}><SocialIcon link={link} /></a>)}
           </div>}
         </div>
         {links.length > 0 && <nav className="store-footer__explore" aria-label={text('ফুটার লিংক', 'Footer links')}>

@@ -365,6 +365,11 @@ export function getSqlMigrationsManifest(): SqlMigrationManifestItem[] {
       titleBn: 'রানটাইম কমিট অপ্টিমাইজেশন, লেজার সুরক্ষা, জিও ও আরএলএস হার্ডেনিং', titleEn: 'Runtime commit optimization, ledger immutability, geo & RLS hardening',
       tablesCovered: [], rlsEnforced: true, appendOnlyTriggers: true,
     },
+    {
+      migrationId: '0015', fileName: '0015_security_rls_storage_hardening.sql',
+      titleBn: 'প্রাইভেট স্টোরেজ বাকেট, ভিউ সিকিউরিটি ও ফাংশন সার্চ-পাথ হার্ডেনিং', titleEn: 'Private storage buckets, security_invoker views, and function search_path hardening',
+      tablesCovered: ['storage.buckets', 'storage.objects'], rlsEnforced: true, appendOnlyTriggers: false,
+    },
   ];
 }
 

@@ -1,4 +1,5 @@
-// src/lib/admin/phase4c-service.ts
+import { isIP } from 'node:net';
+import { isPublicAddress, resolvePublicAddress } from '../pdf/safe-media';
 // Server-Side Admin ERP Service (Phase 4C):
 //   - Module F & M: Product 360 & Inventory Intelligence + Consignment QC Stock Receipt
 //   - Module G & M: Expense & Ad Spend Tracker, ROAS/CPO, Auto Net Profit Breakdown, Money Map, & Promo Engine
@@ -1700,16 +1701,53 @@ export function executeAutomationRuleSimulation(
 // 8. MODULE J: GOOGLE SHEETS ONE-WAY MIRROR SYNC
 // ============================================================================
 
+export function validateGoogleSheetsWebhookUrl(rawUrl: string): { ok: true; url: URL } | { ok: false; reason: string } {
+  const candidate = rawUrl.trim();
+  if (!candidate || /your-|placeholder|example\.com/i.test(candidate)) {
+    return { ok: false, reason: 'NOT_CONFIGURED' };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate);
+  } catch {
+    return { ok: false, reason: 'INVALID_URL' };
+  }
+  const isTest = process.env.NODE_ENV === 'test';
+  const isLocalTestHost = isTest && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost');
+  if (parsed.protocol !== 'https:' && !(isLocalTestHost && parsed.protocol === 'http:')) {
+    return { ok: false, reason: 'HTTPS_REQUIRED' };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, reason: 'INLINE_CREDENTIALS_FORBIDDEN' };
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!isLocalTestHost) {
+    if (
+      !host ||
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host === 'metadata.google.internal' ||
+      host === 'metadata.goog'
+    ) {
+      return { ok: false, reason: 'PRIVATE_HOST_FORBIDDEN' };
+    }
+    if (isIP(host) && !isPublicAddress(host)) {
+      return { ok: false, reason: 'PRIVATE_IP_FORBIDDEN' };
+    }
+  }
+  return { ok: true, url: parsed };
+}
+
 function resolveGoogleSheetsWebhookUrl(): string | null {
   const candidate = (
     process.env.GOOGLE_SHEETS_APPS_SCRIPT_URL ||
     process.env.GOOGLE_SHEETS_WEBHOOK_URL ||
     ''
   ).trim();
-  if (!candidate || /your-|placeholder|example\.com/i.test(candidate)) {
-    return null;
-  }
-  return /^https?:\/\//i.test(candidate) ? candidate : null;
+  const checked = validateGoogleSheetsWebhookUrl(candidate);
+  return checked.ok ? checked.url.toString() : null;
 }
 
 function buildGoogleSheetsMirrorPayload(mode: 'incremental' | 'full_resync') {
@@ -1947,12 +1985,30 @@ export async function executeGoogleSheetsOneWaySync(
       errorEn: 'Google Sheets shared secret is not configured. Sync was not sent.',
     };
   }
+  const parsedWebhook = new URL(webhookUrl);
+  const isLocalTestWebhook =
+    process.env.NODE_ENV === 'test' &&
+    (parsedWebhook.hostname === '127.0.0.1' || parsedWebhook.hostname === 'localhost');
+  const cleanWebhookHost = parsedWebhook.hostname.replace(/^\[|\]$/g, '');
+  if (!isLocalTestWebhook && !isIP(cleanWebhookHost)) {
+    const resolved = await resolvePublicAddress(cleanWebhookHost);
+    if (!resolved) {
+      return {
+        success: false,
+        code: 'SHEETS_WEBHOOK_UNSAFE_HOST',
+        errorBn: 'Google Sheets ওয়েবহুক হোস্ট পাবলিক নেটওয়ার্কে যাচাই করা যায়নি।',
+        errorEn: 'Google Sheets webhook host failed public-network SSRF verification.',
+      };
+    }
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10_000);
 
   try {
     const response = await fetch(webhookUrl, {
       method: 'POST',
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         ...(sharedSecret ? { 'X-Panchabindu-Secret': sharedSecret } : {}),

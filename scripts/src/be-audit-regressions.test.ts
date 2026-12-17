@@ -8,6 +8,7 @@ const originalCwd = process.cwd();
 const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-be-audit-reg-'));
 process.chdir(fixtureDir);
 process.env.NODE_ENV = 'test';
+process.env.APP_URL = 'http://localhost';
 process.env.PANCHABINDU_PERSISTENCE = 'json';
 process.env.CREDENTIALS_ENCRYPTION_KEY = 'isolated-be-audit-regressions-key-for-testing-2026';
 

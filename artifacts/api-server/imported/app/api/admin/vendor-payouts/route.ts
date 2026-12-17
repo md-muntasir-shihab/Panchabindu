@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   ADMIN_SESSION_COOKIE_NAME,
   assertJsonBodySize,
+  checkRateLimit,
   extractAdminSessionTokenFromRequest,
   verifyAdminSessionToken,
   verifyOriginAndCsrf,
@@ -61,8 +62,11 @@ const safeProofUrlSchema = z
   .trim()
   .max(500)
   .refine(
-    (v) => !v || v.startsWith('https://') || v.startsWith('http://') || v.startsWith('/'),
-    'প্রুফ লিংক অবশ্যই https://, http:// অথবা অভ্যন্তরীণ পাথ (/) হতে হবে।'
+    (v) =>
+      !v ||
+      v.startsWith('https://') ||
+      (v.startsWith('/') && !v.startsWith('//') && !v.includes('\\') && !v.includes('..')),
+    'প্রুফ লিংক অবশ্যই নিরাপদ https:// অথবা অভ্যন্তরীণ পাথ (/) হতে হবে।'
   )
   .optional();
 
@@ -121,6 +125,9 @@ async function handlePOST(req: NextRequest) {
   const csrfCheck = verifyOriginAndCsrf(req, session);
   if (!csrfCheck.ok) {
     return NextResponse.json({ success: false, errorBn: csrfCheck.errorBn }, { status: 403 });
+  }
+  if (!checkRateLimit(`admin-vendor-payouts:${auth.actor.userId}`, 40, 60_000).allowed) {
+    return NextResponse.json({ success: false, errorBn: 'অতিরিক্ত অনুরোধ। কিছুক্ষণ পর চেষ্টা করুন।' }, { status: 429 });
   }
 
   const rawBody = await req.text();

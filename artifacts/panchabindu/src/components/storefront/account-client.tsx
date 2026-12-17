@@ -48,6 +48,7 @@ import {
   KeyRound,
   Link2,
   AlertTriangle,
+  Pencil,
 } from 'lucide-react';
 import { AccountSecurity } from '@/components/security/account-security';
 import type {
@@ -77,8 +78,8 @@ import { useLocaleStore } from '@/store/use-locale-store';
 import { ForgotPasswordForm } from '@/components/auth/forgot-password';
 import { useCartStore } from '@/store/use-cart-store';
 import { useWishlistStore } from '@/store/use-wishlist-store';
+import { useCustomerAuthModal } from '@/store/use-customer-auth-modal';
 import { EmptyState } from '../ui/primitives';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../ui/dialog';
 import { BangladeshAddressPicker } from '../geo/bangladesh-address-picker';
 import { ProductCard } from './product-card';
 import { StorefrontShell } from './storefront-shell';
@@ -219,25 +220,40 @@ export function AccountClient({
   const wishlistIds = useWishlistStore((s) => s.productIds);
   const clearWishlist = useWishlistStore((s) => s.clearWishlist);
   const addItem = useCartStore((s) => s.addItem);
-  const setCartOpen = useCartStore((s) => s.setDrawerOpen);
+  const openAuthModal = useCustomerAuthModal((s) => s.openAuthModal);
+  const sessionVersion = useCustomerAuthModal((s) => s.sessionVersion);
+  const notifySessionChanged = useCustomerAuthModal((s) => s.notifySessionChanged);
+
+  const explicitTabRef = React.useRef(
+    Boolean(new URLSearchParams(searchString).get('tab')),
+  );
+  const urlAuthPromptOpenedRef = React.useRef(false);
 
   const [activeTab, setActiveTab] = React.useState<
     'tracking' | 'orders' | 'addresses' | 'wishlist'
   >(() => {
     const tab = new URLSearchParams(searchString).get('tab');
-    return tab === 'orders' || tab === 'addresses' || tab === 'wishlist' || tab === 'tracking'
+    return tab === 'wishlist' || tab === 'tracking'
       ? tab
-      : 'orders';
+      : tab === 'orders' || tab === 'addresses'
+      ? tab
+      : 'tracking';
   });
 
   React.useEffect(() => {
-    const tab = new URLSearchParams(searchString).get('tab');
-    if (tab === 'orders' || tab === 'addresses' || tab === 'wishlist' || tab === 'tracking') {
-      setActiveTab(tab);
-    } else {
-      setActiveTab('orders');
+    const params = new URLSearchParams(searchString);
+    const tab = params.get('tab');
+    const modeParam = params.get('mode');
+    if (tab === 'login') {
+      setActiveTab('tracking');
+      openAuthModal({ mode: modeParam === 'register' ? 'register' : 'login' });
+      return;
     }
-  }, [searchString]);
+    if (tab === 'orders' || tab === 'addresses' || tab === 'wishlist' || tab === 'tracking') {
+      explicitTabRef.current = true;
+      setActiveTab(tab);
+    }
+  }, [searchString, openAuthModal]);
 
   const [deliveryProfile, setDeliveryProfile] = React.useState<{
     customerName: string;
@@ -296,8 +312,7 @@ export function AccountClient({
   const [nowMs, setNowMs] = React.useState<number>(() => Date.now());
   // Signed-in state must not depend on a phone number: email accounts have no phone yet.
   const [isAuthenticated, setIsAuthenticated] = React.useState(false);
-  const [accountPromptOpen, setAccountPromptOpen] = React.useState(false);
-  const [pendingTab, setPendingTab] = React.useState<'tracking' | 'orders' | 'addresses'>('orders');
+  const [guestLookupOpen, setGuestLookupOpen] = React.useState(false);
   const [authBypassed, setAuthBypassed] = React.useState(false);
   const [totpEnabled, setTotpEnabled] = React.useState(false);
   const [mfaChallengeToken, setMfaChallengeToken] = React.useState<string | null>(null);
@@ -348,6 +363,7 @@ export function AccountClient({
   // Saved Delivery Addresses (Backend-Synced Multi-Address Book)
   const [savedAddresses, setSavedAddresses] = React.useState<SavedCustomerAddress[]>([]);
   const [isAddAddressOpen, setIsAddAddressOpen] = React.useState(false);
+  const [editingAddressId, setEditingAddressId] = React.useState<string | null>(null);
   const [addrSaving, setAddrSaving] = React.useState(false);
   const [addrFeedback, setAddrFeedback] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [addrType, setAddrType] = React.useState<'home' | 'office' | 'business' | 'other'>('home');
@@ -486,8 +502,26 @@ export function AccountClient({
           setIsAuthenticated(false);
           setCustomerOrders([]);
           setDeliveryProfile(null);
+          setSavedAddresses([]);
           setAuthBypassed(false);
           setTotpEnabled(false);
+          const urlParams = new URLSearchParams(window.location.search);
+          const reqTab = urlParams.get('tab');
+          const modeParam = urlParams.get('mode');
+          setActiveTab((prev) => (prev === 'wishlist' ? 'wishlist' : 'tracking'));
+          if (
+            !urlAuthPromptOpenedRef.current &&
+            (reqTab === 'orders' || reqTab === 'addresses' || reqTab === 'login' || modeParam === 'register' || modeParam === 'login')
+          ) {
+            urlAuthPromptOpenedRef.current = true;
+            openAuthModal({
+              mode: modeParam === 'register' ? 'register' : 'login',
+              targetTab: reqTab === 'orders' || reqTab === 'addresses' ? reqTab : null,
+              onSuccess: () => {
+                if (reqTab === 'orders' || reqTab === 'addresses') setActiveTab(reqTab);
+              },
+            });
+          }
           return;
         }
         const resolvedPhone = data.phone || data.customerPhone || data.identifier || '';
@@ -495,6 +529,9 @@ export function AccountClient({
         setCustomerPublicId(data.customerPublicId || '');
         setMustChangePassword(Boolean(data.mustChangePassword));
         setIsAuthenticated(true);
+        if (!explicitTabRef.current) {
+          setActiveTab('orders');
+        }
         setAuthBypassed(Boolean(data.authBypassed));
         setTotpEnabled(Boolean(data.totpEnabled));
         setLoginPhone(data.identifier || resolvedPhone);
@@ -556,24 +593,24 @@ export function AccountClient({
       if (tab === 'orders' || tab === 'addresses' || tab === 'wishlist' || tab === 'tracking') setActiveTab(tab);
     });
     return () => { disposed = true; window.clearTimeout(sessionTimer); controller.abort(); window.cancelAnimationFrame(frame); };
-  }, [sessionRetry, locale]);
+  }, [sessionRetry, sessionVersion, locale, openAuthModal]);
 
-  // Guests can freely browse `tracking` (Order Status), `orders` (inline Sign-In / Register), and `wishlist`.
-  // Only `addresses` prompts sign-in when unauthenticated.
+  // Guests can freely browse `tracking` (Order Status) and `wishlist`.
+  // Clicking `orders` (History) or `addresses` (Profile & Addresses) while signed out opens the Sign-In / Sign-Up popup.
   const selectAccountTab = (tab: 'tracking' | 'orders' | 'addresses' | 'wishlist') => {
+    explicitTabRef.current = true;
     if (tab === 'wishlist' || tab === 'tracking') {
       setActiveTab(tab);
       return;
     }
     if (!isAuthenticated) {
-      if (tab === 'orders') {
-        setActiveTab('orders');
-        return;
-      }
-      if (!sessionLoading) {
-        setPendingTab(tab);
-        setAccountPromptOpen(true);
-      }
+      openAuthModal({
+        mode: 'login',
+        targetTab: tab,
+        onSuccess: () => {
+          setActiveTab(tab);
+        },
+      });
       return;
     }
     setActiveTab(tab);
@@ -608,7 +645,7 @@ export function AccountClient({
       setCustomerPublicId('');
       setMustChangePassword(false);
       setIsAuthenticated(false);
-      setActiveTab('orders');
+      setActiveTab('tracking');
       setAuthBypassed(false);
       setTotpEnabled(false);
       setMfaChallengeToken(null);
@@ -632,6 +669,7 @@ export function AccountClient({
         // ignore storage errors
       }
       setPassword('');
+      notifySessionChanged();
       refreshPageData();
     } catch {
       setAuthError('লগআউট করা যায়নি। আবার চেষ্টা করুন।');
@@ -762,8 +800,8 @@ export function AccountClient({
           setReturnWindowHours(data.returnWindowHours);
         }
         setIsAuthenticated(true);
-        setAccountPromptOpen(false);
-        setActiveTab(pendingTab);
+        setActiveTab('orders');
+        notifySessionChanged();
         setTotpEnabled(Boolean(data.totpEnabled));
         setMfaChallengeToken(null);
         setMfaCode('');
@@ -1261,7 +1299,12 @@ export function AccountClient({
       }
     }
     if (addedCount > 0) {
-      setCartOpen(true);
+      setReorderNotice(
+        locale === 'bn'
+          ? 'পণ্যগুলো আপনার কার্টে যুক্ত করা হয়েছে।'
+          : 'Items have been added to your cart.',
+      );
+      window.setTimeout(() => setReorderNotice(null), 3500);
     } else {
       setReorderNotice(
         locale === 'bn'
@@ -1316,6 +1359,7 @@ export function AccountClient({
         success?: boolean;
         errorBn?: string;
         deliveryProfile?: typeof deliveryProfile;
+        savedAddresses?: SavedCustomerAddress[];
       };
       if (!res.ok || !data.success) {
         setProfileFeedback({
@@ -1329,6 +1373,9 @@ export function AccountClient({
       } else {
         if (data.deliveryProfile) {
           setDeliveryProfile(data.deliveryProfile);
+        }
+        if (Array.isArray(data.savedAddresses)) {
+          setSavedAddresses(data.savedAddresses.map((a) => ({ ...a, landmark: a.landmark ?? '' })));
         }
         setProfileFeedback({
           type: 'success',
@@ -1351,6 +1398,54 @@ export function AccountClient({
     }
   };
 
+  const resetAddressForm = () => {
+    setEditingAddressId(null);
+    setAddrType('home');
+    setAddrLabel('');
+    setAddrRecipientName('');
+    setAddrDeliveryPhone('');
+    setAddrIsDefault(false);
+    setAddrDivisionId(6);
+    setAddrDistrictId(47);
+    setAddrUpazilaId(365);
+    setAddrLocalityArea('Dhanmondi');
+    setAddrPostOffice('Jigatola TSO');
+    setAddrPostCode('1209');
+    setAddrStreet('');
+    setAddrLandmark('');
+  };
+
+  const openEditAddress = (addr: SavedCustomerAddress) => {
+    const extractedArea =
+      addr.area?.trim() ||
+      extractLocalityArea(addr.recipientArea, addr.streetAddress);
+    const dirDefaults = resolveDirectoryDefaultsForGeo({
+      districtId: addr.districtId,
+      upazilaId: addr.upazilaId,
+      existingPostCode: addr.postCode,
+      existingArea: extractedArea,
+      existingPostOffice: addr.postOffice,
+    });
+    setEditingAddressId(addr.id);
+    setAddrType(addr.addressType ?? 'home');
+    setAddrLabel(addr.label ?? '');
+    setAddrRecipientName(addr.isDefault ? '' : addr.recipientName ?? '');
+    setAddrDeliveryPhone(addr.isDefault ? '' : addr.deliveryPhone ?? '');
+    setAddrIsDefault(Boolean(addr.isDefault));
+    setAddrDivisionId(
+      addr.divisionId ?? getDivisionForDistrict(addr.districtId)?.id ?? dirDefaults.divisionId,
+    );
+    setAddrDistrictId(addr.districtId);
+    setAddrUpazilaId(addr.upazilaId);
+    setAddrLocalityArea(extractedArea || dirDefaults.area);
+    setAddrPostOffice(addr.postOffice || dirDefaults.postOffice);
+    setAddrPostCode(addr.postCode || dirDefaults.postCode);
+    setAddrStreet(addr.streetAddress ?? '');
+    setAddrLandmark(addr.landmark ?? '');
+    setAddrFeedback(null);
+    setIsAddAddressOpen(true);
+  };
+
   const handleSaveAddress = async (e: React.FormEvent) => {
     e.preventDefault();
     if (addrStreet.trim().length < 6) {
@@ -1363,6 +1458,7 @@ export function AccountClient({
       });
       return;
     }
+    const willBeDefault = addrIsDefault || savedAddresses.length === 0;
     setAddrSaving(true);
     setAddrFeedback(null);
     try {
@@ -1371,10 +1467,11 @@ export function AccountClient({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'upsert_address',
+          ...(editingAddressId ? { id: editingAddressId } : {}),
           addressType: addrType,
           label: addrLabel.trim() || (addrType === 'office' ? 'অফিস' : addrType === 'business' ? 'ব্যবসা' : 'বাসা'),
-          recipientName: addrRecipientName.trim() || undefined,
-          deliveryPhone: addrDeliveryPhone.trim() || undefined,
+          recipientName: willBeDefault ? undefined : addrRecipientName.trim() || undefined,
+          deliveryPhone: willBeDefault ? undefined : addrDeliveryPhone.trim() || undefined,
           divisionId: addrDivisionId,
           districtId: addrDistrictId,
           upazilaId: addrUpazilaId,
@@ -1385,7 +1482,7 @@ export function AccountClient({
           recipientArea: addrCourier.recipientArea,
           streetAddress: addrStreet.trim(),
           landmark: addrLandmark.trim(),
-          isDefault: addrIsDefault || savedAddresses.length === 0,
+          isDefault: willBeDefault,
         }),
       });
       const data = (await res.json()) as {
@@ -1404,16 +1501,18 @@ export function AccountClient({
           setSavedAddresses(data.savedAddresses.map((a) => ({ ...a, landmark: a.landmark ?? '' })));
         }
         if (data.deliveryProfile) setDeliveryProfile(data.deliveryProfile);
-        setAddrLabel('');
-        setAddrRecipientName('');
-        setAddrDeliveryPhone('');
-        setAddrStreet('');
-        setAddrLandmark('');
-        setAddrIsDefault(false);
+        const wasEditing = Boolean(editingAddressId);
+        resetAddressForm();
         setIsAddAddressOpen(false);
         setAddrFeedback({
           type: 'success',
-          text: locale === 'bn' ? 'নতুন ঠিকানা আপনার অ্যাকাউন্টে সংরক্ষিত হয়েছে।' : 'Address saved to your account.',
+          text: wasEditing
+            ? locale === 'bn'
+              ? 'ঠিকানাটি সফলভাবে আপডেট করা হয়েছে।'
+              : 'Address updated successfully.'
+            : locale === 'bn'
+              ? 'নতুন ঠিকানা আপনার অ্যাকাউন্টে সংরক্ষিত হয়েছে।'
+              : 'Address saved to your account.',
         });
       }
     } catch {
@@ -1552,16 +1651,6 @@ export function AccountClient({
 
   return (
     <StorefrontShell siteSettings={siteSettings} categories={categories}>
-      <Dialog open={accountPromptOpen} onOpenChange={setAccountPromptOpen}>
-        <DialogContent className="w-[calc(100%-2rem)] max-w-md rounded-2xl bg-[#fffdf8] p-6 sm:p-8">
-          <DialogTitle className="pr-8 text-xl text-[#173524]">{locale === 'bn' ? 'আপনার অ্যাকাউন্ট তৈরি করুন' : 'Create your account'}</DialogTitle>
-          <DialogDescription className="text-sm leading-relaxed text-[#506357]">{locale === 'bn' ? 'অর্ডার স্ট্যাটাস, হিস্ট্রি এবং প্রোফাইল ও ঠিকানা দেখতে অ্যাকাউন্ট তৈরি করুন বা লগইন করুন। গেস্ট হিসেবে করা অর্ডার স্বয়ংক্রিয়ভাবে অ্যাকাউন্টে যুক্ত হয় না। আপনার উইশলিস্ট গেস্ট হিসেবেও দেখতে পারবেন।' : 'Create an account or sign in to view order status, history, profile and addresses. Guest orders are not linked automatically. Your wishlist is available without signing in.'}</DialogDescription>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <button type="button" className="min-h-[44px] rounded-xl bg-[#245c39] px-4 text-sm font-semibold text-white" onClick={() => { setRegistering(true); setAuthError(null); setAccountPromptOpen(false); setActiveTab('orders'); }}>{locale === 'bn' ? 'অ্যাকাউন্ট তৈরি করুন' : 'Create account'}</button>
-            <button type="button" className="min-h-[44px] rounded-xl border border-[#a8c4ae] px-4 text-sm font-semibold text-[#245c39]" onClick={() => { setRegistering(false); setAuthError(null); setAccountPromptOpen(false); setActiveTab('orders'); }}>{locale === 'bn' ? 'লগইন করুন' : 'Sign in'}</button>
-          </div>
-        </DialogContent>
-      </Dialog>
       <div className="account-page max-w-[1440px] min-w-0 mx-auto px-3.5 sm:px-8 lg:px-10 py-6 sm:py-12 pb-10 md:pb-20">
         <div className="account-intro mb-6 sm:mb-10">
           <span className="account-eyebrow">{locale === 'bn' ? 'আপনার ব্যক্তিগত স্থান' : 'YOUR PERSONAL SPACE'}</span>
@@ -1591,7 +1680,7 @@ export function AccountClient({
                 {displayName || (locale === 'bn' ? 'আমার অ্যাকাউন্ট' : 'My Account')}
               </h1>
 
-              {/* Clean Status & Logout Row */}
+              {/* Clean Status & Auth Action Row */}
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 sm:pb-4 border-b border-border text-xs">
                 <span
                   className={`font-mono text-[11px] uppercase tracking-[0.06em] inline-flex items-center gap-1.5 ${
@@ -1608,7 +1697,7 @@ export function AccountClient({
                     : 'Guest Account'}
                 </span>
 
-                {isAuthenticated && (
+                {isAuthenticated ? (
                   <button
                     type="button"
                     onClick={handleLogout}
@@ -1618,6 +1707,23 @@ export function AccountClient({
                     <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                     {locale === 'bn' ? 'লগ আউট' : 'Log out'}
                   </button>
+                ) : (
+                  <div className="flex items-center gap-1.5 w-full sm:w-auto pt-1 sm:pt-0">
+                    <button
+                      type="button"
+                      onClick={() => openAuthModal({ mode: 'login' })}
+                      className="inline-flex min-h-[40px] flex-1 sm:flex-initial items-center justify-center rounded-lg bg-accent px-3 font-mono text-[11px] uppercase tracking-[0.08em] text-white hover:opacity-90 cursor-pointer"
+                    >
+                      {locale === 'bn' ? 'সাইন ইন' : 'Sign in'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openAuthModal({ mode: 'register' })}
+                      className="inline-flex min-h-[40px] flex-1 sm:flex-initial items-center justify-center rounded-lg border border-border bg-white px-3 font-mono text-[11px] uppercase tracking-[0.08em] text-ink hover:border-accent cursor-pointer"
+                    >
+                      {locale === 'bn' ? 'সাইন আপ' : 'Sign up'}
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -1724,7 +1830,7 @@ export function AccountClient({
 
                 <div className="text-center p-2 rounded-lg bg-bg border border-border/70">
                   <span className="block font-display text-xl sm:text-2xl font-semibold text-ink tabular-nums leading-none">
-                    {isAuthenticated ? formatPaddedStat(savedAddresses.length + (deliveryProfile?.streetAddress ? 1 : 0)) : '—'}
+                    {isAuthenticated ? formatPaddedStat(savedAddresses.length) : '—'}
                   </span>
                   <span className="block font-mono text-[10px] uppercase tracking-[0.06em] text-ink/80 mt-1.5">
                     {locale === 'bn' ? 'ঠিকানা' : 'Address'}
@@ -1764,9 +1870,13 @@ export function AccountClient({
                     : 'opacity-80 hover:opacity-100 text-ink'
                 }`}
               >
-                {locale === 'bn'
-                  ? `হিস্ট্রি (${formatLocaleNumber(customerOrders.length, locale)})`
-                  : `History (${customerOrders.length})`}
+                {isAuthenticated
+                  ? locale === 'bn'
+                    ? `হিস্ট্রি (${formatLocaleNumber(customerOrders.length, locale)})`
+                    : `History (${customerOrders.length})`
+                  : locale === 'bn'
+                  ? 'হিস্ট্রি'
+                  : 'History'}
               </button>
 
               <button
@@ -1826,7 +1936,7 @@ export function AccountClient({
               </div>
             )}
 
-            {/* 3. Tab Panel 1: Order Status Lookup (Open for BOTH Guests & Signed-In Customers) */}
+            {/* 3. Tab Panel 1: Order Status Lookup (Direct list for Signed-In Members; Lookup for Guests) */}
             {activeTab === 'tracking' && (
               <section className="bg-white p-4 sm:p-8 rounded-xl border border-border shadow-[0_8px_24px_rgba(27,67,50,0.03)] space-y-5 sm:space-y-6">
                 <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -1834,176 +1944,258 @@ export function AccountClient({
                     {locale === 'bn' ? 'অর্ডারের অবস্থা দেখুন' : 'Check Order Status'}
                   </h2>
                   <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-ink/55">
-                    {locale === 'bn' ? 'গেস্ট ও মেম্বার ট্র্যাকিং' : 'Guest & Member Lookup'}
+                    {isAuthenticated
+                      ? locale === 'bn' ? 'সরাসরি মেম্বার ট্র্যাকিং' : 'Direct Member Tracking'
+                      : locale === 'bn' ? 'গেস্ট ও মেম্বার ট্র্যাকিং' : 'Guest & Member Lookup'}
                   </span>
                 </div>
 
-                <p className="text-sm text-ink/70 max-w-2xl">
-                  {locale === 'bn'
-                    ? 'লগইন ছাড়াই অর্ডার নম্বর ও অর্ডারের মোবাইল নম্বর দিয়ে অথবা সিকিউর ট্র্যাকিং টোকেন (trk_...) দিয়ে অর্ডারের বর্তমান অবস্থা দেখতে পারবেন।'
-                    : 'Check any order status without signing in using your Order Number + Phone Number, or a secure tracking token (trk_...).'}
-                </p>
+                {/* Signed-in Member Direct Order Tracking — No phone/order verification needed */}
+                {isAuthenticated && verifiedPhone && (
+                  <div className="space-y-3">
+                    {customerOrders.length === 0 ? (
+                      <div className="p-5 rounded-xl border border-border bg-surface/60 text-sm text-ink/75">
+                        {locale === 'bn'
+                          ? 'আপনার অ্যাকাউন্টে এখনও কোনো অর্ডার নেই। নিচ থেকে চাইলে যেকোনো গেস্ট অর্ডারও খুঁজে দেখতে পারেন।'
+                          : 'No orders in your account yet. You can still look up a guest order below.'}
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <p className="text-xs text-muted">
+                          {locale === 'bn'
+                            ? 'আপনার অ্যাকাউন্টের অর্ডারগুলোর বর্তমান অবস্থা নিচে সরাসরি দেখানো হচ্ছে — কোনো অতিরিক্ত নম্বর যাচাই ছাড়াই বিস্তারিত টাইমলাইন দেখতে পারবেন।'
+                            : 'Live status of your account orders — open any order timeline directly without extra phone verification.'}
+                        </p>
+                        <div className="divide-y divide-border rounded-xl border border-border bg-surface/40 overflow-hidden">
+                          {customerOrders.slice(0, 10).map((ord) => {
+                            const meta = getAccountOrderStatusMeta(ord.status, locale);
+                            const StatusIcon = meta.Icon;
+                            return (
+                              <div
+                                key={ord.orderNo}
+                                className="p-4 flex flex-wrap items-center justify-between gap-3 bg-white hover:bg-surface/40 transition-colors"
+                              >
+                                <div className="space-y-1 min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-mono text-sm font-bold text-ink">{ord.orderNo}</span>
+                                    <span className={`inline-flex items-center gap-1 text-xs font-semibold ${meta.toneClass}`}>
+                                      <StatusIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                                      <span>{meta.label}</span>
+                                    </span>
+                                  </div>
+                                  <p className="text-xs text-muted">
+                                    {formatLocaleDateTime(ord.createdAt, locale)} · {formatPoishaToBdt(ord.totalPayablePoisha, locale)}
+                                    {ord.trackingCode ? ` · ${locale === 'bn' ? 'কুরিয়ার:' : 'Courier:'} ${ord.trackingCode}` : ''}
+                                  </p>
+                                </div>
+                                <Link
+                                  href={`/order-tracking/${encodeURIComponent(ord.secureTrackingToken || ord.orderNo)}`}
+                                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-accent px-3.5 text-xs font-semibold text-white hover:opacity-90 shrink-0"
+                                >
+                                  <span>{locale === 'bn' ? 'বিস্তারিত ট্র্যাক করুন' : 'Track Timeline'}</span>
+                                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                                </Link>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
-                {/* Primary Lookup: Order Number + Phone Number (Works for Guests & Logged-In) */}
-                <form
-                  onSubmit={handleGuestOrderStatusLookup}
-                  className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end pt-1"
-                >
-                  <div className="space-y-1.5">
-                    <label htmlFor="guest-lookup-order" className={editorialFieldLabel}>
-                      {locale === 'bn' ? 'অর্ডার নম্বর (বা trk_ টোকেন) *' : 'Order Number (or trk_ token) *'}
-                    </label>
-                    <input
-                      id="guest-lookup-order"
-                      type="text"
-                      value={guestLookupOrderNo}
-                      onChange={(e) => setGuestLookupOrderNo(e.target.value)}
-                      placeholder="PB-2026-..."
-                      required
-                      className={`${editorialInputClass} font-mono text-base sm:text-sm`}
-                    />
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setGuestLookupOpen((prev) => !prev)}
+                        aria-expanded={guestLookupOpen}
+                        className="inline-flex min-h-[40px] items-center gap-2 text-xs font-semibold text-accent hover:underline cursor-pointer"
+                      >
+                        <Search className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {guestLookupOpen
+                            ? locale === 'bn' ? 'অন্য অর্ডার অনুসন্ধান বন্ধ করুন' : 'Hide external order lookup'
+                            : locale === 'bn' ? 'অন্য কোনো গেস্ট অর্ডার বা টোকেন দিয়ে খুঁজুন' : 'Look up another guest order or token'}
+                        </span>
+                      </button>
+                    </div>
                   </div>
-                  <div className="space-y-1.5">
-                    <label htmlFor="guest-lookup-phone" className={editorialFieldLabel}>
-                      {locale === 'bn' ? 'অর্ডারের মোবাইল নম্বর (১১ ডিজিট)' : 'Order Mobile Number (11 digits)'}
-                    </label>
-                    <input
-                      id="guest-lookup-phone"
-                      type="tel"
-                      inputMode="tel"
-                      value={guestLookupPhone}
-                      onChange={(e) => setGuestLookupPhone(e.target.value)}
-                      placeholder="017XXXXXXXX"
-                      className={`${editorialInputClass} font-mono text-base sm:text-sm`}
-                    />
-                  </div>
-                  <button type="submit" disabled={guestLookupLoading} className={primaryEditorialBtn}>
-                    <span>
-                      {guestLookupLoading
-                        ? locale === 'bn' ? 'খোঁজা হচ্ছে…' : 'Checking…'
-                        : locale === 'bn' ? 'স্ট্যাটাস দেখুন' : 'Check Status'}
-                    </span>
-                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                </form>
-
-                {guestLookupError && (
-                  <p role="alert" className="text-xs font-medium text-danger p-3.5 rounded-lg border border-danger/30 bg-surface">
-                    {guestLookupError}
-                  </p>
                 )}
 
-                {guestLookupResult && (() => {
-                  const meta = getAccountOrderStatusMeta(guestLookupResult.status, locale);
-                  const StatusIcon = meta.Icon;
-                  return (
-                    <div className="rounded-xl border border-accent/35 bg-surface/65 p-4 sm:p-5 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="space-y-0.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-sm font-bold text-ink">{guestLookupResult.orderNo}</span>
-                            {guestLookupResult.invoiceNo && (
-                              <span className="font-mono text-[11px] text-muted">({guestLookupResult.invoiceNo})</span>
-                            )}
-                          </div>
-                          <p className="text-xs text-muted">
-                            {formatLocaleDateTime(guestLookupResult.createdAt, locale)} · {guestLookupResult.upazilaNameBn}, {guestLookupResult.districtNameBn}
-                          </p>
-                        </div>
-                        <span className={`inline-flex items-center gap-1.5 text-xs font-bold ${meta.toneClass}`}>
-                          <StatusIcon className="w-4 h-4" aria-hidden="true" />
-                          <span>{meta.label}</span>
-                        </span>
-                      </div>
+                {(!isAuthenticated || guestLookupOpen) && (
+                  <>
+                    <p className="text-sm text-ink/70 max-w-2xl">
+                      {locale === 'bn'
+                        ? 'লগইন ছাড়াই অর্ডার নম্বর ও অর্ডারের মোবাইল নম্বর দিয়ে অথবা সিকিউর ট্র্যাকিং টোকেন (trk_...) দিয়ে অর্ডারের বর্তমান অবস্থা দেখতে পারবেন।'
+                        : 'Check any order status without signing in using your Order Number + Phone Number, or a secure tracking token (trk_...).'}
+                    </p>
 
-                      <div className="divide-y divide-border/60 border-y border-border/60 py-1 text-xs">
-                        {guestLookupResult.items.map((it, idx) => (
-                          <div key={`${it.publicSku}-${idx}`} className="py-2 flex items-center justify-between gap-2">
-                            <span className="text-ink font-medium truncate">
-                              {localizedField(it, 'productNameBn', locale)} ({localizedField(it, 'variantTitleBn', locale)}) × {formatLocaleNumber(it.quantity, locale)}
-                            </span>
-                            <span className="font-mono font-semibold text-ink tabular-nums shrink-0">
-                              {formatPoishaToBdt(it.lineSubtotalPoisha, locale)}
+                    {/* Primary Lookup: Order Number + Phone Number */}
+                    <form
+                      onSubmit={handleGuestOrderStatusLookup}
+                      className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end pt-1"
+                    >
+                      <div className="space-y-1.5">
+                        <label htmlFor="guest-lookup-order" className={editorialFieldLabel}>
+                          {locale === 'bn' ? 'অর্ডার নম্বর (বা trk_ টোকেন) *' : 'Order Number (or trk_ token) *'}
+                        </label>
+                        <input
+                          id="guest-lookup-order"
+                          type="text"
+                          value={guestLookupOrderNo}
+                          onChange={(e) => setGuestLookupOrderNo(e.target.value)}
+                          placeholder="PB-2026-..."
+                          required
+                          className={`${editorialInputClass} font-mono text-base sm:text-sm`}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label htmlFor="guest-lookup-phone" className={editorialFieldLabel}>
+                          {locale === 'bn' ? 'অর্ডারের মোবাইল নম্বর (১১ ডিজিট)' : 'Order Mobile Number (11 digits)'}
+                        </label>
+                        <input
+                          id="guest-lookup-phone"
+                          type="tel"
+                          inputMode="tel"
+                          value={guestLookupPhone}
+                          onChange={(e) => setGuestLookupPhone(e.target.value)}
+                          placeholder="017XXXXXXXX"
+                          className={`${editorialInputClass} font-mono text-base sm:text-sm`}
+                        />
+                      </div>
+                      <button type="submit" disabled={guestLookupLoading} className={primaryEditorialBtn}>
+                        <span>
+                          {guestLookupLoading
+                            ? locale === 'bn' ? 'খোঁজা হচ্ছে…' : 'Checking…'
+                            : locale === 'bn' ? 'স্ট্যাটাস দেখুন' : 'Check Status'}
+                        </span>
+                        <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </form>
+
+                    {guestLookupError && (
+                      <p role="alert" className="text-xs font-medium text-danger p-3.5 rounded-lg border border-danger/30 bg-surface">
+                        {guestLookupError}
+                      </p>
+                    )}
+
+                    {guestLookupResult && (() => {
+                      const meta = getAccountOrderStatusMeta(guestLookupResult.status, locale);
+                      const StatusIcon = meta.Icon;
+                      return (
+                        <div className="rounded-xl border border-accent/35 bg-surface/65 p-4 sm:p-5 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono text-sm font-bold text-ink">{guestLookupResult.orderNo}</span>
+                                {guestLookupResult.invoiceNo && (
+                                  <span className="font-mono text-[11px] text-muted">({guestLookupResult.invoiceNo})</span>
+                                )}
+                              </div>
+                              <p className="text-xs text-muted">
+                                {formatLocaleDateTime(guestLookupResult.createdAt, locale)} · {guestLookupResult.upazilaNameBn}, {guestLookupResult.districtNameBn}
+                              </p>
+                            </div>
+                            <span className={`inline-flex items-center gap-1.5 text-xs font-bold ${meta.toneClass}`}>
+                              <StatusIcon className="w-4 h-4" aria-hidden="true" />
+                              <span>{meta.label}</span>
                             </span>
                           </div>
+
+                          <div className="divide-y divide-border/60 border-y border-border/60 py-1 text-xs">
+                            {guestLookupResult.items.map((it, idx) => (
+                              <div key={`${it.publicSku}-${idx}`} className="py-2 flex items-center justify-between gap-2">
+                                <span className="text-ink font-medium truncate">
+                                  {localizedField(it, 'productNameBn', locale)} ({localizedField(it, 'variantTitleBn', locale)}) × {formatLocaleNumber(it.quantity, locale)}
+                                </span>
+                                <span className="font-mono font-semibold text-ink tabular-nums shrink-0">
+                                  {formatPoishaToBdt(it.lineSubtotalPoisha, locale)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                            <span className="font-semibold text-ink tabular-nums">
+                              {locale === 'bn' ? 'মোট প্রদেয়:' : 'Total:'} {formatPoishaToBdt(guestLookupResult.totalPayablePoisha, locale)}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Link
+                                href={`/order-tracking/${encodeURIComponent(guestLookupResult.secureTrackingToken || guestLookupResult.orderNo)}`}
+                                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border bg-white px-3.5 font-semibold text-ink hover:border-accent"
+                              >
+                                <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>{locale === 'bn' ? 'বিস্তারিত টাইমলাইন' : 'Full Timeline'}</span>
+                              </Link>
+                              {!isAuthenticated && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    openAuthModal({
+                                      mode: 'login',
+                                      targetTab: 'orders',
+                                      onSuccess: () => {
+                                        setClaimOrderNo(guestLookupResult.orderNo);
+                                        setClaimPhone(guestLookupPhone.trim());
+                                        setClaimPanelOpen(true);
+                                        setActiveTab('orders');
+                                      },
+                                    });
+                                  }}
+                                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-accent px-3.5 font-semibold text-white hover:opacity-90 cursor-pointer"
+                                >
+                                  <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>{locale === 'bn' ? 'অ্যাকাউন্টে যুক্ত করুন' : 'Save to Account'}</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* Direct Tracking Token Jump */}
+                    <form
+                      onSubmit={handleTrackOrder}
+                      className="pt-4 border-t border-border grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-end"
+                    >
+                      <div className="space-y-1.5">
+                        <label htmlFor="order-lookup-input" className={editorialFieldLabel}>
+                          {locale === 'bn'
+                            ? 'অথবা সরাসরি সিকিউর ট্র্যাকিং টোকেন দিয়ে খুলুন'
+                            : 'Or open directly with a Secure Tracking Token'}
+                        </label>
+                        <input
+                          id="order-lookup-input"
+                          type="text"
+                          value={orderLookupNo}
+                          onChange={(e) => setOrderLookupNo(e.target.value)}
+                          placeholder="trk_..."
+                          aria-label={locale === 'bn' ? 'ট্র্যাকিং টোকেন' : 'Tracking token'}
+                          className={`${editorialInputClass} font-mono text-base sm:text-sm`}
+                        />
+                      </div>
+                      <button type="submit" className={outlineEditorialBtn}>
+                        <span>{locale === 'bn' ? 'ট্র্যাকিং পেজ খুলুন' : 'Open Tracking Page'}</span>
+                        <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </form>
+
+                    {recentOrders.length > 0 && (
+                      <div className="pt-5 border-t border-border flex flex-wrap items-center gap-2.5 text-xs">
+                        <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-ink/55">
+                          {locale === 'bn' ? 'সাম্প্রতিক অর্ডার:' : 'Recent Orders:'}
+                        </span>
+                        {recentOrders.map((ordNo) => (
+                          <Link
+                            key={ordNo}
+                            href={`/order-tracking/${encodeURIComponent(ordNo)}`}
+                            className="px-3 py-1.5 rounded-lg font-mono text-xs border border-border bg-surface text-ink hover:border-accent transition-colors"
+                          >
+                            {ordNo}
+                          </Link>
                         ))}
                       </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-                        <span className="font-semibold text-ink tabular-nums">
-                          {locale === 'bn' ? 'মোট প্রদেয়:' : 'Total:'} {formatPoishaToBdt(guestLookupResult.totalPayablePoisha, locale)}
-                        </span>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Link
-                            href={`/order-tracking/${encodeURIComponent(guestLookupResult.secureTrackingToken || guestLookupResult.orderNo)}`}
-                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border bg-white px-3.5 font-semibold text-ink hover:border-accent"
-                          >
-                            <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>{locale === 'bn' ? 'বিস্তারিত টাইমলাইন' : 'Full Timeline'}</span>
-                          </Link>
-                          {!isAuthenticated && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setClaimOrderNo(guestLookupResult.orderNo);
-                                setClaimPhone(guestLookupPhone.trim());
-                                setClaimPanelOpen(true);
-                                setActiveTab('orders');
-                              }}
-                              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-accent px-3.5 font-semibold text-white hover:opacity-90 cursor-pointer"
-                            >
-                              <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span>{locale === 'bn' ? 'অ্যাকাউন্টে যুক্ত করুন' : 'Save to Account'}</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {/* Direct Tracking Token Jump */}
-                <form
-                  onSubmit={handleTrackOrder}
-                  className="pt-4 border-t border-border grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-end"
-                >
-                  <div className="space-y-1.5">
-                    <label htmlFor="order-lookup-input" className={editorialFieldLabel}>
-                      {locale === 'bn'
-                        ? 'অথবা সরাসরি সিকিউর ট্র্যাকিং টোকেন দিয়ে খুলুন'
-                        : 'Or open directly with a Secure Tracking Token'}
-                    </label>
-                    <input
-                      id="order-lookup-input"
-                      type="text"
-                      value={orderLookupNo}
-                      onChange={(e) => setOrderLookupNo(e.target.value)}
-                      placeholder="trk_..."
-                      aria-label={locale === 'bn' ? 'ট্র্যাকিং টোকেন' : 'Tracking token'}
-                      className={`${editorialInputClass} font-mono text-base sm:text-sm`}
-                    />
-                  </div>
-                  <button type="submit" className={outlineEditorialBtn}>
-                    <span>{locale === 'bn' ? 'ট্র্যাকিং পেজ খুলুন' : 'Open Tracking Page'}</span>
-                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                </form>
-
-                {recentOrders.length > 0 && (
-                  <div className="pt-5 border-t border-border flex flex-wrap items-center gap-2.5 text-xs">
-                    <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-ink/55">
-                      {locale === 'bn' ? 'সাম্প্রতিক অর্ডার:' : 'Recent Orders:'}
-                    </span>
-                    {recentOrders.map((ordNo) => (
-                      <Link
-                        key={ordNo}
-                        href={`/order-tracking/${encodeURIComponent(ordNo)}`}
-                        className="px-3 py-1.5 rounded-lg font-mono text-xs border border-border bg-surface text-ink hover:border-accent transition-colors"
-                      >
-                        {ordNo}
-                      </Link>
-                    ))}
-                  </div>
+                    )}
+                  </>
                 )}
               </section>
             )}
@@ -2696,7 +2888,11 @@ export function AccountClient({
                             {reorderNotice && (
                               <p
                                 role="status"
-                                className="text-xs font-medium text-[#B45309] p-3.5 rounded-lg border border-[#B45309]/30 bg-surface"
+                                className={`text-xs font-medium p-3.5 rounded-lg border bg-surface ${
+                                  reorderNotice.includes('কার্টে') || reorderNotice.toLowerCase().includes('added')
+                                    ? 'text-success border-success/35'
+                                    : 'text-[#B45309] border-[#B45309]/30'
+                                }`}
                               >
                                 {reorderNotice}
                               </p>
@@ -3688,7 +3884,7 @@ export function AccountClient({
                     </div>
                     <button
                       type="button"
-                      onClick={() => selectAccountTab('orders')}
+                      onClick={() => openAuthModal({ mode: 'login', targetTab: 'addresses', onSuccess: () => setActiveTab('addresses') })}
                       className={`${primaryEditorialBtn} w-full sm:w-auto`}
                     >
                       {locale === 'bn' ? 'লগইন করুন' : 'Sign In'}
@@ -3696,23 +3892,31 @@ export function AccountClient({
                   </section>
                 )}
 
-                {/* 5C. Saved Address Book + On-Demand Add New Address Panel */}
+                {/* 5C. Saved Address Book + On-Demand Add / Edit Address Panel */}
                 <section className="bg-white p-4 sm:p-8 rounded-xl border border-border shadow-[0_8px_24px_rgba(27,67,50,0.03)] space-y-4 sm:space-y-5">
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
                     <div>
                       <h2 className="font-display text-2xl sm:text-[1.65rem] font-semibold text-ink">
-                        {locale === 'bn' ? 'অতিরিক্ত সংরক্ষিত ঠিকানা' : 'Saved Addresses'}
+                        {locale === 'bn' ? 'সংরক্ষিত ডেলিভারি ঠিকানা' : 'Saved Addresses'}
                       </h2>
                       <p className="text-xs text-ink/65 mt-0.5">
                         {locale === 'bn'
-                          ? `বাসা, অফিস বা উপহারের ঠিকানা সংরক্ষণ করুন (${formatLocaleNumber(savedAddresses.length, locale)})`
-                          : `Save home, office, or gift delivery addresses (${savedAddresses.length})`}
+                          ? `বাসা, অফিস বা উপহারের ঠিকানা সংরক্ষণ ও এডিট করুন (${formatLocaleNumber(savedAddresses.length, locale)})`
+                          : `Save and edit home, office, or gift delivery addresses (${savedAddresses.length})`}
                       </p>
                     </div>
 
                     <button
                       type="button"
-                      onClick={() => setIsAddAddressOpen((prev) => !prev)}
+                      onClick={() => {
+                        if (isAddAddressOpen) {
+                          resetAddressForm();
+                          setIsAddAddressOpen(false);
+                        } else {
+                          resetAddressForm();
+                          setIsAddAddressOpen(true);
+                        }
+                      }}
                       aria-expanded={isAddAddressOpen}
                       className={outlineEditorialBtn}
                     >
@@ -3818,24 +4022,34 @@ export function AccountClient({
                                   {addr.landmark ? ` (${addr.landmark})` : ''}
                                 </p>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (
-                                    window.confirm(
-                                      locale === 'bn'
-                                        ? 'এই ঠিকানাটি মুছে ফেলবেন?'
-                                        : 'Remove this address?'
-                                    )
-                                  ) {
-                                    void handleRemoveAddress(addr.id);
-                                  }
-                                }}
-                                aria-label={uiText('Remove address', locale)}
-                                className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-ink/50 hover:text-danger cursor-pointer rounded-lg hover:bg-white transition-colors shrink-0"
-                              >
-                                <Trash2 className="w-4 h-4" aria-hidden="true" />
-                              </button>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditAddress(addr)}
+                                  aria-label={locale === 'bn' ? 'ঠিকানা এডিট করুন' : 'Edit address'}
+                                  className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-ink/60 hover:text-accent cursor-pointer rounded-lg hover:bg-white transition-colors"
+                                >
+                                  <Pencil className="w-4 h-4" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (
+                                      window.confirm(
+                                        locale === 'bn'
+                                          ? 'এই ঠিকানাটি মুছে ফেলবেন?'
+                                          : 'Remove this address?'
+                                      )
+                                    ) {
+                                      void handleRemoveAddress(addr.id);
+                                    }
+                                  }}
+                                  aria-label={uiText('Remove address', locale)}
+                                  className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-ink/50 hover:text-danger cursor-pointer rounded-lg hover:bg-white transition-colors"
+                                >
+                                  <Trash2 className="w-4 h-4" aria-hidden="true" />
+                                </button>
+                              </div>
                             </div>
 
                             {verifiedPhone && (
@@ -3866,6 +4080,14 @@ export function AccountClient({
                       onSubmit={handleSaveAddress}
                       className="p-4 sm:p-6 rounded-xl bg-surface border border-border space-y-4"
                     >
+                      {editingAddressId && (
+                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-border text-xs font-semibold text-accent">
+                          <span>
+                            {locale === 'bn' ? 'সংরক্ষিত ঠিকানা সম্পাদনা করছেন' : 'Editing saved address'}
+                          </span>
+                        </div>
+                      )}
+
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div className="space-y-1.5">
                           <label htmlFor="addr-type" className={editorialFieldLabel}>
@@ -3899,36 +4121,44 @@ export function AccountClient({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="space-y-1.5">
-                          <label htmlFor="addr-recipient-name" className={editorialFieldLabel}>
-                            {locale === 'bn' ? 'প্রাপকের নাম (ঐচ্ছিক)' : 'Recipient Name (Optional)'}
-                          </label>
-                          <input
-                            id="addr-recipient-name"
-                            type="text"
-                            value={addrRecipientName}
-                            onChange={(e) => setAddrRecipientName(e.target.value)}
-                            placeholder={locale === 'bn' ? 'যেমন: মায়ের বাসা / ভিন্ন প্রাপক' : 'Optional recipient name'}
-                            className={`${editorialInputClass} text-base sm:text-sm`}
-                          />
-                        </div>
+                      {!addrIsDefault ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <div className="space-y-1.5">
+                            <label htmlFor="addr-recipient-name" className={editorialFieldLabel}>
+                              {locale === 'bn' ? 'ভিন্ন প্রাপকের নাম (ঐচ্ছিক)' : 'Different Recipient Name (Optional)'}
+                            </label>
+                            <input
+                              id="addr-recipient-name"
+                              type="text"
+                              value={addrRecipientName}
+                              onChange={(e) => setAddrRecipientName(e.target.value)}
+                              placeholder={locale === 'bn' ? 'ফাঁকা রাখলে মেইন অ্যাকাউন্টের নাম থাকবে' : 'Leave blank to use main account name'}
+                              className={`${editorialInputClass} text-base sm:text-sm`}
+                            />
+                          </div>
 
-                        <div className="space-y-1.5">
-                          <label htmlFor="addr-delivery-phone" className={editorialFieldLabel}>
-                            {locale === 'bn' ? 'ডেলিভারি মোবাইল নম্বর (ঐচ্ছিক)' : 'Delivery Phone (Optional)'}
-                          </label>
-                          <input
-                            id="addr-delivery-phone"
-                            type="tel"
-                            inputMode="tel"
-                            value={addrDeliveryPhone}
-                            onChange={(e) => setAddrDeliveryPhone(e.target.value)}
-                            placeholder="017XXXXXXXX"
-                            className={`${editorialInputClass} font-mono text-base sm:text-sm`}
-                          />
+                          <div className="space-y-1.5">
+                            <label htmlFor="addr-delivery-phone" className={editorialFieldLabel}>
+                              {locale === 'bn' ? 'ভিন্ন ডেলিভারি মোবাইল (ঐচ্ছিক)' : 'Different Delivery Phone (Optional)'}
+                            </label>
+                            <input
+                              id="addr-delivery-phone"
+                              type="tel"
+                              inputMode="tel"
+                              value={addrDeliveryPhone}
+                              onChange={(e) => setAddrDeliveryPhone(e.target.value)}
+                              placeholder={locale === 'bn' ? 'ফাঁকা রাখলে মেইন নম্বর থাকবে' : 'Leave blank to use main phone'}
+                              className={`${editorialInputClass} font-mono text-base sm:text-sm`}
+                            />
+                          </div>
                         </div>
-                      </div>
+                      ) : (
+                        <p className="text-xs text-ink/70 rounded-lg border border-border bg-white px-3 py-2">
+                          {locale === 'bn'
+                            ? 'ডিফল্ট ঠিকানায় সবসময় আপনার মেইন অ্যাকাউন্টের নাম ও মোবাইল নম্বর স্বয়ংক্রিয়ভাবে ব্যবহৃত হবে।'
+                            : 'Default address always uses your main account name and primary phone number.'}
+                        </p>
+                      )}
 
                       <label className="inline-flex items-center gap-2 text-xs font-medium text-ink cursor-pointer">
                         <input
@@ -4003,7 +4233,10 @@ export function AccountClient({
                       <div className="flex flex-wrap items-center justify-end gap-2.5 sm:gap-3 pt-2">
                         <button
                           type="button"
-                          onClick={() => setIsAddAddressOpen(false)}
+                          onClick={() => {
+                            resetAddressForm();
+                            setIsAddAddressOpen(false);
+                          }}
                           className="min-h-[44px] px-4 rounded-lg border border-border bg-white text-ink font-mono text-xs uppercase tracking-[0.1em] hover:border-accent cursor-pointer"
                         >
                           {locale === 'bn' ? 'বাতিল' : 'Cancel'}
@@ -4014,9 +4247,13 @@ export function AccountClient({
                               ? locale === 'bn'
                                 ? 'সংরক্ষণ হচ্ছে…'
                                 : 'Saving…'
-                              : locale === 'bn'
-                                ? 'ঠিকানা সংরক্ষণ করুন'
-                                : 'Save Address'}
+                              : editingAddressId
+                                ? locale === 'bn'
+                                  ? 'ঠিকানা আপডেট করুন'
+                                  : 'Update Address'
+                                : locale === 'bn'
+                                  ? 'ঠিকানা সংরক্ষণ করুন'
+                                  : 'Save Address'}
                           </span>
                         </button>
                       </div>

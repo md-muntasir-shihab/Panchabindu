@@ -238,7 +238,7 @@ export function calculateOrderRiskScore(params: {
  */
 export const createOrderInputSchema = z
   .object({
-    idempotencyKey: z.string().min(8, 'Idempotency key is required'),
+    idempotencyKey: z.string().min(8, 'Idempotency key is required').max(128),
     // Optional for older clients. Used only to reject a changed, server-priced quote.
     expectedTotalPoisha: poishaSchema.optional(),
     customerName: z.string().trim().min(2, 'গ্রাহকের নাম কমপক্ষে ২ অক্ষরের হতে হবে').max(120),
@@ -284,7 +284,7 @@ export const createOrderInputSchema = z
         'DOMESTIC_PARCEL',
       ])
       .optional(),
-    addressOverrideReason: z.string().trim().optional(),
+    addressOverrideReason: z.string().trim().max(300).optional(),
     source: z
       .enum(['storefront', 'facebook', 'whatsapp', 'instagram', 'phone_call', 'other'])
       .default('storefront'),
@@ -293,26 +293,31 @@ export const createOrderInputSchema = z
       .enum(['cod', 'bkash_manual', 'nagad_manual', 'rocket_manual'])
       .default('cod'),
     manualPaymentTrxId: z.string().trim().max(64).optional(),
-    manualPaymentSenderPhone: z.string().trim().optional(),
+    manualPaymentSenderPhone: z.string().trim().max(24).optional(),
     advancePaidPoisha: poishaSchema.default(0),
     promoCode: z
       .string()
       .trim()
+      .max(64)
       .transform((s) => s.toUpperCase())
       .optional(),
     customerNote: z.string().trim().max(500).optional().default(''),
     internalStaffNote: z.string().trim().max(500).optional().default(''),
-    duplicateOverrideReason: z.string().trim().optional(),
+    duplicateOverrideReason: z.string().trim().max(300).optional(),
     items: z
       .array(
-        z.object({
-          productId: z.union([z.string().uuid(), z.string().regex(/^prod-\d{13}-\d{3}$/)]),
-          variantId: z.union([z.string().uuid(), z.string().regex(/^var-\d{13}-\d{3}$/)]),
-          quantity: z.number().int().min(1, 'কমপক্ষে ১টি পণ্য নির্বাচন করুন').max(100),
-        })
+        z
+          .object({
+            productId: z.union([z.string().uuid(), z.string().regex(/^prod-\d{13}-\d{3}$/)]),
+            variantId: z.union([z.string().uuid(), z.string().regex(/^var-\d{13}-\d{3}$/)]),
+            quantity: z.number().int().min(1, 'কমপক্ষে ১টি পণ্য নির্বাচন করুন').max(100),
+          })
+          .strict()
       )
-      .min(1, 'অর্ডারে কমপক্ষে ১টি পণ্য থাকতে হবে'),
+      .min(1, 'অর্ডারে কমপক্ষে ১টি পণ্য থাকতে হবে')
+      .max(100),
   })
+  .strict()
   .superRefine((data, ctx) => {
     const upazila = BD_UPAZILAS.find((u) => u.id === data.upazilaId);
     if (!upazila || upazila.district_id !== data.districtId) {
@@ -338,32 +343,69 @@ export const createOrderInputSchema = z
 export type CreateOrderInput = z.infer<typeof createOrderInputSchema>;
 
 /**
+ * Safe image/evidence URL validator: permits only HTTPS URLs (no inline credentials
+ * or control characters) or first-party relative media paths (/api/media/..., /api/brand-media/...).
+ * Rejects javascript:, data:, file:, vbscript:, protocol-relative //, and plaintext http://.
+ */
+export function isSafeEvidenceImageUrl(raw: string): boolean {
+  const value = raw.trim();
+  if (!value || value.length > 600) return false;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return false;
+  }
+  if (value.startsWith('/')) {
+    if (value.startsWith('//') || value.includes('\\') || value.includes('..')) return false;
+    return value.startsWith('/api/media/') || value.startsWith('/api/brand-media/');
+  }
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    return Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export const safeEvidenceImageUrlSchema = z
+  .string()
+  .trim()
+  .max(600)
+  .refine(isSafeEvidenceImageUrl, 'ছবির লিংক অবশ্যই নিরাপদ https:// অথবা অনুমোদিত মিডিয়া পাথ হতে হবে।');
+
+/**
  * Four-Way Return & Damage Submission Schema
  */
-export const createReturnCaseSchema = z.object({
-  orderId: z.string().uuid(),
-  orderItemId: z.string().uuid(),
-  quantity: z.number().int().positive(),
-  faultType: z.enum([
-    'WAREHOUSE_PACKAGING_FAULT',
-    'SUPPLIER_DEFECT',
-    'CUSTOMER_INTACT_RETURN',
-    'COURIER_NEGLIGENCE',
-  ]),
-  proofMediaUrls: z
-    .array(z.string().url())
-    .min(1, 'রিটার্ন বা ড্যামেজ এন্ট্রির জন্য কমপক্ষে ১টি ছবি/ভিডিও প্রমাণ আবশ্যক'),
-  reasonNote: z.string().trim().min(5, 'রিটার্নের কারণ বিস্তারিত লিখুন').max(1000),
-});
+export const createReturnCaseSchema = z
+  .object({
+    orderId: z.string().uuid(),
+    orderItemId: z.string().uuid(),
+    quantity: z.number().int().positive(),
+    faultType: z.enum([
+      'WAREHOUSE_PACKAGING_FAULT',
+      'SUPPLIER_DEFECT',
+      'CUSTOMER_INTACT_RETURN',
+      'COURIER_NEGLIGENCE',
+    ]),
+    proofMediaUrls: z
+      .array(safeEvidenceImageUrlSchema)
+      .min(1, 'রিটার্ন বা ড্যামেজ এন্ট্রির জন্য কমপক্ষে ১টি ছবি/ভিডিও প্রমাণ আবশ্যক')
+      .max(10),
+    reasonNote: z.string().trim().min(5, 'রিটার্নের কারণ বিস্তারিত লিখুন').max(1000),
+  })
+  .strict();
 
 /**
  * Vendor Payout Request Schema
  */
-export const createPayoutRequestSchema = z.object({
-  idempotencyKey: z.string().min(8),
-  vendorId: z.string().uuid(),
-  requestedAmountPoisha: poishaSchema.refine((v) => v > 0, {
-    message: 'উত্তোলনের পরিমাণ অবশ্যই শূন্যের বেশি হতে হবে',
-  }),
-  vendorNote: z.string().trim().max(300).optional().default(''),
-});
+export const createPayoutRequestSchema = z
+  .object({
+    idempotencyKey: z.string().min(8).max(128),
+    vendorId: z.string().uuid(),
+    requestedAmountPoisha: poishaSchema.refine((v) => v > 0, {
+      message: 'উত্তোলনের পরিমাণ অবশ্যই শূন্যের বেশি হতে হবে',
+    }),
+    vendorNote: z.string().trim().max(300).optional().default(''),
+  })
+  .strict();

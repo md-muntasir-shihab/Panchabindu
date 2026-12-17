@@ -121,7 +121,9 @@ test('customer IDs, scoped idempotency and delivered-review proof resist phone, 
   assert.equal((await cancellation(request('/api/orders/cancellation-request', { orderNo: first.order.orderNo, customerPhone: b.session.phone, reasonBn: 'synthetic reason' }, b.token))).status, 404);
   assert.equal((await returns(request('/api/orders/return-request', { orderNo: first.order.orderNo, secureTrackingToken: first.order.secureTrackingToken, reasonCode: 'quality_defect', detailsBn: 'synthetic reason' }, b.token))).status, 404);
   assert.equal((await payment(request('/api/payments/manual-bkash/submissions', { orderNo: first.order.orderNo, senderPhone: b.session.phone, trxId: 'SYNTHETIC123', submittedAmountPoisha: 100, idempotencyKey: 'synthetic-payment' }, b.token))).status, 404);
-  const forged = await checkout(request('/api/orders', { ...orderInput(b.session.phone), customerId: a.session.customerId, source: 'phone_call', advancePaidPoisha: 100000, internalStaffNote: 'forged' }, b.token));
+  const forgedUnknownField = await checkout(request('/api/orders', { ...orderInput(b.session.phone), customerId: a.session.customerId }, b.token));
+  assert.equal(forgedUnknownField.status, 400);
+  const forged = await checkout(request('/api/orders', { ...orderInput(b.session.phone), source: 'phone_call', advancePaidPoisha: 100000, internalStaffNote: 'forged' }, b.token));
   assert.equal(forged.status, 200);
   const created = await forged.json();
   assert.equal(created.order.advancePaidPoisha, 0);

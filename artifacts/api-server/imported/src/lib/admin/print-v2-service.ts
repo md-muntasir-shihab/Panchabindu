@@ -196,11 +196,13 @@ function buildPageInputs(
   itemImages: Array<Uint8Array | undefined>,
 ): OrderPrintDocumentInput {
   const tpl = readPhase4BStore().printConfig;
+  const erpState = readErpState();
   const page1 = mapSlipToPage1Input(bundle.customerAndCourierPart, {
     design,
     packagingChecklistBn: config.packaging.checklistItemsBn,
     footerNoteBn: tpl.footerNoteBn,
     trustedTrackingOrigin: (process.env.PDF_TRUSTED_TRACKING_ORIGIN ?? '').trim(),
+    supportEmail: erpState.siteSettings.supportEmail,
     itemImages,
     courierConfig: config,
     policies: {

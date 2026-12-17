@@ -21,17 +21,21 @@ import {
 } from '@/src/lib/identity/password-reset';
 
 const resetSchema = z.discriminatedUnion('action', [
-  z.object({
-    action: z.literal('request'),
-    email: z.string().trim().min(3).max(254),
-    scope: z.enum(['staff', 'customer', 'any']).optional().default('any'),
-  }),
-  z.object({
-    action: z.literal('complete'),
-    accessToken: z.string().trim().max(4096).optional(),
-    tokenHash: z.string().trim().max(512).optional(),
-    newPassword: z.string().min(12).max(128),
-  }),
+  z
+    .object({
+      action: z.literal('request'),
+      email: z.string().trim().min(3).max(254),
+      scope: z.enum(['staff', 'customer', 'any']).optional().default('any'),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal('complete'),
+      accessToken: z.string().trim().max(4096).optional(),
+      tokenHash: z.string().trim().max(512).optional(),
+      newPassword: z.string().min(12).max(128),
+    })
+    .strict(),
 ]);
 
 async function handlePOST(req: NextRequest) {

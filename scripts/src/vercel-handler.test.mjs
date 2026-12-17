@@ -132,34 +132,24 @@ test('POST bodies are buffered and a drained platform stream fails fast', async 
   }
 });
 
-test('Diagnostics reports runtime and persistence without secrets', async () => {
+test('Diagnostics fails closed with 401 for unauthenticated callers in production', async () => {
   const server = await serve(handler);
   try {
     const base = `http://127.0.0.1:${server.port}`;
     const response = await fetch(`${base}/api/diagnostics`, { headers: { connection: 'close' } });
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 401);
     const body = await response.json();
-    assert.equal(body.configuration.persistenceMode, 'postgres');
-    assert.equal(body.database.configured, false);
+    assert.equal(body.ok, false);
+    assert.equal(body.error, 'UNAUTHORIZED');
     assert.ok(!JSON.stringify(body).includes('SERVICE_ROLE'));
+    assert.ok(!JSON.stringify(body).includes('persistenceMode'));
 
     const probe = await fetch(`${base}/api/diagnostics`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', connection: 'close' },
       body: JSON.stringify({ hello: 'world' }),
     });
-    const echo = await probe.json();
-    assert.equal(echo.ok, true);
-    assert.equal(echo.receivedBytes, 17);
-
-    const oversized = await fetch(`${base}/api/diagnostics`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', connection: 'close' },
-      body: JSON.stringify({ pad: 'a'.repeat(1024 * 1024 + 64) }),
-    });
-    assert.equal(oversized.status, 413);
-    const oversizedBody = await oversized.json();
-    assert.equal(oversizedBody.error, 'PAYLOAD_TOO_LARGE');
+    assert.equal(probe.status, 401);
   } finally {
     await server.stop();
   }

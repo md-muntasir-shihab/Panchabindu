@@ -5,18 +5,20 @@ import { backendRoute } from '@/src/lib/db/backend-route';
 import { ApiRequest as NextRequest, ApiResponse as NextResponse } from '@/src/lib/http';
 import { z } from 'zod';
 import { submitProductReview } from '@/src/lib/db/repository';
-import { bdPhoneSchema } from '@/src/lib/validators';
+import { bdPhoneSchema, safeEvidenceImageUrlSchema } from '@/src/lib/validators';
 import { CUSTOMER_SESSION_COOKIE_NAME, verifyCustomerSessionToken, verifyOriginAndCsrf, assertJsonBodySize, checkRateLimit } from '@/src/lib/security/crypto-session';
 
-const reviewInputSchema = z.object({
-  productId: z.string().min(1),
-  customerName: z.string().trim().min(2, 'নাম কমপক্ষে ২ অক্ষরের হতে হবে।'),
-  customerPhone: bdPhoneSchema,
-  rating: z.number().int().min(1).max(5),
-  comment: z.string().trim().min(5, 'রিভিউ কমপক্ষে ৫ অক্ষরের হতে হবে।').max(1000),
-  orderNo: z.string().trim().max(40).optional(),
-  evidenceImageUrls: z.array(z.string().trim().max(500)).max(5).optional(),
-});
+const reviewInputSchema = z
+  .object({
+    productId: z.string().trim().min(1).max(120),
+    customerName: z.string().trim().min(2, 'নাম কমপক্ষে ২ অক্ষরের হতে হবে।').max(120),
+    customerPhone: bdPhoneSchema,
+    rating: z.number().int().min(1).max(5),
+    comment: z.string().trim().min(5, 'রিভিউ কমপক্ষে ৫ অক্ষরের হতে হবে।').max(1000),
+    orderNo: z.string().trim().max(40).optional(),
+    evidenceImageUrls: z.array(safeEvidenceImageUrlSchema).max(5).optional(),
+  })
+  .strict();
 
 async function handlePOST(req: NextRequest) {
   try {

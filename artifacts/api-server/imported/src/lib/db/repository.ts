@@ -2227,25 +2227,58 @@ function isCustomerPhoneBlacklisted(rawPhone: string): boolean {
   if (principal?.customerId) {
     state.customerProfiles = state.customerProfiles ?? {};
     const existingProfile = state.customerProfiles[principal.customerId];
-    state.customerProfiles[principal.customerId] = {
-      customerId: principal.customerId,
-      customerPublicId: principalProfile?.customerPublicId || existingProfile?.customerPublicId,
-      fullName: principalProfile?.fullName || existingProfile?.fullName || input.customerName.trim(),
-      phone: principalProfile?.phone || existingProfile?.phone || input.customerPhone,
-      email: principalProfile?.email || existingProfile?.email || input.customerEmail?.trim() || null,
-      divisionId: district.division_id,
-      districtId: district.id,
-      upazilaId: upazila.id,
-      postCode: effectivePostCode,
-      postOffice: input.postOffice?.trim() || existingProfile?.postOffice,
-      recipientCity: effectiveCity,
-      recipientZone: effectiveZone,
-      recipientArea: effectiveArea,
-      streetAddress: input.streetAddress.trim(),
-      landmark: (input.landmark ?? '').trim(),
-      savedAddresses: existingProfile?.savedAddresses ?? [],
-      updatedAt: nowIso,
-    };
+    const hasExistingDefault = Boolean(existingProfile && existingProfile.streetAddress && existingProfile.streetAddress.trim().length > 0);
+    if (!hasExistingDefault) {
+      const prevSaved = [...(existingProfile?.savedAddresses ?? [])];
+      const hasDefaultInList = prevSaved.some((a) => a.isDefault);
+      const nextSaved = hasDefaultInList
+        ? prevSaved
+        : [
+            {
+              id: 'addr-default',
+              addressType: 'home' as const,
+              label: 'মূল ঠিকানা',
+              divisionId: district.division_id,
+              districtId: district.id,
+              upazilaId: upazila.id,
+              postCode: effectivePostCode,
+              postOffice: input.postOffice?.trim() || undefined,
+              recipientCity: effectiveCity,
+              recipientZone: effectiveZone,
+              recipientArea: effectiveArea,
+              streetAddress: input.streetAddress.trim(),
+              landmark: (input.landmark ?? '').trim(),
+              isDefault: true,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            },
+            ...prevSaved,
+          ];
+      state.customerProfiles[principal.customerId] = {
+        customerId: principal.customerId,
+        customerPublicId: principalProfile?.customerPublicId || existingProfile?.customerPublicId,
+        fullName: principalProfile?.fullName || existingProfile?.fullName || input.customerName.trim(),
+        phone: principalProfile?.phone || existingProfile?.phone || input.customerPhone,
+        email: principalProfile?.email || existingProfile?.email || input.customerEmail?.trim() || null,
+        divisionId: district.division_id,
+        districtId: district.id,
+        upazilaId: upazila.id,
+        postCode: effectivePostCode,
+        postOffice: input.postOffice?.trim() || existingProfile?.postOffice,
+        recipientCity: effectiveCity,
+        recipientZone: effectiveZone,
+        recipientArea: effectiveArea,
+        streetAddress: input.streetAddress.trim(),
+        landmark: (input.landmark ?? '').trim(),
+        savedAddresses: nextSaved,
+        updatedAt: nowIso,
+      };
+    } else if (existingProfile) {
+      state.customerProfiles[principal.customerId] = {
+        ...existingProfile,
+        updatedAt: nowIso,
+      };
+    }
   }
 
   if (input.paymentMethod !== 'cod' && input.manualPaymentTrxId && submittedBkashPoisha > 0) {
@@ -2695,6 +2728,40 @@ export function saveCustomerDeliveryProfile(
   state.customerProfiles = state.customerProfiles ?? {};
   const existing = state.customerProfiles[session.customerId];
   const nowIso = new Date().toISOString();
+  const nextPostCode = isValidBdPostCode(input.postCode) ? input.postCode!.trim() : geo.postCode;
+  const nextPostOffice = input.postOffice?.trim() || undefined;
+  const nextCity = input.recipientCity?.trim() || geo.recipientCity;
+  const nextZone = input.recipientZone?.trim() || geo.recipientZone;
+  const nextArea = input.recipientArea?.trim() || geo.recipientArea;
+  const nextStreet = input.streetAddress.trim();
+  const nextLandmark = (input.landmark ?? '').trim();
+
+  const prevSaved = [...(existing?.savedAddresses ?? [])];
+  const defaultIdx = prevSaved.findIndex((a) => a.isDefault);
+  const canonicalDefault: CustomerSavedAddress = {
+    id: defaultIdx >= 0 ? prevSaved[defaultIdx].id : 'addr-default',
+    addressType: defaultIdx >= 0 ? prevSaved[defaultIdx].addressType : 'home',
+    label: defaultIdx >= 0 && prevSaved[defaultIdx].label ? prevSaved[defaultIdx].label : 'মূল ঠিকানা',
+    divisionId: input.divisionId ?? district.division_id,
+    districtId: district.id,
+    upazilaId: upazila.id,
+    postCode: nextPostCode,
+    postOffice: nextPostOffice,
+    recipientCity: nextCity,
+    recipientZone: nextZone,
+    recipientArea: nextArea,
+    streetAddress: nextStreet,
+    landmark: nextLandmark,
+    isDefault: true,
+    createdAt: defaultIdx >= 0 ? prevSaved[defaultIdx].createdAt : nowIso,
+    updatedAt: nowIso,
+  };
+  if (defaultIdx >= 0) {
+    prevSaved[defaultIdx] = canonicalDefault;
+  } else {
+    prevSaved.unshift(canonicalDefault);
+  }
+
   state.customerProfiles[session.customerId] = {
     customerId: session.customerId,
     customerPublicId: principalProfile?.customerPublicId || existing?.customerPublicId,
@@ -2704,14 +2771,14 @@ export function saveCustomerDeliveryProfile(
     divisionId: input.divisionId ?? district.division_id,
     districtId: district.id,
     upazilaId: upazila.id,
-    postCode: isValidBdPostCode(input.postCode) ? input.postCode!.trim() : geo.postCode,
-    postOffice: input.postOffice?.trim() || undefined,
-    recipientCity: input.recipientCity?.trim() || geo.recipientCity,
-    recipientZone: input.recipientZone?.trim() || geo.recipientZone,
-    recipientArea: input.recipientArea?.trim() || geo.recipientArea,
-    streetAddress: input.streetAddress.trim(),
-    landmark: (input.landmark ?? '').trim(),
-    savedAddresses: existing?.savedAddresses,
+    postCode: nextPostCode,
+    postOffice: nextPostOffice,
+    recipientCity: nextCity,
+    recipientZone: nextZone,
+    recipientArea: nextArea,
+    streetAddress: nextStreet,
+    landmark: nextLandmark,
+    savedAddresses: prevSaved,
     updatedAt: nowIso,
   };
   writeErpState(state);

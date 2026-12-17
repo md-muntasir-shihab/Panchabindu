@@ -39,6 +39,7 @@ import {
   readErpState,
   writeErpState,
 } from '../db/repository';
+import { getCustomerPrincipalById } from '../security/crypto-session';
 import { cleanCourierIdentifier } from '../validators';
 import {
   BD_DISTRICTS,
@@ -245,6 +246,9 @@ export interface InternalSlipPart3DTO {
   paymentSubmissions?: Array<{ trxId: string; provider?: string; amountPoisha: number; status: string; reviewNote?: string | null; submittedAt?: string; reviewedAt?: string | null; reviewedByUsername?: string | null }>;
   customerName?: string;
   customerPhone?: string;
+  customerPublicId?: string;
+  accountHolderName?: string;
+  accountHolderPhone?: string;
   customerFullAddressBn?: string;
   postCode?: string;
   recipientCity?: string;
@@ -319,6 +323,8 @@ export interface OrderPrintSlipBundle {
   printEvents: PrintAuditEventDTO[];
   customerAndCourierPart: CustomerSafeSlipPartDTO;
   internalPart3: InternalSlipPart3DTO | null;
+  part1CourierSlip?: CustomerSafeSlipPartDTO;
+  part3InternalAccount?: InternalSlipPart3DTO | null;
 }
 
 export interface DistrictRateOverrideRecord {
@@ -1326,8 +1332,15 @@ export function generateOrderPrintSlips(
       siteSettings: erpState.siteSettings,
     });
 
+    const customerPrincipal = ord.customerId
+      ? getCustomerPrincipalById(ord.customerId)
+      : ord.customerPublicId
+        ? getCustomerPrincipalById(ord.customerPublicId)
+        : null;
     const customerProfile = erpState.customerProfiles
-      ? Object.values(erpState.customerProfiles).find((p) => p.phone === ord.customerPhone) ?? null
+      ? (ord.customerId ? erpState.customerProfiles[ord.customerId] : undefined) ??
+        Object.values(erpState.customerProfiles).find((p) => p.phone === ord.customerPhone) ??
+        null
       : null;
     const tplCfg = p4bStore.printConfig;
     const useSiteSync = tplCfg.autoSyncSiteSettings !== false;
@@ -1723,6 +1736,20 @@ export function generateOrderPrintSlips(
         paymentSubmissions: (erpState.manualBkashSubmissions ?? []).filter((submission) => submission.orderNo === ord.orderNo).map((submission) => ({ trxId: submission.trxId, provider: submission.provider, amountPoisha: submission.submittedAmountPoisha, status: submission.status, reviewNote: submission.reviewNoteBn, submittedAt: submission.submittedAt, reviewedAt: submission.reviewedAt, reviewedByUsername: submission.reviewedByUsername })),
         customerName: ord.customerName,
         customerPhone: ord.customerPhone,
+        ...(customerPrincipal?.customerPublicId || ord.customerPublicId || customerProfile?.customerPublicId
+          ? {
+              customerPublicId:
+                customerPrincipal?.customerPublicId ||
+                ord.customerPublicId ||
+                customerProfile?.customerPublicId,
+            }
+          : {}),
+        ...(customerPrincipal?.fullName || customerProfile?.fullName
+          ? { accountHolderName: customerPrincipal?.fullName || customerProfile?.fullName }
+          : {}),
+        ...(customerPrincipal?.phone || customerProfile?.phone
+          ? { accountHolderPhone: customerPrincipal?.phone || customerProfile?.phone }
+          : {}),
         customerFullAddressBn: formatInternalPrintAddress([ord.streetAddress, recipientArea, ord.upazilaNameBn, ord.districtNameBn, ord.divisionNameBn, postOffice, postCode, ord.landmark]),
         postCode,
         recipientCity,
@@ -1822,6 +1849,8 @@ export function generateOrderPrintSlips(
         printEvents,
         customerAndCourierPart,
         internalPart3,
+        part1CourierSlip: customerAndCourierPart,
+        part3InternalAccount: internalPart3,
       },
       firstVendorCode: isSuperAdmin ? internalLines[0]?.vendorCode ?? '' : '',
       firstSku: customerSafeItems[0]?.publicSku ?? '',

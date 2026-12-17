@@ -64,34 +64,51 @@ const ChartContainer = React.forwardRef<
 });
 ChartContainer.displayName = 'Chart';
 
+const SAFE_CSS_KEY_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const SAFE_CSS_COLOR_RE = /^(?:#[0-9a-fA-F]{3,8}|(?:rgb|rgba|hsl|hsla|oklch|oklab)\([0-9a-zA-Z.,%\s/+-]{1,64}\)|var\(--[a-zA-Z0-9_-]{1,64}\)|[a-zA-Z]{3,24})$/;
+
+function sanitizeChartStyleToken(value: string, pattern: RegExp): string | null {
+  const trimmed = value.trim();
+  if (!trimmed || /[<>;{}\\]/.test(trimmed) || !pattern.test(trimmed)) return null;
+  return trimmed;
+}
+
 const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
+  const safeId = sanitizeChartStyleToken(id, SAFE_CSS_KEY_RE);
   const colorConfig = Object.entries(config).filter(
-    ([, config]) => config.theme || config.color,
+    ([, itemConfig]) => itemConfig.theme || itemConfig.color,
   );
 
-  if (!colorConfig.length) {
+  if (!safeId || !colorConfig.length) {
+    return null;
+  }
+
+  const cssRules = Object.entries(THEMES)
+    .map(([theme, prefix]) => {
+      const declarations = colorConfig
+        .map(([key, itemConfig]) => {
+          const safeKey = sanitizeChartStyleToken(key, SAFE_CSS_KEY_RE);
+          const rawColor =
+            itemConfig.theme?.[theme as keyof typeof itemConfig.theme] ||
+            itemConfig.color;
+          const safeColor = rawColor ? sanitizeChartStyleToken(rawColor, SAFE_CSS_COLOR_RE) : null;
+          return safeKey && safeColor ? `  --color-${safeKey}: ${safeColor};` : null;
+        })
+        .filter(Boolean)
+        .join('\n');
+      return declarations ? `${prefix} [data-chart=${safeId}] {\n${declarations}\n}` : '';
+    })
+    .filter(Boolean)
+    .join('\n');
+
+  if (!cssRules) {
     return null;
   }
 
   return (
     <style
       dangerouslySetInnerHTML={{
-        __html: Object.entries(THEMES)
-          .map(
-            ([theme, prefix]) => `
-${prefix} [data-chart=${id}] {
-${colorConfig
-  .map(([key, itemConfig]) => {
-    const color =
-      itemConfig.theme?.[theme as keyof typeof itemConfig.theme] ||
-      itemConfig.color;
-    return color ? `  --color-${key}: ${color};` : null;
-  })
-  .join('\n')}
-}
-`,
-          )
-          .join('\n'),
+        __html: cssRules.replace(/</g, '\\u003c'),
       }}
     />
   );

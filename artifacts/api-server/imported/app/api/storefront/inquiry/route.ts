@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { bdPhoneSchema } from '@/src/lib/validators';
 import { assertJsonBodySize, checkRateLimit, getClientIpFromRequest, verifyOriginAndCsrf } from '@/src/lib/security/crypto-session';
 
-const inquirySchema = z.object({ name: z.string().trim().min(2).max(100), phone: bdPhoneSchema, subject: z.string().trim().max(200).default(''), message: z.string().trim().min(5).max(2000) });
+const inquirySchema = z.object({ name: z.string().trim().min(2).max(100), phone: bdPhoneSchema, subject: z.string().trim().max(200).default(''), message: z.string().trim().min(5).max(2000) }).strict();
 
 async function handlePOST(req: NextRequest) {
   try {

@@ -10,7 +10,7 @@ import { channelAllowed, runOwnerWorker } from '@/src/lib/notifications/owner-no
 import { extractEmailAddress, isEmailAddress } from '@/src/lib/notifications/resend-client';
 import { backendRoute } from '@/src/lib/db/backend-route';
 import type { ApiRequest } from '@/src/lib/http';
-import { encryptSecretAtRest, extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf } from '@/src/lib/security/crypto-session';
+import { assertJsonBodySize, checkRateLimit, encryptSecretAtRest, extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf } from '@/src/lib/security/crypto-session';
 import { canAccessAdminWorkspace } from '@/src/types/permissions';
 
 const key = z.string().regex(/^[a-zA-Z0-9_-]{20,64}$/);
@@ -102,7 +102,12 @@ export const GET = backendRoute(async (req: ApiRequest) => {
 const mutate = backendRoute(async (req: ApiRequest) => {
   const access = auth(req);
   if (!access || !verifyOriginAndCsrf(req, access.session).ok) return fail(403, 'FORBIDDEN');
-  const parsed = actions.safeParse(await req.json().catch(() => null));
+  if (!checkRateLimit(`admin-notifications:${access.actor.userId}`, 60, 60_000).allowed) return fail(429, 'RATE_LIMITED');
+  const rawBody = await req.text();
+  if (!assertJsonBodySize(rawBody, 32 * 1024).ok) return fail(413, 'PAYLOAD_TOO_LARGE');
+  let rawJson: unknown;
+  try { rawJson = JSON.parse(rawBody); } catch { return fail(400, 'INVALID_REQUEST'); }
+  const parsed = actions.safeParse(rawJson);
   if (!parsed.success) return fail(400, 'INVALID_REQUEST');
   const input = parsed.data, { actor } = access;
   const doc = readPhase4CStore();

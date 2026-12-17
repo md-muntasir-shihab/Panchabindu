@@ -1,6 +1,9 @@
 // Server-only Third-Party HTTP SMS Provider adapter (e.g., BulkSMSBD, GreenWeb, TextBee, or any HTTPS SMS API).
-// Enforces HTTPS and blocks private/loopback/metadata IP targets outside test mode.
+// Enforces HTTPS and blocks private/loopback/metadata IP targets (including IPv4-mapped IPv6 and DNS rebinding) outside test mode.
 // Secrets are decrypted only on the server and never returned or logged.
+
+import { isIP } from 'node:net';
+import { isPublicAddress, resolvePublicAddress } from '../pdf/safe-media';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 64 * 1024;
@@ -50,22 +53,20 @@ export const DEFAULT_HTTP_SMS_PROVIDER_CONFIG: HttpSmsProviderConfig = {
 };
 
 function isBlockedHostname(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (!host) return true;
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'metadata.google.internal' ||
+    host === 'metadata.goog'
+  ) {
     return true;
   }
-  if (host === '::1' || host.startsWith('fe80:') || host.startsWith('fc') || host.startsWith('fd')) {
-    return true;
-  }
-  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  if (ipv4) {
-    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
-    if (a === 10 || a === 127 || a === 0) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
+  if (isIP(host)) {
+    return !isPublicAddress(host);
   }
   return false;
 }
@@ -166,10 +167,27 @@ function parseProviderPayload(rawText: string): {
 
 export async function sendHttpProviderSms(
   input: HttpSmsSendInput,
-  transport: typeof fetch = fetch
+  transport: typeof fetch = fetch,
+  resolveAddress?: typeof resolvePublicAddress
 ): Promise<HttpSmsSendResult> {
   const urlCheck = validateHttpSmsEndpointUrl(input.config.endpointUrl);
   if (!urlCheck.ok) return { ok: false, errorEn: urlCheck.errorEn };
+
+  const isLocalTestHost =
+    process.env.NODE_ENV === 'test' &&
+    (urlCheck.url.hostname === '127.0.0.1' || urlCheck.url.hostname === 'localhost');
+  const cleanHost = urlCheck.url.hostname.replace(/^\[|\]$/g, '');
+  const shouldResolveDns = !isLocalTestHost && !isIP(cleanHost) && (transport === fetch || Boolean(resolveAddress));
+  if (shouldResolveDns) {
+    const resolver = resolveAddress ?? resolvePublicAddress;
+    const resolved = await resolver(cleanHost);
+    if (!resolved) {
+      return {
+        ok: false,
+        errorEn: 'SMS provider endpoint resolved to a private, loopback, or unreachable address.',
+      };
+    }
+  }
 
   const phone = input.phone.trim();
   const text = input.text.trim();

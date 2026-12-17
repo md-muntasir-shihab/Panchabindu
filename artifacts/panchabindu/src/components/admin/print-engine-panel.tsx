@@ -32,6 +32,9 @@ import {
   MapPin,
   FileText,
   SlidersHorizontal,
+  Wheat,
+  Leaf,
+  Sprout,
 } from 'lucide-react';
 import type {
   OrderPrintSlipBundle,
@@ -526,6 +529,8 @@ export async function executeNativeSlipPrint({
       .print-a4-sheet { box-sizing: border-box; ${sheetScaleRule} max-width: none !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 4mm !important; border: 0 !important; display: block !important; break-after: page; page-break-after: always; overflow: visible !important; }
       .print-a4-sheet:last-child { break-after: auto; page-break-after: auto; }
       .print-slip-part { box-sizing: border-box; min-height: 0 !important; }
+      .print-customer-part { background: #fafaf5 !important; border: 1.5px solid #14532d !important; box-shadow: inset 0 0 0 2px #fafaf5, inset 0 0 0 3px rgba(139, 94, 60, 0.45) !important; }
+      .print-customer-part thead tr, .print-bamboo-thead { background-color: #e6d3b3 !important; background-image: repeating-linear-gradient(45deg, rgba(139, 94, 60, 0.14) 0 1px, transparent 1px 6px), repeating-linear-gradient(-45deg, rgba(194, 156, 107, 0.18) 0 1px, transparent 1px 6px) !important; color: #14261c !important; }
       .print-customer-part, .print-courier-part { break-inside: avoid; }
       .print-internal-section { break-inside: avoid; page-break-inside: avoid; }
       .print-slips .overflow-x-auto { overflow: visible !important; }
@@ -818,124 +823,160 @@ export function PrintableSlipsDocument({
             className="print-a4-sheet print-customer-sheet w-full max-w-[210mm] min-h-[290mm] mx-auto border border-slate-300 bg-white text-slate-900 p-3 sm:p-4 space-y-2.5 print:border-0 print:p-[5mm] print:space-y-1.5 print:break-after-page shadow-xs print:shadow-none"
           >
             {/* ==============================================================
-                PART 1: CUSTOMER INVOICE (A4 OFFICIAL COPY — ZERO COST LEAK)
+                PART 1: CUSTOMER INVOICE (BOTANICAL HERITAGE OFFICIAL COPY)
                ============================================================== */}
             <div
-              className="print-slip-part print-customer-part border border-slate-300 rounded-md overflow-hidden bg-white"
+              className="print-slip-part print-customer-part border-[1.5px] border-[#14532d] rounded-md overflow-hidden bg-[#fafaf5]"
               style={{
                 minHeight: `${safePart1H * heightScale}mm`,
                 display: visibleParts[0] ? undefined : 'none',
               }}
             >
-              {/* 1. Invoice Header Band (Soft Tinted Corporate Rose/Brand Wash) */}
-              <div className="bg-rose-50/75 border-b border-rose-200/80 px-3 py-2 flex items-start justify-between gap-2">
+              {/* 1. Botanical Canopy Invoice Header Band */}
+              <div className="bg-[#f5f3ec] border-b-2 border-[#14532d] px-3 py-2 flex items-start justify-between gap-2 relative">
                 <div className="flex items-center gap-2.5 min-w-0">
                   {designUi.logoPosition !== 'hidden' && (
-                    <PrintBrandMark name={syncedBrandName} logoUrl={logoUrl} />
+                    <div className="relative shrink-0">
+                      <PrintBrandMark name={syncedBrandName} logoUrl={logoUrl} />
+                    </div>
                   )}
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9px] font-mono text-rose-900">
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[8.5px] font-mono text-[#14532d]">
+                      <Wheat className="w-3 h-3 text-[#bd821c] shrink-0" aria-hidden="true" />
                       <span className="font-bold uppercase tracking-wide">
                         <LocalizedText source={"PART 1 ·"} area="admin" />{" "}{localizedField(printConfig, "part1TitleBn", locale)}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span className="text-slate-600">
-                        <LocalizedText source={"A4 Official Copy"} area="admin" />
+                      <span className="text-[#8b5e3c] font-semibold">
+                        <LocalizedText source={"Official Customer Invoice"} area="admin" />
                       </span>
                     </div>
-                    <h2 className="print-brand-title text-sm font-bold text-slate-950 leading-tight mt-0.5">
-                      {syncedBrandName}
+                    <h2 className="print-brand-title text-sm font-bold text-[#14261c] leading-tight mt-0.5 flex items-center gap-1.5">
+                      <span>{syncedBrandName}</span>
+                      <Leaf className="w-3 h-3 text-[#337a40] shrink-0" aria-hidden="true" />
                     </h2>
-                    <p className="text-[9.5px] font-mono text-slate-700 leading-tight">
-                      <LocalizedText source={"হেল্পলাইন:"} area="admin" />{" "}<strong className="text-slate-900">{syncedSupportPhone}</strong>
+                    <p className="text-[9px] font-mono text-[#3d4d44] leading-tight">
+                      <LocalizedText source={"হেল্পলাইন:"} area="admin" />{" "}
+                      <strong className="text-[#14261c]">{syncedSupportPhone}</strong>
+                      {siteSettings.supportEmail ? ` · ${siteSettings.supportEmail}` : ''}
                     </p>
                   </div>
                 </div>
 
                 <div className="text-right font-mono tabular-nums space-y-0.5 shrink-0">
+                  <div className="flex items-center justify-end gap-1.5">
+                    <span className="text-[11px] font-extrabold tracking-wider text-[#14532d] uppercase">
+                      INVOICE
+                    </span>
+                    <Wheat className="w-3 h-3 text-[#bd821c]" aria-hidden="true" />
+                  </div>
                   <PrintOrderIdentity orderNo={p12.orderNo} createdAt={p12.createdAt} locale={locale} />
-                  <p className="text-[9px] text-slate-600">
+                  {p12.invoiceNo && p12.invoiceNo !== p12.orderNo && (
+                    <p className="text-[8.5px] font-semibold text-[#14532d]">
+                      {bn ? 'ইনভয়েস নং:' : 'Invoice No:'} {p12.invoiceNo}
+                    </p>
+                  )}
+                  <p className="text-[8.5px] text-[#52635c]">
                     {bn ? 'কুরিয়ার:' : 'Courier:'}{' '}
-                    <strong className="text-slate-900 uppercase">{p12.courierProvider}</strong>
+                    <strong className="text-[#14261c] uppercase">{p12.courierProvider}</strong>
                     {p12.trackingCode ? ` · ${p12.trackingCode}` : ''}
                   </p>
                 </div>
               </div>
 
-              {/* 2. Payment Information Band */}
-              <div className="bg-slate-50 border-b border-slate-200 px-3 py-1.5 grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1 text-[9px] font-mono tabular-nums">
+              {/* 2. Heritage Bamboo & Payment Strip */}
+              <div className="bg-[#f4efe4] border-b border-[#d6c8b0] px-3 py-1.5 grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-1 text-[9px] font-mono tabular-nums">
                 <div>
-                  <span className="text-slate-500 block text-[8px]">{bn ? 'পেমেন্ট মাধ্যম' : 'Payment Method'}</span>
-                  <span className="font-bold text-slate-900">{formatPaymentMethodLabel(p12.paymentMethod, locale)}</span>
+                  <span className="text-[#6d5943] block text-[7.5px] uppercase">{bn ? 'পেমেন্ট মাধ্যম' : 'Payment Method'}</span>
+                  <span className="font-bold text-[#14261c]">{formatPaymentMethodLabel(p12.paymentMethod, locale)}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block text-[8px]">{bn ? 'পেমেন্ট অবস্থা' : 'Payment Status'}</span>
-                  <span className="font-bold text-slate-900">{formatPaymentStatusLabel(p12.paymentStatus, locale)}</span>
+                  <span className="text-[#6d5943] block text-[7.5px] uppercase">{bn ? 'পেমেন্ট অবস্থা' : 'Payment Status'}</span>
+                  <span
+                    className={`inline-block font-bold px-1.5 py-0 rounded text-[8.5px] ${
+                      p12.paymentStatus === 'paid' || p12.codCollectablePoisha <= 0
+                        ? 'bg-[#e8f7ec] text-[#14532d] border border-[#14532d]/30'
+                        : 'bg-[#fef6e4] text-[#8a4d0a] border border-[#bd821c]/40'
+                    }`}
+                  >
+                    {formatPaymentStatusLabel(p12.paymentStatus, locale)}
+                  </span>
                 </div>
                 {showPart1PaymentRef && (
                   <div className="min-w-0">
-                    <span className="text-slate-500 block text-[8px]">{bn ? 'ট্রানজ্যাকশন আইডি / রেফারেন্স' : 'Payment Reference'}</span>
-                    <span className="font-semibold text-slate-900 break-all">{p12.paymentReference || '—'}</span>
+                    <span className="text-[#6d5943] block text-[7.5px] uppercase">{bn ? 'ট্রানজ্যাকশন আইডি / রেফারেন্স' : 'Payment Reference'}</span>
+                    <span className="font-semibold text-[#14261c] break-all">{p12.paymentReference || '—'}</span>
                   </div>
                 )}
                 <div>
-                  <span className="text-slate-500 block text-[8px]">{bn ? 'কুরিয়ার সার্ভিস' : 'Courier Name'}</span>
-                  <span className="font-bold text-slate-900">{courierServiceLabel}</span>
+                  <span className="text-[#6d5943] block text-[7.5px] uppercase">{bn ? 'কুরিয়ার সার্ভিস' : 'Courier Service'}</span>
+                  <span className="font-bold text-[#14261c]">{courierServiceLabel}</span>
                 </div>
               </div>
 
               {/* 3. Customer Information + 4. Product Details + 5. Order Calculation */}
               <div className="p-2.5 space-y-2">
                 <div className="print-layout-12 grid grid-cols-1 sm:grid-cols-12 gap-2.5 text-[10px]">
-                  {/* Customer Info Column */}
-                  <div className="print-col-4 sm:col-span-4 border border-slate-200 rounded p-2 bg-slate-50/70 space-y-1">
-                    <p className="text-[8.5px] font-mono uppercase tracking-wide text-slate-500 font-bold border-b border-slate-200 pb-0.5">
-                      <LocalizedText source={"গ্রাহকের বিবরণ (BILL & SHIP TO)"} area="admin" />
+                  {/* Customer Info Column (Leaf-Topped Cream Card) */}
+                  <div className="print-col-4 sm:col-span-4 border border-[#cfc4b0] border-t-2 border-t-[#14532d] rounded p-2 bg-[#f5f3ec] space-y-1">
+                    <p className="text-[8.5px] font-mono uppercase tracking-wide text-[#14532d] font-bold border-b border-[#d6c8b0] pb-0.5 flex items-center gap-1">
+                      <Leaf className="w-2.5 h-2.5 text-[#337a40] shrink-0" aria-hidden="true" />
+                      <LocalizedText source={"প্রাপক ও ঠিকানা (BILL & SHIP TO)"} area="admin" />
                     </p>
-                    <p className="font-bold text-slate-950 text-[11px] leading-snug">{p12.customerName}</p>
-                    <p className="font-mono font-bold text-slate-900 text-[10px]">
+                    <p className="font-bold text-[#14261c] text-[11px] leading-snug">{p12.customerName}</p>
+                    {p12.customerPublicId && (
+                      <p className="font-mono text-[8.5px] font-semibold text-[#14532d]">
+                        {bn ? 'গ্রাহক আইডি:' : 'Customer ID:'} {p12.customerPublicId}
+                      </p>
+                    )}
+                    <p className="font-mono font-bold text-[#14261c] text-[9.5px]">
                       <LocalizedText source={"মোবাইল:"} area="admin" />{" "}{p12.customerPhone}
                     </p>
-                    <div className="print-delivery-summary rounded border border-slate-200 bg-white px-2 py-1">
-                      <p className="text-slate-900 text-[9.5px] leading-snug font-medium">{invoiceAddress}</p>
+                    {p12.recipientPhone && p12.recipientPhone.trim() !== p12.customerPhone.trim() && (
+                      <p className="font-mono font-semibold text-[#14532d] text-[9px]">
+                        {bn ? 'প্রাপকের ফোন:' : 'Recipient Phone:'} {p12.recipientPhone}
+                      </p>
+                    )}
+                    <div className="print-delivery-summary rounded border border-[#14532d]/30 bg-white px-2 py-1">
+                      <p className="text-[#14261c] text-[9.5px] leading-snug font-medium">{invoiceAddress}</p>
                     </div>
-                    <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[8.5px] text-slate-600 pt-0.5">
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[8.5px] text-[#52635c] pt-0.5">
                       {structuredAddress.adminRegion && (
                         <div className="col-span-2">
-                          <span className="text-slate-500">{bn ? 'বিভাগ/জেলা/উপজেলা:' : 'Region:'}</span>{' '}
-                          <span className="text-slate-800 font-medium">{structuredAddress.adminRegion}</span>
+                          <span className="text-[#6d5943]">{bn ? 'বিভাগ/জেলা/উপজেলা:' : 'Region:'}</span>{' '}
+                          <span className="text-[#14261c] font-medium">{structuredAddress.adminRegion}</span>
                         </div>
                       )}
                       {structuredAddress.postCode && (
                         <div className="font-mono">
-                          <span className="text-slate-500">{bn ? 'পোস্ট কোড:' : 'Post Code:'}</span>{' '}
-                          <span className="text-slate-900 font-semibold">{structuredAddress.postCode}</span>
+                          <span className="text-[#6d5943]">{bn ? 'পোস্ট কোড:' : 'Post Code:'}</span>{' '}
+                          <span className="text-[#14261c] font-semibold">{structuredAddress.postCode}</span>
                         </div>
                       )}
                       {totalWeightGrams > 0 && (
                         <div className="font-mono">
-                          <span className="text-slate-500">{bn ? 'ওজন:' : 'Weight:'}</span>{' '}
-                          <span className="text-slate-900 font-semibold">{(totalWeightGrams / 1000).toFixed(2)}kg</span>
+                          <span className="text-[#6d5943]">{bn ? 'ওজন:' : 'Weight:'}</span>{' '}
+                          <span className="text-[#14261c] font-semibold">{(totalWeightGrams / 1000).toFixed(2)}kg</span>
                         </div>
                       )}
                     </div>
                     {uniqueLandmark && (
-                      <p className="text-slate-700 text-[9px]">
-                        <span className="text-slate-500"><LocalizedText source={"ল্যান্ডমার্ক:"} area="admin" /></span>{" "}{uniqueLandmark}
+                      <p className="text-[#3d4d44] text-[9px]">
+                        <span className="text-[#6d5943]"><LocalizedText source={"ল্যান্ডমার্ক:"} area="admin" /></span>{" "}{uniqueLandmark}
                       </p>
                     )}
                     {p12.specialInstruction && (
-                      <p className="text-slate-900 text-[9px] whitespace-pre-wrap border-t border-slate-200 pt-1">
-                        <strong>{bn ? 'নির্দেশনা: ' : 'Instructions: '}</strong>{p12.specialInstruction}
+                      <p className="text-[#14261c] text-[9px] whitespace-pre-wrap border-t border-[#d6c8b0] pt-1">
+                        <strong className="text-[#14532d]">{bn ? 'নির্দেশনা: ' : 'Instructions: '}</strong>{p12.specialInstruction}
                       </p>
                     )}
                   </div>
 
                   {/* Product Details Table + Order Calculation */}
                   <div className="print-col-8 sm:col-span-8 flex flex-col justify-between space-y-2">
-                    <table className="w-full text-left border-collapse text-[9px] tabular-nums border border-slate-200">
+                    <table className="w-full text-left border-collapse text-[9px] tabular-nums border border-[#8b5e3c]/50">
                       <thead>
-                        <tr className="bg-slate-100 border-b border-slate-300 text-slate-800 font-bold">
+                        <tr className="print-bamboo-thead text-[#14261c] font-bold">
                           <th className="py-1 px-1.5 w-[20px]">#</th>
                           <th className="py-1 px-1.5">{bn ? 'পণ্য ও বিবরণ' : 'Product'}</th>
                           {showItemVariant && <th className="py-1 px-1.5 w-[72px]">{bn ? 'রং / সাইজ' : 'Variant'}</th>}
@@ -945,17 +986,17 @@ export function PrintableSlipsDocument({
                           <th className="py-1 px-1.5 text-right w-[62px]">{bn ? 'মোট মূল্য' : 'Total'}</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-200">
+                      <tbody className="divide-y divide-[#dfd5c3]">
                         {p12.items.length === 0 ? (
                           <tr>
-                            <td colSpan={5 + (showItemVariant ? 1 : 0) + (showItemSku ? 1 : 0)} className="py-2 px-1.5 text-center text-slate-500">
+                            <td colSpan={5 + (showItemVariant ? 1 : 0) + (showItemSku ? 1 : 0)} className="py-2 px-1.5 text-center text-[#52635c] bg-white">
                               {bn ? 'এই অর্ডারে কোনো পণ্যের লাইন পাওয়া যায়নি।' : 'No item lines recorded for this order.'}
                             </td>
                           </tr>
                         ) : (
                           p12.items.map((item, idx) => (
-                            <tr key={idx} className={idx % 2 === 1 ? 'bg-slate-50/40' : 'bg-white'}>
-                              <td className="py-1 px-1.5 font-mono text-slate-500">{idx + 1}</td>
+                            <tr key={idx} className={idx % 2 === 1 ? 'bg-[#f8f6ef]' : 'bg-white'}>
+                              <td className="py-1 px-1.5 font-mono text-[#6d5943]">{idx + 1}</td>
                               <td className="py-1 px-1.5">
                                 <div className="flex items-center gap-1.5">
                                   {showItemThumb && (
@@ -964,28 +1005,28 @@ export function PrintableSlipsDocument({
                                       alt={localizedField(item, 'productNameBn', locale)}
                                     />
                                   )}
-                                  <span className="font-semibold text-slate-900 leading-tight">
+                                  <span className="font-semibold text-[#14261c] leading-tight">
                                     {localizedField(item, "productNameBn", locale)}
                                   </span>
                                 </div>
                               </td>
                               {showItemVariant && (
-                                <td className="py-1 px-1.5 text-slate-700 leading-tight">
+                                <td className="py-1 px-1.5 text-[#3d4d44] leading-tight">
                                   {localizedField(item, "variantTitleBn", locale) || '—'}
                                 </td>
                               )}
                               {showItemSku && (
-                                <td className="py-1 px-1.5 font-mono text-[8px] text-slate-600">
+                                <td className="py-1 px-1.5 font-mono text-[8px] text-[#6d5943]">
                                   {item.publicSku}
                                 </td>
                               )}
-                              <td className="py-1 px-1 text-center font-mono font-bold text-slate-900">
+                              <td className="py-1 px-1 text-center font-mono font-bold text-[#14261c]">
                                 {formatLocaleNumber(item.quantity, locale)}
                               </td>
-                              <td className="py-1 px-1.5 text-right font-mono text-slate-800">
+                              <td className="py-1 px-1.5 text-right font-mono text-[#14261c]">
                                 {formatPoishaToBdt(item.unitSalePricePoisha, locale)}
                               </td>
-                              <td className="py-1 px-1.5 text-right font-mono font-bold text-slate-950">
+                              <td className="py-1 px-1.5 text-right font-mono font-bold text-[#14261c]">
                                 {formatPoishaToBdt(item.lineSubtotalPoisha, locale)}
                               </td>
                             </tr>
@@ -994,50 +1035,92 @@ export function PrintableSlipsDocument({
                       </tbody>
                     </table>
 
-                    {/* 5. Order Calculation Ledger */}
+                    {/* 5. Order Calculation Ledger & Heritage Policies */}
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                      <div className="sm:col-span-6 text-[8.5px] text-slate-600 space-y-0.5 leading-snug">
+                      <div className="sm:col-span-6 text-[8.5px] text-[#52635c] space-y-0.5 leading-snug">
                         {showPart1Policies && (
                           <>
-                            <p><strong className="text-slate-800">{bn ? 'পণ্য গ্রহণের নির্দেশনা:' : 'Receiving Note:'}</strong> {localizedField(printConfig, "footerNoteBn", locale)}</p>
-                            <p><strong className="text-slate-800">{bn ? 'রিটার্ন / এক্সচেঞ্জ:' : 'Return / Exchange:'}</strong> {returnPolicyText}</p>
-                            <p><strong className="text-slate-800">{bn ? 'সহায়তা:' : 'Support:'}</strong> {supportInfoText}</p>
+                            <p><strong className="text-[#14532d]">{bn ? 'পণ্য গ্রহণের নির্দেশনা:' : 'Receiving Note:'}</strong> {localizedField(printConfig, "footerNoteBn", locale)}</p>
+                            <p><strong className="text-[#14532d]">{bn ? 'রিটার্ন / এক্সচেঞ্জ:' : 'Return / Exchange:'}</strong> {returnPolicyText}</p>
+                            <p><strong className="text-[#14532d]">{bn ? 'সহায়তা:' : 'Support:'}</strong> {supportInfoText}</p>
                           </>
                         )}
+                        <p className="text-[#14532d] font-medium pt-0.5 flex items-center gap-1">
+                          <Sprout className="w-2.5 h-2.5 text-[#337a40] shrink-0" aria-hidden="true" />
+                          <span>
+                            {bn
+                              ? `ধন্যবাদ! ${syncedBrandName}-এর সাথে বাংলার ঐতিহ্যকে ভালোবাসার জন্য।`
+                              : `Thank you for choosing ${syncedBrandName} heritage goods.`}
+                          </span>
+                        </p>
                       </div>
-                      <div className="sm:col-span-6 border border-slate-300 rounded overflow-hidden font-mono tabular-nums text-[9px]">
-                        <div className="divide-y divide-slate-200 bg-white">
+                      <div className="sm:col-span-6 border border-[#8b5e3c]/60 rounded overflow-hidden font-mono tabular-nums text-[9px]">
+                        <div className="bg-[#e6d3b3] border-b border-[#8b5e3c]/60 px-2 py-0.5 text-[8px] font-bold text-[#14261c] uppercase">
+                          {bn ? 'বিল ও পেমেন্ট হিসাব' : 'Billing Summary'}
+                        </div>
+                        <div className="divide-y divide-[#e8dfd0] bg-white">
                           <div className="flex justify-between px-2 py-0.5">
-                            <span className="text-slate-600">{bn ? 'সাবটোটাল' : 'Subtotal'}</span>
-                            <span className="font-semibold text-slate-900">{formatPoishaToBdt(p12.subtotalPoisha, locale)}</span>
+                            <span className="text-[#52635c]">{bn ? 'সাবটোটাল' : 'Subtotal'}</span>
+                            <span className="font-semibold text-[#14261c]">{formatPoishaToBdt(p12.subtotalPoisha, locale)}</span>
                           </div>
                           {p12.discountPoisha > 0 && (
                             <div className="flex justify-between px-2 py-0.5">
-                              <span className="text-slate-600">{bn ? 'ডিসকাউন্ট' : 'Discount'}</span>
-                              <span className="text-rose-700 font-semibold">-{formatPoishaToBdt(p12.discountPoisha, locale)}</span>
+                              <span className="text-[#52635c]">{bn ? 'ডিসকাউন্ট' : 'Discount'}</span>
+                              <span className="text-[#b91c1c] font-semibold">-{formatPoishaToBdt(p12.discountPoisha, locale)}</span>
                             </div>
                           )}
                           <div className="flex justify-between px-2 py-0.5">
-                            <span className="text-slate-600">{bn ? 'ডেলিভারি চার্জ' : 'Delivery Charge'}</span>
-                            <span className="text-slate-900">{formatPoishaToBdt(p12.deliveryChargePoisha, locale)}</span>
+                            <span className="text-[#52635c]">{bn ? 'ডেলিভারি চার্জ' : 'Delivery Charge'}</span>
+                            <span className="text-[#14261c]">{formatPoishaToBdt(p12.deliveryChargePoisha, locale)}</span>
                           </div>
-                          <div className="flex justify-between px-2 py-0.5 bg-slate-50 font-bold text-slate-950">
-                            <span>{bn ? 'সর্বমোট বিল' : 'Total Amount'}</span>
+                          {typeof p12.additionalChargePoisha === 'number' && p12.additionalChargePoisha > 0 && (
+                            <div className="flex justify-between px-2 py-0.5">
+                              <span className="text-[#52635c]">{bn ? 'অতিরিক্ত চার্জ' : 'Additional Charge'}</span>
+                              <span className="text-[#14261c]">{formatPoishaToBdt(p12.additionalChargePoisha, locale)}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between px-2 py-0.5 bg-[#14532d] font-bold text-white">
+                            <span>{bn ? 'সর্বমোট প্রদেয়' : 'Total Payable'}</span>
                             <span>{formatPoishaToBdt(p12.totalPayablePoisha, locale)}</span>
                           </div>
                           <div className="flex justify-between px-2 py-0.5">
-                            <span className="text-slate-600">{bn ? 'অগ্রিম পেমেন্ট' : 'Advance Paid'}</span>
-                            <span className="text-slate-900">{formatPoishaToBdt(p12.advancePaidPoisha, locale)}</span>
+                            <span className="text-[#52635c]">{bn ? 'অগ্রিম পেমেন্ট' : 'Advance Paid'}</span>
+                            <span className="text-[#14261c]">{formatPoishaToBdt(p12.advancePaidPoisha, locale)}</span>
                           </div>
-                          <div className="flex justify-between px-2 py-1 bg-rose-50 text-rose-950 font-bold text-[10px]">
-                            <span>{bn ? 'ডেলিভারিতে প্রদেয় (COD)' : 'COD to Collect'}</span>
-                            <span>{formatPoishaToBdt(p12.codCollectablePoisha, locale)}</span>
-                          </div>
+                          {typeof p12.refundAmountPoisha === 'number' && p12.refundAmountPoisha > 0 && (
+                            <div className="flex justify-between px-2 py-0.5">
+                              <span className="text-[#52635c]">{bn ? 'রিফান্ড সমন্বয়' : 'Refund'}</span>
+                              <span className="text-[#b91c1c] font-semibold">-{formatPoishaToBdt(p12.refundAmountPoisha, locale)}</span>
+                            </div>
+                          )}
+                          {p12.codCollectablePoisha <= 0 || p12.paymentStatus === 'paid' ? (
+                            <div className="flex justify-between px-2 py-1 bg-[#e8f7ec] text-[#14532d] font-bold text-[9.5px]">
+                              <span>{bn ? 'পরিশোধ অবস্থা (PAID)' : 'Payment Status'}</span>
+                              <span>{bn ? 'সম্পূর্ণ পরিশোধিত' : 'PAID IN FULL'}</span>
+                            </div>
+                          ) : (
+                            <div className="flex justify-between px-2 py-1 bg-[#fef6e4] text-[#8a4d0a] font-bold text-[9.5px]">
+                              <span>{bn ? 'ডেলিভারিতে প্রদেয় (COD)' : 'COD to Collect'}</span>
+                              <span>{formatPoishaToBdt(p12.codCollectablePoisha, locale)}</span>
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
                   </div>
                 </div>
+              </div>
+
+              {/* Grounded Rural Bamboo Strip inside Part 1 */}
+              <div className="border-t border-[#8b5e3c]/40 bg-[#f5f3ec]/90 px-3 py-1 flex items-center justify-between text-[7.5px] font-mono text-[#6d5943]">
+                <span className="flex items-center gap-1">
+                  <Wheat className="w-2.5 h-2.5 text-[#bd821c]" aria-hidden="true" />
+                  <span>{syncedBrandName}{syncedSenderAddress ? ` · ${syncedSenderAddress}` : ''}</span>
+                </span>
+                <span className="flex items-center gap-1">
+                  <span>{bn ? 'ক্রেতার অফিসিয়াল কপি' : 'Official Customer Copy'}</span>
+                  <Leaf className="w-2.5 h-2.5 text-[#337a40]" aria-hidden="true" />
+                </span>
               </div>
             </div>
 

@@ -8,17 +8,22 @@ import { z } from 'zod';
 import { validatePromoForCart } from '@/src/lib/db/repository';
 import { assertJsonBodySize, checkRateLimit, getClientIpFromRequest, verifyOriginAndCsrf } from '@/src/lib/security/crypto-session';
 
-const PromoValidateRequestSchema = z.object({
-  code: z.string().trim().min(1, 'প্রোমো কোড লিখুন।').max(30),
-  items: z
-    .array(
-      z.object({
-        variantId: z.string().min(1),
-        quantity: z.number().int().min(1).max(99),
-      })
-    )
-    .min(1, 'কার্টে অন্তত ১টি পণ্য থাকতে হবে।'),
-});
+const PromoValidateRequestSchema = z
+  .object({
+    code: z.string().trim().min(1, 'প্রোমো কোড লিখুন।').max(30),
+    items: z
+      .array(
+        z
+          .object({
+            variantId: z.string().min(1).max(120),
+            quantity: z.number().int().min(1).max(99),
+          })
+          .strict()
+      )
+      .min(1, 'কার্টে অন্তত ১টি পণ্য থাকতে হবে।')
+      .max(100),
+  })
+  .strict();
 
 async function handlePOST(req: NextRequest) {
   try {

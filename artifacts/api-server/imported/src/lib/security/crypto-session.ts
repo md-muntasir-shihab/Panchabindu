@@ -63,7 +63,10 @@ export function encryptSecretAtRest(plaintext: string): string {
 export function decryptSecretAtRest(encryptedPayload: string): string {
   if (!encryptedPayload) return '';
   if (!encryptedPayload.startsWith('enc:v1:')) {
-    // Legacy migration support if called before store migration finishes
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('UNENCRYPTED_SECRET_FORBIDDEN_IN_PRODUCTION');
+    }
+    // Legacy migration support in non-production environments only
     return encryptedPayload;
   }
   const parts = encryptedPayload.split(':');
@@ -339,10 +342,41 @@ export function verifyTotpWithReplayGuard(params: {
 export const ADMIN_SESSION_COOKIE_NAME = 'bg_admin_session';
 export const ADMIN_SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
+function isHostedCloudOrNonLoopbackEnv(): boolean {
+  if (
+    process.env.VERCEL ||
+    process.env.VERCEL_ENV ||
+    process.env.K_SERVICE ||
+    process.env.CLOUD_RUN_JOB ||
+    process.env.RENDER ||
+    process.env.RAILWAY_ENVIRONMENT ||
+    process.env.FLY_APP_NAME ||
+    process.env.AWS_LAMBDA_FUNCTION_NAME
+  ) {
+    return true;
+  }
+  const appUrl = process.env.APP_URL?.trim();
+  if (appUrl) {
+    try {
+      const host = new URL(appUrl).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+      if (host !== 'localhost' && host !== '127.0.0.1' && host !== '::1') {
+        return true;
+      }
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function isAuthBypassEnabled(): boolean {
+  if (process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'test') {
+    return false;
+  }
+  if (isHostedCloudOrNonLoopbackEnv()) {
+    return false;
+  }
   return (
-    process.env.NODE_ENV !== 'production' &&
-    process.env.NODE_ENV !== 'test' &&
     process.env.PANCHABINDU_ISOLATED_PREVIEW === '1' &&
     process.env.PANCHABINDU_BYPASS_AUTH === '1'
   );
@@ -1856,9 +1890,18 @@ export function resolveSessionCookieConfig(req?: Request): {
     forwardedProto === 'https' ||
     (origin ? origin.startsWith('https://') : false) ||
     urlStr.startsWith('https://');
-  return isHttps
+  const secFetchSite = req?.headers.get('sec-fetch-site')?.trim().toLowerCase();
+  const secFetchDest = req?.headers.get('sec-fetch-dest')?.trim().toLowerCase();
+  const allowIframeCookies =
+    process.env.PANCHABINDU_ALLOW_IFRAME_COOKIES === '1' ||
+    secFetchSite === 'cross-site' ||
+    secFetchDest === 'iframe';
+  if (!isHttps) {
+    return { secure: false, sameSite: 'lax', partitioned: false };
+  }
+  return allowIframeCookies
     ? { secure: true, sameSite: 'none', partitioned: true }
-    : { secure: false, sameSite: 'lax', partitioned: false };
+    : { secure: true, sameSite: 'lax', partitioned: false };
 }
 
 export function buildSessionCookieHeader(

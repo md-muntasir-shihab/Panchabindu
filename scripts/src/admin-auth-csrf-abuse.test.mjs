@@ -70,15 +70,49 @@ test('unauthenticated callers are rejected across all hardened admin endpoints',
   assert.equal(priv.status, 403);
 });
 
-test('diagnostics sanitizes env var hints and enforces 1 MiB body limit', async () => {
-  const getRes = await fetch(`${base}/api/diagnostics`);
+test('diagnostics requires super_admin auth, enforces CSRF on POST, and enforces 1 MiB body limit', async () => {
+  const unauthGet = await fetch(`${base}/api/diagnostics`);
+  assert.equal(unauthGet.status, 401);
+
+  const unauthPost = await fetch(`${base}/api/diagnostics`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', connection: 'close' },
+    body: JSON.stringify({ hello: 'world' }),
+  });
+  assert.equal(unauthPost.status, 401);
+
+  const admin = readAdminStore().users.find((u) => u.roleSlug === 'super_admin');
+  assert.ok(admin);
+  const session = cryptoMod.createAdminSession({
+    userId: admin.userId,
+    username: admin.username,
+    roleSlug: 'super_admin',
+  });
+  const cookie = `${cryptoMod.ADMIN_SESSION_COOKIE_NAME}=${session.token}`;
+
+  const getRes = await fetch(`${base}/api/diagnostics`, {
+    headers: { Cookie: cookie },
+  });
   assert.equal(getRes.status, 200);
   const body = await getRes.json();
   assert.equal('persistenceEnvVar' in (body.configuration ?? {}), false);
 
+  const noCsrfPost = await fetch(`${base}/api/diagnostics`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', Origin: base, Cookie: cookie, connection: 'close' },
+    body: JSON.stringify({ hello: 'world' }),
+  });
+  assert.equal(noCsrfPost.status, 403);
+
   const oversizeRes = await fetch(`${base}/api/diagnostics`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', connection: 'close' },
+    headers: {
+      'content-type': 'application/json',
+      Origin: base,
+      Cookie: cookie,
+      'x-csrf-token': session.csrfToken,
+      connection: 'close',
+    },
     body: JSON.stringify({ payload: 'x'.repeat(1024 * 1024 + 128) }),
   });
   assert.equal(oversizeRes.status, 413);

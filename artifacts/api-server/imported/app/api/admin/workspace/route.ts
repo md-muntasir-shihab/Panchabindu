@@ -149,6 +149,7 @@ import {
 import { listVendorRequests } from '@/src/lib/vendor/vendor-request-store';
 import { listKycRecords } from '@/src/lib/vendor/vendor-kyc';
 import {
+  adminDeleteCustomerAddressWithAudit,
   adminDisableCustomerMfaWithAudit,
   adminModerateCustomerReview,
   adminRequestCustomerPhoneEditOtp,
@@ -158,6 +159,7 @@ import {
   adminSettleOrderReturnRefund,
   adminUpdateCustomerIdentityWithOtp,
   adminUpdateReturnWindowHours,
+  adminUpsertCustomerAddressWithAudit,
   listAdminCustomerAccounts,
 } from '@/src/lib/admin/customer-admin-service';
 
@@ -1647,6 +1649,37 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     moderationStatus: z.enum(['approved', 'hidden', 'pending']),
     noteBn: z.string().trim().max(400).optional(),
   }),
+  z.object({
+    operation: z.literal('admin_upsert_customer_address'),
+    customerId: z.string().trim().min(1).max(80).optional(),
+    customerPublicId: z.string().trim().min(1).max(80).optional(),
+    address: z.object({
+      id: z.string().trim().max(80).optional(),
+      addressType: z.enum(['home', 'office', 'business', 'other']),
+      label: z.string().trim().min(1).max(80),
+      recipientName: z.string().trim().max(120).optional(),
+      deliveryPhone: z.string().trim().max(30).optional(),
+      divisionId: z.number().int().positive().optional(),
+      districtId: z.number().int().positive(),
+      upazilaId: z.number().int().positive(),
+      postCode: z.string().trim().max(10).optional(),
+      postOffice: z.string().trim().max(80).optional(),
+      recipientCity: z.string().trim().max(80).optional(),
+      recipientZone: z.string().trim().max(80).optional(),
+      recipientArea: z.string().trim().max(80).optional(),
+      streetAddress: z.string().trim().min(6).max(300),
+      landmark: z.string().trim().max(200).optional(),
+      isDefault: z.boolean().optional(),
+    }),
+    reasonBn: z.string().trim().min(3).max(400),
+  }),
+  z.object({
+    operation: z.literal('admin_delete_customer_address'),
+    customerId: z.string().trim().min(1).max(80).optional(),
+    customerPublicId: z.string().trim().min(1).max(80).optional(),
+    addressId: z.string().trim().min(1).max(80),
+    reasonBn: z.string().trim().min(3).max(400),
+  }),
 ]);
 
 async function handlePOST(req: NextRequest) {
@@ -1700,7 +1733,14 @@ async function handlePOST(req: NextRequest) {
     // Reading the store seeds it inside this transaction before any mutation runs.
     readPhase4BStore();
 
-    const body = JSON.parse(rawBody) as unknown;
+    const rawParsed = JSON.parse(rawBody) as Record<string, unknown>;
+    const body =
+      rawParsed &&
+      typeof rawParsed === 'object' &&
+      !('operation' in rawParsed) &&
+      typeof rawParsed.action === 'string'
+        ? { ...rawParsed, operation: rawParsed.action }
+        : rawParsed;
     const parsed = workspacePostSchema.safeParse(body);
     if (!parsed.success) {
       const firstIssue = parsed.error.issues[0];
@@ -2780,6 +2820,26 @@ async function handlePOST(req: NextRequest) {
         reviewId: payload.reviewId,
         moderationStatus: payload.moderationStatus,
         noteBn: payload.noteBn,
+      });
+      return NextResponse.json(res, { status: res.statusCode });
+    }
+
+    if (payload.operation === 'admin_upsert_customer_address') {
+      const res = adminUpsertCustomerAddressWithAudit(ctx, {
+        customerId: payload.customerId,
+        customerPublicId: payload.customerPublicId,
+        address: payload.address,
+        reasonBn: payload.reasonBn,
+      });
+      return NextResponse.json(res, { status: res.statusCode });
+    }
+
+    if (payload.operation === 'admin_delete_customer_address') {
+      const res = adminDeleteCustomerAddressWithAudit(ctx, {
+        customerId: payload.customerId,
+        customerPublicId: payload.customerPublicId,
+        addressId: payload.addressId,
+        reasonBn: payload.reasonBn,
       });
       return NextResponse.json(res, { status: res.statusCode });
     }

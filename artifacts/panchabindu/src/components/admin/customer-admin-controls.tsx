@@ -8,18 +8,27 @@ import {
   KeyRound,
   Lock,
   MapPin,
+  Pencil,
+  Plus,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
   Star,
+  Trash2,
   UserCog,
+  X,
 } from 'lucide-react';
 import { adminFetch } from '@/lib/admin/admin-fetch';
-import type { CustomerSavedAddress } from '@/types/domain';
+import type { CustomerAddressType, CustomerSavedAddress } from '@/types/domain';
 import type { ProductReviewRecord } from '@/lib/db/repository';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
-import { getDistrictById, getUpazilaById } from '@/lib/geo/bd-geocode';
+import {
+  BD_DISTRICTS,
+  getDistrictById,
+  getUpazilaById,
+  getUpazilasByDistrict,
+} from '@/lib/geo/bd-geocode';
 import { Button } from '../ui/primitives';
 import type { ContactOrder } from './customer-az-profile-view';
 
@@ -112,6 +121,20 @@ export function CustomerAdminControls({
   const [courierDeductionTaka, setCourierDeductionTaka] = React.useState('0');
   const [refundReason, setRefundReason] = React.useState('');
 
+  // Saved Multi-Address Editor state
+  const [editingAddrId, setEditingAddrId] = React.useState<string | 'new' | null>(null);
+  const [addrType, setAddrType] = React.useState<CustomerAddressType>('home');
+  const [addrLabel, setAddrLabel] = React.useState('');
+  const [addrRecipientName, setAddrRecipientName] = React.useState('');
+  const [addrDeliveryPhone, setAddrDeliveryPhone] = React.useState('');
+  const [addrDistrictId, setAddrDistrictId] = React.useState<number>(47);
+  const [addrUpazilaId, setAddrUpazilaId] = React.useState<number>(365);
+  const [addrPostCode, setAddrPostCode] = React.useState('');
+  const [addrStreet, setAddrStreet] = React.useState('');
+  const [addrLandmark, setAddrLandmark] = React.useState('');
+  const [addrIsDefault, setAddrIsDefault] = React.useState(false);
+  const [addrReason, setAddrReason] = React.useState('');
+
   React.useEffect(() => {
     setEditName(account?.fullName ?? '');
     setEditPhone(account?.phone ?? '');
@@ -124,6 +147,7 @@ export function CustomerAdminControls({
     setDisable2faReason('');
     setTempPassword('');
     setResetReason('');
+    setEditingAddrId(null);
   }, [account?.customerId, account?.fullName, account?.phone, account?.accountStatus]);
 
   React.useEffect(() => {
@@ -744,63 +768,466 @@ export function CustomerAdminControls({
       </div>
 
       {/* 2. Saved Multi-Address Book under Permanent Customer ID */}
-      {account && (
-        <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--shadow-xs)] space-y-3">
-          <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
-            <div className="flex items-center gap-2">
-              <MapPin className="size-4 text-ink" aria-hidden="true" />
-              <h2 className="text-sm font-semibold text-ink">
-                {t('সংরক্ষিত ঠিকানা বই (মাল্টি-অ্যাড্রেস)', 'Saved Multi-Address Book')}
-              </h2>
-            </div>
-            <span className="text-xs text-muted tabular-nums">
-              {formatLocaleNumber(account.savedAddresses.length, locale)} {t('টি', 'saved')}
-            </span>
-          </div>
-          {account.savedAddresses.length === 0 ? (
-            <p className="text-xs text-muted">
-              {t('গ্রাহক এখনো অ্যাকাউন্ট অ্যাড্রেস বুকে কোনো ঠিকানা সংরক্ষণ করেননি।', 'No saved addresses in account address book yet.')}
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {account.savedAddresses.map((addr) => {
-                const labelMeta = ADDRESS_TYPE_LABELS[addr.addressType ?? 'home'] ?? ADDRESS_TYPE_LABELS.other;
-                const upazila = getUpazilaById(addr.upazilaId);
-                const district = getDistrictById(addr.districtId);
-                const upazilaLabel = (bn ? upazila?.name_bn : upazila?.name_en) || addr.recipientZone;
-                const districtLabel = (bn ? district?.name_bn : district?.name_en) || addr.recipientCity;
-                return (
-                  <div
-                    key={addr.id}
-                    className="rounded-xl border border-border bg-bg/50 p-3.5 text-xs space-y-1"
+      {account && (() => {
+        const upazilasForDistrict = getUpazilasByDistrict(addrDistrictId);
+        const startNewAddr = () => {
+          const isFirst = account.savedAddresses.length === 0;
+          const fallbackDistrictId = 47;
+          const firstUpazila = getUpazilasByDistrict(fallbackDistrictId)[0]?.id ?? 365;
+          setEditingAddrId('new');
+          setAddrType(isFirst ? 'home' : 'other');
+          setAddrLabel(isFirst ? t('মূল ঠিকানা', 'Default Address') : '');
+          setAddrRecipientName('');
+          setAddrDeliveryPhone('');
+          setAddrDistrictId(fallbackDistrictId);
+          setAddrUpazilaId(firstUpazila);
+          setAddrPostCode('');
+          setAddrStreet('');
+          setAddrLandmark('');
+          setAddrIsDefault(isFirst);
+          setAddrReason('');
+        };
+        const startEditAddr = (addr: CustomerSavedAddress) => {
+          setEditingAddrId(addr.id);
+          setAddrType(addr.addressType ?? 'home');
+          setAddrLabel(addr.label ?? '');
+          setAddrRecipientName(addr.isDefault ? '' : addr.recipientName ?? '');
+          setAddrDeliveryPhone(addr.isDefault ? '' : addr.deliveryPhone ?? '');
+          setAddrDistrictId(addr.districtId);
+          setAddrUpazilaId(addr.upazilaId);
+          setAddrPostCode(addr.postCode ?? '');
+          setAddrStreet(addr.streetAddress ?? '');
+          setAddrLandmark(addr.landmark ?? '');
+          setAddrIsDefault(Boolean(addr.isDefault));
+          setAddrReason('');
+        };
+        const handleSaveAddress = async (e: React.FormEvent) => {
+          e.preventDefault();
+          const res = await postWorkspace('save_addr', {
+            operation: 'admin_upsert_customer_address',
+            customerId: account.customerId,
+            customerPublicId: account.customerPublicId,
+            address: {
+              ...(editingAddrId && editingAddrId !== 'new' ? { id: editingAddrId } : {}),
+              addressType: addrType,
+              label: addrLabel.trim() || (addrIsDefault ? 'মূল ঠিকানা' : 'অতিরিক্ত ঠিকানা'),
+              ...(!addrIsDefault && addrRecipientName.trim()
+                ? { recipientName: addrRecipientName.trim() }
+                : {}),
+              ...(!addrIsDefault && addrDeliveryPhone.trim()
+                ? { deliveryPhone: addrDeliveryPhone.trim() }
+                : {}),
+              districtId: addrDistrictId,
+              upazilaId: addrUpazilaId,
+              ...(addrPostCode.trim() ? { postCode: addrPostCode.trim() } : {}),
+              streetAddress: addrStreet.trim(),
+              landmark: addrLandmark.trim(),
+              isDefault: addrIsDefault,
+            },
+            reasonBn: addrReason.trim(),
+          });
+          if (!res.ok) {
+            setNotice({
+              tone: 'error',
+              text:
+                String(res.data.errorBn || '') ||
+                t('ঠিকানা সংরক্ষণ করা যায়নি।', 'Could not save customer address.'),
+            });
+            return;
+          }
+          setEditingAddrId(null);
+          setAddrReason('');
+          setNotice({
+            tone: 'success',
+            text: t(
+              'গ্রাহকের ঠিকানা বই আপডেট হয়েছে (পূর্বের অর্ডার স্লিপ অপরিবর্তিত)।',
+              'Customer address book updated (historical order snapshots preserved).',
+            ),
+          });
+          await onRefreshWorkspace?.();
+        };
+        const handleMakeDefaultAddr = async (addr: CustomerSavedAddress) => {
+          const res = await postWorkspace(`def_addr:${addr.id}`, {
+            operation: 'admin_upsert_customer_address',
+            customerId: account.customerId,
+            customerPublicId: account.customerPublicId,
+            address: {
+              id: addr.id,
+              addressType: addr.addressType ?? 'home',
+              label: addr.label || 'মূল ঠিকানা',
+              districtId: addr.districtId,
+              upazilaId: addr.upazilaId,
+              postCode: addr.postCode,
+              streetAddress: addr.streetAddress,
+              landmark: addr.landmark,
+              isDefault: true,
+            },
+            reasonBn: t('অ্যাডমিন প্যানেল থেকে ডিফল্ট ঠিকানা পরিবর্তন', 'Admin set default address'),
+          });
+          if (!res.ok) {
+            setNotice({
+              tone: 'error',
+              text: String(res.data.errorBn || '') || t('ডিফল্ট পরিবর্তন ব্যর্থ হয়েছে।', 'Failed to set default.'),
+            });
+            return;
+          }
+          setNotice({
+            tone: 'success',
+            text: t('ডিফল্ট ঠিকানা আপডেট হয়েছে।', 'Default address updated.'),
+          });
+          await onRefreshWorkspace?.();
+        };
+        const handleDeleteAddr = async (addr: CustomerSavedAddress) => {
+          const res = await postWorkspace(`del_addr:${addr.id}`, {
+            operation: 'admin_delete_customer_address',
+            customerId: account.customerId,
+            customerPublicId: account.customerPublicId,
+            addressId: addr.id,
+            reasonBn: t(`অ্যাডমিন কর্তৃক ঠিকানা "${addr.label}" অপসারণ`, `Admin removed address "${addr.label}"`),
+          });
+          if (!res.ok) {
+            setNotice({
+              tone: 'error',
+              text: String(res.data.errorBn || '') || t('ঠিকানা মুছে ফেলা যায়নি।', 'Failed to remove address.'),
+            });
+            return;
+          }
+          if (editingAddrId === addr.id) setEditingAddrId(null);
+          setNotice({
+            tone: 'success',
+            text: t('ঠিকানা মুছে ফেলা হয়েছে।', 'Address removed.'),
+          });
+          await onRefreshWorkspace?.();
+        };
+
+        return (
+          <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--shadow-xs)] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <MapPin className="size-4 text-ink" aria-hidden="true" />
+                <h2 className="text-sm font-semibold text-ink">
+                  {t('সংরক্ষিত ঠিকানা বই (ডিফল্ট ও অতিরিক্ত ঠিকানা)', 'Saved Multi-Address Book (Default & Extra)')}
+                </h2>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted tabular-nums">
+                  {formatLocaleNumber(account.savedAddresses.length, locale)} {t('টি', 'saved')}
+                </span>
+                {canEditIdentity && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="min-h-[36px]"
+                    onClick={editingAddrId === 'new' ? () => setEditingAddrId(null) : startNewAddr}
                   >
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-md border border-border bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink">
-                        {bn ? labelMeta.bn : labelMeta.en}
-                      </span>
-                      {addr.label && <span className="font-semibold text-ink">{addr.label}</span>}
-                      {addr.isDefault && (
-                        <span className="rounded-md bg-emerald-700/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:text-emerald-200">
-                          {t('ডিফল্ট', 'Default')}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-ink">{addr.streetAddress}</p>
-                    {(addr.recipientName || addr.deliveryPhone) && (
-                      <p className="text-muted">
-                        {t('প্রাপক', 'Recipient')}: {[addr.recipientName, addr.deliveryPhone].filter(Boolean).join(' · ')}
-                      </p>
+                    {editingAddrId === 'new' ? (
+                      <>
+                        <X className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
+                        {t('বন্ধ করুন', 'Close')}
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="w-3.5 h-3.5 mr-1" aria-hidden="true" />
+                        {t('নতুন ঠিকানা যোগ করুন', 'Add Address')}
+                      </>
                     )}
-                    <p className="text-muted">
-                      {[upazilaLabel, districtLabel, addr.postCode].filter(Boolean).join(' · ')}
-                    </p>
-                  </div>
-                );
-              })}
+                  </Button>
+                )}
+              </div>
             </div>
-          )}
-        </div>
-      )}
+
+            {editingAddrId && canEditIdentity && (
+              <form
+                onSubmit={handleSaveAddress}
+                className="rounded-xl border border-emerald-300/80 bg-emerald-50/40 dark:border-emerald-800 dark:bg-emerald-950/20 p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-ink">
+                    {editingAddrId === 'new'
+                      ? t('নতুন ঠিকানা যোগ করুন', 'Add Customer Address')
+                      : t('ঠিকানা সম্পাদনা করুন', 'Edit Customer Address')}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setEditingAddrId(null)}
+                    className="text-xs text-muted hover:text-ink"
+                  >
+                    {t('বাতিল', 'Cancel')}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-muted mb-1">
+                      {t('ধরন', 'Type')}
+                    </label>
+                    <select
+                      value={addrType}
+                      onChange={(e) => setAddrType(e.target.value as CustomerAddressType)}
+                      className="w-full min-h-[42px] rounded-lg border border-border bg-surface px-3 text-base sm:text-xs text-ink"
+                    >
+                      <option value="home">{t('বাসা', 'Home')}</option>
+                      <option value="office">{t('অফিস', 'Office')}</option>
+                      <option value="business">{t('ব্যবসা', 'Business')}</option>
+                      <option value="other">{t('অন্যান্য', 'Other')}</option>
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-medium text-muted mb-1">
+                      {t('লেবেল', 'Label')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={addrLabel}
+                      onChange={(e) => setAddrLabel(e.target.value)}
+                      placeholder={t('যেমন: মূল ঠিকানা / মায়ের বাসা', 'e.g. Home / Mom House')}
+                      className="w-full min-h-[42px] rounded-lg border border-border bg-surface px-3 text-base sm:text-xs text-ink"
+                    />
+                  </div>
+                </div>
+
+                <label className="inline-flex items-center gap-2 text-xs text-ink cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={addrIsDefault}
+                    onChange={(e) => setAddrIsDefault(e.target.checked)}
+                    className="size-4 accent-emerald-700"
+                  />
+                  <span>
+                    {t(
+                      'এটি ডিফল্ট ঠিকানা (মূল অ্যাকাউন্টের নাম ও ফোন স্বয়ংক্রিয়ভাবে ব্যবহৃত হবে)',
+                      'Set as Default Address (uses main account holder name & phone)',
+                    )}
+                  </span>
+                </label>
+
+                {!addrIsDefault && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-medium text-muted mb-1">
+                        {t('বিকল্প প্রাপকের নাম (ঐচ্ছিক)', 'Extra Recipient Name (Optional)')}
+                      </label>
+                      <input
+                        type="text"
+                        value={addrRecipientName}
+                        onChange={(e) => setAddrRecipientName(e.target.value)}
+                        placeholder={account.fullName}
+                        className="w-full min-h-[42px] rounded-lg border border-border bg-surface px-3 text-base sm:text-xs text-ink"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-muted mb-1">
+                        {t('বিকল্প প্রাপকের ফোন (ঐচ্ছিক)', 'Extra Delivery Phone (Optional)')}
+                      </label>
+                      <input
+                        type="tel"
+                        value={addrDeliveryPhone}
+                        onChange={(e) => setAddrDeliveryPhone(e.target.value)}
+                        placeholder={account.phone}
+                        className="w-full min-h-[42px] rounded-lg border border-border bg-surface px-3 font-mono text-base sm:text-xs text-ink"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-muted mb-1">
+                      {t('জেলা', 'District')}
+                    </label>
+                    <select
+                      value={addrDistrictId}
+                      onChange={(e) => {
+                        const nextD = Number(e.target.value);
+                        setAddrDistrictId(nextD);
+                        const firstU = getUpazilasByDistrict(nextD)[0]?.id;
+                        if (firstU) setAddrUpazilaId(firstU);
+                      }}
+                      className="w-full min-h-[42px] rounded-lg border border-border bg-surface px-3 text-base sm:text-xs text-ink"
+                    >
+                      {BD_DISTRICTS.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {bn ? d.name_bn : d.name_en}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-muted mb-1">
+                      {t('উপজেলা / থানা', 'Upazila / Thana')}
+                    </label>
+                    <select
+                      value={addrUpazilaId}
+                      onChange={(e) => setAddrUpazilaId(Number(e.target.value))}
+                      className="w-full min-h-[42px] rounded-lg border border-border bg-surface px-3 text-base sm:text-xs text-ink"
+                    >
+                      {upazilasForDistrict.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {bn ? u.name_bn : u.name_en}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-muted mb-1">
+                      {t('পোস্ট কোড', 'Post Code')}
+                    </label>
+                    <input
+                      type="text"
+                      value={addrPostCode}
+                      onChange={(e) => setAddrPostCode(e.target.value)}
+                      placeholder="1205"
+                      className="w-full min-h-[42px] rounded-lg border border-border bg-surface px-3 font-mono text-base sm:text-xs text-ink"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-muted mb-1">
+                      {t('বিস্তারিত রাস্তার ঠিকানা', 'Street Address')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={6}
+                      value={addrStreet}
+                      onChange={(e) => setAddrStreet(e.target.value)}
+                      className="w-full min-h-[42px] rounded-lg border border-border bg-surface px-3 text-base sm:text-xs text-ink"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-muted mb-1">
+                      {t('ল্যান্ডমার্ক', 'Landmark')}
+                    </label>
+                    <input
+                      type="text"
+                      value={addrLandmark}
+                      onChange={(e) => setAddrLandmark(e.target.value)}
+                      className="w-full min-h-[42px] rounded-lg border border-border bg-surface px-3 text-base sm:text-xs text-ink"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    required
+                    minLength={3}
+                    value={addrReason}
+                    onChange={(e) => setAddrReason(e.target.value)}
+                    placeholder={t('পরিবর্তনের কারণ (অডিট লগের জন্য)...', 'Audit reason for edit...')}
+                    className="min-w-0 flex-1 min-h-[42px] rounded-lg border border-border bg-surface px-3 text-base sm:text-xs text-ink"
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    variant="primary"
+                    className="min-h-[42px] shrink-0"
+                    disabled={busy === 'save_addr'}
+                  >
+                    {t('ঠিকানা সেভ করুন', 'Save Address')}
+                  </Button>
+                </div>
+              </form>
+            )}
+
+            {account.savedAddresses.length === 0 ? (
+              <p className="text-xs text-muted">
+                {t('গ্রাহক এখনো অ্যাকাউন্ট অ্যাড্রেস বুকে কোনো ঠিকানা সংরক্ষণ করেননি।', 'No saved addresses in account address book yet.')}
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {account.savedAddresses.map((addr) => {
+                  const labelMeta = ADDRESS_TYPE_LABELS[addr.addressType ?? 'home'] ?? ADDRESS_TYPE_LABELS.other;
+                  const upazila = getUpazilaById(addr.upazilaId);
+                  const district = getDistrictById(addr.districtId);
+                  const upazilaLabel = (bn ? upazila?.name_bn : upazila?.name_en) || addr.recipientZone;
+                  const districtLabel = (bn ? district?.name_bn : district?.name_en) || addr.recipientCity;
+                  const displayRecipient = addr.isDefault
+                    ? `${account.fullName} · ${account.phone}`
+                    : [addr.recipientName || account.fullName, addr.deliveryPhone || account.phone]
+                        .filter(Boolean)
+                        .join(' · ');
+                  return (
+                    <div
+                      key={addr.id}
+                      className="rounded-xl border border-border bg-bg/50 p-3.5 text-xs space-y-1.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-md border border-border bg-surface px-2 py-0.5 text-[11px] font-semibold text-ink">
+                            {bn ? labelMeta.bn : labelMeta.en}
+                          </span>
+                          {addr.label && <span className="font-semibold text-ink">{addr.label}</span>}
+                          {addr.isDefault ? (
+                            <span className="rounded-md bg-emerald-700/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:text-emerald-200">
+                              {t('ডিফল্ট ঠিকানা', 'Default')}
+                            </span>
+                          ) : (
+                            <span className="rounded-md border border-border bg-surface px-2 py-0.5 text-[10px] font-medium text-muted">
+                              {t('অতিরিক্ত ঠিকানা', 'Extra')}
+                            </span>
+                          )}
+                        </div>
+                        {canEditIdentity && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            {!addr.isDefault && (
+                              <button
+                                type="button"
+                                disabled={Boolean(busy)}
+                                onClick={() => void handleMakeDefaultAddr(addr)}
+                                className="rounded-md border border-border bg-surface px-2 py-1 text-[10px] font-medium text-ink hover:bg-bg"
+                              >
+                                {t('ডিফল্ট করুন', 'Make Default')}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={Boolean(busy)}
+                              onClick={() => startEditAddr(addr)}
+                              aria-label={t('সম্পাদনা', 'Edit')}
+                              className="rounded-md border border-border bg-surface p-1.5 text-ink hover:bg-bg"
+                            >
+                              <Pencil className="size-3" aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(busy)}
+                              onClick={() => void handleDeleteAddr(addr)}
+                              aria-label={t('মুছুন', 'Delete')}
+                              className="rounded-md border border-rose-200 bg-surface p-1.5 text-rose-700 hover:bg-rose-50"
+                            >
+                              <Trash2 className="size-3" aria-hidden="true" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <p className="text-ink font-medium">{addr.streetAddress}</p>
+                      {addr.landmark && (
+                        <p className="text-muted">
+                          {t('ল্যান্ডমার্ক', 'Landmark')}: {addr.landmark}
+                        </p>
+                      )}
+                      <p className="text-muted">
+                        {addr.isDefault
+                          ? t('মূল অ্যাকাউন্ট প্রাপক', 'Account Recipient')
+                          : t('ডেলিভারি প্রাপক', 'Delivery Recipient')}
+                        : {displayRecipient}
+                      </p>
+                      <p className="text-muted">
+                        {[upazilaLabel, districtLabel, addr.postCode].filter(Boolean).join(' · ')}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* 3. Return Window Policy, Per-Order Override & Refund/Courier-Deduction Settlement */}
       {(canOverrideReturn || canSettleRefund || canManageStatus) && (

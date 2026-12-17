@@ -63,9 +63,11 @@ import {
   useCartStore,
 } from '@/store/use-cart-store';
 import { useWishlistStore } from '@/store/use-wishlist-store';
+import { useCustomerAuthModal } from '@/store/use-customer-auth-modal';
 import { Button, EmptyState } from '../ui/primitives';
 import { ResponsiveSheet } from '../ui/responsive-sheet';
 import { StorefrontFooter } from './storefront-footer';
+import { CustomerAuthModal } from './customer-auth-modal';
 
 export interface StorefrontShellProps {
   siteSettings: PublicSafeSiteSettingsDTO;
@@ -177,6 +179,9 @@ export function StorefrontShell({
   const [accountIdentifier, setAccountIdentifier] = React.useState<string | null>(null);
   const [accountBusy, setAccountBusy] = React.useState(false);
   const [logoutFailed, setLogoutFailed] = React.useState(false);
+  const openAuthModal = useCustomerAuthModal((s) => s.openAuthModal);
+  const sessionVersion = useCustomerAuthModal((s) => s.sessionVersion);
+  const notifySessionChanged = useCustomerAuthModal((s) => s.notifySessionChanged);
 
   const refreshAccountStatus = React.useCallback(async () => {
     try {
@@ -194,6 +199,12 @@ export function StorefrontShell({
       setAccountIdentifier(null);
     }
   }, []);
+
+  React.useEffect(() => {
+    if (sessionVersion > 0) {
+      void refreshAccountStatus();
+    }
+  }, [sessionVersion, refreshAccountStatus]);
 
   const openAccountMenu = React.useCallback(() => {
     setLogoutFailed(false);
@@ -222,13 +233,14 @@ export function StorefrontShell({
       }
       setAccountMenuOpen(false);
       setAccountIdentifier(null);
+      notifySessionChanged();
       window.location.assign('/account');
     } catch {
       setLogoutFailed(true);
     } finally {
       setAccountBusy(false);
     }
-  }, [accountBusy]);
+  }, [accountBusy, notifySessionChanged]);
 
   React.useEffect(() => {
     if (!accountMenuOpen) return undefined;
@@ -867,15 +879,32 @@ export function StorefrontShell({
                         </button>
                         </>
                       ) : (
-                        <Link
-                          role="menuitem"
-                          href="/account"
-                          onClick={() => setAccountMenuOpen(false)}
-                          className="flex min-h-[44px] w-full items-center gap-2 border-t border-border px-3.5 text-sm text-ink transition-colors hover:bg-surface"
-                        >
-                          <LogOut className="w-4 h-4 rotate-180" aria-hidden="true" />
-                          {locale === 'bn' ? 'লগ ইন করুন' : 'Sign in'}
-                        </Link>
+                        <>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setAccountMenuOpen(false);
+                              openAuthModal({ mode: 'login' });
+                            }}
+                            className="flex min-h-[44px] w-full items-center gap-2 border-t border-border px-3.5 text-sm text-ink transition-colors hover:bg-surface cursor-pointer"
+                          >
+                            <LogOut className="w-4 h-4 rotate-180" aria-hidden="true" />
+                            {locale === 'bn' ? 'লগ ইন করুন' : 'Sign in'}
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setAccountMenuOpen(false);
+                              openAuthModal({ mode: 'register' });
+                            }}
+                            className="flex min-h-[44px] w-full items-center gap-2 border-t border-border px-3.5 text-sm text-[var(--store-accent)] font-medium transition-colors hover:bg-surface cursor-pointer"
+                          >
+                            <User className="w-4 h-4" aria-hidden="true" />
+                            {locale === 'bn' ? 'অ্যাকাউন্ট তৈরি করুন' : 'Create account'}
+                          </button>
+                        </>
                       )}
                     </div>
                   </>
@@ -1591,6 +1620,7 @@ export function StorefrontShell({
           <p className="storefront-menu__signoff"><span aria-hidden="true">✦</span> {locale === 'bn' ? `${brandName}-এর সঙ্গে থাকুন` : `Stay connected with ${brandName}`}</p>
         </motion.div>
       </ResponsiveSheet>
+      <CustomerAuthModal />
     </div>
   );
 }

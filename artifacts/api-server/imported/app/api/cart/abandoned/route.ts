@@ -8,19 +8,24 @@ import { saveAbandonedCartSnapshot } from '@/src/lib/db/repository';
 import { bdPhoneSchema } from '@/src/lib/validators';
 import { CUSTOMER_SESSION_COOKIE_NAME, verifyCustomerSessionToken, verifyOriginAndCsrf, assertJsonBodySize, checkRateLimit } from '@/src/lib/security/crypto-session';
 
-const abandonedCartSchema = z.object({
-  customerPhone: bdPhoneSchema,
-  customerName: z.string().optional().default(''),
-  districtId: z.number().int().min(1).max(64).default(47),
-  items: z
-    .array(
-      z.object({
-        variantId: z.string().min(1),
-        quantity: z.number().int().min(1).max(99),
-      })
-    )
-    .min(1),
-});
+const abandonedCartSchema = z
+  .object({
+    customerPhone: bdPhoneSchema,
+    customerName: z.string().trim().max(120).optional().default(''),
+    districtId: z.number().int().min(1).max(64).default(47),
+    items: z
+      .array(
+        z
+          .object({
+            variantId: z.string().min(1).max(120),
+            quantity: z.number().int().min(1).max(99),
+          })
+          .strict()
+      )
+      .min(1)
+      .max(100),
+  })
+  .strict();
 
 async function handlePOST(req: NextRequest) {
   try {

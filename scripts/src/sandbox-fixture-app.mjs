@@ -1,6 +1,7 @@
 // Test-only entry point. Do not use the development launcher or load .env files.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import https from 'node:https';
@@ -80,10 +81,14 @@ const { createServer } = await import(pathToFileURL(require.resolve('vite')).hre
 const { default: app } = await import(pathToFileURL(path.join(root, 'artifacts/api-server/src/app.ts')).href);
 const server = http.createServer(app);
 const built = process.env.PANCHABINDU_TEST_BUILT === '1';
+const previewViteCacheDir = path.join(os.tmpdir(), 'panchabindu-preview-vite-cache');
+if (preview && !built) {
+  fs.mkdirSync(previewViteCacheDir, { recursive: true, mode: 0o700 });
+}
 const vite = built ? null : await createServer({
   configFile: path.join(web, 'vite.config.ts'),
   envFile: false,
-  cacheDir: path.join(fixture, 'vite-cache'),
+  cacheDir: preview ? previewViteCacheDir : path.join(fixture, 'vite-cache'),
   server: { middlewareMode: true, hmr: { server }, watch: null },
 });
 if (built) app.get('/_vercel/speed-insights/script.js', (_req, res) => res.type('js').send(''));

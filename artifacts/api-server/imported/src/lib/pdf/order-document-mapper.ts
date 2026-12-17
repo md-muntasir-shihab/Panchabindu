@@ -71,6 +71,7 @@ export interface Page1MapOptions {
   packagingChecklistBn: string[];
   footerNoteBn: string;
   trustedTrackingOrigin: string;
+  supportEmail?: string;
   /** Pre-fetched item thumbnails, aligned with `slip.items` by index. */
   itemImages?: Array<Uint8Array | undefined>;
   courierConfig?: OrderPrintConfig;
@@ -84,18 +85,22 @@ export function mapSlipToPage1Input(
   const itemImages = options.itemImages ?? [];
   return {
     orderNo: slip.orderNo,
+    ...(slip.invoiceNo ? { invoiceNo: slip.invoiceNo } : {}),
     createdAtIso: slip.createdAt,
     orderStatusBn: slip.orderStatusBn,
     branding: {
       brandNameBn: slip.senderBrandNameBn,
       brandNameEn: slip.senderBrandNameEn,
       supportPhone: slip.senderSupportPhone,
+      ...(options.supportEmail ? { supportEmail: options.supportEmail } : {}),
       senderAddressBn: slip.senderAddressBn ?? '',
       senderPostCode: slip.senderPostCode ?? '',
     },
     customer: {
+      ...(slip.customerPublicId ? { customerPublicId: slip.customerPublicId } : {}),
       name: slip.customerName,
       phone: slip.customerPhone,
+      ...(slip.recipientPhone ? { recipientPhone: slip.recipientPhone } : {}),
       alternatePhone: options.design.showField.customerAlternatePhone ? slip.customerAlternatePhone : undefined,
       email: options.design.showField.customerEmail ? slip.customerEmail : undefined,
       mobileCarrier: options.design.showField.customerCarrier ? slip.customerMobileCarrier : undefined,
@@ -123,11 +128,22 @@ export function mapSlipToPage1Input(
       totalPayablePoisha: slip.totalPayablePoisha,
       advancePaidPoisha: slip.advancePaidPoisha,
       codCollectablePoisha: slip.codCollectablePoisha,
+      ...(typeof slip.refundAmountPoisha === 'number' && slip.refundAmountPoisha > 0
+        ? { refundAmountPoisha: slip.refundAmountPoisha }
+        : {}),
+      ...(typeof slip.courierDeductionPoisha === 'number' && slip.courierDeductionPoisha > 0
+        ? { courierDeductionPoisha: slip.courierDeductionPoisha }
+        : {}),
+      ...(typeof slip.netPaidPoisha === 'number' &&
+      ((slip.refundAmountPoisha ?? 0) > 0 || (slip.courierDeductionPoisha ?? 0) > 0)
+        ? { netPaidPoisha: slip.netPaidPoisha }
+        : {}),
       promoCode: slip.promoCode ?? null,
     },
     payment: {
       methodBn: paymentMethodBn(slip.paymentMethod),
       statusBn: paymentStatusBn(slip.paymentStatus),
+      ...(slip.paymentStatus ? { statusCode: slip.paymentStatus } : {}),
       reference: slip.paymentReference,
     },
     items: slip.items.map((item, index) => ({
