@@ -6,7 +6,8 @@ import { BrandMark } from './brand-mark';
 import PatternWaves from './vendor/react-bits/PatternWaves';
 import './storefront-menu.css';
 import { uiText } from '@/lib/i18n/ui-text';
-import { fetchWithTimeout } from '@/lib/http/fetch-with-timeout';
+import { WRITE_REQUEST_TIMEOUT_MS } from '@/lib/http/fetch-with-timeout';
+import { localizedFetch } from '@/lib/i18n/localized-fetch';
 
 import { LocalizedText } from '@/components/ui/localized-text';
 
@@ -207,11 +208,14 @@ export function StorefrontShell({
     if (accountBusy) return;
     setAccountBusy(true);
     setLogoutFailed(false);
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), WRITE_REQUEST_TIMEOUT_MS);
     try {
-      const response = await fetchWithTimeout('/api/account/orders', {
+      const response = await localizedFetch('/api/account/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'logout' }),
+        signal: controller.signal,
       });
       if (!response.ok || (await response.json())?.success !== true) throw new Error('Logout unconfirmed');
       try {
@@ -226,6 +230,7 @@ export function StorefrontShell({
     } catch {
       setLogoutFailed(true);
     } finally {
+      window.clearTimeout(timeout);
       setAccountBusy(false);
     }
   }, [accountBusy]);

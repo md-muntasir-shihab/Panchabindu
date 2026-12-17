@@ -240,7 +240,7 @@ export function CheckoutClient({
     items: quoteItems,
     ...(appliedPromoCode ? { promoCode: appliedPromoCode } : {}),
   });
-  const [checkoutResult, setCheckoutResult] = React.useState<{ key: string; data: CheckoutData } | null>(null);
+  const [checkoutResult, setCheckoutResult] = React.useState<{ key: string; retry: number; data: CheckoutData } | null>(null);
   const [quoteError, setQuoteError] = React.useState<string | null>(null);
   const [quoteRetry, setQuoteRetry] = React.useState(0);
   React.useEffect(() => {
@@ -265,7 +265,7 @@ export function CheckoutClient({
           }) ||
         !data.quote.deliveryQuotes.some(q => q.method === 'courier') ||
         !data.quote.deliveryQuotes.some(q => q.method === 'post_office')) throw new Error('অসম্পূর্ণ চেকআউট তথ্য।');
-      if (!controller.signal.aborted) setCheckoutResult({ key: quoteQuery, data });
+      if (!controller.signal.aborted) setCheckoutResult({ key: quoteQuery, retry: quoteRetry, data });
     }).catch(() => {
       if (!controller.signal.aborted) setQuoteError(locale === 'bn'
         ? 'ডেলিভারি ও পেমেন্টের তথ্য পাওয়া যায়নি। আবার চেষ্টা করুন।'
@@ -276,7 +276,8 @@ export function CheckoutClient({
 
   const checkoutData = checkoutResult?.data;
   const quote = checkoutData?.quote;
-  const quoteReady = districtConfirmed && checkoutResult?.key === quoteQuery && !quoteError;
+  const quoteReady = districtConfirmed && checkoutResult?.key === quoteQuery &&
+    checkoutResult.retry === quoteRetry && !quoteError;
   const paymentMethods = checkoutData?.paymentMethods ?? [];
   const hasItemRequiringAdvance = quote?.hasItemRequiringAdvance ?? false;
   const selectedPayment = paymentMethods.find(method => method.code === paymentMethod &&
@@ -498,7 +499,7 @@ export function CheckoutClient({
 
       if (!response.ok || !result.success || !result.order?.orderNo) {
         if (response.status === 409 && result.code === 'QUOTE_CHANGED') {
-          setCheckoutResult(null);
+          // Invalidate readiness while retaining the current payment method and inputs.
           setQuoteRetry(value => value + 1);
           setSubmitError(locale === 'bn' ? 'মোট মূল্য পরিবর্তিত হয়েছে। নতুন হিসাব দেখে আবার নিশ্চিত করুন।'
             : 'Your total changed. Review the new quote and confirm again.');
@@ -585,7 +586,6 @@ export function CheckoutClient({
               {quoteError ?? (!districtConfirmed ? (locale === 'bn' ? 'ডেলিভারি চার্জ দেখতে নিচে জেলা নির্বাচন করুন।' : 'Select a district below to calculate delivery charges.') : (locale === 'bn' ? 'ডেলিভারি ও পেমেন্টের হিসাব আসছে…' : 'Loading delivery and payment information…'))}
             </p>
             {quoteError && <Button type="button" variant="outline" onClick={() => {
-              setCheckoutResult(null);
               setQuoteError(null);
               setQuoteRetry(value => value + 1);
             }}>{locale === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry'}</Button>}

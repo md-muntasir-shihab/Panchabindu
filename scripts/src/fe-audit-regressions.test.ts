@@ -13,6 +13,9 @@ import { parseRateTakaToPoisha } from '../../artifacts/panchabindu/src/component
 import { calculateCartFreeDeliveryProgress, useCartStoreBase } from '../../artifacts/panchabindu/src/store/use-cart-store';
 import { parseTaka as parseVendorTaka } from '../../artifacts/panchabindu/src/components/vendor/vendor-tabs';
 
+import { queryStorefrontCatalog } from '../../artifacts/panchabindu/src/lib/storefront/phase6-catalog-facets';
+import type { StorefrontProductDTO } from '../../artifacts/panchabindu/src/types/domain';
+
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
@@ -296,4 +299,27 @@ test('REG-083: CategoryDetailClient computes dynamic budgetLimit, facets fix Ban
 
   const shellSrc = readSrc('artifacts/panchabindu/src/components/storefront/storefront-shell.tsx');
   assert.match(shellSrc, /else navigate\(`\/category\/\$\{encodeURIComponent\(c\.slug\)\}`\)/);
+});
+
+
+test('shop price facets, filters and sorting follow the card SKU', () => {
+  const product = (productId: string, variants: Array<[number, number]>) => ({
+    productId,
+    variants: variants.map(([salePricePoisha, stockAvailable]) => ({ salePricePoisha, stockAvailable })),
+  }) as StorefrontProductDTO;
+  const products = [
+    product('available', [[55000, 0], [66000, 8], [57000, 1]]),
+    product('single', [[60000, 2]]),
+    product('sold-out', [[70000, 0], [50000, 0]]),
+  ];
+
+  const ascending = queryStorefrontCatalog(products, [], { sortBy: 'price_asc' });
+  assert.equal(ascending.facets.minPricePoisha, 60000);
+  assert.equal(ascending.facets.maxPricePoisha, 70000);
+  assert.deepEqual(ascending.items.map(p => p.productId), ['single', 'available', 'sold-out']);
+  assert.deepEqual(
+    queryStorefrontCatalog(products, [], { sortBy: 'price_desc', minPricePoisha: 60000, maxPricePoisha: 66000 })
+      .items.map(p => p.productId),
+    ['available', 'single'],
+  );
 });

@@ -283,6 +283,38 @@ test('failure injection: malformed quote, service outage and successful retry', 
   assert.equal(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).state.items.length, cartKey), 1);
 });
 
+test('changed quote preserves manual payment through a failed refresh and retry', async t => {
+  const page = await shopper(t, chromium);
+  const card = await search(page);
+  await card.getByRole('button', { name: /add to cart/i }).click();
+  await page.goto('/checkout');
+  await page.getByLabel(/full name/i).fill('Guest Test');
+  await page.getByLabel(/mobile number/i).fill('01700000063');
+  await page.locator('#checkout-district').selectOption('47');
+  await page.locator('#checkout-upazila').selectOption({ index: 1 });
+  await page.getByLabel(/street address/i).fill('House 12 Test Road');
+  await page.locator('.checkout-choice').filter({ hasText: /bKash Send Money/i }).click();
+  const amount = page.getByLabel(/amount sent via/i);
+  const transaction = page.getByLabel(/transaction id/i);
+  await amount.fill('123.45');
+  await transaction.fill('TESTTRX123');
+
+  const isQuote = url => url.pathname === '/api/page-data' && url.searchParams.get('pagePath') === '/checkout';
+  await page.route(isQuote, route => route.fulfill({ status: 503, json: { success: false } }));
+  await page.route('**/api/orders', route => route.fulfill({ status: 409, json: { success: false, code: 'QUOTE_CHANGED' } }));
+  const confirm = page.locator('button.checkout-confirm:visible');
+  await confirm.click();
+  await page.getByText('Your total changed.', { exact: false }).waitFor();
+  const retry = page.getByRole('button', { name: 'Retry', exact: true });
+  await retry.waitFor();
+  assert.ok(await confirm.isDisabled());
+  await page.unroute(isQuote);
+  await retry.click();
+  await page.locator('button.checkout-confirm:visible:enabled').waitFor();
+  assert.equal(await amount.inputValue(), '123.45');
+  assert.equal(await transaction.inputValue(), 'TESTTRX123');
+});
+
 test('REG-085: bilingual navigation, keyboard, touch size, overflow and axe', async t => {
   const page = await shopper(t, chromium, 844, 'bn');
   await page.setViewportSize({ width: 844, height: 390 });
@@ -505,6 +537,29 @@ test('failure injection: header logout never reports a failed revocation as succ
   assert.equal(new URL(page.url()).pathname, '/shop');
   assert.equal((await (await page.request.get(account)).json()).authenticated, true);
   await page.unroute('**/api/account/orders');
+  // Deliver headers and a partial JSON body that only settles on abort.
+  await page.evaluate(() => {
+    const fetch = window.fetch;
+    const setTimeout = window.setTimeout;
+    window.setTimeout = (handler, delay, ...args) =>
+      setTimeout(handler, delay === 30_000 ? 1000 : delay, ...args);
+    window.fetch = async (input, init) => {
+      if (input !== '/api/account/orders' || init?.method !== 'POST') return fetch(input, init);
+      window.fetch = fetch;
+      window.setTimeout = setTimeout;
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"success":'));
+          init.signal.addEventListener('abort', () => controller.error(init.signal.reason), { once: true });
+        },
+      });
+      return new Response(body, { headers: { 'Content-Type': 'application/json' } });
+    };
+  });
+  await logout.click();
+  await page.getByRole('alert').filter({ hasText: /sign out|log out/i }).waitFor({ timeout: 6000 });
+  assert.equal(new URL(page.url()).pathname, '/shop');
+  assert.equal((await (await page.request.get(account)).json()).authenticated, true);
   await logout.click();
   await page.waitForURL('**/account');
   assert.equal((await (await page.request.get(account)).json()).authenticated, false);

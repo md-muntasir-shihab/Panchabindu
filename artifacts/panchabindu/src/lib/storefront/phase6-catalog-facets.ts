@@ -5,6 +5,7 @@
 
 import type { CategoryRecord } from '../db/repository';
 import type { Poisha, StorefrontProductDTO } from '../../types/domain';
+import { displayVariant } from './display-variant';
 
 export type StorefrontSortOption =
   | 'popular'
@@ -88,6 +89,10 @@ function getProductMinPrice(p: StorefrontProductDTO): Poisha {
   return Math.min(...p.variants.map((v) => v.salePricePoisha));
 }
 
+function getProductDisplayPrice(p: StorefrontProductDTO): Poisha {
+  return displayVariant(p.variants)?.salePricePoisha ?? 0;
+}
+
 function isProductInStock(p: StorefrontProductDTO): boolean {
   return p.variants.some((v) => v.stockAvailable > 0);
 }
@@ -133,7 +138,7 @@ export function extractCatalogFacets(
   products: StorefrontProductDTO[]
 ): CatalogFacetsSummary {
   const prices = products
-    .map((p) => getProductMinPrice(p))
+    .map((p) => getProductDisplayPrice(p))
     .filter((pr) => pr > 0);
   const minPricePoisha = prices.length > 0 ? Math.min(...prices) : 0;
   const maxPricePoisha = prices.length > 0 ? Math.max(...prices) : 0;
@@ -254,17 +259,17 @@ export function queryStorefrontCatalog(
       }
     }
 
-    const minPrice = getProductMinPrice(p);
+    const price = getProductDisplayPrice(p);
     if (
       typeof filter.minPricePoisha === 'number' &&
-      minPrice < filter.minPricePoisha
+      price < filter.minPricePoisha
     ) {
       return false;
     }
     if (
       typeof filter.maxPricePoisha === 'number' &&
       filter.maxPricePoisha > 0 &&
-      minPrice > filter.maxPricePoisha
+      price > filter.maxPricePoisha
     ) {
       return false;
     }
@@ -297,10 +302,10 @@ export function queryStorefrontCatalog(
   const sortBy: StorefrontSortOption = filter.sortBy ?? 'popular';
   const sorted = [...matched].sort((a, b) => {
     if (sortBy === 'price_asc') {
-      return getProductMinPrice(a) - getProductMinPrice(b);
+      return getProductDisplayPrice(a) - getProductDisplayPrice(b);
     }
     if (sortBy === 'price_desc') {
-      return getProductMinPrice(b) - getProductMinPrice(a);
+      return getProductDisplayPrice(b) - getProductDisplayPrice(a);
     }
     if (sortBy === 'rating') {
       if (b.ratingAvgBp !== a.ratingAvgBp) return b.ratingAvgBp - a.ratingAvgBp;
