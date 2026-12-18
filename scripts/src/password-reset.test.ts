@@ -228,7 +228,8 @@ test('invalid or missing tokens and weak passwords are refused', async () => {
     const res = setAdminPasswordByEmail('vendor-reset-check@panchabindu.test', 'ResetVendor#2026');
     assert.equal(res.success, true);
     const after = readAdminStore().users.find((u) => u.userId === vnd.userId)!;
-    assert.equal(after.require2fa, true);
+    // Self-service recovery never forces 2FA on — it preserves the account's opt-in state (off by default).
+    assert.equal(after.require2fa, false);
     // The mailbox owner has just chosen their own password; unlike an admin-issued
     // temporary password, it does not require a second forced password change.
     assert.equal(after.mustChangePassword, false);

@@ -165,6 +165,9 @@ test('Phase 7 Case 3: Margin-Safe Flash Campaign Guard & Automated Escrow Maturi
   assert.equal(matRes.success, true);
   assert.ok(matRes.batch);
   assert.ok(Number.isInteger(matRes.batch.totalPromotedPoisha));
+  // Diagnostics surface why remaining locked funds did not unlock yet.
+  assert.ok(Number.isInteger(matRes.skippedLockedCount) && matRes.skippedLockedCount! >= 0);
+  assert.ok(Number.isInteger(matRes.blockedJournals) && matRes.blockedJournals! >= 0);
 });
 
 test('early release refuses refunds and requires a fresh authenticator code when enrolled', () => {
@@ -206,7 +209,7 @@ test('early release refuses refunds and requires a fresh authenticator code when
       writePhase4GLStore(journalBefore);
     }
 
-    const enrolled = { ...ctx, totpEnrolled: true };
+    const enrolled = { ...ctx, totpEnrolled: true, require2fa: true };
     assert.match(promoteMaturedEscrowEntriesBatch(enrolled, false, input).errorBn ?? '', /অথেন্টিকেটর/);
     const now = Date.now();
     const code = getCurrentTotpCodeForUser(ctx.userId, now);

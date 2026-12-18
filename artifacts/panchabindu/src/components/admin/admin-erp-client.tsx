@@ -114,6 +114,7 @@ import type {
   PrintTemplateConfig,
   ReturnResolutionRecord,
   VendorPayoutRequestRecord,
+  VendorLockedUnlockSummary,
   VendorProfileRecord,
 } from '@/lib/admin/phase4b-service';
 import type { PdfDesignConfigDTO, CourierConfigUI } from './print-engine-panel';
@@ -329,6 +330,7 @@ interface WorkspaceSnapshotResponse {
     vendors: Array<{
       profile: VendorProfileRecord;
       balance: VendorEscrowBalance;
+      lockedUnlock?: VendorLockedUnlockSummary;
     }>;
     ledgerEntries: ImmutableVendorLedgerRecord[];
     payoutRequests: VendorPayoutRequestRecord[];
@@ -3854,7 +3856,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             <ExecutiveDashboard
               locale={locale}
               userId={currentUser.userId}
-              requiresTotp={Boolean(currentUser.require2fa || currentUser.totpEnrolled)}
+              requiresTotp={Boolean(currentUser.require2fa)}
               onOpen={openDashboardDestination}
               onRefreshWorkspace={fetchWorkspace}
               opsSnapshot={snapshot}
@@ -4832,7 +4834,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           <VendorsUnifiedPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
-            currentUserRequiresTotp={Boolean(currentUser.require2fa || currentUser.totpEnrolled)}
+            currentUserRequiresTotp={Boolean(currentUser.require2fa)}
             initialSubTab={vendorsSubTab}
             initialPayoutSubTab={payoutsSubTab}
             initialPayoutVendorFilter={payoutsVendorFilter}

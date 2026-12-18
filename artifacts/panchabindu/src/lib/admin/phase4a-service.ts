@@ -1570,11 +1570,10 @@ export function createAdminUserBySuperAdmin(
     : hasCustomPassword
       ? Boolean(input.mustChangePassword)
       : true;
-  const require2fa = isVendorRole
-    ? true
-    : input.require2fa !== undefined
-      ? Boolean(input.require2fa)
-      : Boolean(roleDef?.require2fa ?? true);
+  // 2FA is off by default for every new account (vendors included); explicit opt-in only.
+  const require2fa = input.require2fa !== undefined
+    ? Boolean(input.require2fa)
+    : Boolean(roleDef?.require2fa);
   const uniqueTotpSecret = generateUniqueTotpSecret();
   const newUser: AdminUserAccount = {
     userId: `usr-${crypto.randomUUID()}`,
@@ -1732,16 +1731,9 @@ export function updateAdminUserBySuperAdmin(
   } else if (roleChanged) {
     target.maskCustomerPiiForVendor = nextRole === 'vendor';
   }
-  if ((target.roleSlug === 'vendor' || nextRole === 'vendor') && input.require2fa === false) {
-    return {
-      success: false,
-      errorBn: 'ভেন্ডর অ্যাকাউন্টের জন্য 2FA বাধ্যতামূলক — এটি বন্ধ করা যাবে না।',
-    };
-  }
+  // 2FA is opt-in for every role (vendors included); role changes never force it on.
   if (input.require2fa !== undefined) {
     target.require2fa = input.require2fa;
-  } else if (nextRole === 'vendor' && target.roleSlug !== 'vendor') {
-    target.require2fa = true;
   }
   if (input.unlockAccount) {
     target.failedLoginAttempts = 0;
@@ -1832,9 +1824,7 @@ export function adminResetUserSecurity(
     target.passwordHash = hashPassword(tempPass);
     target.temporaryPasswordExpiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
     target.mustChangePassword = true;
-    if (target.roleSlug === 'vendor') {
-      target.require2fa = true;
-    }
+    // A password reset never forces 2FA on (opt-in state preserved; off by default).
     target.failedLoginAttempts = 0;
     target.lockedUntilIso = null;
   } else if (input.action === 'set_password') {
@@ -1852,17 +1842,14 @@ export function adminResetUserSecurity(
     target.passwordHash = hashPassword(nextPass);
     target.temporaryPasswordExpiresAt = null;
     target.mustChangePassword = target.roleSlug === 'vendor' ? true : Boolean(input.mustChangePassword);
-    if (target.roleSlug === 'vendor') {
-      target.require2fa = true;
-    }
+    // Setting a password never forces 2FA on (opt-in state preserved; off by default).
     target.failedLoginAttempts = 0;
     target.lockedUntilIso = null;
     passwordSet = true;
   } else if (input.action === 'reset_2fa') {
     target.totpEnrolled = false;
-    if (target.roleSlug === 'vendor') {
-      target.require2fa = true;
-    }
+    // Resetting 2FA leaves it OFF for everyone; the user may re-enable it voluntarily.
+    target.require2fa = false;
     target.backupCodeHashes = [];
     target.totpSecretEncrypted = encryptSecretAtRest(generateUniqueTotpSecret());
     target.lastUsedTotpStep = null;

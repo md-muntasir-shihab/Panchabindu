@@ -8,6 +8,7 @@ Disabled operations remain DENY even for super_admin. This is an executable regr
 | Operation | anon | customer | vendor A | vendor B | marketing | packaging | super_admin |
 |---|---|---|---|---|---|---|---|
 | add_expense_or_ad | DENY | DENY | DENY | DENY | ALLOW | DENY | ALLOW |
+| admin_delete_customer_address | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | admin_disable_customer_2fa | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | admin_moderate_customer_review | DENY | DENY | DENY | DENY | ALLOW | DENY | ALLOW |
 | admin_request_customer_phone_otp | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
@@ -17,6 +18,7 @@ Disabled operations remain DENY even for super_admin. This is an executable regr
 | admin_settle_return_refund | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | admin_update_customer_identity | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | admin_update_return_window_hours | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
+| admin_upsert_customer_address | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | audit_vendor_closure | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | auto_sync_orders_geo | DENY | DENY | DENY | DENY | ALLOW | ALLOW | ALLOW |
 | confirm_batch_handover | DENY | DENY | DENY | DENY | DENY | ALLOW | ALLOW |
@@ -38,7 +40,7 @@ Disabled operations remain DENY even for super_admin. This is an executable regr
 | preview_courier_bulk_csv | DENY | DENY | DENY | DENY | ALLOW | ALLOW | ALLOW |
 | preview_order_message | DENY | DENY | DENY | DENY | ALLOW | DENY | ALLOW |
 | process_four_way_return | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
-| promote_matured_escrow | DENY | DENY | DENY | DENY | DENY | DENY | DENY |
+| promote_matured_escrow | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | receive_qc_stock | DENY | DENY | DENY | DENY | ALLOW | ALLOW | ALLOW |
 | reconcile_courier_csv | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | record_admin_consignment_intake | DENY | DENY | DENY | DENY | ALLOW | ALLOW | ALLOW |

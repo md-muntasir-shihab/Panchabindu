@@ -49,7 +49,7 @@ export async function setupProductionAdmin({ env = process.env, fetchImpl = fetc
   const user = {
     userId: crypto.randomUUID(), username: 'admin', internalEmailAlias: 'admin@internal.bongoconsign.local',
     displayNameBn: 'সুপার অ্যাডমিন', displayNameEn: 'Super Admin', roleSlug: 'super_admin', vendorId: null,
-    passwordHash: passwordHash(password), mustChangePassword: true, totpEnrolled: false, require2fa: true,
+    passwordHash: passwordHash(password), mustChangePassword: true, totpEnrolled: false, require2fa: false,
     totpSecretEncrypted: encryptedSecret(secret, masterKey), lastUsedTotpStep: null, backupCodeHashes: [],
     maxDiscountBp: 5000, maskCustomerPiiForVendor: false, isActive: true, failedLoginAttempts: 0,
     lockedUntilIso: null, lastLoginAt: null, createdAt: now,
@@ -58,7 +58,7 @@ export async function setupProductionAdmin({ env = process.env, fetchImpl = fetc
   // Write the credential before committing: if the connection fails after the
   // server commits, the only copy is not lost. Never overwrite an existing file.
   fs.mkdirSync(path.dirname(loginFile), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(loginFile, `PRIVATE PRODUCTION ADMIN CREDENTIALS\nUsername: admin\nTemporary password: ${password}\n\nOpen /admin. Change this password and enroll an authenticator on first login.\nIf setup reported an error, check the database before retrying; the commit may have succeeded.\n`, { flag: 'wx', mode: 0o600 });
+  fs.writeFileSync(loginFile, `PRIVATE PRODUCTION ADMIN CREDENTIALS\nUsername: admin\nTemporary password: ${password}\n\nOpen /admin and change this password on first login. 2FA is off by default for every account; enable it later from Settings > Security if you want an authenticator factor.\nIf setup reported an error, check the database before retrying; the commit may have succeeded.\n`, { flag: 'wx', mode: 0o600 });
   try {
     await rpc('erp_commit_runtime_state', { expected_revision: String(state.revision), changes: { 'erp-admin-store.json': { ...store, users: [...store.users, user] } } });
   } catch {

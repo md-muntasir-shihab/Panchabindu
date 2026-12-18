@@ -64,9 +64,20 @@ export function createSupabaseRecoveryGateway(): RecoveryGateway {
   const admin = configured
     ? createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } })
     : null;
+  // flowType 'implicit' is load-bearing for recovery: resetPasswordForEmail must make GoTrue
+  // redirect back with `#access_token=…&type=recovery`, which this server verifies cross-device
+  // via getUser(). The supabase-js default (PKCE) would instead land on /reset-password with
+  // `?code=…`, whose verifier lives only in the initiating client — a code exchanged on another
+  // device (or by this stateless server client) can never be redeemed, so the reset page would
+  // dead-end with "no valid link". Links carrying `?token_hash=…` (verifyOtp) still work too.
   const publicClient = configured
     ? createClient(url, anonKey, {
-        auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+          detectSessionInUrl: false,
+          flowType: 'implicit',
+        },
       })
     : null;
 

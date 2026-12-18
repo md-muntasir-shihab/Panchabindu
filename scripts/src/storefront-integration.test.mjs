@@ -94,7 +94,7 @@ const account = '/api/account/orders';
 async function register(name, phone) {
   const email = `${name}@example.test`;
   const password = `Test-${randomUUID()}-9`;
-  const created = await post(account, { action: 'register', email, phone, password });
+  const created = await post(account, { action: 'register', fullName: `${name} Tester`, email, phone, password });
   assert.equal(created.status, 200, 'register');
   const cookie = created.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
   assert.equal((await post(account, { action: 'logout' }, cookie)).status, 200);
@@ -180,7 +180,7 @@ test('two customer sessions: quote, replay, invoice ownership, return eligibilit
   assert.equal((await returns(other)).status, 404);
   assert.equal((await returns(owner)).status, 400, 'undelivered item');
   const cancel = cookie => post('/api/orders/cancellation-request', { orderNo: order.orderNo, customerPhone: phone, reasonBn: 'Fixture cancellation' }, cookie);
-  assert.equal((await cancel(other)).status, 403);
+  assert.equal((await cancel(other)).status, 404);
   assert.equal(stock(), before + 1);
   assert.equal((await cancel(owner)).status, 200);
   assert.equal((await history(owner)).orders[0].status, 'cancelled');
@@ -491,7 +491,7 @@ test('failure injection: header logout never reports a failed revocation as succ
   const page = await shopper(t, chromium);
   const response = await page.request.post('/api/account/orders', {
     headers: { Origin: server.baseUrl },
-    data: { action: 'register', email: 'logout@example.test', password: `Test-${randomUUID()}-9` },
+    data: { action: 'register', fullName: 'Logout Tester', phone: '01700000099', email: 'logout@example.test', password: `Test-${randomUUID()}-9` },
   });
   assert.equal(response.status(), 200);
   await page.goto('/shop');

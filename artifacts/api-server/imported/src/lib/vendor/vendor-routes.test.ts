@@ -1498,7 +1498,7 @@ test('vendor credentials are isolated from /api/admin/workspace and enforced exc
     );
     assert.equal(weakCreate.status, 400);
 
-    // 4. Create vendor login with custom 12+ password -> forces require2fa & mustChangePassword
+    // 4. Create vendor login with custom 12+ password -> mustChangePassword; 2FA stays off by default
     const suffix = Date.now().toString().slice(-6);
     const uname = `vnd_prof_${suffix}`;
     const createOk = await postAdminVendors(
@@ -1529,7 +1529,7 @@ test('vendor credentials are isolated from /api/admin/workspace and enforced exc
     assert.equal(createdBody.passwordSet, true);
     assert.equal(createdBody.oneTimeTempPassword, undefined);
     assert.equal(createdBody.user?.mustChangePassword, true);
-    assert.equal(createdBody.user?.require2fa, true);
+    assert.equal(createdBody.user?.require2fa, false);
 
     const createdUserId = createdBody.user!.userId;
     const targetActor = getActorSecurityContext(createdUserId)!;
@@ -1588,7 +1588,7 @@ test('vendor credentials are isolated from /api/admin/workspace and enforced exc
     );
     assert.equal(reuseBlocked.status, 400);
 
-    // 7. Auto temp password reset revokes active vendor sessions & keeps require2fa = true
+    // 7. Auto temp password reset revokes active vendor sessions & never forces 2FA on
     now += 30_000;
     const resetRes = await postAdminVendors(
       vendorRequest('/api/admin/vendors', {
@@ -1611,13 +1611,13 @@ test('vendor credentials are isolated from /api/admin/workspace and enforced exc
     };
     assert.ok(resetBody.oneTimeTempPassword);
     assert.equal(resetBody.user?.mustChangePassword, true);
-    assert.equal(resetBody.user?.require2fa, true);
+    assert.equal(resetBody.user?.require2fa, false);
     assert.deepEqual(Object.keys(resetBody.user!).sort(), [
       'mustChangePassword', 'require2fa', 'totpEnrolled', 'userId',
     ]);
     assert.equal(verifyAdminSessionToken(targetSession.token), null);
 
-    // 8. reset_2fa keeps require2fa = true
+    // 8. reset_2fa leaves require2fa off (user may re-enable voluntarily)
     now += 30_000;
     const reset2faRes = await postAdminVendors(
       vendorRequest('/api/admin/vendors', {
@@ -1635,7 +1635,7 @@ test('vendor credentials are isolated from /api/admin/workspace and enforced exc
     );
     assert.equal(reset2faRes.status, 200, await reset2faRes.clone().text());
     const reset2faBody = (await reset2faRes.json()) as { user?: { require2fa: boolean; totpEnrolled: boolean } };
-    assert.equal(reset2faBody.user?.require2fa, true);
+    assert.equal(reset2faBody.user?.require2fa, false);
     assert.equal(reset2faBody.user?.totpEnrolled, false);
   } finally {
     writeAdminStore(JSON.parse(prevAdminStore));

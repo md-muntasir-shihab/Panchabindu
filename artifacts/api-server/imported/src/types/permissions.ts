@@ -547,7 +547,7 @@ export const WEBHOOK_SERVICE_CONTEXT: ActorSecurityContext = {
   vendorId: null,
   maxDiscountBp: 0,
   mustChangePassword: false,
-  require2fa: true,
+  require2fa: false,
   totpEnrolled: true,
   maskCustomerPiiForVendor: false,
 };

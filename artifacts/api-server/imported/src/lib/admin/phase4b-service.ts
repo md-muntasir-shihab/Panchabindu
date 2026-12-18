@@ -2372,6 +2372,104 @@ export function syncAllCourierTrackingStatuses(_ctx: ActorSecurityContext): {
 // 4. MODULE E: APPEND-ONLY VENDOR ESCROW LEDGER, 4-WAY RETURN & PAYOUT ENGINE
 // ============================================================================
 
+/** One maturity date's worth of locked vendor money, as shown in the admin locked-funds section. */
+export interface LockedUnlockScheduleEntry {
+  /** ISO timestamp at which this amount unlocks (hold period ends). */
+  maturesAt: string;
+  /** Net locked poisha unlocking on `maturesAt` (order-net, capped at the source earning). */
+  amountPoisha: number;
+  orderNos: string[];
+  /** Whole days from now until unlock (0 once matured). */
+  unlockInDays: number;
+  /** True when the hold period has already ended — eligible for batch promotion. */
+  isMatured: boolean;
+}
+
+export interface VendorLockedUnlockSummary {
+  /** Ascending by maturesAt; one row per distinct maturity timestamp. */
+  schedule: LockedUnlockScheduleEntry[];
+  /** Total locked poisha whose hold period has already ended (batch-promotable now). */
+  maturedLockedPoisha: number;
+  /** Earliest future unlock timestamp, or null when nothing is scheduled ahead. */
+  nextUnlockAt: string | null;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Builds the per-vendor locked-funds unlock schedule from raw ledger entries.
+ * Mirrors the promotion engine's source identification in phase7-service:
+ * an EARNING_LOCKED source counts as unlockable while no `vle-mat-<id>` /
+ * `vle-mat-offset-<id>` pair exists for it, and the displayed amount is the
+ * order's net locked sum (locked bucket entries incl. adjustments), clamped
+ * to [0, source amount] — the same amount a promotion would release.
+ * Display-only: never mutates the ledger.
+ */
+export function buildLockedUnlockSchedule(
+  entries: readonly ImmutableVendorLedgerRecord[],
+  nowIso: string = new Date().toISOString()
+): VendorLockedUnlockSummary {
+  const nowMs = Date.parse(nowIso);
+  const idSet = new Set(entries.map((e) => e.id));
+
+  const orderNetLocked = new Map<string, number>();
+  for (const entry of entries) {
+    if (entry.escrowBucket !== 'locked' || !entry.orderNo) continue;
+    orderNetLocked.set(entry.orderNo, (orderNetLocked.get(entry.orderNo) ?? 0) + entry.amountPoisha);
+  }
+
+  const sources = entries
+    .filter(
+      (e) =>
+        e.escrowBucket === 'locked' &&
+        e.entryType === 'EARNING_LOCKED' &&
+        e.amountPoisha > 0 &&
+        Boolean(e.maturesAt) &&
+        Number.isFinite(Date.parse(e.maturesAt as string)) &&
+        !idSet.has(`vle-mat-${e.id}`) &&
+        !idSet.has(`vle-mat-offset-${e.id}`)
+    )
+    .sort((a, b) => Date.parse(a.maturesAt as string) - Date.parse(b.maturesAt as string));
+
+  const attributedOrders = new Set<string>();
+  const byMaturesAt = new Map<string, LockedUnlockScheduleEntry>();
+  for (const source of sources) {
+    let amountPoisha = source.amountPoisha;
+    let orderNo: string | null = null;
+    if (source.orderNo) {
+      if (attributedOrders.has(source.orderNo)) continue;
+      attributedOrders.add(source.orderNo);
+      orderNo = source.orderNo;
+      const net = orderNetLocked.get(source.orderNo) ?? source.amountPoisha;
+      amountPoisha = Math.min(Math.max(net, 0), source.amountPoisha);
+      if (amountPoisha <= 0) continue;
+    }
+    const maturesAt = source.maturesAt as string;
+    const maturesMs = Date.parse(maturesAt);
+    const isMatured = maturesMs <= nowMs;
+    const existing = byMaturesAt.get(maturesAt);
+    if (existing) {
+      existing.amountPoisha += amountPoisha;
+      if (orderNo) existing.orderNos.push(orderNo);
+    } else {
+      byMaturesAt.set(maturesAt, {
+        maturesAt,
+        amountPoisha,
+        orderNos: orderNo ? [orderNo] : [],
+        unlockInDays: isMatured ? 0 : Math.ceil((maturesMs - nowMs) / DAY_MS),
+        isMatured,
+      });
+    }
+  }
+
+  const schedule = [...byMaturesAt.values()].sort((a, b) => Date.parse(a.maturesAt) - Date.parse(b.maturesAt));
+  return {
+    schedule,
+    maturedLockedPoisha: schedule.filter((s) => s.isMatured).reduce((sum, s) => sum + s.amountPoisha, 0),
+    nextUnlockAt: schedule.find((s) => !s.isMatured)?.maturesAt ?? null,
+  };
+}
+
 export function getVendorEscrowOverviewForActor(
   ctx: ActorSecurityContext,
   requestedVendorId?: string
@@ -2379,6 +2477,7 @@ export function getVendorEscrowOverviewForActor(
   vendors: Array<{
     profile: VendorProfileRecord;
     balance: VendorEscrowBalance;
+    lockedUnlock: VendorLockedUnlockSummary;
   }>;
   ledgerEntries: ImmutableVendorLedgerRecord[];
   payoutRequests: VendorPayoutRequestRecord[];
@@ -2405,7 +2504,8 @@ export function getVendorEscrowOverviewForActor(
       entriesForVendor,
       p4bStore.payoutRequests
     );
-    return { profile, balance };
+    const lockedUnlock = buildLockedUnlockSchedule(entriesForVendor);
+    return { profile, balance, lockedUnlock };
   });
 
   const visibleLedger = p4bStore.vendorLedger.filter((e) =>

@@ -362,7 +362,7 @@ export function VendorClient({ brand }: { brand?: { brandNameBn?: string; brandN
           uri: data.totpSetupUri || '',
           manualSecret: extractedSecret,
           csrf: data.csrfToken,
-          require2fa: data.user.require2fa !== false,
+          require2fa: data.user.require2fa === true,
           mustChangePassword: data.user.mustChangePassword !== false,
         });
         setTotp('');
@@ -740,7 +740,6 @@ export function VendorClient({ brand }: { brand?: { brandNameBn?: string; brandN
               initialEmail={authMeta.email}
               initialPhone={authMeta.phone}
               initialTotpActive={authMeta.twoFactorActive}
-              mandatory2fa
               isBypassSession={authMeta.isBypassSession}
               onProfileUpdated={async () => {
                 await syncAuthMeta();

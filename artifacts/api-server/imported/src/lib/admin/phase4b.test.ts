@@ -13,6 +13,7 @@ import { readErpState, writeErpState } from '../db/repository';
 import {
   auditAndCloseVendorContract,
   autoRecordOrderDeliveredOrReturned,
+  buildLockedUnlockSchedule,
   computeCourier360Summary,
   confirmBatchHandoverShipped,
   createPickupBatchAndManifest,
@@ -301,4 +302,53 @@ test('courier credential presence does not claim a live connection', () => {
     assert.equal(row.apiConnected, false);
     assert.match(row.connectionStatusBadgeBn, /Not integrated/);
   } finally { if (old === undefined) delete process.env.STEADFAST_API_KEY; else process.env.STEADFAST_API_KEY = old; }
+});
+
+test('locked unlock schedule groups by maturity date, nets adjustments, and skips promoted sources', () => {
+  const nowIso = '2026-12-18T00:00:00.000Z';
+  const entry = (over: Record<string, unknown>) => ({
+    vendorId: '00000000-0000-4000-8000-000000000901',
+    vendorCode: 'VND-001',
+    orderItemId: null,
+    deliveredAt: '2026-12-01T10:00:00.000Z',
+    descriptionBn: 'schedule test',
+    recordedByUsername: 'admin',
+    createdAt: nowIso,
+    ...over,
+  }) as never;
+
+  const summary = buildLockedUnlockSchedule([
+    // Past maturity -> matured (unlockable now), 0 days left.
+    entry({ id: 'e1', orderNo: 'ORD-A', entryType: 'EARNING_LOCKED', escrowBucket: 'locked', amountPoisha: 50000, maturesAt: '2026-12-10T10:00:00.000Z' }),
+    // Future maturity (7d10h away -> 8 days remaining), netted by a locked adjustment.
+    entry({ id: 'e2', orderNo: 'ORD-B', entryType: 'EARNING_LOCKED', escrowBucket: 'locked', amountPoisha: 80000, maturesAt: '2026-12-25T10:00:00.000Z' }),
+    entry({ id: 'e2-adj', orderNo: 'ORD-B', entryType: 'MANUAL_ADJUSTMENT', escrowBucket: 'locked', amountPoisha: -30000, maturesAt: null }),
+    // Same maturity timestamp as ORD-B -> grouped into one schedule row.
+    entry({ id: 'e3', orderNo: 'ORD-C', entryType: 'EARNING_LOCKED', escrowBucket: 'locked', amountPoisha: 40000, maturesAt: '2026-12-25T10:00:00.000Z' }),
+    // Already promoted (vle-mat pair exists) -> excluded even though its date passed.
+    entry({ id: 'e4', orderNo: 'ORD-D', entryType: 'EARNING_LOCKED', escrowBucket: 'locked', amountPoisha: 60000, maturesAt: '2026-12-01T10:00:00.000Z' }),
+    entry({ id: 'vle-mat-e4', orderNo: 'ORD-D', entryType: 'EARNING_MATURED', escrowBucket: 'available', amountPoisha: 60000, maturesAt: '2026-12-08T10:00:00.000Z' }),
+    entry({ id: 'vle-mat-offset-e4', orderNo: 'ORD-D', entryType: 'MANUAL_ADJUSTMENT', escrowBucket: 'locked', amountPoisha: -60000, maturesAt: '2026-12-08T10:00:00.000Z' }),
+    // Pending bucket never appears in the locked schedule.
+    entry({ id: 'e5', orderNo: 'ORD-E', entryType: 'EARNING_LOCKED', escrowBucket: 'pending', amountPoisha: 99999, maturesAt: null }),
+  ], nowIso);
+
+  assert.equal(summary.schedule.length, 2);
+  assert.equal(summary.schedule[0]!.maturesAt, '2026-12-10T10:00:00.000Z');
+  assert.equal(summary.schedule[0]!.amountPoisha, 50000);
+  assert.equal(summary.schedule[0]!.isMatured, true);
+  assert.equal(summary.schedule[0]!.unlockInDays, 0);
+  assert.equal(summary.schedule[1]!.maturesAt, '2026-12-25T10:00:00.000Z');
+  assert.equal(summary.schedule[1]!.amountPoisha, 90000);
+  assert.equal(summary.schedule[1]!.isMatured, false);
+  assert.equal(summary.schedule[1]!.unlockInDays, 8);
+  assert.deepEqual(summary.schedule[1]!.orderNos, ['ORD-B', 'ORD-C']);
+  assert.equal(summary.maturedLockedPoisha, 50000);
+  assert.equal(summary.nextUnlockAt, '2026-12-25T10:00:00.000Z');
+
+  // The actor overview carries the same summary per vendor (seeded VND-001 has a locked lot).
+  const vendorCtx = getActorSecurityContext('usr-vendor-001')!;
+  const overview = getVendorEscrowOverviewForActor(vendorCtx);
+  assert.ok(overview.vendors[0]!.lockedUnlock);
+  assert.ok(Array.isArray(overview.vendors[0]!.lockedUnlock.schedule));
 });

@@ -1146,8 +1146,8 @@ export function UsersRbacPanel({
                       <Badge status={user.isActive ? 'success' : 'danger'}>{user.isActive ? t('সক্রিয়', 'Active') : t('নিষ্ক্রিয়', 'Inactive')}</Badge>
                       {locked && <Badge status="danger">{t('লক করা', 'Locked')}</Badge>}
                       {user.mustChangePassword && <Badge status="warning">{t('পাসওয়ার্ড বদল বাকি', 'Password change pending')}</Badge>}
-                      <Badge status={user.totpEnrolled ? 'success' : user.require2fa ? 'warning' : 'neutral'}>
-                        {user.totpEnrolled ? t('2FA চালু', '2FA enrolled') : user.require2fa ? t('2FA সেটআপ বাকি', '2FA setup pending') : t('2FA বন্ধ', '2FA off')}
+                      <Badge status={user.require2fa && user.totpEnrolled ? 'success' : user.require2fa ? 'warning' : 'neutral'}>
+                        {user.require2fa && user.totpEnrolled ? t('2FA চালু', '2FA on') : user.require2fa ? t('2FA সেটআপ বাকি', '2FA setup pending') : t('2FA বন্ধ', '2FA off')}
                       </Badge>
                     </div>
                     <p className="text-xs text-muted">{t('সর্বোচ্চ ছাড়', 'Discount cap')}: <span className="font-mono text-ink">{percent(user.maxDiscountBp)}</span></p>
