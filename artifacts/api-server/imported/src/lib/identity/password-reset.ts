@@ -68,6 +68,13 @@ export function buildRecoveryRedirect(scope: ResetScope, appUrl?: string): strin
   return `${resolveAppUrl(appUrl)}${PASSWORD_RESET_PATH}?scope=${scope}`;
 }
 
+function logResetDeliveryFailure(kind: 'mailbox_not_ready' | 'send_failed', email: string, detail?: string): void {
+  // Operator-visible only (never returned to the client, which stays
+  // enumeration-safe). The digest keeps full addresses out of routine logs.
+  const emailDigest = crypto.createHash('sha256').update(email).digest('hex').slice(0, 12);
+  console.warn('[password-reset] delivery failed', { kind, emailDigest, detail });
+}
+
 export async function requestPasswordReset(
   input: { email: string; scope?: ResetScope; ip?: string },
   deps: PasswordResetDeps = {}
@@ -105,9 +112,13 @@ export async function requestPasswordReset(
   if (!target) return { success: true, messageBn: RESET_REQUEST_MESSAGE_BN, delivered: false };
 
   const mailboxReady = await gateway.ensureMailbox(email);
-  if (!mailboxReady) return { success: true, messageBn: RESET_REQUEST_MESSAGE_BN, delivered: false };
+  if (!mailboxReady) {
+    logResetDeliveryFailure('mailbox_not_ready', email);
+    return { success: true, messageBn: RESET_REQUEST_MESSAGE_BN, delivered: false };
+  }
 
   const sent = await gateway.sendRecoveryEmail(email, buildRecoveryRedirect(scope, deps.appUrl));
+  if (!sent.ok) logResetDeliveryFailure('send_failed', email, sent.error);
   return { success: true, messageBn: RESET_REQUEST_MESSAGE_BN, delivered: sent.ok };
 }
 

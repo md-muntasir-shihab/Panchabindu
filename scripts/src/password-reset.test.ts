@@ -23,6 +23,9 @@ process.env.APP_URL = 'https://shop.example.test';
 const { normalizeEmail, normalizePhone, maskEmail, maskPhone } = await import(
   '../../artifacts/api-server/imported/src/lib/identity/contact'
 );
+const { isMailboxAlreadyExistsError, findMailboxUserByEmail } = await import(
+  '../../artifacts/api-server/imported/src/lib/identity/recovery-gateway'
+);
 const { requestPasswordReset, completePasswordReset, buildRecoveryRedirect, RESET_REQUEST_MESSAGE_BN } =
   await import('../../artifacts/api-server/imported/src/lib/identity/password-reset');
 const { checkRateLimit, resetRateLimitsForTest } = await import(
@@ -247,6 +250,24 @@ test('the redirect target always points at the reset page', () => {
     buildRecoveryRedirect('any', 'https://panchabindu.vercel.app/'),
     'https://panchabindu.vercel.app/reset-password?scope=any'
   );
+});
+
+test('mailbox creation recognises already-registered outcomes in every GoTrue shape', () => {
+  assert.equal(isMailboxAlreadyExistsError({ code: 'email_exists', message: 'User already registered' }), true);
+  assert.equal(isMailboxAlreadyExistsError({ status: 422, message: 'Unprocessable Entity' }), true);
+  assert.equal(isMailboxAlreadyExistsError({ message: 'A user with this email address has already been registered' }), true);
+  assert.equal(isMailboxAlreadyExistsError({ message: 'email address already exists' }), true);
+  assert.equal(isMailboxAlreadyExistsError({ status: 500, message: 'invalid API key' }), false);
+  assert.equal(isMailboxAlreadyExistsError({ status: 429, message: 'Email rate limit exceeded' }), false);
+  assert.equal(isMailboxAlreadyExistsError(null), false);
+  assert.equal(isMailboxAlreadyExistsError(undefined), false);
+});
+
+test('mailbox lookup matches emails case-insensitively', () => {
+  const users = [{ email: 'Staff@Example.com' }, { email: 'other@example.com' }, { email: null }];
+  assert.deepEqual(findMailboxUserByEmail(users, ' staff@example.com '), { email: 'Staff@Example.com' });
+  assert.equal(findMailboxUserByEmail(users, 'nobody@example.com'), null);
+  assert.equal(findMailboxUserByEmail(users, ''), null);
 });
 
 // ---------------------------------------------------------------------------

@@ -48,6 +48,35 @@ function supabasePublicKey(): string {
   );
 }
 
+export interface MailboxLookupUser {
+  email?: string | null;
+}
+
+/**
+ * Recognises GoTrue's "this mailbox already exists" outcomes from the admin
+ * createUser API. Newer GoTrue versions return structured `code`/`status`
+ * fields; older ones only have the human message — accept any of them so a
+ * returning account is never mistaken for a creation failure (which would
+ * silently suppress every subsequent recovery email for that account).
+ */
+export function isMailboxAlreadyExistsError(
+  error: { message?: string; code?: string; status?: number } | null | undefined
+): boolean {
+  if (!error) return false;
+  if (error.code === 'email_exists') return true;
+  if (error.status === 422) return true;
+  return /already|exists|registered|duplicate/i.test(error.message ?? '');
+}
+
+export function findMailboxUserByEmail(
+  users: readonly MailboxLookupUser[],
+  email: string
+): MailboxLookupUser | null {
+  const clean = email.trim().toLowerCase();
+  if (!clean) return null;
+  return users.find((u) => typeof u?.email === 'string' && u.email.trim().toLowerCase() === clean) ?? null;
+}
+
 export function isRecoveryConfigured(): boolean {
   const url = supabaseUrl();
   const serviceKey = readEnv('SUPABASE_SERVICE_ROLE_KEY');
@@ -95,8 +124,31 @@ export function createSupabaseRecoveryGateway(): RecoveryGateway {
         });
         if (!error) return true;
         // Already registered is the normal case for every account after the first request.
-        return /already|exists|registered/i.test(error.message ?? '');
-      } catch {
+        if (isMailboxAlreadyExistsError(error)) return true;
+        // Never fail silently: the operator must be able to see WHY no recovery
+        // mail can be sent (bad service-role key, GoTrue outage, ...).
+        console.warn('[password-recovery] mailbox creation failed', {
+          error: error.message,
+          code: (error as { code?: string }).code,
+          status: (error as { status?: number }).status,
+        });
+        // Fallback: the mailbox may already exist even when creation failed for
+        // an unrelated reason — verify by listing before giving up.
+        try {
+          for (let page = 1; page <= 3; page += 1) {
+            const { data, error: listError } = await admin.auth.admin.listUsers({ page, perPage: 200 });
+            if (listError || !data?.users?.length) break;
+            if (findMailboxUserByEmail(data.users, email)) return true;
+            if (data.users.length < 200) break;
+          }
+        } catch {
+          // Fall through to false; the warning above already recorded the cause.
+        }
+        return false;
+      } catch (caught) {
+        console.warn('[password-recovery] mailbox creation threw', {
+          error: caught instanceof Error ? caught.message : String(caught),
+        });
         return false;
       }
     },
@@ -104,6 +156,12 @@ export function createSupabaseRecoveryGateway(): RecoveryGateway {
       if (!publicClient) return { ok: false, error: 'RECOVERY_NOT_CONFIGURED' };
       try {
         const { error } = await publicClient.auth.resetPasswordForEmail(email, { redirectTo });
+        if (error) {
+          // Includes GoTrue's built-in-mailer rate limit ("Email rate limit
+          // exceeded") — log it so operators can tell throttling apart from
+          // a wrong address. The client reply stays enumeration-safe.
+          console.warn('[password-recovery] recovery email send failed', { error: error.message });
+        }
         return error ? { ok: false, error: error.message } : { ok: true };
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : String(error) };
