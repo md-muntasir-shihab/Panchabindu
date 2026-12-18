@@ -71,7 +71,7 @@ test('a declined consentChoice is refused by the route and records nothing', asy
   const vid = crypto.randomUUID();
   seedVisitor(vid);
   const result = await signInJson(
-    { action: 'register', phone: '01817000001', email: 'c01817000001@example.test', password: PASSWORD, vid, consentChoice: 'decline' },
+    { action: 'register', fullName: 'Consent Tester', phone: '01817000001', email: 'c01817000001@example.test', password: PASSWORD, vid, consentChoice: 'decline' },
     CONSENT
   );
   assert.equal(result.status, 400);
@@ -86,7 +86,7 @@ test('an unknown consentChoice is refused by the route and records nothing', asy
   seedVisitor(vid);
   for (const choice of ['yes', '1', '', 'Accept']) {
     const result = await signInJson(
-      { action: 'register', phone: '01817000002', email: 'c01817000002@example.test', password: PASSWORD, vid, consentChoice: choice },
+      { action: 'register', fullName: 'Consent Tester', phone: '01817000002', email: 'c01817000002@example.test', password: PASSWORD, vid, consentChoice: choice },
       CONSENT
     );
     assert.equal(result.status, 400, `choice ${JSON.stringify(choice)}`);
@@ -99,7 +99,7 @@ test("'accept' links once, attributes the pre-login event, and stays idempotent"
   seedVisitor(vid);
 
   const first = await signInJson(
-    { action: 'register', phone: '01817000003', email: 'c01817000003@example.test', password: PASSWORD, vid, consentChoice: 'accept' },
+    { action: 'register', fullName: 'Consent Tester', phone: '01817000003', email: 'c01817000003@example.test', password: PASSWORD, vid, consentChoice: 'accept' },
     CONSENT
   );
   assert.equal(first.status, 200);
@@ -128,7 +128,7 @@ test("'choose' links once and the record keeps the choose label", async () => {
   seedVisitor(vid);
 
   const first = await signInJson(
-    { action: 'register', phone: '01817000004', email: 'c01817000004@example.test', password: PASSWORD, vid, consentChoice: 'choose' },
+    { action: 'register', fullName: 'Consent Tester', phone: '01817000004', email: 'c01817000004@example.test', password: PASSWORD, vid, consentChoice: 'choose' },
     CONSENT
   );
   assert.equal(first.status, 200);
@@ -150,7 +150,7 @@ test('without the consent cookie the route links nothing even with consentChoice
   seedVisitor(vid);
 
   const result = await signInJson(
-    { action: 'register', phone: '01817000005', email: 'c01817000005@example.test', password: PASSWORD, vid, consentChoice: 'accept' },
+    { action: 'register', fullName: 'Consent Tester', phone: '01817000005', email: 'c01817000005@example.test', password: PASSWORD, vid, consentChoice: 'accept' },
     null
   );
   assert.equal(result.status, 200);
