@@ -7,7 +7,6 @@ import { hasDurableRuntimeContext } from '../db/runtime-persistence';
 import { cryptoRandomBase36 } from '../security/secure-id';
 import {
   decryptSecretAtRest,
-  tryDecryptSecretAtRest,
   deriveSeededUserTotpSecret,
   encryptSecretAtRest,
   generateRecoveryBackupCodes,
@@ -124,36 +123,10 @@ export interface AdminPersistentStore {
   auditLogs: ImmutableAuditLogRecord[];
   orderMeta: Record<string, OrderCallAndNoteMeta>;
   blacklistedPhones: Record<string, string>; // phone -> reasonBn
-  /**
-   * One-time markers for the "2FA off by default for everyone" migration
-   * (v1) and its repair pass (v2). Mirror of api-server admin-store.
-   */
-  twoFactorDefaultOffAppliedAt?: string | null;
-  twoFactorDefaultOffRepairV2At?: string | null;
 }
 
 const ADMIN_DATA_DIR = path.join(process.cwd(), '.data');
-
 const ADMIN_DATA_FILE = path.join(ADMIN_DATA_DIR, 'erp-admin-store.json');
-
-/**
- * Mirror of the api-server defaults: 2FA is off by default for everyone
- * unless PANCHABINDU_REQUIRE_2FA_BY_DEFAULT=1 (legacy
- * PANCHAGARH_REQUIRE_2FA_BY_DEFAULT also honoured). Keep in sync with
- * artifacts/api-server/imported/src/lib/admin/admin-store.ts.
- */
-export function isLocalSandboxTwoFactorDisabled(): boolean {
-  return process.env.NODE_ENV !== 'production' &&
-    process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH === '1' &&
-    process.env.PANCHABINDU_SANDBOX_DISABLE_2FA === '1';
-}
-
-export function requireTwoFactorByDefault(): boolean {
-  const flag =
-    process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT ??
-    process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT;
-  return flag === '1' && !isLocalSandboxTwoFactorDisabled();
-}
 
 export const ALL_MODULES: PermissionModuleKey[] = [
   'today_screen',
@@ -444,8 +417,6 @@ function getInitialAdminStore(): AdminPersistentStore {
     blacklistedPhones: {
       '01799998888': 'পরপর ৩টি পার্সেল ডেলিভারি ম্যানের কাছ থেকে রিসিভ না করে ফেরত দিয়েছেন।',
     },
-    twoFactorDefaultOffAppliedAt: requireTwoFactorByDefault() ? null : new Date().toISOString(),
-    twoFactorDefaultOffRepairV2At: requireTwoFactorByDefault() ? null : new Date().toISOString(),
   };
 }
 
@@ -464,13 +435,6 @@ export function readAdminStore(): AdminPersistentStore {
       }
       const rawUsers = parsed.users;
       let migratedSecrets = false;
-      const twoFactorDefaultOffEnabled = !requireTwoFactorByDefault();
-      const applyTwoFactorDefaultOffV1 =
-        twoFactorDefaultOffEnabled && !parsed.twoFactorDefaultOffAppliedAt;
-      const applyTwoFactorDefaultOffV2Repair =
-        twoFactorDefaultOffEnabled && !parsed.twoFactorDefaultOffRepairV2At;
-      const applyTwoFactorDefaultOff =
-        applyTwoFactorDefaultOffV1 || applyTwoFactorDefaultOffV2Repair;
 
       const sanitizedUsers: AdminUserAccount[] = rawUsers.map((u) => {
         const legacy = u as unknown as Record<string, unknown>;
@@ -504,10 +468,6 @@ export function readAdminStore(): AdminPersistentStore {
           migratedSecrets = true;
         }
 
-        if (applyTwoFactorDefaultOff && u.require2fa) {
-          migratedSecrets = true;
-        }
-
         return {
           userId: u.userId,
           username: u.username,
@@ -520,7 +480,7 @@ export function readAdminStore(): AdminPersistentStore {
           temporaryPasswordExpiresAt: u.temporaryPasswordExpiresAt ?? null,
           mustChangePassword: Boolean(u.mustChangePassword),
           totpEnrolled: Boolean(u.totpEnrolled),
-          require2fa: applyTwoFactorDefaultOff ? false : (u.require2fa ?? requireTwoFactorByDefault()),
+          require2fa: u.require2fa ?? false,
           totpSecretEncrypted,
           lastUsedTotpStep: u.lastUsedTotpStep ?? null,
           backupCodeHashes: Array.isArray(u.backupCodeHashes)
@@ -536,29 +496,13 @@ export function readAdminStore(): AdminPersistentStore {
         };
       });
 
-      const migrationNowIso = new Date().toISOString();
-      const baseRoles = applyTwoFactorDefaultOff
-        ? parsed.roles.map((role) => {
-            if (!role.require2fa) return role;
-            migratedSecrets = true;
-            return { ...role, require2fa: false };
-          })
-        : parsed.roles;
-
       const store: AdminPersistentStore = {
         users: sanitizedUsers,
-        roles: baseRoles,
+        roles: parsed.roles,
         auditLogs: parsed.auditLogs,
         orderMeta: parsed.orderMeta,
         blacklistedPhones: parsed.blacklistedPhones,
-        twoFactorDefaultOffAppliedAt: applyTwoFactorDefaultOffV1
-          ? migrationNowIso
-          : (parsed.twoFactorDefaultOffAppliedAt ?? null),
-        twoFactorDefaultOffRepairV2At: applyTwoFactorDefaultOffV2Repair
-          ? migrationNowIso
-          : (parsed.twoFactorDefaultOffRepairV2At ?? null),
       };
-      if (applyTwoFactorDefaultOff) migratedSecrets = true;
 
       if (migratedSecrets) {
         writeAdminStore(store);
@@ -647,12 +591,7 @@ export function verifyAdminActorTotp(
   if (!user) {
     return { valid: false, reasonBn: 'ইউজার খুঁজে পাওয়া যায়নি।' };
   }
-  const base32 = tryDecryptSecretAtRest(user.totpSecretEncrypted);
-  if (base32 === null) {
-    // Undecryptable secret must fail closed as an invalid code, not throw
-    // and abort the caller's whole request/transaction.
-    return { valid: false, reasonBn: 'সঠিক ৬ সংখ্যার অথেনটিকেটর কোড দিন।' };
-  }
+  const base32 = decryptSecretAtRest(user.totpSecretEncrypted);
   const enforceReplay = options?.enforceReplayGuard ?? false;
   const check = verifyTotpWithReplayGuard({
     base32Secret: base32,
