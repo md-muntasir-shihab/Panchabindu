@@ -58,7 +58,7 @@ import {
 import {
   buildTotpSetupUri,
   checkRateLimit,
-  decryptSecretAtRest,
+  tryDecryptSecretAtRest,
   encryptSecretAtRest,
   generateRecoveryBackupCodes,
   generateUniqueTotpSecret,
@@ -204,41 +204,58 @@ export function authenticateAdminUser(input: {
     return { success: false, errorBn: 'টেম্পোরারি পাসওয়ার্ডের মেয়াদ শেষ। অ্যাডমিনের সঙ্গে যোগাযোগ করুন।' };
   }
 
-  const base32Secret = decryptSecretAtRest(user.totpSecretEncrypted);
+  const require2fa = Boolean(user.require2fa);
 
-  const require2fa = user.require2fa;
+  // Decrypt lazily (and non-throwingly) only when a TOTP secret is actually
+  // needed: a corrupt or key-mismatched secret must never crash password
+  // login when 2FA is off for this account, and must fail closed as an
+  // invalid code when 2FA is required.
+  const tryLoadTotpSecret = (): string | null =>
+    tryDecryptSecretAtRest(user.totpSecretEncrypted);
 
   // Change temporary passwords at first login; enroll TOTP only when required.
-  if (user.mustChangePassword || (user.require2fa && !user.totpEnrolled)) {
+  if (user.mustChangePassword || (require2fa && !user.totpEnrolled)) {
     user.failedLoginAttempts = 0;
     writeAdminStore(store);
+    let totpSetupUri: string | undefined;
+    if (require2fa && !user.totpEnrolled) {
+      const setupSecret = tryLoadTotpSecret();
+      if (setupSecret === null) {
+        return {
+          success: false,
+          errorBn: '2FA সেটআপ তথ্য পড়া যাচ্ছে না। অনুগ্রহ করে অ্যাডমিনের সঙ্গে যোগাযোগ করুন।',
+        };
+      }
+      totpSetupUri = buildTotpSetupUri(user.username, setupSecret);
+    }
     return {
       success: true,
       requiresFirstLoginGate: true,
       user: sanitizeUserAccount(user),
-      totpSetupUri: !require2fa || user.totpEnrolled
-        ? undefined
-        : buildTotpSetupUri(user.username, base32Secret),
+      totpSetupUri,
     };
   }
 
   // Verify RFC 6238 TOTP 2FA if enrolled & required
   if (require2fa && user.totpEnrolled) {
-    const totpCheck = verifyTotpWithReplayGuard({
-      base32Secret,
-      token: input.totpCode ?? '',
-      lastUsedStep: input.enforceTotpReplayGuard === false ? null : user.lastUsedTotpStep,
-      backupCodeHashes: user.backupCodeHashes,
-      timestampMs: input.timestampMs,
-    });
-    if (!totpCheck.valid) {
+    const base32Secret = tryLoadTotpSecret();
+    const totpCheck = base32Secret === null
+      ? null
+      : verifyTotpWithReplayGuard({
+          base32Secret,
+          token: input.totpCode ?? '',
+          lastUsedStep: input.enforceTotpReplayGuard === false ? null : user.lastUsedTotpStep,
+          backupCodeHashes: user.backupCodeHashes,
+          timestampMs: input.timestampMs,
+        });
+    if (!totpCheck || !totpCheck.valid) {
       user.failedLoginAttempts += 1;
       if (user.failedLoginAttempts >= 5) user.lockedUntilIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
       writeAdminStore(store);
       return {
         success: false,
         errorBn:
-          totpCheck.reasonBn ??
+          totpCheck?.reasonBn ??
           'সঠিক ৬ সংখ্যার Google Authenticator TOTP কোড দিন।',
       };
     }
@@ -324,10 +341,10 @@ export function completeFirstLoginGate(input: {
     }
   }
 
-  const base32Secret = require2fa ? decryptSecretAtRest(user.totpSecretEncrypted) : null;
-  const totpCheck = require2fa
+  const base32Secret = require2fa ? tryDecryptSecretAtRest(user.totpSecretEncrypted) : null;
+  const totpCheck = require2fa && base32Secret !== null
     ? verifyTotpWithReplayGuard({
-        base32Secret: base32Secret!,
+        base32Secret,
         token: input.totpCode,
         lastUsedStep: user.lastUsedTotpStep,
         backupCodeHashes: user.backupCodeHashes,
@@ -335,14 +352,14 @@ export function completeFirstLoginGate(input: {
       })
     : null;
 
-  if (totpCheck && !totpCheck.valid) {
+  if (require2fa && (!totpCheck || !totpCheck.valid)) {
     user.failedLoginAttempts += 1;
     if (user.failedLoginAttempts >= 5) user.lockedUntilIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
     writeAdminStore(store);
     return {
       success: false,
       errorBn:
-        totpCheck.reasonBn ??
+        totpCheck?.reasonBn ??
         '৬ সংখ্যার TOTP যাচাই কোড সঠিক নয়। অথেনটিকেটর অ্যাপে প্রদর্শিত বর্তমান কোডটি দিন।',
     };
   }
@@ -3363,8 +3380,11 @@ export function updateOwnSecurity(userId: string, input: {
     if (!user.pendingTotpSecretEncrypted || !user.pendingTotpExpiresAt || Date.parse(user.pendingTotpExpiresAt) <= Date.now()) {
       return { success: false, errorBn: '2FA সেটআপের মেয়াদ শেষ; আবার শুরু করুন।' };
     }
-    const check = verifyTotpWithReplayGuard({ base32Secret: decryptSecretAtRest(user.pendingTotpSecretEncrypted), token: input.totpCode ?? '' });
-    if (!check.valid || check.matchedStep === undefined) return fail('সঠিক অথেনটিকেটর কোড দিন।');
+    const pendingSecret = tryDecryptSecretAtRest(user.pendingTotpSecretEncrypted);
+    const check = pendingSecret === null
+      ? null
+      : verifyTotpWithReplayGuard({ base32Secret: pendingSecret, token: input.totpCode ?? '' });
+    if (!check || !check.valid || check.matchedStep === undefined) return fail('সঠিক অথেনটিকেটর কোড দিন।');
     const recovery = generateRecoveryBackupCodes(8);
     user.totpSecretEncrypted = user.pendingTotpSecretEncrypted; user.pendingTotpSecretEncrypted = null; user.pendingTotpExpiresAt = null;
     user.require2fa = true; user.totpEnrolled = true; user.lastUsedTotpStep = check.matchedStep; user.backupCodeHashes = recovery.codeHashes;
@@ -3376,8 +3396,11 @@ export function updateOwnSecurity(userId: string, input: {
   // Vendors may turn their own 2FA off too — 2FA is opt-in for every role.
   if (input.action === 'disable_mfa' && (!user.require2fa || !user.totpEnrolled)) return { success: false, errorBn: '2FA চালু নেই।' };
   if (user.require2fa && user.totpEnrolled) {
-    const check = verifyTotpWithReplayGuard({ base32Secret: decryptSecretAtRest(user.totpSecretEncrypted), token: input.totpCode ?? '', lastUsedStep: user.lastUsedTotpStep, backupCodeHashes: input.action === 'disable_mfa' ? [] : user.backupCodeHashes });
-    if (!check.valid) return fail(check.reasonBn ?? 'সঠিক অথেনটিকেটর কোড দিন।');
+    const currentSecret = tryDecryptSecretAtRest(user.totpSecretEncrypted);
+    const check = currentSecret === null
+      ? null
+      : verifyTotpWithReplayGuard({ base32Secret: currentSecret, token: input.totpCode ?? '', lastUsedStep: user.lastUsedTotpStep, backupCodeHashes: input.action === 'disable_mfa' ? [] : user.backupCodeHashes });
+    if (!check || !check.valid) return fail(check?.reasonBn ?? 'সঠিক অথেনটিকেটর কোড দিন।');
     if (check.usedBackupCodeHash) user.backupCodeHashes = (user.backupCodeHashes ?? []).filter(h => h !== check.usedBackupCodeHash);
     else user.lastUsedTotpStep = check.matchedStep ?? user.lastUsedTotpStep;
   }

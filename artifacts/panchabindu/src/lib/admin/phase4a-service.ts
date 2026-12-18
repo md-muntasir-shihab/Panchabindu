@@ -42,7 +42,7 @@ import {
 import { reviewManualBkashSubmission } from '../finance/manual-bkash-review';
 import {
   buildTotpSetupUri,
-  decryptSecretAtRest,
+  tryDecryptSecretAtRest,
   deriveSeededUserTotpSecret,
   encryptSecretAtRest,
   generateRecoveryBackupCodes,
@@ -173,37 +173,50 @@ export function authenticateAdminUser(input: {
     };
   }
 
-  const base32Secret = decryptSecretAtRest(user.totpSecretEncrypted);
+  // Decrypt lazily (and non-throwingly) only when a TOTP secret is actually
+  // needed; a corrupt secret must never crash password login when 2FA is
+  // off, and must fail closed as an invalid code when 2FA is required.
+  // Mirror of api-server phase4a-service authenticateAdminUser.
+  const tryLoadTotpSecret = (): string | null =>
+    tryDecryptSecretAtRest(user.totpSecretEncrypted);
 
   // Check First-Login Gate (Password change + 2FA enrollment)
   if (user.mustChangePassword || (user.require2fa && !user.totpEnrolled)) {
     user.failedLoginAttempts = 0;
     writeAdminStore(store);
+    let totpSetupUri: string | undefined;
+    if (!user.totpEnrolled) {
+      const setupSecret = tryLoadTotpSecret();
+      totpSetupUri = setupSecret === null ? undefined : buildTotpSetupUri(user.username, setupSecret);
+    }
     return {
       success: true,
       requiresFirstLoginGate: true,
       user: sanitizeUserAccount(user),
-      totpSetupUri: user.totpEnrolled ? undefined : buildTotpSetupUri(user.username, base32Secret),
+      totpSetupUri,
     };
   }
 
   // Verify RFC 6238 TOTP 2FA if enrolled & required
   if (user.require2fa && user.totpEnrolled) {
-    const totpCheck = verifyTotpWithReplayGuard({
-      base32Secret,
-      token: input.totpCode ?? '',
-      lastUsedStep: input.enforceTotpReplayGuard === false ? null : user.lastUsedTotpStep,
-      backupCodeHashes: user.backupCodeHashes,
-      timestampMs: input.timestampMs,
-    });
-    if (!totpCheck.valid) {
+    const base32Secret = tryLoadTotpSecret();
+    const totpCheck = base32Secret === null
+      ? null
+      : verifyTotpWithReplayGuard({
+          base32Secret,
+          token: input.totpCode ?? '',
+          lastUsedStep: input.enforceTotpReplayGuard === false ? null : user.lastUsedTotpStep,
+          backupCodeHashes: user.backupCodeHashes,
+          timestampMs: input.timestampMs,
+        });
+    if (!totpCheck || !totpCheck.valid) {
       user.failedLoginAttempts += 1;
       if (user.failedLoginAttempts >= 5) user.lockedUntilIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
       writeAdminStore(store);
       return {
         success: false,
         errorBn:
-          totpCheck.reasonBn ??
+          totpCheck?.reasonBn ??
           'সঠিক ৬ সংখ্যার Google Authenticator TOTP কোড দিন।',
       };
     }
@@ -287,23 +300,25 @@ export function completeFirstLoginGate(input: {
     };
   }
 
-  const base32Secret = decryptSecretAtRest(user.totpSecretEncrypted);
-  const totpCheck = verifyTotpWithReplayGuard({
-    base32Secret,
-    token: input.totpCode,
-    lastUsedStep: user.lastUsedTotpStep,
-    backupCodeHashes: user.backupCodeHashes,
-    timestampMs: input.timestampMs,
-  });
+  const base32Secret = tryDecryptSecretAtRest(user.totpSecretEncrypted);
+  const totpCheck = base32Secret === null
+    ? null
+    : verifyTotpWithReplayGuard({
+        base32Secret,
+        token: input.totpCode,
+        lastUsedStep: user.lastUsedTotpStep,
+        backupCodeHashes: user.backupCodeHashes,
+        timestampMs: input.timestampMs,
+      });
 
-  if (!totpCheck.valid) {
+  if (!totpCheck || !totpCheck.valid) {
     user.failedLoginAttempts += 1;
     if (user.failedLoginAttempts >= 5) user.lockedUntilIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
     writeAdminStore(store);
     return {
       success: false,
       errorBn:
-        totpCheck.reasonBn ??
+        totpCheck?.reasonBn ??
         '৬ সংখ্যার TOTP যাচাই কোড সঠিক নয়। অথেনটিকেটর অ্যাপে প্রদর্শিত বর্তমান কোডটি দিন।',
     };
   }

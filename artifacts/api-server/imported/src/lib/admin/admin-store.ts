@@ -8,6 +8,7 @@ import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store'
 import { hasDurableRuntimeContext } from '../db/runtime-persistence';
 import {
   decryptSecretAtRest,
+  tryDecryptSecretAtRest,
   deriveSeededUserTotpSecret,
   encryptSecretAtRest,
   generateRecoveryBackupCodes,
@@ -137,6 +138,16 @@ export interface AdminPersistentStore {
    * were seeded while PANCHABINDU_REQUIRE_2FA_BY_DEFAULT=1.
    */
   twoFactorDefaultOffAppliedAt?: string | null;
+  /**
+   * Repair pass (v2): the v1 write may have been lost when the request that
+   * first applied it later failed (e.g. an undecryptable TOTP secret threw
+   * during login and rolled back the runtime transaction), leaving
+   * require2fa=true stuck on pre-existing accounts. When 2FA is not
+   * required by default and this marker is absent, the default-off flip is
+   * re-applied exactly once; voluntary opt-ins made after the repair
+   * marker persists are preserved.
+   */
+  twoFactorDefaultOffRepairV2At?: string | null;
 }
 
 const ADMIN_DATA_DIR = path.join(process.cwd(), '.data');
@@ -506,6 +517,7 @@ function getInitialAdminStore(): AdminPersistentStore {
     // Fresh stores are seeded with the current default (off unless env opts in), so the
     // one-time default-off migration only needs to run against pre-existing stores.
     twoFactorDefaultOffAppliedAt: require2faByDefault ? null : new Date().toISOString(),
+    twoFactorDefaultOffRepairV2At: require2faByDefault ? null : new Date().toISOString(),
   };
 }
 
@@ -530,8 +542,13 @@ export function readAdminStore(): AdminPersistentStore {
       // requirement on every existing user and role exactly once. TOTP secrets/enrollment stay
       // intact, and because the marker persists, a later voluntary opt-in (require2fa=true via
       // enable_mfa or a super admin's explicit setting) is never wiped by this migration.
+      const twoFactorDefaultOffEnabled = !requireTwoFactorByDefault();
+      const applyTwoFactorDefaultOffV1 =
+        twoFactorDefaultOffEnabled && !parsed.twoFactorDefaultOffAppliedAt;
+      const applyTwoFactorDefaultOffV2Repair =
+        twoFactorDefaultOffEnabled && !parsed.twoFactorDefaultOffRepairV2At;
       const applyTwoFactorDefaultOff =
-        !requireTwoFactorByDefault() && !parsed.twoFactorDefaultOffAppliedAt;
+        applyTwoFactorDefaultOffV1 || applyTwoFactorDefaultOffV2Repair;
 
       const sanitizedUsers: AdminUserAccount[] = rawUsers.map((u) => {
         const legacy = u as unknown as Record<string, unknown>;
@@ -642,15 +659,19 @@ export function readAdminStore(): AdminPersistentStore {
       }
       const roles = baseRoles;
 
+      const migrationNowIso = new Date().toISOString();
       const store: AdminPersistentStore = {
         users: sanitizedUsers,
         roles,
         auditLogs: parsed.auditLogs,
         orderMeta: parsed.orderMeta,
         blacklistedPhones: parsed.blacklistedPhones,
-        twoFactorDefaultOffAppliedAt: applyTwoFactorDefaultOff
-          ? new Date().toISOString()
+        twoFactorDefaultOffAppliedAt: applyTwoFactorDefaultOffV1
+          ? migrationNowIso
           : (parsed.twoFactorDefaultOffAppliedAt ?? null),
+        twoFactorDefaultOffRepairV2At: applyTwoFactorDefaultOffV2Repair
+          ? migrationNowIso
+          : (parsed.twoFactorDefaultOffRepairV2At ?? null),
       };
       if (applyTwoFactorDefaultOff) migratedSecrets = true;
 
@@ -746,7 +767,12 @@ export function verifyAdminActorTotp(
   if (!user) {
     return { valid: false, reasonBn: 'ইউজার খুঁজে পাওয়া যায়নি।' };
   }
-  const base32 = decryptSecretAtRest(user.totpSecretEncrypted);
+  const base32 = tryDecryptSecretAtRest(user.totpSecretEncrypted);
+  if (base32 === null) {
+    // Undecryptable secret must fail closed as an invalid code, not throw
+    // and abort the caller's whole request/transaction.
+    return { valid: false, reasonBn: 'সঠিক ৬ সংখ্যার অথেনটিকেটর কোড দিন।' };
+  }
   const enforceReplay = options?.enforceReplayGuard ?? false;
   const check = verifyTotpWithReplayGuard({
     base32Secret: base32,

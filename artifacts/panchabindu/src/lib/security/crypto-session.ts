@@ -79,6 +79,22 @@ export function decryptSecretAtRest(encryptedPayload: string): string {
   return decrypted.toString('utf8');
 }
 
+/**
+ * Non-throwing variant of decryptSecretAtRest for login/verification paths.
+ * A corrupt or key-mismatched TOTP secret must fail closed as an invalid
+ * code, never crash the request — a throw mid-request also rolls back the
+ * surrounding runtime transaction and can undo unrelated writes (such as
+ * the one-time "2FA off by default" migration) made during the same read.
+ * Returns null when the payload cannot be decrypted.
+ */
+export function tryDecryptSecretAtRest(encryptedPayload: string): string | null {
+  try {
+    return decryptSecretAtRest(encryptedPayload);
+  } catch {
+    return null;
+  }
+}
+
 // ============================================================================
 // 2. PASSWORD HASHING & VERIFICATION (node:crypto scrypt + timingSafeEqual)
 // ============================================================================
