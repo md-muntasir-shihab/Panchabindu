@@ -3854,7 +3854,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             <ExecutiveDashboard
               locale={locale}
               userId={currentUser.userId}
-              requiresTotp={Boolean(currentUser.require2fa || currentUser.totpEnrolled)}
+              requiresTotp={Boolean(currentUser.require2fa)}
               onOpen={openDashboardDestination}
               onRefreshWorkspace={fetchWorkspace}
               opsSnapshot={snapshot}
@@ -4832,7 +4832,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           <VendorsUnifiedPanel
             locale={locale}
             isSuperAdmin={isSuperAdmin}
-            currentUserRequiresTotp={Boolean(currentUser.require2fa || currentUser.totpEnrolled)}
+            currentUserRequiresTotp={Boolean(currentUser.require2fa)}
             initialSubTab={vendorsSubTab}
             initialPayoutSubTab={payoutsSubTab}
             initialPayoutVendorFilter={payoutsVendorFilter}

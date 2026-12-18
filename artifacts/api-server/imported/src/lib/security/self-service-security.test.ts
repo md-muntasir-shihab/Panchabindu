@@ -83,7 +83,7 @@ test('self-service MFA setup, backup codes, password and session revocation', as
   assert.equal((await login('AnotherSecure#2026')).status, 200);
 });
 
-test('own profile recovery email/phone update, vendor disable_mfa block, and 2FA-only first-login gate', async () => {
+test('own profile recovery email/phone update, vendor disable_mfa allowed (2FA opt-in), and 2FA-only first-login gate', async () => {
   const store = readAdminStore();
   const user = store.users.find(u => u.roleSlug === 'vendor')!;
   user.passwordHash = hashPassword('VendorGate#2026');
@@ -122,20 +122,6 @@ test('own profile recovery email/phone update, vendor disable_mfa block, and 2FA
   const completedBody = await completed.json() as { csrfToken: string };
   assert.ok(fullToken);
 
-  // Vendors cannot disable mandatory 2FA.
-  const blockedDisable = await POST(
-    req(
-      {
-        action: 'disable_mfa',
-        currentPassword: 'VendorGate#2026',
-        totpCode: generateTotpCode(secret, Date.now() + 30_000),
-      },
-      `bg_admin_session=${fullToken}`,
-      completedBody.csrfToken
-    )
-  );
-  assert.equal(blockedDisable.status, 400);
-
   // Own profile update saves recovery email + phone and GET reflects them.
   const updated = await POST(
     req(
@@ -156,4 +142,21 @@ test('own profile recovery email/phone update, vendor disable_mfa block, and 2FA
   const sessionData = await sessionCheck.json() as { user?: { email?: string; phone?: string } };
   assert.equal(sessionData.user?.email, 'vendor.recovery@panchabindu.test');
   assert.equal(sessionData.user?.phone, '01799887766');
+
+  // 2FA is opt-in for vendors too: disabling with a fresh TOTP code succeeds and
+  // leaves twoFactorActive=false (sessions are revoked by the server on disable).
+  const disable = await POST(
+    req(
+      {
+        action: 'disable_mfa',
+        currentPassword: 'VendorGate#2026',
+        totpCode: generateTotpCode(secret, Date.now() + 30_000),
+      },
+      `bg_admin_session=${fullToken}`,
+      completedBody.csrfToken
+    )
+  );
+  assert.equal(disable.status, 200, await disable.clone().text());
+  const disableBody = await disable.json() as { twoFactorActive?: boolean };
+  assert.equal(disableBody.twoFactorActive, false);
 });

@@ -404,6 +404,12 @@ interface PersistedSessionStore {
   customerSessions: CustomerSessionRecord[];
   customerOtpChallenges: Record<string, CustomerOtpChallengeRecord>;
   unifiedOtpChallenges?: Record<string, UnifiedOtpChallengeRecord>;
+  /**
+   * One-time marker for the "customer 2FA off by default for everyone" migration: once set,
+   * every existing customer principal has totpEnabled=false and the migration never runs
+   * again, so a customer who later opts in (account security → enable TOTP) keeps 2FA on.
+   */
+  customerTwoFactorDefaultOffAppliedAt?: string | null;
 }
 
 const SESSION_STORE_PATH = path.join(
@@ -462,6 +468,8 @@ function readSessionStore(): PersistedSessionStore {
           parsed.unifiedOtpChallenges && typeof parsed.unifiedOtpChallenges === 'object'
             ? parsed.unifiedOtpChallenges
             : {},
+        customerTwoFactorDefaultOffAppliedAt:
+          parsed.customerTwoFactorDefaultOffAppliedAt ?? null,
       };
       // Backfill permanent USER-xxxxxx IDs for any legacy customer principals on first read
       let migrated = false;
@@ -488,6 +496,16 @@ function readSessionStore(): PersistedSessionStore {
           migrated = true;
         }
       }
+      // One-time switch to "customer 2FA off by default for everyone": clear the TOTP
+      // requirement on every existing principal exactly once. Secrets stay stored, and a
+      // later voluntary opt-in is preserved because this marker persists.
+      if (!store.customerTwoFactorDefaultOffAppliedAt) {
+        for (const p of store.customerPrincipals) {
+          if (p.totpEnabled) p.totpEnabled = false;
+        }
+        store.customerTwoFactorDefaultOffAppliedAt = nowIso;
+        migrated = true;
+      }
       if (migrated) {
         writeSessionStore(store);
       }
@@ -503,6 +521,7 @@ function readSessionStore(): PersistedSessionStore {
     customerSessions: [],
     customerOtpChallenges: {},
     unifiedOtpChallenges: {},
+    customerTwoFactorDefaultOffAppliedAt: new Date().toISOString(),
   };
 }
 

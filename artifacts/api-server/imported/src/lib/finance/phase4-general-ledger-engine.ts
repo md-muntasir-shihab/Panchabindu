@@ -465,7 +465,9 @@ function verifyMakerCheckerUsers(
       errorBn: 'প্রথম লগইনের পাসওয়ার্ড পরিবর্তন বাকি থাকায় এই অ্যাডমিন আর্থিক পোস্টিং অনুমোদন করতে পারবেন না।',
     };
   }
-  if (!account.totpEnrolled) {
+  // 2FA is opt-in: enrollment only gates approval for accounts that require 2FA.
+  // With 2FA off by default, every eligible super admin may approve without a TOTP secret.
+  if (account.require2fa && !account.totpEnrolled) {
     return {
       allowed: false,
       code: 'CHECKER_NOT_ELIGIBLE',

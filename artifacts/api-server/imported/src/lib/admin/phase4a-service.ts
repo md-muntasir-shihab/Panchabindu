@@ -3020,11 +3020,12 @@ export function createAdminUserBySuperAdmin(
     : hasCustomPassword
       ? Boolean(input.mustChangePassword)
       : true;
-  const require2fa = isVendorRole
-    ? true
-    : input.require2fa !== undefined
-      ? Boolean(input.require2fa)
-      : Boolean(roleDef?.require2fa) || !isLocalSandboxTwoFactorDisabled();
+  // 2FA is off by default for every new account (vendors included). A super admin may still
+  // explicitly opt the account in at creation time; otherwise the requirement only applies
+  // when PANCHABINDU_REQUIRE_2FA_BY_DEFAULT=1 and the role definition requires it.
+  const require2fa = input.require2fa !== undefined
+    ? Boolean(input.require2fa)
+    : requireTwoFactorByDefault() && Boolean(roleDef?.require2fa);
   const uniqueTotpSecret = generateUniqueTotpSecret();
   const newUser: AdminUserAccount = {
     userId: `usr-${crypto.randomUUID()}`,
@@ -3217,20 +3218,14 @@ export function updateAdminUserBySuperAdmin(
   } else if (roleChanged) {
     target.maskCustomerPiiForVendor = nextRole === 'vendor';
   }
-  if ((target.roleSlug === 'vendor' || nextRole === 'vendor') && input.require2fa === false) {
-    return {
-      success: false,
-      errorBn: 'ভেন্ডর অ্যাকাউন্টের জন্য 2FA বাধ্যতামূলক — এটি বন্ধ করা যাবে না।',
-    };
-  }
+  // 2FA is opt-in for every role (vendors included): only an explicit require2fa setting
+  // from a super admin changes it — role changes never force 2FA on.
   if (input.require2fa !== undefined) {
     target.require2fa = input.require2fa;
     if (!input.require2fa) {
       target.pendingTotpSecretEncrypted = null;
       target.pendingTotpExpiresAt = null;
     }
-  } else if (nextRole === 'vendor' && target.roleSlug !== 'vendor') {
-    target.require2fa = true;
   }
   if (input.unlockAccount) {
     target.failedLoginAttempts = 0;
@@ -3378,9 +3373,7 @@ export function updateOwnSecurity(userId: string, input: {
     writeAdminStore(store); revokeAllUserSessions(user.userId);
     return { success: true, recoveryBackupCodes: recovery.plainCodes, sessionRevoked: true, twoFactorActive: true };
   }
-  if (input.action === 'disable_mfa' && user.roleSlug === 'vendor') {
-    return { success: false, errorBn: 'ভেন্ডর অ্যাকাউন্টের জন্য 2FA বাধ্যতামূলক — এটি বন্ধ করা যাবে না।' };
-  }
+  // Vendors may turn their own 2FA off too — 2FA is opt-in for every role.
   if (input.action === 'disable_mfa' && (!user.require2fa || !user.totpEnrolled)) return { success: false, errorBn: '2FA চালু নেই।' };
   if (user.require2fa && user.totpEnrolled) {
     const check = verifyTotpWithReplayGuard({ base32Secret: decryptSecretAtRest(user.totpSecretEncrypted), token: input.totpCode ?? '', lastUsedStep: user.lastUsedTotpStep, backupCodeHashes: input.action === 'disable_mfa' ? [] : user.backupCodeHashes });
@@ -3497,9 +3490,8 @@ export function adminResetUserSecurity(
     target.passwordHash = hashPassword(tempPass);
     target.temporaryPasswordExpiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
     target.mustChangePassword = true;
-    if (target.roleSlug === 'vendor') {
-      target.require2fa = true;
-    }
+    // A password reset never forces 2FA on: the account keeps its current opt-in state
+    // (off by default for everyone), so first login only rotates the temporary password.
     target.failedLoginAttempts = 0;
     target.lockedUntilIso = null;
   } else if (input.action === 'set_password') {
@@ -3523,17 +3515,15 @@ export function adminResetUserSecurity(
     target.passwordHash = hashPassword(nextPass);
     target.temporaryPasswordExpiresAt = null;
     target.mustChangePassword = target.roleSlug === 'vendor' ? true : Boolean(input.mustChangePassword);
-    if (target.roleSlug === 'vendor') {
-      target.require2fa = true;
-    }
+    // Setting a password never forces 2FA on (opt-in state is preserved; off by default).
     target.failedLoginAttempts = 0;
     target.lockedUntilIso = null;
     passwordSet = true;
   } else if (input.action === 'reset_2fa') {
     target.totpEnrolled = false;
-    if (target.roleSlug === 'vendor') {
-      target.require2fa = true;
-    }
+    // Resetting 2FA leaves it OFF for everyone: the user re-enables it voluntarily from
+    // Settings → Security if they want the extra factor back.
+    target.require2fa = false;
     target.pendingTotpSecretEncrypted = null;
     target.pendingTotpExpiresAt = null;
     target.backupCodeHashes = [];
@@ -3740,9 +3730,8 @@ export function setAdminPasswordByEmail(
   target.passwordHash = hashPassword(newPassword);
   target.mustChangePassword = false;
   target.temporaryPasswordExpiresAt = null;
-  if (target.roleSlug === 'vendor') {
-    target.require2fa = true;
-  }
+  // Self-service recovery never forces 2FA on: the mailbox owner keeps their current
+  // opt-in state (off by default for everyone, admin and vendor included).
   target.failedLoginAttempts = 0;
   target.lockedUntilIso = null;
 

@@ -119,7 +119,7 @@ const mutate = backendRoute(async (req: ApiRequest) => {
     if (Object.keys(events).length !== eventNames.length || !eventNames.every(n => Object.hasOwn(events, n))) return fail(400, 'INVALID_EVENTS');
     if (channels.email && (!ownerEmail || !fromEmail)) return fail(422, 'EMAIL_SETTINGS_REQUIRED');
     const normalized = [...new Set(recipients.filter(Boolean).map(s => s.toLowerCase()))].filter(s => s !== ownerEmail.toLowerCase());
-    if ((actor.require2fa || actor.totpEnrolled) && !verifyAdminActorTotp(actor.userId, input.totp ?? '', { enforceReplayGuard: true }).valid) return fail(403, 'FRESH_TOTP_REQUIRED');
+    if (actor.require2fa && !verifyAdminActorTotp(actor.userId, input.totp ?? '', { enforceReplayGuard: true }).valid) return fail(403, 'FRESH_TOTP_REQUIRED');
     store.settings = { enabled, channels, ownerEmail: ownerEmail.toLowerCase(), fromEmail, recipients: normalized, reportTime, events: events as OwnerNotificationSettings['events'] };
   } else if (!doc.ownerNotifications) return fail(409, 'SAVE_SETTINGS_FIRST');
   else if (input.action === 'process') {

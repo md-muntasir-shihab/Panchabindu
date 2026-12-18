@@ -1303,7 +1303,7 @@ export function promoteMaturedEscrowEntriesBatch(
   if (earlyRelease && (eligibleLocked.length !== 1 || eligibleLocked[0]?.amountPoisha !== earlyRelease.expectedAmountPoisha)) {
     return { success: false, errorBn: 'হিসাব বদলেছে অথবা অর্ডার ছাড়ের যোগ্য নয়। ডেলিভারি, আদায়, রিটার্ন ও লেজার মিলিয়ে আবার চেষ্টা করুন।' };
   }
-  if (earlyRelease && (ctx.require2fa || ctx.totpEnrolled)) {
+  if (earlyRelease && ctx.require2fa) {
     const code = earlyRelease.totpCode ?? '';
     if (!ctx.totpEnrolled || !/^\d{6}$/.test(code) || !verifyAdminActorTotp(ctx.userId, code, { enforceReplayGuard: true }).valid) {
       return { success: false, errorBn: 'আগাম ছাড়ের জন্য নতুন ৬-সংখ্যার অথেন্টিকেটর কোড দিন।' };

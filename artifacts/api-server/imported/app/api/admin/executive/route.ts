@@ -71,7 +71,7 @@ export const POST = backendRoute(async (req: ApiRequest) => {
     if (input.action === 'resolve') {
       // Resolve only the alert review, never a financial finding or external settlement.
       if (!previous || previous.action === 'resolve' || observed || report.alertCoverageGaps.some(code => code === input.code)) return fail(409);
-      if ((actor.require2fa || actor.totpEnrolled) && !verifyAdminActorTotp(actor.userId, input.totpCode ?? '', { enforceReplayGuard: true }).valid) return fail(403);
+      if (actor.require2fa && !verifyAdminActorTotp(actor.userId, input.totpCode ?? '', { enforceReplayGuard: true }).valid) return fail(403);
       metadata = { note: input.note, evidenceRef: input.evidenceRef, assignee: previous.assignee };
     } else {
       if (!observed) return fail(409);

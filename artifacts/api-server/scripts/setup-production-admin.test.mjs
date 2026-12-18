@@ -30,7 +30,7 @@ test('production bootstrap creates a private one-time credential and never overw
     const admin = commit.changes['erp-admin-store.json'].users[0];
     assert.equal(admin.username, 'admin');
     assert.equal(admin.mustChangePassword, true);
-    assert.equal(admin.require2fa, true);
+    assert.equal(admin.require2fa, false);
     assert.equal(admin.totpEnrolled, false);
     const [, n, r, p, salt, hash] = admin.passwordHash.split('$');
     assert.equal(crypto.scryptSync(password, Buffer.from(salt, 'hex'), 64, { N: Number(n), r: Number(r), p: Number(p) }).toString('hex'), hash);
