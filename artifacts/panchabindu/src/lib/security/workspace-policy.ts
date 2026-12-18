@@ -75,8 +75,10 @@ const CUSTOMER_GOVERNANCE_ROLE_GUARDS: Partial<Record<keyof typeof WORKSPACE_ACT
 
 export function canExecuteWorkspaceAction(ctx: ActorSecurityContext | null, operation: string): boolean {
   if (!canAccessAdminWorkspace(ctx) || !ctx || !Object.hasOwn(WORKSPACE_ACTIONS, operation)) return false;
-  if (['create_flash_campaign', 'promote_matured_escrow', 'run_scheduled_job_now', 'sync_courier_tracking', 'simulate_courier_webhook'].includes(operation)) return false;
-  if (operation === 'release_order_escrow_early' && ctx.roleSlug !== 'super_admin') return false;
+  if (['create_flash_campaign', 'run_scheduled_job_now', 'sync_courier_tracking', 'simulate_courier_webhook'].includes(operation)) return false;
+  // Escrow maturity promotion (batch unlock of matured locked funds) and single-order early
+  // release are super-admin-only money movements; the service re-checks eligibility per entry.
+  if ((operation === 'promote_matured_escrow' || operation === 'release_order_escrow_early') && ctx.roleSlug !== 'super_admin') return false;
   const roleGuard = CUSTOMER_GOVERNANCE_ROLE_GUARDS[operation as keyof typeof WORKSPACE_ACTIONS];
   if (roleGuard && !roleGuard.includes(ctx.roleSlug)) return false;
   const [module, action] = WORKSPACE_ACTIONS[operation as keyof typeof WORKSPACE_ACTIONS];

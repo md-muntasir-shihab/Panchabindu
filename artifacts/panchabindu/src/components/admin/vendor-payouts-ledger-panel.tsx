@@ -20,6 +20,7 @@ import {
   ArrowUpRight,
   BadgeCheck,
   Banknote,
+  CalendarClock,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -27,6 +28,7 @@ import {
   ExternalLink,
   FileCheck2,
   Filter,
+  LockOpen,
   Plus,
   Printer,
   RefreshCw,
@@ -45,6 +47,7 @@ import type { VendorEscrowBalance } from '@/types/domain';
 import type {
   ImmutableVendorLedgerRecord,
   ReturnResolutionRecord,
+  VendorLockedUnlockSummary,
   VendorProfileRecord,
 } from '@/lib/admin/phase4b-service';
 import type {
@@ -71,6 +74,7 @@ export interface VendorPayoutsLedgerPanelProps {
   vendorsEscrow: Array<{
     profile: VendorProfileRecord;
     balance: VendorEscrowBalance;
+    lockedUnlock?: VendorLockedUnlockSummary;
   }>;
   ledgerEntries: ImmutableVendorLedgerRecord[];
   returnResolutions: ReturnResolutionRecord[];
@@ -151,6 +155,10 @@ function fmtDateTime(iso: string | null | undefined, locale: 'bn' | 'en'): strin
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+function fmtDays(days: number, locale: 'bn' | 'en'): string {
+  return new Intl.NumberFormat(locale === 'bn' ? 'bn-BD' : 'en-GB').format(days);
 }
 
 export function VendorPayoutsLedgerPanel({
@@ -364,7 +372,7 @@ export function VendorPayoutsLedgerPanel({
           onNotify((locale === 'bn' ? payload.errorBn : undefined) ?? t('কাজটি সম্পন্ন হয়নি।', 'Action failed.'), 'error');
           return false;
         }
-        onNotify(successMsg, 'success');
+        onNotify((locale === 'bn' ? payload.batch?.summaryBn : undefined) ?? successMsg, 'success');
         await refreshAll();
         return true;
       } catch {
@@ -409,6 +417,29 @@ export function VendorPayoutsLedgerPanel({
 
   const activeEscrowVendor =
     vendorsEscrow.find((v) => v.profile.vendorId === ledgerVendorId) ?? vendorsEscrow[0] ?? null;
+
+  const allVendorLockedUnlocks = React.useMemo(
+    () =>
+      vendorsEscrow
+        .filter((v) => v.balance.lockedPoisha > 0)
+        .map((v) => {
+          const schedule = v.lockedUnlock?.schedule ?? [];
+          return {
+            vendorId: v.profile.vendorId,
+            vendorCode: v.profile.vendorCode,
+            businessNameBn: v.profile.businessNameBn,
+            lockedPoisha: v.balance.lockedPoisha,
+            maturedPoisha: v.lockedUnlock?.maturedLockedPoisha ?? 0,
+            next: schedule.find((s) => !s.isMatured) ?? null,
+          };
+        })
+        .sort((a, b) => (a.next?.maturesAt ?? '9999').localeCompare(b.next?.maturesAt ?? '9999')),
+    [vendorsEscrow]
+  );
+  const totalMaturedLockedPoisha = React.useMemo(
+    () => vendorsEscrow.reduce((sum, v) => sum + (v.lockedUnlock?.maturedLockedPoisha ?? 0), 0),
+    [vendorsEscrow]
+  );
 
   const filteredLedger = React.useMemo(() => {
     if (!activeEscrowVendor) return [];
@@ -1321,6 +1352,121 @@ export function VendorPayoutsLedgerPanel({
                 <p className="mt-1 font-mono text-base font-bold tabular-nums text-danger">
                   {money(activeEscrowVendor.balance.clawbackDebtPoisha)}
                 </p>
+              </div>
+            </div>
+          )}
+
+          {/* Locked-funds unlock schedule: which vendor's locked money unlocks in how many days */}
+          {activeEscrowVendor && (
+            <div className="rounded-[var(--radius-md)] border border-border bg-surface p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 font-bold text-ink">
+                  <CalendarClock className="size-4" aria-hidden="true" />
+                  {t('লকড মানি আনলক সময়সূচী', 'Locked funds unlock schedule')}
+                </h3>
+                {isSuperAdmin && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    isLoading={busy}
+                    leftIcon={<LockOpen className="size-4" aria-hidden="true" />}
+                    onClick={() =>
+                      void postWorkspace(
+                        { operation: 'promote_matured_escrow' },
+                        t('মেয়াদ উত্তীর্ণ লকড মানি উত্তোলনযোগ্য হয়েছে। টাকা পাঠানো হয়নি।', 'Matured locked funds are now withdrawable. No money was sent.')
+                      )
+                    }
+                  >
+                    {totalMaturedLockedPoisha > 0
+                      ? t(`মেয়াদ উত্তীর্ণ ${money(totalMaturedLockedPoisha)} এখনই আনলক করুন (সব ভেন্ডর)`, `Unlock matured ${money(totalMaturedLockedPoisha)} now (all vendors)`)
+                      : t('মেয়াদ উত্তীর্ণ লকড মানি যাচাই করে আনলক করুন', 'Unlock matured locked funds')}
+                  </Button>
+                )}
+              </div>
+
+              {allVendorLockedUnlocks.length > 0 ? (
+                <ul className="divide-y divide-border rounded-[var(--radius-md)] border border-border bg-bg">
+                  {allVendorLockedUnlocks.map((row) => (
+                    <li key={row.vendorId}>
+                      <button
+                        type="button"
+                        onClick={() => setLedgerVendorId(row.vendorId)}
+                        aria-pressed={activeEscrowVendor.profile.vendorId === row.vendorId}
+                        className={cn(
+                          'flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left cursor-pointer',
+                          activeEscrowVendor.profile.vendorId === row.vendorId ? 'bg-muted/40' : 'hover:bg-muted/20'
+                        )}
+                      >
+                        <span className="min-w-0 flex-1 text-sm font-semibold text-ink">
+                          {row.vendorCode} — {row.businessNameBn}
+                        </span>
+                        <span className="text-sm text-muted">
+                          {t('লকড', 'Locked')} <span className="font-mono font-bold tabular-nums text-warning">{money(row.lockedPoisha)}</span>
+                        </span>
+                        {row.maturedPoisha > 0 ? (
+                          <Badge status="success">
+                            {t(`${money(row.maturedPoisha)} এখনই আনলকযোগ্য`, `${money(row.maturedPoisha)} unlockable now`)}
+                          </Badge>
+                        ) : row.next ? (
+                          <Badge status="warning">
+                            {t(`আর ${fmtDays(row.next.unlockInDays, locale)} দিনে ${money(row.next.amountPoisha)} আনলক হবে`, `${money(row.next.amountPoisha)} unlocks in ${fmtDays(row.next.unlockInDays, locale)} days`)}
+                          </Badge>
+                        ) : (
+                          <Badge status="neutral">{t('আনলক তারিখ নেই', 'No unlock date')}</Badge>
+                        )}
+                        {row.next && (
+                          <span className="w-full text-[11px] text-muted sm:w-auto">
+                            {t('পরবর্তী আনলক', 'Next unlock')}: {fmtDateTime(row.next.maturesAt, locale)}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted">{t('কোনো ভেন্ডরের লকড মানি নেই।', 'No vendor has locked funds.')}</p>
+              )}
+
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-muted">
+                  {activeEscrowVendor.profile.vendorCode} — {activeEscrowVendor.profile.businessNameBn}:{' '}
+                  {t('লকড মানির বিস্তারিত সময়সূচী', 'detailed locked-funds schedule')}
+                </p>
+                {(activeEscrowVendor.lockedUnlock?.schedule ?? []).length > 0 ? (
+                  <ul className="space-y-2">
+                    {(activeEscrowVendor.lockedUnlock?.schedule ?? []).map((entry) => (
+                      <li
+                        key={entry.maturesAt}
+                        className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--radius-sm)] border border-border bg-bg px-3 py-2"
+                      >
+                        <span className="font-mono text-sm font-bold tabular-nums text-ink">{money(entry.amountPoisha)}</span>
+                        <span className="text-xs text-muted">
+                          {fmtDateTime(entry.maturesAt, locale)}
+                          {entry.orderNos.length > 0 && (
+                            <> · {entry.orderNos.slice(0, 3).join(', ')}{entry.orderNos.length > 3 ? ` +${fmtDays(entry.orderNos.length - 3, locale)}` : ''}</>
+                          )}
+                        </span>
+                        <span className="ml-auto">
+                          {entry.isMatured ? (
+                            <Badge status="success">{t('মেয়াদ উত্তীর্ণ — এখনই আনলকযোগ্য', 'Matured — unlockable now')}</Badge>
+                          ) : (
+                            <Badge status="warning">
+                              {t(`আর ${fmtDays(entry.unlockInDays, locale)} দিনে আনলক হবে`, `Unlocks in ${fmtDays(entry.unlockInDays, locale)} days`)}
+                            </Badge>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : activeEscrowVendor.balance.lockedPoisha > 0 ? (
+                  <p className="text-xs text-muted">
+                    {t('লকড ব্যালেন্স আছে, কিন্তু এই এন্ট্রিগুলোতে মেয়াদের (maturesAt) তারিখ নেই — পুরনো/ম্যানুয়াল এন্ট্রি হতে পারে।', 'A locked balance exists, but these entries carry no maturity date — they may be legacy or manual entries.')}
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted">
+                    {t('এই ভেন্ডরের কোনো লকড মানি নেই। ডেলিভারি সম্পন্ন হলে টাকা নির্দিষ্ট হোল্ড দিনের জন্য লক হবে।', 'This vendor has no locked funds. Delivered earnings lock for the hold period.')}
+                  </p>
+                )}
               </div>
             </div>
           )}

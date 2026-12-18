@@ -2274,6 +2274,11 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }
 
+    if (payload.operation === 'promote_matured_escrow') {
+      const res = promoteMaturedEscrowEntriesBatch(ctx, payload.forcePromoteAllLocked ?? false);
+      return NextResponse.json(res, { status: res.success ? 200 : 400 });
+    }
+
     if (payload.operation === 'upsert_supplier_offer') {
       const res = upsertSupplierProductOffer(ctx, payload);
       return NextResponse.json(res, { status: res.success ? 201 : 400 });

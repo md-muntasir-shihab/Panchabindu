@@ -114,6 +114,7 @@ import type {
   PrintTemplateConfig,
   ReturnResolutionRecord,
   VendorPayoutRequestRecord,
+  VendorLockedUnlockSummary,
   VendorProfileRecord,
 } from '@/lib/admin/phase4b-service';
 import type { PdfDesignConfigDTO, CourierConfigUI } from './print-engine-panel';
@@ -329,6 +330,7 @@ interface WorkspaceSnapshotResponse {
     vendors: Array<{
       profile: VendorProfileRecord;
       balance: VendorEscrowBalance;
+      lockedUnlock?: VendorLockedUnlockSummary;
     }>;
     ledgerEntries: ImmutableVendorLedgerRecord[];
     payoutRequests: VendorPayoutRequestRecord[];
