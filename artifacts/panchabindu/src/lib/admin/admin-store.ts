@@ -130,8 +130,6 @@ export interface AdminPersistentStore {
    */
   twoFactorDefaultOffAppliedAt?: string | null;
   twoFactorDefaultOffRepairV2At?: string | null;
-  /** Single-use recovery-token digests (sha256 hex -> expiry epoch ms) for password-reset replay protection. */
-  consumedRecoveryTokens?: Record<string, number>;
 }
 
 const ADMIN_DATA_DIR = path.join(process.cwd(), '.data');
@@ -448,7 +446,6 @@ function getInitialAdminStore(): AdminPersistentStore {
     },
     twoFactorDefaultOffAppliedAt: requireTwoFactorByDefault() ? null : new Date().toISOString(),
     twoFactorDefaultOffRepairV2At: requireTwoFactorByDefault() ? null : new Date().toISOString(),
-    consumedRecoveryTokens: {},
   };
 }
 
@@ -560,7 +557,6 @@ export function readAdminStore(): AdminPersistentStore {
         twoFactorDefaultOffRepairV2At: applyTwoFactorDefaultOffV2Repair
           ? migrationNowIso
           : (parsed.twoFactorDefaultOffRepairV2At ?? null),
-        consumedRecoveryTokens: parsed.consumedRecoveryTokens ?? {},
       };
       if (applyTwoFactorDefaultOff) migratedSecrets = true;
 

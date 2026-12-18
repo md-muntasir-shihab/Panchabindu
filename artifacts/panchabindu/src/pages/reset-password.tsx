@@ -44,7 +44,6 @@ export default function ResetPasswordPage() {
         : null
   );
   const [done, setDone] = useState<false | 'staff' | 'customer'>(false);
-  const [showReRequest, setShowReRequest] = useState(false);
 
   const hasToken = Boolean(initial.accessToken || initial.tokenHash);
 
@@ -89,14 +88,13 @@ export default function ResetPasswordPage() {
           newPassword: password,
         }),
       });
-      const data = (await response.json()) as { success?: boolean; errorBn?: string; accountKind?: 'staff' | 'customer'; reason?: string };
+      const data = (await response.json()) as { success?: boolean; errorBn?: string; accountKind?: 'staff' | 'customer' };
       if (data.success) {
         setDone(data.accountKind === 'customer' ? 'customer' : 'staff');
         setPassword('');
         setConfirm('');
       } else {
         setError(data.errorBn ?? 'পাসওয়ার্ড পরিবর্তন করা যায়নি।');
-        if (data.reason === 'invalid_token') setShowReRequest(true);
       }
     } catch {
       setError('নেটওয়ার্ক সমস্যা। আবার চেষ্টা করুন।');
@@ -128,7 +126,6 @@ export default function ResetPasswordPage() {
             </div>
           </div>
         ) : hasToken ? (
-          <>
           <form onSubmit={submit} className="mt-4 space-y-3">
             <div className="space-y-2">
               <label className="block space-y-1">
@@ -176,13 +173,6 @@ export default function ResetPasswordPage() {
               সংরক্ষণ করলে এই অ্যাকাউন্টের সব চলমান লগইন সেশন বাতিল হয়ে যাবে।
             </p>
           </form>
-          {showReRequest && (
-            <div className="mt-4 space-y-2">
-              <p className="text-xs leading-relaxed text-muted">লিংকটি আর কাজ করবে না। নতুন রিসেট লিংক চান:</p>
-              <ForgotPasswordForm scope="any" />
-            </div>
-          )}
-          </>
         ) : (
           <div className="mt-4 space-y-3">
             {error && (
