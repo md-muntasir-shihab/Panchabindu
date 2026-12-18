@@ -42,7 +42,7 @@ import {
 import { reviewManualBkashSubmission } from '../finance/manual-bkash-review';
 import {
   buildTotpSetupUri,
-  tryDecryptSecretAtRest,
+  decryptSecretAtRest,
   deriveSeededUserTotpSecret,
   encryptSecretAtRest,
   generateRecoveryBackupCodes,
@@ -173,50 +173,37 @@ export function authenticateAdminUser(input: {
     };
   }
 
-  // Decrypt lazily (and non-throwingly) only when a TOTP secret is actually
-  // needed; a corrupt secret must never crash password login when 2FA is
-  // off, and must fail closed as an invalid code when 2FA is required.
-  // Mirror of api-server phase4a-service authenticateAdminUser.
-  const tryLoadTotpSecret = (): string | null =>
-    tryDecryptSecretAtRest(user.totpSecretEncrypted);
+  const base32Secret = decryptSecretAtRest(user.totpSecretEncrypted);
 
   // Check First-Login Gate (Password change + 2FA enrollment)
   if (user.mustChangePassword || (user.require2fa && !user.totpEnrolled)) {
     user.failedLoginAttempts = 0;
     writeAdminStore(store);
-    let totpSetupUri: string | undefined;
-    if (!user.totpEnrolled) {
-      const setupSecret = tryLoadTotpSecret();
-      totpSetupUri = setupSecret === null ? undefined : buildTotpSetupUri(user.username, setupSecret);
-    }
     return {
       success: true,
       requiresFirstLoginGate: true,
       user: sanitizeUserAccount(user),
-      totpSetupUri,
+      totpSetupUri: user.totpEnrolled ? undefined : buildTotpSetupUri(user.username, base32Secret),
     };
   }
 
   // Verify RFC 6238 TOTP 2FA if enrolled & required
   if (user.require2fa && user.totpEnrolled) {
-    const base32Secret = tryLoadTotpSecret();
-    const totpCheck = base32Secret === null
-      ? null
-      : verifyTotpWithReplayGuard({
-          base32Secret,
-          token: input.totpCode ?? '',
-          lastUsedStep: input.enforceTotpReplayGuard === false ? null : user.lastUsedTotpStep,
-          backupCodeHashes: user.backupCodeHashes,
-          timestampMs: input.timestampMs,
-        });
-    if (!totpCheck || !totpCheck.valid) {
+    const totpCheck = verifyTotpWithReplayGuard({
+      base32Secret,
+      token: input.totpCode ?? '',
+      lastUsedStep: input.enforceTotpReplayGuard === false ? null : user.lastUsedTotpStep,
+      backupCodeHashes: user.backupCodeHashes,
+      timestampMs: input.timestampMs,
+    });
+    if (!totpCheck.valid) {
       user.failedLoginAttempts += 1;
       if (user.failedLoginAttempts >= 5) user.lockedUntilIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
       writeAdminStore(store);
       return {
         success: false,
         errorBn:
-          totpCheck?.reasonBn ??
+          totpCheck.reasonBn ??
           'সঠিক ৬ সংখ্যার Google Authenticator TOTP কোড দিন।',
       };
     }
@@ -300,25 +287,23 @@ export function completeFirstLoginGate(input: {
     };
   }
 
-  const base32Secret = tryDecryptSecretAtRest(user.totpSecretEncrypted);
-  const totpCheck = base32Secret === null
-    ? null
-    : verifyTotpWithReplayGuard({
-        base32Secret,
-        token: input.totpCode,
-        lastUsedStep: user.lastUsedTotpStep,
-        backupCodeHashes: user.backupCodeHashes,
-        timestampMs: input.timestampMs,
-      });
+  const base32Secret = decryptSecretAtRest(user.totpSecretEncrypted);
+  const totpCheck = verifyTotpWithReplayGuard({
+    base32Secret,
+    token: input.totpCode,
+    lastUsedStep: user.lastUsedTotpStep,
+    backupCodeHashes: user.backupCodeHashes,
+    timestampMs: input.timestampMs,
+  });
 
-  if (!totpCheck || !totpCheck.valid) {
+  if (!totpCheck.valid) {
     user.failedLoginAttempts += 1;
     if (user.failedLoginAttempts >= 5) user.lockedUntilIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
     writeAdminStore(store);
     return {
       success: false,
       errorBn:
-        totpCheck?.reasonBn ??
+        totpCheck.reasonBn ??
         '৬ সংখ্যার TOTP যাচাই কোড সঠিক নয়। অথেনটিকেটর অ্যাপে প্রদর্শিত বর্তমান কোডটি দিন।',
     };
   }
@@ -1585,10 +1570,11 @@ export function createAdminUserBySuperAdmin(
     : hasCustomPassword
       ? Boolean(input.mustChangePassword)
       : true;
-  // 2FA is off by default for every new account (vendors included); explicit opt-in only.
-  const require2fa = input.require2fa !== undefined
-    ? Boolean(input.require2fa)
-    : Boolean(roleDef?.require2fa);
+  const require2fa = isVendorRole
+    ? true
+    : input.require2fa !== undefined
+      ? Boolean(input.require2fa)
+      : Boolean(roleDef?.require2fa ?? true);
   const uniqueTotpSecret = generateUniqueTotpSecret();
   const newUser: AdminUserAccount = {
     userId: `usr-${crypto.randomUUID()}`,
@@ -1746,9 +1732,16 @@ export function updateAdminUserBySuperAdmin(
   } else if (roleChanged) {
     target.maskCustomerPiiForVendor = nextRole === 'vendor';
   }
-  // 2FA is opt-in for every role (vendors included); role changes never force it on.
+  if ((target.roleSlug === 'vendor' || nextRole === 'vendor') && input.require2fa === false) {
+    return {
+      success: false,
+      errorBn: 'ভেন্ডর অ্যাকাউন্টের জন্য 2FA বাধ্যতামূলক — এটি বন্ধ করা যাবে না।',
+    };
+  }
   if (input.require2fa !== undefined) {
     target.require2fa = input.require2fa;
+  } else if (nextRole === 'vendor' && target.roleSlug !== 'vendor') {
+    target.require2fa = true;
   }
   if (input.unlockAccount) {
     target.failedLoginAttempts = 0;
@@ -1839,7 +1832,9 @@ export function adminResetUserSecurity(
     target.passwordHash = hashPassword(tempPass);
     target.temporaryPasswordExpiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
     target.mustChangePassword = true;
-    // A password reset never forces 2FA on (opt-in state preserved; off by default).
+    if (target.roleSlug === 'vendor') {
+      target.require2fa = true;
+    }
     target.failedLoginAttempts = 0;
     target.lockedUntilIso = null;
   } else if (input.action === 'set_password') {
@@ -1857,14 +1852,17 @@ export function adminResetUserSecurity(
     target.passwordHash = hashPassword(nextPass);
     target.temporaryPasswordExpiresAt = null;
     target.mustChangePassword = target.roleSlug === 'vendor' ? true : Boolean(input.mustChangePassword);
-    // Setting a password never forces 2FA on (opt-in state preserved; off by default).
+    if (target.roleSlug === 'vendor') {
+      target.require2fa = true;
+    }
     target.failedLoginAttempts = 0;
     target.lockedUntilIso = null;
     passwordSet = true;
   } else if (input.action === 'reset_2fa') {
     target.totpEnrolled = false;
-    // Resetting 2FA leaves it OFF for everyone; the user may re-enable it voluntarily.
-    target.require2fa = false;
+    if (target.roleSlug === 'vendor') {
+      target.require2fa = true;
+    }
     target.backupCodeHashes = [];
     target.totpSecretEncrypted = encryptSecretAtRest(generateUniqueTotpSecret());
     target.lastUsedTotpStep = null;

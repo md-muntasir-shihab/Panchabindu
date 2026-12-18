@@ -87,22 +87,6 @@ export function decryptSecretAtRest(encryptedPayload: string): string {
   return decrypted.toString('utf8');
 }
 
-/**
- * Non-throwing variant of decryptSecretAtRest for login/verification paths.
- * A corrupt or key-mismatched TOTP secret must fail closed as an invalid
- * code, never crash the request — a throw mid-request also rolls back the
- * surrounding runtime transaction and can undo unrelated writes (such as
- * the one-time "2FA off by default" migration) made during the same read.
- * Returns null when the payload cannot be decrypted.
- */
-export function tryDecryptSecretAtRest(encryptedPayload: string): string | null {
-  try {
-    return decryptSecretAtRest(encryptedPayload);
-  } catch {
-    return null;
-  }
-}
-
 // ============================================================================
 // 2. PASSWORD HASHING & VERIFICATION (node:crypto scrypt + timingSafeEqual)
 // ============================================================================
@@ -420,12 +404,6 @@ interface PersistedSessionStore {
   customerSessions: CustomerSessionRecord[];
   customerOtpChallenges: Record<string, CustomerOtpChallengeRecord>;
   unifiedOtpChallenges?: Record<string, UnifiedOtpChallengeRecord>;
-  /**
-   * One-time marker for the "customer 2FA off by default for everyone" migration: once set,
-   * every existing customer principal has totpEnabled=false and the migration never runs
-   * again, so a customer who later opts in (account security → enable TOTP) keeps 2FA on.
-   */
-  customerTwoFactorDefaultOffAppliedAt?: string | null;
 }
 
 const SESSION_STORE_PATH = path.join(
@@ -484,8 +462,6 @@ function readSessionStore(): PersistedSessionStore {
           parsed.unifiedOtpChallenges && typeof parsed.unifiedOtpChallenges === 'object'
             ? parsed.unifiedOtpChallenges
             : {},
-        customerTwoFactorDefaultOffAppliedAt:
-          parsed.customerTwoFactorDefaultOffAppliedAt ?? null,
       };
       // Backfill permanent USER-xxxxxx IDs for any legacy customer principals on first read
       let migrated = false;
@@ -512,16 +488,6 @@ function readSessionStore(): PersistedSessionStore {
           migrated = true;
         }
       }
-      // One-time switch to "customer 2FA off by default for everyone": clear the TOTP
-      // requirement on every existing principal exactly once. Secrets stay stored, and a
-      // later voluntary opt-in is preserved because this marker persists.
-      if (!store.customerTwoFactorDefaultOffAppliedAt) {
-        for (const p of store.customerPrincipals) {
-          if (p.totpEnabled) p.totpEnabled = false;
-        }
-        store.customerTwoFactorDefaultOffAppliedAt = nowIso;
-        migrated = true;
-      }
       if (migrated) {
         writeSessionStore(store);
       }
@@ -537,7 +503,6 @@ function readSessionStore(): PersistedSessionStore {
     customerSessions: [],
     customerOtpChallenges: {},
     unifiedOtpChallenges: {},
-    customerTwoFactorDefaultOffAppliedAt: new Date().toISOString(),
   };
 }
 
@@ -1297,20 +1262,17 @@ export function loginPasswordCustomer(
         errorBn: 'আপনার অথেনটিকেটর অ্যাপ থেকে ৬ সংখ্যার 2FA কোড অথবা ব্যাকআপ কোড দিন।',
       };
     }
-    const base32Secret = tryDecryptSecretAtRest(principal.totpSecretEncrypted);
-    const check = base32Secret === null
-      ? null
-      : verifyTotpWithReplayGuard({
-          base32Secret,
-          token: cleanCode,
-          lastUsedStep: principal.lastUsedTotpStep,
-          backupCodeHashes: principal.backupCodeHashes,
-        });
-    if (!check || !check.valid) {
+    const check = verifyTotpWithReplayGuard({
+      base32Secret: decryptSecretAtRest(principal.totpSecretEncrypted),
+      token: cleanCode,
+      lastUsedStep: principal.lastUsedTotpStep,
+      backupCodeHashes: principal.backupCodeHashes,
+    });
+    if (!check.valid) {
       return {
         success: false as const,
         requiresTotp: true as const,
-        errorBn: check?.reasonBn ?? 'সঠিক ৬-ডিজিট TOTP বা ব্যাকআপ কোড দিন।',
+        errorBn: check.reasonBn ?? 'সঠিক ৬-ডিজিট TOTP বা ব্যাকআপ কোড দিন।',
       };
     }
     if (check.usedBackupCodeHash) {
@@ -1352,19 +1314,16 @@ export function completeCustomerMfaLogin(challengeToken: string, totpCode: strin
   if (!principal || !principal.totpSecretEncrypted) {
     return { success: false as const, errorBn: 'অ্যাকাউন্ট পাওয়া যায়নি।' };
   }
-  const base32Secret = tryDecryptSecretAtRest(principal.totpSecretEncrypted);
-  const check = base32Secret === null
-    ? null
-    : verifyTotpWithReplayGuard({
-        base32Secret,
-        token: totpCode,
-        lastUsedStep: principal.lastUsedTotpStep,
-        backupCodeHashes: principal.backupCodeHashes,
-      });
-  if (!check || !check.valid) {
+  const check = verifyTotpWithReplayGuard({
+    base32Secret: decryptSecretAtRest(principal.totpSecretEncrypted),
+    token: totpCode,
+    lastUsedStep: principal.lastUsedTotpStep,
+    backupCodeHashes: principal.backupCodeHashes,
+  });
+  if (!check.valid) {
     return {
       success: false as const,
-      errorBn: check?.reasonBn ?? 'সঠিক ৬-ডিজিট TOTP বা ব্যাকআপ কোড দিন।',
+      errorBn: check.reasonBn ?? 'সঠিক ৬-ডিজিট TOTP বা ব্যাকআপ কোড দিন।',
     };
   }
   if (check.usedBackupCodeHash) {
@@ -1474,10 +1433,8 @@ export function changeCustomerPassword(
   if (!principal || !verifyPassword(currentPassword, principal.passwordHash)) return false;
   if (principal.totpEnabled && principal.totpSecretEncrypted) {
     if (!totpCode?.trim()) return false;
-    const base32Secret = tryDecryptSecretAtRest(principal.totpSecretEncrypted);
-    if (base32Secret === null) return false;
     const check = verifyTotpWithReplayGuard({
-      base32Secret,
+      base32Secret: decryptSecretAtRest(principal.totpSecretEncrypted),
       token: totpCode.trim(),
       lastUsedStep: principal.lastUsedTotpStep,
       backupCodeHashes: principal.backupCodeHashes,
@@ -2029,12 +1986,12 @@ export function enableCustomerMfa(
   ) {
     return { success: false, errorBn: '2FA সেটআপের মেয়াদ শেষ হয়েছে; আবার শুরু করুন।' };
   }
-  const pendingSecret = tryDecryptSecretAtRest(principal.pendingTotpSecretEncrypted);
-  const check = pendingSecret === null
-    ? null
-    : verifyTotpWithReplayGuard({ base32Secret: pendingSecret, token: options.totpCode });
-  if (!check || !check.valid || check.matchedStep === undefined) {
-    return { success: false, errorBn: check?.reasonBn ?? 'সঠিক ৬-ডিজিট অথেনটিকেটর কোড দিন।' };
+  const check = verifyTotpWithReplayGuard({
+    base32Secret: decryptSecretAtRest(principal.pendingTotpSecretEncrypted),
+    token: options.totpCode,
+  });
+  if (!check.valid || check.matchedStep === undefined) {
+    return { success: false, errorBn: check.reasonBn ?? 'সঠিক ৬-ডিজিট অথেনটিকেটর কোড দিন।' };
   }
   const recovery = generateRecoveryBackupCodes(8);
   principal.totpSecretEncrypted = principal.pendingTotpSecretEncrypted;
@@ -2083,17 +2040,14 @@ export function disableCustomerMfa(
       return { success: false, errorBn: 'বর্তমান পাসওয়ার্ড সঠিক নয়।' };
     }
   }
-  const currentSecret = tryDecryptSecretAtRest(principal.totpSecretEncrypted);
-  const check = currentSecret === null
-    ? null
-    : verifyTotpWithReplayGuard({
-        base32Secret: currentSecret,
-        token: options.totpCode,
-        lastUsedStep: principal.lastUsedTotpStep,
-        backupCodeHashes: [],
-      });
-  if (!check || !check.valid) {
-    return { success: false, errorBn: check?.reasonBn ?? 'সঠিক ৬-ডিজিট অথেনটিকেটর কোড দিন।' };
+  const check = verifyTotpWithReplayGuard({
+    base32Secret: decryptSecretAtRest(principal.totpSecretEncrypted),
+    token: options.totpCode,
+    lastUsedStep: principal.lastUsedTotpStep,
+    backupCodeHashes: [],
+  });
+  if (!check.valid) {
+    return { success: false, errorBn: check.reasonBn ?? 'সঠিক ৬-ডিজিট অথেনটিকেটর কোড দিন।' };
   }
   principal.totpEnabled = false;
   principal.totpSecretEncrypted = undefined;

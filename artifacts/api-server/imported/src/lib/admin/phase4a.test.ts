@@ -793,7 +793,7 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   const suffix = `${Date.now().toString().slice(-6)}_b`;
   const customUsername = `staff_custom_${suffix}`;
 
-  // 1a. Vendor login creation: mustChangePassword stays forced, explicit require2fa=false is honoured (2FA off by default)
+  // 1a. Vendor login creation always forces require2fa = true and mustChangePassword = true
   const vendorEnforced = createAdminUserBySuperAdmin(superAdminCtx, {
     username: `vnd_enf_${suffix}`,
     email: `vnd_enf_${suffix}@panchabindu.test`,
@@ -807,7 +807,7 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   });
   assert.equal(vendorEnforced.success, true, vendorEnforced.errorBn);
   assert.equal(vendorEnforced.user?.mustChangePassword, true);
-  assert.equal(vendorEnforced.user?.require2fa, false);
+  assert.equal(vendorEnforced.user?.require2fa, true);
 
   // 1b. Non-vendor staff can still use custom 12+ char password & optional flags
   const createdStaffUser = createAdminUserBySuperAdmin(superAdminCtx, {
@@ -936,7 +936,7 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   });
   assert.equal(unlockedLogin.success, true, unlockedLogin.errorBn);
 
-  // 5. Non-2FA Super Admin can set_password without TOTP deadlock & reset_2fa leaves require2fa off
+  // 5. Non-2FA Super Admin can set_password without TOTP deadlock & reset_2fa preserves require2fa
   const non2faAdminRes = createAdminUserBySuperAdmin(superAdminCtx, {
     username: `sa_no2fa_${suffix}`,
     email: `sa_no2fa_${suffix}@panchabindu.test`,
@@ -958,7 +958,7 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   });
   assert.equal(setPassNoTotp.success, true, setPassNoTotp.errorBn);
 
-  // Create an explicitly opted-in staff user, ensure reset_2fa turns the requirement off while resetting totpEnrolled
+  // Create a 2FA-required staff user, ensure reset_2fa preserves require2fa while resetting totpEnrolled
   const staff2fa = createAdminUserBySuperAdmin(non2faAdminCtx, {
     username: `stf_2fa_${suffix}`,
     email: `stf_2fa_${suffix}@panchabindu.test`,
@@ -976,7 +976,7 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   });
   assert.equal(reset2faRes.success, true, reset2faRes.errorBn);
   const staffCtxAfterReset = getActorSecurityContext(staff2fa.user!.userId);
-  assert.equal(staffCtxAfterReset?.require2fa, false);
+  assert.equal(staffCtxAfterReset?.require2fa, true);
   assert.equal(staffCtxAfterReset?.totpEnrolled, false);
 
   const vendorUserId = staffUserId;
@@ -1124,79 +1124,5 @@ test('createSmartAdminOrder and updateFullOrderDetails enforce actor maxDiscount
   assert.match(rejectedEdit.errorBn ?? '', /ডিসকাউন্ট সীমা অতিক্রম করেছে/);
 });
 
-test('password login works without TOTP when 2FA is off even if the stored TOTP secret is undecryptable', () => {
-  const original = readAdminStore();
-  try {
-    const store = structuredClone(original);
-    const admin = store.users.find((u) => u.userId === 'usr-super-admin')!;
-    admin.require2fa = false;
-    admin.totpEnrolled = true;
-    admin.totpSecretEncrypted = 'enc:v1:badformat';
-    admin.mustChangePassword = false;
-    admin.lockedUntilIso = null;
-    admin.failedLoginAttempts = 0;
-    admin.isActive = true;
-    writeAdminStore(store);
 
-    const res = authenticateAdminUser({ username: 'admin', password: 'Admin#2026' });
-    assert.equal(res.success, true);
-    assert.equal(res.requiresFirstLoginGate, false);
-  } finally {
-    writeAdminStore(original);
-  }
-});
 
-test('undecryptable TOTP secret fails closed (no throw) when 2FA is required', () => {
-  const original = readAdminStore();
-  try {
-    const store = structuredClone(original);
-    const admin = store.users.find((u) => u.userId === 'usr-super-admin')!;
-    admin.require2fa = true;
-    admin.totpEnrolled = true;
-    admin.totpSecretEncrypted = 'enc:v1:badformat';
-    admin.mustChangePassword = false;
-    admin.lockedUntilIso = null;
-    admin.failedLoginAttempts = 0;
-    admin.isActive = true;
-    writeAdminStore(store);
-
-    const res = authenticateAdminUser({ username: 'admin', password: 'Admin#2026', totpCode: '123456' });
-    assert.equal(res.success, false);
-    assert.match(res.errorBn ?? '', /কোড/);
-    assert.equal(readAdminStore().users.find((u) => u.userId === 'usr-super-admin')!.failedLoginAttempts, 1);
-  } finally {
-    writeAdminStore(original);
-  }
-});
-
-test('2FA default-off repair (v2) flips stuck require2fa accounts once and preserves later opt-ins', () => {
-  const originalEnv = process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT;
-  const originalLegacyEnv = process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT;
-  process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT = '0';
-  delete process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT;
-  let original: ReturnType<typeof readAdminStore> | undefined;
-  try {
-    original = readAdminStore();
-    const store = structuredClone(original);
-    const admin = store.users.find((u) => u.userId === 'usr-super-admin')!;
-    admin.require2fa = true;
-    store.twoFactorDefaultOffAppliedAt = '2026-12-18T00:00:00.000Z';
-    store.twoFactorDefaultOffRepairV2At = null;
-    writeAdminStore(store);
-
-    const migrated = readAdminStore();
-    assert.equal(migrated.users.find((u) => u.userId === 'usr-super-admin')!.require2fa, false);
-    assert.ok(migrated.twoFactorDefaultOffRepairV2At);
-
-    const optIn = structuredClone(migrated);
-    optIn.users.find((u) => u.userId === 'usr-super-admin')!.require2fa = true;
-    writeAdminStore(optIn);
-    assert.equal(readAdminStore().users.find((u) => u.userId === 'usr-super-admin')!.require2fa, true);
-  } finally {
-    if (originalEnv === undefined) delete process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT;
-    else process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT = originalEnv;
-    if (originalLegacyEnv === undefined) delete process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT;
-    else process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT = originalLegacyEnv;
-    if (original) writeAdminStore(original);
-  }
-});

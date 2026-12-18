@@ -8,7 +8,6 @@ import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store'
 import { hasDurableRuntimeContext } from '../db/runtime-persistence';
 import {
   decryptSecretAtRest,
-  tryDecryptSecretAtRest,
   deriveSeededUserTotpSecret,
   encryptSecretAtRest,
   generateRecoveryBackupCodes,
@@ -131,25 +130,6 @@ export interface AdminPersistentStore {
   auditLogs: ImmutableAuditLogRecord[];
   orderMeta: Record<string, OrderCallAndNoteMeta>;
   blacklistedPhones: Record<string, string>; // phone -> reasonBn
-  /**
-   * One-time marker for the "2FA off by default for everyone" migration: once set, every
-   * existing user/role has require2fa=false and the migration never runs again, so a user who
-   * later opts in (Settings → Security → enable MFA) keeps 2FA on. Null/absent on stores that
-   * were seeded while PANCHABINDU_REQUIRE_2FA_BY_DEFAULT=1.
-   */
-  twoFactorDefaultOffAppliedAt?: string | null;
-  /**
-   * Repair pass (v2): the v1 write may have been lost when the request that
-   * first applied it later failed (e.g. an undecryptable TOTP secret threw
-   * during login and rolled back the runtime transaction), leaving
-   * require2fa=true stuck on pre-existing accounts. When 2FA is not
-   * required by default and this marker is absent, the default-off flip is
-   * re-applied exactly once; voluntary opt-ins made after the repair
-   * marker persists are preserved.
-   */
-  twoFactorDefaultOffRepairV2At?: string | null;
-  /** Single-use recovery-token digests (sha256 hex -> expiry epoch ms) for password-reset replay protection. */
-  consumedRecoveryTokens?: Record<string, number>;
 }
 
 const ADMIN_DATA_DIR = path.join(process.cwd(), '.data');
@@ -161,19 +141,9 @@ export function isLocalSandboxTwoFactorDisabled(): boolean {
     process.env.PANCHABINDU_SANDBOX_DISABLE_2FA === '1';
 }
 
-/**
- * 2FA is OFF BY DEFAULT for every account (admin, staff, vendor): nobody is forced into TOTP
- * enrollment at first login, and password resets never re-enable the requirement. A user may
- * still opt in voluntarily from Settings → Security (enable_mfa sets require2fa=true), and
- * that opt-in is preserved. Set PANCHABINDU_REQUIRE_2FA_BY_DEFAULT=1 (legacy
- * PANCHAGARH_REQUIRE_2FA_BY_DEFAULT is also honoured) to restore the old required-by-default
- * behaviour for newly created accounts.
- */
 export function requireTwoFactorByDefault(): boolean {
-  const flag =
-    process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT ??
-    process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT;
-  return flag === '1' && !isLocalSandboxTwoFactorDisabled();
+  return process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT === '1' &&
+    !isLocalSandboxTwoFactorDisabled();
 }
 
 export const ALL_MODULES: PermissionModuleKey[] = [
@@ -516,11 +486,6 @@ function getInitialAdminStore(): AdminPersistentStore {
     blacklistedPhones: {
       '01799998888': 'পরপর ৩টি পার্সেল ডেলিভারি ম্যানের কাছ থেকে রিসিভ না করে ফেরত দিয়েছেন।',
     },
-    // Fresh stores are seeded with the current default (off unless env opts in), so the
-    // one-time default-off migration only needs to run against pre-existing stores.
-    twoFactorDefaultOffAppliedAt: require2faByDefault ? null : new Date().toISOString(),
-    twoFactorDefaultOffRepairV2At: require2faByDefault ? null : new Date().toISOString(),
-    consumedRecoveryTokens: {},
   };
 }
 
@@ -540,18 +505,6 @@ export function readAdminStore(): AdminPersistentStore {
       const rawUsers = parsed.users;
       let migratedSecrets = false;
       const localTwoFactorDisabled = isLocalSandboxTwoFactorDisabled();
-      // One-time switch to "2FA off by default for everyone" (see requireTwoFactorByDefault):
-      // when 2FA is not required by default and this store has not been migrated yet, clear the
-      // requirement on every existing user and role exactly once. TOTP secrets/enrollment stay
-      // intact, and because the marker persists, a later voluntary opt-in (require2fa=true via
-      // enable_mfa or a super admin's explicit setting) is never wiped by this migration.
-      const twoFactorDefaultOffEnabled = !requireTwoFactorByDefault();
-      const applyTwoFactorDefaultOffV1 =
-        twoFactorDefaultOffEnabled && !parsed.twoFactorDefaultOffAppliedAt;
-      const applyTwoFactorDefaultOffV2Repair =
-        twoFactorDefaultOffEnabled && !parsed.twoFactorDefaultOffRepairV2At;
-      const applyTwoFactorDefaultOff =
-        applyTwoFactorDefaultOffV1 || applyTwoFactorDefaultOffV2Repair;
 
       const sanitizedUsers: AdminUserAccount[] = rawUsers.map((u) => {
         const legacy = u as unknown as Record<string, unknown>;
@@ -589,12 +542,9 @@ export function readAdminStore(): AdminPersistentStore {
           isAuthBypassEnabled() &&
           (u.userId === 'usr-super-admin' || u.userId === 'usr-vendor-001');
         // Preserve explicitly enabled 2FA enrollments; only bypass unconfigured login gates during local auth bypass.
-        // The one-time default-off migration takes precedence over both.
-        const require2fa = applyTwoFactorDefaultOff
-          ? false
-          : bypassGate
-            ? Boolean(u.require2fa && u.totpEnrolled)
-            : (u.require2fa ?? requireTwoFactorByDefault());
+        const require2fa = bypassGate
+          ? Boolean(u.require2fa && u.totpEnrolled)
+          : (u.require2fa ?? requireTwoFactorByDefault());
         if (require2fa !== u.require2fa) migratedSecrets = true;
 
         return {
@@ -629,7 +579,7 @@ export function readAdminStore(): AdminPersistentStore {
         };
       });
 
-      const baseRoles = localTwoFactorDisabled || applyTwoFactorDefaultOff
+      const baseRoles = localTwoFactorDisabled
         ? parsed.roles.map((role) => {
             if (!role.require2fa) return role;
             migratedSecrets = true;
@@ -662,22 +612,13 @@ export function readAdminStore(): AdminPersistentStore {
       }
       const roles = baseRoles;
 
-      const migrationNowIso = new Date().toISOString();
       const store: AdminPersistentStore = {
         users: sanitizedUsers,
         roles,
         auditLogs: parsed.auditLogs,
         orderMeta: parsed.orderMeta,
         blacklistedPhones: parsed.blacklistedPhones,
-        twoFactorDefaultOffAppliedAt: applyTwoFactorDefaultOffV1
-          ? migrationNowIso
-          : (parsed.twoFactorDefaultOffAppliedAt ?? null),
-        twoFactorDefaultOffRepairV2At: applyTwoFactorDefaultOffV2Repair
-          ? migrationNowIso
-          : (parsed.twoFactorDefaultOffRepairV2At ?? null),
-        consumedRecoveryTokens: parsed.consumedRecoveryTokens ?? {},
       };
-      if (applyTwoFactorDefaultOff) migratedSecrets = true;
 
       if (migratedSecrets) {
         writeAdminStore(store);
@@ -771,12 +712,7 @@ export function verifyAdminActorTotp(
   if (!user) {
     return { valid: false, reasonBn: 'ইউজার খুঁজে পাওয়া যায়নি।' };
   }
-  const base32 = tryDecryptSecretAtRest(user.totpSecretEncrypted);
-  if (base32 === null) {
-    // Undecryptable secret must fail closed as an invalid code, not throw
-    // and abort the caller's whole request/transaction.
-    return { valid: false, reasonBn: 'সঠিক ৬ সংখ্যার অথেনটিকেটর কোড দিন।' };
-  }
+  const base32 = decryptSecretAtRest(user.totpSecretEncrypted);
   const enforceReplay = options?.enforceReplayGuard ?? false;
   const check = verifyTotpWithReplayGuard({
     base32Secret: base32,

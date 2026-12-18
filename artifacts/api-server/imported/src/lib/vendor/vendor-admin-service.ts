@@ -1748,8 +1748,7 @@ export function adminCreateVendorLogin(
     maxDiscountBp: input.maxDiscountBp ?? 0,
     initialPassword: trimmedInitialPassword,
     mustChangePassword: true,
-    // 2FA is off by default for vendor logins too; the vendor may opt in from account security.
-    require2fa: false,
+    require2fa: true,
   });
 
   if (result.success && result.user) {
@@ -1758,7 +1757,7 @@ export function adminCreateVendorLogin(
       'VENDOR_LOGIN_CREATED_FROM_PROFILE',
       vendor.vendorCode,
       `ভেন্ডর প্রোফাইল থেকে ${vendor.businessNameBn} (${vendor.vendorCode}) এর জন্য লগইন @${result.user.username} তৈরি করা হয়েছে।`,
-      { vendorId: vendor.vendorId, targetUserId: result.user.userId, require2fa: false, mustChangePassword: true }
+      { vendorId: vendor.vendorId, targetUserId: result.user.userId, require2fa: true, mustChangePassword: true }
     );
   }
 
