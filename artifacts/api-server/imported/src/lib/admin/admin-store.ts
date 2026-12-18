@@ -130,13 +130,6 @@ export interface AdminPersistentStore {
   auditLogs: ImmutableAuditLogRecord[];
   orderMeta: Record<string, OrderCallAndNoteMeta>;
   blacklistedPhones: Record<string, string>; // phone -> reasonBn
-  /**
-   * One-time marker for the "2FA off by default for everyone" migration: once set, every
-   * existing user/role has require2fa=false and the migration never runs again, so a user who
-   * later opts in (Settings → Security → enable MFA) keeps 2FA on. Null/absent on stores that
-   * were seeded while PANCHABINDU_REQUIRE_2FA_BY_DEFAULT=1.
-   */
-  twoFactorDefaultOffAppliedAt?: string | null;
 }
 
 const ADMIN_DATA_DIR = path.join(process.cwd(), '.data');
@@ -148,19 +141,9 @@ export function isLocalSandboxTwoFactorDisabled(): boolean {
     process.env.PANCHABINDU_SANDBOX_DISABLE_2FA === '1';
 }
 
-/**
- * 2FA is OFF BY DEFAULT for every account (admin, staff, vendor): nobody is forced into TOTP
- * enrollment at first login, and password resets never re-enable the requirement. A user may
- * still opt in voluntarily from Settings → Security (enable_mfa sets require2fa=true), and
- * that opt-in is preserved. Set PANCHABINDU_REQUIRE_2FA_BY_DEFAULT=1 (legacy
- * PANCHAGARH_REQUIRE_2FA_BY_DEFAULT is also honoured) to restore the old required-by-default
- * behaviour for newly created accounts.
- */
 export function requireTwoFactorByDefault(): boolean {
-  const flag =
-    process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT ??
-    process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT;
-  return flag === '1' && !isLocalSandboxTwoFactorDisabled();
+  return process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT === '1' &&
+    !isLocalSandboxTwoFactorDisabled();
 }
 
 export const ALL_MODULES: PermissionModuleKey[] = [
@@ -503,9 +486,6 @@ function getInitialAdminStore(): AdminPersistentStore {
     blacklistedPhones: {
       '01799998888': 'পরপর ৩টি পার্সেল ডেলিভারি ম্যানের কাছ থেকে রিসিভ না করে ফেরত দিয়েছেন।',
     },
-    // Fresh stores are seeded with the current default (off unless env opts in), so the
-    // one-time default-off migration only needs to run against pre-existing stores.
-    twoFactorDefaultOffAppliedAt: require2faByDefault ? null : new Date().toISOString(),
   };
 }
 
@@ -525,13 +505,6 @@ export function readAdminStore(): AdminPersistentStore {
       const rawUsers = parsed.users;
       let migratedSecrets = false;
       const localTwoFactorDisabled = isLocalSandboxTwoFactorDisabled();
-      // One-time switch to "2FA off by default for everyone" (see requireTwoFactorByDefault):
-      // when 2FA is not required by default and this store has not been migrated yet, clear the
-      // requirement on every existing user and role exactly once. TOTP secrets/enrollment stay
-      // intact, and because the marker persists, a later voluntary opt-in (require2fa=true via
-      // enable_mfa or a super admin's explicit setting) is never wiped by this migration.
-      const applyTwoFactorDefaultOff =
-        !requireTwoFactorByDefault() && !parsed.twoFactorDefaultOffAppliedAt;
 
       const sanitizedUsers: AdminUserAccount[] = rawUsers.map((u) => {
         const legacy = u as unknown as Record<string, unknown>;
@@ -569,12 +542,9 @@ export function readAdminStore(): AdminPersistentStore {
           isAuthBypassEnabled() &&
           (u.userId === 'usr-super-admin' || u.userId === 'usr-vendor-001');
         // Preserve explicitly enabled 2FA enrollments; only bypass unconfigured login gates during local auth bypass.
-        // The one-time default-off migration takes precedence over both.
-        const require2fa = applyTwoFactorDefaultOff
-          ? false
-          : bypassGate
-            ? Boolean(u.require2fa && u.totpEnrolled)
-            : (u.require2fa ?? requireTwoFactorByDefault());
+        const require2fa = bypassGate
+          ? Boolean(u.require2fa && u.totpEnrolled)
+          : (u.require2fa ?? requireTwoFactorByDefault());
         if (require2fa !== u.require2fa) migratedSecrets = true;
 
         return {
@@ -609,7 +579,7 @@ export function readAdminStore(): AdminPersistentStore {
         };
       });
 
-      const baseRoles = localTwoFactorDisabled || applyTwoFactorDefaultOff
+      const baseRoles = localTwoFactorDisabled
         ? parsed.roles.map((role) => {
             if (!role.require2fa) return role;
             migratedSecrets = true;
@@ -648,11 +618,7 @@ export function readAdminStore(): AdminPersistentStore {
         auditLogs: parsed.auditLogs,
         orderMeta: parsed.orderMeta,
         blacklistedPhones: parsed.blacklistedPhones,
-        twoFactorDefaultOffAppliedAt: applyTwoFactorDefaultOff
-          ? new Date().toISOString()
-          : (parsed.twoFactorDefaultOffAppliedAt ?? null),
       };
-      if (applyTwoFactorDefaultOff) migratedSecrets = true;
 
       if (migratedSecrets) {
         writeAdminStore(store);

@@ -214,7 +214,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       nameBn: 'সুপার অ্যাডমিন (Super Admin)',
       nameEn: 'Super Admin',
       isSystem: true,
-      require2fa: false,
+      require2fa: true,
       maxDiscountBp: 5000, // 50%
       maskCustomerPiiForVendor: false,
       permissions: buildDefaultRolePermissions('super_admin'),
@@ -224,7 +224,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       nameBn: 'সাপ্লায়ার / ভেন্ডর (Vendor)',
       nameEn: 'Vendor / Supplier',
       isSystem: true,
-      require2fa: false,
+      require2fa: true,
       maxDiscountBp: 0,
       maskCustomerPiiForVendor: true,
       permissions: buildDefaultRolePermissions('vendor'),
@@ -234,7 +234,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       nameBn: 'মার্কেটিং ম্যানেজার (Marketing)',
       nameEn: 'Marketing Manager',
       isSystem: true,
-      require2fa: false,
+      require2fa: true,
       maxDiscountBp: 1500, // Max 15% discount without approval
       maskCustomerPiiForVendor: false,
       permissions: buildDefaultRolePermissions('marketing_manager'),
@@ -244,7 +244,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       nameBn: 'সাপ্লাই ও প্যাকেজিং ম্যানেজার (Packaging)',
       nameEn: 'Supply & Packaging Manager',
       isSystem: true,
-      require2fa: false,
+      require2fa: true,
       maxDiscountBp: 0,
       maskCustomerPiiForVendor: false,
       permissions: buildDefaultRolePermissions('packaging_manager'),
@@ -263,7 +263,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       passwordHash: adminBootstrap.passwordHash,
       mustChangePassword: adminBootstrap.firstLogin,
       totpEnrolled: !adminBootstrap.firstLogin,
-      require2fa: false,
+      require2fa: true,
       totpSecretEncrypted: adminBootstrap.totpSecretEncrypted,
       lastUsedTotpStep: null,
       backupCodeHashes: generateRecoveryBackupCodes(4).codeHashes,
@@ -286,7 +286,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       passwordHash: vendorBootstrap.passwordHash,
       mustChangePassword: vendorBootstrap.firstLogin,
       totpEnrolled: !vendorBootstrap.firstLogin,
-      require2fa: false,
+      require2fa: true,
       totpSecretEncrypted: vendorBootstrap.totpSecretEncrypted,
       lastUsedTotpStep: null,
       backupCodeHashes: generateRecoveryBackupCodes(4).codeHashes,
@@ -309,7 +309,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       passwordHash: hashPassword('Market#2026'),
       mustChangePassword: false,
       totpEnrolled: true,
-      require2fa: false,
+      require2fa: true,
       totpSecretEncrypted: encryptSecretAtRest(
         deriveSeededUserTotpSecret('usr-marketing-01')
       ),
@@ -334,7 +334,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       passwordHash: hashPassword('Pack#2026'),
       mustChangePassword: false,
       totpEnrolled: true,
-      require2fa: false,
+      require2fa: true,
       totpSecretEncrypted: encryptSecretAtRest(
         deriveSeededUserTotpSecret('usr-packaging-01')
       ),
@@ -359,7 +359,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       passwordHash: hashPassword('Temp#2026'),
       mustChangePassword: true,
       totpEnrolled: false,
-      require2fa: false,
+      require2fa: true,
       totpSecretEncrypted: encryptSecretAtRest(
         deriveSeededUserTotpSecret('usr-first-login-demo')
       ),
@@ -480,7 +480,7 @@ export function readAdminStore(): AdminPersistentStore {
           temporaryPasswordExpiresAt: u.temporaryPasswordExpiresAt ?? null,
           mustChangePassword: Boolean(u.mustChangePassword),
           totpEnrolled: Boolean(u.totpEnrolled),
-          require2fa: u.require2fa ?? false,
+          require2fa: u.require2fa ?? true,
           totpSecretEncrypted,
           lastUsedTotpStep: u.lastUsedTotpStep ?? null,
           backupCodeHashes: Array.isArray(u.backupCodeHashes)

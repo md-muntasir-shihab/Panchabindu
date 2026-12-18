@@ -793,7 +793,7 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   const suffix = `${Date.now().toString().slice(-6)}_b`;
   const customUsername = `staff_custom_${suffix}`;
 
-  // 1a. Vendor login creation: mustChangePassword stays forced, explicit require2fa=false is honoured (2FA off by default)
+  // 1a. Vendor login creation always forces require2fa = true and mustChangePassword = true
   const vendorEnforced = createAdminUserBySuperAdmin(superAdminCtx, {
     username: `vnd_enf_${suffix}`,
     email: `vnd_enf_${suffix}@panchabindu.test`,
@@ -807,7 +807,7 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   });
   assert.equal(vendorEnforced.success, true, vendorEnforced.errorBn);
   assert.equal(vendorEnforced.user?.mustChangePassword, true);
-  assert.equal(vendorEnforced.user?.require2fa, false);
+  assert.equal(vendorEnforced.user?.require2fa, true);
 
   // 1b. Non-vendor staff can still use custom 12+ char password & optional flags
   const createdStaffUser = createAdminUserBySuperAdmin(superAdminCtx, {
@@ -936,7 +936,7 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   });
   assert.equal(unlockedLogin.success, true, unlockedLogin.errorBn);
 
-  // 5. Non-2FA Super Admin can set_password without TOTP deadlock & reset_2fa leaves require2fa off
+  // 5. Non-2FA Super Admin can set_password without TOTP deadlock & reset_2fa preserves require2fa
   const non2faAdminRes = createAdminUserBySuperAdmin(superAdminCtx, {
     username: `sa_no2fa_${suffix}`,
     email: `sa_no2fa_${suffix}@panchabindu.test`,
@@ -958,7 +958,7 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   });
   assert.equal(setPassNoTotp.success, true, setPassNoTotp.errorBn);
 
-  // Create an explicitly opted-in staff user, ensure reset_2fa turns the requirement off while resetting totpEnrolled
+  // Create a 2FA-required staff user, ensure reset_2fa preserves require2fa while resetting totpEnrolled
   const staff2fa = createAdminUserBySuperAdmin(non2faAdminCtx, {
     username: `stf_2fa_${suffix}`,
     email: `stf_2fa_${suffix}@panchabindu.test`,
@@ -976,7 +976,7 @@ test('Phase 4A Case 5: Custom Passwords, User Profile/Permission Editing, 18-Mod
   });
   assert.equal(reset2faRes.success, true, reset2faRes.errorBn);
   const staffCtxAfterReset = getActorSecurityContext(staff2fa.user!.userId);
-  assert.equal(staffCtxAfterReset?.require2fa, false);
+  assert.equal(staffCtxAfterReset?.require2fa, true);
   assert.equal(staffCtxAfterReset?.totpEnrolled, false);
 
   const vendorUserId = staffUserId;

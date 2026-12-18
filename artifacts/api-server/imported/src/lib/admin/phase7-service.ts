@@ -1223,10 +1223,6 @@ export function promoteMaturedEscrowEntriesBatch(
   success: boolean;
   errorBn?: string;
   batch?: EscrowMaturityBatchRecord;
-  /** Locked source entries considered by this run that were not (yet) eligible to unlock. */
-  skippedLockedCount?: number;
-  /** Eligible entries whose GL journal could not be posted (funds stay locked). */
-  blockedJournals?: number;
 } {
   if (ctx.roleSlug !== 'super_admin') {
     return {
@@ -1266,11 +1262,9 @@ export function promoteMaturedEscrowEntriesBatch(
     group.push(entry);
     lockedByOrder.set(key, group);
   }
-  let candidateLockedCount = 0;
   const eligibleLocked = [...lockedByOrder.values()].flatMap((group) => {
     const sources = group.filter((e) => e.entryType === 'EARNING_LOCKED' && e.amountPoisha > 0 &&
       !maturedSourceIds.has(`vle-mat-${e.id}`) && !maturedSourceIds.has(`vle-mat-offset-${e.id}`));
-    candidateLockedCount += sources.length;
     if (sources.length !== 1) return []; // Ambiguous historical lots need reconciliation.
     const source = sources[0]!;
     const orderNo = source.orderNo!;
@@ -1309,7 +1303,7 @@ export function promoteMaturedEscrowEntriesBatch(
   if (earlyRelease && (eligibleLocked.length !== 1 || eligibleLocked[0]?.amountPoisha !== earlyRelease.expectedAmountPoisha)) {
     return { success: false, errorBn: 'হিসাব বদলেছে অথবা অর্ডার ছাড়ের যোগ্য নয়। ডেলিভারি, আদায়, রিটার্ন ও লেজার মিলিয়ে আবার চেষ্টা করুন।' };
   }
-  if (earlyRelease && ctx.require2fa) {
+  if (earlyRelease && (ctx.require2fa || ctx.totpEnrolled)) {
     const code = earlyRelease.totpCode ?? '';
     if (!ctx.totpEnrolled || !/^\d{6}$/.test(code) || !verifyAdminActorTotp(ctx.userId, code, { enforceReplayGuard: true }).valid) {
       return { success: false, errorBn: 'আগাম ছাড়ের জন্য নতুন ৬-সংখ্যার অথেন্টিকেটর কোড দিন।' };
@@ -1365,7 +1359,6 @@ export function promoteMaturedEscrowEntriesBatch(
 
   if (promotedEntriesCount > 0) writePhase4BStore(p4b);
 
-  const skippedLockedCount = Math.max(0, candidateLockedCount - promotedEntriesCount);
   const batch: EscrowMaturityBatchRecord = {
     batchId: `MAT-${crypto.randomUUID()}`,
     promotedEntriesCount,
@@ -1376,10 +1369,7 @@ export function promoteMaturedEscrowEntriesBatch(
     summaryBn: (promotedEntriesCount > 0
       ? `${promotedEntriesCount}টি লকড এসক্রো এন্ট্রি (মোট ৳${(totalPromotedPoisha / 100).toFixed(2)}) উত্তোলনযোগ্য হয়েছে। টাকা পাঠানো হয়নি।`
       : 'এই মুহূর্তে কোনো লকড এসক্রো এন্ট্রি উত্তোলনযোগ্য হয়নি।') +
-      (blockedJournals > 0 ? ` ${blockedJournals}টি জার্নাল পোস্ট করা যায়নি; সংশ্লিষ্ট অর্থ লকড আছে।` : '') +
-      (skippedLockedCount > 0 && !earlyRelease
-        ? ` ${skippedLockedCount}টি লকড এন্ট্রি এখনো ছাড়ের যোগ্য হয়নি — হোল্ডের মেয়াদ, ডেলিভারি, টাকা আদায় (remittance) ও রিটার্ন যাচাই বাকি আছে; সময়সূচী নিচের লকড সেকশনে দেখুন।`
-        : ''),
+      (blockedJournals > 0 ? ` ${blockedJournals}টি জার্নাল পোস্ট করা যায়নি; সংশ্লিষ্ট অর্থ লকড আছে।` : ''),
   };
 
   store.maturityBatches.unshift(batch);
@@ -1401,7 +1391,7 @@ export function promoteMaturedEscrowEntriesBatch(
   });
   writeAdminStore(adminStore);
 
-  return { success: true, batch, skippedLockedCount, blockedJournals };
+  return { success: true, batch };
 }
 
 // ============================================================================

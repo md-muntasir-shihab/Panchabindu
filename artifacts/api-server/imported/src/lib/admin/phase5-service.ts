@@ -670,7 +670,7 @@ export function runPhase5PreLaunchAudit(
     vendorId: null,
     mustChangePassword: false,
     totpEnrolled: true,
-    require2fa: false,
+    require2fa: true,
     maxDiscountBp: 5000,
     maskCustomerPiiForVendor: false,
   };
