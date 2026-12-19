@@ -161,6 +161,22 @@ export function generateUniqueTotpSecret(): string {
 }
 
 /**
+ * Checks whether a candidate string is a valid non-empty RFC 4648 Base32 TOTP secret.
+ */
+export function isValidTotpBase32Secret(secret: string | null | undefined): boolean {
+  const clean = (secret ?? '').trim().replace(/\s+/g, '').replace(/=+$/, '').toUpperCase();
+  if (clean.length < 16 || !/^[A-Z2-7]+$/.test(clean)) {
+    return false;
+  }
+  try {
+    const parsed = OTPAuth.Secret.fromBase32(clean);
+    return parsed.bytes.byteLength >= 10;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Generates a deterministic but unique Base32 secret per seeded user ID so each
  * seeded account has its own distinct TOTP secret (never shared across users).
  */
@@ -247,7 +263,8 @@ export function verifyTotpWithReplayGuard(params: {
   reasonBn?: string;
 } {
   const rawToken = (params.token ?? '').trim();
-  if (!rawToken) {
+  const compactToken = rawToken.replace(/\s+/g, '');
+  if (!compactToken) {
     return {
       valid: false,
       reasonBn: '৬ সংখ্যার Google Authenticator TOTP কোড আবশ্যক।',
@@ -280,7 +297,7 @@ export function verifyTotpWithReplayGuard(params: {
     }
   }
 
-  if (!/^\d{6}$/.test(rawToken)) {
+  if (!/^\d{6}$/.test(compactToken)) {
     return {
       valid: false,
       reasonBn: 'সঠিক ৬ সংখ্যার সংখ্যাসূচক TOTP কোড দিন।',
@@ -298,7 +315,7 @@ export function verifyTotpWithReplayGuard(params: {
     });
 
     const delta = totp.validate({
-      token: rawToken,
+      token: compactToken,
       timestamp: nowMs,
       window: 1,
     });
@@ -1580,12 +1597,13 @@ export function adminUpdateCustomerIdentity(input: {
   customerId: string;
   fullName?: string;
   phone?: string;
+  email?: string | null;
 }): {
   success: boolean;
   code?: string;
   errorBn?: string;
   conflictingCustomerPublicId?: string;
-  before?: { fullName: string; phone: string };
+  before?: { fullName: string; phone: string; email: string | null };
   after?: SanitizedCustomerPrincipalDTO;
 } {
   const store = readSessionStore();
@@ -1595,7 +1613,11 @@ export function adminUpdateCustomerIdentity(input: {
   if (!target) {
     return { success: false, code: 'NOT_FOUND', errorBn: 'গ্রাহক অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।' };
   }
-  const before = { fullName: target.fullName ?? '', phone: target.phone };
+  const before = {
+    fullName: target.fullName ?? '',
+    phone: target.phone,
+    email: target.email ?? null,
+  };
 
   let nextName = target.fullName ?? '';
   if (input.fullName !== undefined) {
@@ -1626,10 +1648,36 @@ export function adminUpdateCustomerIdentity(input: {
     nextPhone = cleanPhone;
   }
 
+  let nextEmail: string | null = target.email ?? null;
+  if (input.email !== undefined) {
+    const rawEmail = input.email === null ? '' : input.email.trim();
+    if (!rawEmail) {
+      nextEmail = null;
+    } else {
+      const cleanEmail = normalizeEmail(rawEmail);
+      if (!cleanEmail) {
+        return { success: false, code: 'INVALID_EMAIL', errorBn: 'সঠিক ইমেইল ঠিকানা দিন।' };
+      }
+      const emailConflict = store.customerPrincipals.find(
+        (p) => p.customerId !== target.customerId && p.email && normalizeEmail(p.email) === cleanEmail,
+      );
+      if (emailConflict) {
+        return {
+          success: false,
+          code: 'EMAIL_CONFLICT',
+          conflictingCustomerPublicId: emailConflict.customerPublicId ?? emailConflict.customerId,
+          errorBn: `এই ইমেইল ঠিকানাটি ইতিমধ্যে অন্য একটি অ্যাকাউন্টে (${emailConflict.customerPublicId}) নিবন্ধিত আছে।`,
+        };
+      }
+      nextEmail = cleanEmail;
+    }
+  }
+
   const nowIso = new Date().toISOString();
   const phoneChanged = nextPhone !== target.phone;
   target.fullName = nextName;
   target.phone = nextPhone;
+  target.email = nextEmail;
   if (phoneChanged) {
     target.lastPhoneChangedAt = nowIso;
     target.phoneConfirmationStatus = 'VERIFIED';
@@ -1646,6 +1694,97 @@ export function adminUpdateCustomerIdentity(input: {
     success: true,
     before,
     after: sanitizeCustomerPrincipal(target),
+  };
+}
+
+export function adminCreateCustomerFromGuest(input: {
+  fullName: string;
+  phone: string;
+  email?: string | null;
+  temporaryPassword?: string;
+}): {
+  success: boolean;
+  code?: string;
+  errorBn?: string;
+  conflictingCustomerPublicId?: string;
+  customer?: SanitizedCustomerPrincipalDTO;
+  oneTimeTemporaryPassword?: string;
+} {
+  const cleanName = (input.fullName ?? '').trim().replace(/\s+/g, ' ');
+  if (cleanName.length < 2 || cleanName.length > 120) {
+    return { success: false, code: 'INVALID_NAME', errorBn: 'সঠিক পূর্ণ নাম দিন (কমপক্ষে ২ অক্ষর)।' };
+  }
+  const cleanPhone = normalizePhone(input.phone);
+  if (!cleanPhone) {
+    return { success: false, code: 'INVALID_PHONE', errorBn: 'সঠিক ১১ সংখ্যার মোবাইল নম্বর দিন।' };
+  }
+  const rawEmail = input.email == null ? '' : String(input.email).trim();
+  const cleanEmail = rawEmail ? normalizeEmail(rawEmail) : null;
+  if (rawEmail && !cleanEmail) {
+    return { success: false, code: 'INVALID_EMAIL', errorBn: 'সঠিক ইমেইল ঠিকানা দিন।' };
+  }
+
+  const store = readSessionStore();
+  const phoneConflict = store.customerPrincipals.find((p) => p.phone === cleanPhone);
+  if (phoneConflict) {
+    return {
+      success: false,
+      code: 'PHONE_CONFLICT',
+      conflictingCustomerPublicId: phoneConflict.customerPublicId ?? phoneConflict.customerId,
+      errorBn: `এই মোবাইল নম্বরটি ইতিমধ্যে অন্য একটি অ্যাকাউন্টে (${phoneConflict.customerPublicId}) নিবন্ধিত আছে।`,
+    };
+  }
+  if (cleanEmail) {
+    const emailConflict = store.customerPrincipals.find(
+      (p) => p.email && normalizeEmail(p.email) === cleanEmail,
+    );
+    if (emailConflict) {
+      return {
+        success: false,
+        code: 'EMAIL_CONFLICT',
+        conflictingCustomerPublicId: emailConflict.customerPublicId ?? emailConflict.customerId,
+        errorBn: `এই ইমেইল ঠিকানাটি ইতিমধ্যে অন্য একটি অ্যাকাউন্টে (${emailConflict.customerPublicId}) নিবন্ধিত আছে।`,
+      };
+    }
+  }
+
+  const rawTempPass = input.temporaryPassword?.trim();
+  if (rawTempPass && (rawTempPass.length < 8 || rawTempPass.length > 128)) {
+    return {
+      success: false,
+      code: 'INVALID_PASSWORD',
+      errorBn: 'অস্থায়ী পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।',
+    };
+  }
+  const oneTimeTemporaryPassword =
+    rawTempPass || `Pb#${crypto.randomBytes(6).toString('base64url')}`;
+  const nowIso = new Date().toISOString();
+  const customerId = `cust_${crypto.randomUUID()}`;
+  const customerPublicId = allocateCustomerPublicId(store);
+
+  const created: CustomerPrincipal = {
+    customerId,
+    customerPublicId,
+    fullName: cleanName,
+    phone: cleanPhone,
+    email: cleanEmail,
+    phoneConfirmationStatus: 'VERIFIED',
+    authMethod: 'password',
+    passwordHash: hashPassword(oneTimeTemporaryPassword),
+    isActive: true,
+    accountStatus: 'active',
+    mustChangePassword: true,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    lastPhoneChangedAt: null,
+  };
+  store.customerPrincipals.push(created);
+  writeSessionStore(store);
+
+  return {
+    success: true,
+    customer: sanitizeCustomerPrincipal(created),
+    oneTimeTemporaryPassword,
   };
 }
 
@@ -2269,13 +2408,55 @@ export function verifyOriginAndCsrf(
   const origin = req.headers.get('origin');
   try {
     const configured = process.env.APP_URL?.trim();
-    // Next may reconstruct req.url using an internal host. Production must pin the
-    // public target origin in server configuration, never a forwarded request header.
-    if (!configured && process.env.NODE_ENV === 'production') return { ok: false, errorBn: 'APP_URL কনফিগার করা প্রয়োজন।' };
-    const target = new URL(configured || req.url);
-    if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password ||
-        (configured && (target.pathname !== '/' || target.search || target.hash)) ||
-        !origin || origin === 'null' || new URL(origin).origin !== target.origin || req.headers.get('sec-fetch-site') === 'cross-site') {
+    const extraRaw = process.env.CORS_ALLOWED_ORIGINS?.trim() || '';
+    const allowedOrigins = new Set<string>();
+    const addStrictOrigin = (raw: string, requireRootPath: boolean) => {
+      const value = raw.trim();
+      if (!value || value === '*') return false;
+      const parsed = new URL(value);
+      if (
+        !['http:', 'https:'].includes(parsed.protocol) ||
+        parsed.username ||
+        parsed.password ||
+        (requireRootPath && (parsed.pathname !== '/' || parsed.search || parsed.hash))
+      ) {
+        return false;
+      }
+      allowedOrigins.add(parsed.origin);
+      return true;
+    };
+
+    // Next/Express may reconstruct req.url using an internal host. Production must pin
+    // allowed public origins in server configuration, never a forwarded request header.
+    if (!configured && !extraRaw && process.env.NODE_ENV === 'production') {
+      return { ok: false, errorBn: 'APP_URL কনফিগার করা প্রয়োজন।' };
+    }
+    if (configured) {
+      if (!addStrictOrigin(configured, true)) {
+        return { ok: false, errorBn: 'ক্রস-অরিজিন (CSRF) অনুরোধ প্রত্যাখ্যান করা হয়েছে।' };
+      }
+    }
+    for (const item of extraRaw.split(',')) {
+      const trimmed = item.trim();
+      if (!trimmed) continue;
+      try {
+        addStrictOrigin(trimmed, true);
+      } catch {
+        // Ignore malformed optional allowlist entries rather than failing closed on valid APP_URL.
+      }
+    }
+    if (!configured && allowedOrigins.size === 0) {
+      if (!addStrictOrigin(req.url, false)) {
+        return { ok: false, errorBn: 'ক্রস-অরিজিন (CSRF) অনুরোধ প্রত্যাখ্যান করা হয়েছে।' };
+      }
+    }
+    if (
+      allowedOrigins.size === 0 ||
+      !origin ||
+      origin === 'null' ||
+      req.headers.get('sec-fetch-site') === 'cross-site' ||
+      !allowedOrigins.has(new URL(origin).origin)
+    ) {
       return { ok: false, errorBn: 'ক্রস-অরিজিন (CSRF) অনুরোধ প্রত্যাখ্যান করা হয়েছে।' };
     }
   } catch {

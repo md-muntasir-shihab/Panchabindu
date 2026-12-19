@@ -64,6 +64,7 @@ import {
   generateUniqueTotpSecret,
   hashPassword,
   isAuthBypassEnabled,
+  isValidTotpBase32Secret,
   revokeAllUserSessions,
   verifyPassword,
   verifyTotpWithReplayGuard,
@@ -204,13 +205,43 @@ export function authenticateAdminUser(input: {
     return { success: false, errorBn: 'টেম্পোরারি পাসওয়ার্ডের মেয়াদ শেষ। অ্যাডমিনের সঙ্গে যোগাযোগ করুন।' };
   }
 
-  const base32Secret = decryptSecretAtRest(user.totpSecretEncrypted);
-
   const require2fa = user.require2fa;
+  let base32Secret = '';
+  let totpSecretHealed = false;
+  if (require2fa) {
+    try {
+      const decrypted = user.totpSecretEncrypted
+        ? decryptSecretAtRest(user.totpSecretEncrypted)
+        : '';
+      if (isValidTotpBase32Secret(decrypted)) {
+        base32Secret = decrypted;
+      }
+    } catch {
+      base32Secret = '';
+    }
+    if (!base32Secret && !user.totpEnrolled) {
+      base32Secret = generateUniqueTotpSecret();
+      user.totpSecretEncrypted = encryptSecretAtRest(base32Secret);
+      user.lastUsedTotpStep = null;
+      totpSecretHealed = true;
+    }
+  }
 
   // Change temporary passwords at first login; enroll TOTP only when required.
   if (user.mustChangePassword || (user.require2fa && !user.totpEnrolled)) {
     user.failedLoginAttempts = 0;
+    if (totpSecretHealed) {
+      appendImmutableAuditLog(store, {
+        actorUserId: user.userId,
+        actorUsername: user.username,
+        actorRole: user.roleSlug,
+        actionCode: 'TOTP_SECRET_AUTO_HEALED',
+        targetType: 'user',
+        targetId: user.userId,
+        summaryBn: `${user.username}-এর অবৈধ বা ক্ষতিগ্রস্ত অ-এনরোলড TOTP সিক্রেট স্বয়ংক্রিয়ভাবে নতুন Base32 সিক্রেট দিয়ে মেরামত করা হয়েছে।`,
+        metadata: {},
+      });
+    }
     writeAdminStore(store);
     return {
       success: true,
@@ -224,6 +255,12 @@ export function authenticateAdminUser(input: {
 
   // Verify RFC 6238 TOTP 2FA if enrolled & required
   if (require2fa && user.totpEnrolled) {
+    if (!base32Secret) {
+      return {
+        success: false,
+        errorBn: 'এই অ্যাকাউন্টের 2FA সিক্রেট পড়তে সমস্যা হচ্ছে। সুপার অ্যাডমিনের মাধ্যমে 2FA রিসেট করুন।',
+      };
+    }
     const totpCheck = verifyTotpWithReplayGuard({
       base32Secret,
       token: input.totpCode ?? '',
@@ -324,7 +361,25 @@ export function completeFirstLoginGate(input: {
     }
   }
 
-  const base32Secret = require2fa ? decryptSecretAtRest(user.totpSecretEncrypted) : null;
+  let base32Secret: string | null = null;
+  if (require2fa) {
+    try {
+      const decrypted = user.totpSecretEncrypted
+        ? decryptSecretAtRest(user.totpSecretEncrypted)
+        : '';
+      if (isValidTotpBase32Secret(decrypted)) {
+        base32Secret = decrypted;
+      }
+    } catch {
+      base32Secret = null;
+    }
+    if (!base32Secret) {
+      return {
+        success: false,
+        errorBn: 'এই অ্যাকাউন্টের 2FA সিক্রেট পড়তে সমস্যা হচ্ছে। অনুগ্রহ করে আবার লগইন করে নতুন QR স্ক্যান করুন বা অ্যাডমিনের মাধ্যমে রিসেট করুন।',
+      };
+    }
+  }
   const totpCheck = require2fa
     ? verifyTotpWithReplayGuard({
         base32Secret: base32Secret!,
@@ -2733,11 +2788,13 @@ export function updateOrderCourierMeta(
   // Sync updated geo defaults to customer profile if customerId is attached
   if (ord.customerId) {
     erpState.customerProfiles = erpState.customerProfiles ?? {};
+    const existingProfile = erpState.customerProfiles[ord.customerId];
     erpState.customerProfiles[ord.customerId] = {
+      ...existingProfile,
       customerId: ord.customerId,
       fullName: ord.customerName,
       phone: ord.customerPhone,
-      email: ord.customerEmail ?? null,
+      email: ord.customerEmail ?? existingProfile?.email ?? null,
       districtId: ord.districtId,
       upazilaId: ord.upazilaId,
       postCode: ord.postCode,
@@ -2746,6 +2803,8 @@ export function updateOrderCourierMeta(
       recipientArea: ord.recipientArea,
       streetAddress: ord.streetAddress,
       landmark: ord.landmark,
+      savedAddresses: existingProfile?.savedAddresses,
+      previousPhones: existingProfile?.previousPhones,
       updatedAt: new Date().toISOString(),
     };
   }
@@ -2951,7 +3010,7 @@ export function createAdminUserBySuperAdmin(
     return {
       success: false,
       errorBn:
-        'অনুমোদিত ৪টি সিস্টেম রোল (super_admin, vendor, marketing_manager, packaging_manager) ব্যতীত অন্য কোনো রোল অনুমোদিত নয়।',
+        'অনুমোদিত ৮টি সিস্টেম রোল ব্যতীত অন্য কোনো রোল অনুমোদিত নয়।',
     };
   }
 
@@ -3086,6 +3145,7 @@ export function updateAdminUserBySuperAdmin(
   ctx: ActorSecurityContext,
   input: {
     targetUserId: string;
+    username?: string;
     email?: string;
     phone?: string | null;
     displayNameBn?: string;
@@ -3119,7 +3179,7 @@ export function updateAdminUserBySuperAdmin(
   if (input.roleSlug !== undefined && !APPROVED_SYSTEM_ROLES.includes(input.roleSlug)) {
     return {
       success: false,
-      errorBn: 'অনুমোদিত ৪টি সিস্টেম রোল ব্যতীত অন্য কোনো রোল অনুমোদিত নয়।',
+      errorBn: 'অনুমোদিত ৮টি সিস্টেম রোল ব্যতীত অন্য কোনো রোল অনুমোদিত নয়।',
     };
   }
 
@@ -3153,6 +3213,25 @@ export function updateAdminUserBySuperAdmin(
         success: false,
         errorBn: 'সিস্টেমে অন্তত একজন সক্রিয় সুপার অ্যাডমিন থাকতে হবে।',
       };
+    }
+  }
+
+  let usernameChanged = false;
+  if (input.username !== undefined) {
+    const cleanUsername = input.username.trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,40}$/.test(cleanUsername)) {
+      return {
+        success: false,
+        errorBn: 'ইউজারনেম ৩ থেকে ৪০ অক্ষরের হতে হবে (শুধু ইংরেজি ছোট হাতের অক্ষর, সংখ্যা ও _)।',
+      };
+    }
+    if (store.users.some((u) => u.userId !== target.userId && u.username.toLowerCase() === cleanUsername)) {
+      return { success: false, errorBn: 'এই ইউজারনেমটি ইতিমধ্যে অন্য ইউজারের জন্য ব্যবহৃত হচ্ছে।' };
+    }
+    if (target.username !== cleanUsername) {
+      target.username = cleanUsername;
+      target.internalEmailAlias = `${cleanUsername}@internal.bongoconsign.local`;
+      usernameChanged = true;
     }
   }
 
@@ -3201,9 +3280,17 @@ export function updateAdminUserBySuperAdmin(
     }
   }
 
-  const roleChanged = target.roleSlug !== nextRole;
+  const previousRoleSlug = target.roleSlug;
+  const roleChanged = previousRoleSlug !== nextRole;
   const deactivated = target.isActive && !nextIsActive;
   const require2faNewlyEnforced = input.require2fa === true && !target.require2fa && !target.totpEnrolled;
+
+  if ((previousRoleSlug === 'vendor' || nextRole === 'vendor') && input.require2fa === false) {
+    return {
+      success: false,
+      errorBn: 'ভেন্ডর অ্যাকাউন্টের জন্য 2FA বাধ্যতামূলক — এটি বন্ধ করা যাবে না।',
+    };
+  }
 
   target.roleSlug = nextRole;
   target.vendorId = nextVendorId ?? null;
@@ -3217,19 +3304,13 @@ export function updateAdminUserBySuperAdmin(
   } else if (roleChanged) {
     target.maskCustomerPiiForVendor = nextRole === 'vendor';
   }
-  if ((target.roleSlug === 'vendor' || nextRole === 'vendor') && input.require2fa === false) {
-    return {
-      success: false,
-      errorBn: 'ভেন্ডর অ্যাকাউন্টের জন্য 2FA বাধ্যতামূলক — এটি বন্ধ করা যাবে না।',
-    };
-  }
   if (input.require2fa !== undefined) {
     target.require2fa = input.require2fa;
     if (!input.require2fa) {
       target.pendingTotpSecretEncrypted = null;
       target.pendingTotpExpiresAt = null;
     }
-  } else if (nextRole === 'vendor' && target.roleSlug !== 'vendor') {
+  } else if (nextRole === 'vendor' && previousRoleSlug !== 'vendor') {
     target.require2fa = true;
   }
   if (input.unlockAccount) {
@@ -3238,7 +3319,7 @@ export function updateAdminUserBySuperAdmin(
     // Login lockout and password expiry are independent controls.
   }
 
-  if (roleChanged || deactivated || require2faNewlyEnforced) {
+  if (usernameChanged || roleChanged || deactivated || require2faNewlyEnforced) {
     revokeAllUserSessions(target.userId);
   }
 
@@ -3616,7 +3697,7 @@ export function upsertCustomRolePermissionMatrix(
     return {
       success: false,
       errorBn:
-        'অনুমোদিত ৪টি সিস্টেম রোল (super_admin, vendor, marketing_manager, packaging_manager) ব্যতীত নতুন কোনো ৫ম রোল তৈরি নিষিদ্ধ।',
+        'অনুমোদিত ৮টি সিস্টেম রোল ব্যতীত নতুন কোনো অনুমোদিত নয় এমন রোল তৈরি নিষিদ্ধ।',
     };
   }
 

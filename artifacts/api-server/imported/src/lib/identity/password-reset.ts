@@ -105,9 +105,16 @@ export async function requestPasswordReset(
   if (!target) return { success: true, messageBn: RESET_REQUEST_MESSAGE_BN, delivered: false };
 
   const mailboxReady = await gateway.ensureMailbox(email);
-  if (!mailboxReady) return { success: true, messageBn: RESET_REQUEST_MESSAGE_BN, delivered: false };
+  if (!mailboxReady) {
+    console.error('[password-reset] MAILBOX_NOT_READY');
+    return { success: true, messageBn: RESET_REQUEST_MESSAGE_BN, delivered: false };
+  }
 
-  const sent = await gateway.sendRecoveryEmail(email, buildRecoveryRedirect(scope, deps.appUrl));
+  const redirectTo = buildRecoveryRedirect(scope, deps.appUrl);
+  const sent = await gateway.sendRecoveryEmail(email, redirectTo);
+  if (!sent.ok) {
+    console.error('[password-reset] EMAIL_SEND_FAILED:', String(sent.error ?? 'unknown').slice(0, 120));
+  }
   return { success: true, messageBn: RESET_REQUEST_MESSAGE_BN, delivered: sent.ok };
 }
 

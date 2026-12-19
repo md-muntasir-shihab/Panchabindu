@@ -3072,6 +3072,7 @@ export function syncCustomerIdentityInStore(input: {
   customerPublicId: string;
   fullName: string;
   phone: string;
+  email?: string | null;
 }): void {
   const state = readErpState();
   state.customerProfiles = state.customerProfiles ?? {};
@@ -3081,6 +3082,9 @@ export function syncCustomerIdentityInStore(input: {
     existing.customerPublicId = input.customerPublicId;
     existing.fullName = input.fullName;
     existing.phone = input.phone;
+    if (input.email !== undefined) {
+      existing.email = input.email;
+    }
     existing.updatedAt = nowIso;
   }
   for (const order of state.orders) {

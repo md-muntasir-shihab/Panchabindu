@@ -1,6 +1,7 @@
 // Server-side Admin Customer Identity, OTP-Verified Edits, Return Override,
 // Refund/Courier-Deduction Settlement, Return Window Policy & Review Moderation.
 import {
+  adminCreateCustomerFromGuest,
   adminDisableCustomerMfa,
   adminResetCustomerPassword,
   adminSetCustomerAccountStatus,
@@ -28,9 +29,20 @@ import {
 import crypto from 'node:crypto';
 import { getDistrictById, getUpazilaById } from '../geo/bd-geocode';
 import { isValidBdPostCode, resolveGeoCourierDefaults } from '../geo/bd-courier-geo';
-import { normalizePhone } from '../identity/contact';
+import { normalizeEmail, normalizePhone } from '../identity/contact';
 import type { ActorSecurityContext, SystemRoleSlug } from '../../types/permissions';
-import type { CustomerAddressType, CustomerSavedAddress } from '../../types/domain';
+import type { CustomerAddressType, CustomerDefaultProfileRecord, CustomerSavedAddress } from '../../types/domain';
+
+export interface AdminGuestCustomerProfileDTO {
+  profileKey: string;
+  phone: string;
+  previousPhones: string[];
+  fullName: string;
+  email: string | null;
+  alternatePhone: string | null;
+  savedAddresses: CustomerSavedAddress[];
+  updatedAt: string;
+}
 
 export interface AdminCustomerAccountSummaryDTO {
   customerId: string;
@@ -141,11 +153,140 @@ export function listAdminCustomerAccounts(
   });
 }
 
+const GUEST_PROFILE_PREFIX = 'guest:';
+
+function guestProfileKeyForPhone(cleanPhone: string): string {
+  return `${GUEST_PROFILE_PREFIX}${cleanPhone}`;
+}
+
+function normalizeSavedAddressList(
+  profile: CustomerDefaultProfileRecord | undefined,
+  fallbackCreatedAt: string,
+): CustomerSavedAddress[] {
+  const rawSaved = [...(profile?.savedAddresses ?? [])];
+  if (profile?.streetAddress && !rawSaved.some((a) => a.isDefault)) {
+    rawSaved.unshift({
+      id: 'addr-default',
+      addressType: 'home',
+      label: 'মূল ঠিকানা',
+      divisionId: profile.divisionId,
+      districtId: profile.districtId,
+      upazilaId: profile.upazilaId,
+      postCode: profile.postCode,
+      postOffice: profile.postOffice,
+      recipientCity: profile.recipientCity,
+      recipientZone: profile.recipientZone,
+      recipientArea: profile.recipientArea,
+      streetAddress: profile.streetAddress,
+      landmark: profile.landmark,
+      isDefault: true,
+      createdAt: profile.updatedAt || fallbackCreatedAt,
+      updatedAt: profile.updatedAt || fallbackCreatedAt,
+    });
+  }
+  rawSaved.sort((a, b) => (a.isDefault === b.isDefault ? 0 : a.isDefault ? -1 : 1));
+  return rawSaved;
+}
+
+export function listAdminGuestCustomerProfiles(
+  ctx: ActorSecurityContext | null,
+): AdminGuestCustomerProfileDTO[] {
+  if (!ctx || !CUSTOMER_DOSSIER_VIEW_ROLES.has(ctx.roleSlug)) return [];
+  const erpState = readErpState();
+  const profiles = erpState.customerProfiles ?? {};
+  const registeredIds = new Set(listCustomerPrincipals().map((p) => p.customerId));
+  const out: AdminGuestCustomerProfileDTO[] = [];
+  for (const [key, profile] of Object.entries(profiles)) {
+    if (!key.startsWith(GUEST_PROFILE_PREFIX) && registeredIds.has(key)) continue;
+    if (!key.startsWith(GUEST_PROFILE_PREFIX)) continue;
+    const cleanPhone = normalizePhone(profile.phone);
+    if (!cleanPhone) continue;
+    out.push({
+      profileKey: key,
+      phone: cleanPhone,
+      previousPhones: Array.isArray(profile.previousPhones) ? profile.previousPhones : [],
+      fullName: profile.fullName ?? '',
+      email: profile.email ?? null,
+      alternatePhone: profile.alternatePhone ?? null,
+      savedAddresses: normalizeSavedAddressList(profile, profile.updatedAt || new Date(0).toISOString()),
+      updatedAt: profile.updatedAt || new Date(0).toISOString(),
+    });
+  }
+  return out;
+}
+
+function resolveAddressTargetProfile(input: {
+  customerId?: string;
+  customerPublicId?: string;
+  guestPhone?: string;
+}): {
+  ok: true;
+  isGuest: boolean;
+  profileKey: string;
+  auditTargetId: string;
+  displayName: string;
+  phone: string;
+  email: string | null;
+  customerId?: string;
+  customerPublicId?: string;
+  fallbackCreatedAt: string;
+} | {
+  ok: false;
+  statusCode: number;
+  code: string;
+  errorBn: string;
+} {
+  const lookupKey = (input.customerId || input.customerPublicId || '').trim();
+  if (lookupKey) {
+    const target = getCustomerPrincipalById(lookupKey);
+    if (!target) {
+      return {
+        ok: false,
+        statusCode: 404,
+        code: 'NOT_FOUND',
+        errorBn: 'গ্রাহক অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।',
+      };
+    }
+    return {
+      ok: true,
+      isGuest: false,
+      profileKey: target.customerId,
+      auditTargetId: target.customerPublicId,
+      displayName: target.fullName,
+      phone: target.phone,
+      email: target.email,
+      customerId: target.customerId,
+      customerPublicId: target.customerPublicId,
+      fallbackCreatedAt: target.createdAt,
+    };
+  }
+  const cleanGuestPhone = normalizePhone(input.guestPhone ?? '');
+  if (!cleanGuestPhone) {
+    return {
+      ok: false,
+      statusCode: 400,
+      code: 'INVALID_PHONE',
+      errorBn: 'সঠিক গ্রাহক অ্যাকাউন্ট বা ১১ সংখ্যার গেস্ট মোবাইল নম্বর দিন।',
+    };
+  }
+  return {
+    ok: true,
+    isGuest: true,
+    profileKey: guestProfileKeyForPhone(cleanGuestPhone),
+    auditTargetId: `GUEST-${cleanGuestPhone}`,
+    displayName: '',
+    phone: cleanGuestPhone,
+    email: null,
+    fallbackCreatedAt: new Date().toISOString(),
+  };
+}
+
 export function adminUpsertCustomerAddressWithAudit(
   ctx: ActorSecurityContext,
   input: {
     customerId?: string;
     customerPublicId?: string;
+    guestPhone?: string;
     address: {
       id?: string;
       addressType: CustomerAddressType;
@@ -191,14 +332,13 @@ export function adminUpsertCustomerAddressWithAudit(
       errorBn: 'ঠিকানা পরিবর্তনের স্পষ্ট কারণ লিখুন (কমপক্ষে ৩ অক্ষর)।',
     };
   }
-  const lookupKey = (input.customerId || input.customerPublicId || '').trim();
-  const target = lookupKey ? getCustomerPrincipalById(lookupKey) : null;
-  if (!target) {
+  const resolved = resolveAddressTargetProfile(input);
+  if (!resolved.ok) {
     return {
       success: false,
-      statusCode: 404,
-      code: 'NOT_FOUND',
-      errorBn: 'গ্রাহক অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।',
+      statusCode: resolved.statusCode,
+      code: resolved.code,
+      errorBn: resolved.errorBn,
     };
   }
 
@@ -243,29 +383,12 @@ export function adminUpsertCustomerAddressWithAudit(
 
   const erpState = readErpState();
   erpState.customerProfiles = erpState.customerProfiles ?? {};
-  const existingProfile = erpState.customerProfiles[target.customerId];
+  const existingProfile = erpState.customerProfiles[resolved.profileKey];
   const nowIso = new Date().toISOString();
-  const list: CustomerSavedAddress[] = [...(existingProfile?.savedAddresses ?? [])];
-  if (existingProfile?.streetAddress && !list.some((a) => a.isDefault)) {
-    list.unshift({
-      id: 'addr-default',
-      addressType: 'home',
-      label: 'মূল ঠিকানা',
-      divisionId: existingProfile.divisionId,
-      districtId: existingProfile.districtId,
-      upazilaId: existingProfile.upazilaId,
-      postCode: existingProfile.postCode,
-      postOffice: existingProfile.postOffice,
-      recipientCity: existingProfile.recipientCity,
-      recipientZone: existingProfile.recipientZone,
-      recipientArea: existingProfile.recipientArea,
-      streetAddress: existingProfile.streetAddress,
-      landmark: existingProfile.landmark,
-      isDefault: true,
-      createdAt: existingProfile.updatedAt || target.createdAt,
-      updatedAt: existingProfile.updatedAt || target.updatedAt,
-    });
-  }
+  const list: CustomerSavedAddress[] = normalizeSavedAddressList(
+    existingProfile,
+    resolved.fallbackCreatedAt,
+  );
 
   const existingIdx = addrInput.id ? list.findIndex((a) => a.id === addrInput.id) : -1;
   const shouldBeDefault =
@@ -327,12 +450,13 @@ export function adminUpsertCustomerAddressWithAudit(
 
   list.sort((a, b) => (a.isDefault === b.isDefault ? 0 : a.isDefault ? -1 : 1));
   const defaultEntry = list.find((a) => a.isDefault) ?? list[0];
-  erpState.customerProfiles[target.customerId] = {
-    customerId: target.customerId,
-    customerPublicId: target.customerPublicId,
-    fullName: target.fullName,
-    phone: target.phone,
-    email: target.email,
+  erpState.customerProfiles[resolved.profileKey] = {
+    ...existingProfile,
+    customerId: resolved.customerId ?? resolved.profileKey,
+    customerPublicId: resolved.customerPublicId,
+    fullName: resolved.isGuest ? existingProfile?.fullName ?? '' : resolved.displayName,
+    phone: resolved.phone,
+    email: resolved.isGuest ? existingProfile?.email ?? null : resolved.email,
     divisionId: defaultEntry.divisionId,
     districtId: defaultEntry.districtId,
     upazilaId: defaultEntry.upazilaId,
@@ -344,6 +468,7 @@ export function adminUpsertCustomerAddressWithAudit(
     streetAddress: defaultEntry.streetAddress,
     landmark: defaultEntry.landmark ?? '',
     savedAddresses: list,
+    previousPhones: existingProfile?.previousPhones,
     updatedAt: nowIso,
   };
   writeErpState(erpState);
@@ -355,11 +480,13 @@ export function adminUpsertCustomerAddressWithAudit(
     actorRole: ctx.roleSlug,
     actionCode: 'ADMIN_CUSTOMER_ADDRESS_UPSERTED',
     targetType: 'customer',
-    targetId: target.customerPublicId,
-    summaryBn: `গ্রাহক ${target.customerPublicId}-এর ${record.isDefault ? 'ডিফল্ট' : 'অতিরিক্ত'} ঠিকানা "${record.label}" ${existingIdx >= 0 ? 'আপডেট' : 'যুক্ত'} করা হয়েছে (পূর্বের অর্ডার অপরিবর্তিত)। কারণ: ${cleanReason}`,
+    targetId: resolved.auditTargetId,
+    summaryBn: `${resolved.isGuest ? 'গেস্ট গ্রাহক' : 'গ্রাহক'} ${resolved.auditTargetId}-এর ${record.isDefault ? 'ডিফল্ট' : 'অতিরিক্ত'} ঠিকানা "${record.label}" ${existingIdx >= 0 ? 'আপডেট' : 'যুক্ত'} করা হয়েছে (পূর্বের অর্ডার অপরিবর্তিত)। কারণ: ${cleanReason}`,
     metadata: {
-      customerId: target.customerId,
-      customerPublicId: target.customerPublicId,
+      isGuest: resolved.isGuest,
+      customerId: resolved.customerId ?? null,
+      customerPublicId: resolved.customerPublicId ?? null,
+      guestPhone: resolved.isGuest ? resolved.phone : null,
       addressId: record.id,
       isDefault: record.isDefault,
       label: record.label,
@@ -383,6 +510,7 @@ export function adminDeleteCustomerAddressWithAudit(
   input: {
     customerId?: string;
     customerPublicId?: string;
+    guestPhone?: string;
     addressId: string;
     reasonBn: string;
   },
@@ -410,19 +538,18 @@ export function adminDeleteCustomerAddressWithAudit(
       errorBn: 'ঠিকানা মুছে ফেলার কারণ লিখুন (কমপক্ষে ৩ অক্ষর)।',
     };
   }
-  const lookupKey = (input.customerId || input.customerPublicId || '').trim();
-  const target = lookupKey ? getCustomerPrincipalById(lookupKey) : null;
-  if (!target) {
+  const resolved = resolveAddressTargetProfile(input);
+  if (!resolved.ok) {
     return {
       success: false,
-      statusCode: 404,
-      code: 'NOT_FOUND',
-      errorBn: 'গ্রাহক অ্যাকাউন্ট খুঁজে পাওয়া যায়নি।',
+      statusCode: resolved.statusCode,
+      code: resolved.code,
+      errorBn: resolved.errorBn,
     };
   }
 
   const erpState = readErpState();
-  const profile = erpState.customerProfiles?.[target.customerId];
+  const profile = erpState.customerProfiles?.[resolved.profileKey];
   if (!profile) {
     return {
       success: false,
@@ -432,27 +559,7 @@ export function adminDeleteCustomerAddressWithAudit(
     };
   }
 
-  const currentList = [...(profile.savedAddresses ?? [])];
-  if (profile.streetAddress && !currentList.some((a) => a.isDefault)) {
-    currentList.unshift({
-      id: 'addr-default',
-      addressType: 'home',
-      label: 'মূল ঠিকানা',
-      divisionId: profile.divisionId,
-      districtId: profile.districtId,
-      upazilaId: profile.upazilaId,
-      postCode: profile.postCode,
-      postOffice: profile.postOffice,
-      recipientCity: profile.recipientCity,
-      recipientZone: profile.recipientZone,
-      recipientArea: profile.recipientArea,
-      streetAddress: profile.streetAddress,
-      landmark: profile.landmark,
-      isDefault: true,
-      createdAt: profile.updatedAt || target.createdAt,
-      updatedAt: profile.updatedAt || target.updatedAt,
-    });
-  }
+  const currentList = normalizeSavedAddressList(profile, resolved.fallbackCreatedAt);
 
   const removed = currentList.find((a) => a.id === input.addressId);
   if (!removed) {
@@ -504,11 +611,13 @@ export function adminDeleteCustomerAddressWithAudit(
     actorRole: ctx.roleSlug,
     actionCode: 'ADMIN_CUSTOMER_ADDRESS_DELETED',
     targetType: 'customer',
-    targetId: target.customerPublicId,
-    summaryBn: `গ্রাহক ${target.customerPublicId}-এর ঠিকানা "${removed.label}" মুছে ফেলা হয়েছে। কারণ: ${cleanReason}`,
+    targetId: resolved.auditTargetId,
+    summaryBn: `${resolved.isGuest ? 'গেস্ট গ্রাহক' : 'গ্রাহক'} ${resolved.auditTargetId}-এর ঠিকানা "${removed.label}" মুছে ফেলা হয়েছে। কারণ: ${cleanReason}`,
     metadata: {
-      customerId: target.customerId,
-      customerPublicId: target.customerPublicId,
+      isGuest: resolved.isGuest,
+      customerId: resolved.customerId ?? null,
+      customerPublicId: resolved.customerPublicId ?? null,
+      guestPhone: resolved.isGuest ? resolved.phone : null,
       addressId: removed.id,
       label: removed.label,
       reasonBn: cleanReason,
@@ -520,6 +629,283 @@ export function adminDeleteCustomerAddressWithAudit(
     success: true,
     statusCode: 200,
     savedAddresses: nextList,
+  };
+}
+
+export function adminUpsertGuestCustomerProfileWithAudit(
+  ctx: ActorSecurityContext,
+  input: {
+    currentPhone: string;
+    fullName?: string;
+    phone?: string;
+    email?: string | null;
+    alternatePhone?: string | null;
+    reasonBn: string;
+  },
+): {
+  success: boolean;
+  statusCode: number;
+  code?: string;
+  errorBn?: string;
+  profile?: AdminGuestCustomerProfileDTO;
+} {
+  if (!IDENTITY_EDIT_ROLES.has(ctx.roleSlug)) {
+    return {
+      success: false,
+      statusCode: 403,
+      code: 'FORBIDDEN',
+      errorBn: 'গেস্ট গ্রাহকের প্রোফাইল পরিবর্তনের অনুমতি আপনার রোলের নেই।',
+    };
+  }
+  const cleanReason = input.reasonBn.trim();
+  if (cleanReason.length < 3) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: 'REASON_REQUIRED',
+      errorBn: 'পরিবর্তনের স্পষ্ট কারণ লিখুন (কমপক্ষে ৩ অক্ষর)।',
+    };
+  }
+  const oldPhone = normalizePhone(input.currentPhone);
+  if (!oldPhone) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: 'INVALID_PHONE',
+      errorBn: 'সঠিক ১১ সংখ্যার বর্তমান গেস্ট মোবাইল নম্বর দিন।',
+    };
+  }
+  const nextPhone = input.phone !== undefined ? normalizePhone(input.phone) : oldPhone;
+  if (!nextPhone) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: 'INVALID_PHONE',
+      errorBn: 'সঠিক ১১ সংখ্যার নতুন মোবাইল নম্বর দিন।',
+    };
+  }
+  const rawName = input.fullName?.trim().replace(/\s+/g, ' ');
+  if (input.fullName !== undefined && (!rawName || rawName.length < 2 || rawName.length > 120)) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: 'INVALID_NAME',
+      errorBn: 'সঠিক পূর্ণ নাম দিন (কমপক্ষে ২ অক্ষর)।',
+    };
+  }
+  const rawEmail = input.email === undefined ? undefined : (input.email === null ? '' : input.email.trim());
+  const cleanEmail = rawEmail === undefined ? undefined : (rawEmail ? normalizeEmail(rawEmail) : null);
+  if (rawEmail && !cleanEmail) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: 'INVALID_EMAIL',
+      errorBn: 'সঠিক ইমেইল ঠিকানা দিন।',
+    };
+  }
+  const rawAlt = input.alternatePhone === undefined ? undefined : (input.alternatePhone === null ? '' : input.alternatePhone.trim());
+  const cleanAlt = rawAlt === undefined ? undefined : (rawAlt ? normalizePhone(rawAlt) : null);
+  if (rawAlt && !cleanAlt) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: 'INVALID_PHONE',
+      errorBn: 'বিকল্প মোবাইল নম্বরটি সঠিক নয় (01XXXXXXXXX)।',
+    };
+  }
+
+  const erpState = readErpState();
+  erpState.customerProfiles = erpState.customerProfiles ?? {};
+  const oldKey = guestProfileKeyForPhone(oldPhone);
+  const nextKey = guestProfileKeyForPhone(nextPhone);
+  const existing = erpState.customerProfiles[oldKey];
+  const nowIso = new Date().toISOString();
+  const prevPhones = new Set<string>(existing?.previousPhones ?? []);
+  if (oldPhone !== nextPhone) {
+    prevPhones.add(oldPhone);
+  }
+  const nextProfile: CustomerDefaultProfileRecord = {
+    customerId: nextKey,
+    fullName: rawName ?? existing?.fullName ?? '',
+    phone: nextPhone,
+    email: cleanEmail !== undefined ? cleanEmail : (existing?.email ?? null),
+    alternatePhone: cleanAlt !== undefined ? cleanAlt : (existing?.alternatePhone ?? null),
+    mobileCarrier: existing?.mobileCarrier ?? null,
+    divisionId: existing?.divisionId,
+    districtId: existing?.districtId ?? 47,
+    upazilaId: existing?.upazilaId ?? 365,
+    postCode: existing?.postCode ?? '',
+    postOffice: existing?.postOffice,
+    recipientCity: existing?.recipientCity ?? '',
+    recipientZone: existing?.recipientZone ?? '',
+    recipientArea: existing?.recipientArea ?? '',
+    streetAddress: existing?.streetAddress ?? '',
+    landmark: existing?.landmark ?? '',
+    savedAddresses: existing?.savedAddresses ?? [],
+    previousPhones: Array.from(prevPhones),
+    updatedAt: nowIso,
+  };
+  if (oldKey !== nextKey) {
+    delete erpState.customerProfiles[oldKey];
+  }
+  erpState.customerProfiles[nextKey] = nextProfile;
+  writeErpState(erpState);
+
+  const adminStore = readAdminStore();
+  appendImmutableAuditLog(adminStore, {
+    actorUserId: ctx.userId,
+    actorUsername: ctx.username,
+    actorRole: ctx.roleSlug,
+    actionCode: 'ADMIN_GUEST_CUSTOMER_PROFILE_UPDATED',
+    targetType: 'customer',
+    targetId: `GUEST-${nextPhone}`,
+    summaryBn: `গেস্ট গ্রাহক (${oldPhone}${oldPhone !== nextPhone ? ` → ${nextPhone}` : ''})-এর প্রোফাইল আপডেট করা হয়েছে (পূর্বের অর্ডার অপরিবর্তিত)। কারণ: ${cleanReason}`,
+    metadata: {
+      oldPhone,
+      newPhone: nextPhone,
+      fullName: nextProfile.fullName,
+      email: nextProfile.email ?? null,
+      alternatePhone: nextProfile.alternatePhone ?? null,
+      reasonBn: cleanReason,
+    },
+  });
+  writeAdminStore(adminStore);
+
+  return {
+    success: true,
+    statusCode: 200,
+    profile: {
+      profileKey: nextKey,
+      phone: nextPhone,
+      previousPhones: nextProfile.previousPhones ?? [],
+      fullName: nextProfile.fullName,
+      email: nextProfile.email ?? null,
+      alternatePhone: nextProfile.alternatePhone ?? null,
+      savedAddresses: normalizeSavedAddressList(nextProfile, nowIso),
+      updatedAt: nowIso,
+    },
+  };
+}
+
+export function adminPromoteGuestToCustomerWithAudit(
+  ctx: ActorSecurityContext,
+  input: {
+    guestPhone: string;
+    fullName: string;
+    phone?: string;
+    email?: string | null;
+    temporaryPassword?: string;
+    reasonBn: string;
+  },
+): {
+  success: boolean;
+  statusCode: number;
+  code?: string;
+  errorBn?: string;
+  conflictingCustomerPublicId?: string;
+  customer?: SanitizedCustomerPrincipalDTO;
+  oneTimeTemporaryPassword?: string;
+} {
+  if (!IDENTITY_EDIT_ROLES.has(ctx.roleSlug)) {
+    return {
+      success: false,
+      statusCode: 403,
+      code: 'FORBIDDEN',
+      errorBn: 'গেস্ট গ্রাহককে নিবন্ধিত অ্যাকাউন্টে রূপান্তর করার অনুমতি আপনার রোলের নেই।',
+    };
+  }
+  const cleanReason = input.reasonBn.trim();
+  if (cleanReason.length < 3) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: 'REASON_REQUIRED',
+      errorBn: 'অ্যাকাউন্ট তৈরির কারণ লিখুন (কমপক্ষে ৩ অক্ষর)।',
+    };
+  }
+  const originGuestPhone = normalizePhone(input.guestPhone);
+  if (!originGuestPhone) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: 'INVALID_PHONE',
+      errorBn: 'সঠিক ১১ সংখ্যার গেস্ট মোবাইল নম্বর দিন।',
+    };
+  }
+  const targetPhone = input.phone ? normalizePhone(input.phone) : originGuestPhone;
+  if (!targetPhone) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: 'INVALID_PHONE',
+      errorBn: 'সঠিক ১১ সংখ্যার নতুন মোবাইল নম্বর দিন।',
+    };
+  }
+
+  const created = adminCreateCustomerFromGuest({
+    fullName: input.fullName,
+    phone: targetPhone,
+    email: input.email,
+    temporaryPassword: input.temporaryPassword,
+  });
+  if (!created.success || !created.customer) {
+    const status =
+      created.code === 'PHONE_CONFLICT' || created.code === 'EMAIL_CONFLICT' ? 409 : 400;
+    return {
+      success: false,
+      statusCode: status,
+      code: created.code,
+      conflictingCustomerPublicId: created.conflictingCustomerPublicId,
+      errorBn: created.errorBn ?? 'গেস্ট গ্রাহক থেকে অ্যাকাউন্ট তৈরি করা যায়নি।',
+    };
+  }
+
+  // Carry over saved guest addresses without rewriting historical orders.
+  const erpState = readErpState();
+  erpState.customerProfiles = erpState.customerProfiles ?? {};
+  const guestKey = guestProfileKeyForPhone(originGuestPhone);
+  const guestProfile = erpState.customerProfiles[guestKey];
+  const nowIso = new Date().toISOString();
+  if (guestProfile) {
+    erpState.customerProfiles[created.customer.customerId] = {
+      ...guestProfile,
+      customerId: created.customer.customerId,
+      customerPublicId: created.customer.customerPublicId,
+      fullName: created.customer.fullName,
+      phone: created.customer.phone,
+      email: created.customer.email,
+      savedAddresses: normalizeSavedAddressList(guestProfile, nowIso),
+      updatedAt: nowIso,
+    };
+    delete erpState.customerProfiles[guestKey];
+    writeErpState(erpState);
+  }
+
+  const adminStore = readAdminStore();
+  appendImmutableAuditLog(adminStore, {
+    actorUserId: ctx.userId,
+    actorUsername: ctx.username,
+    actorRole: ctx.roleSlug,
+    actionCode: 'ADMIN_GUEST_PROMOTED_TO_CUSTOMER',
+    targetType: 'customer',
+    targetId: created.customer.customerPublicId,
+    summaryBn: `গেস্ট গ্রাহক (${originGuestPhone})-কে নিবন্ধিত অ্যাকাউন্ট ${created.customer.customerPublicId}-এ রূপান্তর করা হয়েছে। কারণ: ${cleanReason}`,
+    metadata: {
+      originGuestPhone,
+      customerId: created.customer.customerId,
+      customerPublicId: created.customer.customerPublicId,
+      phone: created.customer.phone,
+      email: created.customer.email,
+      reasonBn: cleanReason,
+    },
+  });
+  writeAdminStore(adminStore);
+
+  return {
+    success: true,
+    statusCode: 201,
+    customer: created.customer,
+    oneTimeTemporaryPassword: created.oneTimeTemporaryPassword,
   };
 }
 
@@ -616,7 +1002,9 @@ export async function adminUpdateCustomerIdentityWithOtp(
     customerId: string;
     fullName?: string;
     phone?: string;
+    email?: string | null;
     otpCode?: string;
+    skipOtpOverride?: boolean;
     reasonBn: string;
   },
 ): Promise<{
@@ -626,7 +1014,7 @@ export async function adminUpdateCustomerIdentityWithOtp(
   errorBn?: string;
   conflictingCustomerPublicId?: string;
   customer?: SanitizedCustomerPrincipalDTO;
-  before?: { fullName: string; phone: string };
+  before?: { fullName: string; phone: string; email: string | null };
 }> {
   if (!IDENTITY_EDIT_ROLES.has(ctx.roleSlug)) {
     return {
@@ -666,6 +1054,18 @@ export async function adminUpdateCustomerIdentityWithOtp(
   }
 
   const isPhoneChanging = Boolean(normalizedPhone && normalizedPhone !== existing.phone);
+  const canOverrideOtp =
+    input.skipOtpOverride === true && HIGH_PRIVILEGE_ADMIN_ROLES.has(ctx.roleSlug);
+  if (input.skipOtpOverride === true && !HIGH_PRIVILEGE_ADMIN_ROLES.has(ctx.roleSlug)) {
+    return {
+      success: false,
+      statusCode: 403,
+      code: 'FORBIDDEN',
+      errorBn: 'ওটিপি ছাড়া ফোন নম্বর পরিবর্তনের অনুমতি শুধুমাত্র সুপার অ্যাডমিন ও অ্যাডমিনের রয়েছে।',
+    };
+  }
+
+  let otpVerifiedForChange = false;
   if (isPhoneChanging && normalizedPhone) {
     // Verify conflict before OTP check so duplicate conflict is surfaced clearly
     const conflict = listCustomerPrincipals().find(
@@ -681,28 +1081,31 @@ export async function adminUpdateCustomerIdentityWithOtp(
       };
     }
 
-    const submittedOtp = (input.otpCode ?? '').trim();
-    if (!/^\d{6}$/.test(submittedOtp)) {
-      return {
-        success: false,
-        statusCode: 400,
-        code: 'OTP_REQUIRED',
-        errorBn: 'প্রাইমারি ফোন নম্বর পরিবর্তনের জন্য ৬ সংখ্যার যাচাইকৃত ওটিপি কোড আবশ্যক।',
-      };
-    }
-    const verified = verifyCustomerOtp({
-      purpose: 'admin_phone_edit',
-      targetKey: `${existing.customerId}:${normalizedPhone}`,
-      submittedOtp,
-      customerId: existing.customerId,
-    });
-    if (!verified.valid) {
-      return {
-        success: false,
-        statusCode: 400,
-        code: 'INVALID_OTP',
-        errorBn: verified.errorBn ?? 'ওটিপি কোড সঠিক নয় বা মেয়াদ শেষ হয়েছে।',
-      };
+    if (!canOverrideOtp) {
+      const submittedOtp = (input.otpCode ?? '').trim();
+      if (!/^\d{6}$/.test(submittedOtp)) {
+        return {
+          success: false,
+          statusCode: 400,
+          code: 'OTP_REQUIRED',
+          errorBn: 'প্রাইমারি ফোন নম্বর পরিবর্তনের জন্য ৬ সংখ্যার যাচাইকৃত ওটিপি কোড আবশ্যক।',
+        };
+      }
+      const verified = verifyCustomerOtp({
+        purpose: 'admin_phone_edit',
+        targetKey: `${existing.customerId}:${normalizedPhone}`,
+        submittedOtp,
+        customerId: existing.customerId,
+      });
+      if (!verified.valid) {
+        return {
+          success: false,
+          statusCode: 400,
+          code: 'INVALID_OTP',
+          errorBn: verified.errorBn ?? 'ওটিপি কোড সঠিক নয় বা মেয়াদ শেষ হয়েছে।',
+        };
+      }
+      otpVerifiedForChange = true;
     }
   }
 
@@ -710,12 +1113,14 @@ export async function adminUpdateCustomerIdentityWithOtp(
     customerId: existing.customerId,
     fullName: input.fullName,
     phone: normalizedPhone ?? undefined,
+    email: input.email,
   });
 
   if (!res.success || !res.after || !res.before) {
+    const isConflict = res.code === 'PHONE_CONFLICT' || res.code === 'EMAIL_CONFLICT';
     return {
       success: false,
-      statusCode: res.code === 'PHONE_CONFLICT' ? 409 : 400,
+      statusCode: isConflict ? 409 : 400,
       code: res.code,
       conflictingCustomerPublicId: res.conflictingCustomerPublicId,
       errorBn: res.errorBn ?? 'গ্রাহকের তথ্য আপডেট করা যায়নি।',
@@ -728,6 +1133,7 @@ export async function adminUpdateCustomerIdentityWithOtp(
     customerPublicId: res.after.customerPublicId,
     fullName: res.after.fullName,
     phone: res.after.phone,
+    email: res.after.email,
   });
 
   const adminStore = readAdminStore();
@@ -738,7 +1144,7 @@ export async function adminUpdateCustomerIdentityWithOtp(
     actionCode: 'ADMIN_CUSTOMER_IDENTITY_UPDATED',
     targetType: 'customer',
     targetId: res.after.customerPublicId,
-    summaryBn: `গ্রাহক ${res.after.customerPublicId}-এর তথ্য আপডেট: নাম "${res.before.fullName}" → "${res.after.fullName}", ফোন "${res.before.phone}" → "${res.after.phone}"। কারণ: ${cleanReason}`,
+    summaryBn: `গ্রাহক ${res.after.customerPublicId}-এর তথ্য আপডেট: নাম "${res.before.fullName}" → "${res.after.fullName}", ফোন "${res.before.phone}" → "${res.after.phone}", ইমেইল "${res.before.email ?? 'নেই'}" → "${res.after.email ?? 'নেই'}"${canOverrideOtp && isPhoneChanging ? ' (অ্যাডমিন ওটিপি ওভাররাইড)' : ''}। কারণ: ${cleanReason}`,
     metadata: {
       customerId: res.after.customerId,
       customerPublicId: res.after.customerPublicId,
@@ -746,7 +1152,10 @@ export async function adminUpdateCustomerIdentityWithOtp(
       newFullName: res.after.fullName,
       oldPhone: res.before.phone,
       newPhone: res.after.phone,
-      otpVerified: isPhoneChanging,
+      oldEmail: res.before.email,
+      newEmail: res.after.email,
+      otpVerified: otpVerifiedForChange,
+      skipOtpOverride: canOverrideOtp && isPhoneChanging,
       reasonBn: cleanReason,
     },
   });

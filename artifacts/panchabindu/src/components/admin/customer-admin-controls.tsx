@@ -48,8 +48,23 @@ export interface AdminCustomerAccountSummary {
   reviews: ProductReviewRecord[];
 }
 
+export interface AdminGuestCustomerProfileSummary {
+  profileKey: string;
+  phone: string;
+  previousPhones: string[];
+  fullName: string;
+  email: string | null;
+  alternatePhone: string | null;
+  savedAddresses: CustomerSavedAddress[];
+  updatedAt: string;
+}
+
 export interface CustomerAdminControlsProps {
   account: AdminCustomerAccountSummary | null;
+  guestProfile?: AdminGuestCustomerProfileSummary | null;
+  guestPhone?: string | null;
+  guestInitialName?: string;
+  guestInitialEmail?: string | null;
   orders: ContactOrder[];
   locale: 'bn' | 'en';
   actorRole?: string;
@@ -67,6 +82,10 @@ const ADDRESS_TYPE_LABELS: Record<string, { bn: string; en: string }> = {
 
 export function CustomerAdminControls({
   account,
+  guestProfile = null,
+  guestPhone = null,
+  guestInitialName = '',
+  guestInitialEmail = null,
   orders,
   locale,
   actorRole,
@@ -80,11 +99,14 @@ export function CustomerAdminControls({
   const role = actorRole || (isSuperAdmin ? 'super_admin' : '');
   const canEditIdentity = isSuperAdmin || ['admin', 'customer_support'].includes(role);
   const canManageStatus = isSuperAdmin || role === 'admin';
+  const canOverrideOtp = isSuperAdmin || role === 'admin';
   const canOverrideReturn =
     isSuperAdmin || ['admin', 'customer_support', 'order_manager'].includes(role);
   const canSettleRefund = isSuperAdmin || ['admin', 'finance_manager'].includes(role);
   const canModerateReviews =
     isSuperAdmin || ['admin', 'customer_support', 'marketing_manager'].includes(role);
+
+  const resolvedGuestPhone = !account ? (guestProfile?.phone || guestPhone || '').trim() : '';
 
   const [busy, setBusy] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<{
@@ -92,13 +114,30 @@ export function CustomerAdminControls({
     text: string;
   } | null>(null);
 
-  // Identity Edit state (OTP-verified phone change + duplicate conflict guard)
+  // Registered Identity Edit state (OTP-verified phone change + email + admin override)
   const [editName, setEditName] = React.useState(account?.fullName ?? '');
   const [editPhone, setEditPhone] = React.useState(account?.phone ?? '');
+  const [editEmail, setEditEmail] = React.useState(account?.email ?? '');
+  const [skipOtpOverride, setSkipOtpOverride] = React.useState(false);
   const [editReason, setEditReason] = React.useState('');
   const [phoneOtpCode, setPhoneOtpCode] = React.useState('');
   const [otpSentForPhone, setOtpSentForPhone] = React.useState<string | null>(null);
   const [sandboxOtpPreview, setSandboxOtpPreview] = React.useState<string | null>(null);
+
+  // Guest Profile Edit & Promote state
+  const [gName, setGName] = React.useState(guestProfile?.fullName || guestInitialName || '');
+  const [gPhone, setGPhone] = React.useState(resolvedGuestPhone);
+  const [gEmail, setGEmail] = React.useState(guestProfile?.email ?? guestInitialEmail ?? '');
+  const [gAltPhone, setGAltPhone] = React.useState(guestProfile?.alternatePhone ?? '');
+  const [gReason, setGReason] = React.useState('');
+  const [showPromoteForm, setShowPromoteForm] = React.useState(false);
+  const [promoteTempPass, setPromoteTempPass] = React.useState('');
+  const [promoteReason, setPromoteReason] = React.useState('');
+  const [promotedCredentialBanner, setPromotedCredentialBanner] = React.useState<{
+    customerPublicId: string;
+    phone: string;
+    oneTimePassword: string;
+  } | null>(null);
 
   // Password Reset state
   const [tempPassword, setTempPassword] = React.useState('');
@@ -138,6 +177,8 @@ export function CustomerAdminControls({
   React.useEffect(() => {
     setEditName(account?.fullName ?? '');
     setEditPhone(account?.phone ?? '');
+    setEditEmail(account?.email ?? '');
+    setSkipOtpOverride(false);
     setEditReason('');
     setPhoneOtpCode('');
     setOtpSentForPhone(null);
@@ -148,7 +189,24 @@ export function CustomerAdminControls({
     setTempPassword('');
     setResetReason('');
     setEditingAddrId(null);
-  }, [account?.customerId, account?.fullName, account?.phone, account?.accountStatus]);
+  }, [account?.customerId, account?.fullName, account?.phone, account?.email, account?.accountStatus]);
+
+  React.useEffect(() => {
+    setGName(guestProfile?.fullName || guestInitialName || '');
+    setGPhone(resolvedGuestPhone);
+    setGEmail(guestProfile?.email ?? guestInitialEmail ?? '');
+    setGAltPhone(guestProfile?.alternatePhone ?? '');
+    setGReason('');
+    setPromoteReason('');
+    setPromoteTempPass('');
+  }, [
+    resolvedGuestPhone,
+    guestProfile?.fullName,
+    guestProfile?.email,
+    guestProfile?.alternatePhone,
+    guestInitialName,
+    guestInitialEmail,
+  ]);
 
   React.useEffect(() => {
     setWindowHoursInput(String(returnWindowHours));
@@ -221,12 +279,15 @@ export function CustomerAdminControls({
   const handleSaveIdentity = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!account) return;
+    const useOverride = phoneChanged && canOverrideOtp && skipOtpOverride;
     const res = await postWorkspace('save_identity', {
       operation: 'admin_update_customer_identity',
       customerId: account.customerId,
       fullName: editName.trim(),
       phone: editPhone.trim(),
-      otpCode: phoneChanged ? phoneOtpCode.trim() : undefined,
+      email: editEmail.trim() || null,
+      ...(phoneChanged && !useOverride ? { otpCode: phoneOtpCode.trim() } : {}),
+      ...(useOverride ? { skipOtpOverride: true } : {}),
       reasonBn: editReason.trim(),
     });
     if (!res.ok) {
@@ -240,6 +301,7 @@ export function CustomerAdminControls({
     }
     setEditReason('');
     setPhoneOtpCode('');
+    setSkipOtpOverride(false);
     setOtpSentForPhone(null);
     setSandboxOtpPreview(null);
     setNotice({
@@ -247,6 +309,78 @@ export function CustomerAdminControls({
       text: t(
         `গ্রাহক ${account.customerPublicId}-এর তথ্য স্থায়ী আইডি অপরিবর্তিত রেখে আপডেট ও অডিট লগ সম্পন্ন হয়েছে।`,
         `Customer ${account.customerPublicId} updated under the same permanent ID and audit-logged.`,
+      ),
+    });
+    await onRefreshWorkspace?.();
+  };
+
+  const handleSaveGuestProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resolvedGuestPhone) return;
+    const res = await postWorkspace('save_guest', {
+      operation: 'admin_upsert_guest_customer_profile',
+      currentPhone: resolvedGuestPhone,
+      fullName: gName.trim() || undefined,
+      phone: gPhone.trim() || undefined,
+      email: gEmail.trim() || null,
+      alternatePhone: gAltPhone.trim() || null,
+      reasonBn: gReason.trim(),
+    });
+    if (!res.ok) {
+      setNotice({
+        tone: 'error',
+        text: String(res.data.errorBn || '') || t('গেস্ট প্রোফাইল সেভ হয়নি।', 'Failed to save guest profile.'),
+      });
+      return;
+    }
+    setGReason('');
+    setNotice({
+      tone: 'success',
+      text: t(
+        'গেস্ট গ্রাহকের প্রোফাইল আপডেট হয়েছে (পূর্বের অর্ডার অপরিবর্তিত)।',
+        'Guest profile updated (historical orders preserved).',
+      ),
+    });
+    await onRefreshWorkspace?.();
+  };
+
+  const handlePromoteGuest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resolvedGuestPhone) return;
+    const res = await postWorkspace('promote_guest', {
+      operation: 'admin_register_guest_customer',
+      guestPhone: resolvedGuestPhone,
+      fullName: gName.trim(),
+      phone: gPhone.trim() || resolvedGuestPhone,
+      email: gEmail.trim() || null,
+      ...(promoteTempPass.trim() ? { temporaryPassword: promoteTempPass.trim() } : {}),
+      reasonBn: promoteReason.trim(),
+    });
+    if (!res.ok) {
+      setNotice({
+        tone: 'error',
+        text: String(res.data.errorBn || '') || t('অ্যাকাউন্ট তৈরি করা যায়নি।', 'Could not promote guest to registered account.'),
+      });
+      return;
+    }
+    const created = res.data.customer as { customerPublicId?: string; phone?: string } | undefined;
+    const oneTimePassword =
+      typeof res.data.oneTimeTemporaryPassword === 'string' ? res.data.oneTimeTemporaryPassword : '';
+    if (created?.customerPublicId) {
+      setPromotedCredentialBanner({
+        customerPublicId: created.customerPublicId,
+        phone: created.phone || gPhone.trim() || resolvedGuestPhone,
+        oneTimePassword,
+      });
+    }
+    setShowPromoteForm(false);
+    setPromoteTempPass('');
+    setPromoteReason('');
+    setNotice({
+      tone: 'success',
+      text: t(
+        `গেস্ট গ্রাহককে স্থায়ী অ্যাকাউন্টে (${created?.customerPublicId ?? 'USER'}) রূপান্তর করা হয়েছে।`,
+        `Guest promoted to permanent account (${created?.customerPublicId ?? 'USER'}).`,
       ),
     });
     await onRefreshWorkspace?.();
@@ -512,13 +646,166 @@ export function CustomerAdminControls({
           )}
         </div>
 
-        {!account ? (
-          <p className="text-xs text-muted">
-            {t(
-              'এই ফোন নম্বরটি এখনো নিবন্ধিত গ্রাহক অ্যাকাউন্ট (USER-xxxxxx) হিসেবে তৈরি হয়নি (গেস্ট চেকআউট)। গ্রাহক অ্যাকাউন্ট তৈরি করলে স্থায়ী আইডি ও অ্যাকাউন্ট নিয়ন্ত্রণ এখানে স্বয়ংক্রিয়ভাবে যুক্ত হবে।',
-              'This phone number is currently a guest checkout contact without a registered USER-xxxxxx account. Once registered, permanent identity and security controls appear here.',
+        {promotedCredentialBanner && (
+          <div className="rounded-xl border border-emerald-400 bg-emerald-50 p-4 text-xs text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-100 space-y-1">
+            <p className="font-semibold">
+              {t('নতুন নিবন্ধিত অ্যাকাউন্ট তৈরি হয়েছে (একবারের জন্য প্রদর্শিত পাসওয়ার্ড)', 'Account Created — One-Time Credentials')}
+            </p>
+            <p className="font-mono">
+              ID: {promotedCredentialBanner.customerPublicId} · Phone: {promotedCredentialBanner.phone}
+            </p>
+            {promotedCredentialBanner.oneTimePassword && (
+              <p className="font-mono font-semibold">
+                {t('অস্থায়ী পাসওয়ার্ড', 'Temporary Password')}: {promotedCredentialBanner.oneTimePassword}
+              </p>
             )}
-          </p>
+          </div>
+        )}
+
+        {!account ? (
+          !resolvedGuestPhone ? (
+            <p className="text-xs text-muted">
+              {t(
+                'এই যোগাযোগে কোনো বৈধ ১১ সংখ্যার মোবাইল নম্বর পাওয়া যায়নি।',
+                'No valid 11-digit mobile number found for this guest contact.',
+              )}
+            </p>
+          ) : (
+            <div className="space-y-4">
+              <div className="rounded-lg border border-amber-300/70 bg-amber-50/60 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/20 dark:text-amber-200">
+                {t(
+                  'গেস্ট চেকআউট গ্রাহক — নিবন্ধিত USER-xxxxxx অ্যাকাউন্ট না থাকলেও এখান থেকে প্রোফাইল ও ঠিকানা এডিট করতে পারবেন বা স্থায়ী অ্যাকাউন্ট তৈরি করতে পারবেন।',
+                  'Guest checkout contact — edit profile/addresses below or promote to a permanent USER-xxxxxx account.',
+                )}
+              </div>
+              {canEditIdentity && (
+                <form
+                  onSubmit={handleSaveGuestProfile}
+                  className="space-y-3 rounded-xl border border-border bg-bg/50 p-4"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-muted mb-1">
+                        {t('পূর্ণ নাম', 'Full Name')}
+                      </label>
+                      <input
+                        type="text"
+                        minLength={2}
+                        maxLength={120}
+                        value={gName}
+                        onChange={(e) => setGName(e.target.value)}
+                        className="w-full min-h-[44px] rounded-lg border border-border bg-surface px-3 text-base sm:text-xs text-ink"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-muted mb-1">
+                        {t('মোবাইল নম্বর', 'Phone Number')}
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        value={gPhone}
+                        onChange={(e) => setGPhone(e.target.value)}
+                        className="w-full min-h-[44px] rounded-lg border border-border bg-surface px-3 font-mono text-base sm:text-xs text-ink"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-muted mb-1">
+                        {t('ইমেইল (ঐচ্ছিক)', 'Email (Optional)')}
+                      </label>
+                      <input
+                        type="email"
+                        value={gEmail}
+                        onChange={(e) => setGEmail(e.target.value)}
+                        className="w-full min-h-[44px] rounded-lg border border-border bg-surface px-3 text-base sm:text-xs text-ink"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-muted mb-1">
+                        {t('বিকল্প মোবাইল নম্বর (ঐচ্ছিক)', 'Alternate Phone (Optional)')}
+                      </label>
+                      <input
+                        type="tel"
+                        value={gAltPhone}
+                        onChange={(e) => setGAltPhone(e.target.value)}
+                        className="w-full min-h-[44px] rounded-lg border border-border bg-surface px-3 font-mono text-base sm:text-xs text-ink"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-muted mb-1">
+                      {t('পরিবর্তনের কারণ (অডিট লগ বাধ্যতামূলক)', 'Audit Reason (Required)')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={3}
+                      maxLength={400}
+                      value={gReason}
+                      onChange={(e) => setGReason(e.target.value)}
+                      placeholder={t('যেমন: কলের মাধ্যমে গ্রাহকের নাম ও ইমেইল হালনাগাদ', 'e.g. Updated contact details per customer call')}
+                      className="w-full min-h-[44px] rounded-lg border border-border bg-surface px-3 text-base sm:text-xs text-ink"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button type="submit" size="sm" variant="primary" className="min-h-[44px]" disabled={busy === 'save_guest'}>
+                      <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                      {t('গেস্ট তথ্য সেভ করুন', 'Save Guest Profile')}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="min-h-[44px]"
+                      onClick={() => setShowPromoteForm((v) => !v)}
+                    >
+                      <Plus className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                      {t('স্থায়ী অ্যাকাউন্টে (USER) রূপান্তর', 'Promote to USER Account')}
+                    </Button>
+                  </div>
+                </form>
+              )}
+
+              {canEditIdentity && showPromoteForm && (
+                <form
+                  onSubmit={handlePromoteGuest}
+                  className="space-y-3 rounded-xl border border-emerald-300 bg-emerald-50/40 p-4 dark:border-emerald-900 dark:bg-emerald-950/20"
+                >
+                  <p className="text-xs font-semibold text-ink">
+                    {t('গেস্ট থেকে নতুন নিবন্ধিত অ্যাকাউন্ট (USER-xxxxxx) তৈরি করুন', 'Create Permanent Registered Account from Guest')}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="password"
+                      minLength={8}
+                      maxLength={128}
+                      value={promoteTempPass}
+                      onChange={(e) => setPromoteTempPass(e.target.value)}
+                      placeholder={t('অস্থায়ী পাসওয়ার্ড (খালি রাখলে অটো তৈরি হবে)', 'Temp password (optional auto-generate)')}
+                      className="min-h-[44px] rounded-lg border border-border bg-surface px-3 text-base sm:text-xs text-ink"
+                    />
+                    <input
+                      type="text"
+                      required
+                      minLength={3}
+                      value={promoteReason}
+                      onChange={(e) => setPromoteReason(e.target.value)}
+                      placeholder={t('অ্যাকাউন্ট তৈরির কারণ...', 'Reason for account creation...')}
+                      className="min-h-[44px] rounded-lg border border-border bg-surface px-3 text-base sm:text-xs text-ink"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="submit" size="sm" variant="primary" className="min-h-[44px]" disabled={busy === 'promote_guest'}>
+                      {t('নিবন্ধিত অ্যাকাউন্ট তৈরি করুন', 'Create Registered Account')}
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" className="min-h-[44px]" onClick={() => setShowPromoteForm(false)}>
+                      {t('বাতিল', 'Cancel')}
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {/* OTP-Verified Identity Form */}
@@ -530,8 +817,8 @@ export function CustomerAdminControls({
                 <div className="space-y-1">
                   <h3 className="text-xs font-semibold text-ink">
                     {t(
-                      'নিবন্ধিত নাম ও প্রাইমারি ফোন পরিবর্তন (অ্যাডমিন মাত্র)',
-                      'Edit Registered Name & Primary Phone (Admin Only)',
+                      'নিবন্ধিত নাম, ইমেইল ও প্রাইমারি ফোন পরিবর্তন',
+                      'Edit Registered Name, Email & Primary Phone',
                     )}
                   </h3>
                   <p className="text-[11px] text-muted">
@@ -559,6 +846,20 @@ export function CustomerAdminControls({
 
                 <div className="space-y-1">
                   <label className="block text-[11px] font-medium text-muted">
+                    {t('ইমেইল (ঐচ্ছিক)', 'Email (Optional)')}
+                  </label>
+                  <input
+                    type="email"
+                    maxLength={254}
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    placeholder="customer@example.com"
+                    className="w-full min-h-[44px] rounded-lg border border-border bg-surface px-3 text-base sm:text-xs text-ink"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-medium text-muted">
                     {t('প্রাইমারি মোবাইল নম্বর', 'Primary Phone Number')}
                   </label>
                   <div className="flex flex-col sm:flex-row gap-2">
@@ -569,7 +870,7 @@ export function CustomerAdminControls({
                       onChange={(e) => setEditPhone(e.target.value)}
                       className="min-w-0 flex-1 min-h-[44px] rounded-lg border border-border bg-surface px-3 font-mono text-base sm:text-xs text-ink"
                     />
-                    {phoneChanged && (
+                    {phoneChanged && !(canOverrideOtp && skipOtpOverride) && (
                       <Button
                         type="button"
                         size="sm"
@@ -584,7 +885,24 @@ export function CustomerAdminControls({
                   </div>
                 </div>
 
-                {phoneChanged && (
+                {phoneChanged && canOverrideOtp && (
+                  <label className="inline-flex items-start gap-2 text-[11px] text-ink cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={skipOtpOverride}
+                      onChange={(e) => setSkipOtpOverride(e.target.checked)}
+                      className="mt-0.5 size-4 accent-emerald-700"
+                    />
+                    <span>
+                      {t(
+                        'অ্যাডমিন ওভাররাইড: ওটিপি ছাড়াই ফোন নম্বর পরিবর্তন করুন (অডিট লগে সংরক্ষিত হবে)',
+                        'Admin Override: update phone without OTP (recorded in immutable audit log)',
+                      )}
+                    </span>
+                  </label>
+                )}
+
+                {phoneChanged && !(canOverrideOtp && skipOtpOverride) && (
                   <div className="space-y-1 rounded-lg border border-amber-300/60 bg-amber-50/70 p-3 dark:border-amber-900 dark:bg-amber-950/20">
                     <label className="block text-[11px] font-semibold text-ink">
                       {t('৬ সংখ্যার ফোন যাচাই ওটিপি', '6-Digit Phone Verification OTP')}
@@ -767,11 +1085,19 @@ export function CustomerAdminControls({
         )}
       </div>
 
-      {/* 2. Saved Multi-Address Book under Permanent Customer ID */}
-      {account && (() => {
+      {/* 2. Saved Multi-Address Book under Permanent Customer ID or Guest Phone */}
+      {(account || resolvedGuestPhone) && (() => {
+        const activeSavedAddresses = account
+          ? account.savedAddresses
+          : (guestProfile?.savedAddresses ?? []);
+        const addrTargetPayload = account
+          ? { customerId: account.customerId, customerPublicId: account.customerPublicId }
+          : { guestPhone: resolvedGuestPhone };
+        const holderName = account?.fullName || guestProfile?.fullName || guestInitialName || '';
+        const holderPhone = account?.phone || resolvedGuestPhone;
         const upazilasForDistrict = getUpazilasByDistrict(addrDistrictId);
         const startNewAddr = () => {
-          const isFirst = account.savedAddresses.length === 0;
+          const isFirst = activeSavedAddresses.length === 0;
           const fallbackDistrictId = 47;
           const firstUpazila = getUpazilasByDistrict(fallbackDistrictId)[0]?.id ?? 365;
           setEditingAddrId('new');
@@ -805,8 +1131,7 @@ export function CustomerAdminControls({
           e.preventDefault();
           const res = await postWorkspace('save_addr', {
             operation: 'admin_upsert_customer_address',
-            customerId: account.customerId,
-            customerPublicId: account.customerPublicId,
+            ...addrTargetPayload,
             address: {
               ...(editingAddrId && editingAddrId !== 'new' ? { id: editingAddrId } : {}),
               addressType: addrType,
@@ -849,8 +1174,7 @@ export function CustomerAdminControls({
         const handleMakeDefaultAddr = async (addr: CustomerSavedAddress) => {
           const res = await postWorkspace(`def_addr:${addr.id}`, {
             operation: 'admin_upsert_customer_address',
-            customerId: account.customerId,
-            customerPublicId: account.customerPublicId,
+            ...addrTargetPayload,
             address: {
               id: addr.id,
               addressType: addr.addressType ?? 'home',
@@ -880,8 +1204,7 @@ export function CustomerAdminControls({
         const handleDeleteAddr = async (addr: CustomerSavedAddress) => {
           const res = await postWorkspace(`del_addr:${addr.id}`, {
             operation: 'admin_delete_customer_address',
-            customerId: account.customerId,
-            customerPublicId: account.customerPublicId,
+            ...addrTargetPayload,
             addressId: addr.id,
             reasonBn: t(`অ্যাডমিন কর্তৃক ঠিকানা "${addr.label}" অপসারণ`, `Admin removed address "${addr.label}"`),
           });
@@ -911,7 +1234,7 @@ export function CustomerAdminControls({
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-xs text-muted tabular-nums">
-                  {formatLocaleNumber(account.savedAddresses.length, locale)} {t('টি', 'saved')}
+                  {formatLocaleNumber(activeSavedAddresses.length, locale)} {t('টি', 'saved')}
                 </span>
                 {canEditIdentity && (
                   <Button
@@ -1013,7 +1336,7 @@ export function CustomerAdminControls({
                         type="text"
                         value={addrRecipientName}
                         onChange={(e) => setAddrRecipientName(e.target.value)}
-                        placeholder={account.fullName}
+                        placeholder={holderName}
                         className="w-full min-h-[42px] rounded-lg border border-border bg-surface px-3 text-base sm:text-xs text-ink"
                       />
                     </div>
@@ -1025,7 +1348,7 @@ export function CustomerAdminControls({
                         type="tel"
                         value={addrDeliveryPhone}
                         onChange={(e) => setAddrDeliveryPhone(e.target.value)}
-                        placeholder={account.phone}
+                        placeholder={holderPhone}
                         className="w-full min-h-[42px] rounded-lg border border-border bg-surface px-3 font-mono text-base sm:text-xs text-ink"
                       />
                     </div>
@@ -1134,21 +1457,21 @@ export function CustomerAdminControls({
               </form>
             )}
 
-            {account.savedAddresses.length === 0 ? (
+            {activeSavedAddresses.length === 0 ? (
               <p className="text-xs text-muted">
                 {t('গ্রাহক এখনো অ্যাকাউন্ট অ্যাড্রেস বুকে কোনো ঠিকানা সংরক্ষণ করেননি।', 'No saved addresses in account address book yet.')}
               </p>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {account.savedAddresses.map((addr) => {
+                {activeSavedAddresses.map((addr) => {
                   const labelMeta = ADDRESS_TYPE_LABELS[addr.addressType ?? 'home'] ?? ADDRESS_TYPE_LABELS.other;
                   const upazila = getUpazilaById(addr.upazilaId);
                   const district = getDistrictById(addr.districtId);
                   const upazilaLabel = (bn ? upazila?.name_bn : upazila?.name_en) || addr.recipientZone;
                   const districtLabel = (bn ? district?.name_bn : district?.name_en) || addr.recipientCity;
                   const displayRecipient = addr.isDefault
-                    ? `${account.fullName} · ${account.phone}`
-                    : [addr.recipientName || account.fullName, addr.deliveryPhone || account.phone]
+                    ? `${holderName} · ${holderPhone}`
+                    : [addr.recipientName || holderName, addr.deliveryPhone || holderPhone]
                         .filter(Boolean)
                         .join(' · ');
                   return (

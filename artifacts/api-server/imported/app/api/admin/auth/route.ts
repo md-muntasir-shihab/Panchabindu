@@ -206,7 +206,7 @@ async function handlePOST(req: NextRequest) {
       const result = authenticateAdminUser({
         username: data.username,
         password: data.password,
-        totpCode: data.totpCode?.trim(),
+        totpCode: data.totpCode?.replace(/\s+/g, '').trim(),
       });
 
       if (!result.success || !result.user) {
@@ -277,7 +277,7 @@ async function handlePOST(req: NextRequest) {
         userId: gate.userId,
         currentPassword: data.currentPassword,
         newPassword: data.newPassword,
-        totpCode: data.totpCode,
+        totpCode: data.totpCode.replace(/\s+/g, '').trim(),
       });
 
       if (!result.success || !result.user) {
@@ -316,7 +316,9 @@ async function handlePOST(req: NextRequest) {
       { success: false, errorBn: 'অবৈধ অনুরোধ।' },
       { status: 400 }
     );
-  } catch {
+  } catch (err) {
+    const code = err instanceof Error ? err.message.split(':')[0].slice(0, 64) : 'UNKNOWN';
+    console.error('[admin-auth] POST_FAILED:', code);
     return NextResponse.json(
       { success: false, errorBn: 'সার্ভার ত্রুটি।' },
       { status: 500 }

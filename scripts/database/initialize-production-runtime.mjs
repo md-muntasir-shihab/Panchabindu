@@ -47,6 +47,25 @@ function encryptSecret(secret, masterKey) {
   return `enc:v1:${iv.toString('hex')}:${cipher.getAuthTag().toString('hex')}:${ciphertext.toString('hex')}`;
 }
 
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function toBase32(bytes) {
+  let bits = 0;
+  let value = 0;
+  let output = '';
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      output += BASE32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) {
+    output += BASE32_ALPHABET[(value << (5 - bits)) & 31];
+  }
+  return output;
+}
+
 function createBootstrapUsers(documents) {
   const adminPassword = bootstrapPassword('PANCHABINDU_BOOTSTRAP_ADMIN_PASSWORD');
   const vendorPassword = bootstrapPassword('PANCHABINDU_BOOTSTRAP_VENDOR_PASSWORD');
@@ -59,7 +78,7 @@ function createBootstrapUsers(documents) {
     throw new Error('CREDENTIALS_ENCRYPTION_KEY must be a non-placeholder key of at least 32 characters.');
   }
   const now = new Date().toISOString();
-  const totpSecret = () => encryptSecret(crypto.randomBytes(20).toString('base64url'), masterKey);
+  const totpSecret = () => encryptSecret(toBase32(crypto.randomBytes(20)), masterKey);
   const common = {
     mustChangePassword: true,
     totpEnrolled: false,

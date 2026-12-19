@@ -33,7 +33,11 @@ import {
   type CustomerAddressSummary,
   type CustomerAZProfile,
 } from './customer-az-profile-view';
-import type { AdminCustomerAccountSummary } from './customer-admin-controls';
+import { getDistrictById, getUpazilaById } from '@/lib/geo/bd-geocode';
+import type {
+  AdminCustomerAccountSummary,
+  AdminGuestCustomerProfileSummary,
+} from './customer-admin-controls';
 import { focusTargetAttr } from './admin-deep-link';
 
 type CrmSubTab = 'directory' | 'abandoned' | 'blacklist';
@@ -45,6 +49,7 @@ export interface CrmContactsPanelProps {
   isSuperAdmin: boolean;
   actorRole?: string;
   customerAccounts?: AdminCustomerAccountSummary[];
+  guestCustomerProfiles?: AdminGuestCustomerProfileSummary[];
   returnWindowHours?: number;
   openPendingCarts?: boolean;
   openPendingCartsNonce?: number;
@@ -80,6 +85,7 @@ export function CrmContactsPanel({
   isSuperAdmin,
   actorRole,
   customerAccounts = [],
+  guestCustomerProfiles = [],
   returnWindowHours = 24,
   openPendingCarts = false,
   openPendingCartsNonce = 0,
@@ -231,6 +237,26 @@ export function CrmContactsPanel({
       if (acc.email?.trim()) {
         const em = acc.email.trim().toLowerCase();
         if (!entry.emails.includes(em)) entry.emails.push(em);
+      }
+    }
+
+    // 0b. Seed from Guest Customer Profiles (edited contact info & saved addresses before promotion)
+    const guestPrevPhoneMap = new Map<string, string>();
+    for (const gp of guestCustomerProfiles) {
+      if (!gp.phone) continue;
+      const entry = ensure(gp.phone, gp.fullName, gp.updatedAt);
+      if (!entry) continue;
+      entry.guestProfile = gp;
+      if (gp.fullName) entry.name = gp.fullName;
+      if (gp.email?.trim()) {
+        const em = gp.email.trim().toLowerCase();
+        if (!entry.emails.includes(em)) entry.emails.push(em);
+      }
+      for (const prev of gp.previousPhones ?? []) {
+        const normPrev = toNormalizedPhone(prev);
+        if (normPrev && normPrev !== entry.phoneKey) {
+          guestPrevPhoneMap.set(normPrev, entry.phoneKey);
+        }
       }
     }
 
@@ -453,11 +479,62 @@ export function CrmContactsPanel({
           b.lastUsedAt.localeCompare(a.lastUsedAt)
         );
       }
+
+      // Always merge saved multi-addresses (even if customer has 0 orders)
+      const savedList =
+        entry.registeredAccount?.savedAddresses ?? entry.guestProfile?.savedAddresses ?? [];
+      if (savedList.length > 0) {
+        const savedMapped: CustomerAddressSummary[] = savedList.map((sa) => {
+          const dist = getDistrictById(sa.districtId);
+          const upz = getUpazilaById(sa.upazilaId);
+          return {
+            key: `saved:${sa.id}`,
+            streetAddress: sa.streetAddress,
+            landmark: sa.landmark ?? '',
+            upazilaNameBn: (bn ? upz?.name_bn : upz?.name_en) || sa.recipientZone || '',
+            districtNameBn: (bn ? dist?.name_bn : dist?.name_en) || sa.recipientCity || '',
+            postCode: sa.postCode ?? '',
+            recipientAreaSummary: [sa.recipientArea, sa.recipientZone, sa.recipientCity]
+              .filter(Boolean)
+              .join(' · '),
+            addressQualityScore: 0,
+            usedCount: 0,
+            lastUsedAt: sa.updatedAt || sa.createdAt || '',
+            isDefault: Boolean(sa.isDefault),
+            label: sa.label,
+            recipientName: sa.isDefault ? undefined : sa.recipientName,
+            deliveryPhone: sa.isDefault ? undefined : sa.deliveryPhone,
+          };
+        });
+        const savedKeySet = new Set(
+          savedMapped.map((s) => `${s.streetAddress.trim().toLowerCase()}|${s.postCode}`),
+        );
+        const dedupedOrderAddrs = entry.addresses.filter((a) => {
+          const key = `${a.streetAddress.trim().toLowerCase()}|${a.postCode}`;
+          return !savedKeySet.has(key);
+        });
+        entry.addresses = [...savedMapped, ...dedupedOrderAddrs];
+        if (entry.districtNameBn === '—' && savedMapped[0]?.districtNameBn) {
+          entry.districtNameBn = savedMapped[0].districtNameBn;
+        }
+        if (entry.upazilaNameBn === '—' && savedMapped[0]?.upazilaNameBn) {
+          entry.upazilaNameBn = savedMapped[0].upazilaNameBn;
+        }
+      }
+      // Keep edited guest phone note visible if guest changed phone number earlier
+      if (guestPrevPhoneMap.has(entry.phoneKey)) {
+        const nextPhone = guestPrevPhoneMap.get(entry.phoneKey);
+        if (nextPhone && !entry.alternateNames.includes(nextPhone)) {
+          entry.guestProfile = entry.guestProfile ?? map.get(nextPhone)?.guestProfile ?? null;
+        }
+      }
     }
 
     return Array.from(map.values());
   }, [
+    bn,
     customerAccounts,
+    guestCustomerProfiles,
     customers360,
     orders,
     inquiries,

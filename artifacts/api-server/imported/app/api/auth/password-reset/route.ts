@@ -74,8 +74,33 @@ async function handlePOST(req: NextRequest) {
     }
 
     if (parsed.data.action === 'request') {
+      const allowedOrigins = new Set(
+        [process.env.APP_URL, ...(process.env.CORS_ALLOWED_ORIGINS || '').split(',')]
+          .map((item) => item?.trim())
+          .filter((item): item is string => Boolean(item))
+          .map((item) => {
+            try {
+              const u = new URL(item);
+              if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password) return '';
+              return u.origin;
+            } catch {
+              return '';
+            }
+          })
+          .filter(Boolean)
+      );
+      const requestOrigin = req.headers.get('origin')?.trim();
+      let matchedRequestOrigin: string | undefined;
+      if (requestOrigin && requestOrigin !== 'null') {
+        try {
+          const parsedOrigin = new URL(requestOrigin).origin;
+          if (allowedOrigins.has(parsedOrigin)) matchedRequestOrigin = parsedOrigin;
+        } catch {
+          matchedRequestOrigin = undefined;
+        }
+      }
       const configuredAppUrl = process.env.APP_URL?.trim();
-      let derivedAppUrl = configuredAppUrl || undefined;
+      let derivedAppUrl = matchedRequestOrigin || configuredAppUrl || undefined;
       if (!derivedAppUrl && process.env.NODE_ENV !== 'production') {
         try {
           derivedAppUrl = new URL(req.url).origin;

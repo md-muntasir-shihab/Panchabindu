@@ -307,6 +307,7 @@ export interface CustomerDefaultProfileRecord {
   streetAddress: string;
   landmark: string;
   savedAddresses?: CustomerSavedAddress[];
+  previousPhones?: string[];
   updatedAt: string;
 }
 

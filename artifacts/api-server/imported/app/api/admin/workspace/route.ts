@@ -152,6 +152,7 @@ import {
   adminDeleteCustomerAddressWithAudit,
   adminDisableCustomerMfaWithAudit,
   adminModerateCustomerReview,
+  adminPromoteGuestToCustomerWithAudit,
   adminRequestCustomerPhoneEditOtp,
   adminResetCustomerPasswordWithAudit,
   adminSetCustomerStatusWithAudit,
@@ -160,7 +161,9 @@ import {
   adminUpdateCustomerIdentityWithOtp,
   adminUpdateReturnWindowHours,
   adminUpsertCustomerAddressWithAudit,
+  adminUpsertGuestCustomerProfileWithAudit,
   listAdminCustomerAccounts,
+  listAdminGuestCustomerProfiles,
 } from '@/src/lib/admin/customer-admin-service';
 
 async function handleGET(req: NextRequest) {
@@ -363,6 +366,7 @@ async function handleGET(req: NextRequest) {
     aboutContactPage: erpState.siteSettings.aboutContactPage,
     // Customer Governance & Return Window Policy
     customerAccounts: listAdminCustomerAccounts(ctx),
+    guestCustomerProfiles: listAdminGuestCustomerProfiles(ctx),
     returnWindowHours: erpState.siteSettings.returnWindowHours ?? 24,
   });
 }
@@ -601,6 +605,10 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     displayNameEn: z.string().trim().optional().default(''),
     roleSlug: z.enum([
       'super_admin',
+      'admin',
+      'customer_support',
+      'order_manager',
+      'finance_manager',
       'vendor',
       'marketing_manager',
       'packaging_manager',
@@ -614,6 +622,12 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
   z.object({
     operation: z.literal('update_user_profile'),
     targetUserId: z.string().min(1),
+    username: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(/^[a-z0-9_]{3,40}$/, { error: 'ইউজারনেম ৩-৪০ অক্ষরের হতে হবে (a-z, 0-9, _)।' })
+      .optional(),
     email: z.string().trim().email({ error: 'বৈধ ইমেইল ঠিকানা দিন।' }).max(254).optional(),
     phone: z.string().trim().max(20).nullable().optional(),
     displayNameBn: z.string().trim().min(2).max(120).optional(),
@@ -621,6 +635,10 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     roleSlug: z
       .enum([
         'super_admin',
+        'admin',
+        'customer_support',
+        'order_manager',
+        'finance_manager',
         'vendor',
         'marketing_manager',
         'packaging_manager',
@@ -651,6 +669,10 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     operation: z.literal('upsert_role_matrix'),
     roleSlug: z.enum([
       'super_admin',
+      'admin',
+      'customer_support',
+      'order_manager',
+      'finance_manager',
       'vendor',
       'marketing_manager',
       'packaging_manager',
@@ -1596,7 +1618,9 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     customerId: z.string().trim().min(1).max(80),
     fullName: z.string().trim().min(2).max(120).optional(),
     phone: z.string().trim().min(8).max(30).optional(),
+    email: z.string().trim().max(254).nullable().optional(),
     otpCode: z.string().trim().min(4).max(10).optional(),
+    skipOtpOverride: z.boolean().optional(),
     reasonBn: z.string().trim().min(3).max(400),
   }),
   z.object({
@@ -1653,6 +1677,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     operation: z.literal('admin_upsert_customer_address'),
     customerId: z.string().trim().min(1).max(80).optional(),
     customerPublicId: z.string().trim().min(1).max(80).optional(),
+    guestPhone: z.string().trim().min(8).max(30).optional(),
     address: z.object({
       id: z.string().trim().max(80).optional(),
       addressType: z.enum(['home', 'office', 'business', 'other']),
@@ -1677,7 +1702,26 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     operation: z.literal('admin_delete_customer_address'),
     customerId: z.string().trim().min(1).max(80).optional(),
     customerPublicId: z.string().trim().min(1).max(80).optional(),
+    guestPhone: z.string().trim().min(8).max(30).optional(),
     addressId: z.string().trim().min(1).max(80),
+    reasonBn: z.string().trim().min(3).max(400),
+  }),
+  z.object({
+    operation: z.literal('admin_upsert_guest_customer_profile'),
+    currentPhone: z.string().trim().min(8).max(30),
+    fullName: z.string().trim().min(2).max(120).optional(),
+    phone: z.string().trim().min(8).max(30).optional(),
+    email: z.string().trim().max(254).nullable().optional(),
+    alternatePhone: z.string().trim().max(30).nullable().optional(),
+    reasonBn: z.string().trim().min(3).max(400),
+  }),
+  z.object({
+    operation: z.literal('admin_register_guest_customer'),
+    guestPhone: z.string().trim().min(8).max(30),
+    fullName: z.string().trim().min(2).max(120),
+    phone: z.string().trim().min(8).max(30).optional(),
+    email: z.string().trim().max(254).nullable().optional(),
+    temporaryPassword: z.string().min(8).max(128).optional(),
     reasonBn: z.string().trim().min(3).max(400),
   }),
 ]);
@@ -2757,7 +2801,9 @@ async function handlePOST(req: NextRequest) {
         customerId: payload.customerId,
         fullName: payload.fullName,
         phone: payload.phone,
+        email: payload.email,
         otpCode: payload.otpCode,
+        skipOtpOverride: payload.skipOtpOverride,
         reasonBn: payload.reasonBn,
       });
       return NextResponse.json(res, { status: res.statusCode });
@@ -2828,6 +2874,7 @@ async function handlePOST(req: NextRequest) {
       const res = adminUpsertCustomerAddressWithAudit(ctx, {
         customerId: payload.customerId,
         customerPublicId: payload.customerPublicId,
+        guestPhone: payload.guestPhone,
         address: payload.address,
         reasonBn: payload.reasonBn,
       });
@@ -2838,7 +2885,32 @@ async function handlePOST(req: NextRequest) {
       const res = adminDeleteCustomerAddressWithAudit(ctx, {
         customerId: payload.customerId,
         customerPublicId: payload.customerPublicId,
+        guestPhone: payload.guestPhone,
         addressId: payload.addressId,
+        reasonBn: payload.reasonBn,
+      });
+      return NextResponse.json(res, { status: res.statusCode });
+    }
+
+    if (payload.operation === 'admin_upsert_guest_customer_profile') {
+      const res = adminUpsertGuestCustomerProfileWithAudit(ctx, {
+        currentPhone: payload.currentPhone,
+        fullName: payload.fullName,
+        phone: payload.phone,
+        email: payload.email,
+        alternatePhone: payload.alternatePhone,
+        reasonBn: payload.reasonBn,
+      });
+      return NextResponse.json(res, { status: res.statusCode });
+    }
+
+    if (payload.operation === 'admin_register_guest_customer') {
+      const res = adminPromoteGuestToCustomerWithAudit(ctx, {
+        guestPhone: payload.guestPhone,
+        fullName: payload.fullName,
+        phone: payload.phone,
+        email: payload.email,
+        temporaryPassword: payload.temporaryPassword,
         reasonBn: payload.reasonBn,
       });
       return NextResponse.json(res, { status: res.statusCode });

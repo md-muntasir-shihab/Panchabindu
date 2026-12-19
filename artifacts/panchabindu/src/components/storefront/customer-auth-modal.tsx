@@ -112,7 +112,7 @@ export function CustomerAuthModal() {
         ? {
             action: 'verify_mfa_login',
             mfaChallengeToken,
-            totpCode: totpCode.trim(),
+            totpCode: totpCode.replace(/\s+/g, '').trim(),
             ...analyticsFields,
           }
         : mode === 'register'

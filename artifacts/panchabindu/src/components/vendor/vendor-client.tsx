@@ -319,9 +319,9 @@ export function VendorClient({ brand }: { brand?: { brandNameBn?: string; brandN
                 userId: enrollment.userId,
                 currentPassword: password,
                 ...(enrollment.mustChangePassword || newPassword.length > 0 ? { newPassword } : {}),
-                totpCode: totp.trim(),
+                totpCode: totp.replace(/\s+/g, '').trim(),
               }
-            : { action: 'login', username, password, totpCode: totp }
+            : { action: 'login', username, password, totpCode: totp.replace(/\s+/g, '').trim() }
         ),
       });
       const data = (await response.json()) as {

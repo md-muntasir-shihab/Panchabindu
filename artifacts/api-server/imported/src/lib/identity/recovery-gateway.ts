@@ -32,7 +32,11 @@ function readEnv(key: string): string {
 }
 
 function supabaseUrl(): string {
-  return (readEnv('SUPABASE_URL') || readEnv('NEXT_PUBLIC_SUPABASE_URL')).replace(/\/+$/, '');
+  return (
+    readEnv('SUPABASE_URL') ||
+    readEnv('NEXT_PUBLIC_SUPABASE_URL') ||
+    readEnv('VITE_SUPABASE_URL')
+  ).replace(/\/+$/, '');
 }
 
 function looksConfigured(value: string): boolean {
@@ -43,8 +47,10 @@ function supabasePublicKey(): string {
   return (
     readEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY') ||
     readEnv('SUPABASE_ANON_KEY') ||
+    readEnv('VITE_SUPABASE_ANON_KEY') ||
     readEnv('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY') ||
-    readEnv('SUPABASE_PUBLISHABLE_KEY')
+    readEnv('SUPABASE_PUBLISHABLE_KEY') ||
+    readEnv('VITE_SUPABASE_PUBLISHABLE_KEY')
   );
 }
 
@@ -66,7 +72,13 @@ export function createSupabaseRecoveryGateway(): RecoveryGateway {
     : null;
   const publicClient = configured
     ? createClient(url, anonKey, {
-        auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+          detectSessionInUrl: false,
+          // Server-initiated recovery emails must not emit PKCE ?code= links without a browser verifier.
+          flowType: 'implicit',
+        },
       })
     : null;
 
@@ -84,8 +96,11 @@ export function createSupabaseRecoveryGateway(): RecoveryGateway {
         });
         if (!error) return true;
         // Already registered is the normal case for every account after the first request.
-        return /already|exists|registered/i.test(error.message ?? '');
-      } catch {
+        if (/already|exists|registered/i.test(error.message ?? '')) return true;
+        console.error('[recovery-gateway] ensureMailbox rejected:', String(error.message ?? 'unknown').slice(0, 120));
+        return false;
+      } catch (err) {
+        console.error('[recovery-gateway] ensureMailbox failed:', err instanceof Error ? err.name : 'error');
         return false;
       }
     },
@@ -93,9 +108,15 @@ export function createSupabaseRecoveryGateway(): RecoveryGateway {
       if (!publicClient) return { ok: false, error: 'RECOVERY_NOT_CONFIGURED' };
       try {
         const { error } = await publicClient.auth.resetPasswordForEmail(email, { redirectTo });
-        return error ? { ok: false, error: error.message } : { ok: true };
+        if (error) {
+          console.error('[recovery-gateway] sendRecoveryEmail rejected:', String(error.message ?? 'unknown').slice(0, 120));
+          return { ok: false, error: error.message };
+        }
+        return { ok: true };
       } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+        const message = error instanceof Error ? error.message : String(error);
+        console.error('[recovery-gateway] sendRecoveryEmail failed:', error instanceof Error ? error.name : 'error');
+        return { ok: false, error: message };
       }
     },
     async verifyRecoveryOtp(tokenHash: string) {

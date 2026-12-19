@@ -12,6 +12,7 @@ import {
   ChevronUp,
   ExternalLink,
   MessageSquare,
+  Pencil,
   Phone,
   ShieldCheck,
   ShoppingBag,
@@ -38,6 +39,7 @@ import {
 import {
   CustomerAdminControls,
   type AdminCustomerAccountSummary,
+  type AdminGuestCustomerProfileSummary,
 } from './customer-admin-controls';
 
 export type ContactOrder = Partial<OrderGridRowDTO> & {
@@ -73,6 +75,10 @@ export interface CustomerAddressSummary {
   addressQualityScore: number;
   usedCount: number;
   lastUsedAt: string;
+  isDefault?: boolean;
+  label?: string;
+  recipientName?: string;
+  deliveryPhone?: string;
 }
 
 export interface CustomerAZProfile {
@@ -114,6 +120,7 @@ export interface CustomerAZProfile {
   customerPublicId?: string | null;
   accountStatus?: 'active' | 'suspended' | 'blocked' | null;
   registeredAccount?: AdminCustomerAccountSummary | null;
+  guestProfile?: AdminGuestCustomerProfileSummary | null;
 }
 
 type ProfileTab = 'overview' | 'orders' | 'governance' | 'timeline' | 'messages' | 'privacy';
@@ -638,6 +645,18 @@ export function CustomerAZProfileView({
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
+            {(isSuperAdmin || ['admin', 'customer_support'].includes(actorRole || '')) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="min-h-[44px] whitespace-nowrap shrink-0"
+                onClick={() => setActiveTab('governance')}
+              >
+                <Pencil className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                {t('তথ্য ও ঠিকানা এডিট', 'Edit Profile & Addresses')}
+              </Button>
+            )}
             {validBdPhone && (
               <>
                 <a
@@ -884,9 +903,23 @@ export function CustomerAZProfileView({
             {/* Left Column: Identity + Delivery Addresses */}
             <div className="lg:col-span-7 space-y-6">
               <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--shadow-xs)] space-y-4">
-                <h2 className="text-sm font-semibold text-ink">
-                  {t('পরিচিতি ও যোগাযোগের তথ্য', 'Identity & Contact Details')}
-                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-ink">
+                    {t('পরিচিতি ও যোগাযোগের তথ্য', 'Identity & Contact Details')}
+                  </h2>
+                  {(isSuperAdmin || ['admin', 'customer_support'].includes(actorRole || '')) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="min-h-[44px] whitespace-nowrap shrink-0"
+                      onClick={() => setActiveTab('governance')}
+                    >
+                      <Pencil className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                      {t('তথ্য এডিট করুন', 'Edit Profile')}
+                    </Button>
+                  )}
+                </div>
                 <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-xs border-t border-border pt-4">
                   <div>
                     <dt className="text-muted">{t('মূল নাম', 'Primary Name')}</dt>
@@ -932,13 +965,27 @@ export function CustomerAZProfileView({
               </div>
 
               <div className="rounded-2xl border border-border bg-surface p-5 shadow-[var(--shadow-xs)] space-y-4">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-sm font-semibold text-ink">
                     {t('ডেলিভারি ঠিকানাসমূহ', 'Recorded Delivery Addresses')}
                   </h2>
-                  <span className="text-xs text-muted tabular-nums">
-                    {formatLocaleNumber(customer.addresses.length, locale)} {t('টি ঠিকানা', 'addresses')}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted tabular-nums">
+                      {formatLocaleNumber(customer.addresses.length, locale)} {t('টি ঠিকানা', 'addresses')}
+                    </span>
+                    {(isSuperAdmin || ['admin', 'customer_support'].includes(actorRole || '')) && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="min-h-[44px] whitespace-nowrap shrink-0"
+                        onClick={() => setActiveTab('governance')}
+                      >
+                        <Pencil className="w-3.5 h-3.5 mr-1.5" aria-hidden="true" />
+                        {t('ঠিকানা এডিট করুন', 'Edit Addresses')}
+                      </Button>
+                    )}
+                  </div>
                 </div>
 
                 {customer.addresses.length === 0 ? (
@@ -949,7 +996,28 @@ export function CustomerAZProfileView({
                   <ul className="divide-y divide-border border-t border-border">
                     {customer.addresses.map((addr) => (
                       <li key={addr.key} className="py-3.5 first:pt-4 last:pb-0 space-y-1 text-xs">
+                        {(addr.isDefault !== undefined || addr.label) && (
+                          <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
+                            {addr.label && <span className="font-semibold text-ink">{addr.label}</span>}
+                            {addr.isDefault === true && (
+                              <span className="rounded-md bg-emerald-700/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 dark:text-emerald-200">
+                                {t('ডিফল্ট ঠিকানা', 'Default')}
+                              </span>
+                            )}
+                            {addr.isDefault === false && (
+                              <span className="rounded-md border border-border bg-bg px-2 py-0.5 text-[10px] font-medium text-muted">
+                                {t('অতিরিক্ত ঠিকানা', 'Extra')}
+                              </span>
+                            )}
+                          </div>
+                        )}
                         <p className="text-ink font-medium">{addr.streetAddress || '—'}</p>
+                        {(addr.recipientName || addr.deliveryPhone) && (
+                          <p className="text-muted">
+                            {t('বিকল্প প্রাপক', 'Extra Recipient')}:{' '}
+                            {[addr.recipientName, addr.deliveryPhone].filter(Boolean).join(' · ')}
+                          </p>
+                        )}
                         {addr.landmark && (
                           <p className="text-muted">
                             {t('ল্যান্ডমার্ক', 'Landmark')}: {addr.landmark}
@@ -1800,6 +1868,10 @@ export function CustomerAZProfileView({
       {activeTab === 'governance' && (
         <CustomerAdminControls
           account={customer.registeredAccount ?? null}
+          guestProfile={customer.guestProfile ?? null}
+          guestPhone={!customer.registeredAccount ? customer.phoneKey : null}
+          guestInitialName={customer.name}
+          guestInitialEmail={customer.emails[0] ?? null}
           orders={customer.orders}
           locale={locale}
           actorRole={actorRole}

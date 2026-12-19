@@ -18,12 +18,13 @@ import { PASSWORD_MIN_LENGTH, validateStrongPassword } from '@/lib/security/pass
  */
 export default function ResetPasswordPage() {
   const initial = useMemo(() => {
-    if (typeof window === 'undefined') return { accessToken: '', tokenHash: '', linkError: '' };
+    if (typeof window === 'undefined') return { accessToken: '', tokenHash: '', pkceCode: '', linkError: '' };
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const query = new URLSearchParams(window.location.search);
     return {
       accessToken: hash.get('access_token') || query.get('access_token') || '',
       tokenHash: query.get('token_hash') || hash.get('token_hash') || '',
+      pkceCode: query.get('code') || '',
       linkError: query.get('error_description') || hash.get('error_description') || '',
     };
   }, []);
@@ -32,7 +33,13 @@ export default function ResetPasswordPage() {
   const [confirm, setConfirm] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(initial.linkError ? 'লিংকটির মেয়াদ শেষ হয়েছে বা এটি আগেই ব্যবহার করা হয়েছে।' : null);
+  const [error, setError] = useState<string | null>(
+    initial.linkError
+      ? 'লিংকটির মেয়াদ শেষ হয়েছে বা এটি আগেই ব্যবহার করা হয়েছে।'
+      : initial.pkceCode && !initial.accessToken && !initial.tokenHash
+        ? 'এই রিসেট লিংকটি PKCE code ফরম্যাটে এসেছে যা ব্রাউজার ভেরিফায়ার ছাড়া যাচাই করা যায় না। Supabase Auth → Email Templates (Reset Password)-এ {{ .SiteURL }}/reset-password?token_hash={{ .TokenHash }}&type=recovery ব্যবহার করুন অথবা নিচে থেকে নতুন লিংক চান।'
+        : null
+  );
   const [done, setDone] = useState<false | 'staff' | 'customer'>(false);
 
   const hasToken = Boolean(initial.accessToken || initial.tokenHash);
@@ -42,7 +49,7 @@ export default function ResetPasswordPage() {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     let dirty = Boolean(window.location.hash);
-    for (const key of ['access_token', 'token_hash', 'error', 'error_description']) {
+    for (const key of ['access_token', 'token_hash', 'code', 'error', 'error_description']) {
       if (params.has(key)) {
         params.delete(key);
         dirty = true;

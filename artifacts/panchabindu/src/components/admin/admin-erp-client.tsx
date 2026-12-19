@@ -37,7 +37,10 @@ import type { DashboardDestination } from './admin-command-dashboard';
 import { dashboardDayKey } from './dashboard-summary';
 import { countStockAlerts, summarizeStockAlertCounts } from '@/lib/admin/variant-stock';
 import { resolveVisibleFinanceTabs } from '@/lib/admin/finance-analytics';
-import type { AdminCustomerAccountSummary } from './customer-admin-controls';
+import type {
+  AdminCustomerAccountSummary,
+  AdminGuestCustomerProfileSummary,
+} from './customer-admin-controls';
 
 /**
  * Custom API request wrapper for Admin ERP dashboard.
@@ -429,6 +432,7 @@ interface WorkspaceSnapshotResponse {
   inquiries?: CustomerInquiryRecord[];
   aboutContactPage?: AboutContactPageSettings;
   customerAccounts?: AdminCustomerAccountSummary[];
+  guestCustomerProfiles?: AdminGuestCustomerProfileSummary[];
   returnWindowHours?: number;
 }
 
@@ -1578,7 +1582,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     setLoginError(null);
     setLoginLoading(true);
     try {
-      const totpToUse = loginTotp.trim();
+      const totpToUse = loginTotp.replace(/\s+/g, '').trim();
 
       const res = await fetch('/api/admin/auth', {
         method: 'POST',
@@ -1647,7 +1651,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           userId: gateUser.userId,
           currentPassword: gateCurrentPass,
           ...(gateUser.mustChangePassword || gateNewPass.length > 0 ? { newPassword: gateNewPass } : {}),
-          totpCode: gateTotp.trim(),
+          totpCode: gateTotp.replace(/\s+/g, '').trim(),
         }),
       });
       const data = (await res.json()) as {
@@ -4962,6 +4966,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             isSuperAdmin={isSuperAdmin}
             actorRole={currentUser.roleSlug}
             customerAccounts={snapshot.customerAccounts ?? []}
+            guestCustomerProfiles={snapshot.guestCustomerProfiles ?? []}
             returnWindowHours={snapshot.returnWindowHours ?? 24}
             openPendingCarts={dashboardEntry?.kind === 'cart_recovery'}
             openPendingCartsNonce={crmAbandonedNonce}
@@ -5254,6 +5259,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             isSuperAdmin={isSuperAdmin}
             actorRole={currentUser.roleSlug}
             customerAccounts={snapshot.customerAccounts ?? []}
+            guestCustomerProfiles={snapshot.guestCustomerProfiles ?? []}
             returnWindowHours={snapshot.returnWindowHours ?? 24}
             customers360={snapshot.phase6Overview?.customers360 ?? []}
             orders={orders}

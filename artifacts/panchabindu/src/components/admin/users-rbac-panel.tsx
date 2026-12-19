@@ -236,6 +236,7 @@ export function UsersRbacPanel({
 
   // Edit User Drawer state
   const [editingUser, setEditingUser] = React.useState<SanitizedAdminUserDTO | null>(null);
+  const [editUsername, setEditUsername] = React.useState('');
   const [editEmail, setEditEmail] = React.useState('');
   const [editPhone, setEditPhone] = React.useState('');
   const [editDisplayNameBn, setEditDisplayNameBn] = React.useState('');
@@ -245,6 +246,7 @@ export function UsersRbacPanel({
   const [editRequire2fa, setEditRequire2fa] = React.useState<boolean>(false);
   const [editIsActive, setEditIsActive] = React.useState<boolean>(true);
   const [savingEditUser, setSavingEditUser] = React.useState(false);
+  const [editDrawerNotice, setEditDrawerNotice] = React.useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Set / Reset Password inside Edit User Drawer
   const [editNewPassword, setEditNewPassword] = React.useState('');
@@ -260,6 +262,7 @@ export function UsersRbacPanel({
 
   const openEditDrawer = (u: SanitizedAdminUserDTO) => {
     setEditingUser(u);
+    setEditUsername(u.username);
     setEditEmail(u.email ?? '');
     setEditPhone(u.phone ?? '');
     setEditDisplayNameBn(u.displayNameBn);
@@ -273,6 +276,7 @@ export function UsersRbacPanel({
     setEditMustChangePass(false);
     setEditAdminTotp('');
     setShowEditPassword(false);
+    setEditDrawerNotice(null);
   };
 
   const enrolled2faCount = React.useMemo(
@@ -457,13 +461,28 @@ export function UsersRbacPanel({
   const handleSaveEditUserProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser) return;
-    if (editDisplayNameBn.trim().length < 2) {
-      onActionFeedback({
-        type: 'error',
-        text: t('ইউজারের বাংলা নাম কমপক্ষে ২ অক্ষরের হতে হবে।', 'Display name (BN) must be at least 2 characters.'),
-      });
+    setEditDrawerNotice(null);
+    const cleanUsername = editUsername.trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,40}$/.test(cleanUsername)) {
+      const msg = t(
+        'ইউজারনেম ৩ থেকে ৪০ অক্ষরের হতে হবে (ইংরেজি ছোট হাতের অক্ষর, সংখ্যা ও _)।',
+        'Username must be 3-40 chars (lowercase letters, digits, _).'
+      );
+      setEditDrawerNotice({ type: 'error', text: msg });
+      onActionFeedback({ type: 'error', text: msg });
       return;
     }
+    if (editDisplayNameBn.trim().length < 2) {
+      const msg = t('ইউজারের বাংলা নাম কমপক্ষে ২ অক্ষরের হতে হবে।', 'Display name (BN) must be at least 2 characters.');
+      setEditDrawerNotice({ type: 'error', text: msg });
+      onActionFeedback({ type: 'error', text: msg });
+      return;
+    }
+
+    const willRevokeSession =
+      cleanUsername !== editingUser.username ||
+      editRoleSlug !== editingUser.roleSlug ||
+      (editEmail.trim() && editEmail.trim().toLowerCase() !== (editingUser.email ?? '').toLowerCase());
 
     setSavingEditUser(true);
     try {
@@ -473,6 +492,7 @@ export function UsersRbacPanel({
         body: JSON.stringify({
           operation: 'update_user_profile',
           targetUserId: editingUser.userId,
+          ...(cleanUsername !== editingUser.username ? { username: cleanUsername } : {}),
           ...(editEmail.trim() ? { email: editEmail.trim() } : {}),
           phone: editPhone.trim() || null,
           displayNameBn: editDisplayNameBn.trim(),
@@ -490,25 +510,31 @@ export function UsersRbacPanel({
         user?: SanitizedAdminUserDTO;
       };
       if (!res.ok || !data.success) {
-        onActionFeedback({
-          type: 'error',
-          text: data.errorBn ?? t('ইউজার তথ্য আপডেট হয়নি।', 'Failed to update user profile.'),
-        });
+        const msg = data.errorBn ?? t('ইউজার তথ্য আপডেট হয়নি।', 'Failed to update user profile.');
+        setEditDrawerNotice({ type: 'error', text: msg });
+        onActionFeedback({ type: 'error', text: msg });
         return;
       }
       if (data.user) {
         setEditingUser(data.user);
+        setEditUsername(data.user.username);
       }
-      onActionFeedback({
-        type: 'success',
-        text: t(
-          `@${editingUser.username}-এর নাম, রোল ও অনুমতি আপডেট হয়েছে।`,
-          `Updated profile, role, and permissions for @${editingUser.username}.`
-        ),
-      });
+      const successMsg = willRevokeSession
+        ? t(
+            `@${data.user?.username ?? cleanUsername}-এর তথ্য আপডেট হয়েছে। নিরাপত্তার জন্য তার চলমান সেশন লগআউট হয়েছে।`,
+            `Updated @${data.user?.username ?? cleanUsername}. Active sessions were signed out for security.`
+          )
+        : t(
+            `@${data.user?.username ?? cleanUsername}-এর নাম, রোল ও অনুমতি আপডেট হয়েছে।`,
+            `Updated profile, role, and permissions for @${data.user?.username ?? cleanUsername}.`
+          );
+      setEditDrawerNotice({ type: 'success', text: successMsg });
+      onActionFeedback({ type: 'success', text: successMsg });
       await onRefreshWorkspace();
     } catch {
-      onActionFeedback({ type: 'error', text: t('প্রোফাইল সংরক্ষণ করা যায়নি।', 'Could not save the profile. Refresh before retrying.') });
+      const msg = t('প্রোফাইল সংরক্ষণ করা যায়নি।', 'Could not save the profile. Refresh before retrying.');
+      setEditDrawerNotice({ type: 'error', text: msg });
+      onActionFeedback({ type: 'error', text: msg });
     } finally {
       setSavingEditUser(false);
     }
@@ -1277,6 +1303,28 @@ export function UsersRbacPanel({
                   @{editingUser.username}
                 </span>
               </div>
+
+              {editDrawerNotice && (
+                <div
+                  role="status"
+                  className={`rounded-lg border px-3 py-2 text-xs font-medium ${
+                    editDrawerNotice.type === 'success'
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200'
+                      : 'border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200'
+                  }`}
+                >
+                  {editDrawerNotice.text}
+                </div>
+              )}
+
+              <Input
+                label={t('লগইন ইউজারনেম (a-z, 0-9, _) *', 'Login Username (a-z, 0-9, _) *')}
+                value={editUsername}
+                onChange={(e) => setEditUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                placeholder="staff_username"
+                className="font-mono"
+                required
+              />
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <Input
