@@ -1482,7 +1482,7 @@ export function PrintableSlipsDocument({
                                 {formatPoishaToBdt(line.linePlatformMarginTotalPoisha ?? (line.snapPlatformMarginPoisha ?? 0) * line.quantity, locale)}
                               </div>
                               <div className="text-[7px] text-slate-500">
-                                {((line.commissionBp ?? 0) / 100).toFixed(1)}% ({formatPoishaToBdt(line.snapPlatformMarginPoisha ?? 0, locale)})
+                                {formatPoishaToBdt(line.snapPlatformMarginPoisha ?? 0, locale)}
                               </div>
                             </td>
                             <td className="py-1 px-1 text-right font-mono">

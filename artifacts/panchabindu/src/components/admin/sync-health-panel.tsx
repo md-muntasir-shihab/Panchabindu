@@ -1097,7 +1097,12 @@ export function SyncHealthPanel({
                           )}
                         </Button>
                       </div>
-                      <pre tabIndex={0} role="region" className="p-3 text-[11px] font-mono overflow-x-auto text-ink leading-relaxed">
+                      <pre
+                        tabIndex={0}
+                        role="region"
+                        aria-label={t('গুগল শিটস Apps Script কোড', 'Google Sheets Apps Script code')}
+                        className="p-3 text-[11px] font-mono overflow-x-auto text-ink leading-relaxed"
+                      >
                         {APPS_SCRIPT_CODE_GS}
                       </pre>
                     </div>

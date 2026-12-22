@@ -115,6 +115,8 @@ test('commission history tab renders the product, rate, commission and payable',
   assert.ok(html.includes('BG-JAM-201'));
   assert.ok(html.includes('ORD-261106-0001'));
   assert.ok(!html.includes('১৮.৩৭%'), 'pricing must not imply a percentage charge');
+  assert.ok(!html.includes('কী হারে'), 'subtitle must use fixed Taka wording instead of rate phrasing');
+  assert.ok(html.includes('কত টাকা (৳)'), 'subtitle uses direct fixed Taka wording');
   assert.ok(html.includes('একক প্ল্যাটফর্ম ফি'), 'fixed per-unit amount is shown');
   assert.ok(!html.includes('১৩.০৪%'), 'net platform amount is not expressed as a rate');
   assert.ok(html.includes('৳600'), 'commission amount is shown');

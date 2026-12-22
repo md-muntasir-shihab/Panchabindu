@@ -378,7 +378,6 @@ export default function ExecutiveDashboard({
           </button>
         </div>
       </div>
-
       <p className={small}>
         {t(
           'অভ্যন্তরীণ রেকর্ডের তুলনা। এটি ব্যাংক বা এমএফএস সেটেলমেন্টের প্রমাণ নয় এবং কোনো রেকর্ড স্বয়ংক্রিয়ভাবে সংশোধন করে না।',
@@ -396,7 +395,7 @@ export default function ExecutiveDashboard({
               setFilter('');
               setPage(1);
             }}
-            className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+            className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
               filter === ''
                 ? 'border-[#0c3527] bg-[#0c3527] text-white'
                 : 'border-border bg-surface text-muted hover:text-ink'
@@ -414,7 +413,7 @@ export default function ExecutiveDashboard({
                 setFilter(key as ExecutiveFindingStatus);
                 setPage(1);
               }}
-              className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
+              className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
                 filter === key
                   ? findingTone[key as ExecutiveFindingStatus]
                   : 'border-border bg-surface text-muted hover:text-ink'
@@ -928,7 +927,7 @@ export default function ExecutiveDashboard({
               <button
                 key={key}
                 type="button"
-                className={`min-h-10 cursor-pointer rounded-lg px-3 text-sm font-semibold transition-colors ${
+                className={`min-h-[44px] cursor-pointer rounded-lg px-3 text-sm font-semibold transition-colors ${
                   range === key
                     ? 'bg-[#0c3527] text-white shadow-sm'
                     : 'text-muted hover:bg-surface hover:text-ink'

@@ -36,7 +36,7 @@ import {
   formatPoishaToBdt,
 } from '@/lib/money';
 
-export const GLOBAL_DEFAULT_COMMISSION_BP: BasisPoints = 1500; // 15.00%
+export const GLOBAL_DEFAULT_COMMISSION_BP: BasisPoints = 0; // Fixed-Taka platformMarginPoisha per variant is authoritative
 export const GLOBAL_ESCROW_HOLD_DAYS = 3; // 72 hours post-delivery
 
 export interface ProductMarginCalculationResult {

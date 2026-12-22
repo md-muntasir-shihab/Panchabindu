@@ -570,6 +570,206 @@ test('REG-051 & REG-018: system-health reports real managed bucket names and rem
   assert.equal(badCsv.success, false);
 });
 
+test('ADMIN-SEC-01: authenticateAdminUser dummy hash uses real scrypt$16384$8$1 format (no instant timing short-circuit)', async () => {
+  const { authenticateAdminUser } = await import(
+    '../../artifacts/api-server/imported/src/lib/admin/phase4a-service'
+  );
+  const { hashPassword, verifyPassword } = await import(
+    '../../artifacts/api-server/imported/src/lib/security/crypto-session'
+  );
+
+  // Verify the source dummy hash matches the scrypt$N$r$p$<salt>$<derived> format required by verifyPassword
+  const phase4aSrc = fs.readFileSync(
+    path.join(originalCwd, 'artifacts/api-server/imported/src/lib/admin/phase4a-service.ts'),
+    'utf8'
+  );
+  assert.doesNotMatch(phase4aSrc, /DUMMY_PASSWORD_HASH\s*=\s*['"]scrypt:/);
+  assert.match(phase4aSrc, /scrypt\$16384\$8\$1\$00112233445566778899aabbccddeeff\$/);
+
+  // Measure real scrypt baseline vs unknown-user auth to ensure scryptSync executes on unknown users
+  const realHash = hashPassword('BaselineMeasurePass#2026!');
+  const tReal0 = performance.now();
+  verifyPassword('WrongPassword123!', realHash);
+  const realElapsedMs = performance.now() - tReal0;
+
+  const tUnknown0 = performance.now();
+  const res = authenticateAdminUser({
+    username: 'definitely_nonexistent_timing_probe_user',
+    password: 'WrongPassword123!',
+  });
+  const unknownElapsedMs = performance.now() - tUnknown0;
+  assert.equal(res.success, false);
+  // Real scryptSync(16384,8,1) takes several milliseconds; instant format-reject returns in < 0.2ms.
+  assert.ok(
+    unknownElapsedMs >= Math.min(2, realElapsedMs * 0.25),
+    `Expected unknown-user auth (${unknownElapsedMs.toFixed(2)}ms) to run real scryptSync (baseline ${realElapsedMs.toFixed(2)}ms)`
+  );
+});
+
+test('ADMIN-SEC-02: createSmartAdminOrder preserves exact multi-line discount/margin invariants and rejects duplicate bKash TrxID', async () => {
+  const { createSmartAdminOrder } = await import(
+    '../../artifacts/api-server/imported/src/lib/admin/phase4a-service'
+  );
+  const actor = getSuperAdminActor();
+  const state = readErpState();
+  const activeProducts = state.products.filter((p) => p.status === 'active' && p.variants.length > 0);
+  assert.ok(activeProducts.length >= 2, 'Fixture must have at least 2 active products');
+  const v1 = activeProducts[0]!.variants[0]!;
+  const v2 = activeProducts[1]!.variants[0]!;
+  v1.stockAvailable = Math.max(v1.stockAvailable, 20);
+  v2.stockAvailable = Math.max(v2.stockAvailable, 20);
+  writeErpState(state);
+
+  const line1Margin = Math.max(0, v1.platformMarginPoisha * 2);
+  const line2Margin = Math.max(0, v2.platformMarginPoisha * 1);
+  // Choose a custom discount that spans across BOTH lines so allocation crosses the line1 margin boundary
+  const customDiscountPoisha = line1Margin + Math.min(1000, Math.floor(line2Margin / 2));
+  assert.ok(customDiscountPoisha > line1Margin && customDiscountPoisha <= line1Margin + line2Margin);
+
+  const upazilas = getUpazilasByDistrict(47);
+  const upazilaId = upazilas[0]!.id;
+  const uniqueTrx = 'BKSMART2026SEC02';
+
+  const created = createSmartAdminOrder(actor, {
+    customerName: 'Smart Discount Test',
+    customerPhone: '01788112233',
+    districtId: 47,
+    upazilaId,
+    streetAddress: 'House 12, Road 4, Dhanmondi, Dhaka',
+    landmark: 'Near Park',
+    deliveryMethod: 'courier',
+    paymentMethod: 'bkash_manual',
+    manualPaymentTrxId: uniqueTrx,
+    advancePaidPoisha: 0,
+    source: 'phone_call',
+    customerNote: '',
+    internalStaffNote: '',
+    idempotencyKey: 'smart-sec02-multi-line-01',
+    duplicateOverrideReason: 'Audit verification test',
+    customDiscountPoisha,
+    items: [
+      { productId: activeProducts[0]!.productId, variantId: v1.variantId, quantity: 2 },
+      { productId: activeProducts[1]!.productId, variantId: v2.variantId, quantity: 1 },
+    ],
+  });
+  assert.equal(created.success, true, created.errorBn);
+  assert.ok(created.orderNo);
+
+  const after = readErpState();
+  const ord = after.orders.find((o) => o.orderNo === created.orderNo)!;
+  const lines = after.orderLines.filter((l) => l.orderId === ord.id);
+  assert.equal(lines.length, 2);
+  assert.equal(ord.discountPoisha, customDiscountPoisha);
+
+  const sumLineDiscount = lines.reduce((sum, l) => sum + l.lineDiscountPoisha, 0);
+  assert.equal(sumLineDiscount, ord.discountPoisha, 'sum(line.lineDiscountPoisha) must equal ord.discountPoisha');
+  for (const l of lines) {
+    const grossMargin = Math.max(0, l.snapPlatformMarginPoisha * l.quantity);
+    assert.ok(l.lineDiscountPoisha >= 0 && l.lineDiscountPoisha <= grossMargin);
+    assert.equal(l.lineNetPlatformMarginPoisha, grossMargin - l.lineDiscountPoisha);
+  }
+  const sub = (after.manualBkashSubmissions ?? []).find((s) => s.orderNo === ord.orderNo);
+  assert.ok(sub, 'Expected pending manual bKash submission record');
+  assert.equal(sub.expectedPayablePoisha, ord.totalPayablePoisha);
+  assert.ok(sub.submittedAmountPoisha <= ord.totalPayablePoisha);
+
+  // Duplicate manual bKash TrxID on a second Smart Order must be rejected (case/whitespace insensitive)
+  const dupAttempt = createSmartAdminOrder(actor, {
+    customerName: 'Smart Dup Trx Test',
+    customerPhone: '01788112244',
+    districtId: 47,
+    upazilaId,
+    streetAddress: 'House 99, Road 7, Uttara, Dhaka',
+    landmark: 'Near Sector 7',
+    deliveryMethod: 'courier',
+    paymentMethod: 'bkash_manual',
+    manualPaymentTrxId: `  ${uniqueTrx.toLowerCase()}  `,
+    advancePaidPoisha: 0,
+    source: 'whatsapp',
+    customerNote: '',
+    internalStaffNote: '',
+    idempotencyKey: 'smart-sec02-dup-trx-02',
+    items: [{ productId: activeProducts[0]!.productId, variantId: v1.variantId, quantity: 1 }],
+  });
+  assert.equal(dupAttempt.success, false);
+  assert.match(dupAttempt.errorBn ?? '', /ডুপ্লিকেট|ব্যবহৃত/);
+});
+
+test('ADMIN-SEC-03: /api/admin/workspace blocks nagad_manual on create_smart_order and rejects stale-role sessions', async () => {
+  const { GET: workspaceGET } = await import(
+    '../../artifacts/api-server/imported/app/api/admin/workspace/route'
+  );
+  const { GET: commissionsGET } = await import(
+    '../../artifacts/api-server/imported/app/api/admin/vendor-commissions/route'
+  );
+
+  const adminStore = readAdminStore();
+  const superAdmin = adminStore.users.find((u) => u.roleSlug === 'super_admin')!;
+  const packaging = adminStore.users.find((u) => u.roleSlug === 'packaging_manager')!;
+
+  // 1. Stale role session (session claims super_admin, stored actor is packaging_manager) must fail closed 403
+  const staleSess = createAdminSession({
+    userId: packaging.userId,
+    username: packaging.username,
+    roleSlug: 'super_admin',
+  });
+  const staleWsRes = await workspaceGET(
+    new ApiRequest('http://localhost/api/admin/workspace', {
+      headers: { cookie: `${ADMIN_SESSION_COOKIE_NAME}=${staleSess.token}` },
+    })
+  );
+  assert.equal(staleWsRes.status, 403);
+
+  const staleCommRes = await commissionsGET(
+    new ApiRequest('http://localhost/api/admin/vendor-commissions', {
+      headers: { cookie: `${ADMIN_SESSION_COOKIE_NAME}=${staleSess.token}` },
+    })
+  );
+  assert.equal(staleCommRes.status, 403);
+
+  // 2. create_smart_order with excluded paymentMethod nagad_manual must fail closed 403
+  const validSess = createAdminSession({
+    userId: superAdmin.userId,
+    username: superAdmin.username,
+    roleSlug: superAdmin.roleSlug,
+  });
+  const state = readErpState();
+  const activeProduct = state.products.find((p) => p.status === 'active')!;
+  const variant = activeProduct.variants[0]!;
+  const upazilaId = getUpazilasByDistrict(47)[0]!.id;
+
+  const nagadRes = await workspacePOST(
+    new ApiRequest('http://localhost/api/admin/workspace', {
+      method: 'POST',
+      headers: {
+        origin: 'http://localhost',
+        cookie: `${ADMIN_SESSION_COOKIE_NAME}=${validSess.token}`,
+        'x-csrf-token': validSess.csrfToken,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        operation: 'create_smart_order',
+        orderInput: {
+          customerName: 'Nagad Blocked Customer',
+          customerPhone: '01788112299',
+          districtId: 47,
+          upazilaId,
+          streetAddress: 'House 5, Road 2, Mirpur, Dhaka',
+          landmark: 'Near Metro',
+          deliveryMethod: 'courier',
+          paymentMethod: 'nagad_manual',
+          manualPaymentTrxId: 'NGDBLOCKED99',
+          advancePaidPoisha: 10000,
+          source: 'phone_call',
+          idempotencyKey: 'smart-sec03-nagad-blocked-01',
+          items: [{ productId: activeProduct.productId, variantId: variant.variantId, quantity: 1 }],
+        },
+      }),
+    })
+  );
+  assert.equal(nagadRes.status, 403);
+});
+
 test.after(() => {
   process.chdir(originalCwd);
   try {

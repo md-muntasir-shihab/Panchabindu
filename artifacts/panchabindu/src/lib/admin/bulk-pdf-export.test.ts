@@ -73,3 +73,42 @@ test('all failed batch does not prevent next batch', async () => {
   });
   assert.equal(result.failures.length, 50); assert.equal(result.generated.length, 1);
 });
+
+test('streams incremental queued and rendering progress events from chunked NDJSON body', async () => {
+  const zip = new JSZip();
+  zip.file('PB_20261209_ORDER-O1_FULL.pdf', 'pdf1');
+  zip.file('PB_20261209_ORDER-O2_FULL.pdf', 'pdf2');
+  const zipBase64 = await zip.generateAsync({ type: 'base64' });
+  const encoder = new TextEncoder();
+  const payloadLines = [
+    JSON.stringify({ type: 'start', total: 2, copy: 'full' }) + '\n',
+    JSON.stringify({ type: 'progress', orderNo: 'O1', status: 'queued' }) + '\n',
+    // Split a single JSON line across two chunks to verify buffering
+    JSON.stringify({ type: 'progress', orderNo: 'O1', status: 'rendering' }).slice(0, 20),
+    JSON.stringify({ type: 'progress', orderNo: 'O1', status: 'rendering' }).slice(20) + '\n',
+    JSON.stringify({ type: 'progress', orderNo: 'O2', status: 'rendering' }) + '\n',
+    JSON.stringify({ type: 'done', generated: ['O1', 'O2'], failures: [], zipBase64 }) + '\n',
+  ];
+  const progressSeen: Array<{ orderNo: string; status: string }> = [];
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of payloadLines) controller.enqueue(encoder.encode(chunk));
+      controller.close();
+    },
+  });
+  const result = await exportOrderPdfs({
+    orderNos: ['O1', 'O2'],
+    reprintReason: '',
+    bn: false,
+    request: async () => new Response(stream, { status: 200, headers: { 'Content-Type': 'application/x-ndjson' } }),
+    onProgress: (event) => progressSeen.push({ orderNo: event.orderNo, status: event.status }),
+  });
+  assert.deepEqual(result.generated, ['O1', 'O2']);
+  assert.deepEqual(progressSeen, [
+    { orderNo: 'O1', status: 'queued' },
+    { orderNo: 'O1', status: 'rendering' },
+    { orderNo: 'O2', status: 'rendering' },
+    { orderNo: 'O1', status: 'done' },
+    { orderNo: 'O2', status: 'done' },
+  ]);
+});

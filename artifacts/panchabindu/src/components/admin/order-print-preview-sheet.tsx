@@ -324,7 +324,12 @@ export function OrderPrintPreviewSheet({
 
         {/* Unified Live Preview & Printable Source — 100% identical to PrintEnginePanel */}
         {slip && slip.orderNo === orderNo && (
-          <div tabIndex={0} role="region" className="overflow-x-auto pb-1">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label={locale === 'bn' ? 'অর্ডার প্রিন্ট স্লিপ প্রিভিউ' : 'Order print slip preview'}
+            className="overflow-x-auto pb-1"
+          >
             <PrintableSlipsDocument
               slips={[slip]}
               visibleParts={effectiveVisibleParts}

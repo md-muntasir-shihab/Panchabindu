@@ -422,7 +422,7 @@ export function VisitorVisibilityPanel({
                   type="button"
                   onClick={() => setRangeDays(opt.days)}
                   aria-pressed={active}
-                  className={`relative min-h-11 px-3 rounded-[var(--radius-sm)] text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`relative min-h-[44px] px-3 rounded-[var(--radius-sm)] text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                     active ? 'text-bg font-semibold' : 'text-muted hover:text-ink'
                   }`}
                 >
@@ -553,7 +553,7 @@ export function VisitorVisibilityPanel({
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('search')}
               aria-label={t('search')}
-              className="w-full min-h-11 ps-9 pe-3 rounded-[var(--radius-md)] border border-border bg-surface text-sm text-ink placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="w-full min-h-[44px] ps-9 pe-3 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-sm text-ink placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             />
           </div>
 
@@ -572,7 +572,12 @@ export function VisitorVisibilityPanel({
             {liveRows.length === 0 ? (
               <p className="text-xs text-muted py-6 text-center">{t('empty')}</p>
             ) : (
-              <div tabIndex={0} role="region" className="overflow-x-auto">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label={bn ? 'লাইভ ভিজিটর সেশন টেবিল' : 'Live visitor sessions table'}
+                className="overflow-x-auto"
+              >
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="text-[11px] text-muted text-start">
@@ -667,7 +672,12 @@ export function VisitorVisibilityPanel({
             {data.products.length === 0 ? (
               <p className="text-xs text-muted py-6 text-center">{t('empty')}</p>
             ) : (
-              <div tabIndex={0} role="region" className="overflow-x-auto">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label={bn ? 'পণ্য দর্শন আগ্রহ টেবিল' : 'Product view interest table'}
+                className="overflow-x-auto"
+              >
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="text-[11px] text-muted">
@@ -861,7 +871,12 @@ export function VisitorVisibilityPanel({
             {journeyRows.length === 0 ? (
               <p className="text-xs text-muted py-6 text-center">{t('empty')}</p>
             ) : (
-              <div tabIndex={0} role="region" className="overflow-x-auto">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label={bn ? 'ভিজিটর ভ্রমণ সারাংশ টেবিল' : 'Visitor journeys summary table'}
+                className="overflow-x-auto"
+              >
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="text-[11px] text-muted">
@@ -973,7 +988,12 @@ export function VisitorVisibilityPanel({
                   {bn ? 'কোনো ব্যর্থ API কল নেই — সংযোগ সুস্থ।' : 'No failing API calls — connectivity is healthy.'}
                 </p>
               ) : (
-                <div tabIndex={0} role="region" className="overflow-x-auto">
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label={bn ? 'ব্যর্থ API এন্ডপয়েন্ট টেবিল' : 'Failing API endpoints table'}
+                  className="overflow-x-auto"
+                >
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="text-[11px] text-muted">

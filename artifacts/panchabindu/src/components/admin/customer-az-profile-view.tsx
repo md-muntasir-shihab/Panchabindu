@@ -1335,7 +1335,12 @@ export function CustomerAZProfileView({
                                 t('আইটেম তালিকা পাওয়া যায়নি।', 'No line items recorded.')}
                             </p>
                           ) : (
-                            <div tabIndex={0} role="region" className="overflow-x-auto border-t border-b border-border">
+                            <div
+                              tabIndex={0}
+                              role="region"
+                              aria-label={t('অর্ডার পণ্যের তালিকা', 'Order line items table')}
+                              className="overflow-x-auto border-t border-b border-border"
+                            >
                               <table className="w-full text-left">
                                 <thead>
                                   <tr className="border-b border-border text-muted">

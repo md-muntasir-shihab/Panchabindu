@@ -31,6 +31,7 @@ import {
   getCustomerSessionProfile,
   isAuthBypassEnabled,
   loginPasswordCustomer,
+  normalizeTotpInput,
   registerPasswordCustomer,
   resetCustomerPasswordById,
   revokeCustomerSession,
@@ -709,7 +710,7 @@ async function handlePOST(req: NextRequest) {
     if (data.action === 'enable_mfa') {
       const enabled = enableCustomerMfa(session, {
         currentPassword: data.currentPassword,
-        totpCode: data.totpCode,
+        totpCode: normalizeTotpInput(data.totpCode),
         skipPasswordCheckForBypass,
       });
       if (!enabled.success) return NextResponse.json(enabled, { status: 400 });
@@ -725,7 +726,7 @@ async function handlePOST(req: NextRequest) {
     }
     const disabled = disableCustomerMfa(session, {
       currentPassword: data.currentPassword,
-      totpCode: data.totpCode,
+      totpCode: normalizeTotpInput(data.totpCode),
       skipPasswordCheckForBypass,
     });
     if (!disabled.success) return NextResponse.json(disabled, { status: 400 });
@@ -743,7 +744,14 @@ async function handlePOST(req: NextRequest) {
     if (!checkRateLimit(`customer-password-change:${session.customerId}`, 5, 15 * 60_000).allowed) {
       return NextResponse.json({ success: false, errorBn: 'অনেক চেষ্টা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' }, { status: 429 });
     }
-    if (!changeCustomerPassword(session, data.currentPassword, data.newPassword, data.totpCode)) {
+    if (
+      !changeCustomerPassword(
+        session,
+        data.currentPassword,
+        data.newPassword,
+        data.totpCode ? normalizeTotpInput(data.totpCode) : undefined
+      )
+    ) {
       return NextResponse.json({ success: false, errorBn: 'বর্তমান পাসওয়ার্ড বা 2FA কোড সঠিক নয়।' }, { status: 401 });
     }
     const res = NextResponse.json({ success: true });
@@ -755,7 +763,10 @@ async function handlePOST(req: NextRequest) {
     if (!checkRateLimit(`customer-mfa-login:${ip}`, 20, 15 * 60_000).allowed) {
       return NextResponse.json({ success: false, errorBn: 'অনেক চেষ্টা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' }, { status: 429 });
     }
-    const verified = completeCustomerMfaLogin(data.mfaChallengeToken, data.totpCode);
+    const verified = completeCustomerMfaLogin(
+      data.mfaChallengeToken,
+      normalizeTotpInput(data.totpCode)
+    );
     if (!verified.success) return NextResponse.json(verified, { status: 401 });
     return sessionResponse(
       req,
@@ -810,7 +821,11 @@ async function handlePOST(req: NextRequest) {
   if (!checkRateLimit(`customer-password-identifier:${identifier}`, 10, 15 * 60_000).allowed) {
     return NextResponse.json({ success: false, errorBn: 'অনেক চেষ্টা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।' }, { status: 429 });
   }
-  const result = loginPasswordCustomer(identifier, data.password, data.totpCode);
+  const result = loginPasswordCustomer(
+    identifier,
+    data.password,
+    data.totpCode ? normalizeTotpInput(data.totpCode) : undefined
+  );
   if (!result.success) {
     if ('requiresTotp' in result && result.requiresTotp) {
       return NextResponse.json(result, { status: 200 });

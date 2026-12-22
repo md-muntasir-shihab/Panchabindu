@@ -23,6 +23,16 @@ import type { SystemRoleSlug } from '../../types/permissions';
 // 1. KEY MANAGEMENT & AES-256-GCM ENCRYPTION AT REST
 // ============================================================================
 
+export function hasValidMasterEncryptionKey(): boolean {
+  const rawEnvKey = process.env.CREDENTIALS_ENCRYPTION_KEY?.trim();
+  return Boolean(
+    rawEnvKey &&
+      rawEnvKey.length >= 32 &&
+      !/^0+$/.test(rawEnvKey) &&
+      !/placeholder|replace|your-/i.test(rawEnvKey)
+  );
+}
+
 function getMasterSecretBytes(purpose: string): Buffer {
   const rawEnvKey = process.env.CREDENTIALS_ENCRYPTION_KEY?.trim();
   if (!rawEnvKey || rawEnvKey.length < 32 || /^0+$/.test(rawEnvKey) || /placeholder|replace|your-/i.test(rawEnvKey)) {
@@ -85,6 +95,46 @@ export function decryptSecretAtRest(encryptedPayload: string): string {
     decipher.final(),
   ]);
   return decrypted.toString('utf8');
+}
+
+/**
+ * Non-throwing wrapper around `decryptSecretAtRest`.
+ * Returns `null` if the payload is empty, unencrypted in production, malformed, or encrypted with a different key.
+ */
+export function tryDecryptSecretAtRest(
+  encryptedPayload: string | null | undefined
+): string | null {
+  if (!encryptedPayload || typeof encryptedPayload !== 'string') return null;
+  try {
+    const decrypted = decryptSecretAtRest(encryptedPayload);
+    return decrypted || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Safely decrypts an at-rest TOTP secret and verifies it is valid RFC 4648 Base32.
+ * Returns normalized uppercase Base32 or `null` (never throws).
+ */
+export function tryDecryptTotpBase32Secret(
+  encryptedPayload: string | null | undefined
+): string | null {
+  const plain = tryDecryptSecretAtRest(encryptedPayload);
+  if (!plain || !isValidTotpBase32Secret(plain)) return null;
+  return plain.trim().replace(/\s+/g, '').replace(/=+$/, '').toUpperCase();
+}
+
+function isTwoFactorRequiredByDefault(): boolean {
+  const localSandboxDisabled =
+    process.env.NODE_ENV !== 'production' &&
+    process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH === '1' &&
+    process.env.PANCHABINDU_SANDBOX_DISABLE_2FA === '1';
+  if (localSandboxDisabled) return false;
+  return (
+    process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT === '1' ||
+    process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT === '1'
+  );
 }
 
 // ============================================================================
@@ -247,6 +297,26 @@ export function generateRecoveryBackupCodes(count = 6): {
 }
 
 /**
+ * Normalizes a TOTP or backup-code input string:
+ * - Converts Bangla digits (০-৯) to ASCII digits (0-9)
+ * - Strips whitespace
+ * - If stripping hyphens yields 6 digits (e.g. "123-456" or "১২৩ ৪৫৬"), returns the 6 ASCII digits
+ * - Otherwise preserves compact alphanumeric/hyphen format (e.g. 8-char backup codes "ABCD-1234")
+ */
+export function normalizeTotpInput(raw: string | null | undefined): string {
+  const asciiDigits = String(raw ?? '').replace(/[\u09E6-\u09EF]/g, (ch) =>
+    String(ch.charCodeAt(0) - 0x09e6)
+  );
+  const compact = asciiDigits.trim().replace(/\s+/g, '');
+  if (!compact) return '';
+  const withoutHyphens = compact.replace(/-/g, '');
+  if (/^\d{6}$/.test(withoutHyphens)) {
+    return withoutHyphens;
+  }
+  return compact;
+}
+
+/**
  * Verifies a 6-digit RFC 6238 TOTP code or an 8-char recovery backup code.
  * Enforces strict replay protection via `lastUsedStep`.
  */
@@ -262,8 +332,7 @@ export function verifyTotpWithReplayGuard(params: {
   usedBackupCodeHash?: string;
   reasonBn?: string;
 } {
-  const rawToken = (params.token ?? '').trim();
-  const compactToken = rawToken.replace(/\s+/g, '');
+  const compactToken = normalizeTotpInput(params.token);
   if (!compactToken) {
     return {
       valid: false,
@@ -272,7 +341,7 @@ export function verifyTotpWithReplayGuard(params: {
   }
 
   // Check if token is a recovery backup code (e.g. ABCD-1234 or 8 hex chars)
-  const normalizedAlnum = rawToken.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const normalizedAlnum = compactToken.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (
     normalizedAlnum.length === 8 &&
     params.backupCodeHashes &&
@@ -317,7 +386,7 @@ export function verifyTotpWithReplayGuard(params: {
     const delta = totp.validate({
       token: compactToken,
       timestamp: nowMs,
-      window: 1,
+      window: 2,
     });
 
     if (delta === null) {
@@ -1270,7 +1339,24 @@ export function loginPasswordCustomer(
     };
   }
   if (principal.totpEnabled && principal.totpSecretEncrypted) {
-    const cleanCode = totpCode?.trim();
+    const base32Secret = tryDecryptTotpBase32Secret(principal.totpSecretEncrypted);
+    if (!base32Secret) {
+      if (!isTwoFactorRequiredByDefault()) {
+        principal.totpEnabled = false;
+        principal.totpSecretEncrypted = undefined;
+        principal.pendingTotpSecretEncrypted = null;
+        principal.pendingTotpExpiresAt = null;
+        principal.lastUsedTotpStep = null;
+        principal.backupCodeHashes = [];
+        principal.updatedAt = new Date().toISOString();
+        return { success: true as const, ...issuePasswordSession(store, principal) };
+      }
+      return {
+        success: false as const,
+        errorBn: '2FA সিক্রেট যাচাই করা যায়নি। অনুগ্রহ করে সাপোর্টে যোগাযোগ করুন।',
+      };
+    }
+    const cleanCode = normalizeTotpInput(totpCode);
     if (!cleanCode) {
       return {
         success: false as const,
@@ -1280,7 +1366,7 @@ export function loginPasswordCustomer(
       };
     }
     const check = verifyTotpWithReplayGuard({
-      base32Secret: decryptSecretAtRest(principal.totpSecretEncrypted),
+      base32Secret,
       token: cleanCode,
       lastUsedStep: principal.lastUsedTotpStep,
       backupCodeHashes: principal.backupCodeHashes,
@@ -1331,9 +1417,26 @@ export function completeCustomerMfaLogin(challengeToken: string, totpCode: strin
   if (!principal || !principal.totpSecretEncrypted) {
     return { success: false as const, errorBn: 'অ্যাকাউন্ট পাওয়া যায়নি।' };
   }
+  const base32Secret = tryDecryptTotpBase32Secret(principal.totpSecretEncrypted);
+  if (!base32Secret) {
+    if (!isTwoFactorRequiredByDefault()) {
+      principal.totpEnabled = false;
+      principal.totpSecretEncrypted = undefined;
+      principal.pendingTotpSecretEncrypted = null;
+      principal.pendingTotpExpiresAt = null;
+      principal.lastUsedTotpStep = null;
+      principal.backupCodeHashes = [];
+      principal.updatedAt = new Date().toISOString();
+      return { success: true as const, ...issuePasswordSession(store, principal) };
+    }
+    return {
+      success: false as const,
+      errorBn: '2FA সিক্রেট যাচাই করা যায়নি। আবার পাসওয়ার্ড দিয়ে লগইন করুন।',
+    };
+  }
   const check = verifyTotpWithReplayGuard({
-    base32Secret: decryptSecretAtRest(principal.totpSecretEncrypted),
-    token: totpCode,
+    base32Secret,
+    token: normalizeTotpInput(totpCode),
     lastUsedStep: principal.lastUsedTotpStep,
     backupCodeHashes: principal.backupCodeHashes,
   });
@@ -1449,20 +1552,35 @@ export function changeCustomerPassword(
   const principal = store.customerPrincipals.find(p => p.customerId === session.customerId && p.authMethod === 'password' && p.isActive);
   if (!principal || !verifyPassword(currentPassword, principal.passwordHash)) return false;
   if (principal.totpEnabled && principal.totpSecretEncrypted) {
-    if (!totpCode?.trim()) return false;
-    const check = verifyTotpWithReplayGuard({
-      base32Secret: decryptSecretAtRest(principal.totpSecretEncrypted),
-      token: totpCode.trim(),
-      lastUsedStep: principal.lastUsedTotpStep,
-      backupCodeHashes: principal.backupCodeHashes,
-    });
-    if (!check.valid) return false;
-    if (check.usedBackupCodeHash) {
-      principal.backupCodeHashes = (principal.backupCodeHashes ?? []).filter(
-        (h) => h !== check.usedBackupCodeHash
-      );
-    } else if (check.matchedStep !== undefined) {
-      principal.lastUsedTotpStep = check.matchedStep;
+    const base32Secret = tryDecryptTotpBase32Secret(principal.totpSecretEncrypted);
+    if (!base32Secret) {
+      if (!isTwoFactorRequiredByDefault()) {
+        principal.totpEnabled = false;
+        principal.totpSecretEncrypted = undefined;
+        principal.pendingTotpSecretEncrypted = null;
+        principal.pendingTotpExpiresAt = null;
+        principal.lastUsedTotpStep = null;
+        principal.backupCodeHashes = [];
+      } else {
+        return false;
+      }
+    } else {
+      const normalizedCode = normalizeTotpInput(totpCode);
+      if (!normalizedCode) return false;
+      const check = verifyTotpWithReplayGuard({
+        base32Secret,
+        token: normalizedCode,
+        lastUsedStep: principal.lastUsedTotpStep,
+        backupCodeHashes: principal.backupCodeHashes,
+      });
+      if (!check.valid) return false;
+      if (check.usedBackupCodeHash) {
+        principal.backupCodeHashes = (principal.backupCodeHashes ?? []).filter(
+          (h) => h !== check.usedBackupCodeHash
+        );
+      } else if (check.matchedStep !== undefined) {
+        principal.lastUsedTotpStep = check.matchedStep;
+      }
     }
   }
   principal.passwordHash = hashPassword(newPassword);
@@ -1473,12 +1591,12 @@ export function changeCustomerPassword(
   return true;
 }
 
-/** Self-service recovery: the account that owns this mailbox (active password accounts only). */
+/** Self-service recovery: the active customer account that owns this mailbox (password or OTP accounts). */
 export function findPasswordCustomerByEmail(email: string): { customerId: string; email: string; phone: string } | null {
   const cleanEmail = normalizeEmail(email);
   if (!cleanEmail) return null;
   const principal = readSessionStore().customerPrincipals.find(
-    p => p.authMethod === 'password' && p.isActive && (p.accountStatus ?? 'active') === 'active' && p.email && normalizeEmail(p.email) === cleanEmail
+    p => p.isActive && (p.accountStatus ?? 'active') === 'active' && p.email && normalizeEmail(p.email) === cleanEmail
   );
   return principal ? { customerId: principal.customerId, email: cleanEmail, phone: principal.phone } : null;
 }
@@ -1500,15 +1618,16 @@ export function findPasswordCustomerByPhoneOrEmail(
   return principal ? sanitizeCustomerPrincipal(principal) : null;
 }
 
-/** Applies a recovered password after the emailed token was verified; revokes live sessions. */
+/** Applies a recovered password after the emailed token was verified; upgrades OTP accounts and revokes live sessions. */
 export function resetCustomerPasswordByEmail(email: string, newPassword: string): boolean {
   const cleanEmail = normalizeEmail(email);
   if (!cleanEmail || typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 128) return false;
   const store = readSessionStore();
   const principal = store.customerPrincipals.find(
-    p => p.authMethod === 'password' && p.isActive && p.email && normalizeEmail(p.email) === cleanEmail
+    p => p.isActive && (p.accountStatus ?? 'active') === 'active' && p.email && normalizeEmail(p.email) === cleanEmail
   );
   if (!principal) return false;
+  principal.authMethod = 'password';
   principal.passwordHash = hashPassword(newPassword);
   principal.mustChangePassword = false;
   const nowIso = new Date().toISOString();
@@ -2080,7 +2199,12 @@ export function startCustomerMfaSetup(
       return { success: false, errorBn: 'বর্তমান পাসওয়ার্ড সঠিক নয়।' };
     }
   }
-  if (principal.totpEnabled && principal.totpSecretEncrypted && !options?.rotate) {
+  if (
+    principal.totpEnabled &&
+    principal.totpSecretEncrypted &&
+    !options?.rotate &&
+    tryDecryptTotpBase32Secret(principal.totpSecretEncrypted) !== null
+  ) {
     return { success: false, errorBn: '2FA ইতিমধ্যে চালু আছে।' };
   }
   const secret = generateUniqueTotpSecret();
@@ -2125,9 +2249,13 @@ export function enableCustomerMfa(
   ) {
     return { success: false, errorBn: '2FA সেটআপের মেয়াদ শেষ হয়েছে; আবার শুরু করুন।' };
   }
+  const pendingBase32 = tryDecryptTotpBase32Secret(principal.pendingTotpSecretEncrypted);
+  if (!pendingBase32) {
+    return { success: false, errorBn: '2FA সেটআপের মেয়াদ শেষ হয়েছে বা সিক্রেট ত্রুটিপূর্ণ; আবার শুরু করুন।' };
+  }
   const check = verifyTotpWithReplayGuard({
-    base32Secret: decryptSecretAtRest(principal.pendingTotpSecretEncrypted),
-    token: options.totpCode,
+    base32Secret: pendingBase32,
+    token: normalizeTotpInput(options.totpCode),
   });
   if (!check.valid || check.matchedStep === undefined) {
     return { success: false, errorBn: check.reasonBn ?? 'সঠিক ৬-ডিজিট অথেনটিকেটর কোড দিন।' };
@@ -2179,14 +2307,21 @@ export function disableCustomerMfa(
       return { success: false, errorBn: 'বর্তমান পাসওয়ার্ড সঠিক নয়।' };
     }
   }
-  const check = verifyTotpWithReplayGuard({
-    base32Secret: decryptSecretAtRest(principal.totpSecretEncrypted),
-    token: options.totpCode,
-    lastUsedStep: principal.lastUsedTotpStep,
-    backupCodeHashes: [],
-  });
-  if (!check.valid) {
-    return { success: false, errorBn: check.reasonBn ?? 'সঠিক ৬-ডিজিট অথেনটিকেটর কোড দিন।' };
+  const currentBase32 = tryDecryptTotpBase32Secret(principal.totpSecretEncrypted);
+  if (!currentBase32) {
+    if (isTwoFactorRequiredByDefault()) {
+      return { success: false, errorBn: '2FA সিক্রেট যাচাই করা যায়নি। অনুগ্রহ করে সাপোর্টে যোগাযোগ করুন।' };
+    }
+  } else {
+    const check = verifyTotpWithReplayGuard({
+      base32Secret: currentBase32,
+      token: normalizeTotpInput(options.totpCode),
+      lastUsedStep: principal.lastUsedTotpStep,
+      backupCodeHashes: [],
+    });
+    if (!check.valid) {
+      return { success: false, errorBn: check.reasonBn ?? 'সঠিক ৬-ডিজিট অথেনটিকেটর কোড দিন।' };
+    }
   }
   principal.totpEnabled = false;
   principal.totpSecretEncrypted = undefined;

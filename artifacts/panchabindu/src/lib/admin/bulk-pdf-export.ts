@@ -55,8 +55,51 @@ export async function exportOrderPdfs(options: {
       stopBatch(offset, response.status >= 500 ? 'uncertain' : 'not_attempted', error); break;
     }
     try {
-      const lines = (await response.text()).split('\n').filter((line) => line.trim());
-      const events = lines.map((line) => JSON.parse(line) as Event);
+      const events: Event[] = [];
+      const handleLine = (rawLine: string) => {
+        const trimmed = rawLine.trim();
+        if (!trimmed) return;
+        const parsed = JSON.parse(trimmed) as Event;
+        events.push(parsed);
+        if (
+          parsed.type === 'progress' &&
+          typeof parsed.orderNo === 'string' &&
+          batch.includes(parsed.orderNo) &&
+          (parsed.status === 'queued' || parsed.status === 'rendering')
+        ) {
+          options.onProgress?.({ orderNo: parsed.orderNo, status: parsed.status });
+        }
+      };
+
+      const reader = response.body?.getReader();
+      if (reader) {
+        const decoder = new TextDecoder();
+        let buffer = '';
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (value) {
+              buffer += decoder.decode(value, { stream: true });
+              let nl = buffer.indexOf('\n');
+              while (nl !== -1) {
+                handleLine(buffer.slice(0, nl));
+                buffer = buffer.slice(nl + 1);
+                nl = buffer.indexOf('\n');
+              }
+            }
+          }
+          buffer += decoder.decode();
+          if (buffer.trim()) handleLine(buffer);
+        } finally {
+          reader.releaseLock();
+        }
+      } else {
+        for (const line of (await response.text()).split('\n')) {
+          handleLine(line);
+        }
+      }
+
       const terminal = events.filter((event) => event.type === 'done' || event.type === 'error');
       if (terminal.length !== 1) throw new Error('Invalid response');
       const result = terminal[0]!;

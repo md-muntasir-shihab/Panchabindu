@@ -1182,7 +1182,7 @@ export function DashboardCommandOverview({
       </p>
 
       <details className="dc-panel">
-        <summary className="cursor-pointer text-sm font-semibold">
+        <summary className="cursor-pointer min-h-[44px] inline-flex items-center text-sm font-semibold">
           {t('সম্পূর্ণ সূচক ও চার্টের ডেটা', 'All indicators & chart data')}
         </summary>
         <dl className="dc-brief-list">

@@ -39,6 +39,7 @@ const {
   computeCourier360Summary,
   computeCourierProviderFees,
   computeManualCourierAccountsSummary,
+  generateOrderPrintSlips,
   readPhase4BStore,
   recordManualCourierRemittance,
   writePhase4BStore,
@@ -46,8 +47,12 @@ const {
 const {
   addExpenseOrAdSpendEntry,
   computeFinancialMoneyMapAndPnl,
+  getMaskedCredentialsList,
+  readPhase4CStore,
   receiveConsignmentStockWithQc,
+  writePhase4CStore,
 } = await import('../../artifacts/api-server/imported/src/lib/admin/phase4c-service');
+const { localizedField } = await import('../../artifacts/api-server/imported/src/lib/i18n/ui-text');
 const { buildCommissionHistory } = await import('../../artifacts/api-server/imported/src/lib/vendor/vendor-commission-core');
 const {
   computeExecutiveAccountingSummary,
@@ -745,4 +750,304 @@ test('REG-046, REG-006, REG-007, REG-015, REG-016: QC audit persistence, bulk le
   const sfSummary = computeManualCourierAccountsSummary().providers.find((p) => p.provider === 'steadfast')!;
   assert.equal(sfSummary.deliveredCollectableCodPoisha, 60000);
   assert.equal(sfSummary.netReceivablePoisha, 0);
+});
+
+test('ADMIN-FIN-01 (REG-008): Print Slip Part 3 preserves stored lineDiscountPoisha and uses exact margin-capped integer allocation for legacy orders', () => {
+  const erp = readErpState();
+  const seedOrder = structuredClone(erp.orders[0] ?? {
+    id: 'ord-fin01-template',
+    orderNo: 'ORD-FIN01-TPL',
+    secureTrackingToken: 'tok-fin01-tpl',
+    status: 'confirmed' as const,
+    source: 'storefront' as const,
+    customerName: 'Test Customer',
+    customerPhone: '01711000099',
+    districtId: 1,
+    districtNameBn: 'ঢাকা',
+    upazilaId: 1,
+    upazilaNameBn: 'ধানমন্ডি',
+    streetAddress: 'House 10, Road 4',
+    landmark: null,
+    deliveryMethod: 'courier' as const,
+    courierProvider: 'steadfast' as const,
+    trackingCode: null,
+    consignmentId: null,
+    paymentMethod: 'cod' as const,
+    paymentStatus: 'unpaid' as const,
+    subtotalPoisha: 300000,
+    discountPoisha: 0,
+    deliveryChargePoisha: 6000,
+    totalPayablePoisha: 306000,
+    advancePaidPoisha: 0,
+    codCollectablePoisha: 306000,
+    estimatedNetProfitPoisha: 30000,
+    riskScore: 10,
+    createdAt: '2026-12-20T00:00:00.000Z',
+    nextBestAction: 'READY_TO_PACK' as const,
+  });
+  const prod = erp.products[0]!;
+  const variant = prod.variants[0]!;
+
+  // Case 1: Stored valid lineDiscountPoisha summing to ord.discountPoisha (must be used directly, NOT recomputed by subtotal ratio)
+  const storedOrderId = 'ord-fin01-stored';
+  const storedOrderNo = 'ORD-FIN01-STORED';
+  const storedOrder = {
+    ...seedOrder,
+    id: storedOrderId,
+    orderNo: storedOrderNo,
+    subtotalPoisha: 200000,
+    discountPoisha: 15000,
+    deliveryChargePoisha: 6000,
+    totalPayablePoisha: 191000,
+    advancePaidPoisha: 0,
+    codCollectablePoisha: 191000,
+  };
+  const storedLines = [
+    {
+      orderId: storedOrderId,
+      productId: prod.productId,
+      variantId: variant.variantId,
+      vendorId: prod.vendorId,
+      productNameBn: 'পণ্য এ',
+      variantTitleBn: 'স্ট্যান্ডার্ড',
+      publicSku: 'FIN01-A',
+      internalVendorSku: 'V1-FIN01-A',
+      quantity: 1,
+      weightGrams: 500,
+      snapSupplierCostPoisha: 80000,
+      snapSupplierProfitPoisha: 10000,
+      snapSupplierPayablePoisha: 90000,
+      snapPlatformMarginPoisha: 10000,
+      snapUnitSalePricePoisha: 100000,
+      lineSubtotalPoisha: 100000,
+      lineDiscountPoisha: 10000, // Full margin of line 1
+      lineNetPlatformMarginPoisha: 0,
+    },
+    {
+      orderId: storedOrderId,
+      productId: prod.productId,
+      variantId: variant.variantId,
+      vendorId: prod.vendorId,
+      productNameBn: 'পণ্য বি',
+      variantTitleBn: 'প্রিমিয়াম',
+      publicSku: 'FIN01-B',
+      internalVendorSku: 'V1-FIN01-B',
+      quantity: 1,
+      weightGrams: 500,
+      snapSupplierCostPoisha: 65000,
+      snapSupplierProfitPoisha: 5000,
+      snapSupplierPayablePoisha: 70000,
+      snapPlatformMarginPoisha: 30000,
+      snapUnitSalePricePoisha: 100000,
+      lineSubtotalPoisha: 100000,
+      lineDiscountPoisha: 5000,
+      lineNetPlatformMarginPoisha: 25000,
+    },
+  ];
+
+  // Case 2: Legacy order lacking stored lineDiscountPoisha across 3 equal lines splitting 10000 poisha (zero float drift)
+  const legacyEqualId = 'ord-fin01-legacy-equal';
+  const legacyEqualNo = 'ORD-FIN01-LEQ';
+  const legacyEqualOrder = {
+    ...seedOrder,
+    id: legacyEqualId,
+    orderNo: legacyEqualNo,
+    subtotalPoisha: 300000,
+    discountPoisha: 10000,
+    deliveryChargePoisha: 6000,
+    totalPayablePoisha: 296000,
+    advancePaidPoisha: 0,
+    codCollectablePoisha: 296000,
+  };
+  const legacyEqualLines = [1, 2, 3].map((n) => ({
+    orderId: legacyEqualId,
+    productId: prod.productId,
+    variantId: variant.variantId,
+    vendorId: prod.vendorId,
+    productNameBn: `পণ্য ${n}`,
+    variantTitleBn: `সাইজ ${n}`,
+    publicSku: `FIN01-EQ-${n}`,
+    internalVendorSku: `V1-FIN01-EQ-${n}`,
+    quantity: 1,
+    weightGrams: 300,
+    snapSupplierCostPoisha: 80000,
+    snapSupplierProfitPoisha: 10000,
+    snapSupplierPayablePoisha: 90000,
+    snapPlatformMarginPoisha: 10000,
+    snapUnitSalePricePoisha: 100000,
+    lineSubtotalPoisha: 100000,
+    lineDiscountPoisha: 0, // Missing/legacy zero despite ord.discountPoisha = 10000
+    lineNetPlatformMarginPoisha: 10000,
+  }));
+
+  // Case 3: Legacy order with thin-margin line + high-margin line where subtotal ratio would exceed thin line's margin
+  const legacyCapId = 'ord-fin01-legacy-cap';
+  const legacyCapNo = 'ORD-FIN01-LCAP';
+  const legacyCapOrder = {
+    ...seedOrder,
+    id: legacyCapId,
+    orderNo: legacyCapNo,
+    subtotalPoisha: 200000,
+    discountPoisha: 25000,
+    deliveryChargePoisha: 6000,
+    totalPayablePoisha: 181000,
+    advancePaidPoisha: 0,
+    codCollectablePoisha: 181000,
+  };
+  const legacyCapLines = [
+    {
+      orderId: legacyCapId,
+      productId: prod.productId,
+      variantId: variant.variantId,
+      vendorId: prod.vendorId,
+      productNameBn: 'পাতলা মার্জিন পণ্য',
+      variantTitleBn: 'স্ট্যান্ডার্ড',
+      publicSku: 'FIN01-THIN',
+      internalVendorSku: 'V1-FIN01-THIN',
+      quantity: 1,
+      weightGrams: 400,
+      snapSupplierCostPoisha: 90000,
+      snapSupplierProfitPoisha: 5000,
+      snapSupplierPayablePoisha: 95000,
+      snapPlatformMarginPoisha: 5000, // Old subtotal ratio would allocate 12500 > 5000!
+      snapUnitSalePricePoisha: 100000,
+      lineSubtotalPoisha: 100000,
+      lineDiscountPoisha: 0,
+      lineNetPlatformMarginPoisha: 5000,
+    },
+    {
+      orderId: legacyCapId,
+      productId: prod.productId,
+      variantId: variant.variantId,
+      vendorId: prod.vendorId,
+      productNameBn: 'উচ্চ মার্জিন পণ্য',
+      variantTitleBn: 'স্ট্যান্ডার্ড',
+      publicSku: 'FIN01-HIGH',
+      internalVendorSku: 'V1-FIN01-HIGH',
+      quantity: 1,
+      weightGrams: 400,
+      snapSupplierCostPoisha: 60000,
+      snapSupplierProfitPoisha: 10000,
+      snapSupplierPayablePoisha: 70000,
+      snapPlatformMarginPoisha: 30000,
+      snapUnitSalePricePoisha: 100000,
+      lineSubtotalPoisha: 100000,
+      lineDiscountPoisha: 0,
+      lineNetPlatformMarginPoisha: 30000,
+    },
+  ];
+
+  // Case 4: Legacy order where ord.discountPoisha exceeds total platform margin (must cap at total margin)
+  const overMarginId = 'ord-fin01-over-margin';
+  const overMarginNo = 'ORD-FIN01-OVER';
+  const overMarginOrder = {
+    ...seedOrder,
+    id: overMarginId,
+    orderNo: overMarginNo,
+    subtotalPoisha: 100000,
+    discountPoisha: 20000,
+    deliveryChargePoisha: 6000,
+    totalPayablePoisha: 86000,
+    advancePaidPoisha: 0,
+    codCollectablePoisha: 86000,
+  };
+  const overMarginLines = [
+    {
+      orderId: overMarginId,
+      productId: prod.productId,
+      variantId: variant.variantId,
+      vendorId: prod.vendorId,
+      productNameBn: 'ক্যাপড পণ্য',
+      variantTitleBn: 'স্ট্যান্ডার্ড',
+      publicSku: 'FIN01-CAP',
+      internalVendorSku: 'V1-FIN01-CAP',
+      quantity: 1,
+      weightGrams: 400,
+      snapSupplierCostPoisha: 80000,
+      snapSupplierProfitPoisha: 10000,
+      snapSupplierPayablePoisha: 90000,
+      snapPlatformMarginPoisha: 10000,
+      snapUnitSalePricePoisha: 100000,
+      lineSubtotalPoisha: 100000,
+      lineDiscountPoisha: 0,
+      lineNetPlatformMarginPoisha: 10000,
+    },
+  ];
+
+  erp.orders = [storedOrder, legacyEqualOrder, legacyCapOrder, overMarginOrder, ...erp.orders];
+  erp.orderLines = [...storedLines, ...legacyEqualLines, ...legacyCapLines, ...overMarginLines, ...erp.orderLines];
+  writeErpState(erp);
+
+  const slipBundle = generateOrderPrintSlips(superAdmin(), {
+    orderNos: [storedOrderNo, legacyEqualNo, legacyCapNo, overMarginNo],
+    recordPrint: false,
+  });
+  assert.equal(slipBundle.success, true);
+  assert.equal(slipBundle.slips.length, 4);
+
+  const slipByNo = (orderNo: string) => {
+    const found = slipBundle.slips.find((s) => s.orderNo === orderNo);
+    assert.ok(found?.internalPart3, `Missing slip Part 3 for ${orderNo}`);
+    return found.internalPart3;
+  };
+
+  // Verify Case 1: Stored valid lineDiscountPoisha preserved exactly
+  const slip1Lines = slipByNo(storedOrderNo).lines;
+  assert.equal(slip1Lines[0]!.allocatedPromoDiscountPoisha, 10000);
+  assert.equal(slip1Lines[0]!.lineNetPlatformMarginPoisha, 0);
+  assert.equal(slip1Lines[1]!.allocatedPromoDiscountPoisha, 5000);
+  assert.equal(slip1Lines[1]!.lineNetPlatformMarginPoisha, 25000);
+
+  // Verify Case 2: 10000 split across 3 equal lines sums to exactly 10000 (3334 + 3333 + 3333)
+  const slip2Lines = slipByNo(legacyEqualNo).lines;
+  const slip2Discounts = slip2Lines.map((l) => l.allocatedPromoDiscountPoisha!);
+  assert.equal(slip2Discounts.reduce((a, b) => a + b, 0), 10000);
+  assert.deepEqual(slip2Discounts, [3334, 3333, 3333]);
+  for (const l of slip2Lines) {
+    assert.equal(l.lineNetPlatformMarginPoisha, l.linePlatformMarginTotalPoisha! - l.allocatedPromoDiscountPoisha!);
+  }
+
+  // Verify Case 3: Thin line never gets allocated more than its 5000 margin; sum === 25000
+  const slip3Lines = slipByNo(legacyCapNo).lines;
+  const thinAlloc = slip3Lines[0]!.allocatedPromoDiscountPoisha!;
+  const highAlloc = slip3Lines[1]!.allocatedPromoDiscountPoisha!;
+  assert.ok(thinAlloc <= 5000, `Thin line discount ${thinAlloc} must not exceed 5000 margin`);
+  assert.ok(highAlloc <= 30000, `High line discount ${highAlloc} must not exceed 30000 margin`);
+  assert.equal(thinAlloc + highAlloc, 25000);
+  assert.equal(slip3Lines[0]!.lineNetPlatformMarginPoisha, 5000 - thinAlloc);
+  assert.equal(slip3Lines[1]!.lineNetPlatformMarginPoisha, 30000 - highAlloc);
+
+  // Verify Case 4: Over-margin discount caps at total platform margin (10000), net margin = 0
+  const slip4Lines = slipByNo(overMarginNo).lines;
+  assert.equal(slip4Lines[0]!.allocatedPromoDiscountPoisha, 10000);
+  assert.equal(slip4Lines[0]!.lineNetPlatformMarginPoisha, 0);
+});
+
+test('ADMIN-I18N-BE (REG-088): Control Center MaskedCredentialStatusDTO and ScheduledJobRecord expose English metadata without Bangla fallback', () => {
+  const BANGLA = /[\u0980-\u09ff]/;
+
+  const creds = getMaskedCredentialsList();
+  assert.ok(creds.length >= 7);
+  for (const cred of creds) {
+    assert.ok(cred.labelEn && cred.labelEn.trim().length > 0, `Missing labelEn on ${cred.keyName}`);
+    assert.ok(cred.statusBadgeEn && cred.statusBadgeEn.trim().length > 0, `Missing statusBadgeEn on ${cred.keyName}`);
+    assert.ok(cred.setupGuideEn && cred.setupGuideEn.trim().length > 0, `Missing setupGuideEn on ${cred.keyName}`);
+    assert.equal(BANGLA.test(localizedField(cred, 'labelBn', 'en')), false, `Bangla leaked in EN label for ${cred.keyName}`);
+    assert.equal(BANGLA.test(localizedField(cred, 'statusBadgeBn', 'en')), false, `Bangla leaked in EN statusBadge for ${cred.keyName}`);
+    assert.equal(BANGLA.test(localizedField(cred, 'setupGuideBn', 'en')), false, `Bangla leaked in EN setupGuide for ${cred.keyName}`);
+  }
+
+  // Simulate a legacy persisted erp-phase4c-store.json whose scheduledJobs lack nameEn/lastOutputEn
+  const store = readPhase4CStore();
+  store.scheduledJobs = store.scheduledJobs.map(({ nameEn: _n, lastOutputEn: _o, ...legacy }) => legacy);
+  writePhase4CStore(store);
+
+  const hydratedJobs = readPhase4CStore().scheduledJobs;
+  assert.equal(hydratedJobs.length, 5);
+  for (const job of hydratedJobs) {
+    assert.ok(job.nameEn && job.nameEn.trim().length > 0, `Missing hydrated nameEn on ${job.jobKey}`);
+    assert.ok(job.lastOutputEn && job.lastOutputEn.trim().length > 0, `Missing hydrated lastOutputEn on ${job.jobKey}`);
+    assert.equal(BANGLA.test(localizedField(job, 'nameBn', 'en')), false, `Bangla leaked in EN name for ${job.jobKey}`);
+    assert.equal(BANGLA.test(localizedField(job, 'lastOutputBn', 'en')), false, `Bangla leaked in EN lastOutput for ${job.jobKey}`);
+  }
 });

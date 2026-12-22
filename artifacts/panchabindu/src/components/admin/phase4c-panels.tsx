@@ -45,7 +45,6 @@ import type {
   MaskedCredentialStatusDTO,
   ScheduledJobRecord,
 } from '@/lib/admin/phase4c-service';
-import { takaToPoisha } from '@/lib/money';
 import { Badge, Button, Card, FunctionInfoBadge, Input } from '../ui/primitives';
 
 type SupportedLocale = 'bn' | 'en';
@@ -208,11 +207,7 @@ export function SuperAdminControlCenterPanel({
   const [emailFallbackEnabledInput, setEmailFallbackEnabledInput] = React.useState(
     notificationEmail?.fallbackEnabled !== false
   );
-  const [resendKeyInput, setResendKeyInput] = React.useState('');
-  const [brevoKeyInput, setBrevoKeyInput] = React.useState('');
   const [savingEmailSettings, setSavingEmailSettings] = React.useState(false);
-  const [savingResendKey, setSavingResendKey] = React.useState(false);
-  const [savingBrevoKey, setSavingBrevoKey] = React.useState(false);
   const [testingEmailMode, setTestingEmailMode] = React.useState<
     null | 'auto' | 'resend' | 'brevo'
   >(null);
@@ -278,17 +273,23 @@ export function SuperAdminControlCenterPanel({
       const data = (await res.json()) as {
         success: boolean;
         errorBn?: string;
+        errorEn?: string;
       };
       if (res.ok && data.success) {
         setFeedback({
           type: 'success',
-          text: 'ব্র্যান্ডিং, কুরিয়ার স্টোরনেম, প্রেরকের ঠিকানা এবং মেইনটেন্যান্স সেটিংস আপডেট হয়েছে।',
+          text: t(
+            'ব্র্যান্ডিং, কুরিয়ার স্টোরনেম, প্রেরকের ঠিকানা এবং মেইনটেন্যান্স সেটিংস আপডেট হয়েছে।',
+            'Branding, courier defaults, sender address, and maintenance settings updated.'
+          ),
         });
         await onRefreshWorkspace();
       } else {
         setFeedback({
           type: 'error',
-          text: data.errorBn ?? 'সেটিংস সংরক্ষণ ব্যর্থ।',
+          text:
+            (bn ? data.errorBn : data.errorEn || data.errorBn) ??
+            t('সেটিংস সংরক্ষণ ব্যর্থ।', 'Failed to save settings.'),
         });
       }
     } catch {
@@ -319,6 +320,7 @@ export function SuperAdminControlCenterPanel({
       const data = (await res.json()) as {
         success: boolean;
         errorBn?: string;
+        errorEn?: string;
       };
       if (res.ok && data.success) {
         setRawSecretInput('');
@@ -326,14 +328,22 @@ export function SuperAdminControlCenterPanel({
           type: 'success',
           text:
             action === 'save'
-              ? `${selectedCredKey} এনক্রিপ্টেড ভল্টে সংরক্ষিত হয়েছে (ব্রাউজারে কখনোই মূল মান ফেরত আসবে না)।`
-              : `${selectedCredKey} প্রত্যাহার (Revoke) করা হয়েছে।`,
+              ? t(
+                  `${selectedCredKey} এনক্রিপ্টেড ভল্টে সংরক্ষিত হয়েছে (ব্রাউজারে কখনোই মূল মান ফেরত আসবে না)।`,
+                  `${selectedCredKey} saved to the encrypted vault (raw values are never returned to the browser).`
+                )
+              : t(
+                  `${selectedCredKey} প্রত্যাহার (Revoke) করা হয়েছে।`,
+                  `${selectedCredKey} has been revoked.`
+                ),
         });
         await onRefreshWorkspace();
       } else {
         setFeedback({
           type: 'error',
-          text: data.errorBn ?? 'ক্রেডেনশিয়াল আপডেট ব্যর্থ।',
+          text:
+            (bn ? data.errorBn : data.errorEn || data.errorBn) ??
+            t('ক্রেডেনশিয়াল আপডেট ব্যর্থ।', 'Failed to update credential.'),
         });
       }
     } catch {
@@ -367,7 +377,7 @@ export function SuperAdminControlCenterPanel({
           events: emailEventInputs,
         }),
       });
-      const data = (await res.json()) as { success: boolean; errorBn?: string };
+      const data = (await res.json()) as { success: boolean; errorBn?: string; errorEn?: string };
       if (res.ok && data.success) {
         setFeedback({
           type: 'success',
@@ -378,7 +388,12 @@ export function SuperAdminControlCenterPanel({
         });
         await onRefreshWorkspace();
       } else {
-        setFeedback({ type: 'error', text: data.errorBn ?? 'ইমেইল সেটিংস সংরক্ষণ ব্যর্থ।' });
+        setFeedback({
+          type: 'error',
+          text:
+            (bn ? data.errorBn : data.errorEn || data.errorBn) ??
+            t('ইমেইল সেটিংস সংরক্ষণ ব্যর্থ।', 'Failed to save email settings.'),
+        });
       }
     } catch {
       setFeedback({
@@ -423,7 +438,9 @@ export function SuperAdminControlCenterPanel({
       } else {
         setFeedback({
           type: 'error',
-          text: [data.errorBn, data.errorEn].filter(Boolean).join(' — ') || 'টেস্ট ইমেইল ব্যর্থ।',
+          text:
+            (bn ? data.errorBn || data.errorEn : data.errorEn || data.errorBn) ||
+            t('টেস্ট ইমেইল ব্যর্থ।', 'Test email failed.'),
         });
         await onRefreshWorkspace();
       }
@@ -437,82 +454,43 @@ export function SuperAdminControlCenterPanel({
     }
   };
 
-  const handleSaveProviderKey = async (
-    keyName: 'RESEND_API_KEY' | 'BREVO_API_KEY',
-    action: 'save' | 'revoke'
+  const handleRunCronJobNow = async (
+    jobKey: ScheduledJobRecord['jobKey']
   ) => {
-    const isBrevo = keyName === 'BREVO_API_KEY';
-    if (isBrevo) setSavingBrevoKey(true);
-    else setSavingResendKey(true);
     setFeedback(null);
     try {
       const res = await fetch('/api/admin/workspace', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          operation: 'save_or_revoke_credential',
-          keyName,
-          action,
-          rawSecretValue: action === 'save' ? (isBrevo ? brevoKeyInput : resendKeyInput) : undefined,
+          operation: 'run_scheduled_job_now',
+          jobKey,
         }),
       });
-      const data = (await res.json()) as { success: boolean; errorBn?: string };
-      const label = isBrevo ? 'Brevo' : 'Resend';
-      if (res.ok && data.success) {
-        if (isBrevo) setBrevoKeyInput('');
-        else setResendKeyInput('');
+      const data = (await res.json()) as {
+        success: boolean;
+        errorBn?: string;
+        errorEn?: string;
+        job?: ScheduledJobRecord;
+      };
+      if (res.ok && data.success && data.job) {
         setFeedback({
           type: 'success',
-          text:
-            action === 'save'
-              ? t(
-                  `${label} API Key এনক্রিপ্টেড ভল্টে সংরক্ষিত হয়েছে।`,
-                  `${label} API Key saved in encrypted vault.`
-                )
-              : t(`${label} API Key প্রত্যাহার করা হয়েছে।`, `${label} API Key revoked.`),
+          text: `${localizedField(data.job, 'nameBn', locale)}: ${localizedField(data.job, 'lastOutputBn', locale)}`,
         });
         await onRefreshWorkspace();
       } else {
-        setFeedback({ type: 'error', text: data.errorBn ?? `${label} কী আপডেট ব্যর্থ।` });
+        setFeedback({
+          type: 'error',
+          text:
+            (bn ? data.errorBn : data.errorEn || data.errorBn) ??
+            t('শিডিউলড জব রান ব্যর্থ।', 'Scheduled job run failed.'),
+        });
       }
     } catch {
       setFeedback({
         type: 'error',
-        text: t('API কী আপডেটে নেটওয়ার্ক ত্রুটি হয়েছে।', 'Network error while updating API key.'),
-      });
-    } finally {
-      if (isBrevo) setSavingBrevoKey(false);
-      else setSavingResendKey(false);
-    }
-  };
-
-  const handleRunCronJobNow = async (
-    jobKey: ScheduledJobRecord['jobKey']
-  ) => {
-    setFeedback(null);
-    const res = await fetch('/api/admin/workspace', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        operation: 'run_scheduled_job_now',
-        jobKey,
-      }),
-    });
-    const data = (await res.json()) as {
-      success: boolean;
-      errorBn?: string;
-      job?: ScheduledJobRecord;
-    };
-    if (res.ok && data.success && data.job) {
-      setFeedback({
-        type: 'success',
-        text: `${data.job.nameBn}: ${data.job.lastOutputBn}`,
-      });
-      await onRefreshWorkspace();
-    } else {
-      setFeedback({
-        type: 'error',
-        text: data.errorBn ?? 'শিডিউলড জব রান ব্যর্থ।',
+        text: t('শিডিউলড জব চালাতে নেটওয়ার্ক ত্রুটি হয়েছে।', 'Network error while running scheduled job.'),
       });
     }
   };
@@ -554,23 +532,29 @@ export function SuperAdminControlCenterPanel({
         success?: boolean;
         snapshot?: SystemBackupSnapshotMeta;
         errorBn?: string;
+        errorEn?: string;
       };
       if (res.ok && data.success && data.snapshot) {
         setFeedback({
           type: 'success',
-          text: `SHA-256 ব্যাকআপ স্ন্যাপশট তৈরি হয়েছে (${data.snapshot.snapshotId}, ${data.snapshot.totalOrdersCount} অর্ডার)।`,
+          text: t(
+            `SHA-256 ব্যাকআপ স্ন্যাপশট তৈরি হয়েছে (${data.snapshot.snapshotId}, ${data.snapshot.totalOrdersCount} অর্ডার)।`,
+            `SHA-256 backup snapshot created (${data.snapshot.snapshotId}, ${data.snapshot.totalOrdersCount} orders).`
+          ),
         });
         await onRefreshWorkspace();
       } else {
         setFeedback({
           type: 'error',
-          text: data.errorBn ?? 'ব্যাকআপ স্ন্যাপশট তৈরি ব্যর্থ হয়েছে।',
+          text:
+            (bn ? data.errorBn : data.errorEn || data.errorBn) ??
+            t('ব্যাকআপ স্ন্যাপশট তৈরি ব্যর্থ হয়েছে।', 'Failed to create backup snapshot.'),
         });
       }
     } catch {
       setFeedback({
         type: 'error',
-        text: 'সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।',
+        text: t('সার্ভারের সাথে সংযোগ ব্যর্থ হয়েছে।', 'Failed to connect to the server.'),
       });
     } finally {
       setCreatingSnapshot(false);
@@ -613,16 +597,6 @@ export function SuperAdminControlCenterPanel({
             </p>
           </div>
         </div>
-
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={handleDownloadBackupJson}
-          leftIcon={<Download className="w-3.5 h-3.5" aria-hidden="true" />}
-        >
-          {t('সম্পূর্ণ JSON ব্যাকআপ এক্সপোর্ট', 'Export Full JSON Backup')}
-        </Button>
       </div>
 
       {/* 2. Control Center Status KPI Strip */}
@@ -807,9 +781,20 @@ export function SuperAdminControlCenterPanel({
                     'Dynamic Branding, Courier Defaults & Thresholds'
                   )}
                 </span>
+                <FunctionInfoBadge
+                  locale={locale}
+                  titleBn="ফ্রি ডেলিভারি সীমা, এসক্রো হোল্ড ও কুরিয়ার ডিফল্ট"
+                  titleEn="Free Delivery Threshold, Escrow Hold & Courier Defaults"
+                  descriptionBn="চেকআউটে স্বয়ংক্রিয় ফ্রি ডেলিভারির ন্যূনতম অর্ডার মূল্য, ডেলিভারির পর ভেন্ডর এসক্রো হোল্ডের দিনসংখ্যা এবং ম্যানুয়াল বিকাশ ও কুরিয়ার প্রেরকের ডিফল্ট তথ্য নির্ধারণ করে।"
+                  descriptionEn="Configures checkout free-delivery threshold, post-delivery vendor escrow hold days, manual bKash merchant number, and courier sender defaults."
+                  whereItWorksBn="স্টোরফ্রন্ট কার্ট/চেকআউট, ভেন্ডর এসক্রো ম্যাচুরিটি এবং প্রিন্ট/বাল্ক কুরিয়ার CSV-এ সরাসরি ব্যবহৃত হয়।"
+                  whereItWorksEn="Applied directly across storefront cart/checkout, vendor escrow maturity, and courier bulk CSV / print slips."
+                  impactBn="চেকআউট ডেলিভারি চার্জ ও ভেন্ডর পেআউট রিলিজের সময়সূচি নিয়ন্ত্রণ করে।"
+                  impactEn="Controls checkout delivery pricing and vendor payout release timing."
+                />
               </h2>
               <Badge status={maintenanceMode ? 'danger' : 'success'}>
-                {maintenanceMode ? 'Maintenance ON' : 'Storefront Live'}
+                {maintenanceMode ? t('মেইনটেন্যান্স চালু', 'Maintenance ON') : t('স্টোরফ্রন্ট লাইভ', 'Storefront Live')}
               </Badge>
             </div>
             <form onSubmit={handleSaveBranding} className="space-y-3 text-xs">
@@ -1228,84 +1213,66 @@ export function SuperAdminControlCenterPanel({
               </div>
             </form>
 
-            {/* Encrypted API Keys for Resend & Brevo */}
-            <div className="space-y-3 border-t border-border pt-3">
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                <div className="sm:col-span-7">
-                  <Input
-                    label="Resend API Key (re_...)"
-                    type="password"
-                    value={resendKeyInput}
-                    onChange={(e) => setResendKeyInput(e.target.value)}
-                    placeholder="re_xxxxxxxx"
-                  />
+            {/* Centralized Encrypted API Keys for Resend & Brevo (Credential Vault) */}
+            <div className="border-t border-border pt-3 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-border bg-bg p-3">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-semibold text-ink flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+                    <span>{t('Resend API কী (ক্রেডেনশিয়াল ভল্ট)', 'Resend API Key (Credential Vault)')}</span>
+                  </p>
+                  <p className="font-mono text-[11px] text-muted">
+                    {maskedCredentials.find((c) => c.keyName === 'RESEND_API_KEY')?.maskedPreview ||
+                      (notificationEmail?.resendKeyConfigured
+                        ? t('এনক্রিপ্টেড ভল্টে সংরক্ষিত', 'Saved in encrypted vault')
+                        : t('এখনো সেট করা হয়নি', 'Not configured yet'))}
+                  </p>
                 </div>
-                <div className="sm:col-span-5 flex gap-1.5">
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="sm"
-                    className="flex-1"
-                    disabled={savingResendKey || resendKeyInput.trim().length < 6}
-                    isLoading={savingResendKey}
-                    onClick={() => void handleSaveProviderKey('RESEND_API_KEY', 'save')}
-                  >
-                    {t('সেভ', 'Save')}
-                  </Button>
-                  {notificationEmail?.resendKeyConfigured && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={savingResendKey}
-                      onClick={() => void handleSaveProviderKey('RESEND_API_KEY', 'revoke')}
-                    >
-                      {t('মুছুন', 'Revoke')}
-                    </Button>
-                  )}
-                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-[44px]"
+                  onClick={() => {
+                    setSelectedCredKey('RESEND_API_KEY');
+                    setControlSubTab('vault');
+                  }}
+                >
+                  {t('ভল্টে Resend API কী পরিচালনা করুন', 'Manage Resend API Key in Credential Vault')}
+                </Button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                <div className="sm:col-span-7">
-                  <Input
-                    label="Brevo API Key (xkeysib-...)"
-                    type="password"
-                    value={brevoKeyInput}
-                    onChange={(e) => setBrevoKeyInput(e.target.value)}
-                    placeholder="xkeysib-xxxxxxxx"
-                  />
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-border bg-bg p-3">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-semibold text-ink flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+                    <span>{t('Brevo API কী (ক্রেডেনশিয়াল ভল্ট)', 'Brevo API Key (Credential Vault)')}</span>
+                  </p>
+                  <p className="font-mono text-[11px] text-muted">
+                    {maskedCredentials.find((c) => c.keyName === 'BREVO_API_KEY')?.maskedPreview ||
+                      (notificationEmail?.brevoKeyConfigured
+                        ? t('এনক্রিপ্টেড ভল্টে সংরক্ষিত', 'Saved in encrypted vault')
+                        : t('এখনো সেট করা হয়নি', 'Not configured yet'))}
+                  </p>
                 </div>
-                <div className="sm:col-span-5 flex gap-1.5">
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="sm"
-                    className="flex-1"
-                    disabled={savingBrevoKey || brevoKeyInput.trim().length < 6}
-                    isLoading={savingBrevoKey}
-                    onClick={() => void handleSaveProviderKey('BREVO_API_KEY', 'save')}
-                  >
-                    {t('সেভ', 'Save')}
-                  </Button>
-                  {notificationEmail?.brevoKeyConfigured && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={savingBrevoKey}
-                      onClick={() => void handleSaveProviderKey('BREVO_API_KEY', 'revoke')}
-                    >
-                      {t('মুছুন', 'Revoke')}
-                    </Button>
-                  )}
-                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-[44px]"
+                  onClick={() => {
+                    setSelectedCredKey('BREVO_API_KEY');
+                    setControlSubTab('vault');
+                  }}
+                >
+                  {t('ভল্টে Brevo API কী পরিচালনা করুন', 'Manage Brevo API Key in Credential Vault')}
+                </Button>
               </div>
 
               <p className="text-[11px] text-muted leading-relaxed">
                 {t(
-                  'Resend (resend.com → Domains) এবং Brevo (app.brevo.com → SMTP & API) থেকে ভেরিফাইড সেন্ডার ও API কী নিন। সব কী AES-256-GCM এনক্রিপ্টেড অবস্থায় সার্ভারে থাকে; ব্রাউজারে কখনোই ফেরত আসে না।',
-                  'Verify your sender in Resend (Domains) and Brevo (SMTP & API) before pasting keys. All keys are stored AES-256-GCM encrypted server-side and never returned to the browser.'
+                  'Resend (resend.com → Domains) এবং Brevo (app.brevo.com → SMTP & API) থেকে ভেরিফাইড সেন্ডার ও API কী নিন। সব গোপন API কী শুধুমাত্র ক্রেডেনশিয়াল ভল্টে AES-256-GCM এনক্রিপশনে সংরক্ষিত থাকে; ব্রাউজারে কখনোই মূল মান ফেরত আসে না।',
+                  'Verify your sender in Resend (Domains) and Brevo (SMTP & API) before configuring keys. All secret API keys are managed solely inside the Credential Vault with AES-256-GCM encryption; raw values are never returned to the browser.'
                 )}
               </p>
             </div>
@@ -1501,6 +1468,17 @@ export function SuperAdminControlCenterPanel({
                     'Masked Integration Credential Vault (Server-Side Masked)'
                   )}
                 </span>
+                <FunctionInfoBadge
+                  locale={locale}
+                  titleBn="সার্ভার-সাইড এনক্রিপ্টেড ক্রেডেনশিয়াল ভল্ট"
+                  titleEn="Server-Side Encrypted Credential Vault"
+                  descriptionBn="Resend, Pathao, Steadfast, RedX ও অন্যান্য থার্ড-পার্টি API কী এক জায়গায় AES-256-GCM এনক্রিপ্ট করে সংরক্ষণ বা প্রত্যাহার করার একমাত্র কেন্দ্র।"
+                  descriptionEn="Single authoritative vault to store or revoke Resend, Pathao, Steadfast, RedX, and other third-party API secrets with AES-256-GCM encryption at rest."
+                  whereItWorksBn="কন্ট্রোল সেন্টারের ক্রেডেনশিয়াল ভল্ট ট্যাবে কাজ করে; সংরক্ষিত কী কখনোই ব্রাউজারে প্লেইনটেক্সটে ফেরত পাঠানো হয় না।"
+                  whereItWorksEn="Operates in Control Center → Credential Vault; saved secrets are never sent back to the browser in plaintext."
+                  impactBn="সকল বাহ্যিক ইন্টিগ্রেশনের API কী নিরাপদে এক স্থান থেকে পরিচালনা নিশ্চিত করে।"
+                  impactEn="Centralizes external integration secrets with zero raw key exposure in client state."
+                />
               </h2>
               <p className="text-xs text-muted mt-0.5">
                 {t(
@@ -1666,11 +1644,24 @@ export function SuperAdminControlCenterPanel({
               <div className="flex items-start gap-2">
                 <Database className="w-4 h-4 text-muted mt-0.5" aria-hidden="true" />
                 <div>
-                  <h2 className="text-sm font-bold text-ink">
-                    {t(
-                      'সিস্টেম ব্যাকআপ স্ন্যাপশট (SHA-256 চেকসাম)',
-                      'System Backup Snapshots (SHA-256 Checksum)'
-                    )}
+                  <h2 className="text-sm font-bold text-ink flex items-center gap-2">
+                    <span>
+                      {t(
+                        'সিস্টেম ব্যাকআপ স্ন্যাপশট (SHA-256 চেকসাম)',
+                        'System Backup Snapshots (SHA-256 Checksum)'
+                      )}
+                    </span>
+                    <FunctionInfoBadge
+                      locale={locale}
+                      titleBn="স্ন্যাপশট ও কনফিগ ম্যানিফেস্ট বনাম পূর্ণ ডাটাবেস ব্যাকআপ"
+                      titleEn="Snapshot & Config Manifest vs Full Encrypted Database Backup"
+                      descriptionBn="পূর্ণ এনক্রিপ্টেড PostgreSQL ব্যাকআপ স্বয়ংক্রিয়ভাবে pg_dump + age দিয়ে তৈরি ও সংরক্ষিত হয়। এখানকার JSON এক্সপোর্টে কেবল অ-গোপন কনফিগারেশন, মাস্কড ক্রেডেনশিয়াল স্ট্যাটাস ও SHA-256 স্ন্যাপশট মেটাডেটা থাকে।"
+                      descriptionEn="Full encrypted database backups run via automated pg_dump + age workflows. This JSON export contains only non-secret configuration, masked credential status, and SHA-256 snapshot metadata."
+                      whereItWorksBn="কন্ট্রোল সেন্টারের 'ক্রন জবস ও ব্যাকআপ' ট্যাবে অখণ্ডতা যাচাই ও সেটিংস আর্কাইভের জন্য ব্যবহৃত হয়।"
+                      whereItWorksEn="Used in Control Center → Cron Jobs & Backups for integrity verification and non-secret config archiving."
+                      impactBn="সিস্টেমের অখণ্ডতা চেকসাম রেকর্ড রাখে এবং কোনো গোপন কী বা কাঁচা গ্রাহক তথ্য ব্রাউজার ফাইলে লিক হতে দেয় না।"
+                      impactEn="Tracks integrity checksums without leaking raw secrets or full database dumps into browser downloads."
+                    />
                   </h2>
                   <p className="text-xs text-muted mt-0.5">
                     {t(
@@ -1699,7 +1690,7 @@ export function SuperAdminControlCenterPanel({
                   onClick={handleDownloadBackupJson}
                   leftIcon={<Download className="w-3.5 h-3.5" aria-hidden="true" />}
                 >
-                  {t('কনফিগ JSON এক্সপোর্ট', 'Export Config JSON')}
+                  {t('কনফিগ ও স্ন্যাপশট ম্যানিফেস্ট JSON এক্সপোর্ট', 'Export Settings & Snapshot Manifest (JSON)')}
                 </Button>
               </div>
             </div>

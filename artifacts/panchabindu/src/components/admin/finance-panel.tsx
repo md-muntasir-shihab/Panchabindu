@@ -1944,7 +1944,12 @@ export function FinanceProduct360AndExpensesPanel({
                     </div>
 
                     {/* Desktop Table */}
-                    <div tabIndex={0} role="region" className="hidden sm:block overflow-x-auto">
+                    <div
+                      tabIndex={0}
+                      role="region"
+                      aria-label={t('পেআউট চার্জ শিডিউল টেবিল', 'Payout fee schedule table')}
+                      className="hidden sm:block overflow-x-auto"
+                    >
                       <table className="w-full border-collapse text-left text-xs">
                         <thead>
                           <tr className="border-b border-border text-muted">

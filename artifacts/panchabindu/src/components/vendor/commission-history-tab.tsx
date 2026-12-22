@@ -85,8 +85,8 @@ export function CommissionHistoryTab({
           <h2 className="text-sm font-bold text-ink">{t('কমিশন হিস্টোরি', 'Commission History')}</h2>
           <p className="mt-1 max-w-2xl text-xs text-muted">
             {t(
-              'কোন অর্ডারে কোন পণ্য, কত তারিখে, কী হারে কমিশন কাটা হয়েছে এবং আপনার কত টাকা প্রদেয় — প্রতিটি লাইন আলাদাভাবে।',
-              'Which product, on which date, at what rate — every line with its commission, net payable, escrow stage and payout reference.'
+              'কোন অর্ডারে কোন পণ্য, কত তারিখে, কত টাকা (৳) প্ল্যাটফর্ম কমিশন কাটা হয়েছে এবং আপনার কত টাকা প্রদেয় — প্রতিটি লাইন আলাদাভাবে।',
+              'Which product, on which date, how much fixed Taka (৳) commission was deducted, and your net payable — every line with escrow stage and payout reference.'
             )}
           </p>
         </div>

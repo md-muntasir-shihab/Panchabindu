@@ -6,13 +6,14 @@ import { readLocalJsonStore, writeLocalJsonStore } from '../db/local-json-store'
 import { hasDurableRuntimeContext } from '../db/runtime-persistence';
 import { cryptoRandomBase36 } from '../security/secure-id';
 import {
-  decryptSecretAtRest,
   deriveSeededUserTotpSecret,
   encryptSecretAtRest,
   generateRecoveryBackupCodes,
   generateTotpCode,
   generateUniqueTotpSecret,
   hashPassword,
+  hasValidMasterEncryptionKey,
+  tryDecryptTotpBase32Secret,
   verifyTotpWithReplayGuard,
 } from '../security/crypto-session';
 import {
@@ -123,10 +124,25 @@ export interface AdminPersistentStore {
   auditLogs: ImmutableAuditLogRecord[];
   orderMeta: Record<string, OrderCallAndNoteMeta>;
   blacklistedPhones: Record<string, string>; // phone -> reasonBn
+  consumedRecoveryTokens?: Record<string, number>;
+  twoFactorDefaultOffRepairV3At?: string;
 }
 
 const ADMIN_DATA_DIR = path.join(process.cwd(), '.data');
 const ADMIN_DATA_FILE = path.join(ADMIN_DATA_DIR, 'erp-admin-store.json');
+
+export function isLocalSandboxTwoFactorDisabled(): boolean {
+  return process.env.NODE_ENV !== 'production' &&
+    process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH === '1' &&
+    process.env.PANCHABINDU_SANDBOX_DISABLE_2FA === '1';
+}
+
+export function requireTwoFactorByDefault(): boolean {
+  return (
+    process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT === '1' ||
+    process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT === '1'
+  ) && !isLocalSandboxTwoFactorDisabled();
+}
 
 export const ALL_MODULES: PermissionModuleKey[] = [
   'today_screen',
@@ -196,6 +212,7 @@ export function buildDefaultRolePermissions(
 }
 
 function getInitialAdminStore(): AdminPersistentStore {
+  const require2faByDefault = requireTwoFactorByDefault();
   const sandboxBootstrap = (role: 'ADMIN' | 'VENDOR', userId: string, testPassword: string) => {
     if (process.env.NODE_ENV === 'production') throw new Error('Sandbox identity cannot be seeded in production.');
     const password = process.env[`PANCHABINDU_SANDBOX_${role}_PASSWORD`];
@@ -214,7 +231,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       nameBn: 'সুপার অ্যাডমিন (Super Admin)',
       nameEn: 'Super Admin',
       isSystem: true,
-      require2fa: true,
+      require2fa: require2faByDefault,
       maxDiscountBp: 5000, // 50%
       maskCustomerPiiForVendor: false,
       permissions: buildDefaultRolePermissions('super_admin'),
@@ -224,7 +241,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       nameBn: 'সাপ্লায়ার / ভেন্ডর (Vendor)',
       nameEn: 'Vendor / Supplier',
       isSystem: true,
-      require2fa: true,
+      require2fa: require2faByDefault,
       maxDiscountBp: 0,
       maskCustomerPiiForVendor: true,
       permissions: buildDefaultRolePermissions('vendor'),
@@ -234,7 +251,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       nameBn: 'মার্কেটিং ম্যানেজার (Marketing)',
       nameEn: 'Marketing Manager',
       isSystem: true,
-      require2fa: true,
+      require2fa: require2faByDefault,
       maxDiscountBp: 1500, // Max 15% discount without approval
       maskCustomerPiiForVendor: false,
       permissions: buildDefaultRolePermissions('marketing_manager'),
@@ -244,7 +261,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       nameBn: 'সাপ্লাই ও প্যাকেজিং ম্যানেজার (Packaging)',
       nameEn: 'Supply & Packaging Manager',
       isSystem: true,
-      require2fa: true,
+      require2fa: require2faByDefault,
       maxDiscountBp: 0,
       maskCustomerPiiForVendor: false,
       permissions: buildDefaultRolePermissions('packaging_manager'),
@@ -263,7 +280,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       passwordHash: adminBootstrap.passwordHash,
       mustChangePassword: adminBootstrap.firstLogin,
       totpEnrolled: !adminBootstrap.firstLogin,
-      require2fa: true,
+      require2fa: require2faByDefault,
       totpSecretEncrypted: adminBootstrap.totpSecretEncrypted,
       lastUsedTotpStep: null,
       backupCodeHashes: generateRecoveryBackupCodes(4).codeHashes,
@@ -286,7 +303,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       passwordHash: vendorBootstrap.passwordHash,
       mustChangePassword: vendorBootstrap.firstLogin,
       totpEnrolled: !vendorBootstrap.firstLogin,
-      require2fa: true,
+      require2fa: require2faByDefault,
       totpSecretEncrypted: vendorBootstrap.totpSecretEncrypted,
       lastUsedTotpStep: null,
       backupCodeHashes: generateRecoveryBackupCodes(4).codeHashes,
@@ -309,7 +326,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       passwordHash: hashPassword('Market#2026'),
       mustChangePassword: false,
       totpEnrolled: true,
-      require2fa: true,
+      require2fa: require2faByDefault,
       totpSecretEncrypted: encryptSecretAtRest(
         deriveSeededUserTotpSecret('usr-marketing-01')
       ),
@@ -334,7 +351,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       passwordHash: hashPassword('Pack#2026'),
       mustChangePassword: false,
       totpEnrolled: true,
-      require2fa: true,
+      require2fa: require2faByDefault,
       totpSecretEncrypted: encryptSecretAtRest(
         deriveSeededUserTotpSecret('usr-packaging-01')
       ),
@@ -359,7 +376,7 @@ function getInitialAdminStore(): AdminPersistentStore {
       passwordHash: hashPassword('Temp#2026'),
       mustChangePassword: true,
       totpEnrolled: false,
-      require2fa: true,
+      require2fa: require2faByDefault,
       totpSecretEncrypted: encryptSecretAtRest(
         deriveSeededUserTotpSecret('usr-first-login-demo')
       ),
@@ -417,6 +434,8 @@ function getInitialAdminStore(): AdminPersistentStore {
     blacklistedPhones: {
       '01799998888': 'পরপর ৩টি পার্সেল ডেলিভারি ম্যানের কাছ থেকে রিসিভ না করে ফেরত দিয়েছেন।',
     },
+    consumedRecoveryTokens: {},
+    twoFactorDefaultOffRepairV3At: require2faByDefault ? undefined : new Date().toISOString(),
   };
 }
 
@@ -429,12 +448,21 @@ export function readAdminStore(): AdminPersistentStore {
     if (parsed) {
       // Generating demo password hashes on every identity read is expensive and
       // must never replace an existing malformed identity registry with defaults.
-      if (!Array.isArray(parsed.users) || !Array.isArray(parsed.roles) ||
-          !Array.isArray(parsed.auditLogs) || !parsed.orderMeta || !parsed.blacklistedPhones) {
+      if (!Array.isArray(parsed.users) || !Array.isArray(parsed.roles) || !Array.isArray(parsed.auditLogs)) {
         throw new Error('Invalid admin identity registry.');
       }
       const rawUsers = parsed.users;
       let migratedSecrets = false;
+      const defaultRequire2fa = requireTwoFactorByDefault();
+      const shouldApplyDefaultOffRepair = !defaultRequire2fa && !parsed.twoFactorDefaultOffRepairV3At;
+      const orderMeta =
+        parsed.orderMeta && typeof parsed.orderMeta === 'object' && !Array.isArray(parsed.orderMeta)
+          ? parsed.orderMeta
+          : ((migratedSecrets = true), {});
+      const blacklistedPhones =
+        parsed.blacklistedPhones && typeof parsed.blacklistedPhones === 'object' && !Array.isArray(parsed.blacklistedPhones)
+          ? parsed.blacklistedPhones
+          : ((migratedSecrets = true), {});
 
       const sanitizedUsers: AdminUserAccount[] = rawUsers.map((u) => {
         const legacy = u as unknown as Record<string, unknown>;
@@ -452,15 +480,25 @@ export function readAdminStore(): AdminPersistentStore {
           migratedSecrets = true;
         }
 
-        let totpSecretEncrypted =
+        const hasEncryptedPrefix =
           typeof u.totpSecretEncrypted === 'string' &&
-          u.totpSecretEncrypted.startsWith('enc:v1:')
+          u.totpSecretEncrypted.startsWith('enc:v1:');
+        const hasEncryptionKey = hasValidMasterEncryptionKey();
+        const decryptedBase32 =
+          hasEncryptedPrefix && hasEncryptionKey
+            ? tryDecryptTotpBase32Secret(u.totpSecretEncrypted)
+            : null;
+        let totpSecretEncrypted =
+          hasEncryptedPrefix && (!hasEncryptionKey || decryptedBase32)
             ? u.totpSecretEncrypted
             : '';
-        if (!totpSecretEncrypted) {
-          if (process.env.NODE_ENV !== 'test') throw new Error('Missing TOTP secret cannot be auto-generated for an existing account.');
-          const uniqueBase32 = deriveSeededUserTotpSecret(u.userId);
-          totpSecretEncrypted = encryptSecretAtRest(uniqueBase32);
+        let totpEnrolled = Boolean(u.totpEnrolled);
+        let lastUsedTotpStep = u.lastUsedTotpStep ?? null;
+
+        if (!totpSecretEncrypted && hasEncryptionKey) {
+          totpSecretEncrypted = encryptSecretAtRest(generateUniqueTotpSecret());
+          totpEnrolled = false;
+          lastUsedTotpStep = null;
           migratedSecrets = true;
         }
 
@@ -468,9 +506,17 @@ export function readAdminStore(): AdminPersistentStore {
           migratedSecrets = true;
         }
 
+        let require2fa = u.require2fa ?? defaultRequire2fa;
+        if (shouldApplyDefaultOffRepair && require2fa) {
+          require2fa = false;
+        }
+        if (require2fa !== u.require2fa) migratedSecrets = true;
+
         return {
           userId: u.userId,
           username: u.username,
+          email: u.email ?? null,
+          phone: u.phone ?? null,
           internalEmailAlias: u.internalEmailAlias,
           displayNameBn: u.displayNameBn,
           displayNameEn: u.displayNameEn,
@@ -479,10 +525,10 @@ export function readAdminStore(): AdminPersistentStore {
           passwordHash,
           temporaryPasswordExpiresAt: u.temporaryPasswordExpiresAt ?? null,
           mustChangePassword: Boolean(u.mustChangePassword),
-          totpEnrolled: Boolean(u.totpEnrolled),
-          require2fa: u.require2fa ?? true,
+          totpEnrolled,
+          require2fa,
           totpSecretEncrypted,
-          lastUsedTotpStep: u.lastUsedTotpStep ?? null,
+          lastUsedTotpStep,
           backupCodeHashes: Array.isArray(u.backupCodeHashes)
             ? u.backupCodeHashes
             : [],
@@ -496,12 +542,30 @@ export function readAdminStore(): AdminPersistentStore {
         };
       });
 
+      const roles = shouldApplyDefaultOffRepair
+        ? parsed.roles.map((role) => {
+            if (!role.require2fa) return role;
+            migratedSecrets = true;
+            return { ...role, require2fa: false };
+          })
+        : parsed.roles;
+
+      let twoFactorDefaultOffRepairV3At = parsed.twoFactorDefaultOffRepairV3At;
+      if (shouldApplyDefaultOffRepair) {
+        twoFactorDefaultOffRepairV3At = new Date().toISOString();
+        migratedSecrets = true;
+      }
+
       const store: AdminPersistentStore = {
         users: sanitizedUsers,
-        roles: parsed.roles,
+        roles,
         auditLogs: parsed.auditLogs,
-        orderMeta: parsed.orderMeta,
-        blacklistedPhones: parsed.blacklistedPhones,
+        orderMeta,
+        blacklistedPhones,
+        ...(parsed.consumedRecoveryTokens && typeof parsed.consumedRecoveryTokens === 'object'
+          ? { consumedRecoveryTokens: parsed.consumedRecoveryTokens }
+          : {}),
+        ...(twoFactorDefaultOffRepairV3At ? { twoFactorDefaultOffRepairV3At } : {}),
       };
 
       if (migratedSecrets) {
@@ -509,8 +573,11 @@ export function readAdminStore(): AdminPersistentStore {
       }
       return store;
     }
-  } catch {
-    throw new Error('Admin identity store is unavailable.');
+  } catch (err) {
+    const errName = err instanceof Error ? err.name : 'UnknownError';
+    const errCode = (err as { code?: string })?.code ?? 'NONE';
+    console.error(`[admin-store] readAdminStore failed (${errName}/${errCode})`);
+    throw new Error('Admin identity store is unavailable.', { cause: err });
   }
 
   const initial = getInitialAdminStore();
@@ -569,9 +636,9 @@ export function getCurrentTotpCodeForUser(
   const user = store.users.find(
     (u) => u.userId.toLowerCase() === clean || u.username.toLowerCase() === clean
   );
-  const base32 = user
-    ? decryptSecretAtRest(user.totpSecretEncrypted)
-    : deriveSeededUserTotpSecret(userIdOrUsername);
+  const base32 =
+    (user ? tryDecryptTotpBase32Secret(user.totpSecretEncrypted) : null) ??
+    deriveSeededUserTotpSecret(userIdOrUsername);
   return generateTotpCode(base32, timestampMs);
 }
 
@@ -591,7 +658,10 @@ export function verifyAdminActorTotp(
   if (!user) {
     return { valid: false, reasonBn: 'ইউজার খুঁজে পাওয়া যায়নি।' };
   }
-  const base32 = decryptSecretAtRest(user.totpSecretEncrypted);
+  const base32 = tryDecryptTotpBase32Secret(user.totpSecretEncrypted);
+  if (!base32) {
+    return { valid: false, reasonBn: 'TOTP সিক্রেট যাচাই করা যায়নি। অনুগ্রহ করে 2FA পুনরায় সেটআপ করুন।' };
+  }
   const enforceReplay = options?.enforceReplayGuard ?? false;
   const check = verifyTotpWithReplayGuard({
     base32Secret: base32,

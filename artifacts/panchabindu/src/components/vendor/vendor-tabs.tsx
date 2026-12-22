@@ -1057,24 +1057,14 @@ function ProductEditor({
         return;
       }
       if (variant.salePricePoisha <= variant.supplierCostPoisha) {
-        setFormError(t('বিক্রয়মূল্য ক্রয়মূল্যের চেয়ে বেশি হতে হবে।', 'Retail price must exceed your cost.'));
+        setFormError(
+          t(
+            'প্রতিটি ভ্যারিয়েন্টের বিক্রয়মূল্য (৳) ক্রয়মূল্যের (৳) চেয়ে বেশি হতে হবে যাতে ধনাত্মক প্ল্যাটফর্ম কমিশন থাকে।',
+            'Each variant retail price (৳) must exceed supplier cost (৳) to leave a positive Taka platform commission.'
+          )
+        );
         return;
       }
-    }
-
-    const marginBp = parsedVariants.some((variant) => {
-      const cost = variant.supplierCostPoisha as number;
-      const sale = variant.salePricePoisha as number;
-      return (sale - cost) * 10000 < sale * 500;
-    });
-    if (marginBp) {
-      setFormError(
-        t(
-          'প্রতিটি ভ্যারিয়েন্টে কমপক্ষে ৫% প্ল্যাটফর্ম মার্জিন থাকতে হবে।',
-          'Each variant needs at least a 5% platform margin.'
-        )
-      );
-      return;
     }
 
     await onSubmit({

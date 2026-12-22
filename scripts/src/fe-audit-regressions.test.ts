@@ -12,6 +12,15 @@ import { buildCashflowPipeline } from '../../artifacts/panchabindu/src/lib/admin
 import { parseRateTakaToPoisha } from '../../artifacts/panchabindu/src/components/admin/courier-receivables';
 import { calculateCartFreeDeliveryProgress, useCartStoreBase } from '../../artifacts/panchabindu/src/store/use-cart-store';
 import { parseTaka as parseVendorTaka } from '../../artifacts/panchabindu/src/components/vendor/vendor-tabs';
+import { returnFaultLabel } from '../../artifacts/panchabindu/src/lib/vendor/commission-history';
+import { exportOrderPdfs } from '../../artifacts/panchabindu/src/lib/admin/bulk-pdf-export';
+import {
+  captureRecoveryParamsFromLocation,
+  clearCapturedRecoveryParams,
+  hasRecoveryCallback,
+  readCapturedRecoveryParams,
+} from '../../artifacts/panchabindu/src/lib/recovery-url-state';
+import { normalizeTotpCodeInput } from '../../artifacts/panchabindu/src/components/security/two-factor-setup';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -213,10 +222,50 @@ test('REG-076: Admin mobile bottom nav gates Vendors by role and uses dynamic fl
   assert.match(navBlock, /!isVendor && \(isSuperAdmin \|\| Boolean\(snapshot\.vendorEscrow\)\)/);
 });
 
-test('REG-084: ResetPasswordPage strips token_hash and access_token from window.location.search too', () => {
+test('REG-084: ResetPasswordPage strips recovery params from URL safely while preserving captured token across remounts', () => {
   const src = readSrc('artifacts/panchabindu/src/pages/reset-password.tsx');
-  assert.match(src, /'access_token', 'token_hash', 'error', 'error_description'/);
+  assert.match(src, /'access_token', 'token_hash', 'code', 'error', 'error_description'/);
   assert.match(src, /params\.delete\(key\)/);
+  assert.match(src, /readCapturedRecoveryParams\(\)/);
+  assert.match(src, /clearCapturedRecoveryParams\(\)/);
+
+  const appSrc = readSrc('artifacts/panchabindu/src/App.tsx');
+  assert.match(appSrc, /hasRecoveryCallback\(\)/);
+  assert.match(appSrc, /to="\/reset-password"/);
+
+  clearCapturedRecoveryParams();
+  captureRecoveryParamsFromLocation({
+    hash: '#access_token=tok_abc123&type=recovery',
+    search: '',
+  });
+  assert.equal(hasRecoveryCallback({ hash: '', search: '' }), true);
+  assert.equal(readCapturedRecoveryParams({ hash: '', search: '' }).accessToken, 'tok_abc123');
+  clearCapturedRecoveryParams();
+  assert.equal(hasRecoveryCallback({ hash: '', search: '' }), false);
+});
+
+test('REG-090: Universal TOTP Bangla digit normalization, CSRF hydration, and fixed-Taka commission UI', () => {
+  assert.equal(normalizeTotpCodeInput('১২৩ ৪৫৬'), '123456');
+  assert.equal(normalizeTotpCodeInput('১২৩-৪৫৬'), '123456');
+  assert.equal(normalizeTotpCodeInput('ABCD-1234'), 'ABCD-1234');
+
+  const secSrc = readSrc('artifacts/panchabindu/src/components/security/account-security.tsx');
+  assert.match(secSrc, /credentials:\s*'include'/);
+  assert.match(secSrc, /fetch\('\/api\/admin\/auth'/);
+  assert.match(secSrc, /csrfToken:\s*data\.csrfToken/);
+
+  const vendorClientSrc = readSrc('artifacts/panchabindu/src/components/vendor/vendor-client.tsx');
+  assert.doesNotMatch(vendorClientSrc, /\n\s+mandatory2fa\r?\n/);
+  assert.match(vendorClientSrc, /onSecurityChanged=\{async \(\{ csrfToken \}\)/);
+
+  const studioSrc = readSrc('artifacts/panchabindu/src/components/admin/product-studio-panel.tsx');
+  assert.doesNotMatch(studioSrc, /পণ্যের কমিশন \(%\)/);
+  assert.doesNotMatch(studioSrc, /Product commission \(%\)/);
+  assert.match(studioSrc, /৩\. প্ল্যাটফর্ম কমিশন \(৳\)/);
+  assert.match(studioSrc, /commissionOverrideBp:\s*null/);
+
+  const printSrc = readSrc('artifacts/panchabindu/src/components/admin/print-engine-panel.tsx');
+  assert.doesNotMatch(printSrc, /\(\(line\.commissionBp \?\? 0\) \/ 100\)\.toFixed\(1\)%/);
 });
 
 test('REG-011: Finance Cash Received card subtitle clarifies verified advances + unverified manual remittances net of refunds', () => {
@@ -296,4 +345,124 @@ test('REG-083: CategoryDetailClient computes dynamic budgetLimit, facets fix Ban
 
   const shellSrc = readSrc('artifacts/panchabindu/src/components/storefront/storefront-shell.tsx');
   assert.match(shellSrc, /else navigate\(`\/category\/\$\{encodeURIComponent\(c\.slug\)\}`\)/);
+});
+
+test('REG-088 & Control Center centralization: no duplicate Resend key input or header JSON backup, localized feedback', () => {
+  const src = readSrc('artifacts/panchabindu/src/components/admin/phase4c-panels.tsx');
+  assert.doesNotMatch(src, /handleSaveResendKey/);
+  assert.doesNotMatch(src, /resendKeyInput/);
+  assert.doesNotMatch(src, /Export Full JSON Backup/);
+  assert.match(src, /Manage Resend API Key in Credential Vault/);
+  assert.match(src, /setSelectedCredKey\('RESEND_API_KEY'\)/);
+  assert.match(src, /setControlSubTab\('vault'\)/);
+  assert.match(src, /Export Settings & Snapshot Manifest \(JSON\)/);
+  assert.match(src, /pg_dump \+ age/);
+});
+
+test('REG-089 & REG-060: AdminErpClient removes dead notification drawer, lazy-loads OrderPrintPreviewSheet, localizes Suspense', () => {
+  const src = readSrc('artifacts/panchabindu/src/components/admin/admin-erp-client.tsx');
+  assert.doesNotMatch(src, /isNotificationOpen/);
+  assert.doesNotMatch(src, /filteredNotifications/);
+  assert.doesNotMatch(src, /handleMarkAllNotificationsAsRead/);
+  assert.match(src, /<AdminNotificationCenter[\s\S]{0,200}notifications=\{allNotifications\}/);
+  assert.doesNotMatch(src, /import \{ OrderPrintPreviewSheet \} from '\.\/order-print-preview-sheet'/);
+  assert.match(src, /const OrderPrintPreviewSheet = lazyWithRetry\(/);
+  assert.match(src, /\{printPreviewOrderNo && \(\s*<React\.Suspense fallback=\{null\}>/);
+  assert.doesNotMatch(src, />লোড হচ্ছে…<\/div>/);
+});
+
+test('REG-086 & REG-087: Zero unlabeled role="region" in admin panels, Smart Order labels/touch targets, keyboard-accessible rows', () => {
+  const adminDir = path.join(ROOT, 'artifacts/panchabindu/src/components/admin');
+  const tsxFiles = fs.readdirSync(adminDir).filter((f) => f.endsWith('.tsx'));
+  const unlabeled: string[] = [];
+  for (const file of tsxFiles) {
+    const src = fs.readFileSync(path.join(adminDir, file), 'utf8');
+    const regex = /<[^>]*role="region"[^>]*>/g;
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(src)) !== null) {
+      if (!/aria-label(?:ledby)?=/.test(match[0])) {
+        unlabeled.push(`${file}: ${match[0].slice(0, 120)}`);
+      }
+    }
+  }
+  assert.deepEqual(unlabeled, [], `Unlabeled role="region" elements found:\n${unlabeled.join('\n')}`);
+
+  const erpSrc = readSrc('artifacts/panchabindu/src/components/admin/admin-erp-client.tsx');
+  for (const id of ['smart-order-source', 'smart-order-delivery-method', 'smart-order-payment-method']) {
+    assert.match(erpSrc, new RegExp(`htmlFor="${id}"`), `Missing label htmlFor="${id}"`);
+    assert.match(erpSrc, new RegExp(`id="${id}"`), `Missing select id="${id}"`);
+  }
+  assert.doesNotMatch(erpSrc, /Decrease \$\{product\.nameEn\} quantity`\} className="grid h-7 w-7/);
+  assert.doesNotMatch(erpSrc, /Increase \$\{product\.nameEn\} quantity`\} className="grid h-7 w-7/);
+  assert.doesNotMatch(erpSrc, /Remove \$\{product\.nameEn\}`\} className="grid h-8 w-8/);
+
+  for (const rel of [
+    'artifacts/panchabindu/src/components/admin/vendor-payouts-ledger-panel.tsx',
+    'artifacts/panchabindu/src/components/admin/vendor-ledger-supply-panel.tsx',
+  ]) {
+    const src = readSrc(rel);
+    assert.match(src, /<tr[\s\S]{0,120}tabIndex=/, `${rel} clickable <tr> must set tabIndex`);
+    assert.match(src, /<tr[\s\S]{0,400}onKeyDown=/, `${rel} clickable <tr> must handle onKeyDown`);
+    assert.match(src, /focus-visible:outline-2/, `${rel} clickable <tr> must have visible focus ring`);
+  }
+});
+
+test('REG-009: returnFaultLabel supports canonical ReturnFaultType and legacy codes in BN and EN', () => {
+  assert.equal(returnFaultLabel('WAREHOUSE_PACKAGING_FAULT', 'en'), 'Warehouse / packaging fault');
+  assert.equal(returnFaultLabel('SUPPLIER_DEFECT', 'en'), 'Supplier defect');
+  assert.equal(returnFaultLabel('CUSTOMER_INTACT_RETURN', 'en'), 'Customer intact return');
+  assert.equal(returnFaultLabel('COURIER_NEGLIGENCE', 'en'), 'Courier negligence');
+  assert.notEqual(returnFaultLabel('SUPPLIER_DEFECT', 'bn'), 'SUPPLIER_DEFECT');
+  assert.equal(returnFaultLabel('damaged_in_transit', 'en'), 'Damaged in transit');
+  assert.equal(returnFaultLabel(null, 'en'), '');
+});
+
+test('REG-077: exportOrderPdfs streams intermediate NDJSON progress and falls back cleanly without body', async () => {
+  const ndjson = [
+    JSON.stringify({ type: 'progress', orderNo: 'ORD1', status: 'queued' }),
+    JSON.stringify({ type: 'progress', orderNo: 'ORD1', status: 'rendering' }),
+    JSON.stringify({
+      type: 'error',
+      code: 'NO_DOCUMENT_GENERATED',
+      failures: [{ orderNo: 'ORD1', error: 'ORDER_NOT_FOUND' }],
+    }),
+  ].join('\n') + '\n';
+
+  const streamedEvents: string[] = [];
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode(ndjson.slice(0, 45)));
+      controller.enqueue(encoder.encode(ndjson.slice(45)));
+      controller.close();
+    },
+  });
+  const streamed = await exportOrderPdfs({
+    orderNos: ['ORD1'],
+    reprintReason: '',
+    bn: false,
+    request: async () => new Response(stream, { status: 200 }),
+    onProgress: (ev) => streamedEvents.push(ev.status),
+  });
+  assert.equal(streamed.failures[0]?.kind, 'failed');
+  assert.deepEqual(streamedEvents, ['queued', 'rendering', 'failed']);
+
+  // Fallback path when response.body is null
+  const fallbackEvents: string[] = [];
+  const fakeResponse = {
+    ok: true,
+    status: 200,
+    headers: new Headers(),
+    body: null,
+    text: async () => ndjson,
+  } as unknown as Response;
+  const fallback = await exportOrderPdfs({
+    orderNos: ['ORD1'],
+    reprintReason: '',
+    bn: false,
+    request: async () => fakeResponse,
+    onProgress: (ev) => fallbackEvents.push(ev.status),
+  });
+  assert.equal(fallback.failures[0]?.kind, 'failed');
+  assert.deepEqual(fallbackEvents, ['queued', 'rendering', 'failed']);
 });

@@ -477,7 +477,7 @@ export function OrdersGridMinimal({
       );
     }
     return (
-      <label className="block min-w-0 space-y-1">
+      <label className="relative block min-w-0 space-y-1">
         <span className="sr-only">{bn ? `অর্ডার ${ord.orderNo}-এর অবস্থা` : `Status for order ${ord.orderNo}`}</span>
         <span className="relative block">
           <select
@@ -485,7 +485,7 @@ export function OrdersGridMinimal({
             disabled={isBusy}
             aria-label={bn ? `অর্ডার ${ord.orderNo}-এর অবস্থা` : `Status for order ${ord.orderNo}`}
             onChange={(event) => updateOrderStatusFromSelect(ord, event.target.value as OrderStatus)}
-            className={`min-h-10 w-full appearance-none rounded-xl border border-border bg-surface py-2 pl-3 pr-9 text-xs font-semibold shadow-[var(--shadow-xs)] transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-wait disabled:opacity-60 ${getStatusToneClass(ord.status)}`}
+            className={`min-h-[44px] w-full appearance-none rounded-xl border border-border bg-surface py-2 pl-3 pr-9 text-base md:text-xs font-semibold shadow-[var(--shadow-xs)] transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-wait disabled:opacity-60 ${getStatusToneClass(ord.status)}`}
           >
             {editableStatuses(ord.status).map((status) => {
               const meta = ORDER_STATUS_META[status];
@@ -558,7 +558,7 @@ export function OrdersGridMinimal({
   };
 
   return (
-    <section className="space-y-4">
+    <section className="space-y-4 min-w-0">
       {/* 1. Orders workspace header */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface p-4 shadow-[var(--shadow-xs)] sm:p-5">
         <div className="flex min-w-0 items-center gap-3">
@@ -664,7 +664,7 @@ export function OrdersGridMinimal({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onStageFilterChange(tab.key)}
-                className={`min-h-[40px] px-3 rounded-lg text-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-2 ${
+                className={`min-h-[44px] px-3 rounded-lg text-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-2 ${
                   active ? 'bg-[#0c3527] text-white font-semibold shadow-sm' : 'text-muted hover:bg-surface hover:text-ink font-medium'
                 }`}
               >
@@ -678,7 +678,7 @@ export function OrdersGridMinimal({
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-          <div className="relative flex-1">
+          <div className="relative flex-1 min-w-0">
             <Search
               className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2"
               aria-hidden="true"
@@ -696,12 +696,12 @@ export function OrdersGridMinimal({
             />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
             <select
               aria-label={bn ? 'করণীয় ফিল্টার' : 'Filter by queue'}
               value={queueFilter}
               onChange={(e) => onQueueFilterChange(e.target.value as OrderQueueFilter)}
-              className="min-h-[44px] md:min-h-[38px] px-3 py-1.5 text-base md:text-xs bg-bg text-ink border border-border rounded-[var(--radius-sm)] focus:outline-none focus:border-ink cursor-pointer"
+              className="min-h-[44px] md:min-h-[38px] min-w-0 max-w-full px-3 py-1.5 text-base md:text-xs bg-bg text-ink border border-border rounded-[var(--radius-sm)] focus:outline-none focus:border-ink cursor-pointer"
             >
               <option value="ALL">
                 {bn ? 'সব করণীয়' : 'All Queues'}
@@ -753,7 +753,7 @@ export function OrdersGridMinimal({
                   onSearchQueryChange('');
                   onOrderDateChange('');
                 }}
-                className="min-h-[38px] px-2.5 text-xs text-muted hover:text-ink underline whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[44px] px-2.5 text-xs text-muted hover:text-ink underline whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {bn ? 'রিসেট' : 'Reset'}
               </button>
@@ -824,10 +824,10 @@ export function OrdersGridMinimal({
       )}
 
       <div className="flex flex-wrap gap-2 items-end rounded-2xl border border-border bg-surface p-3 shadow-[var(--shadow-xs)]">
-        <label className="text-xs font-semibold text-ink">{bn ? 'অর্ডারের তারিখ (বাংলাদেশ সময়)' : 'Order date (Bangladesh time)'}<input type="date" value={orderDate} onChange={(event) => onOrderDateChange(event.target.value)} className="block mt-1 min-h-[40px] border border-border rounded px-2 bg-bg text-ink" /></label>
+        <label className="text-xs font-semibold text-ink">{bn ? 'অর্ডারের তারিখ (বাংলাদেশ সময়)' : 'Order date (Bangladesh time)'}<input type="date" value={orderDate} onChange={(event) => onOrderDateChange(event.target.value)} className="block mt-1 min-h-[44px] text-base md:text-xs border border-border rounded px-2 bg-bg text-ink" /></label>
         {orderPeriod && <p className="text-xs text-muted">{bn ? 'অর্ডারের সময়সীমা' : 'Order placement range'}: <bdi>{orderPeriod.start} → {orderPeriod.end}</bdi></p>}
-        <button type="button" onClick={toggleSelectAll} className="min-h-[40px] px-3 rounded border border-border text-xs font-semibold">{allVisibleSelected ? (bn ? 'দৃশ্যমান নির্বাচন বাতিল' : 'Deselect visible') : (bn ? 'দিনের অর্ডার নির্বাচন' : 'Select visible orders')}</button>
-        <button type="button" disabled={isVendor || !selectedOrderNos.length} onClick={onPrintSelected} className="min-h-[40px] px-3 rounded border border-border text-xs font-semibold disabled:opacity-50">{bn ? 'নির্বাচিত প্রিন্ট' : 'Print selected'}</button>
+        <button type="button" onClick={toggleSelectAll} className="min-h-[44px] px-3 rounded border border-border text-xs font-semibold">{allVisibleSelected ? (bn ? 'দৃশ্যমান নির্বাচন বাতিল' : 'Deselect visible') : (bn ? 'দিনের অর্ডার নির্বাচন' : 'Select visible orders')}</button>
+        <button type="button" disabled={isVendor || !selectedOrderNos.length} onClick={onPrintSelected} className="min-h-[44px] px-3 rounded border border-border text-xs font-semibold disabled:opacity-50">{bn ? 'নির্বাচিত প্রিন্ট' : 'Print selected'}</button>
       </div>
 
       {/* 4. Empty State OR Minimalist Orders List / Table */}
@@ -940,7 +940,7 @@ export function OrdersGridMinimal({
                       <button
                         type="button"
                         onClick={() => onOpenMfs(ord)}
-                        className={`inline-flex min-h-10 items-center rounded-lg border px-3 text-[11px] font-semibold transition-colors cursor-pointer text-left ${
+                        className={`inline-flex min-h-[44px] items-center rounded-lg border px-3 text-[11px] font-semibold transition-colors cursor-pointer text-left ${
                           payment.hasPendingVerification
                             ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300'
                             : 'border-border bg-surface text-ink hover:border-ink'
@@ -1056,7 +1056,12 @@ export function OrdersGridMinimal({
 
           {/* Desktop Streamlined 5-Column Table */}
           <div className="hidden lg:block overflow-hidden rounded-2xl border border-border bg-surface shadow-[var(--shadow-xs)]">
-            <div tabIndex={0} role="region" className="overflow-x-auto">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label={locale === 'bn' ? 'অর্ডার তালিকা টেবিল' : 'Orders list table'}
+              className="relative overflow-x-auto"
+            >
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-border bg-surface text-[11px] font-semibold text-muted">

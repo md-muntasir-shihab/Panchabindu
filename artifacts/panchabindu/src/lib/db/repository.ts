@@ -536,7 +536,7 @@ function getInitialSeedState(): ErpPersistentState {
     freeDeliveryThresholdPoisha: 150000, // 1,500 BDT
     globalFreeDelivery: false,
     bdPostDefaultPerKgPoisha: 1000, // 10 BDT/kg
-    globalDefaultCommissionBp: 1500, // 15%
+    globalDefaultCommissionBp: 0, // Fixed-Taka platformMarginPoisha per variant is authoritative
     globalEscrowHoldDays: 7,
     minPayoutRequestPoisha: 50000, // 500 BDT
     defaultPackagingCostPoisha: 1500, // 15 BDT

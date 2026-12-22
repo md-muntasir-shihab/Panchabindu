@@ -38,7 +38,7 @@ function sessionActor(
   if (!actor) {
     return { actor: null, status: 401, errorBn: 'অ্যাকাউন্ট নিষ্ক্রিয় অথবা পাওয়া যায়নি।' };
   }
-  if (!canAccessAdminWorkspace(actor) || actor.roleSlug !== 'super_admin') {
+  if (session.roleSlug !== actor.roleSlug || !canAccessAdminWorkspace(actor) || actor.roleSlug !== 'super_admin') {
     return {
       actor: null,
       status: 403,

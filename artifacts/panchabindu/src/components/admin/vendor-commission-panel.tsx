@@ -197,7 +197,12 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
           <div className="border-b border-border px-3 py-2">
             <h4 className="text-xs font-bold text-ink">{t('ভেন্ডর অনুযায়ী রোল-আপ', 'Per-vendor roll-up')}</h4>
           </div>
-          <div tabIndex={0} role="region" aria-label={t('ভেন্ডর অনুযায়ী হিসাব', 'Commission by vendor')} className="overflow-x-auto">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label={t('ভেন্ডর অনুযায়ী কমিশন সারাংশ টেবিল', 'Per-vendor commission roll-up table')}
+            className="overflow-x-auto"
+          >
             <table className="w-full min-w-[820px] text-left text-xs">
                 <caption className="sr-only">{t('ভেন্ডর অনুযায়ী হিসাব', 'Commission by vendor')}</caption>
               <thead className="text-muted">
@@ -367,7 +372,12 @@ export function VendorCommissionPanel({ locale, vendorId, onOpenVendor }: Vendor
             }
           />
         ) : (
-          <div tabIndex={0} role="region" aria-label={t('কমিশন ইতিহাস', 'Commission history')} className="overflow-x-auto">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label={t('ভেন্ডর কমিশন লাইন টেবিল', 'Vendor commission lines table')}
+            className="overflow-x-auto"
+          >
             <table className="w-full min-w-[1180px] text-left text-xs">
                 <caption className="sr-only">{t('কমিশন ইতিহাস', 'Commission history')}</caption>
               <thead className="bg-surface text-muted">

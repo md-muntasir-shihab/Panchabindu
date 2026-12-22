@@ -381,3 +381,41 @@ test('Repository Case 8: upsertAdminProduct honours mrpPricePoisha as the compar
   assert.equal(clearedExplicitly.success, true, clearedExplicitly.errorBn);
   assert.equal(storedCompareAt(), null);
 });
+
+test('Repository Case 9: Fresh store defaults globalDefaultCommissionBp to 0 and upsertAdminProduct accepts fixed-Taka platformMarginPoisha', () => {
+  const erp = readErpState();
+  assert.equal(erp.siteSettings.globalDefaultCommissionBp, 0);
+
+  const categoryId = erp.categories[0]?.id;
+  assert.ok(categoryId);
+  const vendor = readPhase4BStore().vendors.find((entry) => entry.status === 'active');
+  assert.ok(vendor);
+
+  const res = upsertAdminProduct({
+    productId: 'test-fixed-taka-001',
+    vendorId: vendor.vendorId,
+    categoryId,
+    nameBn: 'ফিক্সড টাকা কমিশন পণ্য',
+    nameEn: 'Fixed Taka Commission Product',
+    descriptionBn: 'টেস্ট বিবরণ',
+    commissionOverrideBp: null,
+    variants: [
+      {
+        variantId: 'var-fixed-taka-01',
+        publicSku: 'BG-FIXED-TK-01',
+        titleBn: 'স্ট্যান্ডার্ড',
+        supplierCostPoisha: 100000,
+        supplierProfitPoisha: 20000,
+        platformMarginPoisha: 30000, // Direct ৳300 fixed commission; derives salePricePoisha = 150000
+        weightGrams: 500,
+        stockOnHand: 10,
+      },
+    ],
+  });
+  assert.equal(res.success, true, res.errorBn);
+  assert.equal(res.product?.commissionOverrideBp, null);
+  const savedVar = res.product?.variants[0];
+  assert.equal(savedVar?.supplierPayablePoisha, 120000);
+  assert.equal(savedVar?.platformMarginPoisha, 30000);
+  assert.equal(savedVar?.salePricePoisha, 150000);
+});

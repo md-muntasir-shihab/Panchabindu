@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { ForgotPasswordForm } from '@/components/auth/forgot-password';
 import { PasswordStrengthChecklist } from '@/components/security/password-strength-checklist';
 import { PASSWORD_MIN_LENGTH, validateStrongPassword } from '@/lib/security/password-policy';
+import { clearCapturedRecoveryParams, readCapturedRecoveryParams } from '@/lib/recovery-url-state';
 
 /**
  * Landing page for the Supabase recovery email.
@@ -17,17 +18,7 @@ import { PASSWORD_MIN_LENGTH, validateStrongPassword } from '@/lib/security/pass
  * server asks Supabase who owns it before the shop's own password hash is replaced.
  */
 export default function ResetPasswordPage() {
-  const initial = useMemo(() => {
-    if (typeof window === 'undefined') return { accessToken: '', tokenHash: '', pkceCode: '', linkError: '' };
-    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-    const query = new URLSearchParams(window.location.search);
-    return {
-      accessToken: hash.get('access_token') || query.get('access_token') || '',
-      tokenHash: query.get('token_hash') || hash.get('token_hash') || '',
-      pkceCode: query.get('code') || '',
-      linkError: query.get('error_description') || hash.get('error_description') || '',
-    };
-  }, []);
+  const initial = useMemo(() => readCapturedRecoveryParams(), []);
 
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -87,6 +78,7 @@ export default function ResetPasswordPage() {
       });
       const data = (await response.json()) as { success?: boolean; errorBn?: string; accountKind?: 'staff' | 'customer' };
       if (data.success) {
+        clearCapturedRecoveryParams();
         setDone(data.accountKind === 'customer' ? 'customer' : 'staff');
         setPassword('');
         setConfirm('');
@@ -123,6 +115,7 @@ export default function ResetPasswordPage() {
             </div>
           </div>
         ) : hasToken ? (
+          <>
           <form onSubmit={submit} className="mt-4 space-y-3">
             <div className="space-y-2">
               <label className="block space-y-1">
@@ -170,6 +163,15 @@ export default function ResetPasswordPage() {
               সংরক্ষণ করলে এই অ্যাকাউন্টের সব চলমান লগইন সেশন বাতিল হয়ে যাবে।
             </p>
           </form>
+          {error && (
+            <div className="mt-4 border-t border-border pt-3">
+              <p className="mb-2 text-[11px] text-muted">
+                লিংকটির মেয়াদ শেষ হলে নিচ থেকে নতুন রিসেট লিংক নিতে পারেন:
+              </p>
+              <ForgotPasswordForm scope="any" />
+            </div>
+          )}
+          </>
         ) : (
           <div className="mt-4 space-y-3">
             {error && (

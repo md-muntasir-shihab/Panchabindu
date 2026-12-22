@@ -48,6 +48,7 @@ import {
   Input,
 } from '@/components/ui/primitives';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
+import { useLocaleStore } from '@/store/use-locale-store';
 import { CourierManifestDocument } from './courier-manifest';
 import { executeNativeSlipPrint } from './print-engine-panel';
 
@@ -88,6 +89,7 @@ export function CourierBulkCsvPanel({
   initialStatuses,
   compact = false,
 }: CourierBulkCsvPanelProps) {
+  const adminLocale = useLocaleStore((s) => s.adminLocale);
   const [format, setFormat] = useState<CourierBulkExportFormat>('pathao');
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
@@ -733,7 +735,16 @@ export function CourierBulkCsvPanel({
           )}
         </div>
 
-        <div tabIndex={0} role="region" className="overflow-x-auto">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label={
+            adminLocale === 'bn'
+              ? 'কুরিয়ার বাল্ক CSV প্রিভিউ টেবিল'
+              : 'Courier bulk CSV preview table'
+          }
+          className="overflow-x-auto"
+        >
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-border bg-bg text-[11px] font-bold text-ink">

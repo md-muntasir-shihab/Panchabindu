@@ -1164,7 +1164,12 @@ export function CrmContactsPanel({
               </div>
 
               {/* Desktop Table (>= sm) */}
-              <div tabIndex={0} role="region" className="hidden sm:block border border-border rounded-[var(--radius-md)] bg-surface overflow-x-auto">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label={t('গ্রাহক কন্টাক্ট ডিরেক্টরি টেবিল', 'Customer contacts directory table')}
+                className="hidden sm:block border border-border rounded-[var(--radius-md)] bg-surface overflow-x-auto"
+              >
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-border text-muted bg-bg/60">

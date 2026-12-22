@@ -18,6 +18,16 @@ import type { SystemRoleSlug } from '../../types/permissions';
 // 1. KEY MANAGEMENT & AES-256-GCM ENCRYPTION AT REST
 // ============================================================================
 
+export function hasValidMasterEncryptionKey(): boolean {
+  const rawEnvKey = process.env.CREDENTIALS_ENCRYPTION_KEY?.trim();
+  return Boolean(
+    rawEnvKey &&
+      rawEnvKey.length >= 32 &&
+      !/^0+$/.test(rawEnvKey) &&
+      !/placeholder|replace|your-/i.test(rawEnvKey)
+  );
+}
+
 function getMasterSecretBytes(purpose: string): Buffer {
   const rawEnvKey = process.env.CREDENTIALS_ENCRYPTION_KEY?.trim();
   if (!rawEnvKey || rawEnvKey.length < 32 || /^0+$/.test(rawEnvKey) || /placeholder|replace|your-/i.test(rawEnvKey)) {
@@ -77,6 +87,34 @@ export function decryptSecretAtRest(encryptedPayload: string): string {
     decipher.final(),
   ]);
   return decrypted.toString('utf8');
+}
+
+/**
+ * Non-throwing wrapper around `decryptSecretAtRest`.
+ * Returns `null` if the payload is empty, unencrypted in production, malformed, or encrypted with a different key.
+ */
+export function tryDecryptSecretAtRest(
+  encryptedPayload: string | null | undefined
+): string | null {
+  if (!encryptedPayload || typeof encryptedPayload !== 'string') return null;
+  try {
+    const decrypted = decryptSecretAtRest(encryptedPayload);
+    return decrypted || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Safely decrypts an at-rest TOTP secret and verifies it is valid RFC 4648 Base32.
+ * Returns normalized uppercase Base32 or `null` (never throws).
+ */
+export function tryDecryptTotpBase32Secret(
+  encryptedPayload: string | null | undefined
+): string | null {
+  const plain = tryDecryptSecretAtRest(encryptedPayload);
+  if (!plain || !isValidTotpBase32Secret(plain)) return null;
+  return plain.trim().replace(/\s+/g, '').replace(/=+$/, '').toUpperCase();
 }
 
 // ============================================================================
@@ -150,6 +188,42 @@ const TOTP_DIGITS = 6;
 export function generateUniqueTotpSecret(): string {
   const secret = new OTPAuth.Secret({ size: 20 });
   return secret.base32;
+}
+
+/**
+ * Checks whether a candidate string is a valid non-empty RFC 4648 Base32 TOTP secret.
+ */
+export function isValidTotpBase32Secret(secret: string | null | undefined): boolean {
+  const clean = (secret ?? '').trim().replace(/\s+/g, '').replace(/=+$/, '').toUpperCase();
+  if (clean.length < 16 || !/^[A-Z2-7]+$/.test(clean)) {
+    return false;
+  }
+  try {
+    const parsed = OTPAuth.Secret.fromBase32(clean);
+    return parsed.bytes.byteLength >= 10;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Normalizes a TOTP or backup-code input string:
+ * - Converts Bangla digits (০-৯) to ASCII digits (0-9)
+ * - Strips whitespace
+ * - If stripping hyphens yields 6 digits, returns the 6 ASCII digits
+ * - Otherwise preserves compact alphanumeric/hyphen format (e.g. 8-char backup codes)
+ */
+export function normalizeTotpInput(raw: string | null | undefined): string {
+  const asciiDigits = String(raw ?? '').replace(/[\u09E6-\u09EF]/g, (ch) =>
+    String(ch.charCodeAt(0) - 0x09e6)
+  );
+  const compact = asciiDigits.trim().replace(/\s+/g, '');
+  if (!compact) return '';
+  const withoutHyphens = compact.replace(/-/g, '');
+  if (/^\d{6}$/.test(withoutHyphens)) {
+    return withoutHyphens;
+  }
+  return compact;
 }
 
 /**
@@ -238,7 +312,7 @@ export function verifyTotpWithReplayGuard(params: {
   usedBackupCodeHash?: string;
   reasonBn?: string;
 } {
-  const rawToken = (params.token ?? '').trim();
+  const rawToken = normalizeTotpInput(params.token);
   if (!rawToken) {
     return {
       valid: false,
@@ -292,7 +366,7 @@ export function verifyTotpWithReplayGuard(params: {
     const delta = totp.validate({
       token: rawToken,
       timestamp: nowMs,
-      window: 1,
+      window: 2,
     });
 
     if (delta === null) {

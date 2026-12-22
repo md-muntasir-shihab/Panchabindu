@@ -4,6 +4,31 @@ import * as React from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Check, Copy, ShieldCheck } from 'lucide-react';
 
+const BANGLA_DIGITS: Record<string, string> = {
+  '০': '0',
+  '১': '1',
+  '২': '2',
+  '৩': '3',
+  '৪': '4',
+  '৫': '5',
+  '৬': '6',
+  '৭': '7',
+  '৮': '8',
+  '৯': '9',
+};
+
+/** Converts Bangla numerals (০-৯) to ASCII (0-9) and strips whitespace for TOTP/backup codes. */
+export function normalizeTotpCodeInput(raw: string): string {
+  const ascii = raw
+    .replace(/[০-৯]/g, (digit) => BANGLA_DIGITS[digit] ?? digit)
+    .replace(/\s+/g, '')
+    .trim();
+  if (/^[0-9-]+$/.test(ascii) && ascii.replace(/-/g, '').length === 6) {
+    return ascii.replace(/-/g, '');
+  }
+  return ascii;
+}
+
 export function extractTotpSecretFromUri(uri: string): string {
   try {
     return new URL(uri).searchParams.get('secret') ?? '';
@@ -157,7 +182,7 @@ export function TwoFactorSetup({
                 autoComplete="one-time-code"
                 maxLength={16}
                 value={code}
-                onChange={(e) => onCodeChange?.(e.target.value)}
+                onChange={(e) => onCodeChange?.(normalizeTotpCodeInput(e.target.value))}
                 placeholder="123456"
               />
             </label>

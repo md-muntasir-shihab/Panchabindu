@@ -33,6 +33,7 @@ import {
   extractAdminSessionTokenFromRequest,
   getClientIpFromRequest,
   isAuthBypassEnabled,
+  normalizeTotpInput,
   revokeAdminSession,
   verifyOriginAndCsrf,
   verifyAdminSessionToken,
@@ -164,7 +165,11 @@ async function handlePOST(req: NextRequest) {
         data.action !== 'change_password' &&
         isAuthBypassEnabled() &&
         session.sessionId === 'bypass-admin-session';
-      const result = updateOwnSecurity(session.userId, { ...data, skipPasswordCheck });
+      const normalizedData =
+        'totpCode' in data && typeof data.totpCode === 'string'
+          ? { ...data, totpCode: normalizeTotpInput(data.totpCode) }
+          : data;
+      const result = updateOwnSecurity(session.userId, { ...normalizedData, skipPasswordCheck });
       if (
         result.success &&
         (data.action === 'enable_mfa' || data.action === 'disable_mfa') &&
@@ -206,7 +211,7 @@ async function handlePOST(req: NextRequest) {
       const result = authenticateAdminUser({
         username: data.username,
         password: data.password,
-        totpCode: data.totpCode?.replace(/\s+/g, '').trim(),
+        totpCode: data.totpCode ? normalizeTotpInput(data.totpCode) : undefined,
       });
 
       if (!result.success || !result.user) {
@@ -277,7 +282,7 @@ async function handlePOST(req: NextRequest) {
         userId: gate.userId,
         currentPassword: data.currentPassword,
         newPassword: data.newPassword,
-        totpCode: data.totpCode.replace(/\s+/g, '').trim(),
+        totpCode: normalizeTotpInput(data.totpCode),
       });
 
       if (!result.success || !result.user) {
@@ -342,14 +347,19 @@ async function handleGET(req: NextRequest) {
     phone: string | null;
     roleSlug: string;
     require2fa: boolean;
+    roleRequire2fa: boolean;
     totpEnrolled: boolean;
     twoFactorActive: boolean;
   } | null = null;
   if (session && session.purpose !== 'enrollment') {
-    const matched = readAdminStore().users.find(
+    const adminStore = readAdminStore();
+    const matched = adminStore.users.find(
       (u) => u.userId === session.userId && u.isActive,
     );
     if (matched) {
+      const matchedRole = adminStore.roles.find(
+        (r) => r.roleSlug === matched.roleSlug,
+      );
       user = {
         userId: matched.userId,
         username: matched.username,
@@ -359,6 +369,7 @@ async function handleGET(req: NextRequest) {
         phone: matched.phone ?? null,
         roleSlug: matched.roleSlug,
         require2fa: matched.require2fa,
+        roleRequire2fa: matchedRole?.require2fa === true,
         totpEnrolled: matched.totpEnrolled,
         twoFactorActive: Boolean(matched.require2fa && matched.totpEnrolled),
       };

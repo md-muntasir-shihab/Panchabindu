@@ -51,6 +51,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { AccountSecurity } from '@/components/security/account-security';
+import { normalizeTotpCodeInput } from '@/components/security/two-factor-setup';
 import type {
   CategoryRecord,
   PublicOrderTrackingDTO,
@@ -752,7 +753,7 @@ export function AccountClient({
       }
 
       const payload = mfaChallengeToken
-        ? { action: 'verify_mfa_login', mfaChallengeToken, totpCode: mfaCode.trim(), ...analyticsFields }
+        ? { action: 'verify_mfa_login', mfaChallengeToken, totpCode: normalizeTotpCodeInput(mfaCode), ...analyticsFields }
         : registering
         ? {
             action: 'register',
@@ -2304,7 +2305,7 @@ export function AccountClient({
                                 autoComplete="one-time-code"
                                 maxLength={16}
                                 value={mfaCode}
-                                onChange={(e) => setMfaCode(e.target.value)}
+                                onChange={(e) => setMfaCode(normalizeTotpCodeInput(e.target.value))}
                                 placeholder="123456"
                                 required
                                 className={`${editorialInputClass} font-mono tracking-widest`}

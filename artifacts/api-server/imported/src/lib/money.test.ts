@@ -11,6 +11,7 @@ import {
   calculateAutoNetProfit,
   calculateMaturityTimestamp,
   calculatePromoDiscount,
+  computeFixedCommissionPricing,
   computeVendorEscrowBalance,
   evaluateFourWayReturn,
   formatPoishaToBdt,
@@ -295,4 +296,60 @@ test('Golden Case 8: Partial Delivery & Auto Net Profit Formula', () => {
   assert.equal(pnl.netProfitPoisha, 18000);
   assert.equal(pnl.isLoss, false);
   assert.equal(formatPoishaToBdt(pnl.netProfitPoisha, 'en'), '৳ 180');
+});
+
+test('Golden Case 9: Direct Fixed-Taka Commission Pricing Invariants', () => {
+  // Derive sale price from explicit fixed-Taka platformMarginPoisha
+  const fromMargin = computeFixedCommissionPricing({
+    supplierCostPoisha: 80000,
+    supplierProfitPoisha: 20000,
+    platformMarginPoisha: 25000,
+  });
+  assert.equal(fromMargin.supplierPayablePoisha, 100000);
+  assert.equal(fromMargin.platformMarginPoisha, 25000);
+  assert.equal(fromMargin.salePricePoisha, 125000);
+
+  // Derive fixed platformMarginPoisha from explicit salePricePoisha
+  const fromSale = computeFixedCommissionPricing({
+    supplierCostPoisha: 80000,
+    supplierProfitPoisha: 20000,
+    salePricePoisha: 135000,
+  });
+  assert.equal(fromSale.supplierPayablePoisha, 100000);
+  assert.equal(fromSale.platformMarginPoisha, 35000);
+  assert.equal(fromSale.salePricePoisha, 135000);
+
+  // Reject inconsistent explicit margin + sale price or negative margin
+  assert.throws(
+    () =>
+      computeFixedCommissionPricing({
+        supplierCostPoisha: 80000,
+        supplierProfitPoisha: 20000,
+        platformMarginPoisha: 10000,
+        salePricePoisha: 135000,
+      }),
+    RangeError
+  );
+  assert.throws(
+    () =>
+      computeFixedCommissionPricing({
+        supplierCostPoisha: 80000,
+        supplierProfitPoisha: 20000,
+        salePricePoisha: 90000,
+      }),
+    RangeError
+  );
+
+  // buildOrderItemPricingSnapshot defaults globalDefaultCommissionBp to 0 when omitted
+  const fixedSnap = buildOrderItemPricingSnapshot({
+    unitSupplierCostPoisha: 80000,
+    unitSupplierProfitPoisha: 20000,
+    unitPlatformMarginPoisha: 25000,
+    quantity: 2,
+    globalHoldDays: 7,
+  });
+  assert.equal(fixedSnap.unitPlatformMarginPoisha, 25000);
+  assert.equal(fixedSnap.unitSalePricePoisha, 125000);
+  assert.equal(fixedSnap.commissionBp, 0);
+  assert.equal(fixedSnap.linePlatformMarginPoisha, 50000);
 });
