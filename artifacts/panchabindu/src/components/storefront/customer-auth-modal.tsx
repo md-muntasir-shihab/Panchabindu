@@ -4,6 +4,7 @@ import * as React from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Eye, EyeOff, Loader2, LogIn, ShieldCheck, UserPlus } from 'lucide-react';
 import { ForgotPasswordForm } from '@/components/auth/forgot-password';
+import { normalizeTotpCodeInput } from '@/components/security/two-factor-setup';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import { analyticsEnabled, getAnalyticsVisitorId, getConsent } from '@/lib/analytics/tracker';
 import { fetchWithTimeout } from '@/lib/http/fetch-with-timeout';
@@ -112,7 +113,7 @@ export function CustomerAuthModal() {
         ? {
             action: 'verify_mfa_login',
             mfaChallengeToken,
-            totpCode: totpCode.replace(/\s+/g, '').trim(),
+            totpCode: normalizeTotpCodeInput(totpCode),
             ...analyticsFields,
           }
         : mode === 'register'
@@ -287,7 +288,7 @@ export function CustomerAuthModal() {
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 value={totpCode}
-                onChange={(e) => setTotpCode(e.target.value)}
+                onChange={(e) => setTotpCode(normalizeTotpCodeInput(e.target.value))}
                 placeholder="123456"
                 required
                 className="w-full min-h-[44px] rounded-xl border border-border bg-surface px-3.5 py-2 text-base md:text-sm font-mono tracking-widest text-ink focus:border-[var(--store-accent)] focus:bg-bg focus:outline-none"

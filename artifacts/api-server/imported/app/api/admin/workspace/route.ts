@@ -186,7 +186,7 @@ async function handleGET(req: NextRequest) {
 
   const userId = session.userId;
   const actor = getActorSecurityContext(userId);
-  if (!canAccessAdminWorkspace(actor)) {
+  if (!actor || session.roleSlug !== actor.roleSlug || !canAccessAdminWorkspace(actor)) {
     return NextResponse.json({ authorized: false, errorBn: 'অ্যাডমিন ওয়ার্কস্পেসে প্রবেশের অনুমতি নেই।', errorEn: 'You do not have permission to access the admin workspace.' }, { status: 403 });
   }
   const snapshot = getAdminWorkspaceSnapshot(userId);
@@ -1759,7 +1759,7 @@ async function handlePOST(req: NextRequest) {
       );
     }
 
-    if (!canAccessAdminWorkspace(ctx)) {
+    if (session.roleSlug !== ctx.roleSlug || !canAccessAdminWorkspace(ctx)) {
       return NextResponse.json({ success: false, errorBn: 'অ্যাডমিন ওয়ার্কস্পেসে প্রবেশের অনুমতি নেই।' }, { status: 403 });
     }
 
@@ -1815,7 +1815,9 @@ async function handlePOST(req: NextRequest) {
     }
     if (('provider' in payload && ['nagad', 'rocket'].includes(String(payload.provider))) ||
         ('courierProvider' in payload && payload.courierProvider === 'redx') ||
-        ('paymentMethod' in payload && !['cod', 'bkash_manual'].includes(String(payload.paymentMethod)))) {
+        ('paymentMethod' in payload && !['cod', 'bkash_manual'].includes(String(payload.paymentMethod))) ||
+        (payload.operation === 'create_smart_order' &&
+          !['cod', 'bkash_manual'].includes(String(payload.orderInput.paymentMethod)))) {
       return NextResponse.json({ success: false, errorBn: 'এই সেবায় নতুন কার্যক্রম অনুমোদিত নয়।' }, { status: 403 });
     }
     if (ctx.roleSlug !== 'super_admin' &&

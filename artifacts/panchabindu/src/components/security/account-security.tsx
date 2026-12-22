@@ -1,7 +1,11 @@
 'use client';
 
 import * as React from 'react';
-import { TwoFactorSetup, extractTotpSecretFromUri } from '@/components/security/two-factor-setup';
+import {
+  TwoFactorSetup,
+  extractTotpSecretFromUri,
+  normalizeTotpCodeInput,
+} from '@/components/security/two-factor-setup';
 import { PasswordStrengthChecklist } from '@/components/security/password-strength-checklist';
 import { PASSWORD_MIN_LENGTH, validateStrongPassword } from '@/lib/security/password-policy';
 import {
@@ -43,7 +47,7 @@ export interface AccountSecurityProps {
   showProfileNameForm?: boolean;
   showPasswordChange?: boolean;
   onProfileUpdated?: () => void | Promise<void>;
-  onSecurityChanged?: (info: { totpActive?: boolean }) => void | Promise<void>;
+  onSecurityChanged?: (info: { totpActive?: boolean; csrfToken?: string }) => void | Promise<void>;
 }
 
 /**
@@ -234,7 +238,7 @@ export function AccountSecurity({
       return;
     }
 
-    if ((action === 'enable_mfa' || action === 'disable_mfa') && !code.trim()) {
+    if ((action === 'enable_mfa' || action === 'disable_mfa') && !normalizeTotpCodeInput(code)) {
       setFeedback({
         type: 'error',
         text: t('অথেনটিকেটর অ্যাপ থেকে ৬-ডিজিট কোড দিন।', 'Enter the 6-digit code from your authenticator app.'),
@@ -246,7 +250,25 @@ export function AccountSecurity({
     setBusy(true);
     setFeedback(null);
     try {
-      const csrf = mode === 'staff' ? window.sessionStorage.getItem(csrfKey) || '' : '';
+      let csrf = mode === 'staff' ? window.sessionStorage.getItem(csrfKey) || '' : '';
+      if (mode === 'staff' && !csrf) {
+        try {
+          const authRes = await fetch('/api/admin/auth', {
+            cache: 'no-store',
+            credentials: 'include',
+          });
+          if (authRes.ok) {
+            const authData = (await authRes.json()) as { csrfToken?: string };
+            if (authData.csrfToken) {
+              csrf = authData.csrfToken;
+              window.sessionStorage.setItem(csrfKey, authData.csrfToken);
+            }
+          }
+        } catch {
+          // Proceed and let the primary request surface any auth/network error.
+        }
+      }
+      const normalizedCode = normalizeTotpCodeInput(code);
       const payload =
         action === 'update_profile'
           ? {
@@ -260,8 +282,8 @@ export function AccountSecurity({
               action,
               ...(password ? { currentPassword: password } : {}),
               ...(action === 'change_password' ? { newPassword } : {}),
-              ...(action === 'enable_mfa' || action === 'disable_mfa' || (action === 'change_password' && code.trim())
-                ? { totpCode: code.trim().replace(/\s+/g, '') }
+              ...(action === 'enable_mfa' || action === 'disable_mfa' || (action === 'change_password' && normalizedCode)
+                ? { totpCode: normalizedCode }
                 : {}),
               ...(action === 'start_mfa' && options?.rotate ? { rotate: true } : {}),
             };
@@ -271,6 +293,7 @@ export function AccountSecurity({
 
       const response = await fetch(endpoint, {
         method: 'POST',
+        credentials: 'include',
         headers,
         body: JSON.stringify(payload),
       });
@@ -343,7 +366,7 @@ export function AccountSecurity({
           text: t('Two-Factor Authentication (2FA) সফলভাবে চালু হয়েছে। নিচের ব্যাকআপ কোডগুলো সংরক্ষণ করুন।', 'Two-Factor Authentication (2FA) is now active. Save your backup codes below.'),
         });
         if (!ended) {
-          await onSecurityChanged?.({ totpActive: true });
+          await onSecurityChanged?.({ totpActive: true, csrfToken: data.csrfToken });
           await onProfileUpdated?.();
         }
         return;
@@ -364,7 +387,7 @@ export function AccountSecurity({
           text: t('2FA বন্ধ করা হয়েছে। প্রয়োজনে যেকোনো সময় আবার চালু করতে পারবেন।', '2FA has been disabled. You can re-enable it anytime.'),
         });
         if (!ended) {
-          await onSecurityChanged?.({ totpActive: false });
+          await onSecurityChanged?.({ totpActive: false, csrfToken: data.csrfToken });
           await onProfileUpdated?.();
         }
         return;
@@ -717,7 +740,7 @@ export function AccountSecurity({
                       autoComplete="one-time-code"
                       maxLength={8}
                       value={code}
-                      onChange={(e) => setCode(e.target.value)}
+                      onChange={(e) => setCode(normalizeTotpCodeInput(e.target.value))}
                       placeholder="123456"
                     />
                   </label>
@@ -754,7 +777,7 @@ export function AccountSecurity({
                   className={`${inputClass} font-mono`}
                   autoComplete="one-time-code"
                   value={code}
-                  onChange={(e) => setCode(e.target.value)}
+                  onChange={(e) => setCode(normalizeTotpCodeInput(e.target.value))}
                   placeholder="123456"
                 />
               </label>

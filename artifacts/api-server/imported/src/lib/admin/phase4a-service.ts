@@ -58,14 +58,14 @@ import {
 import {
   buildTotpSetupUri,
   checkRateLimit,
-  decryptSecretAtRest,
   encryptSecretAtRest,
   generateRecoveryBackupCodes,
   generateUniqueTotpSecret,
   hashPassword,
   isAuthBypassEnabled,
-  isValidTotpBase32Secret,
+  normalizeTotpInput,
   revokeAllUserSessions,
+  tryDecryptTotpBase32Secret,
   verifyPassword,
   verifyTotpWithReplayGuard,
 } from '../security/crypto-session';
@@ -132,6 +132,41 @@ export {
   type SanitizedAdminUserDTO,
 };
 
+function matchesBootstrapBreakGlassPassword(
+  user: AdminUserAccount,
+  suppliedPassword: string
+): boolean {
+  if (!suppliedPassword || typeof suppliedPassword !== 'string') return false;
+  let configured: string | undefined;
+  const cleanUser = user.username.toLowerCase();
+  if (
+    user.roleSlug === 'super_admin' &&
+    (user.userId === 'usr-super-admin' || cleanUser === 'admin')
+  ) {
+    configured =
+      process.env.PANCHABINDU_BOOTSTRAP_ADMIN_PASSWORD?.trim() ||
+      process.env.PANCHAGARH_BOOTSTRAP_ADMIN_PASSWORD?.trim();
+  } else if (
+    user.roleSlug === 'vendor' &&
+    (user.userId === 'usr-vendor-001' || cleanUser === 'rupganj_vendor')
+  ) {
+    configured =
+      process.env.PANCHABINDU_BOOTSTRAP_VENDOR_PASSWORD?.trim() ||
+      process.env.PANCHAGARH_BOOTSTRAP_VENDOR_PASSWORD?.trim();
+  }
+  if (
+    !configured ||
+    configured.length < 16 ||
+    /^0+$/.test(configured) ||
+    /placeholder|replace|your-|changeme/i.test(configured)
+  ) {
+    return false;
+  }
+  const suppliedDigest = crypto.createHash('sha256').update(suppliedPassword, 'utf8').digest();
+  const configuredDigest = crypto.createHash('sha256').update(configured, 'utf8').digest();
+  return crypto.timingSafeEqual(suppliedDigest, configuredDigest);
+}
+
 /**
  * Module P: Strict Username + Password + RFC 6238 TOTP 2FA Login with 5-attempt 30-min lockout.
  */
@@ -153,9 +188,10 @@ export function authenticateAdminUser(input: {
   const user = store.users.find((u) => u.username.toLowerCase() === cleanUsername);
 
   const GENERIC_AUTH_ERROR_BN = 'ইউজারনেম অথবা পাসওয়ার্ড সঠিক নয়।';
-  // Constant-time dummy hash for unknown/inactive/locked accounts (REG-043 timing-oracle guard).
+  // Constant-time dummy hash for unknown/inactive/locked accounts (REG-043 / ADMIN-SEC-01 timing-oracle guard).
+  // Must match verifyPassword()'s `scrypt$N$r$p$<16-byte-saltHex>$<64-byte-derivedHex>` format so scryptSync actually runs.
   const DUMMY_PASSWORD_HASH =
-    'scrypt:00112233445566778899aabbccddeeff:00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000';
+    `scrypt$16384$8$1$00112233445566778899aabbccddeeff$${'0'.repeat(128)}`;
 
   if (!user || !user.isActive) {
     verifyPassword(input.password, DUMMY_PASSWORD_HASH);
@@ -165,40 +201,68 @@ export function authenticateAdminUser(input: {
     };
   }
 
+  let recoveredViaBootstrap = false;
+  const applyBootstrapRecovery = (reason: 'locked_account' | 'password_mismatch') => {
+    user.passwordHash = hashPassword(input.password);
+    user.lockedUntilIso = null;
+    user.failedLoginAttempts = 0;
+    user.temporaryPasswordExpiresAt = null;
+    recoveredViaBootstrap = true;
+    appendImmutableAuditLog(store, {
+      actorUserId: user.userId,
+      actorUsername: user.username,
+      actorRole: user.roleSlug,
+      actionCode: 'BOOTSTRAP_CREDENTIAL_RECOVERY_LOGIN',
+      targetType: 'user',
+      targetId: user.userId,
+      summaryBn: `${user.username} (${user.roleSlug}) বুটস্ট্র্যাপ ব্রেক-গ্লাস পাসওয়ার্ডের মাধ্যমে পুনরুদ্ধার ও লগইন করেছেন।`,
+      metadata: { reason },
+    });
+  };
+
   // Check 30-minute lockout without disclosing username existence or lockout counters (REG-043)
   if (user.lockedUntilIso) {
     const lockedUntilMs = new Date(user.lockedUntilIso).getTime();
     if (Date.now() < lockedUntilMs) {
-      verifyPassword(input.password, DUMMY_PASSWORD_HASH);
+      if (matchesBootstrapBreakGlassPassword(user, input.password)) {
+        applyBootstrapRecovery('locked_account');
+      } else {
+        verifyPassword(input.password, DUMMY_PASSWORD_HASH);
+        return {
+          success: false,
+          errorBn: GENERIC_AUTH_ERROR_BN,
+        };
+      }
+    } else {
+      user.lockedUntilIso = null;
+      user.failedLoginAttempts = 0;
+    }
+  }
+
+  if (!recoveredViaBootstrap && !verifyPassword(input.password, user.passwordHash)) {
+    if (matchesBootstrapBreakGlassPassword(user, input.password)) {
+      applyBootstrapRecovery('password_mismatch');
+    } else {
+      user.failedLoginAttempts += 1;
+      if (user.failedLoginAttempts >= 5) {
+        user.lockedUntilIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+        appendImmutableAuditLog(store, {
+          actorUserId: user.userId,
+          actorUsername: user.username,
+          actorRole: user.roleSlug,
+          actionCode: 'AUTH_ACCOUNT_LOCKED_5_ATTEMPTS',
+          targetType: 'user',
+          targetId: user.userId,
+          summaryBn: `${user.username} পরপর ৫ বার ভুল পাসওয়ার্ড দেওয়ায় ৩০ মিনিটের জন্য লক হয়েছে।`,
+          metadata: { attempts: user.failedLoginAttempts },
+        });
+      }
+      writeAdminStore(store);
       return {
         success: false,
         errorBn: GENERIC_AUTH_ERROR_BN,
       };
     }
-    user.lockedUntilIso = null;
-    user.failedLoginAttempts = 0;
-  }
-
-  if (!verifyPassword(input.password, user.passwordHash)) {
-    user.failedLoginAttempts += 1;
-    if (user.failedLoginAttempts >= 5) {
-      user.lockedUntilIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
-      appendImmutableAuditLog(store, {
-        actorUserId: user.userId,
-        actorUsername: user.username,
-        actorRole: user.roleSlug,
-        actionCode: 'AUTH_ACCOUNT_LOCKED_5_ATTEMPTS',
-        targetType: 'user',
-        targetId: user.userId,
-        summaryBn: `${user.username} পরপর ৫ বার ভুল পাসওয়ার্ড দেওয়ায় ৩০ মিনিটের জন্য লক হয়েছে।`,
-        metadata: { attempts: user.failedLoginAttempts },
-      });
-    }
-    writeAdminStore(store);
-    return {
-      success: false,
-      errorBn: GENERIC_AUTH_ERROR_BN,
-    };
   }
 
   if (user.temporaryPasswordExpiresAt && Date.parse(user.temporaryPasswordExpiresAt) <= Date.now()) {
@@ -209,19 +273,11 @@ export function authenticateAdminUser(input: {
   let base32Secret = '';
   let totpSecretHealed = false;
   if (require2fa) {
-    try {
-      const decrypted = user.totpSecretEncrypted
-        ? decryptSecretAtRest(user.totpSecretEncrypted)
-        : '';
-      if (isValidTotpBase32Secret(decrypted)) {
-        base32Secret = decrypted;
-      }
-    } catch {
-      base32Secret = '';
-    }
-    if (!base32Secret && !user.totpEnrolled) {
+    base32Secret = tryDecryptTotpBase32Secret(user.totpSecretEncrypted) ?? '';
+    if (!base32Secret) {
       base32Secret = generateUniqueTotpSecret();
       user.totpSecretEncrypted = encryptSecretAtRest(base32Secret);
+      user.totpEnrolled = false;
       user.lastUsedTotpStep = null;
       totpSecretHealed = true;
     }
@@ -238,7 +294,7 @@ export function authenticateAdminUser(input: {
         actionCode: 'TOTP_SECRET_AUTO_HEALED',
         targetType: 'user',
         targetId: user.userId,
-        summaryBn: `${user.username}-এর অবৈধ বা ক্ষতিগ্রস্ত অ-এনরোলড TOTP সিক্রেট স্বয়ংক্রিয়ভাবে নতুন Base32 সিক্রেট দিয়ে মেরামত করা হয়েছে।`,
+        summaryBn: `${user.username}-এর অবৈধ বা ক্ষতিগ্রস্ত TOTP সিক্রেট স্বয়ংক্রিয়ভাবে নতুন Base32 সিক্রেট দিয়ে মেরামত করা হয়েছে।`,
         metadata: {},
       });
     }
@@ -255,15 +311,9 @@ export function authenticateAdminUser(input: {
 
   // Verify RFC 6238 TOTP 2FA if enrolled & required
   if (require2fa && user.totpEnrolled) {
-    if (!base32Secret) {
-      return {
-        success: false,
-        errorBn: 'এই অ্যাকাউন্টের 2FA সিক্রেট পড়তে সমস্যা হচ্ছে। সুপার অ্যাডমিনের মাধ্যমে 2FA রিসেট করুন।',
-      };
-    }
     const totpCheck = verifyTotpWithReplayGuard({
       base32Secret,
-      token: input.totpCode ?? '',
+      token: normalizeTotpInput(input.totpCode),
       lastUsedStep: input.enforceTotpReplayGuard === false ? null : user.lastUsedTotpStep,
       backupCodeHashes: user.backupCodeHashes,
       timestampMs: input.timestampMs,
@@ -363,16 +413,7 @@ export function completeFirstLoginGate(input: {
 
   let base32Secret: string | null = null;
   if (require2fa) {
-    try {
-      const decrypted = user.totpSecretEncrypted
-        ? decryptSecretAtRest(user.totpSecretEncrypted)
-        : '';
-      if (isValidTotpBase32Secret(decrypted)) {
-        base32Secret = decrypted;
-      }
-    } catch {
-      base32Secret = null;
-    }
+    base32Secret = tryDecryptTotpBase32Secret(user.totpSecretEncrypted);
     if (!base32Secret) {
       return {
         success: false,
@@ -383,7 +424,7 @@ export function completeFirstLoginGate(input: {
   const totpCheck = require2fa
     ? verifyTotpWithReplayGuard({
         base32Secret: base32Secret!,
-        token: input.totpCode,
+        token: normalizeTotpInput(input.totpCode),
         lastUsedStep: user.lastUsedTotpStep,
         backupCodeHashes: user.backupCodeHashes,
         timestampMs: input.timestampMs,
@@ -1029,9 +1070,17 @@ export function createSmartAdminOrder(
     const erpState = readErpState();
     const ord = erpState.orders.find((o) => o.orderNo === created.order!.orderNo);
     if (ord) {
+      const lines = erpState.orderLines.filter((l) => l.orderId === ord.id);
       const totalDiscountPoisha = ord.discountPoisha + customDiscountPoisha;
       const supplierPayable = ord.snapTotalSupplierPayablePoisha ?? 0;
-      const maxMarginPoisha = Math.max(0, ord.subtotalPoisha - supplierPayable);
+      const maxLineMarginPoisha = lines.reduce(
+        (sum, line) => sum + Math.max(0, line.snapPlatformMarginPoisha * line.quantity),
+        0
+      );
+      const maxMarginPoisha = Math.min(
+        Math.max(0, ord.subtotalPoisha - supplierPayable),
+        maxLineMarginPoisha
+      );
       const roleCap = validateRoleDiscountCap(ctx, ord.subtotalPoisha, totalDiscountPoisha);
       const effectiveDiscount = Math.min(
         totalDiscountPoisha,
@@ -1049,12 +1098,21 @@ export function createSmartAdminOrder(
           ord.totalPayablePoisha - ord.advancePaidPoisha
         );
         let remainingDiscount = ord.discountPoisha;
-        const lines = erpState.orderLines.filter((l) => l.orderId === ord.id);
         for (const line of lines) {
-          const margin = line.snapPlatformMarginPoisha * line.quantity;
-          line.lineDiscountPoisha = Math.min(remainingDiscount, margin);
-          line.lineNetPlatformMarginPoisha = margin - line.lineDiscountPoisha;
-          remainingDiscount -= line.lineDiscountPoisha;
+          const margin = Math.max(0, line.snapPlatformMarginPoisha * line.quantity);
+          const lineDisc = Math.min(remainingDiscount, margin);
+          line.lineDiscountPoisha = lineDisc;
+          line.lineNetPlatformMarginPoisha = margin - lineDisc;
+          remainingDiscount -= lineDisc;
+        }
+        for (const sub of erpState.manualBkashSubmissions ?? []) {
+          if (sub.orderNo === ord.orderNo && sub.status === 'pending_verification') {
+            sub.expectedPayablePoisha = ord.totalPayablePoisha;
+            sub.submittedAmountPoisha = Math.min(
+              sub.submittedAmountPoisha,
+              ord.totalPayablePoisha
+            );
+          }
         }
         ord.estimatedNetProfitPoisha = Math.max(
           0,
@@ -3285,7 +3343,10 @@ export function updateAdminUserBySuperAdmin(
   const deactivated = target.isActive && !nextIsActive;
   const require2faNewlyEnforced = input.require2fa === true && !target.require2fa && !target.totpEnrolled;
 
-  if ((previousRoleSlug === 'vendor' || nextRole === 'vendor') && input.require2fa === false) {
+  const vendorRoleMandatory2fa = Boolean(
+    store.roles.find((r) => r.roleSlug === 'vendor')?.require2fa
+  );
+  if ((previousRoleSlug === 'vendor' || nextRole === 'vendor') && input.require2fa === false && vendorRoleMandatory2fa) {
     return {
       success: false,
       errorBn: 'ভেন্ডর অ্যাকাউন্টের জন্য 2FA বাধ্যতামূলক — এটি বন্ধ করা যাবে না।',
@@ -3310,7 +3371,7 @@ export function updateAdminUserBySuperAdmin(
       target.pendingTotpSecretEncrypted = null;
       target.pendingTotpExpiresAt = null;
     }
-  } else if (nextRole === 'vendor' && previousRoleSlug !== 'vendor') {
+  } else if (nextRole === 'vendor' && previousRoleSlug !== 'vendor' && vendorRoleMandatory2fa) {
     target.require2fa = true;
   }
   if (input.unlockAccount) {
@@ -3434,7 +3495,12 @@ export function updateOwnSecurity(userId: string, input: {
     return fail('বর্তমান পাসওয়ার্ড সঠিক নয়।');
   }
   if (input.action === 'start_mfa') {
-    if (user.require2fa && user.totpEnrolled && !input.rotate) {
+    if (
+      user.require2fa &&
+      user.totpEnrolled &&
+      !input.rotate &&
+      tryDecryptTotpBase32Secret(user.totpSecretEncrypted) !== null
+    ) {
       return { success: false, errorBn: '2FA ইতিমধ্যে চালু আছে।' };
     }
     const secret = generateUniqueTotpSecret();
@@ -3449,7 +3515,11 @@ export function updateOwnSecurity(userId: string, input: {
     if (!user.pendingTotpSecretEncrypted || !user.pendingTotpExpiresAt || Date.parse(user.pendingTotpExpiresAt) <= Date.now()) {
       return { success: false, errorBn: '2FA সেটআপের মেয়াদ শেষ; আবার শুরু করুন।' };
     }
-    const check = verifyTotpWithReplayGuard({ base32Secret: decryptSecretAtRest(user.pendingTotpSecretEncrypted), token: input.totpCode ?? '' });
+    const pendingBase32 = tryDecryptTotpBase32Secret(user.pendingTotpSecretEncrypted);
+    if (!pendingBase32) {
+      return { success: false, errorBn: '2FA সেটআপের সিক্রেট ত্রুটিপূর্ণ; আবার শুরু করুন।' };
+    }
+    const check = verifyTotpWithReplayGuard({ base32Secret: pendingBase32, token: normalizeTotpInput(input.totpCode) });
     if (!check.valid || check.matchedStep === undefined) return fail('সঠিক অথেনটিকেটর কোড দিন।');
     const recovery = generateRecoveryBackupCodes(8);
     user.totpSecretEncrypted = user.pendingTotpSecretEncrypted; user.pendingTotpSecretEncrypted = null; user.pendingTotpExpiresAt = null;
@@ -3459,15 +3529,35 @@ export function updateOwnSecurity(userId: string, input: {
     writeAdminStore(store); revokeAllUserSessions(user.userId);
     return { success: true, recoveryBackupCodes: recovery.plainCodes, sessionRevoked: true, twoFactorActive: true };
   }
-  if (input.action === 'disable_mfa' && user.roleSlug === 'vendor') {
+  const vendorRoleMandatory2fa = Boolean(
+    store.roles.find((r) => r.roleSlug === 'vendor')?.require2fa
+  );
+  if (input.action === 'disable_mfa' && user.roleSlug === 'vendor' && vendorRoleMandatory2fa) {
     return { success: false, errorBn: 'ভেন্ডর অ্যাকাউন্টের জন্য 2FA বাধ্যতামূলক — এটি বন্ধ করা যাবে না।' };
   }
   if (input.action === 'disable_mfa' && (!user.require2fa || !user.totpEnrolled)) return { success: false, errorBn: '2FA চালু নেই।' };
   if (user.require2fa && user.totpEnrolled) {
-    const check = verifyTotpWithReplayGuard({ base32Secret: decryptSecretAtRest(user.totpSecretEncrypted), token: input.totpCode ?? '', lastUsedStep: user.lastUsedTotpStep, backupCodeHashes: input.action === 'disable_mfa' ? [] : user.backupCodeHashes });
-    if (!check.valid) return fail(check.reasonBn ?? 'সঠিক অথেনটিকেটর কোড দিন।');
-    if (check.usedBackupCodeHash) user.backupCodeHashes = (user.backupCodeHashes ?? []).filter(h => h !== check.usedBackupCodeHash);
-    else user.lastUsedTotpStep = check.matchedStep ?? user.lastUsedTotpStep;
+    const currentBase32 = tryDecryptTotpBase32Secret(user.totpSecretEncrypted);
+    if (!currentBase32) {
+      if (input.action === 'change_password' && requireTwoFactorByDefault()) {
+        return { success: false, errorBn: '2FA সিক্রেট যাচাই করা যায়নি। অনুগ্রহ করে সুপার অ্যাডমিনের সাথে যোগাযোগ করুন।' };
+      }
+      // Self-heal broken/undecryptable TOTP secret instead of crashing 500 or locking out optional 2FA users.
+      user.totpEnrolled = false;
+      user.require2fa = false;
+      user.lastUsedTotpStep = null;
+      user.backupCodeHashes = [];
+    } else {
+      const check = verifyTotpWithReplayGuard({
+        base32Secret: currentBase32,
+        token: normalizeTotpInput(input.totpCode),
+        lastUsedStep: user.lastUsedTotpStep,
+        backupCodeHashes: input.action === 'disable_mfa' ? [] : user.backupCodeHashes,
+      });
+      if (!check.valid) return fail(check.reasonBn ?? 'সঠিক অথেনটিকেটর কোড দিন।');
+      if (check.usedBackupCodeHash) user.backupCodeHashes = (user.backupCodeHashes ?? []).filter(h => h !== check.usedBackupCodeHash);
+      else user.lastUsedTotpStep = check.matchedStep ?? user.lastUsedTotpStep;
+    }
   }
   if (input.action === 'change_password') {
     const strength = validateStrongPassword(input.newPassword, {
@@ -3770,12 +3860,32 @@ export function upsertCustomRolePermissionMatrix(
 // SELF-SERVICE PASSWORD RECOVERY (email based)
 // ============================================================================
 
+function getBootstrapAdminEmail(): string | null {
+  return normalizeEmail(
+    process.env.PANCHABINDU_BOOTSTRAP_ADMIN_EMAIL ||
+      process.env.PANCHAGARH_BOOTSTRAP_ADMIN_EMAIL
+  );
+}
+
 /** Every active account that can receive a recovery email, matched case-insensitively. */
 export function findAdminUserByEmail(email: string): AdminUserAccount | null {
   const cleanEmail = normalizeEmail(email);
   if (!cleanEmail) return null;
   const store = readAdminStore();
-  return store.users.find((u) => normalizeEmail(u.email) === cleanEmail) ?? null;
+  const direct = store.users.find((u) => normalizeEmail(u.email) === cleanEmail);
+  if (direct) return direct;
+  const bootstrapEmail = getBootstrapAdminEmail();
+  if (bootstrapEmail && bootstrapEmail === cleanEmail) {
+    const superAdmin = store.users.find(
+      (u) => u.userId === 'usr-super-admin' && u.isActive && !normalizeEmail(u.email)
+    );
+    if (superAdmin) {
+      superAdmin.email = cleanEmail;
+      writeAdminStore(store);
+      return superAdmin;
+    }
+  }
+  return null;
 }
 
 /** Accounts that still have no recovery mailbox (legacy seeds). Surfaced in the admin panel. */
@@ -3802,7 +3912,19 @@ export function setAdminPasswordByEmail(
   }
 
   const store = readAdminStore();
-  const target = store.users.find((u) => normalizeEmail(u.email) === cleanEmail);
+  let target = store.users.find((u) => normalizeEmail(u.email) === cleanEmail);
+  if (!target) {
+    const bootstrapEmail = getBootstrapAdminEmail();
+    if (bootstrapEmail && bootstrapEmail === cleanEmail) {
+      const superAdmin = store.users.find(
+        (u) => u.userId === 'usr-super-admin' && u.isActive && !normalizeEmail(u.email)
+      );
+      if (superAdmin) {
+        superAdmin.email = cleanEmail;
+        target = superAdmin;
+      }
+    }
+  }
   if (!target || !target.isActive) {
     return { success: false, errorBn: 'এই ইমেইলের সাথে যুক্ত কোনো সক্রিয় অ্যাকাউন্ট পাওয়া যায়নি।' };
   }
@@ -3821,7 +3943,10 @@ export function setAdminPasswordByEmail(
   target.passwordHash = hashPassword(newPassword);
   target.mustChangePassword = false;
   target.temporaryPasswordExpiresAt = null;
-  if (target.roleSlug === 'vendor') {
+  const vendorRoleMandatory2fa = Boolean(
+    store.roles.find((r) => r.roleSlug === 'vendor')?.require2fa
+  );
+  if (target.roleSlug === 'vendor' && vendorRoleMandatory2fa) {
     target.require2fa = true;
   }
   target.failedLoginAttempts = 0;

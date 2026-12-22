@@ -27,8 +27,14 @@ export const COMMISSION_STAGE_META: Record<
   reversed: { bn: 'বাতিল / ফেরত', en: 'Cancelled / returned', tone: 'danger' },
 };
 
-/** Human labels for the return fault codes carried on a commission line. */
+/** Human labels for the return fault codes carried on a commission line (canonical + legacy). */
 export const RETURN_FAULT_LABELS: Record<string, { bn: string; en: string }> = {
+  // Canonical ReturnFaultType values (src/types/database.types.ts)
+  WAREHOUSE_PACKAGING_FAULT: { bn: 'ওয়্যারহাউস/প্যাকেজিং ত্রুটি', en: 'Warehouse / packaging fault' },
+  SUPPLIER_DEFECT: { bn: 'সাপ্লায়ার/কোয়ালিটি ত্রুটি', en: 'Supplier defect' },
+  CUSTOMER_INTACT_RETURN: { bn: 'ক্রেতা অক্ষত পণ্য ফেরত দিয়েছেন', en: 'Customer intact return' },
+  COURIER_NEGLIGENCE: { bn: 'কুরিয়ার অবহেলা/ক্ষতি', en: 'Courier negligence' },
+  // Legacy lowercase codes
   damaged_in_transit: { bn: 'ট্রানজিটে ক্ষতিগ্রস্ত', en: 'Damaged in transit' },
   wrong_item_sent: { bn: 'ভুল পণ্য পাঠানো', en: 'Wrong item sent' },
   quality_defect: { bn: 'কোয়ালিটি ত্রুটি', en: 'Quality defect' },
@@ -39,8 +45,12 @@ export const RETURN_FAULT_LABELS: Record<string, { bn: string; en: string }> = {
 
 export function returnFaultLabel(code: string | null, locale: CommissionLocale): string {
   if (!code) return '';
-  const label = RETURN_FAULT_LABELS[code];
-  if (!label) return code;
+  const trimmed = code.trim();
+  const label =
+    RETURN_FAULT_LABELS[trimmed] ??
+    RETURN_FAULT_LABELS[trimmed.toUpperCase()] ??
+    RETURN_FAULT_LABELS[trimmed.toLowerCase()];
+  if (!label) return trimmed;
   return locale === 'bn' ? label.bn : label.en;
 }
 

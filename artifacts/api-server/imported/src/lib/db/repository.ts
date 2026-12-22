@@ -549,7 +549,7 @@ function getInitialSeedState(): ErpPersistentState {
     freeDeliveryThresholdPoisha: 150000, // 1,500 BDT
     globalFreeDelivery: false,
     bdPostDefaultPerKgPoisha: 1000, // 10 BDT/kg
-    globalDefaultCommissionBp: 1500, // 15%
+    globalDefaultCommissionBp: 0, // Fixed-Taka platformMarginPoisha per variant is authoritative
     globalEscrowHoldDays: 7,
     minPayoutRequestPoisha: 50000, // 500 BDT
     defaultPackagingCostPoisha: 1500, // 15 BDT
@@ -3309,7 +3309,7 @@ export function upsertAdminProduct(input: {
     supplierCostPoisha: Poisha;
     supplierProfitPoisha?: Poisha;
     platformMarginPoisha?: Poisha;
-    salePricePoisha: Poisha;
+    salePricePoisha?: Poisha;
     compareAtPricePoisha?: Poisha | null;
     /** The admin API's name for the compare-at (MRP / strike-through) price. */
     mrpPricePoisha?: Poisha | null;
@@ -3389,8 +3389,14 @@ export function upsertAdminProduct(input: {
     const variantId = v.variantId || crypto.randomUUID();
     const previousVariant = existingProduct?.variants.find((variant) => variant.variantId === variantId);
     const costPoisha = v.supplierCostPoisha;
-    const salePoisha = v.salePricePoisha;
     const profitPoisha = v.supplierProfitPoisha ?? previousVariant?.supplierProfitPoisha ?? 0;
+    const payablePoisha = costPoisha + profitPoisha;
+    const salePoisha =
+      v.salePricePoisha !== undefined
+        ? v.salePricePoisha
+        : v.platformMarginPoisha !== undefined
+          ? payablePoisha + v.platformMarginPoisha
+          : NaN;
     if (![costPoisha, salePoisha, profitPoisha, v.stockOnHand ?? 0].every(Number.isSafeInteger) ||
         profitPoisha < 0 || (v.stockOnHand !== undefined && v.stockOnHand < 0)) {
       return { success: false, errorBn: 'মূল্য ও স্টক সঠিক পূর্ণসংখ্যা হতে হবে।' };
@@ -3404,7 +3410,6 @@ export function upsertAdminProduct(input: {
       return { success: false, errorBn: `বিক্রয়মূল্য (${salePoisha / 100} ৳) অবশ্যই সাপ্লায়ার কস্টের (${costPoisha / 100} ৳) চেয়ে বেশি হতে হবে।` };
     }
 
-    const payablePoisha = costPoisha + profitPoisha;
     const marginPoisha = salePoisha - payablePoisha;
     if (!Number.isSafeInteger(payablePoisha) || marginPoisha < 0 ||
         (v.platformMarginPoisha !== undefined && v.platformMarginPoisha !== marginPoisha)) {

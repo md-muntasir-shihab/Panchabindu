@@ -29,35 +29,33 @@ test('ProductSync Case 1: resolveVendorProfile finds active vendors by ID and Co
   assert.equal(nonExistent, null);
 });
 
-test('ProductSync Case 2: calculateAutomatedMargin computes exact 3-tier prices & commission priorities', () => {
-  // Scenario A: Auto-derived margin from global default commission (1500 bp = 15%)
-  // Cost: 1000 BDT (100,000 Poisha), Profit: 200 BDT (20,000 Poisha)
-  // Payable: 120,000 Poisha (1,200 BDT)
-  // Margin @ 15%: 120,000 * 0.15 = 18,000 Poisha (180 BDT)
-  // Sale: 120,000 + 18,000 = 138,000 Poisha (1,380 BDT)
-  const autoMargin = calculateAutomatedMargin({
+test('ProductSync Case 2: calculateAutomatedMargin computes exact 3-tier prices with fixed-Taka default (0 bp) & legacy override fallback', () => {
+  // Scenario A: Direct fixed-Taka platform margin (18,000 Poisha = 180 BDT)
+  // Cost: 1000 BDT (100,000 Poisha), Profit: 200 BDT (20,000 Poisha) -> Payable: 120,000 Poisha
+  // Fixed Platform Commission: 18,000 Poisha -> Sale: 138,000 Poisha
+  const fixedMargin = calculateAutomatedMargin({
+    supplierCostPoisha: 100000,
+    supplierProfitPoisha: 20000,
+    explicitPlatformMarginPoisha: 18000,
+  });
+
+  assert.equal(fixedMargin.supplierCostPoisha, 100000);
+  assert.equal(fixedMargin.supplierProfitPoisha, 20000);
+  assert.equal(fixedMargin.supplierPayablePoisha, 120000);
+  assert.equal(fixedMargin.platformMarginPoisha, 18000);
+  assert.equal(fixedMargin.salePricePoisha, 138000);
+
+  // Scenario B: With no explicit margin, sale price, or legacy product rate, global default is 0 bp (0 margin).
+  const defaultZeroMargin = calculateAutomatedMargin({
     supplierCostPoisha: 100000,
     supplierProfitPoisha: 20000,
   });
+  assert.equal(defaultZeroMargin.platformMarginPoisha, 0);
+  assert.equal(defaultZeroMargin.salePricePoisha, 120000);
+  assert.equal(defaultZeroMargin.commissionBp, 0);
+  assert.equal(defaultZeroMargin.commissionSource, 'GLOBAL_DEFAULT');
 
-  assert.equal(autoMargin.supplierCostPoisha, 100000);
-  assert.equal(autoMargin.supplierProfitPoisha, 20000);
-  assert.equal(autoMargin.supplierPayablePoisha, 120000);
-  assert.equal(autoMargin.platformMarginPoisha, 18000);
-  assert.equal(autoMargin.salePricePoisha, 138000);
-  assert.equal(autoMargin.commissionBp, 1500);
-  assert.equal(autoMargin.commissionSource, 'GLOBAL_DEFAULT');
-
-  // Scenario B: with no product rate, the global default (1500 bp) prices the product.
-  const vendorMargin = calculateAutomatedMargin({
-    supplierCostPoisha: 100000,
-    supplierProfitPoisha: 20000,
-  });
-  assert.equal(vendorMargin.platformMarginPoisha, 18000);
-  assert.equal(vendorMargin.salePricePoisha, 138000);
-  assert.equal(vendorMargin.commissionSource, 'GLOBAL_DEFAULT');
-
-  // Scenario C: Product commission override (e.g. 2000 bp = 20%) takes highest priority
+  // Scenario C: Legacy product commission override (e.g. 2000 bp = 20%) remains backward-compatible
   const productMargin = calculateAutomatedMargin({
     supplierCostPoisha: 100000,
     supplierProfitPoisha: 20000,

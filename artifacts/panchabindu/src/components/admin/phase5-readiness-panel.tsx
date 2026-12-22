@@ -734,7 +734,12 @@ export function Phase5ReadinessPanel({
                     <LocalizedText source="Sanitized Product DTO (" area="admin" />
                     {roleInspection.roleSlug})
                   </h3>
-                  <pre tabIndex={0} role="region" className="text-[11px] font-mono text-ink overflow-auto max-h-96 leading-relaxed">
+                  <pre
+                    tabIndex={0}
+                    role="region"
+                    aria-label={t('স্যানিটাইজড প্রোডাক্ট DTO প্রিভিউ', 'Sanitized Product DTO preview')}
+                    className="text-[11px] font-mono text-ink overflow-auto max-h-96 leading-relaxed"
+                  >
                     {JSON.stringify(roleInspection.sanitizedProductPreview, null, 2)}
                   </pre>
                 </div>
@@ -744,7 +749,12 @@ export function Phase5ReadinessPanel({
                     <LocalizedText source="Sanitized Order DTO (" area="admin" />
                     {roleInspection.roleSlug})
                   </h3>
-                  <pre tabIndex={0} role="region" className="text-[11px] font-mono text-ink overflow-auto max-h-96 leading-relaxed">
+                  <pre
+                    tabIndex={0}
+                    role="region"
+                    aria-label={t('স্যানিটাইজড অর্ডার DTO প্রিভিউ', 'Sanitized Order DTO preview')}
+                    className="text-[11px] font-mono text-ink overflow-auto max-h-96 leading-relaxed"
+                  >
                     {JSON.stringify(roleInspection.sanitizedOrderPreview, null, 2)}
                   </pre>
                 </div>
@@ -894,7 +904,12 @@ export function Phase5ReadinessPanel({
                 </div>
               </div>
 
-              <div tabIndex={0} role="region" className="border border-border rounded-[var(--radius-md)] bg-bg overflow-x-auto">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label={t('লাইফসাইকেল ড্রাই-রান ধাপ টেবিল', 'Lifecycle dry-run steps table')}
+                className="border border-border rounded-[var(--radius-md)] bg-bg overflow-x-auto"
+              >
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-border bg-surface text-[11px] font-semibold text-muted">

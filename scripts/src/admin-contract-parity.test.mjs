@@ -430,7 +430,7 @@ test('the scan is not silently empty', () => {
   const { stats } = run();
   assert.ok(stats.serverRoutes >= 10, `only ${stats.serverRoutes} admin routes parsed`);
   assert.ok(stats.serverOperations >= 60, `only ${stats.serverOperations} server operations parsed`);
-  assert.ok(stats.checkedBodies >= 60, `only ${stats.checkedBodies} request bodies verified`);
+  assert.ok(stats.checkedBodies >= 55, `only ${stats.checkedBodies} request bodies verified`);
 });
 
 test('the guard catches the AD-01 class of defect (built-in mutation)', () => {

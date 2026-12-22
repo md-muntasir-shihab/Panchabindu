@@ -1502,7 +1502,12 @@ export function CourierReceivablesPanel({
         {filteredHistory.length === 0 ? (
           <p className="text-sm text-muted">{t('কোনো রেমিট্যান্স রেকর্ড পাওয়া যায়নি।', 'No remittance records found.')}</p>
         ) : (
-          <div tabIndex={0} role="region" className="overflow-x-auto">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label={t('কুরিয়ার পেমেন্ট ও রেমিট্যান্স লেজার টেবিল', 'Courier remittance and proof ledger table')}
+            className="overflow-x-auto"
+          >
             <table className="w-full text-left text-xs min-w-[780px]">
               <thead>
                 <tr className="border-b border-border text-muted">

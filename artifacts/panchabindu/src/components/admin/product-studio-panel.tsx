@@ -44,7 +44,7 @@ import type { VendorProfileRecord, DistrictRateOverrideRecord } from '@/lib/admi
 import type { OrderGridRowDTO } from '@/types/domain';
 import type { ModeratedReviewItemDTO } from '@/lib/admin/phase6-service';
 import { formatPoishaToBdt, parseTakaStringToPoisha } from '@/lib/money';
-import { productCommissionBp, productMarginPoisha } from '@/lib/admin/product-commission';
+import { parseFixedCommissionPoisha } from '@/lib/admin/product-commission';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { useLocaleStore } from '@/store/use-locale-store';
 import { FunctionInfoBadge, SaveProgress } from '../ui/primitives';
@@ -116,7 +116,6 @@ interface VariantFormData {
 interface ProductFormData {
   productId?: string;
   vendorId: string;
-  commissionPercent: string;
   categoryId: string;
   nameBn: string;
   nameEn: string;
@@ -611,7 +610,6 @@ export function ProductManagementStudioPanel({
     const defaultCat = categories[0]?.id ?? '';
     setEditingProduct({
       vendorId: defaultVendor,
-      commissionPercent: '15',
       categoryId: defaultCat,
       nameBn: '',
       nameEn: '',
@@ -641,8 +639,6 @@ export function ProductManagementStudioPanel({
     setEditingProduct({
       productId: prod.productId,
       vendorId: prod.vendorId,
-      commissionPercent: prod.commissionOverrideBp === null || prod.commissionOverrideBp === undefined
-        ? '' : String(prod.commissionOverrideBp / 100),
       categoryId: prod.categoryId,
       nameBn: prod.nameBn,
       nameEn: prod.nameEn,
@@ -726,30 +722,20 @@ export function ProductManagementStudioPanel({
     setFeedbackMsg(null);
 
     try {
-      const originalProduct = products.find((product) => product.productId === editingProduct.productId);
-      let commissionBp: number | null;
-      try {
-        commissionBp = productCommissionBp(editingProduct.commissionPercent);
-        if (commissionBp === null && !editingProduct.productId) throw new RangeError('Rate required');
-      } catch {
-        throw new Error(isBn ? 'পণ্যের কমিশন ০–১০০% (সর্বোচ্চ দুই দশমিক) হতে হবে।' : 'Product commission must be 0–100% (at most two decimal places).');
-      }
       const payloadVariants = editingProduct.variants.map((v) => {
         const costPoisha = parseTakaStringToPoisha(String(v.supplierCostBdt));
         const profitPoisha = parseTakaStringToPoisha(String(v.supplierProfitBdt));
         const payablePoisha = costPoisha + profitPoisha;
-        const originalVariant = originalProduct?.variants.find((variant) => variant.variantId === v.variantId);
-        // Saving descriptive details must not silently reprice existing stock.
-        // A changed rate or changed supplier payable deliberately recalculates it.
-        const unchangedPricing = originalVariant &&
-          originalProduct?.commissionOverrideBp === commissionBp &&
-          originalVariant.supplierCostPoisha === costPoisha &&
-          originalVariant.supplierProfitPoisha === profitPoisha;
-        const marginPoisha = unchangedPricing
-          ? originalVariant.platformMarginPoisha
-          : commissionBp === null && editingProduct.productId
-            ? parseTakaStringToPoisha(String(v.platformMarginBdt))
-            : productMarginPoisha(v.supplierCostBdt, v.supplierProfitBdt, commissionBp ?? 0);
+        let marginPoisha: number;
+        try {
+          marginPoisha = parseFixedCommissionPoisha(v.platformMarginBdt);
+        } catch {
+          throw new Error(
+            isBn
+              ? 'প্ল্যাটফর্ম কমিশন (৳) শূন্য বা ধনাত্মক সংখ্যা (সর্বোচ্চ দুই দশমিক) হতে হবে।'
+              : 'Platform Commission (৳) must be a non-negative amount (at most two decimal places).',
+          );
+        }
         const regularPoisha = v.regularPriceBdt ? parseTakaStringToPoisha(v.regularPriceBdt) : payablePoisha + marginPoisha;
         const salePricePoisha = v.offerPriceBdt ? parseTakaStringToPoisha(v.offerPriceBdt) : regularPoisha;
         if (v.offerPriceBdt && (salePricePoisha <= 0 || salePricePoisha >= regularPoisha)) {
@@ -795,7 +781,7 @@ export function ProductManagementStudioPanel({
           product: {
             productId: editingProduct.productId,
             vendorId: editingProduct.vendorId,
-            commissionOverrideBp: commissionBp,
+            commissionOverrideBp: null,
             categoryId: editingProduct.categoryId,
             nameBn: editingProduct.nameBn,
             nameEn: editingProduct.nameEn,
@@ -1423,6 +1409,7 @@ export function ProductManagementStudioPanel({
             data-focus-target={focusTargetAttr('section', 'catalog-products')}
             tabIndex={0}
             role="region"
+            aria-label={isBn ? 'পণ্য ও ভ্যারিয়েন্ট তালিকা টেবিল' : 'Products and variants table'}
             className="overflow-x-auto rounded-[var(--radius-lg)] border border-border bg-surface shadow-[var(--shadow-sm)]"
           >
             <table className="w-full text-left text-xs border-collapse">
@@ -2047,25 +2034,6 @@ export function ProductManagementStudioPanel({
                   </div>
 
                   <div className="space-y-1">
-                    <label htmlFor={`${idPrefix}-prod-commission`} className="block font-semibold text-ink">
-                      {isBn ? 'পণ্যের কমিশন (%) *' : 'Product commission (%) *'}
-                    </label>
-                    <input
-                      id={`${idPrefix}-prod-commission`}
-                      type="number"
-                      inputMode="decimal"
-                      min="0"
-                      max="100"
-                      step="0.01"
-                      required={!editingProduct.productId}
-                      value={editingProduct.commissionPercent}
-                      onChange={(event) => setEditingProduct({ ...editingProduct, commissionPercent: event.target.value })}
-                      className={INPUT_CLASS}
-                    />
-                    <p className="text-[11px] text-muted">{isBn ? 'এই হার সাপ্লায়ার প্রদেয়ের ওপর প্রয়োগ করে নিয়মিত মূল্যের প্রস্তাব দেয়। নিজে দেওয়া নিয়মিত বা অফার মূল্য অগ্রাধিকার পায়।' : 'Applied to supplier payable to suggest the regular price. An entered regular or offer price takes priority.'}</p>
-                  </div>
-
-                  <div className="space-y-1">
                     <label htmlFor={`${idPrefix}-prod-status`} className="block font-semibold text-ink">
                       {isBn ? 'ক্যাটালগ স্ট্যাটাস *' : 'Catalog Status *'}
                     </label>
@@ -2356,20 +2324,13 @@ export function ProductManagementStudioPanel({
                     const isExistingVariant = Boolean(variant.variantId);
                     const payableBdt =
                       (Math.round(Number(variant.supplierCostBdt || 0) * 100) + Math.round(Number(variant.supplierProfitBdt || 0) * 100)) / 100;
-                    const originalProduct = products.find((product) => product.productId === editingProduct.productId);
-                    const originalVariant = originalProduct?.variants.find((entry) => entry.variantId === variant.variantId);
-                    let previewBp: number | null = null;
-                    try { previewBp = productCommissionBp(editingProduct.commissionPercent); } catch { /* Invalid rate is shown on save. */ }
-                    const unchangedPricing = originalVariant &&
-                      originalProduct?.commissionOverrideBp === previewBp &&
-                      originalVariant.supplierCostPoisha === Math.round(Number(variant.supplierCostBdt) * 100) &&
-                      originalVariant.supplierProfitPoisha === Math.round(Number(variant.supplierProfitBdt) * 100);
-                    const marginBdt = unchangedPricing
-                      ? originalVariant.platformMarginPoisha / 100
-                      : previewBp !== null
-                        ? productMarginPoisha(variant.supplierCostBdt, variant.supplierProfitBdt, previewBp) / 100
-                        : variant.platformMarginBdt;
-                    const suggestedPrice = Math.round((payableBdt + marginBdt) * 100) / 100;
+                    let fixedMarginPoisha = 0;
+                    try {
+                      fixedMarginPoisha = parseFixedCommissionPoisha(variant.platformMarginBdt);
+                    } catch {
+                      // Invalid commission value is validated on save; keep 0 for preview.
+                    }
+                    const suggestedPrice = Math.round((payableBdt + fixedMarginPoisha / 100) * 100) / 100;
                     const finalSalePriceBdt = Number(variant.offerPriceBdt || variant.regularPriceBdt || suggestedPrice);
                     const unitLabel = salesUnitDisplay({ ...editingProduct, salesUnit: editingProduct.salesUnit || undefined }, locale);
                     const vPrefix = `${idPrefix}-v-${vIdx}`;
@@ -2561,6 +2522,29 @@ export function ProductManagementStudioPanel({
                           </div>
 
                           <div className="space-y-1">
+                            <label htmlFor={`${vPrefix}-commission`} className="block text-[10px] text-ink font-semibold">
+                              {isBn ? '৩. প্ল্যাটফর্ম কমিশন (৳) *' : '3. Platform Commission (৳) *'}
+                            </label>
+                            <input
+                              id={`${vPrefix}-commission`}
+                              type="number"
+                              required
+                              min={0}
+                              step="0.01"
+                              value={variant.platformMarginBdt}
+                              onChange={(e) => {
+                                const copy = editingProduct.variants.map((item, idx) =>
+                                  idx === vIdx
+                                    ? { ...item, platformMarginBdt: Number(e.target.value) }
+                                    : item
+                                );
+                                setEditingProduct({ ...editingProduct, variants: copy });
+                              }}
+                              className="w-full px-2 py-1.5 bg-bg border border-border text-ink font-mono text-base lg:text-xs"
+                            />
+                          </div>
+
+                          <div className="space-y-1">
                             <span className="block text-[10px] text-ink font-bold">
                               {isBn ? 'সাপ্লায়ার প্রদেয় (স্বয়ংক্রিয়)' : 'Supplier Payable'}
                             </span>
@@ -2570,7 +2554,7 @@ export function ProductManagementStudioPanel({
                           </div>
 
                            <div className="space-y-1">
-                              <span className="block text-[10px] text-ink font-semibold">{isBn ? 'প্ল্যাটফর্ম মার্জিন (চার্জের আগে)' : 'Platform margin (before charges)'}</span>
+                              <span className="block text-[10px] text-ink font-semibold">{isBn ? 'কার্যকর প্ল্যাটফর্ম কমিশন (৳)' : 'Effective platform commission (৳)'}</span>
                              <div className="px-2 py-1.5 bg-bg border border-border text-ink font-mono font-bold">{formatPoishaToBdt(Math.round((finalSalePriceBdt - payableBdt) * 100), locale)}</div>
                            </div>
 
@@ -2602,7 +2586,7 @@ export function ProductManagementStudioPanel({
                               }}
                               className="w-full rounded-[var(--radius-md)] border border-border bg-bg px-2 py-1.5 font-mono text-base text-ink lg:text-xs"
                             />
-                            <p className="text-[10px] text-muted">{isBn ? 'খালি রাখলে কমিশনের নিয়মে হিসাব হবে।' : 'Leave blank to use the commission-based suggestion.'}</p>
+                            <p className="text-[10px] text-muted">{isBn ? 'খালি রাখলে সাপ্লায়ার প্রদেয় + প্ল্যাটফর্ম কমিশন (৳) যোগ হয়ে হিসাব হবে।' : 'Leave blank to use Supplier Payable + Platform Commission (৳).'}</p>
                           </div>
 
                           <label className="min-w-0 space-y-1 text-[10px] font-semibold text-ink">
@@ -2912,7 +2896,12 @@ export function ProductManagementStudioPanel({
                     className={`${INPUT_CLASS} font-mono`}
                   />
                   {editingProduct.images.length > 0 && (
-                    <div tabIndex={0} role="region" className="flex gap-2 overflow-x-auto py-1">
+                    <div
+                      tabIndex={0}
+                      role="region"
+                      aria-label={isBn ? 'পণ্যের ছবির গ্যালারি' : 'Product image gallery'}
+                      className="flex gap-2 overflow-x-auto py-1"
+                    >
                       {editingProduct.images.map((img, i) => (
                         <img
                           key={`${img}-${i}`}

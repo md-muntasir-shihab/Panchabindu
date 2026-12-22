@@ -393,7 +393,6 @@ function drawProductLines(writer: PageWriter, input: InternalReportPage2Input, d
     ];
     for (const [label, value] of monetary) if (value != null) fields.push([label, money(value)]);
     if (line.unitSalePricePoisha != null) fields.push(['একক বিক্রয় মূল্য', money(line.unitSalePricePoisha)]);
-    if (line.commissionBp != null) fields.push(['কমিশন (bp)', toBn(line.commissionBp)]);
     drawCompactFields(writer, fields, 6.9);
     writer.hr(writer.palette.rule, 0.4);
     writer.gap(3);

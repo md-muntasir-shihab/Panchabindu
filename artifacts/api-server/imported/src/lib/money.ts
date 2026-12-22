@@ -148,10 +148,82 @@ export function resolveEscrowHoldDays(params: {
 }
 
 /**
+ * Computes exact integer 3-tier consignment pricing using direct fixed-Taka commission (`platformMarginPoisha`):
+ *   Supplier Cost + Supplier Profit = Supplier Payable
+ *   Supplier Payable + Platform Margin = Sale Price
+ */
+export function computeFixedCommissionPricing(params: {
+  supplierCostPoisha: Poisha;
+  supplierProfitPoisha?: Poisha;
+  platformMarginPoisha?: Poisha;
+  salePricePoisha?: Poisha;
+}): {
+  supplierCostPoisha: Poisha;
+  supplierProfitPoisha: Poisha;
+  supplierPayablePoisha: Poisha;
+  platformMarginPoisha: Poisha;
+  salePricePoisha: Poisha;
+} {
+  const supplierCostPoisha = assertIntegerPoisha(params.supplierCostPoisha, 'supplierCostPoisha');
+  const supplierProfitPoisha = assertIntegerPoisha(
+    params.supplierProfitPoisha ?? 0,
+    'supplierProfitPoisha'
+  );
+  if (supplierCostPoisha < 0 || supplierProfitPoisha < 0) {
+    throw new RangeError('Supplier cost and profit cannot be negative');
+  }
+  const supplierPayablePoisha = assertIntegerPoisha(
+    supplierCostPoisha + supplierProfitPoisha,
+    'supplierPayablePoisha'
+  );
+
+  let platformMarginPoisha: Poisha;
+  let salePricePoisha: Poisha;
+
+  if (params.salePricePoisha !== undefined) {
+    salePricePoisha = assertIntegerPoisha(params.salePricePoisha, 'salePricePoisha');
+    if (salePricePoisha < supplierPayablePoisha) {
+      throw new RangeError('Sale price cannot be lower than supplier payable');
+    }
+    platformMarginPoisha = assertIntegerPoisha(
+      salePricePoisha - supplierPayablePoisha,
+      'platformMarginPoisha'
+    );
+    if (
+      params.platformMarginPoisha !== undefined &&
+      assertIntegerPoisha(params.platformMarginPoisha, 'platformMarginPoisha') !== platformMarginPoisha
+    ) {
+      throw new RangeError('Explicit platformMarginPoisha does not match salePricePoisha - supplierPayablePoisha');
+    }
+  } else {
+    platformMarginPoisha = assertIntegerPoisha(
+      params.platformMarginPoisha ?? 0,
+      'platformMarginPoisha'
+    );
+    if (platformMarginPoisha < 0) {
+      throw new RangeError('Platform margin cannot be negative');
+    }
+    salePricePoisha = assertIntegerPoisha(
+      supplierPayablePoisha + platformMarginPoisha,
+      'salePricePoisha'
+    );
+  }
+
+  return {
+    supplierCostPoisha,
+    supplierProfitPoisha,
+    supplierPayablePoisha,
+    platformMarginPoisha,
+    salePricePoisha,
+  };
+}
+
+/**
  * Calculates the 3-Tier Consignment Price Snapshot for an Order Item at Order Creation:
  *   Supplier Cost + Supplier Profit = Supplier Payable
  *   Supplier Payable + Platform Margin = Final Sale Price
- * If platformMarginPoisha is not explicitly set, it can be derived from commissionBp on supplierPayablePoisha.
+ * Explicit fixed-Taka `unitPlatformMarginPoisha` is the authoritative commission source;
+ * legacy callers omitting it fall back to `productCommissionOverrideBp` / `globalDefaultCommissionBp` (default 0).
  */
 export function buildOrderItemPricingSnapshot(params: {
   unitSupplierCostPoisha: Poisha;
@@ -159,7 +231,7 @@ export function buildOrderItemPricingSnapshot(params: {
   unitPlatformMarginPoisha?: Poisha;
   quantity: number;
   productCommissionOverrideBp?: number | null;
-  globalDefaultCommissionBp: number;
+  globalDefaultCommissionBp?: number;
   vendorHoldDaysOverride?: number | null;
   globalHoldDays: number;
 }): ThreeTierPriceSnapshot {
@@ -174,7 +246,7 @@ export function buildOrderItemPricingSnapshot(params: {
 
   const resolvedComm = resolveCommissionPriority({
     productOverrideBp: params.productCommissionOverrideBp,
-    globalDefaultBp: params.globalDefaultCommissionBp,
+    globalDefaultBp: params.globalDefaultCommissionBp ?? 0,
   });
 
   const unitSupplierPayablePoisha = assertIntegerPoisha(cost + profit, 'unitSupplierPayablePoisha');

@@ -641,7 +641,12 @@ export function VendorsBulkSlaTab({
                 )}
               />
             ) : (
-              <div tabIndex={0} role="region" aria-label={t('কর্মদক্ষতা', 'SLA scorecard')} className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label={t('ভেন্ডর SLA স্কোরকার্ড টেবিল', 'Vendor SLA scorecard table')}
+                className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg"
+              >
                 <table className="w-full min-w-[740px] border-collapse text-left text-xs">
                 <caption className="sr-only">{t('কর্মদক্ষতা', 'SLA scorecard')}</caption>
                   <thead>

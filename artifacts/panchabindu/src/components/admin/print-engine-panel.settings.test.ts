@@ -406,4 +406,6 @@ test('redesigned 3-part document syncs support phone across Part 1 & Part 2 and 
   assert.match(page2!, /০৯\. গুদাম ও সাপ্লায়ার কনফার্মেশন/);
   assert.match(page2!, /১০\. অভ্যন্তরীণ গুদাম কপি/);
   assert.match(page2!, /VERIFIED-INTERNAL-ONLY/);
+  // Part 3 internal preview must display fixed Taka commission only, never percentage bp.
+  assert.doesNotMatch(page2!, /25\.0%/);
 });

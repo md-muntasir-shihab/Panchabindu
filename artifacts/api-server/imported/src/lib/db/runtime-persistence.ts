@@ -318,7 +318,15 @@ export async function withRuntimePersistence<T>(operation: () => T | Promise<T>,
               captureNotifications(data.documents, transaction);
               const changes = Object.fromEntries([...transaction.dirty].map(name => [name, transaction.documents[name]]));
               const result = await client.rpc(transaction.printArchiveRequired ? 'erp_commit_print_runtime_state' : 'erp_commit_runtime_state', { expected_revision: String(data.revision), changes });
-              if (result.error) throw new Error(result.error.message.includes('CONFLICT') ? 'DATABASE_WRITE_CONFLICT' : 'DATABASE_COMMIT_FAILED');
+              if (result.error) {
+                const isConflict = String(result.error.message ?? '').includes('CONFLICT');
+                if (!isConflict) {
+                  const errCode = result.error.code ?? 'UNKNOWN';
+                  const errMsg = String(result.error.message ?? '').replace(/\s+/g, ' ').slice(0, 160);
+                  console.error(`[runtime-persistence] DATABASE_COMMIT_FAILED (${errCode}): ${errMsg}`);
+                }
+                throw new Error(isConflict ? 'DATABASE_WRITE_CONFLICT' : 'DATABASE_COMMIT_FAILED');
+              }
             } else if (!commitAll) {
               await rollbackExternalEffects(transaction);
               const isServerFailure = value instanceof Response && value.status >= 500;

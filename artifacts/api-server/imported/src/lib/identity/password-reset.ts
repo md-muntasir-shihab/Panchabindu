@@ -64,8 +64,8 @@ export function resolveAppUrl(override?: string): string {
   return candidate || 'https://panchabindu.vercel.app';
 }
 
-export function buildRecoveryRedirect(scope: ResetScope, appUrl?: string): string {
-  return `${resolveAppUrl(appUrl)}${PASSWORD_RESET_PATH}?scope=${scope}`;
+export function buildRecoveryRedirect(_scope: ResetScope, appUrl?: string): string {
+  return `${resolveAppUrl(appUrl)}${PASSWORD_RESET_PATH}`;
 }
 
 export async function requestPasswordReset(
@@ -194,8 +194,12 @@ export async function completePasswordReset(
   if (!gateway.configured) return { success: false, errorBn: NOT_CONFIGURED_BN, reason: 'not_configured' };
 
   const nowMs = Date.now();
-  const accessTokenDigest = accessToken ? hashRecoveryToken(accessToken) : null;
-  if (accessTokenDigest && isRecoveryTokenConsumed(accessTokenDigest, nowMs)) {
+  const accessTokenDigest = accessToken ? hashRecoveryToken(`at:${accessToken}`) : null;
+  const tokenHashDigest = tokenHash ? hashRecoveryToken(`th:${tokenHash}`) : null;
+  if (
+    (accessTokenDigest && isRecoveryTokenConsumed(accessTokenDigest, nowMs)) ||
+    (tokenHashDigest && isRecoveryTokenConsumed(tokenHashDigest, nowMs))
+  ) {
     return { success: false, errorBn: INVALID_TOKEN_BN, reason: 'invalid_token' };
   }
 
@@ -207,12 +211,19 @@ export async function completePasswordReset(
   const setStaffPassword = deps.setStaffPassword ?? setAdminPasswordByEmail;
   const setCustomerPassword = deps.setCustomerPassword ?? resetCustomerPasswordByEmail;
 
-  const staffResult = setStaffPassword(email, newPassword);
-  if (staffResult?.success) {
+  const consumeSubmittedTokens = async () => {
     if (accessTokenDigest) {
       markRecoveryTokenConsumed(accessTokenDigest, nowMs);
       await gateway.revokeRecoveryToken?.(accessToken);
     }
+    if (tokenHashDigest) {
+      markRecoveryTokenConsumed(tokenHashDigest, nowMs);
+    }
+  };
+
+  const staffResult = setStaffPassword(email, newPassword);
+  if (staffResult?.success) {
+    await consumeSubmittedTokens();
     return { success: true, accountKind: 'staff', email };
   }
   if (
@@ -224,10 +235,7 @@ export async function completePasswordReset(
   }
 
   if (setCustomerPassword(email, newPassword)) {
-    if (accessTokenDigest) {
-      markRecoveryTokenConsumed(accessTokenDigest, nowMs);
-      await gateway.revokeRecoveryToken?.(accessToken);
-    }
+    await consumeSubmittedTokens();
     return { success: true, accountKind: 'customer', email };
   }
 

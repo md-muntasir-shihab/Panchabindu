@@ -26,10 +26,40 @@ function projectUrl(raw) {
   return url.href.replace(/\/$/, '');
 }
 
-function bootstrapPassword(name) {
-  const value = process.env[name]?.trim();
+function bootstrapPassword(primaryName, fallbackName) {
+  const value = (process.env[primaryName] || process.env[fallbackName] || '').trim();
   if (!value) return null;
-  if (value.length < 24) throw new Error(`${name} must be at least 24 characters.`);
+  if (value.length < 16 || /^0+$/.test(value) || /placeholder|replace|your-|changeme/i.test(value)) {
+    throw new Error(`${primaryName} (or ${fallbackName}) must be a non-placeholder password of at least 16 characters.`);
+  }
+  return value;
+}
+
+function bootstrapEmail(primaryName, fallbackName) {
+  const value = (process.env[primaryName] || process.env[fallbackName] || '').trim().toLowerCase();
+  if (!value) return null;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? value : null;
+}
+
+function requireTwoFactorByDefault() {
+  return (
+    process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT === '1' ||
+    process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT === '1'
+  );
+}
+
+function getValidMasterKey({ required }) {
+  const value = process.env.CREDENTIALS_ENCRYPTION_KEY?.trim();
+  if (!value) {
+    if (required) throw new Error('CREDENTIALS_ENCRYPTION_KEY is required.');
+    return null;
+  }
+  if (value.length < 32 || /^0+$/.test(value) || /placeholder|replace|your-/i.test(value)) {
+    if (required) {
+      throw new Error('CREDENTIALS_ENCRYPTION_KEY must be a non-placeholder key of at least 32 characters.');
+    }
+    return null;
+  }
   return value;
 }
 
@@ -67,22 +97,31 @@ function toBase32(bytes) {
 }
 
 function createBootstrapUsers(documents) {
-  const adminPassword = bootstrapPassword('PANCHABINDU_BOOTSTRAP_ADMIN_PASSWORD');
-  const vendorPassword = bootstrapPassword('PANCHABINDU_BOOTSTRAP_VENDOR_PASSWORD');
+  const adminPassword = bootstrapPassword(
+    'PANCHABINDU_BOOTSTRAP_ADMIN_PASSWORD',
+    'PANCHAGARH_BOOTSTRAP_ADMIN_PASSWORD'
+  );
+  const vendorPassword = bootstrapPassword(
+    'PANCHABINDU_BOOTSTRAP_VENDOR_PASSWORD',
+    'PANCHAGARH_BOOTSTRAP_VENDOR_PASSWORD'
+  );
+  const adminEmail = bootstrapEmail(
+    'PANCHABINDU_BOOTSTRAP_ADMIN_EMAIL',
+    'PANCHAGARH_BOOTSTRAP_ADMIN_EMAIL'
+  );
+  const vendorEmail = bootstrapEmail(
+    'PANCHABINDU_BOOTSTRAP_VENDOR_EMAIL',
+    'PANCHAGARH_BOOTSTRAP_VENDOR_EMAIL'
+  );
   if (!adminPassword && !vendorPassword) return null;
-  if (!adminPassword || !vendorPassword) {
-    throw new Error('Both PANCHABINDU_BOOTSTRAP_ADMIN_PASSWORD and PANCHABINDU_BOOTSTRAP_VENDOR_PASSWORD are required together.');
-  }
-  const masterKey = requiredEnv('CREDENTIALS_ENCRYPTION_KEY');
-  if (masterKey.length < 32 || /^0+$/.test(masterKey) || /placeholder|replace|your-/i.test(masterKey)) {
-    throw new Error('CREDENTIALS_ENCRYPTION_KEY must be a non-placeholder key of at least 32 characters.');
-  }
+  const masterKey = getValidMasterKey({ required: true });
   const now = new Date().toISOString();
+  const require2faDefault = requireTwoFactorByDefault();
   const totpSecret = () => encryptSecret(toBase32(crypto.randomBytes(20)), masterKey);
   const common = {
     mustChangePassword: true,
     totpEnrolled: false,
-    require2fa: false,
+    require2fa: require2faDefault,
     lastUsedTotpStep: null,
     backupCodeHashes: [],
     isActive: true,
@@ -91,11 +130,13 @@ function createBootstrapUsers(documents) {
     lastLoginAt: null,
     createdAt: now,
   };
-  const users = [
-    {
+  const users = [];
+  if (adminPassword) {
+    users.push({
       ...common,
       userId: 'usr-super-admin',
       username: 'admin',
+      ...(adminEmail ? { email: adminEmail } : {}),
       internalEmailAlias: 'admin@internal.bongoconsign.local',
       displayNameBn: 'সুপার অ্যাডমিন',
       displayNameEn: 'Super Admin',
@@ -105,11 +146,14 @@ function createBootstrapUsers(documents) {
       totpSecretEncrypted: totpSecret(),
       maxDiscountBp: 5000,
       maskCustomerPiiForVendor: false,
-    },
-    {
+    });
+  }
+  if (vendorPassword) {
+    users.push({
       ...common,
       userId: 'usr-vendor-001',
       username: 'rupganj_vendor',
+      ...(vendorEmail ? { email: vendorEmail } : {}),
       internalEmailAlias: 'rupganj_vendor@internal.bongoconsign.local',
       displayNameBn: 'রূপগঞ্জ উইভার্স',
       displayNameEn: 'Rupganj Weavers',
@@ -119,12 +163,72 @@ function createBootstrapUsers(documents) {
       totpSecretEncrypted: totpSecret(),
       maxDiscountBp: 0,
       maskCustomerPiiForVendor: true,
-    },
-  ];
+    });
+  }
   const adminStore = documents['erp-admin-store.json'];
   adminStore.users = users;
-  adminStore.roles = adminStore.roles.map((role) => ({ ...role, require2fa: false }));
+  adminStore.roles = adminStore.roles.map((role) => ({ ...role, require2fa: require2faDefault }));
+  if (!require2faDefault) {
+    adminStore.twoFactorDefaultOffRepairV3At = now;
+  }
   return users;
+}
+
+function repairExistingAdminStore(adminStore) {
+  if (!adminStore || typeof adminStore !== 'object') return false;
+  let changed = false;
+  const masterKey = getValidMasterKey({ required: false });
+  const adminEmail = bootstrapEmail(
+    'PANCHABINDU_BOOTSTRAP_ADMIN_EMAIL',
+    'PANCHAGARH_BOOTSTRAP_ADMIN_EMAIL'
+  );
+  const vendorEmail = bootstrapEmail(
+    'PANCHABINDU_BOOTSTRAP_VENDOR_EMAIL',
+    'PANCHAGARH_BOOTSTRAP_VENDOR_EMAIL'
+  );
+  const shouldApplyDefaultOffRepair =
+    !requireTwoFactorByDefault() && !adminStore.twoFactorDefaultOffRepairV3At;
+
+  if (Array.isArray(adminStore.users)) {
+    for (const user of adminStore.users) {
+      if (
+        typeof user.totpSecretEncrypted !== 'string' ||
+        !user.totpSecretEncrypted.startsWith('enc:v1:')
+      ) {
+        if (masterKey) {
+          user.totpSecretEncrypted = encryptSecret(toBase32(crypto.randomBytes(20)), masterKey);
+          user.totpEnrolled = false;
+          user.lastUsedTotpStep = null;
+          changed = true;
+        }
+      }
+      if (shouldApplyDefaultOffRepair && user.require2fa) {
+        user.require2fa = false;
+        changed = true;
+      }
+      if (user.userId === 'usr-super-admin' && !user.email && adminEmail) {
+        user.email = adminEmail;
+        changed = true;
+      }
+      if (user.userId === 'usr-vendor-001' && !user.email && vendorEmail) {
+        user.email = vendorEmail;
+        changed = true;
+      }
+    }
+  }
+  if (shouldApplyDefaultOffRepair && Array.isArray(adminStore.roles)) {
+    for (const role of adminStore.roles) {
+      if (role.require2fa) {
+        role.require2fa = false;
+        changed = true;
+      }
+    }
+  }
+  if (shouldApplyDefaultOffRepair) {
+    adminStore.twoFactorDefaultOffRepairV3At = new Date().toISOString();
+    changed = true;
+  }
+  return changed;
 }
 
 async function rpc(rootUrl, serviceKey, name, body) {
@@ -156,9 +260,19 @@ const documents = JSON.parse(await fs.readFile(seedPath, 'utf8'));
 const current = await rpc(rootUrl, serviceKey, 'erp_read_runtime_state', {});
 
 if (current?.revision && current?.documents) {
-  const existingUsers = current.documents['erp-admin-store.json']?.users;
+  const adminStore = current.documents['erp-admin-store.json'];
+  const existingUsers = adminStore?.users;
   if (Array.isArray(existingUsers) && existingUsers.length > 0) {
-    console.log(`Runtime state already initialized at revision ${current.revision}; existing accounts were preserved.`);
+    const repaired = repairExistingAdminStore(adminStore);
+    if (repaired) {
+      await rpc(rootUrl, serviceKey, 'erp_commit_runtime_state', {
+        expected_revision: String(current.revision),
+        changes: { 'erp-admin-store.json': adminStore },
+      });
+      console.log(`Repaired existing runtime admin store at revision ${current.revision} (TOTP/2FA default-off alignment).`);
+    } else {
+      console.log(`Runtime state already initialized at revision ${current.revision}; existing accounts were preserved.`);
+    }
     process.exit(0);
   }
   const users = createBootstrapUsers(current.documents);
@@ -170,7 +284,7 @@ if (current?.revision && current?.documents) {
     expected_revision: String(current.revision),
     changes: { 'erp-admin-store.json': current.documents['erp-admin-store.json'] },
   });
-  console.log(`Added ${users.length} bootstrap accounts with 2FA disabled by default.`);
+  console.log(`Added ${users.length} bootstrap account(s) with 2FA ${requireTwoFactorByDefault() ? 'enabled' : 'disabled'} by default.`);
   process.exit(0);
 }
 

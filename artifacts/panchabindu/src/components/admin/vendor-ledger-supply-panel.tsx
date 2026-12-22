@@ -401,7 +401,12 @@ export function VendorLedgerSupplyPanel({
               description={t('ভেন্ডর অনবোর্ড করলে তাদের হিসাব এখানে দেখা যাবে।', 'Onboard a vendor and their ledger appears here.')}
             />
           ) : (
-            <div tabIndex={0} role="region" aria-label={t('ভেন্ডর হিসাব', 'Vendor ledger')} className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label={t('ভেন্ডর ব্যালেন্স ও সরবরাহ সারাংশ টেবিল', 'Vendor balance and supply summary table')}
+              className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg"
+            >
               <table className="w-full min-w-[860px] border-collapse text-left text-xs">
                 <caption className="sr-only">{t('ভেন্ডর হিসাব', 'Vendor ledger')}</caption>
                 <thead>
@@ -419,6 +424,31 @@ export function VendorLedgerSupplyPanel({
                   {sortedVendors.map((row) => (
                     <tr
                       key={row.vendorId}
+                      tabIndex={onOpenVendor ? 0 : undefined}
+                      onClick={() => onOpenVendor?.(row.vendorId)}
+                      onKeyDown={
+                        onOpenVendor
+                          ? (event) => {
+                              if (
+                                (event.target as HTMLElement | null)?.closest(
+                                  'button,a,input,select,textarea,[role="button"]'
+                                )
+                              ) {
+                                return;
+                              }
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                onOpenVendor(row.vendorId);
+                              }
+                            }
+                          : undefined
+                      }
+                      className={cn(
+                        'transition-colors',
+                        onOpenVendor
+                          ? 'cursor-pointer hover:bg-surface/70 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink'
+                          : '',
+                      )}
                     >
                       <td className="py-2.5 px-3.5">
                         {onOpenVendor ? <button type="button" className="min-h-8 font-semibold text-ink underline" onClick={() => onOpenVendor(row.vendorId)}>
@@ -570,7 +600,12 @@ export function VendorLedgerSupplyPanel({
           </p>
         ) : (
           <>
-            <div tabIndex={0} role="region" aria-label={t('সরবরাহ', 'Supply lots')} className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label={t('কনসাইনমেন্ট চালান ও সরবরাহ টেবিল', 'Consignment lots and supply table')}
+              className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg"
+            >
               <table className="w-full min-w-[900px] border-collapse text-left text-xs">
                 <caption className="sr-only">{t('সরবরাহ', 'Supply lots')}</caption>
                 <thead>

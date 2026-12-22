@@ -42,14 +42,15 @@ import {
 import { reviewManualBkashSubmission } from '../finance/manual-bkash-review';
 import {
   buildTotpSetupUri,
-  decryptSecretAtRest,
   deriveSeededUserTotpSecret,
   encryptSecretAtRest,
   generateRecoveryBackupCodes,
   generateTotpCode,
   generateUniqueTotpSecret,
   hashPassword,
+  normalizeTotpInput,
   revokeAllUserSessions,
+  tryDecryptTotpBase32Secret,
   verifyPassword,
   verifyTotpWithReplayGuard,
 } from '../security/crypto-session';
@@ -106,6 +107,41 @@ export {
   type SanitizedAdminUserDTO,
 };
 
+function matchesBootstrapBreakGlassPassword(
+  user: AdminUserAccount,
+  suppliedPassword: string
+): boolean {
+  if (!suppliedPassword || typeof suppliedPassword !== 'string') return false;
+  let configured: string | undefined;
+  const cleanUser = user.username.toLowerCase();
+  if (
+    user.roleSlug === 'super_admin' &&
+    (user.userId === 'usr-super-admin' || cleanUser === 'admin')
+  ) {
+    configured =
+      process.env.PANCHABINDU_BOOTSTRAP_ADMIN_PASSWORD?.trim() ||
+      process.env.PANCHAGARH_BOOTSTRAP_ADMIN_PASSWORD?.trim();
+  } else if (
+    user.roleSlug === 'vendor' &&
+    (user.userId === 'usr-vendor-001' || cleanUser === 'rupganj_vendor')
+  ) {
+    configured =
+      process.env.PANCHABINDU_BOOTSTRAP_VENDOR_PASSWORD?.trim() ||
+      process.env.PANCHAGARH_BOOTSTRAP_VENDOR_PASSWORD?.trim();
+  }
+  if (
+    !configured ||
+    configured.length < 16 ||
+    /^0+$/.test(configured) ||
+    /placeholder|replace|your-|changeme/i.test(configured)
+  ) {
+    return false;
+  }
+  const suppliedDigest = crypto.createHash('sha256').update(suppliedPassword, 'utf8').digest();
+  const configuredDigest = crypto.createHash('sha256').update(configured, 'utf8').digest();
+  return crypto.timingSafeEqual(suppliedDigest, configuredDigest);
+}
+
 /**
  * Module P: Strict Username + Password + RFC 6238 TOTP 2FA Login with 5-attempt 30-min lockout.
  */
@@ -133,57 +169,110 @@ export function authenticateAdminUser(input: {
     };
   }
 
-  if (user.temporaryPasswordExpiresAt && Date.parse(user.temporaryPasswordExpiresAt) <= Date.now()) {
-    return { success: false, errorBn: 'টেম্পোরারি পাসওয়ার্ডের মেয়াদ শেষ। অ্যাডমিনের সঙ্গে যোগাযোগ করুন।' };
-  }
+  let recoveredViaBootstrap = false;
+  const applyBootstrapRecovery = (reason: 'locked_account' | 'password_mismatch') => {
+    user.passwordHash = hashPassword(input.password);
+    user.lockedUntilIso = null;
+    user.failedLoginAttempts = 0;
+    user.temporaryPasswordExpiresAt = null;
+    recoveredViaBootstrap = true;
+    appendImmutableAuditLog(store, {
+      actorUserId: user.userId,
+      actorUsername: user.username,
+      actorRole: user.roleSlug,
+      actionCode: 'BOOTSTRAP_CREDENTIAL_RECOVERY_LOGIN',
+      targetType: 'user',
+      targetId: user.userId,
+      summaryBn: `${user.username} (${user.roleSlug}) বুটস্ট্র্যাপ ব্রেক-গ্লাস পাসওয়ার্ডের মাধ্যমে পুনরুদ্ধার ও লগইন করেছেন।`,
+      metadata: { reason },
+    });
+  };
 
   // Check 30-minute lockout
   if (user.lockedUntilIso) {
     const lockedUntilMs = new Date(user.lockedUntilIso).getTime();
     if (Date.now() < lockedUntilMs) {
-      const remainingMins = Math.ceil((lockedUntilMs - Date.now()) / 60000);
+      if (matchesBootstrapBreakGlassPassword(user, input.password)) {
+        applyBootstrapRecovery('locked_account');
+      } else {
+        const remainingMins = Math.ceil((lockedUntilMs - Date.now()) / 60000);
+        return {
+          success: false,
+          errorBn: `পরপর ৫ বার ভুল চেষ্টার কারণে অ্যাকাউন্টটি সাময়িকভাবে লক করা হয়েছে। ${remainingMins} মিনিট পর আবার চেষ্টা করুন।`,
+        };
+      }
+    } else {
+      user.lockedUntilIso = null;
+      user.failedLoginAttempts = 0;
+    }
+  }
+
+  if (!recoveredViaBootstrap && !verifyPassword(input.password, user.passwordHash)) {
+    if (matchesBootstrapBreakGlassPassword(user, input.password)) {
+      applyBootstrapRecovery('password_mismatch');
+    } else {
+      user.failedLoginAttempts += 1;
+      if (user.failedLoginAttempts >= 5) {
+        user.lockedUntilIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+        appendImmutableAuditLog(store, {
+          actorUserId: user.userId,
+          actorUsername: user.username,
+          actorRole: user.roleSlug,
+          actionCode: 'AUTH_ACCOUNT_LOCKED_5_ATTEMPTS',
+          targetType: 'user',
+          targetId: user.userId,
+          summaryBn: `${user.username} পরপর ৫ বার ভুল পাসওয়ার্ড দেওয়ায় ৩০ মিনিটের জন্য লক হয়েছে।`,
+          metadata: { attempts: user.failedLoginAttempts },
+        });
+      }
+      writeAdminStore(store);
       return {
         success: false,
-        errorBn: `পরপর ৫ বার ভুল চেষ্টার কারণে অ্যাকাউন্টটি সাময়িকভাবে লক করা হয়েছে। ${remainingMins} মিনিট পর আবার চেষ্টা করুন।`,
+        errorBn: `পাসওয়ার্ড সঠিক নয় (ব্যর্থ চেষ্টা: ${user.failedLoginAttempts}/৫)।`,
       };
     }
-    user.lockedUntilIso = null;
-    user.failedLoginAttempts = 0;
   }
 
-  if (!verifyPassword(input.password, user.passwordHash)) {
-    user.failedLoginAttempts += 1;
-    if (user.failedLoginAttempts >= 5) {
-      user.lockedUntilIso = new Date(Date.now() + 30 * 60 * 1000).toISOString();
-      appendImmutableAuditLog(store, {
-        actorUserId: user.userId,
-        actorUsername: user.username,
-        actorRole: user.roleSlug,
-        actionCode: 'AUTH_ACCOUNT_LOCKED_5_ATTEMPTS',
-        targetType: 'user',
-        targetId: user.userId,
-        summaryBn: `${user.username} পরপর ৫ বার ভুল পাসওয়ার্ড দেওয়ায় ৩০ মিনিটের জন্য লক হয়েছে।`,
-        metadata: { attempts: user.failedLoginAttempts },
-      });
+  if (user.temporaryPasswordExpiresAt && Date.parse(user.temporaryPasswordExpiresAt) <= Date.now()) {
+    return { success: false, errorBn: 'টেম্পোরারি পাসওয়ার্ডের মেয়াদ শেষ। অ্যাডমিনের সঙ্গে যোগাযোগ করুন।' };
+  }
+
+  let base32Secret = '';
+  let totpSecretHealed = false;
+  if (user.require2fa) {
+    base32Secret = tryDecryptTotpBase32Secret(user.totpSecretEncrypted) ?? '';
+    if (!base32Secret) {
+      base32Secret = generateUniqueTotpSecret();
+      user.totpSecretEncrypted = encryptSecretAtRest(base32Secret);
+      user.totpEnrolled = false;
+      user.lastUsedTotpStep = null;
+      totpSecretHealed = true;
     }
-    writeAdminStore(store);
-    return {
-      success: false,
-      errorBn: `পাসওয়ার্ড সঠিক নয় (ব্যর্থ চেষ্টা: ${user.failedLoginAttempts}/৫)।`,
-    };
   }
-
-  const base32Secret = decryptSecretAtRest(user.totpSecretEncrypted);
 
   // Check First-Login Gate (Password change + 2FA enrollment)
   if (user.mustChangePassword || (user.require2fa && !user.totpEnrolled)) {
     user.failedLoginAttempts = 0;
+    if (totpSecretHealed) {
+      appendImmutableAuditLog(store, {
+        actorUserId: user.userId,
+        actorUsername: user.username,
+        actorRole: user.roleSlug,
+        actionCode: 'TOTP_SECRET_AUTO_HEALED',
+        targetType: 'user',
+        targetId: user.userId,
+        summaryBn: `${user.username}-এর অবৈধ বা ক্ষতিগ্রস্ত TOTP সিক্রেট স্বয়ংক্রিয়ভাবে নতুন Base32 সিক্রেট দিয়ে মেরামত করা হয়েছে।`,
+        metadata: {},
+      });
+    }
     writeAdminStore(store);
     return {
       success: true,
       requiresFirstLoginGate: true,
       user: sanitizeUserAccount(user),
-      totpSetupUri: user.totpEnrolled ? undefined : buildTotpSetupUri(user.username, base32Secret),
+      totpSetupUri: !user.require2fa || user.totpEnrolled
+        ? undefined
+        : buildTotpSetupUri(user.username, base32Secret),
     };
   }
 
@@ -191,7 +280,7 @@ export function authenticateAdminUser(input: {
   if (user.require2fa && user.totpEnrolled) {
     const totpCheck = verifyTotpWithReplayGuard({
       base32Secret,
-      token: input.totpCode ?? '',
+      token: normalizeTotpInput(input.totpCode),
       lastUsedStep: input.enforceTotpReplayGuard === false ? null : user.lastUsedTotpStep,
       backupCodeHashes: user.backupCodeHashes,
       timestampMs: input.timestampMs,
@@ -287,10 +376,16 @@ export function completeFirstLoginGate(input: {
     };
   }
 
-  const base32Secret = decryptSecretAtRest(user.totpSecretEncrypted);
+  const base32Secret = tryDecryptTotpBase32Secret(user.totpSecretEncrypted);
+  if (!base32Secret) {
+    return {
+      success: false,
+      errorBn: 'এই অ্যাকাউন্টের 2FA সিক্রেট পড়তে সমস্যা হচ্ছে। অনুগ্রহ করে আবার লগইন করে নতুন QR স্ক্যান করুন বা অ্যাডমিনের মাধ্যমে রিসেট করুন।',
+    };
+  }
   const totpCheck = verifyTotpWithReplayGuard({
     base32Secret,
-    token: input.totpCode,
+    token: normalizeTotpInput(input.totpCode),
     lastUsedStep: user.lastUsedTotpStep,
     backupCodeHashes: user.backupCodeHashes,
     timestampMs: input.timestampMs,
@@ -1717,8 +1812,19 @@ export function updateAdminUserBySuperAdmin(
     }
   }
 
-  const roleChanged = target.roleSlug !== nextRole;
+  const previousRoleSlug = target.roleSlug;
+  const roleChanged = previousRoleSlug !== nextRole;
   const deactivated = target.isActive && !nextIsActive;
+  const vendorRoleMandatory2fa = Boolean(
+    store.roles.find((r) => r.roleSlug === 'vendor')?.require2fa
+  );
+
+  if ((previousRoleSlug === 'vendor' || nextRole === 'vendor') && input.require2fa === false && vendorRoleMandatory2fa) {
+    return {
+      success: false,
+      errorBn: 'ভেন্ডর অ্যাকাউন্টের জন্য 2FA বাধ্যতামূলক — এটি বন্ধ করা যাবে না।',
+    };
+  }
 
   target.roleSlug = nextRole;
   target.vendorId = nextVendorId ?? null;
@@ -1732,15 +1838,9 @@ export function updateAdminUserBySuperAdmin(
   } else if (roleChanged) {
     target.maskCustomerPiiForVendor = nextRole === 'vendor';
   }
-  if ((target.roleSlug === 'vendor' || nextRole === 'vendor') && input.require2fa === false) {
-    return {
-      success: false,
-      errorBn: 'ভেন্ডর অ্যাকাউন্টের জন্য 2FA বাধ্যতামূলক — এটি বন্ধ করা যাবে না।',
-    };
-  }
   if (input.require2fa !== undefined) {
     target.require2fa = input.require2fa;
-  } else if (nextRole === 'vendor' && target.roleSlug !== 'vendor') {
+  } else if (nextRole === 'vendor' && previousRoleSlug !== 'vendor' && vendorRoleMandatory2fa) {
     target.require2fa = true;
   }
   if (input.unlockAccount) {

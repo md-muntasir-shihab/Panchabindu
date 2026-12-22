@@ -83,9 +83,14 @@ test('self-service MFA setup, backup codes, password and session revocation', as
   assert.equal((await login('AnotherSecure#2026')).status, 200);
 });
 
-test('own profile recovery email/phone update, vendor disable_mfa block, and 2FA-only first-login gate', async () => {
+test('own profile recovery email/phone update, vendor optional vs role-mandatory 2FA, Bangla-digit TOTP, and 2FA-only first-login gate', async () => {
+  const toBanglaDigits = (s: string) =>
+    s.replace(/\d/g, (d) => String.fromCharCode(0x09e6 + Number(d)));
   const store = readAdminStore();
   const user = store.users.find(u => u.roleSlug === 'vendor')!;
+  const vendorRole = store.roles.find(r => r.roleSlug === 'vendor')!;
+  const prevRoleRequire2fa = vendorRole.require2fa;
+  vendorRole.require2fa = true;
   user.passwordHash = hashPassword('VendorGate#2026');
   user.mustChangePassword = false;
   user.temporaryPasswordExpiresAt = null;
@@ -95,65 +100,95 @@ test('own profile recovery email/phone update, vendor disable_mfa block, and 2FA
   user.lockedUntilIso = null;
   writeAdminStore(store);
 
-  const gateLogin = await POST(req({ action: 'login', username: user.username, password: 'VendorGate#2026' }));
-  assert.equal(gateLogin.status, 200, await gateLogin.clone().text());
-  const gateData = await gateLogin.json() as { requiresFirstLoginGate?: boolean; totpSetupUri?: string; csrfToken?: string; user?: { userId: string } };
-  assert.equal(gateData.requiresFirstLoginGate, true);
-  assert.ok(gateData.totpSetupUri);
-  const gateToken = sessionTokenFromResponse(gateLogin);
-  assert.ok(gateToken);
-  const secret = new URL(gateData.totpSetupUri!).searchParams.get('secret')!;
+  try {
+    const gateLogin = await POST(req({ action: 'login', username: user.username, password: 'VendorGate#2026' }));
+    assert.equal(gateLogin.status, 200, await gateLogin.clone().text());
+    const gateData = await gateLogin.json() as { requiresFirstLoginGate?: boolean; totpSetupUri?: string; csrfToken?: string; user?: { userId: string } };
+    assert.equal(gateData.requiresFirstLoginGate, true);
+    assert.ok(gateData.totpSetupUri);
+    const gateToken = sessionTokenFromResponse(gateLogin);
+    assert.ok(gateToken);
+    const secret = new URL(gateData.totpSetupUri!).searchParams.get('secret')!;
 
-  // Completing 2FA-only gate without supplying newPassword must succeed.
-  const completed = await POST(
-    req(
-      {
-        action: 'complete_first_login',
-        userId: gateData.user?.userId ?? user.userId,
-        currentPassword: 'VendorGate#2026',
-        totpCode: generateTotpCode(secret),
-      },
-      `bg_admin_session=${gateToken}`,
-      gateData.csrfToken
-    )
-  );
-  assert.equal(completed.status, 200, await completed.clone().text());
-  const fullToken = sessionTokenFromResponse(completed);
-  const completedBody = await completed.json() as { csrfToken: string };
-  assert.ok(fullToken);
+    // Completing 2FA-only gate without supplying newPassword (using Bangla digits + hyphen) must succeed.
+    const rawCode = generateTotpCode(secret);
+    const banglaCode = `${toBanglaDigits(rawCode.slice(0, 3))}-${toBanglaDigits(rawCode.slice(3))}`;
+    const completed = await POST(
+      req(
+        {
+          action: 'complete_first_login',
+          userId: gateData.user?.userId ?? user.userId,
+          currentPassword: 'VendorGate#2026',
+          totpCode: banglaCode,
+        },
+        `bg_admin_session=${gateToken}`,
+        gateData.csrfToken
+      )
+    );
+    assert.equal(completed.status, 200, await completed.clone().text());
+    const fullToken = sessionTokenFromResponse(completed);
+    const completedBody = await completed.json() as { csrfToken: string };
+    assert.ok(fullToken);
 
-  // Vendors cannot disable mandatory 2FA.
-  const blockedDisable = await POST(
-    req(
-      {
-        action: 'disable_mfa',
-        currentPassword: 'VendorGate#2026',
-        totpCode: generateTotpCode(secret, Date.now() + 30_000),
-      },
-      `bg_admin_session=${fullToken}`,
-      completedBody.csrfToken
-    )
-  );
-  assert.equal(blockedDisable.status, 400);
+    // When the vendor role explicitly requires 2FA, vendor cannot disable it.
+    const blockedDisable = await POST(
+      req(
+        {
+          action: 'disable_mfa',
+          currentPassword: 'VendorGate#2026',
+          totpCode: generateTotpCode(secret, Date.now() + 30_000),
+        },
+        `bg_admin_session=${fullToken}`,
+        completedBody.csrfToken
+      )
+    );
+    assert.equal(blockedDisable.status, 400);
 
-  // Own profile update saves recovery email + phone and GET reflects them.
-  const updated = await POST(
-    req(
-      {
-        action: 'update_profile',
-        displayNameBn: 'ভেন্ডর প্রোফাইল টেস্ট',
-        displayNameEn: 'Vendor Profile Test',
-        email: 'vendor.recovery@panchabindu.test',
-        phone: '01799887766',
-      },
-      `bg_admin_session=${fullToken}`,
-      completedBody.csrfToken
-    )
-  );
-  assert.equal(updated.status, 200, await updated.clone().text());
-  const sessionCheck = await GET(getReq(`bg_admin_session=${fullToken}`));
-  assert.equal(sessionCheck.status, 200);
-  const sessionData = await sessionCheck.json() as { user?: { email?: string; phone?: string } };
-  assert.equal(sessionData.user?.email, 'vendor.recovery@panchabindu.test');
-  assert.equal(sessionData.user?.phone, '01799887766');
+    // Own profile update saves recovery email + phone and GET reflects them.
+    const updated = await POST(
+      req(
+        {
+          action: 'update_profile',
+          displayNameBn: 'ভেন্ডর প্রোফাইল টেস্ট',
+          displayNameEn: 'Vendor Profile Test',
+          email: 'vendor.recovery@panchabindu.test',
+          phone: '01799887766',
+        },
+        `bg_admin_session=${fullToken}`,
+        completedBody.csrfToken
+      )
+    );
+    assert.equal(updated.status, 200, await updated.clone().text());
+    const sessionCheck = await GET(getReq(`bg_admin_session=${fullToken}`));
+    assert.equal(sessionCheck.status, 200);
+    const sessionData = await sessionCheck.json() as { user?: { email?: string; phone?: string; roleRequire2fa?: boolean } };
+    assert.equal(sessionData.user?.email, 'vendor.recovery@panchabindu.test');
+    assert.equal(sessionData.user?.phone, '01799887766');
+    assert.equal(sessionData.user?.roleRequire2fa, true);
+
+    // When the vendor role has require2fa === false (default universal optional 2FA), vendor CAN disable optional 2FA.
+    const storeOptional = readAdminStore();
+    storeOptional.roles.find(r => r.roleSlug === 'vendor')!.require2fa = false;
+    writeAdminStore(storeOptional);
+    const sessionOptional = await GET(getReq(`bg_admin_session=${fullToken}`));
+    assert.equal(sessionOptional.status, 200);
+    const sessionOptionalData = await sessionOptional.json() as { user?: { roleRequire2fa?: boolean } };
+    assert.equal(sessionOptionalData.user?.roleRequire2fa, false);
+    const allowedDisable = await POST(
+      req(
+        {
+          action: 'disable_mfa',
+          currentPassword: 'VendorGate#2026',
+          totpCode: generateTotpCode(secret, Date.now() + 60_000),
+        },
+        `bg_admin_session=${fullToken}`,
+        completedBody.csrfToken
+      )
+    );
+    assert.equal(allowedDisable.status, 200, await allowedDisable.clone().text());
+  } finally {
+    const restore = readAdminStore();
+    restore.roles.find(r => r.roleSlug === 'vendor')!.require2fa = prevRoleRequire2fa;
+    writeAdminStore(restore);
+  }
 });

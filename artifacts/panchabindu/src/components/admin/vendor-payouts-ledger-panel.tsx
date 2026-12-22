@@ -997,7 +997,12 @@ export function VendorPayoutsLedgerPanel({
               )}
             </div>
 
-            <div tabIndex={0} role="region" aria-label={t('ভেন্ডর ব্যালেন্স', 'Payout balances')} className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label={t('ভেন্ডর পেআউট সারাংশ টেবিল', 'Vendor payout roll-up table')}
+              className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg"
+            >
               <table className="w-full min-w-[780px] border-collapse text-left text-xs">
                 <caption className="sr-only">{t('ভেন্ডর ব্যালেন্স', 'Payout balances')}</caption>
                 <thead>
@@ -1017,8 +1022,29 @@ export function VendorPayoutsLedgerPanel({
                     return (
                       <tr
                         key={vendor.vendorId}
+                        tabIndex={0}
+                        onClick={() =>
+                          setVendorFilter((curr) =>
+                            curr === vendor.vendorId ? 'all' : vendor.vendorId
+                          )
+                        }
+                        onKeyDown={(event) => {
+                          if (
+                            (event.target as HTMLElement | null)?.closest(
+                              'button,a,input,select,textarea,[role="button"]'
+                            )
+                          ) {
+                            return;
+                          }
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            setVendorFilter((curr) =>
+                              curr === vendor.vendorId ? 'all' : vendor.vendorId
+                            );
+                          }
+                        }}
                         className={cn(
-                          'transition-colors hover:bg-surface/60',
+                          'cursor-pointer transition-colors hover:bg-surface/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink',
                           isFiltered && 'bg-surface/80'
                         )}
                       >
@@ -1657,7 +1683,12 @@ export function VendorPayoutsLedgerPanel({
               )}
             />
           ) : (
-            <div tabIndex={0} role="region" aria-label={t('এসক্রো লেজার', 'Escrow ledger')} className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label={t('এসক্রো লেজার বিবরণী টেবিল', 'Escrow ledger entries table')}
+              className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg"
+            >
               <table className="w-full min-w-[700px] border-collapse text-left text-xs">
                 <caption className="sr-only">{t('এসক্রো লেজার', 'Escrow ledger')}</caption>
                 <thead>

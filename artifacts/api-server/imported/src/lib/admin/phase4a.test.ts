@@ -1124,5 +1124,251 @@ test('createSmartAdminOrder and updateFullOrderDetails enforce actor maxDiscount
   assert.match(rejectedEdit.errorBn ?? '', /ডিসকাউন্ট সীমা অতিক্রম করেছে/);
 });
 
+test('bootstrap break-glass recovery unlocks locked admin/vendor, syncs passwordHash, logs audit, and rejects placeholders', async () => {
+  const { readAdminStore, writeAdminStore, authenticateAdminUser } = await import('./phase4a-service');
+  const prevAdminEnv = process.env.PANCHABINDU_BOOTSTRAP_ADMIN_PASSWORD;
+  const prevVendorEnv = process.env.PANCHAGARH_BOOTSTRAP_VENDOR_PASSWORD;
+  const storeBefore = readAdminStore();
+  const adminBefore = structuredClone(storeBefore.users.find((u) => u.userId === 'usr-super-admin')!);
+  const vendorBefore = structuredClone(storeBefore.users.find((u) => u.userId === 'usr-vendor-001')!);
+
+  try {
+    // 1. Lock admin and scramble passwordHash
+    const lockedStore = readAdminStore();
+    const admin = lockedStore.users.find((u) => u.userId === 'usr-super-admin')!;
+    admin.failedLoginAttempts = 5;
+    admin.lockedUntilIso = new Date(Date.now() + 25 * 60_000).toISOString();
+    admin.require2fa = false;
+    admin.mustChangePassword = false;
+    writeAdminStore(lockedStore);
+
+    // Placeholder break-glass env must NEVER succeed
+    process.env.PANCHABINDU_BOOTSTRAP_ADMIN_PASSWORD = 'placeholder-secret-value-123456';
+    const placeholderAttempt = authenticateAdminUser({
+      username: admin.username,
+      password: 'placeholder-secret-value-123456',
+    });
+    assert.equal(placeholderAttempt.success, false);
+
+    // Valid >= 16 char break-glass env unlocks + syncs hash + logs audit
+    const breakGlassAdmin = 'BreakGlassAdmin#2026!Secure';
+    process.env.PANCHABINDU_BOOTSTRAP_ADMIN_PASSWORD = breakGlassAdmin;
+    const recoveredAdmin = authenticateAdminUser({
+      username: admin.username,
+      password: breakGlassAdmin,
+    });
+    assert.equal(recoveredAdmin.success, true, recoveredAdmin.errorBn);
+    assert.equal(recoveredAdmin.user?.failedLoginAttempts, 0);
+    assert.equal(recoveredAdmin.user?.lockedUntilIso, null);
+    const afterAdminStore = readAdminStore();
+    assert.ok(
+      afterAdminStore.auditLogs.some(
+        (log) =>
+          log.actionCode === 'BOOTSTRAP_CREDENTIAL_RECOVERY_LOGIN' &&
+          log.targetId === 'usr-super-admin'
+      )
+    );
+
+    // 2. Vendor break-glass via PANCHAGARH_BOOTSTRAP_VENDOR_PASSWORD on password mismatch
+    const vStore = readAdminStore();
+    const vendor = vStore.users.find((u) => u.userId === 'usr-vendor-001')!;
+    vendor.require2fa = false;
+    vendor.mustChangePassword = false;
+    vendor.lockedUntilIso = null;
+    vendor.failedLoginAttempts = 0;
+    writeAdminStore(vStore);
+
+    const breakGlassVendor = 'BreakGlassVendor#2026!Secure';
+    process.env.PANCHAGARH_BOOTSTRAP_VENDOR_PASSWORD = breakGlassVendor;
+    const recoveredVendor = authenticateAdminUser({
+      username: vendor.username,
+      password: breakGlassVendor,
+    });
+    assert.equal(recoveredVendor.success, true, recoveredVendor.errorBn);
+  } finally {
+    if (prevAdminEnv === undefined) delete process.env.PANCHABINDU_BOOTSTRAP_ADMIN_PASSWORD;
+    else process.env.PANCHABINDU_BOOTSTRAP_ADMIN_PASSWORD = prevAdminEnv;
+    if (prevVendorEnv === undefined) delete process.env.PANCHAGARH_BOOTSTRAP_VENDOR_PASSWORD;
+    else process.env.PANCHAGARH_BOOTSTRAP_VENDOR_PASSWORD = prevVendorEnv;
+
+    const restore = readAdminStore();
+    const aIdx = restore.users.findIndex((u) => u.userId === 'usr-super-admin');
+    if (aIdx >= 0) restore.users[aIdx] = adminBefore;
+    const vIdx = restore.users.findIndex((u) => u.userId === 'usr-vendor-001');
+    if (vIdx >= 0) restore.users[vIdx] = vendorBefore;
+    writeAdminStore(restore);
+  }
+});
+
+test('readAdminStore auto-heals corrupt TOTP secrets, applies one-time default-off V3 migration, and preserves consumedRecoveryTokens & voluntary opt-in', async () => {
+  const { readAdminStore, writeAdminStore } = await import('./phase4a-service');
+  const { tryDecryptTotpBase32Secret } = await import('../security/crypto-session');
+  const prevPb2fa = process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT;
+  const prevPg2fa = process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT;
+  delete process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT;
+  delete process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT;
+  const snapshot = structuredClone(readAdminStore());
+
+  try {
+    // Write a legacy store with corrupt TOTP secret, missing twoFactorDefaultOffRepairV3At,
+    // require2fa = true, and an existing consumedRecoveryTokens map.
+    const dirty = structuredClone(snapshot);
+    dirty.twoFactorDefaultOffRepairV3At = undefined;
+    dirty.consumedRecoveryTokens = { 'test-digest-abc': Date.now() + 60_000 };
+    const mkt = dirty.users.find((u) => u.roleSlug === 'marketing_manager')!;
+    mkt.totpSecretEncrypted = 'enc:v1:0000:deadbeef:cafebabe';
+    mkt.totpEnrolled = true;
+    mkt.require2fa = true;
+    dirty.roles.find((r) => r.roleSlug === 'vendor')!.require2fa = true;
+    writeAdminStore(dirty);
+
+    const healed = readAdminStore();
+    const healedMkt = healed.users.find((u) => u.userId === mkt.userId)!;
+    assert.ok(
+      tryDecryptTotpBase32Secret(healedMkt.totpSecretEncrypted),
+      'corrupt TOTP secret must be auto-healed to a valid encrypted Base32 secret'
+    );
+    assert.equal(healedMkt.totpEnrolled, false);
+    assert.equal(healedMkt.lastUsedTotpStep, null);
+    assert.equal(healedMkt.require2fa, false, 'legacy store must undergo one-time default-off flip');
+    assert.equal(healed.roles.find((r) => r.roleSlug === 'vendor')!.require2fa, false);
+    assert.ok(healed.twoFactorDefaultOffRepairV3At, 'V3 repair timestamp must be stamped');
+    assert.equal(healed.consumedRecoveryTokens?.['test-digest-abc'], dirty.consumedRecoveryTokens['test-digest-abc']);
+
+    // Subsequent voluntary opt-in must NOT be overwritten by a second readAdminStore().
+    healedMkt.require2fa = true;
+    healedMkt.totpEnrolled = true;
+    writeAdminStore(healed);
+    const reread = readAdminStore();
+    assert.equal(reread.users.find((u) => u.userId === mkt.userId)!.require2fa, true);
+  } finally {
+    if (prevPb2fa === undefined) delete process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT;
+    else process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT = prevPb2fa;
+    if (prevPg2fa === undefined) delete process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT;
+    else process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT = prevPg2fa;
+    writeAdminStore(snapshot);
+  }
+});
+
+test('authenticateAdminUser self-heals corrupt enrolled TOTP into first-login gate and TOTP supports Bangla digits + +-60s window with replay protection', async () => {
+  const { readAdminStore, writeAdminStore, authenticateAdminUser } = await import('./phase4a-service');
+  const {
+    generateUniqueTotpSecret,
+    generateTotpCode,
+    normalizeTotpInput,
+    verifyTotpWithReplayGuard,
+    hashPassword,
+  } = await import('../security/crypto-session');
+
+  // 1. normalizeTotpInput & window=2 (+-60s) + replay rejection
+  assert.equal(normalizeTotpInput(' ১২৩-৪৫৬ '), '123456');
+  assert.equal(normalizeTotpInput('ABCD-1234'), 'ABCD-1234');
+
+  const secret = generateUniqueTotpSecret();
+  const baseMs = 1_760_000_000_000;
+  const minus60Code = generateTotpCode(secret, baseMs - 60_000);
+  const minus90Code = generateTotpCode(secret, baseMs - 90_000);
+  const banglaMinus60 = minus60Code.replace(/\d/g, (d) => String.fromCharCode(0x09e6 + Number(d)));
+
+  const okDrift = verifyTotpWithReplayGuard({
+    base32Secret: secret,
+    token: banglaMinus60,
+    timestampMs: baseMs,
+  });
+  assert.equal(okDrift.valid, true, '+-60s drift (window=2) with Bangla digits must succeed');
+
+  const replayBlocked = verifyTotpWithReplayGuard({
+    base32Secret: secret,
+    token: banglaMinus60,
+    lastUsedStep: okDrift.matchedStep,
+    timestampMs: baseMs,
+  });
+  assert.equal(replayBlocked.valid, false, 'replaying the same step must remain blocked');
+
+  const tooOldDrift = verifyTotpWithReplayGuard({
+    base32Secret: secret,
+    token: minus90Code,
+    timestampMs: baseMs,
+  });
+  assert.equal(tooOldDrift.valid, false, '-90s drift outside window=2 must be rejected');
+
+  // 2. Corrupt enrolled TOTP secret self-heals into first-login gate with fresh QR URI
+  const snapshot = structuredClone(readAdminStore());
+  try {
+    const store = readAdminStore();
+    const user = store.users.find((u) => u.roleSlug === 'packaging_manager')!;
+    user.passwordHash = hashPassword('CorruptTotp#2026!');
+    user.mustChangePassword = false;
+    user.require2fa = true;
+    user.totpEnrolled = true;
+    user.totpSecretEncrypted = 'enc:v1:badiv:badtag:badcipher';
+    user.failedLoginAttempts = 0;
+    user.lockedUntilIso = null;
+    writeAdminStore(store);
+
+    const login = authenticateAdminUser({
+      username: user.username,
+      password: 'CorruptTotp#2026!',
+    });
+    assert.equal(login.success, true, login.errorBn);
+    assert.equal(login.requiresFirstLoginGate, true);
+    assert.ok(login.totpSetupUri?.startsWith('otpauth://totp/'));
+  } finally {
+    writeAdminStore(snapshot);
+  }
+});
+
+test('customer loginPasswordCustomer self-heals corrupt TOTP secret when default 2FA is off without crashing 500', async () => {
+  const {
+    registerPasswordCustomer,
+    loginPasswordCustomer,
+    startCustomerMfaSetup,
+    enableCustomerMfa,
+    generateTotpCode,
+  } = await import('../security/crypto-session');
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const prevPb2fa = process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT;
+  const prevPg2fa = process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT;
+  delete process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT;
+  delete process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT;
+
+  try {
+    const uniquePhone = `017${String(Math.floor(10_000_000 + Math.random() * 89_999_999))}`;
+    const reg = registerPasswordCustomer({
+      fullName: 'Corrupt Customer MFA',
+      phone: uniquePhone,
+      email: `corrupt-mfa-${uniquePhone}@panchabindu.test`,
+      password: 'CustomerPass#2026!',
+    });
+    assert.equal(reg.success, true);
+
+    const started = startCustomerMfaSetup(reg.session, { currentPassword: 'CustomerPass#2026!' });
+    assert.equal(started.success, true);
+    const enabled = enableCustomerMfa(reg.session, {
+      currentPassword: 'CustomerPass#2026!',
+      totpCode: generateTotpCode(started.manualSecret!),
+    });
+    assert.equal(enabled.success, true);
+
+    // Corrupt the persisted customer TOTP ciphertext directly in the session store
+    const sessionStorePath = path.join(process.cwd(), '.data', 'erp-security-sessions.json');
+    const raw = JSON.parse(fs.readFileSync(sessionStorePath, 'utf8')) as {
+      customerPrincipals: Array<{ phone: string; totpSecretEncrypted?: string }>;
+    };
+    const target = raw.customerPrincipals.find((p) => p.phone === uniquePhone)!;
+    target.totpSecretEncrypted = 'enc:v1:dead:beef:corrupted';
+    fs.writeFileSync(sessionStorePath, JSON.stringify(raw, null, 2));
+
+    const login = loginPasswordCustomer(uniquePhone, 'CustomerPass#2026!');
+    assert.equal(login.success, true, 'corrupt customer TOTP must self-heal when default 2FA is off');
+  } finally {
+    if (prevPb2fa === undefined) delete process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT;
+    else process.env.PANCHABINDU_REQUIRE_2FA_BY_DEFAULT = prevPb2fa;
+    if (prevPg2fa === undefined) delete process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT;
+    else process.env.PANCHAGARH_REQUIRE_2FA_BY_DEFAULT = prevPg2fa;
+  }
+});
+
 
 

@@ -40,6 +40,7 @@ import { PageDataRefreshContext } from '@/lib/page-data/context';
 import { applyMetadata, type PageMetadata } from '@/lib/page-data/head';
 import { ConsentBanner } from '@/lib/analytics/consent-banner';
 import { configureExternalAnalytics, trackApiFailure, trackPageView } from '@/lib/analytics/tracker';
+import { captureRecoveryParamsFromLocation, hasRecoveryCallback } from '@/lib/recovery-url-state';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 0 } },
@@ -232,9 +233,25 @@ function KeyedPage() {
   return <PageDataRoute key={location} />;
 }
 
+function RecoveryRedirectGuard() {
+  const [location, setLocation] = useLocation();
+  useEffect(() => {
+    captureRecoveryParamsFromLocation();
+    if (location !== '/reset-password' && hasRecoveryCallback()) {
+      setLocation('/reset-password', { replace: true });
+    }
+  }, [location, setLocation]);
+  return null;
+}
+
 function Router() {
+  const [location] = useLocation();
+  if (typeof window !== 'undefined' && location !== '/reset-password' && hasRecoveryCallback()) {
+    return <Redirect to="/reset-password" replace />;
+  }
   return (
     <RoutedErrorBoundary>
+      <RecoveryRedirectGuard />
       <ScrollToTop />
       <Switch>
         <Route path="/" component={KeyedPage} />

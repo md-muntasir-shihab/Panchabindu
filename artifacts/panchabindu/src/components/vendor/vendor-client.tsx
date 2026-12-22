@@ -9,7 +9,7 @@ import { ForgotPasswordForm } from '@/components/auth/forgot-password';
 import { SupportPanel } from '@/components/vendor/support-panel';
 import { KycPanel } from '@/components/vendor/kyc-panel';
 import { AccountSecurity } from '@/components/security/account-security';
-import { TwoFactorSetup } from '@/components/security/two-factor-setup';
+import { TwoFactorSetup, normalizeTotpCodeInput } from '@/components/security/two-factor-setup';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { PasswordStrengthChecklist } from '@/components/security/password-strength-checklist';
 import { PASSWORD_MIN_LENGTH, validateStrongPassword } from '@/lib/security/password-policy';
@@ -108,6 +108,8 @@ export function VendorClient({ brand }: { brand?: { brandNameBn?: string; brandN
   const [totpLoginEnabled, setTotpLoginEnabled] = useState(false);
   const [authMeta, setAuthMeta] = useState<{
     twoFactorActive: boolean;
+    require2fa: boolean;
+    roleRequire2fa?: boolean;
     isBypassSession: boolean;
     username: string;
     displayNameBn: string;
@@ -116,6 +118,7 @@ export function VendorClient({ brand }: { brand?: { brandNameBn?: string; brandN
     phone: string;
   }>({
     twoFactorActive: false,
+    require2fa: false,
     isBypassSession: false,
     username: '',
     displayNameBn: '',
@@ -164,6 +167,7 @@ export function VendorClient({ brand }: { brand?: { brandNameBn?: string; brandN
     setWorkspace(null);
     setAuthMeta({
       twoFactorActive: false,
+      require2fa: false,
       isBypassSession: false,
       username: '',
       displayNameBn: '',
@@ -219,6 +223,8 @@ export function VendorClient({ brand }: { brand?: { brandNameBn?: string; brandN
             displayNameEn?: string;
             email?: string | null;
             phone?: string | null;
+            require2fa?: boolean;
+            roleRequire2fa?: boolean;
             twoFactorActive?: boolean;
           } | null;
         };
@@ -229,6 +235,8 @@ export function VendorClient({ brand }: { brand?: { brandNameBn?: string; brandN
         setTotpLoginEnabled(data.twoFactorLoginEnabled === true);
         setAuthMeta({
           twoFactorActive: Boolean(data.user?.twoFactorActive),
+          require2fa: Boolean(data.user?.require2fa),
+          roleRequire2fa: typeof data.user?.roleRequire2fa === 'boolean' ? data.user.roleRequire2fa : undefined,
           isBypassSession: Boolean(data.isBypassSession),
           username: data.user?.username ?? '',
           displayNameBn: data.user?.displayNameBn ?? '',
@@ -319,9 +327,9 @@ export function VendorClient({ brand }: { brand?: { brandNameBn?: string; brandN
                 userId: enrollment.userId,
                 currentPassword: password,
                 ...(enrollment.mustChangePassword || newPassword.length > 0 ? { newPassword } : {}),
-                totpCode: totp.replace(/\s+/g, '').trim(),
+                totpCode: normalizeTotpCodeInput(totp),
               }
-            : { action: 'login', username, password, totpCode: totp.replace(/\s+/g, '').trim() }
+            : { action: 'login', username, password, totpCode: normalizeTotpCodeInput(totp) }
         ),
       });
       const data = (await response.json()) as {
@@ -527,7 +535,7 @@ export function VendorClient({ brand }: { brand?: { brandNameBn?: string; brandN
                   label={t('অথেনটিকেটর বা রিকভারি কোড (2FA চালু থাকলে)', 'Authenticator or recovery code (if 2FA enabled)')}
                   autoComplete="one-time-code"
                   value={totp}
-                  onChange={(e) => setTotp(e.target.value)}
+                  onChange={(e) => setTotp(normalizeTotpCodeInput(e.target.value))}
                   required={Boolean(enrollment?.require2fa)}
                 />
               )}
@@ -740,13 +748,21 @@ export function VendorClient({ brand }: { brand?: { brandNameBn?: string; brandN
               initialEmail={authMeta.email}
               initialPhone={authMeta.phone}
               initialTotpActive={authMeta.twoFactorActive}
-              mandatory2fa
+              mandatory2fa={Boolean(authMeta.roleRequire2fa ?? (authMeta.require2fa && !authMeta.twoFactorActive))}
               isBypassSession={authMeta.isBypassSession}
               onProfileUpdated={async () => {
                 await syncAuthMeta();
                 await refresh();
               }}
-              onSecurityChanged={async () => {
+              onSecurityChanged={async ({ csrfToken }) => {
+                if (csrfToken) {
+                  csrfRef.current = csrfToken;
+                  try {
+                    window.sessionStorage.setItem(CSRF_KEY, csrfToken);
+                  } catch {
+                    // ignore storage errors
+                  }
+                }
                 await syncAuthMeta();
                 await refresh();
               }}

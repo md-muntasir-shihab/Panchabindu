@@ -230,11 +230,14 @@ export type IntegrationCredentialKey =
 export interface MaskedCredentialStatusDTO {
   keyName: IntegrationCredentialKey;
   labelBn: string;
+  labelEn?: string;
   category: 'courier' | 'messaging' | 'sync';
   isConfigured: boolean;
   maskedPreview: string; // Never returns raw secret!
   statusBadgeBn: string;
+  statusBadgeEn?: string;
   setupGuideBn: string;
+  setupGuideEn?: string;
   updatedAt: string | null;
 }
 
@@ -246,11 +249,13 @@ export interface ScheduledJobRecord {
     | 'sheets_one_way_mirror'
     | 'supabase_keep_alive_ping';
   nameBn: string;
+  nameEn?: string;
   scheduleCron: string;
   lastRunAt: string | null;
   nextRunAt: string;
   lastStatus: 'idle' | 'success' | 'warning';
   lastOutputBn: string;
+  lastOutputEn?: string;
 }
 
 interface Phase4CPersistentStore {
@@ -493,47 +498,57 @@ function createInitialPhase4CStore(): Phase4CPersistentStore {
       {
         jobKey: 'escrow_maturity_promoter',
         nameBn: 'ভেন্ডর এসক্রো ম্যাচুরিটি প্রমোটার (Locked → Available)',
+        nameEn: 'Vendor Escrow Maturity Promoter (Locked → Available)',
         scheduleCron: '0 */1 * * *',
         lastRunAt: '2026-11-06T09:00:00.000Z',
         nextRunAt: '2026-11-06T12:00:00.000Z',
         lastStatus: 'success',
         lastOutputBn: 'সকল ডেলিভারড অর্ডারের হোল্ড পিরিয়ড যাচাই সম্পন্ন (রিয়েল-টাইম রিড সক্রিয়)।',
+        lastOutputEn: 'Vendor payables are computed in real time; no separate scheduler is wired.',
       },
       {
         jobKey: 'daily_sales_summary_push',
         nameBn: 'ডেইলি সেলস, সিওডি ও নেট প্রফিট সামারি পুশ',
+        nameEn: 'Daily Sales, COD & Net Profit Summary Push',
         scheduleCron: '0 22 * * *',
         lastRunAt: '2026-11-05T22:00:00.000Z',
         nextRunAt: '2026-11-06T22:00:00.000Z',
         lastStatus: 'success',
         lastOutputBn: 'মোট অর্ডার, ডেলিভারড ও বকেয়া সিওডি সামারি জেনারেট হয়েছে।',
+        lastOutputEn: 'Summary is available inside Admin; automated push is not wired.',
       },
       {
         jobKey: 'courier_status_poller',
         nameBn: 'কুরিয়ার ট্র্যাকিং পোলিং ফলব্যাক (Steadfast / Pathao / RedX)',
+        nameEn: 'Courier Tracking Polling Fallback (Steadfast / Pathao / RedX)',
         scheduleCron: '*/30 * * * *',
         lastRunAt: '2026-11-06T10:30:00.000Z',
         nextRunAt: '2026-11-06T11:30:00.000Z',
         lastStatus: 'warning',
         lastOutputBn: 'API Key সংযুক্ত নেই — ম্যানুয়াল/CSV ফলব্যাক মোডে স্ট্যাটাস সংরক্ষিত।',
+        lastOutputEn: 'No courier API key connected — statuses are maintained in manual/CSV fallback mode.',
       },
       {
         jobKey: 'sheets_one_way_mirror',
         nameBn: 'গুগল শিট ওয়ান-ওয়ে মিরর সিঙ্ক (৮টি ট্যাব)',
+        nameEn: 'Google Sheets One-Way Mirror Sync (8 Tabs)',
         scheduleCron: '15 */2 * * *',
         lastRunAt: null,
         nextRunAt: '2026-11-06T12:15:00.000Z',
         lastStatus: 'idle',
         lastOutputBn: 'অ্যাডমিন ট্রিগার অথবা ওয়েবহুক সেটআপের অপেক্ষায়।',
+        lastOutputEn: 'Awaiting manual admin trigger or Apps Script webhook setup.',
       },
       {
         jobKey: 'supabase_keep_alive_ping',
         nameBn: 'ফ্রি-টিয়ার ডাটাবেস কিপ-অ্যালাইভ ও ব্যাকআপ চেক',
+        nameEn: 'Free-Tier Database Keep-Alive & Backup Check',
         scheduleCron: '0 */6 * * *',
         lastRunAt: '2026-11-06T06:00:00.000Z',
         nextRunAt: '2026-11-06T12:00:00.000Z',
         lastStatus: 'success',
         lastOutputBn: 'ডাটাবেস কানেকশন ও অডিট লগ ইন্টিগ্রিটি ১০০% সচল।',
+        lastOutputEn: 'Health checks run via the GitHub uptime workflow; scheduled backups run separately via GitHub Actions.',
       },
     ],
   };
@@ -1477,57 +1492,100 @@ export function triggerGoogleSheetsOneWaySync(
 const CREDENTIAL_DEFINITIONS: Array<{
   keyName: IntegrationCredentialKey;
   labelBn: string;
+  labelEn: string;
   category: 'courier' | 'messaging' | 'sync';
   setupGuideBn: string;
+  setupGuideEn: string;
 }> = [
   {
     keyName: 'STEADFAST_API_KEY',
     labelBn: 'Steadfast Courier API Key & Secret',
+    labelEn: 'Steadfast Courier API Key & Secret',
     category: 'courier',
     setupGuideBn:
       'Steadfast মার্চেন্ট পোর্টাল → API Settings থেকে Api-Key ও Secret-Key নিয়ে এখানে সংরক্ষণ করুন। না থাকলে Manual / CSV মোড সচল থাকবে।',
+    setupGuideEn:
+      'Copy Api-Key and Secret-Key from Steadfast Merchant Portal → API Settings and save here. Manual / CSV fallback remains active when unset.',
   },
   {
     keyName: 'PATHAO_CLIENT_ID',
     labelBn: 'Pathao Hermes OAuth Client ID & Secret',
+    labelEn: 'Pathao Hermes OAuth Client ID & Secret',
     category: 'courier',
     setupGuideBn:
       'Pathao Merchant Panel → Developer API থেকে Client ID ও Secret সংগ্রহ করুন।',
+    setupGuideEn:
+      'Obtain the OAuth Client ID and Secret from Pathao Merchant Panel → Developer API.',
   },
   {
     keyName: 'REDX_ACCESS_TOKEN',
     labelBn: 'RedX OpenAPI Bearer Access Token',
+    labelEn: 'RedX OpenAPI Bearer Access Token',
     category: 'courier',
     setupGuideBn:
       'RedX মার্চেন্ট সাপোর্ট থেকে প্রোডাকশন JWT Access Token সংগ্রহ করুন।',
+    setupGuideEn:
+      'Obtain the production JWT Bearer Access Token from RedX merchant support.',
   },
   {
     keyName: 'RESEND_API_KEY',
     labelBn: 'Resend Email API Key (ফ্রি ৩,০০০ ইমেইল/মাস)',
+    labelEn: 'Resend Email API Key (Free 3,000 emails/month)',
     category: 'messaging',
     setupGuideBn:
       'resend.com-এ ডোমেইন ভেরিফাই (SPF/DKIM) করে re_... API Key পেস্ট করুন।',
+    setupGuideEn:
+      'Verify your sending domain (SPF/DKIM) in resend.com and paste the re_... API Key here.',
+  },
+  {
+    keyName: 'BREVO_API_KEY',
+    labelBn: 'Brevo Transactional Email API Key (ফ্রি ৩০০ ইমেইল/দিন)',
+    labelEn: 'Brevo Transactional Email API Key (Free 300 emails/day)',
+    category: 'messaging',
+    setupGuideBn:
+      'app.brevo.com → SMTP & API → API Keys থেকে xkeysib-... কী তৈরি করে পেস্ট করুন। Resend-এর সাথে প্রাইমারি বা ফলব্যাক হিসেবে কাজ করে।',
+    setupGuideEn:
+      'Create an xkeysib-... key from app.brevo.com → SMTP & API → API Keys and paste it here. Works alongside Resend as primary or fallback.',
   },
   {
     keyName: 'HTTP_SMS_GATEWAY_URL',
-    labelBn: 'Generic BD HTTP SMS Gateway Endpoint & Token',
+    labelBn: 'Third-Party SMS Provider Endpoint URL (HTTPS)',
+    labelEn: 'Third-Party SMS Provider Endpoint URL (HTTPS)',
     category: 'messaging',
     setupGuideBn:
-      'স্থানীয় যেকোনো বিডি SMS গেটওয়ে (যেমন BulkSMSBD / GreenWeb / TextBee) API URL ও Token দিন।',
+      'স্থানীয় বা আন্তর্জাতিক HTTPS SMS প্রোভাইডার (BulkSMSBD / GreenWeb / TextBee) API Endpoint URL দিন।',
+    setupGuideEn:
+      'Provide the HTTPS API endpoint URL for a local or international SMS provider (e.g., BulkSMSBD / GreenWeb / TextBee).',
+  },
+  {
+    keyName: 'HTTP_SMS_API_KEY',
+    labelBn: 'Third-Party SMS Provider API Key / Token',
+    labelEn: 'Third-Party SMS Provider API Key / Token',
+    category: 'messaging',
+    setupGuideBn:
+      'থার্ড-পার্টি SMS প্রোভাইডারের গোপন API Key / Bearer Token এখানে সংরক্ষণ করুন। সার্ভারে AES-256-GCM এনক্রিপ্টেড থাকবে।',
+    setupGuideEn:
+      'Store the secret API key or Bearer token for your third-party SMS provider here. Encrypted server-side with AES-256-GCM.',
   },
   {
     keyName: 'WHATSAPP_CLOUD_TOKEN',
     labelBn: 'Meta WhatsApp Cloud API Token (ঐচ্ছিক পেইড — ডিফল্টে বন্ধ)',
+    labelEn: 'Meta WhatsApp Cloud API Token (Optional Paid — Off by Default)',
     category: 'messaging',
     setupGuideBn:
       'সতর্কতা: Meta WhatsApp Cloud API মেসেজ প্রতি চার্জ প্রযোজ্য। বিনামূল্যে ব্যবহারের জন্য ডিফল্ট wa.me ডিপ-লিংক ব্যবহার করুন।',
+    setupGuideEn:
+      'Notice: Meta WhatsApp Cloud API bills per message. Keep using the default free wa.me deep-links unless paid dispatch is required.',
   },
   {
     keyName: 'GOOGLE_SHEETS_WEBHOOK_URL',
     labelBn: 'Google Apps Script Web App URL (One-Way Mirror)',
+    labelEn: 'Google Apps Script Web App URL (One-Way Mirror)',
     category: 'sync',
     setupGuideBn:
       'মাস্টার গুগল শিটে Extensions → Apps Script-এ নিচের Code.gs পেস্ট করে Deploy as Web App URL এখানে দিন।',
+    setupGuideEn:
+      'Paste Code.gs into Extensions → Apps Script on your master Google Sheet, deploy as a Web App, and set GOOGLE_SHEETS_APPS_SCRIPT_URL in server environment variables.',
   },
 ];
 
@@ -1552,13 +1610,18 @@ export function getMaskedCredentialsList(): MaskedCredentialStatusDTO[] {
     return {
       keyName: def.keyName,
       labelBn: def.labelBn,
+      labelEn: def.labelEn,
       category: def.category,
       isConfigured,
       maskedPreview,
       statusBadgeBn: isConfigured
         ? 'Configured (Server-Encrypted)'
         : 'Not Connected — Setup Guide',
+      statusBadgeEn: isConfigured
+        ? 'Configured (Server-Encrypted)'
+        : 'Not Connected — Setup Guide',
       setupGuideBn: def.setupGuideBn,
+      setupGuideEn: def.setupGuideEn,
       updatedAt: saved?.updatedAt ?? null,
     };
   });

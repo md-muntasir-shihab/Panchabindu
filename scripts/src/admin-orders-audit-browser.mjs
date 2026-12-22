@@ -281,7 +281,7 @@ async function main() {
       await closeActiveSheet(page);
 
       // Surface 4: Courier Bulk CSV Export & Auto-Sync Studio
-      await page.locator('button').filter({ hasText: /Courier import CSV|কুরিয়ার ইমপোর্ট CSV/i }).first().click();
+      await page.locator('button').filter({ hasText: /Courier import CSV|কুরিয়ার ইমপোর্ট CSV|Pathao CSV Export|পাঠাও CSV এক্সপোর্ট/i }).first().click();
       await checkSheetGeometryAndBanner(page, 'Courier Bulk CSV Studio (1440x900)');
       // Verify blocked couriers removed from dropdown
       const courierOptions = await page.evaluate(() => {
@@ -335,7 +335,7 @@ async function main() {
       await closeActiveSheet(page);
 
       // Open Courier CSV Sheet on mobile
-      await page.locator('button').filter({ hasText: /Courier import CSV|কুরিয়ার ইমপোর্ট CSV/i }).first().click();
+      await page.locator('button').filter({ hasText: /Courier import CSV|কুরিয়ার ইমপোর্ট CSV|Pathao CSV Export|পাঠাও CSV এক্সপোর্ট/i }).first().click();
       await checkSheetGeometryAndBanner(page, 'Courier Bulk CSV (mobile-390)');
       await closeActiveSheet(page);
 

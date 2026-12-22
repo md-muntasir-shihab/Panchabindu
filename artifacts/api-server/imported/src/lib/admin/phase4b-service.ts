@@ -1158,6 +1158,103 @@ export function formatInternalPrintAddress(parts: Array<string | undefined | nul
   return result.join(', ');
 }
 
+/**
+ * Resolves exact integer per-line promo discount allocations for Print Slip Part 3
+ * (ADMIN-FIN-01 / REG-008):
+ *   1. If `orderDiscountPoisha <= 0`, every line receives 0.
+ *   2. If all lines already store valid margin-safe integer `lineDiscountPoisha`
+ *      summing to `orderDiscountPoisha` (or to `totalMargin` when capped), use them directly.
+ *   3. Otherwise (legacy orders lacking valid per-line discounts), compute an exact
+ *      BigInt margin-weighted proportional allocation capped at each line's platform
+ *      margin with largest-remainder distribution so sums match with zero float drift.
+ */
+function resolvePrintLinePromoDiscounts(
+  rawLines: ReadonlyArray<{
+    quantity: number;
+    snapPlatformMarginPoisha: Poisha;
+    lineDiscountPoisha?: Poisha;
+  }>,
+  orderDiscountPoisha: Poisha
+): Poisha[] {
+  if (rawLines.length === 0) return [];
+  const targetDiscount =
+    Number.isSafeInteger(orderDiscountPoisha) && orderDiscountPoisha > 0
+      ? orderDiscountPoisha
+      : 0;
+  if (targetDiscount === 0) {
+    return rawLines.map(() => 0);
+  }
+
+  const lineMargins = rawLines.map((l) =>
+    Math.max(0, l.snapPlatformMarginPoisha * l.quantity)
+  );
+  const totalMargin = lineMargins.reduce((sum, m) => sum + m, 0);
+
+  const hasValidStored = rawLines.every(
+    (l, idx) =>
+      Number.isSafeInteger(l.lineDiscountPoisha) &&
+      (l.lineDiscountPoisha as number) >= 0 &&
+      (l.lineDiscountPoisha as number) <= lineMargins[idx]!
+  );
+  if (hasValidStored) {
+    const storedSum = rawLines.reduce(
+      (sum, l) => sum + (l.lineDiscountPoisha as number),
+      0
+    );
+    if (
+      storedSum === targetDiscount ||
+      (targetDiscount > totalMargin && storedSum === totalMargin)
+    ) {
+      return rawLines.map((l) => l.lineDiscountPoisha as number);
+    }
+  }
+
+  const effectiveDiscount = Math.min(targetDiscount, totalMargin);
+  if (effectiveDiscount <= 0 || totalMargin <= 0) {
+    return rawLines.map(() => 0);
+  }
+
+  const totalMarginBig = BigInt(totalMargin);
+  const effectiveBig = BigInt(effectiveDiscount);
+  const parts = lineMargins.map((margin, index) => {
+    const numerator = effectiveBig * BigInt(margin);
+    const floorShare = Number(numerator / totalMarginBig);
+    const remainder = numerator % totalMarginBig;
+    return {
+      index,
+      margin,
+      allocated: Math.min(floorShare, margin),
+      remainder,
+    };
+  });
+
+  let remaining =
+    effectiveDiscount - parts.reduce((sum, p) => sum + p.allocated, 0);
+  if (remaining > 0) {
+    const byRemainder = [...parts].sort((a, b) =>
+      b.remainder > a.remainder
+        ? 1
+        : b.remainder < a.remainder
+          ? -1
+          : b.margin - a.margin || a.index - b.index
+    );
+    for (const item of byRemainder) {
+      if (remaining <= 0) break;
+      const headroom = item.margin - item.allocated;
+      if (headroom <= 0) continue;
+      const add = Math.min(headroom, remaining);
+      item.allocated += add;
+      remaining -= add;
+    }
+  }
+
+  const allocated = new Array<Poisha>(rawLines.length).fill(0);
+  for (const item of parts) {
+    allocated[item.index] = item.allocated;
+  }
+  return allocated;
+}
+
 export function generateOrderPrintSlips(
   ctx: ActorSecurityContext,
   input: {
@@ -1480,10 +1577,11 @@ export function generateOrderPrintSlips(
       items: customerSafeItems,
     };
 
-    const orderSubtotalSafe = Math.max(1, ord.subtotalPoisha);
+    const allocatedPromoByIndex = resolvePrintLinePromoDiscounts(rawLines, ord.discountPoisha);
     const internalLines = rawLines
-      .filter((l) => (ctx.roleSlug === 'vendor' ? l.vendorId === ctx.vendorId : true))
-      .map((l, idx) => {
+      .map((l, rawIdx) => ({ l, allocatedPromo: allocatedPromoByIndex[rawIdx] ?? 0 }))
+      .filter(({ l }) => (ctx.roleSlug === 'vendor' ? l.vendorId === ctx.vendorId : true))
+      .map(({ l, allocatedPromo }, idx) => {
         const prod = erpState.products.find((p) => p.productId === l.productId);
         const variant = prod?.variants.find((v) => v.variantId === l.variantId);
         const vendor = p4bStore.vendors.find((v) => v.vendorId === l.vendorId);
@@ -1493,10 +1591,6 @@ export function generateOrderPrintSlips(
         const unitMargin = l.snapPlatformMarginPoisha;
         const unitSale = l.snapUnitSalePricePoisha;
         const lineSaleSubtotal = l.lineSubtotalPoisha;
-        const allocatedPromo =
-          ord.discountPoisha > 0
-            ? Math.round((ord.discountPoisha * lineSaleSubtotal) / orderSubtotalSafe)
-            : 0;
 
         const baseLine: InternalSlipPart3DTO['lines'][number] = {
           lineNo: idx + 1,
@@ -1650,17 +1744,14 @@ export function generateOrderPrintSlips(
           advancePaidPoisha: ord.advancePaidPoisha,
           codCollectablePoisha: ord.codCollectablePoisha,
         },
-        lines: rawLines.map((l) => ({
+        lines: rawLines.map((l, rawIdx) => ({
           quantity: l.quantity,
           supplierCostPoisha: l.snapSupplierCostPoisha,
           supplierPayablePoisha: l.snapSupplierPayablePoisha,
           platformMarginPoisha: l.snapPlatformMarginPoisha,
           unitSalePricePoisha: l.snapUnitSalePricePoisha,
           lineSubtotalPoisha: l.lineSubtotalPoisha,
-          promoDiscountPoisha:
-            ord.discountPoisha > 0
-              ? Math.round((ord.discountPoisha * l.lineSubtotalPoisha) / Math.max(1, ord.subtotalPoisha))
-              : 0,
+          promoDiscountPoisha: allocatedPromoByIndex[rawIdx] ?? 0,
         })),
         courier: {
           customerChargePoisha: ord.deliveryChargePoisha,

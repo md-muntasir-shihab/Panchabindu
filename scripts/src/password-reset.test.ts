@@ -100,7 +100,7 @@ test('a staff/vendor mailbox is mirrored into Supabase and receives the link', a
   assert.equal(result.delivered, true);
   assert.deepEqual(calls, [
     'ensure:staff@example.com',
-    'send:staff@example.com:https://shop.example.test/reset-password?scope=staff',
+    'send:staff@example.com:https://shop.example.test/reset-password',
   ]);
 });
 
@@ -121,7 +121,7 @@ test('customer scope never looks at staff accounts', async () => {
   );
   assert.equal(result.success, true);
   assert.equal(staffLookups, 0);
-  assert.equal(calls[1], 'send:shopper@example.com:https://shop.example.test/reset-password?scope=customer');
+  assert.equal(calls[1], 'send:shopper@example.com:https://shop.example.test/reset-password');
 });
 
 test('invalid email addresses are rejected before any lookup', async () => {
@@ -219,33 +219,163 @@ test('invalid or missing tokens and weak passwords are refused', async () => {
   );
   const store = readAdminStore();
   const vnd = store.users.find((u) => u.roleSlug === 'vendor')!;
+  const vendorRole = store.roles.find((r) => r.roleSlug === 'vendor')!;
   const prevEmail = vnd.email;
   const prevReq = vnd.require2fa;
+  const prevRoleReq = vendorRole.require2fa;
   vnd.email = 'vendor-reset-check@panchabindu.test';
   vnd.require2fa = false;
+  vendorRole.require2fa = false;
   writeAdminStore(store);
   try {
-    const res = setAdminPasswordByEmail('vendor-reset-check@panchabindu.test', 'ResetVendor#2026');
-    assert.equal(res.success, true);
-    const after = readAdminStore().users.find((u) => u.userId === vnd.userId)!;
-    assert.equal(after.require2fa, true);
-    // The mailbox owner has just chosen their own password; unlike an admin-issued
-    // temporary password, it does not require a second forced password change.
-    assert.equal(after.mustChangePassword, false);
+    // When vendor role has optional 2FA, password reset does NOT force 2FA on.
+    const resOptional = setAdminPasswordByEmail('vendor-reset-check@panchabindu.test', 'ResetVendor#2026');
+    assert.equal(resOptional.success, true);
+    const afterOptional = readAdminStore().users.find((u) => u.userId === vnd.userId)!;
+    assert.equal(afterOptional.require2fa, false);
+    assert.equal(afterOptional.mustChangePassword, false);
+
+    // When vendor role explicitly mandates 2FA, password reset enforces require2fa = true.
+    const mandatoryStore = readAdminStore();
+    mandatoryStore.roles.find((r) => r.roleSlug === 'vendor')!.require2fa = true;
+    writeAdminStore(mandatoryStore);
+    const resMandatory = setAdminPasswordByEmail('vendor-reset-check@panchabindu.test', 'ResetVendor2#2026');
+    assert.equal(resMandatory.success, true);
+    const afterMandatory = readAdminStore().users.find((u) => u.userId === vnd.userId)!;
+    assert.equal(afterMandatory.require2fa, true);
+    assert.equal(afterMandatory.mustChangePassword, false);
   } finally {
     const restore = readAdminStore();
     const target = restore.users.find((u) => u.userId === vnd.userId)!;
     target.email = prevEmail;
     target.require2fa = prevReq;
+    restore.roles.find((r) => r.roleSlug === 'vendor')!.require2fa = prevRoleReq;
     writeAdminStore(restore);
   }
 });
 
-test('the redirect target always points at the reset page', () => {
+test('the redirect target always points at the clean reset page without scope query params', () => {
   assert.equal(
     buildRecoveryRedirect('any', 'https://panchabindu.vercel.app/'),
-    'https://panchabindu.vercel.app/reset-password?scope=any'
+    'https://panchabindu.vercel.app/reset-password'
   );
+  assert.equal(
+    buildRecoveryRedirect('staff', 'https://panchabindu.vercel.app/'),
+    'https://panchabindu.vercel.app/reset-password'
+  );
+});
+
+test('tokenHash recovery tokens are single-use and replay is rejected', async () => {
+  const { gateway } = fakeGateway({
+    verifyRecoveryOtp: async (hash: string) =>
+      hash === 'one-time-token-hash-xyz' ? 'singleuse@example.com' : null,
+  });
+  const deps = {
+    gateway,
+    setStaffPassword: () => ({ success: false, errorBn: 'অ্যাকাউন্ট পাওয়া যায়নি।' }),
+    setCustomerPassword: (email: string) => email === 'singleuse@example.com',
+    rateLimit: () => ({ allowed: true }),
+  };
+  const first = await completePasswordReset(
+    { tokenHash: 'one-time-token-hash-xyz', newPassword: 'SingleUse#2026!' },
+    deps
+  );
+  assert.equal(first.success, true);
+  assert.equal(first.accountKind, 'customer');
+
+  const replay = await completePasswordReset(
+    { tokenHash: 'one-time-token-hash-xyz', newPassword: 'SecondTry#2026!' },
+    deps
+  );
+  assert.equal(replay.success, false);
+  assert.equal(replay.reason, 'invalid_token');
+});
+
+test('recovery gateway classifies email_exists / 422 errors and builds direct token_hash URLs', async () => {
+  const { isMailboxAlreadyExistsError, buildDirectRecoveryResetUrl } = await import(
+    '../../artifacts/api-server/imported/src/lib/identity/recovery-gateway'
+  );
+  assert.equal(isMailboxAlreadyExistsError({ code: 'email_exists', message: 'User exists' }), true);
+  assert.equal(isMailboxAlreadyExistsError({ status: 422, message: '' }), true);
+  assert.equal(isMailboxAlreadyExistsError({ message: 'A user with this email address has already been registered' }), true);
+  assert.equal(isMailboxAlreadyExistsError({ status: 422, code: 'validation_failed', message: 'Invalid email' }), false);
+  assert.equal(isMailboxAlreadyExistsError({ status: 500, message: 'Internal error' }), false);
+
+  assert.equal(
+    buildDirectRecoveryResetUrl('https://panchabindu.vercel.app/reset-password', 'tok+abc/123='),
+    'https://panchabindu.vercel.app/reset-password?token_hash=tok%2Babc%2F123%3D&type=recovery'
+  );
+});
+
+test('customer OTP principal with verified email can recover password and upgrades to password auth', async () => {
+  const {
+    requestCustomerPhoneOtp,
+    verifyCustomerPhoneOtp,
+    updateCustomerEmailVerified,
+    findPasswordCustomerByEmail,
+    resetCustomerPasswordByEmail,
+    loginPasswordCustomer,
+    verifyCustomerSessionToken,
+  } = await import('../../artifacts/api-server/imported/src/lib/security/crypto-session');
+
+  const phone = '01744556677';
+  const email = 'otp-upgrade-customer@panchabindu.test';
+  const issued = requestCustomerPhoneOtp(phone);
+  assert.equal(issued.success, true);
+  const verified = verifyCustomerPhoneOtp(phone, issued.sandboxOtpCode!);
+  assert.equal(verified.success, true);
+  const oldToken = verified.sessionToken!;
+  const emailRes = updateCustomerEmailVerified(verified.session!.customerId, email);
+  assert.equal(emailRes.success, true);
+
+  const found = findPasswordCustomerByEmail(email);
+  assert.ok(found, 'OTP customer with email must be discoverable for password recovery');
+  assert.equal(found!.phone, phone);
+
+  const resetOk = resetCustomerPasswordByEmail(email, 'UpgradedPass#2026!');
+  assert.equal(resetOk, true);
+  assert.equal(verifyCustomerSessionToken(oldToken), null, 'prior OTP sessions must be revoked on reset');
+
+  const login = loginPasswordCustomer(email, 'UpgradedPass#2026!');
+  assert.equal(login.success, true, 'upgraded customer must be able to sign in with email + password');
+});
+
+test('bootstrap admin email env fallback matches usr-super-admin when email is unset and persists it', async () => {
+  const { findAdminUserByEmail, setAdminPasswordByEmail, readAdminStore, writeAdminStore } = await import(
+    '../../artifacts/api-server/imported/src/lib/admin/phase4a-service'
+  );
+  const prevEnv = process.env.PANCHAGARH_BOOTSTRAP_ADMIN_EMAIL;
+  const store = readAdminStore();
+  const superAdmin = store.users.find((u) => u.userId === 'usr-super-admin')!;
+  const prevEmail = superAdmin.email;
+  const prevHash = superAdmin.passwordHash;
+  superAdmin.email = null;
+  writeAdminStore(store);
+  process.env.PANCHAGARH_BOOTSTRAP_ADMIN_EMAIL = 'Bootstrap.Admin@Panchabindu.Test';
+
+  try {
+    const matched = findAdminUserByEmail('bootstrap.admin@panchabindu.test');
+    assert.ok(matched);
+    assert.equal(matched!.userId, 'usr-super-admin');
+    assert.equal(matched!.email, 'bootstrap.admin@panchabindu.test');
+
+    // Also verify setAdminPasswordByEmail works when email is cleared again
+    const s2 = readAdminStore();
+    s2.users.find((u) => u.userId === 'usr-super-admin')!.email = null;
+    writeAdminStore(s2);
+    const reset = setAdminPasswordByEmail('bootstrap.admin@panchabindu.test', 'RecoveredSuper#2026!');
+    assert.equal(reset.success, true, reset.errorBn);
+    const after = readAdminStore().users.find((u) => u.userId === 'usr-super-admin')!;
+    assert.equal(after.email, 'bootstrap.admin@panchabindu.test');
+  } finally {
+    if (prevEnv === undefined) delete process.env.PANCHAGARH_BOOTSTRAP_ADMIN_EMAIL;
+    else process.env.PANCHAGARH_BOOTSTRAP_ADMIN_EMAIL = prevEnv;
+    const restore = readAdminStore();
+    const target = restore.users.find((u) => u.userId === 'usr-super-admin')!;
+    target.email = prevEmail;
+    target.passwordHash = prevHash;
+    writeAdminStore(restore);
+  }
 });
 
 // ---------------------------------------------------------------------------

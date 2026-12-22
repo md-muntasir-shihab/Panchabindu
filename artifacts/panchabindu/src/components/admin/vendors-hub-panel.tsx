@@ -884,7 +884,12 @@ export function VendorsHubPanel({
               onAction={isSuperAdmin ? () => setShowNewVendorSheet(true) : undefined}
             />
           ) : (
-            <div tabIndex={0} role="region" aria-label={t('ভেন্ডর তালিকা', 'Vendor directory')} className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label={t('ভেন্ডর ডিরেক্টরি টেবিল', 'Vendors directory table')}
+              className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg"
+            >
               <table className="w-full min-w-[900px] border-collapse text-left text-xs">
                 <caption className="sr-only">{t('ভেন্ডর তালিকা', 'Vendor directory')}</caption>
                 <thead>
@@ -1368,6 +1373,16 @@ export function VendorsHubPanel({
                             {money(prop.currentSalePricePoisha)} →{' '}
                             <strong className="text-ink">{money(prop.proposedSalePricePoisha)}</strong>
                           </span>
+                          <span className="text-muted">
+                            {t('প্ল্যাটফর্ম কমিশন (৳):', 'Platform Commission (৳):')}{' '}
+                            <strong className="text-ink">
+                              {money(
+                                (prop as { proposedPlatformMarginPoisha?: number }).proposedPlatformMarginPoisha ??
+                                  prop.projectedPlatformMarginPoisha ??
+                                  Math.max(0, prop.proposedSalePricePoisha - prop.proposedSupplierCostPoisha),
+                              )}
+                            </strong>
+                          </span>
                         </div>
 
                         {prop.reasonBn && <p className="text-[11px] text-muted">{prop.reasonBn}</p>}
@@ -1539,7 +1554,12 @@ export function VendorsHubPanel({
                 )}
               />
             ) : (
-              <div tabIndex={0} role="region" aria-label={t('কর্মদক্ষতা', 'Vendor performance')} className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label={t('ভেন্ডর SLA স্কোরকার্ড টেবিল', 'Vendor SLA scorecard table')}
+                className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg"
+              >
                 <table className="w-full min-w-[740px] border-collapse text-left text-xs">
                 <caption className="sr-only">{t('কর্মদক্ষতা', 'Vendor performance')}</caption>
                   <thead>
@@ -3264,7 +3284,12 @@ export function Vendor360ProfileBody({
                 )}
               />
             ) : (
-              <div tabIndex={0} role="region" aria-label={t('পণ্য ও স্টক', 'Products and stock')} className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label={t('ভেন্ডরের সংযুক্ত পণ্যের টেবিল', 'Vendor linked products table')}
+                className="overflow-x-auto rounded-[var(--radius-md)] border border-border bg-bg"
+              >
                 <table className="w-full min-w-[560px] border-collapse text-left text-xs">
                 <caption className="sr-only">{t('পণ্য ও স্টক', 'Products and stock')}</caption>
                   <thead>

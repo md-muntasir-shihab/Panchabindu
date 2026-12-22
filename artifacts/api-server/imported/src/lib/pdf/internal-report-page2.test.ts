@@ -4,7 +4,8 @@ import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from 'pdf-lib
 import { buildInternalReportPage2Pdf, type InternalReportLayoutEvent } from './internal-report-page2';
 import { DEFAULT_PDF_DESIGN } from './design';
 
-test('buildInternalReportPage2Pdf produces a valid A4 PDF', async () => {
+test('buildInternalReportPage2Pdf produces a valid A4 PDF and renders Taka platform margin without bp commission', async () => {
+  const events: InternalReportLayoutEvent[] = [];
   const result = await buildInternalReportPage2Pdf({
     orderNo: 'PB-261208-0014',
     createdAtIso: '2026-12-08T10:15:00+06:00',
@@ -79,13 +80,18 @@ test('buildInternalReportPage2Pdf produces a valid A4 PDF', async () => {
         },
       ],
     },
-  });
+  }, { observeLine: (event) => events.push(event) });
   const doc = await PDFDocument.load(result.bytes);
   assert.ok(result.bytes.length > 2000);
   assert.ok(doc.getPageCount() >= 1 && doc.getPageCount() <= 3);
   const size = doc.getPage(0).getSize();
   assert.ok(Math.abs(size.width - 595.28) < 1);
   assert.ok(Math.abs(size.height - 841.89) < 1);
+  // Vendor commission must display strictly in Taka (৳), never bp/percentage
+  const labels = events.filter((e) => e.kind === 'label').map((e) => e.label);
+  assert.ok(labels.includes('একক প্ল্যাটফর্ম মার্জিন'));
+  assert.ok(labels.includes('মোট প্ল্যাটফর্ম মার্জিন'));
+  assert.equal(labels.includes('কমিশন (bp)'), false);
 });
 
 test('long private fields wrap over continuation pages without dropping text or running below the margin', async () => {

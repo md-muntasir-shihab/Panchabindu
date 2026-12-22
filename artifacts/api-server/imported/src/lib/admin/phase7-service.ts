@@ -91,6 +91,7 @@ export interface VendorPriceProposalRecord {
   currentSalePricePoisha: Poisha;
   proposedSupplierCostPoisha: Poisha;
   proposedSalePricePoisha: Poisha;
+  proposedPlatformMarginPoisha?: Poisha;
   proposedCommissionBp: number;
   projectedPlatformMarginPoisha: Poisha;
   reasonBn: string;
@@ -354,7 +355,8 @@ function createSeedPhase7Store(): Phase7PersistedStore {
         currentSalePricePoisha: 245000,
         proposedSupplierCostPoisha: 190000,
         proposedSalePricePoisha: 255000,
-        proposedCommissionBp: 2549,
+        proposedPlatformMarginPoisha: 65000,
+        proposedCommissionBp: 0,
         projectedPlatformMarginPoisha: 65000,
         reasonBn: 'রেশম সুতার দাম বাড়ায় প্রতি শাড়িতে ৫০ টাকা সাপ্লায়ার কস্ট সমন্বয় প্রস্তাব।',
         status: 'pending_review',
@@ -531,6 +533,11 @@ export function readPhase7Store(): Phase7PersistedStore {
   if (parsed) {
     return {
       ...parsed,
+      priceProposals: parsed.priceProposals.map((proposal) => ({
+        ...proposal,
+        proposedPlatformMarginPoisha:
+          proposal.proposedPlatformMarginPoisha ?? proposal.projectedPlatformMarginPoisha,
+      })),
       supplierProductOffers: parsed.supplierProductOffers ?? [],
       fulfillmentGroups: parsed.fulfillmentGroups ?? [],
       ledgerReversals: parsed.ledgerReversals ?? [],
@@ -987,9 +994,8 @@ export function submitVendorPriceProposal(
     0,
     input.proposedSalePricePoisha - proposedSupplierPayablePoisha
   );
-  const proposedCommissionBp = Math.round(
-    (projectedMarginPoisha * 10000) / input.proposedSalePricePoisha
-  );
+  const proposedPlatformMarginPoisha = projectedMarginPoisha;
+  const proposedCommissionBp = 0;
 
   const vendorRec = p4b.vendors.find(
     (v) => v.vendorId === matchedProduct.vendorId
@@ -1008,6 +1014,7 @@ export function submitVendorPriceProposal(
     currentSalePricePoisha: matchedVariant.salePricePoisha,
     proposedSupplierCostPoisha: input.proposedSupplierCostPoisha,
     proposedSalePricePoisha: input.proposedSalePricePoisha,
+    proposedPlatformMarginPoisha,
     proposedCommissionBp,
     projectedPlatformMarginPoisha: projectedMarginPoisha,
     reasonBn: input.reasonBn.trim(),
