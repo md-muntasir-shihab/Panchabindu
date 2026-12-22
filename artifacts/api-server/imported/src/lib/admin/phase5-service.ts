@@ -370,6 +370,11 @@ export function getSqlMigrationsManifest(): SqlMigrationManifestItem[] {
       titleBn: 'প্রাইভেট স্টোরেজ বাকেট, ভিউ সিকিউরিটি ও ফাংশন সার্চ-পাথ হার্ডেনিং', titleEn: 'Private storage buckets, security_invoker views, and function search_path hardening',
       tablesCovered: ['storage.buckets', 'storage.objects'], rlsEnforced: true, appendOnlyTriggers: false,
     },
+    {
+      migrationId: '0016', fileName: '0016_public_site_settings_view_security_invoker.sql',
+      titleBn: 'পাবলিক সাইট সেটিংস ভিউ সিকিউরিটি ইনভোকার ও সরাসরি অ্যাক্সেস রিভোক', titleEn: 'Enforce security_invoker on v_public_site_settings and revoke direct anon/authenticated access',
+      tablesCovered: [], rlsEnforced: true, appendOnlyTriggers: false,
+    },
   ];
 }
 

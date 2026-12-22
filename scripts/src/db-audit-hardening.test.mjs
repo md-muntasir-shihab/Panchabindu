@@ -264,6 +264,36 @@ test('0001-0014 replay cleanly on fresh unseeded DB, seed.sql sets metro thana f
     const delRes = await db.query(`DELETE FROM public.customers WHERE phone = '01799990001' RETURNING id`);
     assert.equal(delRes.rows.length, 0);
     await db.exec('RESET ROLE;');
+
+    // 6. 0016: Zero SECURITY DEFINER views remain in public schema, and direct anon/authenticated
+    //    SELECT on public.v_public_site_settings is revoked while service_role retains access.
+    const securityDefinerViews = (await db.query(`
+      SELECT c.relname
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public'
+        AND c.relkind = 'v'
+        AND (c.reloptions IS NULL OR NOT ('security_invoker=true' = ANY(c.reloptions)))
+    `)).rows;
+    assert.deepEqual(securityDefinerViews, []);
+
+    const viewPrivs = (await db.query(`
+      SELECT
+        has_table_privilege('anon', 'public.v_public_site_settings', 'SELECT') AS anon_can_select,
+        has_table_privilege('authenticated', 'public.v_public_site_settings', 'SELECT') AS auth_can_select,
+        has_table_privilege('service_role', 'public.v_public_site_settings', 'SELECT') AS service_can_select
+    `)).rows[0];
+    assert.deepEqual(viewPrivs, {
+      anon_can_select: false,
+      auth_can_select: false,
+      service_can_select: true,
+    });
+
+    await db.exec('SET ROLE service_role;');
+    const settingsRows = (await db.query('SELECT id FROM public.v_public_site_settings')).rows;
+    assert.equal(settingsRows.length, 1);
+    assert.equal(settingsRows[0].id, 1);
+    await db.exec('RESET ROLE;');
   } finally {
     await db.close();
   }

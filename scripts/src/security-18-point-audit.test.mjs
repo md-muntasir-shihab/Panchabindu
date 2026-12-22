@@ -487,6 +487,14 @@ test('13. Public Storage Buckets & RLS: SQL locks private buckets, sets security
   assert.match(migration15, /ALTER VIEW IF EXISTS public\.v_storefront_products SET \(security_invoker = true\)/);
   assert.match(migration15, /ALTER VIEW IF EXISTS public\.v_vendor_masked_orders SET \(security_invoker = true\)/);
 
+  const migration16 = readFileSync(
+    path.join(repoRoot, 'artifacts/api-server/supabase/migrations/0016_public_site_settings_view_security_invoker.sql'),
+    'utf8',
+  );
+  assert.match(migration16, /ALTER VIEW IF EXISTS public\.v_public_site_settings SET \(security_invoker = true\)/);
+  assert.match(migration16, /REVOKE ALL ON public\.v_public_site_settings FROM PUBLIC, anon, authenticated/);
+  assert.match(migration16, /GRANT SELECT ON public\.v_public_site_settings TO service_role/);
+
   const freeTierSql = readFileSync(
     path.join(repoRoot, 'artifacts/api-server/supabase/free_tier_ecommerce_setup.sql'),
     'utf8',

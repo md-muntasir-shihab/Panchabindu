@@ -709,11 +709,15 @@ export function evaluateSimulatedRlsAccess(params: {
     };
   }
 
-  // 2. Public-safe views
-  if (
-    tableOrView === 'v_public_site_settings' ||
-    tableOrView === 'v_storefront_products'
-  ) {
+  // 2. Views (v_storefront_products is public-safe; v_public_site_settings is security_invoker + service_role only after 0016)
+  if (tableOrView === 'v_public_site_settings') {
+    return {
+      decision: 'DENY',
+      policyEnforced:
+        '0016 security_invoker = true + REVOKE SELECT ON v_public_site_settings FROM anon, authenticated (served via backend API DTO)',
+    };
+  }
+  if (tableOrView === 'v_storefront_products') {
     return {
       decision: operation === 'SELECT' ? 'ALLOW' : 'DENY',
       policyEnforced:
@@ -903,8 +907,8 @@ export function runRlsPolicyAllowDenyTests(): {
       tableOrView: 'v_public_site_settings',
       operation: 'SELECT',
       actorRole: 'anon',
-      actorContextNote: 'Anonymous storefront visitor reading sanitized v_public_site_settings view',
-      expectedDecision: 'ALLOW',
+      actorContextNote: 'Anonymous storefront visitor blocked from direct PostgREST read of v_public_site_settings after 0016 security_invoker hardening',
+      expectedDecision: 'DENY',
     },
     {
       testId: 'RLS-03',

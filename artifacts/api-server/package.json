@@ -7,6 +7,7 @@
     "dev": "node scripts/dev.mjs",
     "sandbox:setup": "node scripts/setup-local-sandbox.mjs",
     "production:setup-admin": "node scripts/setup-production-admin.mjs",
+    "production:reset-admin": "node scripts/reset-production-admin.mjs",
     "build": "node ./build.mjs",
     "start": "node --enable-source-maps ./dist/index.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
