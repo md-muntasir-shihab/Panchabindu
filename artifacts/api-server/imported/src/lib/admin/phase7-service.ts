@@ -39,6 +39,7 @@ import { getStorefrontConfig } from '../storefront/storefront-config';
 import {
   postCustomerRefundDisbursedJournal,
   postEscrowMaturityReleaseJournal,
+  readPhase4GLStore,
 } from '../finance/phase4-general-ledger-engine';
 
 // ============================================================================
@@ -1222,10 +1223,398 @@ export function createMarginSafeFlashCampaign(
 // 6. AUTOMATED ESCROW MATURITY PROMOTER (LOCKED -> AVAILABLE)
 // ============================================================================
 
+export type LockedEscrowDiagnosticStatus =
+  | 'ready_to_release'
+  | 'in_hold_countdown'
+  | 'awaiting_remittance'
+  | 'blocked';
+
+export interface LockedEscrowDiagnosticDTO {
+  sourceLedgerEntryId: string;
+  vendorId: string;
+  vendorCode: string;
+  vendorNameBn: string;
+  orderNo: string;
+  originalLockedPoisha: Poisha;
+  alreadyUnlockedPoisha: Poisha;
+  remainingLockedPoisha: Poisha;
+  deliveredAt: string | null;
+  maturesAt: string | null;
+  remainingMs: number;
+  remainingDays: number;
+  isPastMaturity: boolean;
+  requiresRemittance: boolean;
+  collectionStatus: 'cod_remitted' | 'cod_awaiting_remittance' | 'prepaid_verified' | 'prepaid_unverified';
+  status: LockedEscrowDiagnosticStatus;
+  blockerCode: string | null;
+  blockerBn: string | null;
+  blockerEn: string | null;
+  courierProvider: string | null;
+  orderPaymentStatus: string | null;
+  orderStatus: string | null;
+}
+
+export interface LockedEscrowDiagnosticsSummaryDTO {
+  totalLockedOrders: number;
+  readyCount: number;
+  readyAmountPoisha: Poisha;
+  countdownCount: number;
+  countdownAmountPoisha: Poisha;
+  awaitingRemittanceCount: number;
+  awaitingRemittanceAmountPoisha: Poisha;
+  blockedCount: number;
+  blockedAmountPoisha: Poisha;
+  overdueAwaitingRemittanceCount: number;
+  overdueAwaitingRemittanceAmountPoisha: Poisha;
+  items: LockedEscrowDiagnosticDTO[];
+}
+
+interface EvaluatedLockedEscrowEntry {
+  source: ImmutableVendorLedgerRecord;
+  remainingLockedPoisha: Poisha;
+  alreadyUnlockedPoisha: Poisha;
+  diagnostic: LockedEscrowDiagnosticDTO;
+  eligibleForBatch: boolean;
+  eligibleForEarlyRelease: boolean;
+}
+
+function getNextPartialSequence(existingIds: Set<string>, sourceId: string): number {
+  let seq = 1;
+  while (
+    existingIds.has(`vle-mat-part-${sourceId}-${seq}`) ||
+    existingIds.has(`vle-mat-part-offset-${sourceId}-${seq}`)
+  ) {
+    seq += 1;
+  }
+  return seq;
+}
+
+function evaluateLockedEscrowEntries(options?: {
+  vendorId?: string;
+  orderNo?: string;
+  nowIso?: string;
+}): {
+  p4b: ReturnType<typeof readPhase4BStore>;
+  store: ReturnType<typeof readPhase7Store>;
+  hasLedgerCorruption: boolean;
+  existingIds: Set<string>;
+  evaluated: EvaluatedLockedEscrowEntry[];
+} {
+  const p4b = readPhase4BStore();
+  const store = readPhase7Store();
+  const erp = readErpState();
+  const glStore = readPhase4GLStore();
+  const nowIso = options?.nowIso ?? new Date().toISOString();
+  const nowMs = Date.parse(nowIso);
+
+  const hasLedgerCorruption = p4b.vendorLedger.some(
+    (entry) => !Number.isSafeInteger(entry.amountPoisha) || !entry.escrowBucket
+  );
+  const existingIds = new Set(p4b.vendorLedger.map((entry) => entry.id));
+  if (hasLedgerCorruption) {
+    return { p4b, store, hasLedgerCorruption: true, existingIds, evaluated: [] };
+  }
+
+  const vendorNameById = new Map(p4b.vendors.map((v) => [v.vendorId, v.businessNameBn]));
+  const orders = new Map(erp.orders.map((order) => [order.orderNo, order]));
+  const lockedByOrder = new Map<string, ImmutableVendorLedgerRecord[]>();
+
+  for (const entry of p4b.vendorLedger) {
+    if (!entry.orderNo || entry.escrowBucket !== 'locked') continue;
+    if (options?.vendorId && entry.vendorId !== options.vendorId) continue;
+    if (options?.orderNo && entry.orderNo !== options.orderNo) continue;
+    const key = JSON.stringify([entry.vendorId, entry.orderNo]);
+    const group = lockedByOrder.get(key) ?? [];
+    group.push(entry);
+    lockedByOrder.set(key, group);
+  }
+
+  const evaluated: EvaluatedLockedEscrowEntry[] = [];
+
+  for (const group of lockedByOrder.values()) {
+    const sources = group.filter(
+      (e) =>
+        e.entryType === 'EARNING_LOCKED' &&
+        e.amountPoisha > 0 &&
+        !existingIds.has(`vle-mat-${e.id}`)
+    );
+    if (sources.length !== 1) continue;
+    const source = sources[0]!;
+    const remainingLockedPoisha = group.reduce((total, entry) => total + entry.amountPoisha, 0);
+    if (!Number.isSafeInteger(remainingLockedPoisha) || remainingLockedPoisha <= 0 || remainingLockedPoisha > source.amountPoisha) {
+      continue;
+    }
+    const alreadyUnlockedPoisha = Math.max(0, source.amountPoisha - remainingLockedPoisha);
+    const orderNo = source.orderNo!;
+    const order = orders.get(orderNo);
+
+    const maturesMs = source.maturesAt ? Date.parse(source.maturesAt) : NaN;
+    const hasValidMaturity = Number.isFinite(maturesMs);
+    const remainingMs = hasValidMaturity ? Math.max(0, maturesMs - nowMs) : 0;
+    const remainingDays = hasValidMaturity ? Math.ceil(remainingMs / 86_400_000) : 0;
+    const isPastMaturity = hasValidMaturity && maturesMs <= nowMs;
+
+    const requiresRemittance = Boolean(order && order.codCollectablePoisha > 0);
+    let collectionStatus: LockedEscrowDiagnosticDTO['collectionStatus'] = 'prepaid_unverified';
+    if (order) {
+      if (order.codCollectablePoisha > 0) {
+        const reconciled =
+          order.paymentStatus === 'remitted' &&
+          isOrderRemittanceFullyReconciled(
+            order.codCollectablePoisha,
+            order.courierProvider,
+            orderLinkedRemittances(orderNo, p4b.courierRemittanceLedger)
+          );
+        collectionStatus = reconciled ? 'cod_remitted' : 'cod_awaiting_remittance';
+      } else {
+        collectionStatus = order.paymentStatus === 'paid_verified' ? 'prepaid_verified' : 'prepaid_unverified';
+      }
+    }
+
+    let status: LockedEscrowDiagnosticStatus = 'ready_to_release';
+    let blockerCode: string | null = null;
+    let blockerBn: string | null = null;
+    let blockerEn: string | null = null;
+    let canReleaseIgnoringMaturity = true;
+
+    const hasRefund = (store.customerRefunds ?? []).some(
+      (refund) => refund.orderNo === orderNo && refund.status !== 'rejected'
+    );
+    const hasPendingReversal = (store.ledgerReversals ?? []).some(
+      (rev) => rev.vendorId === source.vendorId && rev.orderNo === orderNo && rev.status === 'pending_checker_approval'
+    );
+    const hasReturnResolution = p4b.returnResolutions.some((resolution) => resolution.orderNo === orderNo);
+    const hasReturnedParcel = (p4b.manualCourierParcels ?? []).some(
+      (parcel) => parcel.orderNo === orderNo && parcel.status === 'returned'
+    );
+    const activeDispute = (glStore.disputeHolds ?? []).find(
+      (d) => d.orderNo === orderNo && d.vendorId === source.vendorId && d.status === 'ACTIVE_HOLD'
+    );
+
+    if (!order || order.status !== 'delivered') {
+      status = 'blocked';
+      blockerCode = 'ORDER_NOT_DELIVERED';
+      blockerBn = 'অর্ডারটি এখনো delivered অবস্থায় নেই।';
+      blockerEn = 'Order is not in delivered status.';
+      canReleaseIgnoringMaturity = false;
+    } else if (!hasValidMaturity) {
+      status = 'blocked';
+      blockerCode = 'INVALID_MATURITY_DATE';
+      blockerBn = 'হোল্ড ম্যাচুরিটি তারিখ সঠিক নয়।';
+      blockerEn = 'Invalid escrow maturity date.';
+      canReleaseIgnoringMaturity = false;
+    } else if (hasRefund) {
+      status = 'blocked';
+      blockerCode = 'ACTIVE_REFUND';
+      blockerBn = 'এই অর্ডারে সক্রিয় কাস্টমার রিফান্ড রয়েছে।';
+      blockerEn = 'Active customer refund exists for this order.';
+      canReleaseIgnoringMaturity = false;
+    } else if (hasPendingReversal) {
+      status = 'blocked';
+      blockerCode = 'PENDING_REVERSAL';
+      blockerBn = 'অমীমাংসিত লেজার রিভার্সাল অনুমোদনের অপেক্ষায় আছে।';
+      blockerEn = 'Pending ledger reversal requires approval.';
+      canReleaseIgnoringMaturity = false;
+    } else if (hasReturnResolution || hasReturnedParcel) {
+      status = 'blocked';
+      blockerCode = hasReturnResolution ? 'RETURN_RESOLUTION_EXISTS' : 'PARCEL_RETURNED';
+      blockerBn = 'অর্ডার/পার্সেল রিটার্ন প্রক্রিয়ার আওতায় আছে।';
+      blockerEn = 'Order or parcel is flagged as returned.';
+      canReleaseIgnoringMaturity = false;
+    } else if (activeDispute) {
+      status = 'blocked';
+      blockerCode = 'ACTIVE_DISPUTE_HOLD';
+      blockerBn = `DISPUTE_HOLD_ACTIVE_RELEASE_BLOCKED: সক্রিয় ডিসপিউট হোল্ড (${activeDispute.disputeId}) রয়েছে।`;
+      blockerEn = `DISPUTE_HOLD_ACTIVE_RELEASE_BLOCKED: Active dispute hold (${activeDispute.disputeId}) blocks release.`;
+      canReleaseIgnoringMaturity = false;
+    } else {
+      const { advancePaidPoisha, codCollectablePoisha, totalPayablePoisha } = order;
+      const paymentMathOk =
+        [advancePaidPoisha, codCollectablePoisha, totalPayablePoisha].every(Number.isSafeInteger) &&
+        advancePaidPoisha >= 0 &&
+        codCollectablePoisha >= 0 &&
+        totalPayablePoisha > 0 &&
+        advancePaidPoisha + codCollectablePoisha === totalPayablePoisha;
+
+      let advanceReceiptsOk = true;
+      if (paymentMathOk && advancePaidPoisha > 0) {
+        const receipts = (erp.manualBkashSubmissions ?? []).filter(
+          (row) => row.orderNo === orderNo && row.status === 'approved'
+        );
+        const references = receipts.map((row) => row.trxId.trim().toUpperCase());
+        advanceReceiptsOk =
+          !receipts.some(
+            (row, index) =>
+              !references[index] ||
+              !row.reviewedAt ||
+              !Number.isSafeInteger(row.submittedAmountPoisha) ||
+              row.submittedAmountPoisha <= 0
+          ) &&
+          new Set(references).size === receipts.length &&
+          receipts.reduce((total, row) => total + row.submittedAmountPoisha, 0) === advancePaidPoisha;
+      }
+
+      const vendorLines = erp.orderLines.filter(
+        (line) => line.orderId === order.id && line.vendorId === source.vendorId
+      );
+      const snapPayable = vendorLines.reduce(
+        (sum, line) => sum + line.snapSupplierPayablePoisha * line.quantity,
+        0
+      );
+      const lineLedgerOk = Number.isSafeInteger(snapPayable) && snapPayable === source.amountPoisha;
+
+      if (!paymentMathOk) {
+        status = 'blocked';
+        blockerCode = 'INVALID_ORDER_PAYMENT_MATH';
+        blockerBn = 'অর্ডারের পেমেন্ট হিসাবে অসংগতি পাওয়া গেছে।';
+        blockerEn = 'Order payment total mismatch.';
+        canReleaseIgnoringMaturity = false;
+      } else if (!advanceReceiptsOk) {
+        status = 'blocked';
+        blockerCode = 'UNVERIFIED_ADVANCE_RECEIPT';
+        blockerBn = 'অ্যাডভান্স পেমেন্টের যাচাইকৃত রসিদ মিলছে না।';
+        blockerEn = 'Approved advance payment receipt does not match order advance.';
+        canReleaseIgnoringMaturity = false;
+      } else if (!lineLedgerOk) {
+        status = 'blocked';
+        blockerCode = 'LINE_LEDGER_MISMATCH';
+        blockerBn = 'অর্ডার লাইন ও ভেন্ডর লেজারের পরিমাণ মিলছে না।';
+        blockerEn = 'Order line payable snapshot does not match locked ledger entry.';
+        canReleaseIgnoringMaturity = false;
+      } else if (collectionStatus === 'cod_awaiting_remittance') {
+        status = 'awaiting_remittance';
+        blockerCode = 'COD_AWAITING_REMITTANCE';
+        blockerBn = isPastMaturity
+          ? 'হোল্ড সময় পূর্ণ — কিন্তু কুরিয়ার COD রেমিট্যান্স এখনো সম্পূর্ণ সমন্বয় হয়নি।'
+          : 'কুরিয়ার COD রেমিট্যান্স সম্পূর্ণ সমন্বয়ের অপেক্ষায় আছে।';
+        blockerEn = isPastMaturity
+          ? 'Hold expired, awaiting full courier COD remittance reconciliation.'
+          : 'Awaiting full courier COD remittance reconciliation.';
+        canReleaseIgnoringMaturity = false;
+      } else if (collectionStatus === 'prepaid_unverified') {
+        status = 'awaiting_remittance';
+        blockerCode = 'PREPAID_NOT_VERIFIED';
+        blockerBn = 'প্রিপেইড পেমেন্ট এখনো verified হিসেবে নিশ্চিত হয়নি।';
+        blockerEn = 'Prepaid payment is not verified yet.';
+        canReleaseIgnoringMaturity = false;
+      } else if (!isPastMaturity) {
+        status = 'in_hold_countdown';
+        blockerCode = 'HOLD_PERIOD_ACTIVE';
+        blockerBn = `হোল্ড পিরিয়ড চলছে — আর প্রায় ${remainingDays} দিন বাকি।`;
+        blockerEn = `Hold period active (${remainingDays} day(s) remaining).`;
+        canReleaseIgnoringMaturity = true;
+      }
+    }
+
+    evaluated.push({
+      source,
+      remainingLockedPoisha,
+      alreadyUnlockedPoisha,
+      eligibleForBatch: status === 'ready_to_release',
+      eligibleForEarlyRelease: canReleaseIgnoringMaturity,
+      diagnostic: {
+        sourceLedgerEntryId: source.id,
+        vendorId: source.vendorId,
+        vendorCode: source.vendorCode,
+        vendorNameBn: vendorNameById.get(source.vendorId) ?? source.vendorCode,
+        orderNo,
+        originalLockedPoisha: source.amountPoisha,
+        alreadyUnlockedPoisha,
+        remainingLockedPoisha,
+        deliveredAt: source.deliveredAt ?? order?.deliveredAt ?? null,
+        maturesAt: source.maturesAt ?? null,
+        remainingMs,
+        remainingDays,
+        isPastMaturity,
+        requiresRemittance,
+        collectionStatus,
+        status,
+        blockerCode,
+        blockerBn,
+        blockerEn,
+        courierProvider: order?.courierProvider ?? null,
+        orderPaymentStatus: order?.paymentStatus ?? null,
+        orderStatus: order?.status ?? null,
+      },
+    });
+  }
+
+  evaluated.sort((a, b) => {
+    const rank: Record<LockedEscrowDiagnosticStatus, number> = {
+      ready_to_release: 0,
+      awaiting_remittance: 1,
+      in_hold_countdown: 2,
+      blocked: 3,
+    };
+    if (rank[a.diagnostic.status] !== rank[b.diagnostic.status]) {
+      return rank[a.diagnostic.status] - rank[b.diagnostic.status];
+    }
+    const ma = a.diagnostic.maturesAt ? Date.parse(a.diagnostic.maturesAt) : Number.MAX_SAFE_INTEGER;
+    const mb = b.diagnostic.maturesAt ? Date.parse(b.diagnostic.maturesAt) : Number.MAX_SAFE_INTEGER;
+    return ma - mb;
+  });
+
+  return { p4b, store, hasLedgerCorruption: false, existingIds, evaluated };
+}
+
+export function getLockedEscrowDiagnostics(options?: {
+  vendorId?: string;
+  nowIso?: string;
+}): LockedEscrowDiagnosticsSummaryDTO {
+  const { evaluated } = evaluateLockedEscrowEntries(options);
+  const summary: LockedEscrowDiagnosticsSummaryDTO = {
+    totalLockedOrders: evaluated.length,
+    readyCount: 0,
+    readyAmountPoisha: 0,
+    countdownCount: 0,
+    countdownAmountPoisha: 0,
+    awaitingRemittanceCount: 0,
+    awaitingRemittanceAmountPoisha: 0,
+    blockedCount: 0,
+    blockedAmountPoisha: 0,
+    overdueAwaitingRemittanceCount: 0,
+    overdueAwaitingRemittanceAmountPoisha: 0,
+    items: evaluated.map((row) => row.diagnostic),
+  };
+
+  for (const row of evaluated) {
+    const d = row.diagnostic;
+    if (d.status === 'ready_to_release') {
+      summary.readyCount += 1;
+      summary.readyAmountPoisha += d.remainingLockedPoisha;
+    } else if (d.status === 'in_hold_countdown') {
+      summary.countdownCount += 1;
+      summary.countdownAmountPoisha += d.remainingLockedPoisha;
+    } else if (d.status === 'awaiting_remittance') {
+      summary.awaitingRemittanceCount += 1;
+      summary.awaitingRemittanceAmountPoisha += d.remainingLockedPoisha;
+      if (d.isPastMaturity) {
+        summary.overdueAwaitingRemittanceCount += 1;
+        summary.overdueAwaitingRemittanceAmountPoisha += d.remainingLockedPoisha;
+      }
+    } else {
+      summary.blockedCount += 1;
+      summary.blockedAmountPoisha += d.remainingLockedPoisha;
+    }
+  }
+  return summary;
+}
+
 export function promoteMaturedEscrowEntriesBatch(
   ctx: ActorSecurityContext,
   forcePromoteAllLocked = false,
-  earlyRelease?: { vendorId: string; orderNo: string; expectedAmountPoisha: number; reasonBn: string; totpCode?: string },
+  earlyRelease?: {
+    vendorId: string;
+    orderNo: string;
+    expectedAmountPoisha: number;
+    releaseAmountPoisha?: number;
+    reasonBn: string;
+    totpCode?: string;
+  },
+  options?: {
+    vendorId?: string;
+    triggerSource?: 'admin_manual' | 'system_auto' | 'cron' | 'vendor_payout' | 'vendor_workspace';
+  },
 ): {
   success: boolean;
   errorBn?: string;
@@ -1237,100 +1626,109 @@ export function promoteMaturedEscrowEntriesBatch(
       errorBn: 'শুধুমাত্র সুপার অ্যাডমিন এসক্রো ম্যাচুরিটি প্রমোশন ব্যাচ রান করতে পারবেন।',
     };
   }
-  if (forcePromoteAllLocked) return { success: false, errorBn: 'হোল্ড সময় ও আদায় যাচাই এড়িয়ে অর্থ ছাড় করা যাবে না।' };
-  if (earlyRelease && readPhase4CStore().emergencyStopActive === true) {
-    return { success: false, errorBn: 'জরুরি স্টপ চালু থাকলে আগাম ছাড় দেওয়া যাবে না।' };
+  if (forcePromoteAllLocked) {
+    return { success: false, errorBn: 'হোল্ড সময় ও আদায় যাচাই এড়িয়ে অর্থ ছাড় করা যাবে না।' };
   }
+  if (readPhase4CStore().emergencyStopActive === true) {
+    return {
+      success: false,
+      errorBn: earlyRelease
+        ? 'জরুরি স্টপ চালু থাকলে আগাম ছাড় দেওয়া যাবে না।'
+        : 'জরুরি স্টপ চালু থাকলে এসক্রো ম্যাচুরিটি ছাড় চালানো যাবে না।',
+    };
+  }
+  const triggerSource = options?.triggerSource ?? 'admin_manual';
   const reason = earlyRelease?.reasonBn.trim();
   if (earlyRelease && (!reason || reason.length < 10 || reason.length > 400)) {
     return { success: false, errorBn: 'আগাম ছাড়ের কারণ ১০–৪০০ অক্ষরে লিখুন।' };
   }
 
-  const p4b = readPhase4BStore();
-  const store = readPhase7Store();
   const nowIso = new Date().toISOString();
+  const evaluation = evaluateLockedEscrowEntries({
+    vendorId: earlyRelease?.vendorId ?? options?.vendorId,
+    orderNo: earlyRelease?.orderNo,
+    nowIso,
+  });
 
-  // Clean up any legacy entries missing escrowBucket
-  if (p4b.vendorLedger.some(entry => !Number.isSafeInteger(entry.amountPoisha) || !entry.escrowBucket)) {
+  if (evaluation.hasLedgerCorruption) {
     return { success: false, errorBn: 'লেজারে অসংগতি আছে। ইতিহাস অক্ষুণ্ণ রেখে সমন্বয় করুন।' };
   }
 
-  // Identify EARNING_LOCKED entries that haven't been promoted to EARNING_MATURED yet
-  const maturedSourceIds = new Set(p4b.vendorLedger.map(entry => entry.id));
-  const erp = readErpState();
+  const { p4b, store, existingIds } = evaluation;
+  const eligibleLocked = evaluation.evaluated
+    .filter((item) => (earlyRelease ? item.eligibleForEarlyRelease : item.eligibleForBatch))
+    .map((item) => ({
+      source: item.source,
+      remainingLockedPoisha: item.remainingLockedPoisha,
+    }));
 
-  const orders = new Map(erp.orders.map((order) => [order.orderNo, order]));
-  const lockedByOrder = new Map<string, ImmutableVendorLedgerRecord[]>();
-  for (const entry of p4b.vendorLedger) {
-    if (!entry.orderNo || entry.escrowBucket !== 'locked') continue;
-    if (earlyRelease && (entry.vendorId !== earlyRelease.vendorId || entry.orderNo !== earlyRelease.orderNo)) continue;
-    const key = JSON.stringify([entry.vendorId, entry.orderNo]);
-    const group = lockedByOrder.get(key) ?? [];
-    group.push(entry);
-    lockedByOrder.set(key, group);
-  }
-  const eligibleLocked = [...lockedByOrder.values()].flatMap((group) => {
-    const sources = group.filter((e) => e.entryType === 'EARNING_LOCKED' && e.amountPoisha > 0 &&
-      !maturedSourceIds.has(`vle-mat-${e.id}`) && !maturedSourceIds.has(`vle-mat-offset-${e.id}`));
-    if (sources.length !== 1) return []; // Ambiguous historical lots need reconciliation.
-    const source = sources[0]!;
-    const orderNo = source.orderNo!;
-    const order = orders.get(orderNo);
-    if (!source.maturesAt || !Number.isFinite(Date.parse(source.maturesAt)) ||
-        (!earlyRelease && Date.parse(source.maturesAt) > Date.parse(nowIso)) || order?.status !== 'delivered' ||
-        (store.customerRefunds ?? []).some((refund) => refund.orderNo === orderNo && refund.status !== 'rejected') ||
-        (store.ledgerReversals ?? []).some((rev) => rev.vendorId === source.vendorId && rev.orderNo === orderNo && rev.status === 'pending_checker_approval') ||
-        p4b.returnResolutions.some((resolution) => resolution.orderNo === orderNo) ||
-        (p4b.manualCourierParcels ?? []).some((parcel) => parcel.orderNo === orderNo && parcel.status === 'returned')) return [];
-    // Order status is editable; use the underlying receipt records as evidence.
-    const { advancePaidPoisha, codCollectablePoisha, totalPayablePoisha } = order;
-    if (![advancePaidPoisha, codCollectablePoisha, totalPayablePoisha].every(Number.isSafeInteger) ||
-        advancePaidPoisha < 0 || codCollectablePoisha < 0 || totalPayablePoisha <= 0 ||
-        advancePaidPoisha + codCollectablePoisha !== totalPayablePoisha) return [];
-    if (advancePaidPoisha > 0) {
-      const receipts = (erp.manualBkashSubmissions ?? []).filter((row) => row.orderNo === orderNo && row.status === 'approved');
-      const references = receipts.map((row) => row.trxId.trim().toUpperCase());
-      if (receipts.some((row, index) => !references[index] || !row.reviewedAt ||
-          !Number.isSafeInteger(row.submittedAmountPoisha) || row.submittedAmountPoisha <= 0) ||
-          new Set(references).size !== receipts.length ||
-          receipts.reduce((total, row) => total + row.submittedAmountPoisha, 0) !== advancePaidPoisha) return [];
+  let targetReleaseAmountPoisha: Poisha | null = null;
+  let isPartialRelease = false;
+
+  if (earlyRelease) {
+    if (eligibleLocked.length !== 1) {
+      const candidate = evaluation.evaluated[0]?.diagnostic;
+      const hint = candidate?.blockerBn ? ` কারণ: ${candidate.blockerBn}` : '';
+      return {
+        success: false,
+        errorBn: `অর্ডারটি ছাড়ের যোগ্য নয়। ডেলিভারি, আদায়, রিটার্ন ও লেজার মিলিয়ে আবার চেষ্টা করুন।${hint}`,
+      };
     }
-    if (codCollectablePoisha > 0 ? order.paymentStatus !== 'remitted' ||
-        !isOrderRemittanceFullyReconciled(codCollectablePoisha, order.courierProvider, orderLinkedRemittances(orderNo, p4b.courierRemittanceLedger))
-      : order.paymentStatus !== 'paid_verified') return [];
-    const vendorLines = erp.orderLines.filter((line) => line.orderId === order.id && line.vendorId === source.vendorId);
-    const snapPayable = vendorLines.reduce((sum, line) => sum + line.snapSupplierPayablePoisha * line.quantity, 0);
-    if (!Number.isSafeInteger(snapPayable) || snapPayable !== source.amountPoisha) return [];
-    const amountPoisha = group.reduce((total, entry) => total + entry.amountPoisha, 0);
-    return Number.isSafeInteger(amountPoisha) && amountPoisha > 0 && amountPoisha <= source.amountPoisha
-      ? [{ source, amountPoisha }]
-      : [];
-  });
-
-  if (earlyRelease && (eligibleLocked.length !== 1 || eligibleLocked[0]?.amountPoisha !== earlyRelease.expectedAmountPoisha)) {
-    return { success: false, errorBn: 'হিসাব বদলেছে অথবা অর্ডার ছাড়ের যোগ্য নয়। ডেলিভারি, আদায়, রিটার্ন ও লেজার মিলিয়ে আবার চেষ্টা করুন।' };
+    const remaining = eligibleLocked[0]!.remainingLockedPoisha;
+    if (remaining !== earlyRelease.expectedAmountPoisha) {
+      return {
+        success: false,
+        errorBn: 'হিসাব বদলেছে। পেজ রিফ্রেশ করে বর্তমান বাকি লকড অঙ্ক দেখে আবার চেষ্টা করুন।',
+      };
+    }
+    const requested = earlyRelease.releaseAmountPoisha ?? remaining;
+    if (!Number.isSafeInteger(requested) || requested <= 0 || requested > remaining) {
+      return {
+        success: false,
+        errorBn: `আনলকের পরিমাণ ৳০.০১ থেকে ৳${(remaining / 100).toFixed(2)}-এর মধ্যে পূর্ণ পয়সায় হতে হবে।`,
+      };
+    }
+    targetReleaseAmountPoisha = requested;
+    isPartialRelease = requested < remaining;
   }
+
   if (earlyRelease && (ctx.require2fa || ctx.totpEnrolled)) {
     const code = earlyRelease.totpCode ?? '';
     if (!ctx.totpEnrolled || !/^\d{6}$/.test(code) || !verifyAdminActorTotp(ctx.userId, code, { enforceReplayGuard: true }).valid) {
       return { success: false, errorBn: 'আগাম ছাড়ের জন্য নতুন ৬-সংখ্যার অথেন্টিকেটর কোড দিন।' };
     }
   }
-  const adminStore = readAdminStore();
 
   let totalPromotedPoisha = 0;
   let promotedEntriesCount = 0;
   let blockedJournals = 0;
+  let remainingAfterReleasePoisha = 0;
   const affectedVendors = new Set<string>();
+  const affectedOrderNos = new Set<string>();
 
-  for (const { source: lockedEntry, amountPoisha } of eligibleLocked) {
+  for (const { source: lockedEntry, remainingLockedPoisha } of eligibleLocked) {
+    const releaseAmount = earlyRelease && targetReleaseAmountPoisha !== null
+      ? targetReleaseAmountPoisha
+      : remainingLockedPoisha;
+    const partial = releaseAmount < remainingLockedPoisha;
+    const seq = partial ? getNextPartialSequence(existingIds, lockedEntry.id) : 0;
+    const matEntryId = partial
+      ? `vle-mat-part-${lockedEntry.id}-${seq}`
+      : `vle-mat-${lockedEntry.id}`;
+    const offsetEntryId = partial
+      ? `vle-mat-part-offset-${lockedEntry.id}-${seq}`
+      : `vle-mat-offset-${lockedEntry.id}`;
+    const glKey = partial
+      ? `gl-escrow-mat-${lockedEntry.id}-part-${seq}`
+      : `gl-escrow-mat-${lockedEntry.id}`;
+
     // The subledger must not release money the accounting engine refuses to post.
     const posted = postEscrowMaturityReleaseJournal({
       orderNo: lockedEntry.orderNo ?? lockedEntry.id,
       vendorId: lockedEntry.vendorId,
-      amountPoisha,
+      amountPoisha: releaseAmount,
       actorUsername: ctx.username,
-      idempotencyKey: `gl-escrow-mat-${lockedEntry.id}`,
+      idempotencyKey: glKey,
       earlyReleaseReasonBn: reason,
     });
     if (!posted.success) {
@@ -1338,30 +1736,49 @@ export function promoteMaturedEscrowEntriesBatch(
       blockedJournals += 1;
       continue;
     }
+
+    const leftAfter = remainingLockedPoisha - releaseAmount;
     const newEntry: ImmutableVendorLedgerRecord = {
-      id: `vle-mat-${lockedEntry.id}`,
+      id: matEntryId,
       vendorId: lockedEntry.vendorId,
       vendorCode: lockedEntry.vendorCode,
       orderNo: lockedEntry.orderNo,
       orderItemId: lockedEntry.orderItemId ?? null,
       entryType: 'EARNING_MATURED',
       escrowBucket: 'available',
-      amountPoisha,
+      amountPoisha: releaseAmount,
       deliveredAt: lockedEntry.deliveredAt ?? nowIso,
       maturesAt: nowIso,
       descriptionBn: earlyRelease
-        ? `অর্ডার ${lockedEntry.orderNo}-এর এসক্রো আগাম ছাড় হয়েছে। টাকা পাঠানো হয়নি।`
+        ? partial
+          ? `অর্ডার ${lockedEntry.orderNo}-এর এসক্রো থেকে আংশিক ৳${(releaseAmount / 100).toFixed(2)} আগাম ছাড় হয়েছে (বাকি লকড: ৳${(leftAfter / 100).toFixed(2)})। টাকা পাঠানো হয়নি।`
+          : `অর্ডার ${lockedEntry.orderNo}-এর এসক্রো আগাম ছাড় হয়েছে। টাকা পাঠানো হয়নি।`
+        : partial
+        ? `হোল্ডের মেয়াদ শেষে অর্ডার ${lockedEntry.orderNo}-এর আংশিক ৳${(releaseAmount / 100).toFixed(2)} উত্তোলনযোগ্য হয়েছে।`
         : `হোল্ডের মেয়াদ শেষে অর্ডার ${lockedEntry.orderNo}-এর অর্থ উত্তোলনযোগ্য ব্যালেন্সে যোগ হয়েছে।`,
       recordedByUsername: ctx.username,
       createdAt: nowIso,
     };
-    p4b.vendorLedger.unshift({ ...newEntry, id: `vle-mat-offset-${lockedEntry.id}`,
-      entryType: 'MANUAL_ADJUSTMENT', escrowBucket: 'locked', amountPoisha: -amountPoisha,
-      descriptionBn: `ম্যাচুরিটি ট্রান্সফার: ${lockedEntry.id}`,
-    }, newEntry);
-    totalPromotedPoisha += amountPoisha;
+    p4b.vendorLedger.unshift(
+      {
+        ...newEntry,
+        id: offsetEntryId,
+        entryType: 'MANUAL_ADJUSTMENT',
+        escrowBucket: 'locked',
+        amountPoisha: -releaseAmount,
+        descriptionBn: partial
+          ? `আংশিক ম্যাচুরিটি ট্রান্সফার (${seq}): ${lockedEntry.id}`
+          : `ম্যাচুরিটি ট্রান্সফার: ${lockedEntry.id}`,
+      },
+      newEntry
+    );
+    existingIds.add(matEntryId);
+    existingIds.add(offsetEntryId);
+    totalPromotedPoisha += releaseAmount;
     promotedEntriesCount += 1;
+    remainingAfterReleasePoisha = leftAfter;
     affectedVendors.add(lockedEntry.vendorCode);
+    if (lockedEntry.orderNo) affectedOrderNos.add(lockedEntry.orderNo);
   }
 
   if (promotedEntriesCount > 0) writePhase4BStore(p4b);
@@ -1374,31 +1791,110 @@ export function promoteMaturedEscrowEntriesBatch(
     executedByUsername: ctx.username,
     executedAt: nowIso,
     summaryBn: (promotedEntriesCount > 0
-      ? `${promotedEntriesCount}টি লকড এসক্রো এন্ট্রি (মোট ৳${(totalPromotedPoisha / 100).toFixed(2)}) উত্তোলনযোগ্য হয়েছে। টাকা পাঠানো হয়নি।`
+      ? earlyRelease && isPartialRelease
+        ? `অর্ডার ${earlyRelease.orderNo}-এর লকড এসক্রো থেকে আংশিক ৳${(totalPromotedPoisha / 100).toFixed(2)} উত্তোলনযোগ্য হয়েছে (বাকি লকড: ৳${(remainingAfterReleasePoisha / 100).toFixed(2)})। টাকা পাঠানো হয়নি।`
+        : `${promotedEntriesCount}টি লকড এসক্রো এন্ট্রি (মোট ৳${(totalPromotedPoisha / 100).toFixed(2)}) উত্তোলনযোগ্য হয়েছে। টাকা পাঠানো হয়নি।`
       : 'এই মুহূর্তে কোনো লকড এসক্রো এন্ট্রি উত্তোলনযোগ্য হয়নি।') +
       (blockedJournals > 0 ? ` ${blockedJournals}টি জার্নাল পোস্ট করা যায়নি; সংশ্লিষ্ট অর্থ লকড আছে।` : ''),
   };
 
-  store.maturityBatches.unshift(batch);
-  writePhase7Store(store);
+  if (promotedEntriesCount > 0 || triggerSource === 'admin_manual') {
+    store.maturityBatches.unshift(batch);
+    writePhase7Store(store);
 
-  appendImmutableAuditLog(adminStore, {
-    actorUserId: ctx.userId,
-    actorUsername: ctx.username,
-    actorRole: ctx.roleSlug,
-    actionCode: earlyRelease ? 'VENDOR_ESCROW_EARLY_RELEASE' : 'ESCROW_MATURITY_BATCH_EXECUTED',
-    targetType: 'system',
-    targetId: batch.batchId,
-    summaryBn: batch.summaryBn,
-    metadata: {
-      promotedEntriesCount: batch.promotedEntriesCount,
-      totalPromotedPoisha: batch.totalPromotedPoisha,
-      ...(earlyRelease ? { vendorId: earlyRelease.vendorId, orderNo: earlyRelease.orderNo, reasonBn: reason, sourceLedgerEntryId: eligibleLocked[0]?.source.id } : {}),
-    },
-  });
-  writeAdminStore(adminStore);
+    const adminStore = readAdminStore();
+    appendImmutableAuditLog(adminStore, {
+      actorUserId: ctx.userId,
+      actorUsername: ctx.username,
+      actorRole: ctx.roleSlug,
+      actionCode: earlyRelease ? 'VENDOR_ESCROW_EARLY_RELEASE' : 'ESCROW_MATURITY_BATCH_EXECUTED',
+      targetType: 'system',
+      targetId: batch.batchId,
+      summaryBn: batch.summaryBn,
+      metadata: {
+        promotedEntriesCount: batch.promotedEntriesCount,
+        totalPromotedPoisha: batch.totalPromotedPoisha,
+        unlockedAmountPoisha: batch.totalPromotedPoisha,
+        triggerSource,
+        ...(options?.vendorId ? { vendorId: options.vendorId } : {}),
+        ...(earlyRelease
+          ? {
+              vendorId: earlyRelease.vendorId,
+              orderNo: earlyRelease.orderNo,
+              reasonBn: reason,
+              releaseType: isPartialRelease ? 'partial' : 'full',
+              remainingLockedPoisha: remainingAfterReleasePoisha,
+              sourceLedgerEntryId: eligibleLocked[0]?.source.id,
+            }
+          : {
+              releaseType: 'full',
+              remainingLockedPoisha: 0,
+              ...(affectedOrderNos.size === 1 ? { orderNo: Array.from(affectedOrderNos)[0] } : {}),
+              ...(affectedOrderNos.size > 0 ? { orderNos: Array.from(affectedOrderNos) } : {}),
+            }),
+      },
+    });
+    writeAdminStore(adminStore);
+  }
 
   return { success: true, batch };
+}
+
+export function autoPromoteEligibleEscrowSafe(options: {
+  trigger: 'remittance' | 'order_delivered' | 'cron' | 'vendor_payout' | 'vendor_workspace';
+  vendorId?: string;
+  orderNo?: string;
+}): {
+  promotedCount: number;
+  totalPromotedPoisha: Poisha;
+  batchId?: string;
+  skippedReason?: string;
+} {
+  if (readPhase4CStore().emergencyStopActive === true) {
+    return { promotedCount: 0, totalPromotedPoisha: 0, skippedReason: 'emergency_stop' };
+  }
+  const diagnostics = getLockedEscrowDiagnostics({ vendorId: options.vendorId });
+  const hasReady = options.orderNo
+    ? diagnostics.items.some((item) => item.orderNo === options.orderNo && item.status === 'ready_to_release')
+    : diagnostics.readyCount > 0;
+  if (!hasReady) {
+    return { promotedCount: 0, totalPromotedPoisha: 0, skippedReason: 'none_ready' };
+  }
+
+  const systemCtx: ActorSecurityContext = {
+    userId: 'system-auto-maturity',
+    username: 'system_auto_maturity',
+    roleSlug: 'super_admin',
+    vendorId: null,
+    mustChangePassword: false,
+    totpEnrolled: false,
+    require2fa: false,
+    maxDiscountBp: 0,
+    maskCustomerPiiForVendor: true,
+  };
+
+  const triggerSource =
+    options.trigger === 'cron'
+      ? 'cron'
+      : options.trigger === 'vendor_payout'
+      ? 'vendor_payout'
+      : options.trigger === 'vendor_workspace'
+      ? 'vendor_workspace'
+      : 'system_auto';
+
+  const result = promoteMaturedEscrowEntriesBatch(systemCtx, false, undefined, {
+    vendorId: options.vendorId,
+    triggerSource,
+  });
+
+  if (!result.success || !result.batch) {
+    return { promotedCount: 0, totalPromotedPoisha: 0, skippedReason: 'promotion_skipped' };
+  }
+  return {
+    promotedCount: result.batch.promotedEntriesCount,
+    totalPromotedPoisha: result.batch.totalPromotedPoisha,
+    batchId: result.batch.batchId,
+  };
 }
 
 // ============================================================================

@@ -1644,6 +1644,115 @@ export function EarningsTab({
             </div>
           )}
 
+          {workspace.lockedEscrowDiagnostics && workspace.lockedEscrowDiagnostics.totalLockedOrders > 0 && (
+            <section className="space-y-3 rounded-[var(--radius-md)] border border-border bg-surface p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-ink">
+                    {t('লকড এসক্রো কাউন্টডাউন ও ছাড়ের অবস্থা', 'Locked Escrow Countdown & Status')}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-muted">
+                    {t(
+                      'হোল্ড পিরিয়ড পূর্ণ এবং কুরিয়ার রেমিট্যান্স/পেমেন্ট নিশ্চিত হলেই টাকা স্বয়ংক্রিয়ভাবে উত্তোলনযোগ্য ব্যালেন্সে যোগ হয়।',
+                      'Funds move automatically to withdrawable once hold days pass and courier remittance/payment is verified.'
+                    )}
+                  </p>
+                </div>
+                <span className="font-mono text-xs font-semibold tabular-nums text-ink">
+                  {t(
+                    `${num(workspace.lockedEscrowDiagnostics.totalLockedOrders)}টি অর্ডার লকড`,
+                    `${num(workspace.lockedEscrowDiagnostics.totalLockedOrders)} order(s) locked`
+                  )}
+                </span>
+              </div>
+
+              {workspace.lockedEscrowDiagnostics.overdueAwaitingRemittanceCount > 0 && (
+                <div role="status" className="rounded-[var(--radius-sm)] border border-warning/40 bg-warning/10 p-2.5 text-xs font-medium text-warning-ink">
+                  {t(
+                    `${num(workspace.lockedEscrowDiagnostics.overdueAwaitingRemittanceCount)}টি অর্ডারের হোল্ড মেয়াদ পূর্ণ হয়েছে, তবে কুরিয়ার COD রেমিট্যান্স এখনো নিশ্চিত হয়নি।`,
+                    `${num(workspace.lockedEscrowDiagnostics.overdueAwaitingRemittanceCount)} order(s) passed hold period and are awaiting courier COD remittance.`
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-2">
+                {workspace.lockedEscrowDiagnostics.items.map((item) => {
+                  const badgeTone =
+                    item.status === 'ready_to_release'
+                      ? 'border-success/40 bg-success/10 text-success-ink'
+                      : item.status === 'awaiting_remittance'
+                      ? 'border-warning/40 bg-warning/10 text-warning-ink'
+                      : item.status === 'blocked'
+                      ? 'border-danger/40 bg-danger/10 text-ink'
+                      : 'border-border bg-bg text-ink';
+                  const statusLabel =
+                    item.status === 'ready_to_release'
+                      ? t('উত্তোলনযোগ্য হওয়ার জন্য প্রস্তুত', 'Ready to release')
+                      : item.status === 'awaiting_remittance'
+                      ? item.isPastMaturity
+                        ? t('মেয়াদ পূর্ণ — কুরিয়ার আদায়ের অপেক্ষায়', 'Hold expired — awaiting remittance')
+                        : t('কুরিয়ার আদায়ের অপেক্ষায়', 'Awaiting remittance')
+                      : item.status === 'blocked'
+                      ? t('সমন্বয়ের জন্য স্থগিত', 'On hold for review')
+                      : t(`${num(item.remainingDays)} দিন বাকি`, `${num(item.remainingDays)} day(s) left`);
+
+                  return (
+                    <div
+                      key={item.orderNo}
+                      className="flex flex-wrap items-start justify-between gap-2 rounded-[var(--radius-sm)] border border-border bg-bg p-3 text-xs"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-ink">{item.orderNo}</span>
+                          <span className={`rounded-sm border px-2 py-0.5 text-[11px] font-semibold ${badgeTone}`}>
+                            {statusLabel}
+                          </span>
+                        </div>
+                        <p className="text-muted">
+                          {t('ডেলিভারি:', 'Delivered:')}{' '}
+                          <strong className="text-ink">
+                            {item.deliveredAt
+                              ? new Date(item.deliveredAt).toLocaleDateString(bn ? 'bn-BD' : 'en-GB', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: 'numeric',
+                                  timeZone: 'Asia/Dhaka',
+                                })
+                              : '—'}
+                          </strong>{' '}
+                          · {t('সম্ভাব্য রিলিজ:', 'Matures:')}{' '}
+                          <strong className="text-ink">
+                            {item.maturesAt
+                              ? new Date(item.maturesAt).toLocaleDateString(bn ? 'bn-BD' : 'en-GB', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: 'numeric',
+                                  timeZone: 'Asia/Dhaka',
+                                })
+                              : '—'}
+                          </strong>
+                        </p>
+                        {item.blockerBn && (
+                          <p className="text-muted">
+                            {bn ? item.blockerBn : item.blockerEn ?? item.blockerBn}
+                          </p>
+                        )}
+                      </div>
+                      <div className="text-right font-mono tabular-nums">
+                        <p className="font-bold text-ink">{money(item.remainingLockedPoisha)}</p>
+                        {item.alreadyUnlockedPoisha > 0 && (
+                          <p className="text-[11px] text-success">
+                            {t(`ছাড় হয়েছে: ${money(item.alreadyUnlockedPoisha)}`, `Released: ${money(item.alreadyUnlockedPoisha)}`)}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {/* Payout Requests & Proof History */}
           {!vis.canViewPayoutHistory ? (
             <EmptyState

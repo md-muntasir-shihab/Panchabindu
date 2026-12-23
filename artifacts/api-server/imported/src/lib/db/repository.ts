@@ -2289,14 +2289,20 @@ function isCustomerPhoneBlacklisted(rawPhone: string): boolean {
         : input.paymentMethod === 'rocket_manual'
         ? 'rocket'
         : 'bkash';
+    const resolvedSenderPhone =
+      (input.manualPaymentSenderPhone
+        ? normalizeBdPhone(input.manualPaymentSenderPhone)
+        : null) || input.customerPhone;
+    const senderMatchesOrderPhone =
+      normalizeBdPhone(resolvedSenderPhone) === normalizeBdPhone(input.customerPhone);
     state.manualBkashSubmissions = state.manualBkashSubmissions ?? [];
     state.manualBkashSubmissions.unshift({
       submissionId: `sub-${orderNo}-${cleanTrx}`,
       orderNo,
-      senderPhone: input.customerPhone,
-      senderPhoneMasked: maskBdPhone(input.customerPhone),
+      senderPhone: resolvedSenderPhone,
+      senderPhoneMasked: maskBdPhone(resolvedSenderPhone),
       orderCustomerPhone: input.customerPhone,
-      senderPhoneMatchesOrderPhone: true,
+      senderPhoneMatchesOrderPhone: senderMatchesOrderPhone,
       trxId: cleanTrx,
       provider,
       submittedAmountPoisha: Math.min(totalPayablePoisha, submittedBkashPoisha),

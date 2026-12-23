@@ -1370,5 +1370,249 @@ test('customer loginPasswordCustomer self-heals corrupt TOTP secret when default
   }
 });
 
+test('createSmartAdminOrder blocks combined promo + manual discount exceeding role cap without creating an orphan order, and preserves exact profit parity on valid manual discount', async () => {
+  const { applyBasisPointsHalfUp, calculateAutoNetProfit, calculateDeliveryCharge } = await import('../money');
+  const { getEffectiveDistrictDeliveryRates } = await import('../db/repository');
+  const superActor = getActorSecurityContext('usr-super-admin')!;
+  const limitedActor = {
+    ...superActor,
+    maxDiscountBp: 500, // 5% hard role limit
+  };
+
+  const stateBefore = readErpState();
+  const orderCountBefore = stateBefore.orders.length;
+
+  // Attempt a 10% manual discount (> 5% role cap) -> MUST be rejected BEFORE creating any order
+  const rejected = createSmartAdminOrder(limitedActor, {
+    idempotencyKey: `smart-cap-reject-${Date.now()}`,
+    customerName: 'ক্যাপ রিজেক্ট টেস্ট',
+    customerPhone: '01718889901',
+    districtId: 47,
+    upazilaId: 365,
+    streetAddress: 'বাড়ি ১০, রোড ৪, ধানমন্ডি',
+    landmark: '',
+    source: 'facebook',
+    deliveryMethod: 'courier',
+    paymentMethod: 'cod',
+    advancePaidPoisha: 0,
+    customerNote: '',
+    internalStaffNote: '',
+    duplicateOverrideReason: 'Role cap rejection test',
+    customDiscountPoisha: 50000, // ৳500 (> 5% of single item)
+    items: [
+      {
+        productId: '00000000-0000-4000-8000-000000000101',
+        variantId: '00000000-0000-4000-8000-000000000201',
+        quantity: 1,
+      },
+    ],
+  });
+  assert.equal(rejected.success, false, 'Expected discount above role cap to be rejected');
+  assert.equal(
+    readErpState().orders.length,
+    orderCountBefore,
+    'Rejected discount must not leave an orphan order in ERP state',
+  );
+
+  // Now submit a valid manual discount (৳20 = 2000 poisha) and verify exact profit parity
+  const validRes = createSmartAdminOrder(superActor, {
+    idempotencyKey: `smart-profit-parity-${Date.now()}`,
+    customerName: 'প্রফিট প্যারিটি টেস্ট',
+    customerPhone: '01718889902',
+    districtId: 47,
+    upazilaId: 365,
+    streetAddress: 'বাড়ি ১২, রোড ৫, ধানমন্ডি',
+    landmark: '',
+    source: 'whatsapp',
+    deliveryMethod: 'courier',
+    paymentMethod: 'cod',
+    advancePaidPoisha: 0,
+    customerNote: 'কল দিয়ে আসবেন',
+    internalStaffNote: '',
+    duplicateOverrideReason: 'Profit parity test',
+    customDiscountPoisha: 2000,
+    items: [
+      {
+        productId: '00000000-0000-4000-8000-000000000101',
+        variantId: '00000000-0000-4000-8000-000000000201',
+        quantity: 1,
+      },
+    ],
+  });
+  assert.equal(validRes.success, true, validRes.errorBn);
+  const afterState = readErpState();
+  const created = afterState.orders.find((o) => o.orderNo === validRes.orderNo)!;
+  assert.ok(created, 'Expected valid smart order to be persisted');
+  assert.equal(created.discountPoisha, 2000);
+
+  const rates = getEffectiveDistrictDeliveryRates(
+    created.districtId,
+    afterState.siteSettings.bdPostDefaultPerKgPoisha,
+  );
+  const deliveryEval = calculateDeliveryCharge({
+    method: created.deliveryMethod,
+    totalWeightGrams: Math.max(100, created.totalWeightGrams || 500),
+    orderSubtotalPoisha: created.subtotalPoisha,
+    freeDeliveryThresholdPoisha: afterState.siteSettings.freeDeliveryThresholdPoisha,
+    isGlobalFreeDelivery:
+      afterState.siteSettings.globalFreeDelivery || rates.isFreeDeliveryDistrict,
+    isAllItemsFreeDelivery: created.deliveryMethod === 'free',
+    courierBaseRate1KgPoisha: rates.base1KgPoisha,
+    courierExtraPerKgPoisha: rates.extraPerKgPoisha,
+    bdPostPerKgPoisha: rates.bdPostPerKgPoisha,
+  });
+  const expectedCodFee = applyBasisPointsHalfUp(created.codCollectablePoisha, 100);
+  const expectedDeliverySubsidy = Math.max(
+    0,
+    deliveryEval.actualCourierCostPoisha - created.deliveryChargePoisha,
+  );
+  const expectedProfit = calculateAutoNetProfit({
+    grossDeliveredSalesPoisha: created.subtotalPoisha,
+    supplierPayablePoisha: created.snapTotalSupplierPayablePoisha ?? 0,
+    promoDiscountPoisha: created.discountPoisha,
+    adSpendPoisha: 0,
+    packagingCostPoisha: afterState.siteSettings.defaultPackagingCostPoisha ?? 0,
+    unrecoveredCourierChargePoisha: expectedDeliverySubsidy,
+    returnLossPoisha: 0,
+    damageLossPoisha: 0,
+    otherExpensePoisha: expectedCodFee,
+  }).netProfitPoisha;
+
+  assert.equal(
+    created.estimatedNetProfitPoisha,
+    expectedProfit,
+    'Saved estimatedNetProfitPoisha must match exact calculateAutoNetProfit (packaging + subsidy + 1% COD)',
+  );
+});
+
+test('Smart Order Entry end-to-end connectivity: bKash senderPhone, duplicate TrxID guard, BD Post service type, Orders Table snapshot sync, edit & cancel stock release', async () => {
+  const { updateFullOrderDetails, getAdminWorkspaceSnapshot } = await import('./phase4a-service');
+  const superActor = getActorSecurityContext('usr-super-admin')!;
+  const variantId = '00000000-0000-4000-8000-000000000201';
+  const productId = '00000000-0000-4000-8000-000000000101';
+
+  const getVariantStock = () =>
+    readErpState()
+      .products.flatMap((p) => p.variants)
+      .find((v) => v.variantId === variantId)!;
+
+  const reservedBefore = getVariantStock().stockReserved;
+
+  // 1) bKash manual order with a distinct sender phone
+  const trxId = `BKSND${Date.now().toString().slice(-6)}`;
+  const bkashRes = createSmartAdminOrder(superActor, {
+    idempotencyKey: `smart-bkash-sender-${Date.now()}`,
+    customerName: 'বিকাশ সেন্ডার টেস্ট',
+    customerPhone: '01718889911',
+    districtId: 47,
+    upazilaId: 365,
+    streetAddress: 'বাড়ি ১৮, রোড ২, ধানমন্ডি',
+    landmark: '',
+    source: 'facebook',
+    deliveryMethod: 'courier',
+    paymentMethod: 'bkash_manual',
+    manualPaymentTrxId: trxId,
+    manualPaymentSenderPhone: '01811223344',
+    advancePaidPoisha: 10000,
+    customerNote: 'আগে কল দিন',
+    internalStaffNote: 'প্যাকিং নোট',
+    duplicateOverrideReason: 'bKash sender phone connectivity test',
+    items: [{ productId, variantId, quantity: 1 }],
+  });
+  assert.equal(bkashRes.success, true, bkashRes.errorBn);
+  assert.equal(getVariantStock().stockReserved, reservedBefore + 1);
+
+  const sub = (readErpState().manualBkashSubmissions ?? []).find(
+    (s) => s.orderNo === bkashRes.orderNo && s.trxId === trxId,
+  );
+  assert.ok(sub, 'Expected manualBkashSubmissions entry for bKash smart order');
+  assert.equal(sub.senderPhone, '01811223344', 'Must persist operator-provided manualPaymentSenderPhone');
+  assert.equal(sub.senderPhoneMatchesOrderPhone, false, 'Must flag mismatch when sender phone != customer phone');
+
+  // 2) Duplicate bKash TrxID on another order MUST be blocked without leaking reserved stock
+  const dupTrxRes = createSmartAdminOrder(superActor, {
+    idempotencyKey: `smart-bkash-dup-${Date.now()}`,
+    customerName: 'ডুপ্লিকেট TrxID টেস্ট',
+    customerPhone: '01718889912',
+    districtId: 47,
+    upazilaId: 365,
+    streetAddress: 'বাড়ি ১৯, রোড ২, ধানমন্ডি',
+    landmark: '',
+    source: 'whatsapp',
+    deliveryMethod: 'courier',
+    paymentMethod: 'bkash_manual',
+    manualPaymentTrxId: trxId,
+    advancePaidPoisha: 10000,
+    customerNote: '',
+    internalStaffNote: '',
+    duplicateOverrideReason: 'Duplicate trx guard check',
+    items: [{ productId, variantId, quantity: 1 }],
+  });
+  assert.equal(dupTrxRes.success, false, 'Duplicate bKash TrxID must be blocked server-side');
+  assert.equal(getVariantStock().stockReserved, reservedBefore + 1, 'Rejected duplicate TrxID must not leak stock');
+
+  // 3) BD Post order with GEP service type -> verify sync to Orders Table snapshot -> Edit -> Cancel -> Stock released
+  const bdPostRes = createSmartAdminOrder(superActor, {
+    idempotencyKey: `smart-bdpost-gep-${Date.now()}`,
+    customerName: 'বিডি পোস্ট টেস্ট',
+    customerPhone: '01718889913',
+    districtId: 47,
+    upazilaId: 365,
+    streetAddress: 'ডাকঘর সংলগ্ন, সাভার',
+    landmark: '',
+    source: 'phone_call',
+    deliveryMethod: 'post_office',
+    bdPostServiceType: 'GEP',
+    paymentMethod: 'cod',
+    advancePaidPoisha: 0,
+    customerNote: '',
+    internalStaffNote: '',
+    duplicateOverrideReason: 'BD Post GEP test',
+    items: [{ productId, variantId, quantity: 2 }],
+  });
+  assert.equal(bdPostRes.success, true, bdPostRes.errorBn);
+  assert.equal(getVariantStock().stockReserved, reservedBefore + 3);
+
+  const snapshot = getAdminWorkspaceSnapshot('usr-super-admin');
+  const gridRow = (snapshot.orders ?? []).find((o) => o.orderNo === bdPostRes.orderNo);
+  assert.ok(gridRow, 'Smart order must immediately appear in Admin Orders Table snapshot');
+  assert.equal(gridRow.courierProvider, 'bd_post');
+  assert.equal(gridRow.bdPostServiceType, 'GEP');
+
+  // Edit courier specialInstruction & bdPostServiceType via Order Details API
+  const persistedOrd = readErpState().orders.find((o) => o.orderNo === bdPostRes.orderNo)!;
+  const persistedLine = readErpState().orderLines.find((l) => l.orderId === persistedOrd.id)!;
+  const editRes = updateFullOrderDetails(superActor, {
+    ...persistedOrd,
+    bdPostServiceType: 'EMS_DAK',
+    specialInstruction: 'আপডেটেড নির্দেশনা',
+    items: [
+      {
+        variantId: persistedLine.variantId,
+        quantity: persistedLine.quantity,
+        unitSalePricePoisha: persistedLine.snapUnitSalePricePoisha,
+      },
+    ],
+  });
+  assert.equal(editRes.success, true, editRes.errorBn);
+  assert.equal(editRes.order?.bdPostServiceType, 'EMS_DAK');
+  assert.equal(editRes.order?.specialInstruction, 'আপডেটেড নির্দেশনা');
+
+  // Cancel both created orders and confirm reserved stock returns cleanly
+  const cancelRes = executeOrderGridAction(superActor, {
+    orderNos: [bkashRes.orderNo!, bdPostRes.orderNo!],
+    actionType: 'update_status',
+    newStatus: 'cancelled',
+  });
+  assert.equal(cancelRes.results.every((r) => r.ok), true, 'Cancel action must succeed');
+  const stockAfterCancel = getVariantStock();
+  assert.equal(stockAfterCancel.stockReserved, reservedBefore, 'Cancelling smart orders must restore reserved stock cleanly');
+  assert.equal(
+    stockAfterCancel.stockAvailable,
+    stockAfterCancel.stockOnHand - stockAfterCancel.stockReserved,
+    'stockAvailable must preserve onHand - reserved invariant after cancel',
+  );
+});
+
 
 

@@ -59,7 +59,7 @@ function sessionActor(req: NextRequest): { actor: ActorSecurityContext | null; s
 
 const historyQuery = z.object({
   vendorId: z.string().min(1).max(80).optional(),
-  category: z.enum(['escrow', 'payout', 'ledger', 'stock', 'profile', 'kyc', 'orders', 'support']).optional(),
+  category: z.enum(['escrow', 'payout', 'ledger', 'remittance', 'stock', 'profile', 'kyc', 'orders', 'support']).optional(),
   q: z.string().max(120).optional(),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   from: z.iso.date().optional(),

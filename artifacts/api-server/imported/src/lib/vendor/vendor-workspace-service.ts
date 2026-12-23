@@ -30,9 +30,12 @@ import {
   type VendorScorecardRowDTO,
 } from '../admin/phase6-service';
 import {
+  autoPromoteEligibleEscrowSafe,
+  getLockedEscrowDiagnostics,
   readPhase7Store,
   submitConsignmentDispatchLot,
   submitVendorPriceProposal,
+  type LockedEscrowDiagnosticStatus,
 } from '../admin/phase7-service';
 import {
   readErpState,
@@ -289,11 +292,46 @@ export interface VendorEscrowSummaryDTO {
   totalOwedPoisha: Poisha;
 }
 
+export interface VendorLockedEscrowItemDTO {
+  orderNo: string;
+  originalLockedPoisha: Poisha;
+  alreadyUnlockedPoisha: Poisha;
+  remainingLockedPoisha: Poisha;
+  deliveredAt: string | null;
+  maturesAt: string | null;
+  remainingMs: number;
+  remainingDays: number;
+  isPastMaturity: boolean;
+  requiresRemittance: boolean;
+  collectionStatus: 'cod_remitted' | 'cod_awaiting_remittance' | 'prepaid_verified' | 'prepaid_unverified';
+  status: LockedEscrowDiagnosticStatus;
+  blockerCode: string | null;
+  blockerBn: string | null;
+  blockerEn: string | null;
+  courierProvider: string | null;
+}
+
+export interface VendorLockedEscrowDiagnosticsDTO {
+  totalLockedOrders: number;
+  readyCount: number;
+  readyAmountPoisha: Poisha;
+  countdownCount: number;
+  countdownAmountPoisha: Poisha;
+  awaitingRemittanceCount: number;
+  awaitingRemittanceAmountPoisha: Poisha;
+  blockedCount: number;
+  blockedAmountPoisha: Poisha;
+  overdueAwaitingRemittanceCount: number;
+  overdueAwaitingRemittanceAmountPoisha: Poisha;
+  items: VendorLockedEscrowItemDTO[];
+}
+
 export interface VendorWorkspaceDTO {
   profile: VendorProfileDTO;
   capabilities: VendorCapabilityFlags;
   visibility: VendorVisibilityFlags;
   escrow: VendorEscrowSummaryDTO;
+  lockedEscrowDiagnostics?: VendorLockedEscrowDiagnosticsDTO;
   counters: VendorCountersDTO;
   products: VendorProductDTO[];
   orders: VendorOrderDTO[];
@@ -497,6 +535,7 @@ function toRequestDTO(request: VendorSelfServiceRequestRecord): VendorRequestDTO
 
 export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspaceDTO {
   const profile = requireOwnProfile(actor);
+  autoPromoteEligibleEscrowSafe({ trigger: 'vendor_workspace', vendorId: profile.vendorId });
   const erp = readErpState();
   const p4b = readPhase4BStore();
   const p6 = readPhase6Store();
@@ -553,7 +592,7 @@ export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspace
         consignmentId: parcel?.consignmentId ?? order.consignmentId ?? null,
         trackingCode: parcel?.trackingCode ?? order.trackingCode ?? null,
         dispatchedAt: parcel?.dispatchedAt ?? null,
-        deliveredAt: parcel?.deliveredAt ?? orderEscrow?.deliveredAt ?? null,
+        deliveredAt: order.deliveredAt ?? parcel?.deliveredAt ?? orderEscrow?.deliveredAt ?? null,
         // District/upazila only: customer name, phone and street stay with the platform.
         districtNameBn: parcel?.districtNameBn || order.districtNameBn,
         upazilaNameBn: parcel?.upazilaNameBn || order.upazilaNameBn,
@@ -578,6 +617,39 @@ export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspace
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const escrow = computeVendorBalanceWithPayouts(profile.vendorId, escrowEntries, p4b.payoutRequests);
+  const rawLockedDiag = getLockedEscrowDiagnostics({ vendorId: profile.vendorId });
+  // Sanitized vendor-safe DTO: no vendorId, no internal ledger entry IDs, no customer PII, no margins.
+  const lockedEscrowDiagnostics: VendorLockedEscrowDiagnosticsDTO = {
+    totalLockedOrders: rawLockedDiag.totalLockedOrders,
+    readyCount: rawLockedDiag.readyCount,
+    readyAmountPoisha: rawLockedDiag.readyAmountPoisha,
+    countdownCount: rawLockedDiag.countdownCount,
+    countdownAmountPoisha: rawLockedDiag.countdownAmountPoisha,
+    awaitingRemittanceCount: rawLockedDiag.awaitingRemittanceCount,
+    awaitingRemittanceAmountPoisha: rawLockedDiag.awaitingRemittanceAmountPoisha,
+    blockedCount: rawLockedDiag.blockedCount,
+    blockedAmountPoisha: rawLockedDiag.blockedAmountPoisha,
+    overdueAwaitingRemittanceCount: rawLockedDiag.overdueAwaitingRemittanceCount,
+    overdueAwaitingRemittanceAmountPoisha: rawLockedDiag.overdueAwaitingRemittanceAmountPoisha,
+    items: rawLockedDiag.items.map((item) => ({
+      orderNo: item.orderNo,
+      originalLockedPoisha: item.originalLockedPoisha,
+      alreadyUnlockedPoisha: item.alreadyUnlockedPoisha,
+      remainingLockedPoisha: item.remainingLockedPoisha,
+      deliveredAt: item.deliveredAt,
+      maturesAt: item.maturesAt,
+      remainingMs: item.remainingMs,
+      remainingDays: item.remainingDays,
+      isPastMaturity: item.isPastMaturity,
+      requiresRemittance: item.requiresRemittance,
+      collectionStatus: item.collectionStatus,
+      status: item.status,
+      blockerCode: item.blockerCode,
+      blockerBn: item.blockerBn,
+      blockerEn: item.blockerEn,
+      courierProvider: item.courierProvider,
+    })),
+  };
 
   // Commission trail is capped: the workspace payload stays a single round trip
   // and the panel filters client-side. Totals still cover every order.
@@ -792,6 +864,7 @@ export function getVendorWorkspace(actor: ActorSecurityContext): VendorWorkspace
       totalPaidPoisha,
       totalOwedPoisha,
     },
+    lockedEscrowDiagnostics: visibility.canViewEarningsLedger ? lockedEscrowDiagnostics : undefined,
     counters: {
       activeProducts: ownProducts.filter((product) => product.status === 'active').length,
       draftProducts: ownProducts.filter((product) => product.status === 'draft').length,
@@ -1153,6 +1226,7 @@ export function vendorRequestPayout(actor: ActorSecurityContext, input: { reques
   const usable = assertVendorAccountUsable(profile);
   if (!usable.ok) return { success: false, errorBn: usable.errorBn };
   if (!getVendorCapabilities(profile.vendorId).canRequestPayout) return capabilityDenied('পেআউট অনুরোধ');
+  autoPromoteEligibleEscrowSafe({ trigger: 'vendor_payout', vendorId: profile.vendorId });
   return requestVendorPayout(actor, {
     vendorId: profile.vendorId,
     requestedAmountPoisha: input.requestedAmountPoisha,

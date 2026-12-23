@@ -104,9 +104,11 @@ import {
   recoverAbandonedCartToOrder,
 } from '@/src/lib/admin/phase6-service';
 import {
+  autoPromoteEligibleEscrowSafe,
   createLedgerReversalRequest,
   createMarginSafeFlashCampaign,
   executeCustomerRefundWorkflow,
+  getLockedEscrowDiagnostics,
   getPhase7WorkspaceOverview,
   promoteMaturedEscrowEntriesBatch,
   recordAdminConsignmentIntake,
@@ -262,12 +264,16 @@ async function handleGET(req: NextRequest) {
     remittanceLedger: isSuperAdmin ? p4b.courierRemittanceLedger : [],
     courierClaims: isSuperAdmin ? p4b.courierClaims : [],
     vendorEscrow: ctx && isSuperAdmin
-      ? getVendorEscrowOverviewForActor(ctx)
+      ? {
+          ...getVendorEscrowOverviewForActor(ctx),
+          lockedEscrowDiagnostics: getLockedEscrowDiagnostics(),
+        }
       : {
           vendors: [],
           ledgerEntries: [],
           payoutRequests: [],
           returnResolutions: [],
+          lockedEscrowDiagnostics: null,
         },
     // Phase 4C Data
     product360: ctx && isSuperAdmin ? computeProduct360List(ctx) : [],
@@ -1184,6 +1190,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
   z.object({
     operation: z.literal('promote_matured_escrow'),
     forcePromoteAllLocked: z.boolean().optional(),
+    vendorId: z.string().trim().min(1).max(64).optional(),
   }),
   z.object({
     operation: z.literal('release_order_escrow_early'),
@@ -1191,6 +1198,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
       vendorId: z.string().trim().min(1).max(64),
       orderNo: z.string().trim().min(1).max(80),
       expectedAmountPoisha: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+      releaseAmountPoisha: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
       reasonBn: z.string().trim().min(10).max(400),
       totpCode: z.string().regex(/^\d{6}$/).optional(),
     }).strict(),
@@ -1843,11 +1851,17 @@ async function handlePOST(req: NextRequest) {
 
     if (payload.operation === 'order_grid_action') {
       const res = executeOrderGridAction(ctx, payload);
+      if (payload.actionType === 'update_status' && payload.newStatus === 'delivered') {
+        autoPromoteEligibleEscrowSafe({ trigger: 'order_delivered' });
+      }
       return NextResponse.json(res);
     }
 
     if (payload.operation === 'update_full_order') {
       const res = updateFullOrderDetails(ctx, payload);
+      if (res.success && payload.status === 'delivered') {
+        autoPromoteEligibleEscrowSafe({ trigger: 'order_delivered', orderNo: payload.orderNo });
+      }
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }
 
@@ -2315,8 +2329,23 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json(res, { status: res.success ? 201 : 400 });
     }
 
+    if (payload.operation === 'promote_matured_escrow') {
+      const res = promoteMaturedEscrowEntriesBatch(
+        ctx,
+        Boolean(payload.forcePromoteAllLocked),
+        undefined,
+        { vendorId: payload.vendorId, triggerSource: 'admin_manual' }
+      );
+      return NextResponse.json(res, { status: res.success ? 200 : 400 });
+    }
+
     if (payload.operation === 'release_order_escrow_early') {
-      const res = promoteMaturedEscrowEntriesBatch(ctx, false, payload.earlyRelease);
+      const res = promoteMaturedEscrowEntriesBatch(
+        ctx,
+        false,
+        payload.earlyRelease,
+        { triggerSource: 'admin_manual' }
+      );
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }
 
@@ -2771,9 +2800,16 @@ async function handlePOST(req: NextRequest) {
 
     if (payload.operation === 'record_manual_courier_remittance') {
       const res = recordManualCourierRemittance(ctx, payload);
+      const autoEscrow = res.success
+        ? autoPromoteEligibleEscrowSafe({
+            trigger: 'remittance',
+            orderNo: payload.orderNo?.trim() || undefined,
+          })
+        : null;
       return NextResponse.json(
         {
           ...res,
+          autoEscrowPromoted: autoEscrow,
           courierAccountsSummary: res.success ? computeManualCourierAccountsSummary() : undefined,
         },
         { status: res.success ? 201 : 400 }

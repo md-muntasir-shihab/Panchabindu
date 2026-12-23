@@ -382,6 +382,7 @@ test('10. Unauthenticated Endpoints: protected admin, vendor, diagnostics, accou
     ['GET', '/api/cron/owner-notifications'],
     ['GET', '/api/cron/courier-status'],
     ['GET', '/api/cron/analytics-maintenance'],
+    ['GET', '/api/cron/escrow-maturity'],
     ['POST', '/api/cron/owner-notification-incidents'],
   ];
   for (const [method, endpoint] of endpoints) {

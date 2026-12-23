@@ -8,9 +8,14 @@ import test from 'node:test';
 import { adminRequest, createStaffSession, loginAdmin, readWorkspace, startDisposableServer } from './admin-test-helpers.mjs';
 
 const FIXTURE_VENDOR_PASSWORD = 'VendorAudit#2026!Secret99';
+const FIXTURE_CRON_SECRET = 'EscrowMaturityCron#TestSecret2026';
 let server;
 test.before(async () => {
-  server = await startDisposableServer({ label: 'admin-payouts-api', vendorPassword: FIXTURE_VENDOR_PASSWORD });
+  server = await startDisposableServer({
+    label: 'admin-payouts-api',
+    vendorPassword: FIXTURE_VENDOR_PASSWORD,
+    cronSecret: FIXTURE_CRON_SECRET,
+  });
 });
 test.after(async () => { await server?.stop(); });
 const PAYOUTS = '/api/admin/vendor-payouts';
@@ -62,7 +67,8 @@ test('scoped early release requires collection and preserves cash until external
       expectedAmountPoisha: earning.amountPoisha, reasonBn: 'Verified vendor request from support' },
   };
   assert.equal((await workspace(release, staff)).status, 403);
-  assert.equal((await workspace({ operation: 'promote_matured_escrow', forcePromoteAllLocked: true })).status, 403);
+  assert.equal((await workspace({ operation: 'promote_matured_escrow', forcePromoteAllLocked: true }, staff)).status, 403);
+  assert.equal((await workspace({ operation: 'promote_matured_escrow', forcePromoteAllLocked: true })).status, 400);
   assert.equal((await workspace(release, session, { csrf: false })).status, 403);
   assert.equal((await workspace(release)).status, 400, 'partial remittance is not enough');
   const remainder = await workspace({ ...remit, settlementRef: 'VENDOR-ESCROW-TEST-2', expectedCodPoisha: 0, courierFeeDeductedPoisha: 0, remittedAmountPoisha: 8000 });
@@ -600,3 +606,75 @@ test('concurrent requests cannot reserve the same funds twice', async () => {
   assert.equal(rollupOf(after, vendor.vendorId).balance.withdrawablePoisha, before - amount);
   assert.equal(after.rows.filter((row) => row.payoutId === accepted.payoutId).length, 1);
 });
+
+test('escrow maturity cron route enforces CRON_SECRET and workspace promote_matured_escrow + enriched history work end-to-end', async () => {
+  const anonRes = await fetch(`${server.baseUrl}/api/cron/escrow-maturity`);
+  assert.equal(anonRes.status, 401);
+
+  const wrongRes = await fetch(`${server.baseUrl}/api/cron/escrow-maturity`, {
+    headers: { Authorization: 'Bearer wrong-secret-value' },
+  });
+  assert.equal(wrongRes.status, 401);
+
+  const okRes = await fetch(`${server.baseUrl}/api/cron/escrow-maturity`, {
+    headers: { Authorization: `Bearer ${FIXTURE_CRON_SECRET}` },
+  });
+  assert.equal(okRes.status, 200);
+  const okBody = await okRes.json();
+  assert.equal(okBody.success, true);
+  assert.equal(typeof okBody.promotedCount, 'number');
+  assert.equal(typeof okBody.totalPromotedPoisha, 'number');
+
+  const session = await loginAdmin(server.baseUrl);
+  const staff = await createStaffSession(server.baseUrl, session);
+  const vendorId = '00000000-0000-4000-8000-000000000901';
+
+  // Non-super-admin cannot trigger promote_matured_escrow
+  const staffPromote = await adminRequest(server.baseUrl, staff, 'POST', WORKSPACE, {
+    operation: 'promote_matured_escrow',
+    vendorId,
+  });
+  assert.equal(staffPromote.status, 403);
+
+  // Super admin can trigger vendor-scoped promote_matured_escrow
+  const adminPromote = await adminRequest(server.baseUrl, session, 'POST', WORKSPACE, {
+    operation: 'promote_matured_escrow',
+    vendorId,
+  });
+  assert.equal(adminPromote.status, 200, adminPromote.text);
+  assert.equal(adminPromote.json.success, true);
+
+  // Workspace exposes lockedEscrowDiagnostics summary
+  const ws = await readWorkspace(server.baseUrl, session);
+  assert.ok(ws.vendorEscrow.lockedEscrowDiagnostics);
+  assert.equal(typeof ws.vendorEscrow.lockedEscrowDiagnostics.totalLockedOrders, 'number');
+
+  // Enriched A-to-Z history includes remittance category, orderNo, orderContext, financialContext, and no PII leakage
+  const remitHistory = await adminRequest(
+    server.baseUrl,
+    session,
+    'GET',
+    '/api/admin/vendors?history=1&category=remittance'
+  );
+  assert.equal(remitHistory.status, 200, remitHistory.text);
+  assert.equal(remitHistory.json.success, true);
+  assert.ok(remitHistory.json.entries.length >= 1, 'remittance events should appear in history');
+  const remitRow = remitHistory.json.entries[0];
+  assert.equal(remitRow.orderNo, 'ORD-261106-0001');
+  assert.ok(remitRow.orderContext, 'orderContext should be attached for clickable order history');
+  assert.equal('customerPhone' in remitRow.orderContext, false);
+  assert.equal('streetAddress' in remitRow.orderContext, false);
+
+  const escrowHistory = await adminRequest(
+    server.baseUrl,
+    session,
+    'GET',
+    `/api/admin/vendors?history=1&category=escrow&vendorId=${encodeURIComponent(vendorId)}`
+  );
+  assert.equal(escrowHistory.status, 200, escrowHistory.text);
+  assert.ok(
+    escrowHistory.json.entries.some((entry) => entry.action === 'VENDOR_ESCROW_EARLY_RELEASE' && entry.orderNo === 'ORD-261106-0001'),
+    'escrow unlock audit must carry clickable orderNo in history'
+  );
+});
+

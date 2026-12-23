@@ -334,6 +334,40 @@ export interface AdminVendorCommissionHistoryDTO extends VendorCommissionHistory
   globalDefaultCommissionBp: number;
 }
 
+export interface VendorLockedEscrowItemDTO {
+  orderNo: string;
+  originalLockedPoisha: number;
+  alreadyUnlockedPoisha: number;
+  remainingLockedPoisha: number;
+  deliveredAt: string | null;
+  maturesAt: string | null;
+  remainingMs: number;
+  remainingDays: number;
+  isPastMaturity: boolean;
+  requiresRemittance: boolean;
+  collectionStatus: 'cod_remitted' | 'cod_awaiting_remittance' | 'prepaid_verified' | 'prepaid_unverified';
+  status: 'ready_to_release' | 'in_hold_countdown' | 'awaiting_remittance' | 'blocked';
+  blockerCode: string | null;
+  blockerBn: string | null;
+  blockerEn: string | null;
+  courierProvider: string | null;
+}
+
+export interface VendorLockedEscrowDiagnosticsDTO {
+  totalLockedOrders: number;
+  readyCount: number;
+  readyAmountPoisha: number;
+  countdownCount: number;
+  countdownAmountPoisha: number;
+  awaitingRemittanceCount: number;
+  awaitingRemittanceAmountPoisha: number;
+  blockedCount: number;
+  blockedAmountPoisha: number;
+  overdueAwaitingRemittanceCount: number;
+  overdueAwaitingRemittanceAmountPoisha: number;
+  items: VendorLockedEscrowItemDTO[];
+}
+
 export interface VendorWorkspaceDTO {
   profile: VendorProfileDTO;
   capabilities: VendorCapabilityFlags;
@@ -349,6 +383,7 @@ export interface VendorWorkspaceDTO {
     totalPaidPoisha: number;
     totalOwedPoisha: number;
   };
+  lockedEscrowDiagnostics?: VendorLockedEscrowDiagnosticsDTO;
   counters: {
     activeProducts: number;
     draftProducts: number;

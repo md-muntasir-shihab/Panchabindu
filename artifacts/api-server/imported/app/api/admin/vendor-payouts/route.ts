@@ -126,7 +126,7 @@ async function handlePOST(req: NextRequest) {
   if (!csrfCheck.ok) {
     return NextResponse.json({ success: false, errorBn: csrfCheck.errorBn }, { status: 403 });
   }
-  if (!checkRateLimit(`admin-vendor-payouts:${auth.actor.userId}`, 40, 60_000).allowed) {
+  if (!checkRateLimit(`admin-vendor-payouts:${auth.actor.userId}`, 60, 60_000).allowed) {
     return NextResponse.json({ success: false, errorBn: 'অতিরিক্ত অনুরোধ। কিছুক্ষণ পর চেষ্টা করুন।' }, { status: 429 });
   }
 

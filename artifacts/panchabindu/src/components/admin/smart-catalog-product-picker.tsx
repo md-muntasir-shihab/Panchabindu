@@ -7,6 +7,17 @@ import { productImageFallback } from '@/lib/storefront/product-image';
 import { resolveProductVariantImage } from '@/lib/admin/smart-order-cart';
 import type { CategoryRecord, InternalProductRecord } from '@/lib/db/repository';
 
+export interface SmartCatalogPickerVariant {
+  variantId: string;
+  titleBn?: string;
+  titleEn?: string;
+  publicSku?: string;
+  salePricePoisha?: number;
+  stockAvailable?: number;
+  weightGrams?: number;
+  imageUrl?: string | null;
+}
+
 export interface SmartCatalogPickerProduct {
   productId?: string;
   id?: string;
@@ -15,16 +26,7 @@ export interface SmartCatalogPickerProduct {
   nameBn?: string;
   nameEn?: string;
   images?: string[] | null;
-  variants?: Array<{
-    variantId: string;
-    titleBn?: string;
-    titleEn?: string;
-    publicSku?: string;
-    salePricePoisha?: number;
-    stockAvailable?: number;
-    weightGrams?: number;
-    imageUrl?: string | null;
-  }>;
+  variants?: SmartCatalogPickerVariant[];
 }
 
 export interface SmartCatalogProductPickerProps {
@@ -33,12 +35,12 @@ export interface SmartCatalogProductPickerProps {
   categories?: CategoryRecord[];
   /** Map of variantId -> currently selected quantity in cart/order */
   selectedQuantities: Record<string, number>;
-  /** Called when adding 1 unit of a variant (or incrementing from catalog row) */
+  /** Called when adding 1 unit of a variant */
   onAddVariant: (productId: string, variantId: string, stockAvailable: number) => void;
-  /** Optional inline decrement/remove when variant is already selected */
+  /** Optional inline quantity update when active variant is already selected */
   onChangeQuantity?: (variantId: string, nextQuantity: number, stockAvailable: number) => void;
   onRemoveVariant?: (variantId: string) => void;
-  /** Compact layout for Order Details drawer vs full catalog grid for Smart Order Entry */
+  /** Compact layout for Order Details drawer vs full catalog list for Smart Order Entry */
   compact?: boolean;
   /** Allow selecting out-of-stock variants (disabled by default for stock safety) */
   allowOutOfStock?: boolean;
@@ -54,6 +56,16 @@ function formatWeightCompact(grams: number | undefined, locale: 'bn' | 'en'): st
   return locale === 'bn' ? `${g} গ্রাম` : `${g} g`;
 }
 
+function getEffectiveStock(v: SmartCatalogPickerVariant): number {
+  return typeof v.stockAvailable === 'number' ? Math.max(0, v.stockAvailable) : 99;
+}
+
+/**
+ * Minimalist grouped-by-product visual catalog picker.
+ * Renders ONE card per product with clickable inline variant chips directly under the
+ * product name so selecting a variant immediately live-updates the photo, SKU, price,
+ * weight, stock, and +/- add controls without duplicating product cards.
+ */
 export function SmartCatalogProductPicker({
   locale,
   products,
@@ -70,6 +82,8 @@ export function SmartCatalogProductPicker({
   const [search, setSearch] = React.useState('');
   const [categoryFilter, setCategoryFilter] = React.useState<string>('all');
   const [inStockOnly, setInStockOnly] = React.useState<boolean>(!allowOutOfStock);
+  /** Per-product active variant selection: productKey -> variantId */
+  const [activeVariantByProduct, setActiveVariantByProduct] = React.useState<Record<string, string>>({});
 
   const categoryNameMap = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -92,56 +106,78 @@ export function SmartCatalogProductPicker({
     return Array.from(set);
   }, [activeProducts]);
 
-  const flatRows = React.useMemo(() => {
+  interface GroupedProductRow {
+    productKey: string;
+    productId: string;
+    product: InternalProductRecord | SmartCatalogPickerProduct;
+    productName: string;
+    categoryName: string;
+    variants: SmartCatalogPickerVariant[];
+    matchedVariantId?: string;
+    totalStock: number;
+  }
+
+  const groupedProducts = React.useMemo<GroupedProductRow[]>(() => {
     const q = search.trim().toLowerCase();
-    return activeProducts.flatMap((product) => {
-      const productId = product.productId ?? (product as SmartCatalogPickerProduct).id ?? '';
-      if (!productId) return [];
-      if (categoryFilter !== 'all' && product.categoryId !== categoryFilter) return [];
+    const out: GroupedProductRow[] = [];
 
-      return (product.variants ?? []).flatMap((variant) => {
-        const stockAvailable = Math.max(0, Math.floor(variant.stockAvailable ?? 0));
-        const inCartQty = selectedQuantities[variant.variantId] ?? 0;
-        if (inStockOnly && stockAvailable <= 0 && inCartQty <= 0) return [];
+    for (const prod of activeProducts) {
+      const productId =
+        ('productId' in prod && prod.productId) ||
+        ('id' in prod && typeof prod.id === 'string' ? prod.id : '') ||
+        '';
+      if (!productId) continue;
+      if (categoryFilter !== 'all' && prod.categoryId !== categoryFilter) continue;
 
-        if (q) {
-          const haystack = [
-            product.nameBn ?? '',
-            product.nameEn ?? '',
-            variant.titleBn ?? '',
-            variant.titleEn ?? '',
-            variant.publicSku ?? '',
-            product.categoryId ? (categoryNameMap.get(product.categoryId) ?? '') : '',
-          ]
-            .join(' ')
-            .toLowerCase();
-          if (!haystack.includes(q)) return [];
+      const allVariants = (prod.variants ?? []).filter((v) => Boolean(v.variantId));
+      if (allVariants.length === 0) continue;
+
+      const totalStock = allVariants.reduce((sum, v) => sum + getEffectiveStock(v), 0);
+      if (inStockOnly && totalStock <= 0) continue;
+
+      const categoryName = prod.categoryId ? (categoryNameMap.get(prod.categoryId) ?? '') : '';
+      const productName = (bn ? prod.nameBn : prod.nameEn) || prod.nameBn || prod.nameEn || 'পণ্য';
+
+      let matchedVariantId: string | undefined;
+      if (q) {
+        const productHaystack = `${prod.nameBn ?? ''} ${prod.nameEn ?? ''} ${categoryName}`.toLowerCase();
+        const directProductMatch = productHaystack.includes(q);
+        const variantMatch = allVariants.find((v) =>
+          `${v.titleBn ?? ''} ${v.titleEn ?? ''} ${v.publicSku ?? ''}`
+            .toLowerCase()
+            .includes(q),
+        );
+        if (!directProductMatch && !variantMatch) continue;
+        if (variantMatch && !directProductMatch) {
+          matchedVariantId = variantMatch.variantId;
         }
+      }
 
-        return [
-          {
-            productId,
-            product,
-            variant,
-            stockAvailable,
-            inCartQty,
-            imageSrc: resolveProductVariantImage(product, variant),
-          },
-        ];
+      out.push({
+        productKey: productId,
+        productId,
+        product: prod,
+        productName,
+        categoryName,
+        variants: allVariants,
+        matchedVariantId,
+        totalStock,
       });
-    });
-  }, [activeProducts, categoryFilter, inStockOnly, search, selectedQuantities, categoryNameMap]);
+    }
 
-  const selectedCount = React.useMemo(
-    () => Object.values(selectedQuantities).filter((qty) => qty > 0).length,
+    return out;
+  }, [activeProducts, categoryFilter, inStockOnly, search, categoryNameMap, bn]);
+
+  const totalSelectedUnits = React.useMemo(
+    () => Object.values(selectedQuantities).reduce((sum, n) => sum + (n > 0 ? n : 0), 0),
     [selectedQuantities],
   );
 
   return (
-    <div className="space-y-3 rounded-xl border border-border bg-surface/40 p-3">
-      {/* Search + Stock Toggle */}
+    <div className="space-y-3">
+      {/* Search + In-Stock Filter Row */}
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
+        <div className="relative flex-1 min-w-0">
           <Search
             className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
             aria-hidden="true"
@@ -175,35 +211,32 @@ export function SmartCatalogProductPicker({
           type="button"
           onClick={() => setInStockOnly((v) => !v)}
           aria-pressed={inStockOnly}
-          className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors cursor-pointer ${
+          className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
             inStockOnly
-              ? 'border-[#0c3527]/30 bg-emerald-50/80 text-[#0c3527] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300'
+              ? 'border-[#0c3527]/30 bg-emerald-50 text-[#0c3527] dark:border-emerald-700/60 dark:bg-emerald-950/50 dark:text-emerald-300'
               : 'border-border bg-bg text-muted hover:text-ink'
           }`}
         >
-          <Check
-            className={`h-3.5 w-3.5 ${inStockOnly ? 'opacity-100' : 'opacity-30'}`}
-            aria-hidden="true"
-          />
+          {inStockOnly && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
           <span>{bn ? 'শুধু স্টকে আছে' : 'In stock only'}</span>
         </button>
       </div>
 
-      {/* Category Filter Strip (only shown when multiple categories exist) */}
-      {!compact && availableCategoryIds.length > 1 && (
+      {/* Category Filter Bar (Interactive Buttons) */}
+      {availableCategoryIds.length > 1 && (
         <div
-          className="flex items-center gap-1.5 overflow-x-auto pb-1"
+          className="flex items-center gap-1.5 overflow-x-auto pb-0.5"
           role="group"
-          aria-label={bn ? 'ক্যাটাগরি ফিল্টার' : 'Category filter'}
+          aria-label={bn ? 'ক্যাটাগরি ফিল্টার' : 'Filter by category'}
         >
           <button
             type="button"
             onClick={() => setCategoryFilter('all')}
             aria-pressed={categoryFilter === 'all'}
-            className={`shrink-0 min-h-[34px] rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${
               categoryFilter === 'all'
-                ? 'bg-[#0c3527] text-white dark:bg-emerald-700'
-                : 'bg-bg border border-border text-muted hover:text-ink'
+                ? 'border-[#0c3527] bg-[#0c3527] text-white dark:border-emerald-600 dark:bg-emerald-700'
+                : 'border-border bg-bg text-muted hover:border-ink/30 hover:text-ink'
             }`}
           >
             {bn ? 'সব পণ্য' : 'All'}
@@ -218,10 +251,10 @@ export function SmartCatalogProductPicker({
                 type="button"
                 onClick={() => setCategoryFilter(catId)}
                 aria-pressed={active}
-                className={`shrink-0 min-h-[34px] rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer ${
+                className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#0c3527] text-white dark:bg-emerald-700'
-                    : 'bg-bg border border-border text-muted hover:text-ink'
+                    ? 'border-[#0c3527] bg-[#0c3527] text-white dark:border-emerald-600 dark:bg-emerald-700'
+                    : 'border-border bg-bg text-muted hover:border-ink/30 hover:text-ink'
                 }`}
               >
                 {label}
@@ -231,174 +264,288 @@ export function SmartCatalogProductPicker({
         </div>
       )}
 
-      {/* Visual Product & Variant List with Real Thumbnails */}
-      {flatRows.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-border bg-bg/70 py-6 px-4 text-center text-xs text-muted">
+      {/* Unboxed Result Summary Line */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted tabular-nums">
+        <span>
+          {bn
+            ? `${groupedProducts.length}টি পণ্য · নামের নিচে ভ্যারিয়েন্ট বেছে ১ ক্লিকে যোগ করুন`
+            : `${groupedProducts.length} products · pick a variant below each name to add`}
+        </span>
+        {totalSelectedUnits > 0 && (
+          <span className="font-mono font-semibold text-[#0c3527] dark:text-emerald-300">
+            {bn ? `নির্বাচিত: ${totalSelectedUnits} টি` : `Selected: ${totalSelectedUnits} units`}
+          </span>
+        )}
+      </div>
+
+      {/* Grouped Product List (1 card per product with inline clickable variant chips) */}
+      {groupedProducts.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border bg-surface/40 px-4 py-8 text-center text-xs text-muted">
           <Package className="mx-auto mb-1.5 h-5 w-5 opacity-60" aria-hidden="true" />
           <p className="font-medium text-ink">
-            {bn ? 'এই শর্তে কোনো পণ্য পাওয়া যায়নি।' : 'No matching catalog products found.'}
+            {bn ? 'এই খোঁজায় কোনো পণ্য পাওয়া যায়নি।' : 'No matching catalog products found.'}
           </p>
+          {(search || categoryFilter !== 'all' || inStockOnly) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setCategoryFilter('all');
+                setInStockOnly(false);
+              }}
+              className="mt-2 inline-flex min-h-[36px] items-center rounded-lg border border-border bg-bg px-3 text-xs font-semibold text-ink hover:bg-surface cursor-pointer"
+            >
+              {bn ? 'সব ফিল্টার রিসেট করুন' : 'Reset filters'}
+            </button>
+          )}
         </div>
       ) : (
         <div
-          className={`overflow-y-auto pr-1 ${
-            compact
-              ? 'max-h-[240px] space-y-1.5'
-              : 'max-h-[340px] grid grid-cols-1 sm:grid-cols-2 gap-2'
+          className={`space-y-2.5 overflow-y-auto pr-1 ${
+            compact ? 'max-h-[300px]' : 'max-h-[420px]'
           }`}
         >
-          {flatRows.map(({ productId, product, variant, stockAvailable, inCartQty, imageSrc }) => {
-            const name = bn ? (product.nameBn || product.nameEn || '') : (product.nameEn || product.nameBn || '');
-            const varTitle = bn
-              ? (variant.titleBn || variant.titleEn || '')
-              : (variant.titleEn || variant.titleBn || '');
-            const outOfStock = stockAvailable <= 0 && !allowOutOfStock;
-            const isSelected = inCartQty > 0;
-            const maxAddable = allowOutOfStock ? 100 : Math.min(100, stockAvailable);
+          {groupedProducts.map((group) => {
+            const explicitVarId = activeVariantByProduct[group.productKey];
+            const fallbackVar =
+              group.variants.find((v) => v.variantId === group.matchedVariantId) ??
+              group.variants.find((v) => (selectedQuantities[v.variantId] ?? 0) > 0) ??
+              group.variants.find((v) => getEffectiveStock(v) > 0) ??
+              group.variants[0];
+            const activeVariant =
+              group.variants.find((v) => v.variantId === explicitVarId) ?? fallbackVar;
+
+            const activeStock = getEffectiveStock(activeVariant);
+            const activeOutOfStock = !allowOutOfStock && activeStock <= 0;
+            const activeSelectedQty = selectedQuantities[activeVariant.variantId] ?? 0;
+            const productTotalSelectedQty = group.variants.reduce(
+              (sum, v) => sum + (selectedQuantities[v.variantId] ?? 0),
+              0,
+            );
+            const maxQty = Math.min(100, Math.max(1, activeStock));
+            const activeThumb = resolveProductVariantImage(group.product, activeVariant);
+            const activePricePoisha = activeVariant.salePricePoisha ?? 0;
+            const activeVariantLabel =
+              (bn ? activeVariant.titleBn : activeVariant.titleEn) ||
+              activeVariant.titleBn ||
+              activeVariant.titleEn ||
+              'Default';
 
             return (
               <div
-                key={variant.variantId}
-                className={`flex items-center gap-2.5 rounded-xl border p-2 transition-colors ${
-                  isSelected
-                    ? 'border-[#0c3527]/40 bg-emerald-50/60 dark:border-emerald-600/60 dark:bg-emerald-950/35'
-                    : outOfStock
-                      ? 'border-border/70 bg-bg/50 opacity-60'
-                      : 'border-border bg-bg hover:border-[#0c3527]/35 dark:hover:border-emerald-700/60'
-                }`}
+                key={group.productKey}
+                className={`rounded-xl border transition-colors ${
+                  productTotalSelectedQty > 0
+                    ? 'border-[#0c3527]/40 bg-emerald-50/35 dark:border-emerald-500/45 dark:bg-emerald-950/20'
+                    : 'border-border bg-bg hover:border-emerald-800/30 hover:bg-surface/40'
+                } ${compact ? 'p-2.5' : 'p-3'}`}
               >
-                <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-border bg-surface">
-                  <img
-                    src={imageSrc}
-                    onError={productImageFallback}
-                    alt={name}
-                    referrerPolicy="no-referrer"
-                    loading="lazy"
-                    className="h-full w-full object-cover"
-                  />
-                  {isSelected && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute right-0.5 top-0.5 grid h-4 w-4 place-items-center rounded-full bg-[#0c3527] text-white shadow-xs"
-                    >
-                      <Check className="h-2.5 w-2.5" />
-                    </span>
-                  )}
-                </div>
-
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-bold text-ink leading-tight">{name}</p>
-                  <p className="truncate text-[11px] text-muted leading-tight mt-0.5">
-                    {varTitle}
-                    {variant.publicSku ? ` · ${variant.publicSku}` : ''}
-                  </p>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] tabular-nums">
-                    <span className="font-mono font-bold text-[#0c3527] dark:text-emerald-300">
-                      {formatPoishaToBdt(variant.salePricePoisha ?? 0, locale)}
-                    </span>
-                    <span aria-hidden="true" className="text-muted/60">·</span>
-                    <span
-                      className={`font-semibold ${
-                        stockAvailable > 5
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : stockAvailable > 0
-                            ? 'text-amber-700 dark:text-amber-300'
-                            : 'text-rose-700 dark:text-rose-400'
-                      }`}
-                    >
-                      {stockAvailable > 0
-                        ? (bn ? `স্টক ${stockAvailable}` : `Stock ${stockAvailable}`)
-                        : (bn ? 'স্টক নেই' : 'Out of stock')}
-                    </span>
-                    {!compact && (
-                      <>
-                        <span aria-hidden="true" className="text-muted/60">·</span>
-                        <span className="text-muted">
-                          {formatWeightCompact(variant.weightGrams, locale)}
-                        </span>
-                      </>
+                <div className="flex items-start gap-3">
+                  {/* Live Variant/Product Photo */}
+                  <div
+                    className={`relative shrink-0 overflow-hidden rounded-lg border border-border/80 bg-surface ${
+                      compact ? 'h-12 w-12' : 'h-14 w-14'
+                    }`}
+                  >
+                    <img
+                      src={activeThumb}
+                      alt={`${group.productName} — ${activeVariantLabel}`}
+                      onError={productImageFallback}
+                      referrerPolicy="no-referrer"
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                    {productTotalSelectedQty > 0 && (
+                      <span className="absolute right-0.5 top-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-md bg-[#0c3527] px-1 font-mono text-[10px] font-bold text-white shadow-sm">
+                        {productTotalSelectedQty}
+                      </span>
                     )}
                   </div>
-                </div>
 
-                {/* Action: Add or Inline Stepper */}
-                <div className="shrink-0">
-                  {isSelected && onChangeQuantity ? (
-                    <div className="inline-flex items-center rounded-lg border border-[#0c3527]/30 bg-bg p-0.5 dark:border-emerald-700/60">
-                      <button
-                        type="button"
-                        aria-label={bn ? `${name} কমান` : `Decrease ${name}`}
-                        onClick={() => {
-                          if (inCartQty <= 1 && onRemoveVariant) {
-                            onRemoveVariant(variant.variantId);
-                          } else if (inCartQty > 1) {
-                            onChangeQuantity(variant.variantId, inCartQty - 1, maxAddable);
-                          }
-                        }}
-                        className="grid h-8 w-8 place-items-center rounded-md text-ink hover:bg-emerald-50 hover:text-[#0c3527] dark:hover:bg-emerald-950/60 cursor-pointer"
-                      >
-                        <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                      <span className="w-6 text-center font-mono text-xs font-bold text-[#0c3527] dark:text-emerald-300 tabular-nums">
-                        {inCartQty}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label={bn ? `${name} বাড়ান` : `Increase ${name}`}
-                        disabled={inCartQty >= maxAddable}
-                        onClick={() =>
-                          onChangeQuantity(
-                            variant.variantId,
-                            Math.min(maxAddable, inCartQty + 1),
-                            maxAddable,
-                          )
-                        }
-                        className="grid h-8 w-8 place-items-center rounded-md text-ink hover:bg-emerald-50 hover:text-[#0c3527] dark:hover:bg-emerald-950/60 disabled:opacity-40 cursor-pointer"
-                      >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
+                  {/* Product Title + Inline Clickable Variant Chips + Live Metadata */}
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs sm:text-sm font-bold text-ink leading-snug">
+                          {group.productName}
+                        </p>
+                        {/* Clean Unboxed Metadata Row (Zero-Pill) */}
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted tabular-nums">
+                          {group.categoryName && (
+                            <>
+                              <span>{group.categoryName}</span>
+                              <span aria-hidden="true">·</span>
+                            </>
+                          )}
+                          <span className="font-mono font-bold text-[#0c3527] dark:text-emerald-300">
+                            {formatPoishaToBdt(activePricePoisha, locale)}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span
+                            className={
+                              activeOutOfStock
+                                ? 'font-semibold text-rose-700 dark:text-rose-400'
+                                : activeStock <= 5
+                                  ? 'font-semibold text-amber-700 dark:text-amber-400'
+                                  : ''
+                            }
+                          >
+                            {activeOutOfStock
+                              ? (bn ? 'স্টক নেই' : 'Out of stock')
+                              : `${bn ? 'স্টক' : 'Stock'} ${activeStock}`}
+                          </span>
+                          {!compact && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>{formatWeightCompact(activeVariant.weightGrams, locale)}</span>
+                            </>
+                          )}
+                          {activeVariant.publicSku && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono">{activeVariant.publicSku}</span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Right Action: + Add or Inline Stepper for Active Variant */}
+                      <div className="shrink-0">
+                        {activeSelectedQty > 0 && onChangeQuantity ? (
+                          <div className="inline-flex items-center gap-0.5 rounded-lg border border-[#0c3527]/30 bg-bg p-0.5 dark:border-emerald-700/60">
+                            <button
+                              type="button"
+                              aria-label={
+                                bn
+                                  ? `${group.productName} (${activeVariantLabel}) কমান`
+                                  : `Decrease ${group.productName} (${activeVariantLabel})`
+                              }
+                              onClick={() => {
+                                if (activeSelectedQty <= 1 && onRemoveVariant) {
+                                  onRemoveVariant(activeVariant.variantId);
+                                } else {
+                                  onChangeQuantity(
+                                    activeVariant.variantId,
+                                    Math.max(1, activeSelectedQty - 1),
+                                    activeStock,
+                                  );
+                                }
+                              }}
+                              className="grid min-h-[36px] min-w-[36px] place-items-center rounded-md text-ink hover:bg-emerald-50 hover:text-[#0c3527] dark:hover:bg-emerald-950/60 cursor-pointer"
+                            >
+                              <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <span className="min-w-[24px] text-center font-mono text-xs font-bold text-[#0c3527] dark:text-emerald-300 tabular-nums">
+                              {activeSelectedQty}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={!allowOutOfStock && activeSelectedQty >= maxQty}
+                              aria-label={
+                                bn
+                                  ? `${group.productName} (${activeVariantLabel}) বাড়ান`
+                                  : `Increase ${group.productName} (${activeVariantLabel})`
+                              }
+                              onClick={() =>
+                                onAddVariant(group.productId, activeVariant.variantId, activeStock)
+                              }
+                              className="grid min-h-[36px] min-w-[36px] place-items-center rounded-md text-ink hover:bg-emerald-50 hover:text-[#0c3527] dark:hover:bg-emerald-950/60 disabled:opacity-40 cursor-pointer"
+                            >
+                              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={activeOutOfStock}
+                            onClick={() =>
+                              onAddVariant(group.productId, activeVariant.variantId, activeStock)
+                            }
+                            aria-label={
+                              bn
+                                ? `${group.productName} (${activeVariantLabel}) যোগ করুন`
+                                : `Add ${group.productName} (${activeVariantLabel})`
+                            }
+                            className={`inline-flex min-h-[38px] items-center gap-1 rounded-lg px-3 text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 ${
+                              activeSelectedQty > 0
+                                ? 'bg-[#0c3527] text-white hover:bg-[#124835] dark:bg-emerald-700 dark:hover:bg-emerald-600'
+                                : 'border border-[#0c3527]/30 bg-bg text-[#0c3527] hover:bg-[#0c3527] hover:text-white dark:border-emerald-700/60 dark:text-emerald-300 dark:hover:bg-emerald-700 dark:hover:text-white'
+                            }`}
+                          >
+                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>
+                              {activeSelectedQty > 0
+                                ? (bn ? `আরো (+${activeSelectedQty})` : `Add (${activeSelectedQty})`)
+                                : (bn ? 'যোগ করুন' : 'Add')}
+                            </span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={outOfStock}
-                      onClick={() => onAddVariant(productId, variant.variantId, stockAvailable)}
-                      className={`inline-flex min-h-[38px] items-center gap-1 rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 ${
-                        isSelected
-                          ? 'border border-[#0c3527]/30 bg-bg text-[#0c3527] hover:bg-emerald-50 dark:border-emerald-600/60 dark:text-emerald-300'
-                          : 'bg-[#0c3527] text-white hover:bg-[#144d39] dark:bg-emerald-700 dark:hover:bg-emerald-600'
-                      }`}
-                    >
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>
-                        {isSelected
-                          ? (bn ? `আরো (${inCartQty})` : `Add (${inCartQty})`)
-                          : (bn ? 'যোগ' : 'Add')}
-                      </span>
-                    </button>
-                  )}
+
+                    {/* Inline Clickable Variant Chips Directly Below Product Name */}
+                    {group.variants.length > 1 ? (
+                      <div
+                        className="flex flex-wrap items-center gap-1.5 pt-0.5"
+                        role="group"
+                        aria-label={
+                          bn
+                            ? `${group.productName} ভ্যারিয়েন্ট নির্বাচন`
+                            : `Select ${group.productName} variant`
+                        }
+                      >
+                        {group.variants.map((v) => {
+                          const vStock = getEffectiveStock(v);
+                          const vOutOfStock = !allowOutOfStock && vStock <= 0;
+                          const isActive = v.variantId === activeVariant.variantId;
+                          const vQty = selectedQuantities[v.variantId] ?? 0;
+                          const vLabel =
+                            (bn ? v.titleBn : v.titleEn) || v.titleBn || v.titleEn || 'Default';
+                          return (
+                            <button
+                              key={v.variantId}
+                              type="button"
+                              onClick={() =>
+                                setActiveVariantByProduct((prev) => ({
+                                  ...prev,
+                                  [group.productKey]: v.variantId,
+                                }))
+                              }
+                              aria-pressed={isActive}
+                              className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                                isActive
+                                  ? 'border-[#0c3527] bg-[#0c3527] text-white dark:border-emerald-500 dark:bg-emerald-700'
+                                  : vOutOfStock
+                                    ? 'border-dashed border-border/80 bg-surface/40 text-muted/70 line-through hover:text-muted'
+                                    : vQty > 0
+                                      ? 'border-emerald-700/40 bg-emerald-50/80 text-[#0c3527] dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-200'
+                                      : 'border-border bg-surface/50 text-ink hover:border-[#0c3527]/40 hover:bg-bg'
+                              }`}
+                            >
+                              <span>{vLabel}</span>
+                              {vQty > 0 && (
+                                <span
+                                  className={`font-mono text-[10px] font-bold ${
+                                    isActive ? 'text-emerald-200' : 'text-[#0c3527] dark:text-emerald-300'
+                                  }`}
+                                >
+                                  ×{vQty}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-muted">{activeVariantLabel}</p>
+                    )}
+                  </div>
                 </div>
               </div>
             );
           })}
         </div>
       )}
-
-      {/* Compact Footer Count */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-muted tabular-nums">
-        <span>
-          {bn
-            ? `${flatRows.length}টি ভ্যারিয়েন্ট দেখানো হচ্ছে`
-            : `Showing ${flatRows.length} variants`}
-        </span>
-        {selectedCount > 0 && (
-          <span className="font-semibold text-[#0c3527] dark:text-emerald-300">
-            {bn
-              ? `${selectedCount}টি পণ্য অর্ডারে নির্বাচিত`
-              : `${selectedCount} selected in order`}
-          </span>
-        )}
-      </div>
     </div>
   );
 }

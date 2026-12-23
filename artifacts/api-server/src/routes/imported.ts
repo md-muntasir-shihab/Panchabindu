@@ -58,6 +58,7 @@ import * as smsGatewayCron from '../../imported/app/api/cron/sms-gateway/route';
 import * as ownerNotifications from '../../imported/app/api/admin/notifications/route';
 import * as ownerNotificationsCron from '../../imported/app/api/cron/owner-notifications/route';
 import * as ownerNotificationIncidents from '../../imported/app/api/cron/owner-notification-incidents/route';
+import * as escrowMaturityCron from '../../imported/app/api/cron/escrow-maturity/route';
 import * as resendWebhook from '../../imported/app/api/webhooks/resend/route';
 import * as brandIcon from './brand-icon';
 import * as htmlShell from './html-shell';
@@ -244,6 +245,7 @@ const routes: Array<[string, Record<string, unknown>]> = [
   ['/api/admin/customer-privacy', adminCustomerPrivacy],
   ['/api/analytics/ingest', analyticsIngest],
   ['/api/cron/analytics-maintenance', analyticsMaintenance], ['/api/cron/sms-gateway', smsGatewayCron],
+  ['/api/cron/escrow-maturity', escrowMaturityCron],
   ['/api/admin/notifications', ownerNotifications], ['/api/cron/owner-notifications', ownerNotificationsCron], ['/api/webhooks/resend', resendWebhook],
   ['/api/cron/owner-notification-incidents', ownerNotificationIncidents],
   ['/api/cart/abandoned', abandoned], ['/api/catalog/import', catalogImport],

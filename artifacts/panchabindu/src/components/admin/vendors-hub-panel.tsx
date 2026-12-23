@@ -7,7 +7,10 @@
 // Approvals & Stock Queue (Consignment Lots QC, Price Proposals, Profile Requests, KYC),
 // and SLA Performance & Multi-Supplier Offers into one minimalist, deeply connected workspace.
 
-import { VendorEscrowReleaseForm } from './vendor-escrow-release-form';
+import {
+  VendorEscrowReleaseForm,
+  type LockedEscrowDiagnosticItem,
+} from './vendor-escrow-release-form';
 import * as React from 'react';
 import { isSafeProofHref } from '@/lib/security/safe-url';
 import {
@@ -1834,6 +1837,7 @@ export function Vendor360ProfileBody({
   lots,
   payouts,
   ledger,
+  lockedEscrowDiagnostics,
   orders,
   manualCourierParcels,
   busyAction,
@@ -1856,6 +1860,7 @@ export function Vendor360ProfileBody({
   lots: ConsignmentDispatchLotRecord[];
   payouts: VendorPayoutRequestRecord[];
   ledger: ImmutableVendorLedgerRecord[];
+  lockedEscrowDiagnostics?: LockedEscrowDiagnosticItem[];
   orders: Array<Partial<OrderGridRowDTO>>;
   manualCourierParcels: ManualCourierParcelRecord[];
   busyAction: string | null;
@@ -3209,10 +3214,12 @@ export function Vendor360ProfileBody({
               vendorId={vendor.profile.vendorId}
               locale={locale}
               ledgerEntries={ledger}
+              diagnosticsItems={lockedEscrowDiagnostics}
               busy={busyAction !== null}
               currentUserRequiresTotp={currentUserRequiresTotp}
               postWorkspace={async (body, message) =>
                 Boolean(await onPostWorkspace('release-vendor-escrow', body, message))}
+              onOpenOrderDetails={onOpenOrderDetails}
             />
           )}
           <VendorLedgerSupplyPanel

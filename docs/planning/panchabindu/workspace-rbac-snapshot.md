@@ -42,7 +42,7 @@ Disabled operations remain DENY even for super_admin. This is an executable regr
 | preview_courier_bulk_csv | DENY | DENY | DENY | DENY | ALLOW | ALLOW | ALLOW |
 | preview_order_message | DENY | DENY | DENY | DENY | ALLOW | DENY | ALLOW |
 | process_four_way_return | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
-| promote_matured_escrow | DENY | DENY | DENY | DENY | DENY | DENY | DENY |
+| promote_matured_escrow | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | receive_qc_stock | DENY | DENY | DENY | DENY | ALLOW | ALLOW | ALLOW |
 | reconcile_courier_csv | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | record_admin_consignment_intake | DENY | DENY | DENY | DENY | ALLOW | ALLOW | ALLOW |

@@ -24,11 +24,24 @@ test('nested Vercel rewrite preserves body, cookies, route and query', async () 
   try {
     const base = `http://127.0.0.1:${server.address().port}`;
     const target = `${base}/api/__gateway?__pb_group=account&__pb_path=orders`;
-    const registration = await fetch(target, { method: 'POST', headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ action: 'register', email: 'gateway@example.com', password: 'gateway password 123' }) });
+    const registration = await fetch(target, {
+      method: 'POST',
+      headers: { origin: base, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action: 'register',
+        fullName: 'Gateway User',
+        phone: '01711000099',
+        email: 'gateway@example.com',
+        password: 'gateway password 123',
+      }),
+    });
     assert.equal(registration.status, 200, await registration.clone().text());
     const cookie = registration.headers.get('set-cookie').split(';')[0];
     const account = await fetch(`${target}&extra=value`, { headers: { cookie } });
-    assert.equal((await account.json()).identifier, 'gateway@example.com');
+    const accountJson = await account.json();
+    assert.equal(accountJson.authenticated, true);
+    assert.equal(accountJson.customerEmail, 'gateway@example.com');
+    assert.equal(accountJson.phone, '01711000099');
     const invalid = await fetch(`${target}&__pb_group=vendor`);
     assert.equal(invalid.status, 400);
     const missing = await fetch(`${base}/api/__gateway?__pb_group=missing&__pb_path=path`);

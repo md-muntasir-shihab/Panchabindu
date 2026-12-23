@@ -3069,7 +3069,7 @@ const COURIER_PROVIDER_META: Record<
   redx: { bn: 'RedX (পুরোনো রেকর্ড)', en: 'RedX (Historical)' },
 };
 
-function syncLinkedOrderVendorEscrow(params: {
+export function syncLinkedOrderVendorEscrow(params: {
   ctx: ActorSecurityContext;
   erpState: ReturnType<typeof readErpState>;
   p4bStore: Phase4BPersistentStore;
@@ -3511,7 +3511,10 @@ export function upsertManualCourierParcel(
       p4bStore,
       orderNo: linkedOrder.orderNo,
       targetStage: record.status,
-      eventIso: record.deliveredAt ?? record.dispatchedAt,
+      eventIso:
+        record.status === 'delivered' || record.status === 'settled'
+          ? linkedOrder.deliveredAt ?? record.deliveredAt ?? record.dispatchedAt
+          : record.dispatchedAt,
       proofRef: record.proofRef,
       proofUrl: record.proofUrl,
       deliveryMethodBn: record.deliveryMethodBn,
@@ -3781,7 +3784,7 @@ export function recordManualCourierRemittance(
     syncLinkedOrderVendorEscrow({
       ctx, erpState, p4bStore, orderNo: linkedOrder.orderNo,
       targetStage: fullyReconciled ? 'settled' : 'delivered',
-      eventIso: linkedParcel?.deliveredAt ?? settledIso,
+      eventIso: linkedOrder.deliveredAt ?? linkedParcel?.deliveredAt ?? settledIso,
       proofRef: record.settlementRef, proofUrl: record.proofUrl,
       deliveryMethodBn: record.paymentChannelBn, noteBn: record.noteBn,
       parcelId: linkedParcel?.parcelId, courierProvider: record.courierProvider,
@@ -4195,6 +4198,7 @@ export function recordManualVendorLedgerEntry(
     summaryBn: `ভেন্ডর ${vendor.businessNameBn} (${vendor.vendorCode})-এর "${input.escrowBucket}" বাকেটে ম্যানুয়াল ${input.direction === 'debit' ? 'কর্তন' : 'যোগ'} ৳${input.amountPoisha / 100}${orderNoTrimmed ? ` (অর্ডার ${orderNoTrimmed})` : ''} — ${entry.descriptionBn}`,
     metadata: {
       vendorId: vendor.vendorId,
+      ...(orderNoTrimmed ? { orderNo: orderNoTrimmed } : {}),
       escrowBucket: input.escrowBucket,
       direction: input.direction,
       amountPoisha: input.amountPoisha,

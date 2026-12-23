@@ -37,6 +37,7 @@ import {
   findDuplicateBkashTrxId,
   findDuplicateCourierIdentifier,
   getCustomerDefaultProfileByPhone,
+  getEffectiveDistrictDeliveryRates,
   readErpState,
   correctPendingManualBkashAmount,
   submitManualBkashPayment,
@@ -75,7 +76,11 @@ import {
   getUpazilaById,
 } from '../geo/bd-geocode';
 import {
+  applyBasisPointsHalfUp,
+  buildOrderItemPricingSnapshot,
   calculateAutoNetProfit,
+  calculateDeliveryCharge,
+  calculatePromoDiscount,
 } from '../money';
 import { normalizeEmail, normalizePhone } from '../identity/contact';
 import {
@@ -109,7 +114,11 @@ import {
 } from './admin-store';
 import { deriveNextBestAction } from './order-next-action';
 import { queueOrderStatusSmsIfEnabled, newOrderStatusEventId } from '../notifications/android-sms-order-status';
-import { readPhase4BStore, writePhase4BStore } from './phase4b-service';
+import {
+  readPhase4BStore,
+  syncLinkedOrderVendorEscrow,
+  writePhase4BStore,
+} from './phase4b-service';
 
 export {
   ALL_MODULES,
@@ -1019,6 +1028,8 @@ export function createSmartAdminOrder(
   if (customDiscountPoisha > 0 && !isIdempotentReplay) {
     let preSubtotal: Poisha = 0;
     let prePlatformMargin: Poisha = 0;
+    const preSnapshots = [];
+    const preVendorIds: string[] = [];
     for (const item of input.items) {
       if (!Number.isInteger(item.quantity) || item.quantity <= 0) continue;
       for (const prod of preState.products) {
@@ -1026,21 +1037,54 @@ export function createSmartAdminOrder(
         if (variant) {
           preSubtotal += variant.salePricePoisha * item.quantity;
           prePlatformMargin += variant.platformMarginPoisha * item.quantity;
+          preSnapshots.push(
+            buildOrderItemPricingSnapshot({
+              unitSupplierCostPoisha: variant.supplierCostPoisha,
+              unitSupplierProfitPoisha: variant.supplierProfitPoisha,
+              unitPlatformMarginPoisha: variant.platformMarginPoisha,
+              quantity: item.quantity,
+              productCommissionOverrideBp: prod.commissionOverrideBp ?? null,
+              globalDefaultCommissionBp: preState.siteSettings.globalDefaultCommissionBp ?? 0,
+              globalHoldDays: preState.siteSettings.globalEscrowHoldDays ?? 7,
+            })
+          );
+          preVendorIds.push(prod.vendorId);
           break;
         }
       }
     }
-    const capCheck = validateRoleDiscountCap(ctx, preSubtotal, customDiscountPoisha);
+    let prePromoDiscountPoisha: Poisha = 0;
+    if (input.promoCode) {
+      const codeUpper = input.promoCode.trim().toUpperCase();
+      const promoRule = (preState.promoCodes ?? []).find(
+        (r) => r.code.toUpperCase() === codeUpper
+      );
+      if (promoRule && preSnapshots.length > 0) {
+        const promoEval = calculatePromoDiscount({
+          promo: promoRule,
+          items: preSnapshots,
+          itemVendorIds: preVendorIds,
+        });
+        if (promoEval.valid) {
+          prePromoDiscountPoisha = promoEval.discountPoisha;
+        }
+      }
+    }
+    const preCombinedDiscountPoisha = prePromoDiscountPoisha + customDiscountPoisha;
+    const capCheck = validateRoleDiscountCap(ctx, preSubtotal, preCombinedDiscountPoisha);
     if (!capCheck.allowed) {
       return {
         success: false,
         errorBn: capCheck.errorBn,
       };
     }
-    if (customDiscountPoisha > prePlatformMargin) {
+    if (preCombinedDiscountPoisha > prePlatformMargin) {
       return {
         success: false,
-        errorBn: 'কাস্টম ডিসকাউন্ট প্ল্যাটফর্ম মার্জিনের বেশি হতে পারবে না।',
+        errorBn:
+          prePromoDiscountPoisha > 0
+            ? `মোট ডিসকাউন্ট (প্রোমো + ম্যানুয়াল) প্ল্যাটফর্ম মার্জিন (${takaBn(prePlatformMargin)}) অতিক্রম করতে পারবে না।`
+            : 'কাস্টম ডিসকাউন্ট প্ল্যাটফর্ম মার্জিনের বেশি হতে পারবে না।',
       };
     }
   }
@@ -1114,10 +1158,43 @@ export function createSmartAdminOrder(
             );
           }
         }
-        ord.estimatedNetProfitPoisha = Math.max(
-          0,
-          ord.subtotalPoisha - supplierPayable - ord.discountPoisha
+        const districtRates = getEffectiveDistrictDeliveryRates(
+          ord.districtId,
+          erpState.siteSettings.bdPostDefaultPerKgPoisha
         );
+        const totalLineWeightGrams = lines.reduce(
+          (sum, line) => sum + Math.max(100, line.weightGrams || 500) * line.quantity,
+          0
+        );
+        const deliveryEval = calculateDeliveryCharge({
+          method: ord.courierProvider === 'bd_post' ? 'post_office' : ord.deliveryMethod,
+          totalWeightGrams: Math.max(100, ord.totalWeightGrams || totalLineWeightGrams || 500),
+          orderSubtotalPoisha: ord.subtotalPoisha,
+          freeDeliveryThresholdPoisha: erpState.siteSettings.freeDeliveryThresholdPoisha,
+          isGlobalFreeDelivery:
+            erpState.siteSettings.globalFreeDelivery || districtRates.isFreeDeliveryDistrict,
+          isAllItemsFreeDelivery: ord.deliveryMethod === 'free',
+          courierBaseRate1KgPoisha: districtRates.base1KgPoisha,
+          courierExtraPerKgPoisha: districtRates.extraPerKgPoisha,
+          bdPostPerKgPoisha: districtRates.bdPostPerKgPoisha,
+        });
+        const unrecoveredCourierPoisha = Math.max(
+          0,
+          deliveryEval.actualCourierCostPoisha - ord.deliveryChargePoisha
+        );
+        const codFeePoisha = applyBasisPointsHalfUp(ord.codCollectablePoisha, 100);
+        const netProfitEval = calculateAutoNetProfit({
+          grossDeliveredSalesPoisha: ord.subtotalPoisha,
+          supplierPayablePoisha: supplierPayable,
+          promoDiscountPoisha: ord.discountPoisha,
+          adSpendPoisha: 0,
+          packagingCostPoisha: erpState.siteSettings.defaultPackagingCostPoisha,
+          unrecoveredCourierChargePoisha: unrecoveredCourierPoisha,
+          returnLossPoisha: 0,
+          damageLossPoisha: 0,
+          otherExpensePoisha: codFeePoisha,
+        });
+        ord.estimatedNetProfitPoisha = netProfitEval.netProfitPoisha;
         writeErpState(erpState);
       }
     }
@@ -1543,6 +1620,40 @@ export function executeOrderGridAction(
         }
       }
       ord.nextBestAction = deriveNextBestAction(ord);
+
+      if (
+        payload.newStatus === 'shipped' ||
+        payload.newStatus === 'out_for_delivery' ||
+        payload.newStatus === 'delivered' ||
+        payload.newStatus === 'returned' ||
+        payload.newStatus === 'cancelled'
+      ) {
+        const p4bForEscrow = readPhase4BStore();
+        const prevLedgerLen = p4bForEscrow.vendorLedger.length;
+        const targetStage =
+          payload.newStatus === 'delivered'
+            ? 'delivered'
+            : payload.newStatus === 'returned' || payload.newStatus === 'cancelled'
+            ? 'returned'
+            : 'dispatched';
+        syncLinkedOrderVendorEscrow({
+          ctx,
+          erpState,
+          p4bStore: p4bForEscrow,
+          orderNo: ord.orderNo,
+          targetStage,
+          eventIso:
+            targetStage === 'delivered'
+              ? ord.deliveredAt ?? new Date().toISOString()
+              : new Date().toISOString(),
+          courierProvider: ord.courierProvider,
+          trackingCode: ord.trackingCode ?? undefined,
+          noteBn: `অর্ডার গ্রিড থেকে স্ট্যাটাস পরিবর্তন (${prevStatus} → ${payload.newStatus})`,
+        });
+        if (p4bForEscrow.vendorLedger.length !== prevLedgerLen) {
+          writePhase4BStore(p4bForEscrow);
+        }
+      }
 
       appendImmutableAuditLog(adminStore, {
         actorUserId: ctx.userId,
@@ -2550,6 +2661,40 @@ export function updateFullOrderDetails(
     reconcileOrderReservationRecords(ord.orderNo, ctx.username, previousLines);
   }
   writeAdminStore(adminStore);
+
+  if (
+    ord.status === 'shipped' ||
+    ord.status === 'out_for_delivery' ||
+    ord.status === 'delivered' ||
+    ord.status === 'returned' ||
+    ord.status === 'cancelled'
+  ) {
+    const p4bForEscrow = readPhase4BStore();
+    const prevLedgerLen = p4bForEscrow.vendorLedger.length;
+    const targetStage =
+      ord.status === 'delivered'
+        ? 'delivered'
+        : ord.status === 'returned' || ord.status === 'cancelled'
+        ? 'returned'
+        : 'dispatched';
+    syncLinkedOrderVendorEscrow({
+      ctx,
+      erpState,
+      p4bStore: p4bForEscrow,
+      orderNo: ord.orderNo,
+      targetStage,
+      eventIso:
+        targetStage === 'delivered'
+          ? ord.deliveredAt ?? new Date().toISOString()
+          : new Date().toISOString(),
+      courierProvider: ord.courierProvider,
+      trackingCode: ord.trackingCode ?? undefined,
+      noteBn: `অর্ডার ডিটেইলস এডিট (${orderStatusBeforeFullDetailsEdit} → ${ord.status})`,
+    });
+    if (p4bForEscrow.vendorLedger.length !== prevLedgerLen) {
+      writePhase4BStore(p4bForEscrow);
+    }
+  }
 
   return {
     success: true,

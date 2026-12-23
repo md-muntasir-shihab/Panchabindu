@@ -40,7 +40,7 @@ export function getFreePort() {
  * Boots the sandbox fixture app on a free port with authentication enabled.
  * Resolves with { baseUrl, fixture, stop } once the server reports ready.
  */
-export async function startDisposableServer({ label = 'admin-suite', vendorPassword, built = false } = {}) {
+export async function startDisposableServer({ label = 'admin-suite', vendorPassword, cronSecret, built = false } = {}) {
   const port = await getFreePort();
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), `panchabindu-${label}-`));
   fs.mkdirSync(path.join(fixture, '.data'), { mode: 0o700 });
@@ -68,6 +68,7 @@ export async function startDisposableServer({ label = 'admin-suite', vendorPassw
       PANCHABINDU_SANDBOX_ADMIN_USERNAME: ADMIN_USERNAME,
       PANCHABINDU_SANDBOX_ADMIN_PASSWORD: ADMIN_PASSWORD,
       PANCHABINDU_SANDBOX_VENDOR_PASSWORD: vendorPassword ?? secret(),
+      ...(cronSecret ? { CRON_SECRET: cronSecret } : {}),
       CREDENTIALS_ENCRYPTION_KEY: secret(),
       SESSION_SECRET: secret(),
     },

@@ -10,7 +10,7 @@
 //      Maker-Checker ledger reversals)
 //   3. Returns & Liability (4-Way Return Engine + resolution history)
 
-import { VendorEscrowReleaseForm } from './vendor-escrow-release-form';
+import type { LockedEscrowDiagnosticsSummary } from './vendor-escrow-release-form';
 import * as React from 'react';
 import { isSafeProofHref } from '@/lib/security/safe-url';
 import { tryParseNonNegativeTakaToPoisha } from '@/lib/admin/money-input';
@@ -77,9 +77,10 @@ export interface VendorPayoutsLedgerPanelProps {
   maturityBatches: EscrowMaturityBatchRecord[];
   ledgerReversals: LedgerReversalRequestRecord[];
   availableOrderNos: string[];
+  lockedEscrowDiagnostics?: LockedEscrowDiagnosticsSummary | null;
   onRefreshWorkspace: () => Promise<void>;
   onNotify: (msg: string, tone?: 'success' | 'error') => void;
-  onOpenVendorProfile: (vendorId: string) => void;
+  onOpenVendorProfile: (vendorId: string, initialTab?: 'overview' | 'ledger_supply') => void;
   onConsumeDeepLink?: () => void;
   /** Suppress redundant outer page title & KPI tiles when hosted inside unified Vendors dashboard. */
   embedded?: boolean;
@@ -156,7 +157,7 @@ function fmtDateTime(iso: string | null | undefined, locale: 'bn' | 'en'): strin
 export function VendorPayoutsLedgerPanel({
   locale,
   isSuperAdmin,
-  currentUserRequiresTotp = false,
+  currentUserRequiresTotp: _currentUserRequiresTotp = false,
   initialShowReversals = false,
   initialSubTab,
   initialVendorFilter,
@@ -168,6 +169,7 @@ export function VendorPayoutsLedgerPanel({
   maturityBatches,
   ledgerReversals,
   availableOrderNos,
+  lockedEscrowDiagnostics,
   onRefreshWorkspace,
   onNotify,
   onOpenVendorProfile,
@@ -1303,16 +1305,89 @@ export function VendorPayoutsLedgerPanel({
             </label>
           </div>
 
-          {isSuperAdmin && activeEscrowVendor && (
-            <VendorEscrowReleaseForm
-              key={activeEscrowVendor.profile.vendorId}
-              vendorId={activeEscrowVendor.profile.vendorId}
-              locale={locale}
-              ledgerEntries={ledgerEntries}
-              currentUserRequiresTotp={currentUserRequiresTotp}
-              busy={busy}
-              postWorkspace={postWorkspace}
-            />
+          {isSuperAdmin && (
+            <div className="space-y-3 rounded-[var(--radius-md)] border border-border bg-surface p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-ink">
+                    {t('এসক্রো ম্যাচুরিটি সারসংক্ষেপ', 'Escrow Maturity Readiness')}
+                  </h3>
+                  <p className="mt-1 text-xs text-muted">
+                    {t(
+                      'নির্দিষ্ট অর্ডারের লকড টাকা সম্পূর্ণ বা আংশিক আনলক করতে সংশ্লিষ্ট ভেন্ডরের প্রোফাইলে যান।',
+                      'To manually unlock full or partial locked funds for an order, open that vendor’s Profile.'
+                    )}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    isLoading={busy}
+                    disabled={!lockedEscrowDiagnostics || lockedEscrowDiagnostics.readyCount === 0}
+                    onClick={async () => {
+                      await postWorkspace(
+                        { operation: 'promote_matured_escrow' },
+                        t(
+                          'মেয়াদোত্তীর্ণ ও আদায়কৃত লকড টাকা উত্তোলনযোগ্য হয়েছে।',
+                          'Eligible matured escrow funds promoted to withdrawable.'
+                        )
+                      );
+                    }}
+                  >
+                    {lockedEscrowDiagnostics && lockedEscrowDiagnostics.readyCount > 0
+                      ? t(
+                          `প্রস্তুত সব ছাড়ুন (${lockedEscrowDiagnostics.readyCount} · ${money(lockedEscrowDiagnostics.readyAmountPoisha)})`,
+                          `Promote All Matured (${lockedEscrowDiagnostics.readyCount} · ${money(lockedEscrowDiagnostics.readyAmountPoisha)})`
+                        )
+                      : t('মেয়াদোত্তীর্ণ ছাড়ুন (০)', 'Promote Matured (0)')}
+                  </Button>
+                  {activeEscrowVendor && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => onOpenVendorProfile(activeEscrowVendor.profile.vendorId, 'ledger_supply')}
+                    >
+                      {t('ভেন্ডর প্রোফাইলে আনলক করুন', 'Open Vendor Profile to Unlock')}
+                    </Button>
+                  )}
+                </div>
+              </div>
+              {lockedEscrowDiagnostics && (
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div className="rounded-[var(--radius-sm)] border border-border bg-bg p-2.5">
+                    <p className="text-[11px] text-muted">{t('ছাড়ের জন্য প্রস্তুত', 'Ready to Release')}</p>
+                    <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-success-ink">
+                      {lockedEscrowDiagnostics.readyCount} · {money(lockedEscrowDiagnostics.readyAmountPoisha)}
+                    </p>
+                  </div>
+                  <div className="rounded-[var(--radius-sm)] border border-border bg-bg p-2.5">
+                    <p className="text-[11px] text-muted">{t('হোল্ড চলছে', 'In Countdown')}</p>
+                    <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-ink">
+                      {lockedEscrowDiagnostics.countdownCount} · {money(lockedEscrowDiagnostics.countdownAmountPoisha)}
+                    </p>
+                  </div>
+                  <div className="rounded-[var(--radius-sm)] border border-border bg-bg p-2.5">
+                    <p className="text-[11px] text-muted">
+                      {lockedEscrowDiagnostics.overdueAwaitingRemittanceCount > 0
+                        ? t('রেমিট্যান্স বাকি (মেয়াদোত্তীর্ণ)', 'Awaiting Remittance (Overdue)')
+                        : t('রেমিট্যান্সের অপেক্ষায়', 'Awaiting Remittance')}
+                    </p>
+                    <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-warning-ink">
+                      {lockedEscrowDiagnostics.awaitingRemittanceCount} · {money(lockedEscrowDiagnostics.awaitingRemittanceAmountPoisha)}
+                    </p>
+                  </div>
+                  <div className="rounded-[var(--radius-sm)] border border-border bg-bg p-2.5">
+                    <p className="text-[11px] text-muted">{t('ব্লকড', 'Blocked')}</p>
+                    <p className="mt-0.5 font-mono text-sm font-bold tabular-nums text-danger">
+                      {lockedEscrowDiagnostics.blockedCount} · {money(lockedEscrowDiagnostics.blockedAmountPoisha)}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
           )}
 
           {/* Escrow Waterfall Strip for Active Vendor */}

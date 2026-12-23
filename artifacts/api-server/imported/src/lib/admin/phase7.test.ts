@@ -16,10 +16,12 @@ import {
 } from './phase4a-service';
 import {
   allocateSupplierOfferForVariant,
+  autoPromoteEligibleEscrowSafe,
   computeExecutiveAccountingSummary,
   createLedgerReversalRequest,
   createMarginSafeFlashCampaign,
   executeCustomerRefundWorkflow,
+  getLockedEscrowDiagnostics,
   getPhase7WorkspaceOverview,
   promoteMaturedEscrowEntriesBatch,
   readPhase7Store,
@@ -32,13 +34,15 @@ import {
   upsertSupplierProductOffer,
   writePhase7Store,
 } from './phase7-service';
-import { readPhase4BStore, recordManualCourierRemittance, writePhase4BStore } from './phase4b-service';
-import { readErpState } from '../db/repository';
+import { readPhase4BStore, recordManualCourierRemittance, syncLinkedOrderVendorEscrow, writePhase4BStore } from './phase4b-service';
+import { readErpState, writeErpState } from '../db/repository';
 import {
   placeDisputeHoldOnVendorOrder,
   readPhase4GLStore,
   writePhase4GLStore,
 } from '../finance/phase4-general-ledger-engine';
+import { getVendorAdminHistory } from '../vendor/vendor-admin-history';
+import { getVendorWorkspace } from '../vendor/vendor-workspace-service';
 
 test('Phase 7 Case 1: Self-Service Consignment Stock Dispatch Lot & Warehouse QC Approval', () => {
   const vendorCtx = getActorSecurityContext('usr-vendor-001')!;
@@ -381,4 +385,193 @@ test('Phase 7 Case 6: Maker-Checker Ledger Reversal Guard & Customer Refund Exec
   assert.equal(refundRes.success, true);
   assert.ok(refundRes.refund?.refundCode.startsWith('REF-'));
 });
+
+test('Vendor Escrow Audit: partial unlock + auto-release on overdue remittance + hold-days snapshot + A-to-Z history + sanitized vendor portal', () => {
+  const adminCtx = getActorSecurityContext('usr-super-admin')!;
+  const vendorCtx = getActorSecurityContext('usr-vendor-001')!;
+  const erpSnapshot = readErpState();
+  const p4bSnapshot = readPhase4BStore();
+  const p7Snapshot = readPhase7Store();
+  const glSnapshot = readPhase4GLStore();
+  const adminSnapshot = readAdminStore();
+
+  try {
+    const baseOrder = erpSnapshot.orders.find((o) => o.orderNo === 'ORD-261106-0001')!;
+    const baseLines = erpSnapshot.orderLines.filter((l) => l.orderId === baseOrder.id);
+    const vendorLine = baseLines.find((l) => l.vendorId === 'vnd-rupganj-001') ?? baseLines[0]!;
+    const vendorId = vendorLine.vendorId;
+    const totalVendorPayable = baseLines
+      .filter((l) => l.vendorId === vendorId)
+      .reduce((s, l) => s + l.snapSupplierPayablePoisha * l.quantity, 0);
+
+    const testOrderNo = 'ORD-ESCROW-AUDIT-99';
+    const testOrderId = 'ord-escrow-audit-99';
+    const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000).toISOString();
+
+    const clonedErp = structuredClone(erpSnapshot);
+    clonedErp.orders.unshift({
+      ...baseOrder,
+      id: testOrderId,
+      orderNo: testOrderNo,
+      status: 'delivered',
+      paymentStatus: 'cod_pending',
+      advancePaidPoisha: 0,
+      codCollectablePoisha: totalVendorPayable,
+      totalPayablePoisha: totalVendorPayable,
+      courierProvider: 'steadfast',
+      deliveredAt: tenDaysAgo,
+      createdAt: tenDaysAgo,
+    });
+    for (const l of baseLines.filter((line) => line.vendorId === vendorId)) {
+      clonedErp.orderLines.push({
+        ...l,
+        orderId: testOrderId,
+        deliveredAt: tenDaysAgo,
+      });
+    }
+    writeErpState(clonedErp);
+
+    // Sync locked escrow entry using original deliveredAt (10 days ago, 7-day hold => matured 3 days ago)
+    const clonedP4b = structuredClone(p4bSnapshot);
+    syncLinkedOrderVendorEscrow({
+      ctx: adminCtx,
+      erpState: clonedErp,
+      p4bStore: clonedP4b,
+      orderNo: testOrderNo,
+      targetStage: 'delivered',
+      eventIso: tenDaysAgo,
+      courierProvider: 'steadfast',
+      trackingCode: 'TRK-AUDIT-99',
+    });
+    const createdLock = clonedP4b.vendorLedger.find(
+      (e) => e.orderNo === testOrderNo && e.entryType === 'EARNING_LOCKED'
+    )!;
+    assert.ok(createdLock);
+    const originalMaturesAt = createdLock.maturesAt!;
+    assert.ok(Date.parse(originalMaturesAt) < Date.now(), '10-day-old delivered order should already be past 7-day hold');
+
+    // Change vendor hold days override AFTER lock -> existing locked order MUST keep original maturesAt
+    const targetVendor = clonedP4b.vendors.find((v) => v.vendorId === vendorId)!;
+    targetVendor.escrowHoldDaysOverride = 30;
+    writePhase4BStore(clonedP4b);
+    assert.equal(
+      readPhase4BStore().vendorLedger.find((e) => e.id === createdLock.id)?.maturesAt,
+      originalMaturesAt
+    );
+
+    // Before remittance: flagged as overdue awaiting_remittance & cannot be released
+    const diagBefore = getLockedEscrowDiagnostics({ vendorId });
+    const itemBefore = diagBefore.items.find((i) => i.orderNo === testOrderNo)!;
+    assert.equal(itemBefore.status, 'awaiting_remittance');
+    assert.equal(itemBefore.isPastMaturity, true);
+
+    // Vendor portal shows order.deliveredAt and sanitized diagnostics (no vendorId / sourceLedgerEntryId)
+    const vwBefore = getVendorWorkspace(vendorCtx);
+    const vwOrder = vwBefore.orders.find((o) => o.orderNo === testOrderNo);
+    if (vwOrder) assert.equal(vwOrder.deliveredAt, tenDaysAgo);
+    if (vwBefore.lockedEscrowDiagnostics) {
+      for (const item of vwBefore.lockedEscrowDiagnostics.items) {
+        assert.equal('vendorId' in item, false);
+        assert.equal('sourceLedgerEntryId' in item, false);
+      }
+    }
+
+    // Record full courier remittance today -> MUST preserve order.deliveredAt (10 days ago), NOT reset hold clock!
+    const remRes = recordManualCourierRemittance(adminCtx, {
+      isStandalone: false,
+      orderNo: testOrderNo,
+      courierProvider: 'steadfast',
+      settlementRef: 'REM-AUDIT-99',
+      paymentChannelBn: 'Bank',
+      expectedCodPoisha: totalVendorPayable,
+      courierFeeDeductedPoisha: 0,
+      remittedAmountPoisha: totalVendorPayable,
+    });
+    assert.equal(remRes.success, true, remRes.errorBn);
+    assert.equal(
+      readPhase4BStore().vendorLedger.find((e) => e.id === createdLock.id)?.maturesAt,
+      originalMaturesAt
+    );
+
+    // Perform TWO partial manual unlocks first (totaling less than remainingLocked)
+    const part1 = Math.floor(totalVendorPayable / 3);
+    const part2 = Math.floor(totalVendorPayable / 4);
+    const unlockedCtx = { ...adminCtx, require2fa: false, totpEnrolled: false };
+    const r1 = promoteMaturedEscrowEntriesBatch(unlockedCtx, false, {
+      vendorId,
+      orderNo: testOrderNo,
+      expectedAmountPoisha: totalVendorPayable,
+      releaseAmountPoisha: part1,
+      reasonBn: 'First partial unlock test for vendor audit',
+    });
+    assert.equal(r1.success, true, r1.errorBn);
+
+    const afterP1 = getLockedEscrowDiagnostics({ vendorId }).items.find((i) => i.orderNo === testOrderNo)!;
+    assert.equal(afterP1.remainingLockedPoisha, totalVendorPayable - part1);
+    assert.equal(afterP1.alreadyUnlockedPoisha, part1);
+    assert.equal(afterP1.status, 'ready_to_release');
+
+    const r2 = promoteMaturedEscrowEntriesBatch(unlockedCtx, false, {
+      vendorId,
+      orderNo: testOrderNo,
+      expectedAmountPoisha: totalVendorPayable - part1,
+      releaseAmountPoisha: part2,
+      reasonBn: 'Second partial unlock test for vendor audit',
+    });
+    assert.equal(r2.success, true, r2.errorBn);
+
+    // Reject over-release
+    const over = promoteMaturedEscrowEntriesBatch(unlockedCtx, false, {
+      vendorId,
+      orderNo: testOrderNo,
+      expectedAmountPoisha: totalVendorPayable - part1 - part2,
+      releaseAmountPoisha: totalVendorPayable,
+      reasonBn: 'Should reject amount exceeding remaining locked',
+    });
+    assert.equal(over.success, false);
+
+    // Final remaining amount auto-promotes cleanly via autoPromoteEligibleEscrowSafe
+    const remainingFinal = totalVendorPayable - part1 - part2;
+    const autoRes = autoPromoteEligibleEscrowSafe({ trigger: 'cron', vendorId, orderNo: testOrderNo });
+    assert.equal(autoRes.promotedCount, 1);
+    assert.equal(autoRes.totalPromotedPoisha, remainingFinal);
+
+    // GL total 2015->2020 matches exact principal; final entry uses deterministic key gl-escrow-mat-<id>
+    const orderJournals = readPhase4GLStore().journals.filter((j) => j.orderNo === testOrderNo && j.flowType === 'ESCROW_HOLD_MATURED');
+    assert.equal(orderJournals.length, 3);
+    assert.ok(orderJournals.some((j) => j.idempotencyKey === `gl-escrow-mat-${createdLock.id}`));
+    const glTotal = orderJournals.reduce(
+      (s, j) => s + j.lines.filter((l) => l.accountCode === '2020').reduce((a, b) => a + b.creditPoisha, 0),
+      0
+    );
+    assert.equal(glTotal, totalVendorPayable);
+
+    // No remaining locked entry for this order
+    assert.equal(
+      getLockedEscrowDiagnostics({ vendorId }).items.some((i) => i.orderNo === testOrderNo),
+      false
+    );
+
+    // A-to-Z Vendor History contains enriched partial unlock + remittance + direct orderNo
+    const hist = getVendorAdminHistory({ vendorId, q: testOrderNo, page: 1 });
+    assert.ok(hist.entries.length >= 4);
+    const partialHist = hist.entries.find(
+      (e) => e.action === 'VENDOR_ESCROW_EARLY_RELEASE' && e.financialContext?.releaseType === 'partial'
+    );
+    assert.ok(partialHist, 'History must record partial unlock entry');
+    assert.equal(partialHist.orderNo, testOrderNo);
+    assert.ok(partialHist.orderContext?.productNamesBn.length);
+    const remHist = getVendorAdminHistory({ vendorId, category: 'remittance', q: testOrderNo, page: 1 });
+    assert.equal(remHist.entries.length, 1);
+    assert.equal(remHist.entries[0]?.orderNo, testOrderNo);
+    assert.equal(remHist.entries[0]?.financialContext?.paymentTrxId, 'REM-AUDIT-99');
+  } finally {
+    writeErpState(erpSnapshot);
+    writePhase4BStore(p4bSnapshot);
+    writePhase7Store(p7Snapshot);
+    writePhase4GLStore(glSnapshot);
+    writeAdminStore(adminSnapshot);
+  }
+});
+
 

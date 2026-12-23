@@ -267,27 +267,18 @@ try {
       .click();
     await main
       .getByRole('heading', {
-        name: /Release locked funds for one order|নির্দিষ্ট অর্ডারের লকড টাকা ছাড়/,
+        name: /Escrow Maturity Readiness|এসক্রো ম্যাচুরিটি সারসংক্ষেপ/,
       })
       .waitFor();
-    assert.equal(
-      await main
-        .getByRole('button', { name: /^(Release to balance|উত্তোলনযোগ্য করুন)$/ })
-        .isDisabled(),
-      true
-    );
+    await main
+      .getByRole('button', {
+        name: /Open Vendor Profile to Unlock|ভেন্ডর প্রোফাইলে আনলক করুন/,
+      })
+      .waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth <= 1));
-    const axe = await new AxeBuilder({ page })
-      .include('main form')
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-      .analyze();
-    assert.deepEqual(
-      axe.violations.map(({ id, nodes }) => ({
-        id,
-        targets: nodes.map((node) => node.target),
-      })),
-      []
-    );
+    if (width === 1280) {
+      await scan('[data-vendors]');
+    }
     const register = await page.request.get(`${server.baseUrl}/api/admin/vendor-payouts`, {
       headers: { Cookie: session.cookie },
     });
@@ -299,48 +290,103 @@ try {
       await search.fill('VND-001');
       await panel.locator('tbody button').first().press('Enter');
       const dialog = page.getByRole('dialog');
-      await dialog.getByRole('button', { name: /^(Release locked funds|লকড টাকা ছাড় করুন)$/ }).press('Enter');
-      await dialog.getByLabel(/Locked order|লকড অর্ডার/).selectOption(orderNo);
+      await dialog.locator('[data-profile="ledger_supply"]').press('Enter');
       await dialog
-        .getByLabel(/Early-release reason|আগাম ছাড়ের কারণ/)
-        .fill('Fixture: confirmed collection against statement');
-      const confirm = dialog.getByRole('checkbox', {
-        name: /I confirm the|ছাড় নিশ্চিত করছি/,
+        .getByRole('heading', { name: /Locked Money Unlock Console|লকড টাকা আনলক কনসোল/ })
+        .waitFor();
+
+      // 1) Custom PARTIAL unlock inside Vendor Profile
+      await dialog.getByLabel(/Select locked order|লকড অর্ডার নির্বাচন করুন/).selectOption(orderNo);
+      await dialog.getByRole('button', { name: /Custom partial amount|আংশিক \/ কাস্টম টাকা/ }).click();
+      const partialTakaInput = dialog.getByLabel(/Amount to unlock|কত টাকা আনলক করবেন/);
+      await partialTakaInput.fill('500');
+      await dialog
+        .getByLabel(/Reason|আনলকের কারণ/)
+        .fill('Fixture partial unlock: verified courier statement');
+      const partialConfirm = dialog.getByRole('checkbox', {
+        name: /I confirm partial release|আংশিক .* আনলক নিশ্চিত করছি/,
       });
-      const release = dialog.getByRole('button', {
-        name: /Release .+ to balance|.+ উত্তোলনযোগ্য করুন/,
+      const partialBtn = dialog.getByRole('button', {
+        name: /Unlock .+ \(partial\)|আংশিক .+ আনলক করুন/,
       });
-      assert.equal(await release.isDisabled(), true);
-      await confirm.focus();
-      await confirm.press('Space');
-      assert.equal(await confirm.isChecked(), true);
-      const releasedPromise = page.waitForResponse(
+      assert.equal(await partialBtn.isDisabled(), true);
+      await partialConfirm.focus();
+      await partialConfirm.press('Space');
+      assert.equal(await partialConfirm.isChecked(), true);
+      const partialResPromise = page.waitForResponse(
         (r) => r.url().endsWith('/api/admin/workspace') && r.request().method() === 'POST'
       );
-      await release.press('Enter');
-      const released = await releasedPromise;
-      assert.equal(released.status(), 200, await released.text());
-      const amount = (await released.json()).batch.totalPromotedPoisha;
+      await partialBtn.press('Enter');
+      const partialRes = await partialResPromise;
+      assert.equal(partialRes.status(), 200, await partialRes.text());
+      const partialAmount = (await partialRes.json()).batch.totalPromotedPoisha;
+      assert.equal(partialAmount, 50000);
       await dialog.getByRole('status').filter({ hasText: orderNo }).waitFor();
+
+      // 2) FULL remaining unlock for the same order inside Vendor Profile
+      await dialog.getByLabel(/Select locked order|লকড অর্ডার নির্বাচন করুন/).selectOption(orderNo);
+      await dialog
+        .getByLabel(/Reason|আনলকের কারণ/)
+        .fill('Fixture full unlock: releasing remaining locked balance');
+      const fullConfirm = dialog.getByRole('checkbox', {
+        name: /I confirm releasing|সম্পূর্ণ .* আনলক নিশ্চিত করছি/,
+      });
+      const fullBtn = dialog.getByRole('button', {
+        name: /Release .+ to balance|.+ উত্তোলনযোগ্য করুন/,
+      });
+      assert.equal(await fullBtn.isDisabled(), true);
+      await fullConfirm.focus();
+      await fullConfirm.press('Space');
+      assert.equal(await fullConfirm.isChecked(), true);
+      const fullResPromise = page.waitForResponse(
+        (r) => r.url().endsWith('/api/admin/workspace') && r.request().method() === 'POST'
+      );
+      await fullBtn.press('Enter');
+      const fullRes = await fullResPromise;
+      assert.equal(fullRes.status(), 200, await fullRes.text());
+      const remainingAmount = (await fullRes.json()).batch.totalPromotedPoisha;
+      assert.ok(remainingAmount > 0, 'remaining locked balance should be positive');
+      const amount = partialAmount + remainingAmount;
+      await dialog.getByRole('status').filter({ hasText: orderNo }).waitFor();
+
+      // 3) Verify BOTH partial & full unlock records in A-to-Z History + clickable Order Details drawer
       await dialog.locator('[data-profile="overview"]').click();
       await dialog.getByRole('button', { name: /This vendor’s history|এই ভেন্ডরের হিস্টোরি/ }).click();
       await panel.locator('[data-section="history"][aria-current]').waitFor();
       assert.equal(await panel.getByRole('combobox', { name: /^(Vendor|ভেন্ডর)$/ }).inputValue(), vendorId);
-      const earlyEvent = panel.locator('ol > li').filter({ hasText: /Early escrow release|আগাম এসক্রো ছাড়/ });
-      await earlyEvent.waitFor();
-      assert.match(await earlyEvent.innerText(), /Fixture: confirmed collection against statement/);
-      assert.match(await earlyEvent.innerText(), new RegExp(orderNo));
+      const unlockEvents = panel.locator('ol > li').filter({ hasText: /Locked money unlocked|লকড টাকা আনলক/ });
+      await unlockEvents.first().waitFor();
       await panel.getByRole('combobox', { name: /Activity type|কাজের ধরন/ }).selectOption('escrow');
       await panel.getByRole('button', { name: /Apply filters|ফিল্টার প্রয়োগ করুন/ }).click();
-      await panel.getByRole('status').filter({ hasText: /^(?:1 records|১টি রেকর্ড)$/ }).waitFor();
-      assert.equal(await earlyEvent.count(), 1);
+      await panel.getByRole('status').filter({ hasText: /^(?:2 records|২টি রেকর্ড)$/ }).waitFor();
+      assert.equal(await unlockEvents.count(), 2);
+      const historyText = await panel.locator('ol').innerText();
+      assert.match(historyText, /Fixture partial unlock: verified courier statement/);
+      assert.match(historyText, /Fixture full unlock: releasing remaining locked balance/);
+      assert.match(historyText, /আংশিক আনলক|Partial unlock/);
+      assert.match(historyText, /সম্পূর্ণ আনলক|Full unlock/);
+      assert.match(historyText, new RegExp(orderNo));
+
+      // Clickable order button in History opens Order Details sheet directly
+      const orderBtn = unlockEvents.first().getByRole('button', { name: new RegExp(orderNo) });
+      await orderBtn.click();
+      const orderSheet = page.getByRole('dialog');
+      await orderSheet.waitFor();
+      assert.match(await orderSheet.innerText(), new RegExp(orderNo));
+      await page.keyboard.press('Escape');
+      await orderSheet.waitFor({ state: 'hidden' });
+
       const ledgerHistory = await (await page.request.get(
         `${server.baseUrl}/api/admin/vendors?history=1&category=ledger&vendorId=${vendorId}&q=${orderNo}`
       )).json();
       assert.ok(ledgerHistory.entries.some(row => row.action === 'EARNING_MATURED' &&
-        row.bucket === 'available' && row.amountPoisha === amount));
+        row.bucket === 'available' && row.amountPoisha === partialAmount));
+      assert.ok(ledgerHistory.entries.some(row => row.action === 'EARNING_MATURED' &&
+        row.bucket === 'available' && row.amountPoisha === remainingAmount));
       assert.ok(ledgerHistory.entries.some(row => row.action === 'MANUAL_ADJUSTMENT' &&
-        row.bucket === 'locked' && row.amountPoisha === -amount));
+        row.bucket === 'locked' && row.amountPoisha === -partialAmount));
+      assert.ok(ledgerHistory.entries.some(row => row.action === 'MANUAL_ADJUSTMENT' &&
+        row.bucket === 'locked' && row.amountPoisha === -remainingAmount));
       await reflow('vendor history');
       await scan('[data-vendors]');
       const updated = await (

@@ -60,6 +60,7 @@ import {
 } from './vendors-hub-panel';
 import { VendorsOverviewTab, type VendorsOverviewVendorSummary } from './vendors-overview-tab';
 import { VendorHistoryPanel } from './vendor-history-panel';
+import type { LockedEscrowDiagnosticsSummary } from './vendor-escrow-release-form';
 import { VendorsBulkSlaTab } from './vendors-bulk-sla-tab';
 import type { OrderGridRowDTO, VendorEscrowBalance } from '@/types/domain';
 import type {
@@ -118,6 +119,7 @@ export interface VendorsUnifiedPanelProps {
     balance: VendorEscrowBalance;
   }>;
   ledgerEntries: ImmutableVendorLedgerRecord[];
+  lockedEscrowDiagnostics?: LockedEscrowDiagnosticsSummary | null;
   payoutRequests: VendorPayoutRequestRecord[];
   returnResolutions: ReturnResolutionRecord[];
   manualCourierParcels: ManualCourierParcelRecord[];
@@ -162,6 +164,7 @@ export function VendorsUnifiedPanel({
   initialApprovalFilter,
   vendorsEscrow,
   ledgerEntries,
+  lockedEscrowDiagnostics,
   payoutRequests,
   returnResolutions,
   manualCourierParcels,
@@ -315,6 +318,7 @@ export function VendorsUnifiedPanel({
     setBusyAction('refresh');
     try {
       await Promise.all([onRefreshWorkspace(), loadControlSnapshot()]);
+      setHistoryRefreshKey((k) => k + 1);
     } finally {
       setBusyAction(null);
     }
@@ -353,6 +357,7 @@ export function VendorsUnifiedPanel({
         }
         onNotify(bn ? successMsg.bn : successMsg.en, 'success');
         await Promise.all([loadControlSnapshot(), onRefreshWorkspace()]);
+        setHistoryRefreshKey((k) => k + 1);
         return {
           vendorId: typeof data.vendorId === 'string' ? data.vendorId : undefined,
           vendorCode: typeof data.vendorCode === 'string' ? data.vendorCode : undefined,
@@ -397,6 +402,7 @@ export function VendorsUnifiedPanel({
         }
         onNotify(successMsg, 'success');
         await Promise.all([onRefreshWorkspace(), loadControlSnapshot()]);
+        setHistoryRefreshKey((k) => k + 1);
         return data;
       } catch {
         onNotify(t('নেটওয়ার্ক সমস্যা হয়েছে।', 'Network error.'), 'error');
@@ -1081,11 +1087,12 @@ export function VendorsUnifiedPanel({
           maturityBatches={phase7Overview?.maturityBatches ?? []}
           ledgerReversals={phase7Overview?.ledgerReversals ?? []}
           availableOrderNos={orders.map((o) => o.orderNo!).filter(Boolean)}
+          lockedEscrowDiagnostics={lockedEscrowDiagnostics}
           onRefreshWorkspace={refreshAll}
           onNotify={(msg, tone) => onNotify(msg, tone)}
-          onOpenVendorProfile={(vendorId) => {
+          onOpenVendorProfile={(vendorId, initialTab) => {
             setDrawerVendorId(vendorId);
-            setProfileTab('overview');
+            setProfileTab(initialTab ?? 'overview');
             setSubTab('directory');
           }}
           onConsumeDeepLink={consumePayoutDeepLink}
@@ -1594,7 +1601,8 @@ export function VendorsUnifiedPanel({
           initialVendorId={historyVendorId}
           refreshKey={historyRefreshKey}
           onProfile={(id) => { setDrawerVendorId(id); setProfileTab('overview'); }}
-          canOpenProfile={(id) => unifiedVendors.some(v => v.profile.vendorId === id)}
+          canOpenProfile={(id) => unifiedVendors.some((v) => v.profile.vendorId === id)}
+          onOpenOrderDetails={onOpenOrderDetails}
         />
       )}
 
@@ -1636,6 +1644,9 @@ export function VendorsUnifiedPanel({
             lots={lots.filter((l) => l.vendorId === selectedVendor.profile.vendorId)}
             payouts={payoutRequests.filter((p) => p.vendorId === selectedVendor.profile.vendorId)}
             ledger={ledgerEntries.filter((e) => e.vendorId === selectedVendor.profile.vendorId)}
+            lockedEscrowDiagnostics={lockedEscrowDiagnostics?.items.filter(
+              (item) => item.vendorId === selectedVendor.profile.vendorId
+            )}
             orders={orders}
             manualCourierParcels={manualCourierParcels}
             busyAction={busyAction}
