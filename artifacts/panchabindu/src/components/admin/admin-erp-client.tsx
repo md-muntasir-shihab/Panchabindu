@@ -90,6 +90,8 @@ import {
   EyeOff,
   Unlock,
   X,
+  RotateCcw,
+  Tag,
 } from 'lucide-react';
 import type {
   CourierProvider,
@@ -145,8 +147,10 @@ import {
 } from '@/lib/geo/bd-geocode';
 import {
   applyBasisPointsHalfUp,
+  buildOrderItemPricingSnapshot,
   calculateAutoNetProfit,
   calculateDeliveryCharge,
+  calculatePromoDiscount,
   formatPoishaToBdt,
 } from '@/lib/money';
 import {
@@ -162,8 +166,16 @@ import type { PayoutsLedgerSubTab } from './vendor-payouts-ledger-panel';
 import type { AdminPayoutStatus } from '@/lib/vendor/vendor-types';
 import type { SecurityResetTarget } from './users-rbac-panel';
 import { roleDisplayName } from '@/lib/admin/role-display';
-import { productImageFallback, productImageUrl } from '@/lib/storefront/product-image';
-import { addSmartOrderCartItem, type SmartOrderCartItem } from '@/lib/admin/smart-order-cart';
+import { productImageFallback } from '@/lib/storefront/product-image';
+import {
+  addSmartOrderCartItem,
+  resolveProductVariantImage,
+  setSmartOrderCartItemQuantity,
+  switchSmartOrderCartVariant,
+  type SmartOrderCartItem,
+} from '@/lib/admin/smart-order-cart';
+import { SmartCatalogProductPicker } from './smart-catalog-product-picker';
+import { SmartRecentOrdersPanel } from './smart-recent-orders-panel';
 import type {
   ConsignmentLifecycleDryRunDTO,
   Phase5AuditReportDTO,
@@ -1408,10 +1420,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const [smartRecipientArea, setSmartRecipientArea] = React.useState<string>(initialSmartGeo.recipientArea);
   const [smartStreet, setSmartStreet] = React.useState('');
   const [smartLandmark, setSmartLandmark] = React.useState('');
-  const [smartVariantId, setSmartVariantId] = React.useState<string>(
-    '00000000-0000-4000-8000-000000000201'
-  );
-  const [smartQuantity, setSmartQuantity] = React.useState<number>(1);
   const [smartItems, setSmartItems] = React.useState<SmartOrderCartItem[]>([]);
   const [smartDeliveryMethod, setSmartDeliveryMethod] = React.useState<
     'courier' | 'post_office'
@@ -1421,8 +1429,16 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   >('cod');
   const [smartTrxId, setSmartTrxId] = React.useState('');
   const [smartAdvanceTaka, setSmartAdvanceTaka] = React.useState('');
+  const [smartPromoCode, setSmartPromoCode] = React.useState('');
+  const [smartCustomDiscountTaka, setSmartCustomDiscountTaka] = React.useState('');
+  const [smartCustomerNote, setSmartCustomerNote] = React.useState('');
+  const [smartSpecialInstruction, setSmartSpecialInstruction] = React.useState('');
+  const [smartPathaoItemType, setSmartPathaoItemType] = React.useState<
+    'parcel' | 'document' | 'fragile'
+  >('parcel');
   const [smartStaffNote, setSmartStaffNote] = React.useState('');
   const [smartDupOverride, setSmartDupOverride] = React.useState('');
+  const [smartEntryView, setSmartEntryView] = React.useState<'entry' | 'recent'>('entry');
   const [smartCustomerHistory, setSmartCustomerHistory] = React.useState<{
     validPhone: boolean;
     normalizedPhone: string | null;
@@ -2754,7 +2770,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     return orderDate ? key === orderDate : !!orderPeriod && key >= orderPeriod.start && key <= orderPeriod.end;
   });
 
-  // Smart Order Entry Live Profit & Delivery Calculation
+  // Smart Order Entry Live Profit, Promo, Discount & Delivery Calculation
   const allVariantsFlat = products
     .filter((p) => p.status !== 'archived' && p.status !== 'draft')
     .flatMap((p) =>
@@ -2763,11 +2779,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         variant: v,
       }))
     );
-  const selectedSmartPair =
-    allVariantsFlat.find((x) => x.variant.variantId === smartVariantId && x.variant.stockAvailable > 0) ??
-    allVariantsFlat.find((x) => x.variant.stockAvailable > 0) ??
-    allVariantsFlat.find((x) => x.variant.variantId === smartVariantId) ??
-    allVariantsFlat[0];
 
   const smartDistrict =
     getDistrictById(smartDistrictId) ?? getDistrictById(47)!;
@@ -2793,6 +2804,10 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     );
     return pair ? [{ ...item, ...pair }] : [];
   });
+  const smartCartQtyMap: Record<string, number> = {};
+  for (const line of smartCartLines) {
+    smartCartQtyMap[line.variant.variantId] = line.quantity;
+  }
   const smartCartHasMissingItems = smartCartLines.length !== smartItems.length;
   const smartCartHasStockIssue = smartCartLines.some(
     ({ quantity, variant }) => quantity > Math.min(100, variant.stockAvailable),
@@ -2828,23 +2843,99 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     customerPhone: smartPhone || '01700000000',
   });
 
-  // Profit-at-Entry (Super Admin Only — matches createStorefrontOrder server calculation to 1 Poisha)
+  // Profit-at-Entry, Promo & Manual Discount (Poisha-exact, server-revalidated on submit)
   const smartSupplierPayablePoisha = smartCartLines.reduce(
     (total, { quantity, variant }) => total + variant.supplierPayablePoisha * quantity,
     0,
+  );
+  const smartTotalPlatformMarginPoisha = smartCartLines.reduce(
+    (total, { quantity, variant }) =>
+      total + Math.max(0, (variant.salePricePoisha - variant.supplierPayablePoisha) * quantity),
+    0,
+  );
+  const smartActivePromos = (snapshot?.promoCodes ?? []).filter(
+    (p) => p.isActive && (!p.expiresAt || Date.parse(p.expiresAt) > Date.now()),
+  );
+  const smartMatchedPromo = smartPromoCode.trim()
+    ? (snapshot?.promoCodes ?? []).find(
+        (p) => p.code.toUpperCase() === smartPromoCode.trim().toUpperCase(),
+      )
+    : undefined;
+  const smartPromoEval =
+    smartMatchedPromo && smartCartLines.length > 0
+      ? calculatePromoDiscount({
+          promo: smartMatchedPromo,
+          items: smartCartLines.map(({ product, variant, quantity }) =>
+            buildOrderItemPricingSnapshot({
+              unitSupplierCostPoisha: variant.supplierCostPoisha,
+              unitSupplierProfitPoisha: variant.supplierProfitPoisha,
+              unitPlatformMarginPoisha: Math.max(0, variant.salePricePoisha - variant.supplierPayablePoisha),
+              quantity,
+              productCommissionOverrideBp: product.commissionOverrideBp ?? null,
+              globalDefaultCommissionBp: snapshot?.siteSettings?.globalDefaultCommissionBp ?? 0,
+              globalHoldDays: snapshot?.siteSettings?.globalEscrowHoldDays ?? 7,
+            }),
+          ),
+          itemVendorIds: smartCartLines.map(({ product }) => product.vendorId ?? ''),
+        })
+      : null;
+  const smartPromoDiscountPoisha = smartPromoEval?.valid ? smartPromoEval.discountPoisha : 0;
+  const smartParsedCustomDiscountPoisha = smartCustomDiscountTaka.trim()
+    ? tryParseNonNegativeTakaToPoisha(smartCustomDiscountTaka)
+    : 0;
+  const smartCustomDiscountInvalid =
+    Boolean(smartCustomDiscountTaka.trim()) &&
+    (smartParsedCustomDiscountPoisha === null ||
+      !Number.isSafeInteger(smartParsedCustomDiscountPoisha) ||
+      smartParsedCustomDiscountPoisha < 0);
+  const smartCustomDiscountRawPoisha =
+    !smartCustomDiscountInvalid && smartParsedCustomDiscountPoisha !== null
+      ? smartParsedCustomDiscountPoisha
+      : 0;
+  const smartRemainingMarginForManualPoisha = Math.max(
+    0,
+    smartTotalPlatformMarginPoisha - smartPromoDiscountPoisha,
+  );
+  const smartCustomDiscountExceedsMargin =
+    smartCartLines.length > 0 &&
+    smartCustomDiscountRawPoisha > smartRemainingMarginForManualPoisha;
+  const smartCombinedDiscountPoisha = Math.min(
+    smartTotalPlatformMarginPoisha,
+    smartPromoDiscountPoisha + smartCustomDiscountRawPoisha,
   );
   const smartDeliverySubsidyPoisha = Math.max(
     0,
     smartDeliveryCalc.actualCourierCostPoisha -
       smartDeliveryCalc.finalChargePoisha
   );
-  const smartTotalPayablePoisha =
-    smartLineSubtotalPoisha + smartDeliveryCalc.finalChargePoisha;
-  const smartCodFeePoisha = applyBasisPointsHalfUp(smartTotalPayablePoisha, 100);
+  const smartTotalPayablePoisha = Math.max(
+    0,
+    smartLineSubtotalPoisha -
+      smartCombinedDiscountPoisha +
+      smartDeliveryCalc.finalChargePoisha,
+  );
+  const smartParsedAdvancePreview =
+    smartPaymentMethod === 'bkash_manual' && smartAdvanceTaka.trim()
+      ? tryParseNonNegativeTakaToPoisha(smartAdvanceTaka)
+      : 0;
+  const smartPreviewAdvancePoisha =
+    smartPaymentMethod === 'bkash_manual'
+      ? Math.min(
+          smartTotalPayablePoisha,
+          (smartParsedAdvancePreview ?? 0) > 0
+            ? (smartParsedAdvancePreview ?? 0)
+            : smartDeliveryCalc.finalChargePoisha,
+        )
+      : 0;
+  const smartEstimatedCodPoisha = Math.max(
+    0,
+    smartTotalPayablePoisha - smartPreviewAdvancePoisha,
+  );
+  const smartCodFeePoisha = applyBasisPointsHalfUp(smartEstimatedCodPoisha, 100);
   const smartEstimatedProfitPoisha = calculateAutoNetProfit({
     grossDeliveredSalesPoisha: smartLineSubtotalPoisha,
     supplierPayablePoisha: smartSupplierPayablePoisha,
-    promoDiscountPoisha: 0,
+    promoDiscountPoisha: smartCombinedDiscountPoisha,
     adSpendPoisha: 0,
     packagingCostPoisha: snapshot?.siteSettings?.defaultPackagingCostPoisha ?? 0,
     unrecoveredCourierChargePoisha: smartDeliverySubsidyPoisha,
@@ -2852,6 +2943,133 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     damageLossPoisha: 0,
     otherExpensePoisha: smartCodFeePoisha,
   }).netProfitPoisha;
+
+  const resetSmartOrderDraft = () => {
+    smartDraftKeyRef.current = createSmartDraftKey();
+    setSmartPhone('');
+    setSmartName('');
+    setSmartSource('facebook');
+    setSmartStreet('');
+    setSmartLandmark('');
+    setSmartStaffNote('');
+    setSmartCustomerNote('');
+    setSmartSpecialInstruction('');
+    setSmartPathaoItemType('parcel');
+    setSmartPromoCode('');
+    setSmartCustomDiscountTaka('');
+    setSmartDupOverride('');
+    setSmartTrxId('');
+    setSmartAdvanceTaka('');
+    setSmartItems([]);
+    setSmartDeliveryMethod('courier');
+    setSmartPaymentMethod('cod');
+    setSmartCustomerHistory(null);
+    setSmartDivisionId(initialSmartDirDefaults.divisionId);
+    setSmartDistrictId(initialSmartDistrictId);
+    setSmartUpazilaId(initialSmartUpazilaId);
+    setSmartLocalityArea(initialSmartDirDefaults.area);
+    setSmartPostOffice(initialSmartDirDefaults.postOffice);
+    setSmartPostCode(initialSmartDirDefaults.postCode || initialSmartGeo.postCode);
+    setSmartRecipientCity(initialSmartGeo.recipientCity);
+    setSmartRecipientZone(initialSmartGeo.recipientZone);
+    setSmartRecipientArea(initialSmartGeo.recipientArea);
+  };
+
+  const duplicateOrderToSmartEntry = (ord: EnrichedOrderRow) => {
+    smartDraftKeyRef.current = createSmartDraftKey();
+    setSmartName(ord.customerName ?? '');
+    void handlePhoneLookupInSmartEntry(ord.customerPhone ?? '');
+    const validSources: OrderSource[] = [
+      'facebook',
+      'whatsapp',
+      'instagram',
+      'phone_call',
+      'other',
+    ];
+    const nextSource: OrderSource =
+      ord.source && validSources.includes(ord.source) ? ord.source : 'facebook';
+    setSmartSource(nextSource);
+
+    const dId = ord.districtId || initialSmartDistrictId;
+    const uId = ord.upazilaId || initialSmartUpazilaId;
+    const extractedArea = extractLocalityArea(ord.recipientArea, ord.streetAddress ?? '');
+    const dirDefaults = resolveDirectoryDefaultsForGeo({
+      districtId: dId,
+      upazilaId: uId,
+      existingPostCode: ord.postCode ?? undefined,
+      existingArea: extractedArea,
+      existingPostOffice: ord.postOffice ?? undefined,
+    });
+    const derivedCourier = deriveCourierFieldsFromAddress({
+      districtId: dId,
+      upazilaId: uId,
+      area: extractedArea || dirDefaults.area,
+      streetAddress: ord.streetAddress ?? '',
+      postCode: ord.postCode ?? dirDefaults.postCode,
+    });
+    setSmartDivisionId(
+      ord.divisionId ?? getDivisionForDistrict(dId)?.id ?? dirDefaults.divisionId,
+    );
+    setSmartDistrictId(dId);
+    setSmartUpazilaId(uId);
+    setSmartLocalityArea(extractedArea || dirDefaults.area);
+    setSmartPostOffice(ord.postOffice || dirDefaults.postOffice);
+    setSmartPostCode(ord.postCode || derivedCourier.postCode);
+    setSmartRecipientCity(ord.recipientCity || derivedCourier.recipientCity);
+    setSmartRecipientZone(ord.recipientZone || derivedCourier.recipientZone);
+    setSmartRecipientArea(ord.recipientArea || derivedCourier.recipientArea);
+    setSmartStreet(ord.streetAddress ?? '');
+    setSmartLandmark(ord.landmark ?? '');
+    setSmartDeliveryMethod(
+      ord.deliveryMethod === 'post_office' ? 'post_office' : 'courier',
+    );
+    setSmartPaymentMethod('cod');
+    setSmartTrxId('');
+    setSmartAdvanceTaka('');
+    setSmartPromoCode('');
+    setSmartCustomDiscountTaka('');
+    setSmartCustomerNote(ord.customerNote ?? '');
+    setSmartSpecialInstruction(ord.specialInstruction ?? '');
+    setSmartPathaoItemType(
+      ord.pathaoItemType === 'document' || ord.pathaoItemType === 'fragile'
+        ? ord.pathaoItemType
+        : 'parcel',
+    );
+    setSmartStaffNote(ord.internalStaffNote ?? '');
+    setSmartDupOverride('');
+
+    let nextCart: SmartOrderCartItem[] = [];
+    let skippedCount = 0;
+    for (const line of ord.items ?? []) {
+      const pair = allVariantsFlat.find((x) => x.variant.variantId === line.variantId);
+      if (pair && pair.product.productId && pair.variant.stockAvailable > 0) {
+        nextCart = addSmartOrderCartItem(
+          nextCart,
+          {
+            productId: pair.product.productId,
+            variantId: pair.variant.variantId,
+            quantity: line.quantity,
+          },
+          pair.variant.stockAvailable,
+        );
+      } else {
+        skippedCount += 1;
+      }
+    }
+    setSmartItems(nextCart);
+    setSmartEntryView('entry');
+    setActionFeedback({
+      type: skippedCount > 0 ? 'warning' : 'success',
+      text:
+        locale === 'bn'
+          ? skippedCount > 0
+            ? `${ord.orderNo} থেকে তথ্য ফর্মে কপি হয়েছে (${skippedCount}টি স্টক-আউট পণ্য বাদ পড়েছে)। প্রয়োজনমতো পরিবর্তন করে সাবমিট করুন।`
+            : `${ord.orderNo} থেকে তথ্য ও পণ্য ফর্মে কপি হয়েছে। প্রয়োজনমতো পরিবর্তন করে নতুন অর্ডার সাবমিট করুন।`
+          : skippedCount > 0
+            ? `Copied ${ord.orderNo} into the form (${skippedCount} out-of-stock item(s) skipped). Review and submit.`
+            : `Copied ${ord.orderNo} into the Smart Order form. Review and submit.`,
+    });
+  };
 
   // Catalog intake for the sidebar badge: "how many products were added this month".
   // Computed inline (no hook) so it stays above any early return in this component.
@@ -3927,40 +4145,93 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
            ================================================================== */}
         {activeTab === 'smart_order_entry' && !isVendor && (
           <section className="space-y-5 min-w-0">
-            {/* Botanical Emerald Smart Order Entry Command Header */}
-            <div className="relative overflow-hidden rounded-2xl border border-emerald-900/15 dark:border-emerald-500/20 bg-gradient-to-r from-[#0c3527]/[0.07] via-bg to-teal-500/[0.05] dark:from-emerald-950/55 dark:via-surface dark:to-teal-950/30 p-4 sm:p-5 shadow-[var(--shadow-xs)]">
+            {/* Minimalist Botanical Smart Order Entry Header */}
+            <div className="relative overflow-hidden rounded-2xl border border-emerald-900/15 dark:border-emerald-500/20 bg-gradient-to-r from-[#0c3527]/[0.06] via-bg to-teal-500/[0.04] dark:from-emerald-950/50 dark:via-surface dark:to-teal-950/25 p-4 sm:p-5 shadow-[var(--shadow-xs)]">
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[#0c3527] via-[#16834a] to-teal-500"
               />
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex min-w-0 items-center gap-3.5">
-                  <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#0c3527] to-[#16834a] text-white shadow-sm">
+                  <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#0c3527] to-[#16834a] text-white shadow-sm">
                     <ClipboardList className="size-5" aria-hidden="true" />
                   </span>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h1 className="text-lg sm:text-xl font-bold text-[#0c3527] dark:text-emerald-100 tracking-tight">
                         {locale === 'bn'
-                          ? 'স্মার্ট অর্ডার এন্ট্রি (Facebook / WhatsApp / Instagram)'
-                          : 'Smart Order Entry (Manual & Social Channels)'}
+                          ? 'স্মার্ট অর্ডার এন্ট্রি ও ম্যানেজমেন্ট'
+                          : 'Smart Order Entry & Management'}
                       </h1>
                       <FunctionInfoBadge
                         locale={locale}
                         titleBn="স্মার্ট অর্ডার এন্ট্রি নির্দেশনা"
                         termEn="Smart Order Entry"
-                        explanationBn="১) ১১ ডিজিটের মোবাইল নম্বর লিখলে গ্রাহকের পুরোনো অর্ডার, রিটার্ন ও ফ্রড ঝুঁকি স্বয়ংক্রিয়ভাবে দেখাবে। ২) ক্যাটালগ থেকে একাধিক পণ্য ও ভ্যারিয়েন্ট অর্ডারে যোগ করুন, তারপর জেলা-উপজেলা ঠিকানা দিন। ৩) বিকাশ অগ্রিম নিলে TrxID ও পরিমাণ দিন; পরে অর্ডার ডিটেইলস থেকে যাচাই করলে COD থেকে বাদ যাবে।"
-                        explanationEn="1) Enter the 11-digit phone number for automatic history and risk lookup. 2) Add one or more catalog products and variants to the order, then enter the district/upazila address. 3) Enter any bKash advance details; after verification in Order Details it is deducted from COD."
+                        explanationBn="১) ১১ ডিজিটের মোবাইল নম্বর লিখলে গ্রাহকের পুরোনো অর্ডার, ঠিকানা, রিটার্ন ও ঝুঁকি স্বয়ংক্রিয়ভাবে লোড হয়। ২) ছবিসহ ক্যাটালগ থেকে একাধিক পণ্য ১ ক্লিকে যোগ করুন ও কার্টেই ভ্যারিয়েন্ট/পরিমাণ বদলান। ৩) প্রোমো কোড, ম্যানুয়াল ডিসকাউন্ট, গ্রাহকের নোট ও বিকাশ অগ্রিম যোগ করে সাবমিট করুন। ৪) ‘সাম্প্রতিক অর্ডার’ ট্যাব থেকে যেকোনো অর্ডার এডিট, কপি বা বাতিল করতে পারবেন।"
+                        explanationEn="1) Enter the 11-digit phone number for automatic customer profile, history and risk lookup. 2) Add multiple products with photos in 1 click and edit variants/quantities inline. 3) Apply promo code, manual discount, customer note and bKash advance. 4) Use Recent Orders to edit, duplicate or cancel orders."
                       />
                     </div>
                     <p className="mt-0.5 text-xs text-muted">
-                      <LocalizedText source={"মোবাইল নম্বর লিখলে স্বয়ংক্রিয়ভাবে গ্রাহকের আগের রিটার্ন হিস্ট্রি, ২৪ ঘণ্টার ডুপ্লিকেট গার্ড, জেলাভিত্তিক ডেলিভারি চার্জ ও আনুমানিক লাভ দেখাবে।"} area="admin" />{" "}
+                      {locale === 'bn'
+                        ? 'Facebook, WhatsApp, Instagram বা ফোনের অর্ডার ছবিসহ পণ্য বেছে তৈরি করুন, আর যেকোনো অর্ডার এডিট, কপি বা বাতিল করুন।'
+                        : 'Create manual & social orders with visual product selection, or edit, duplicate and cancel recent orders.'}
                     </p>
                   </div>
                 </div>
 
-                {/* Live Readiness Strip */}
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-muted">
+                {/* Mode Switcher + Reset */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div
+                    className="inline-flex rounded-xl border border-border bg-bg/90 p-0.5 text-xs shadow-[var(--shadow-xs)]"
+                    role="tablist"
+                    aria-label={locale === 'bn' ? 'স্মার্ট অর্ডার ভিউ' : 'Smart order view'}
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={smartEntryView === 'entry'}
+                      onClick={() => setSmartEntryView('entry')}
+                      className={`min-h-[38px] rounded-lg px-3.5 font-semibold transition-colors cursor-pointer ${
+                        smartEntryView === 'entry'
+                          ? 'bg-[#0c3527] text-white dark:bg-emerald-700'
+                          : 'text-muted hover:text-ink'
+                      }`}
+                    >
+                      {locale === 'bn' ? 'নতুন অর্ডার' : 'New Order'}
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={smartEntryView === 'recent'}
+                      onClick={() => setSmartEntryView('recent')}
+                      className={`min-h-[38px] rounded-lg px-3.5 font-semibold transition-colors cursor-pointer tabular-nums ${
+                        smartEntryView === 'recent'
+                          ? 'bg-[#0c3527] text-white dark:bg-emerald-700'
+                          : 'text-muted hover:text-ink'
+                      }`}
+                    >
+                      {locale === 'bn'
+                        ? `অর্ডার এডিট ও তালিকা (${orders.length})`
+                        : `Edit & Orders (${orders.length})`}
+                    </button>
+                  </div>
+
+                  {smartEntryView === 'entry' && (
+                    <button
+                      type="button"
+                      onClick={resetSmartOrderDraft}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-border bg-bg px-3 text-xs font-semibold text-muted hover:text-ink hover:border-ink/30 transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{locale === 'bn' ? 'রিসেট' : 'Reset'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Compact Live Readiness Bar */}
+              {smartEntryView === 'entry' && (
+                <div className="mt-3 pt-3 border-t border-border/60 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums text-muted">
                   <span className="font-semibold text-teal-800 dark:text-teal-300">
                     {locale === 'bn' ? 'ঠিকানা:' : 'Address:'}{' '}
                     <span className="font-mono font-bold">{smartAddrQuality.score}%</span>
@@ -3972,20 +4243,55 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                       {smartCartLines.reduce((sum, line) => sum + line.quantity, 0)}
                     </span>
                   </span>
+                  {smartCombinedDiscountPoisha > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-semibold text-amber-800 dark:text-amber-300">
+                        {locale === 'bn' ? 'ডিসকাউন্ট:' : 'Discount:'}{' '}
+                        <span className="font-mono font-bold">
+                          -{formatPoishaToBdt(smartCombinedDiscountPoisha, locale)}
+                        </span>
+                      </span>
+                    </>
+                  )}
                   <span aria-hidden="true">·</span>
                   <span className="font-semibold text-[#0c3527] dark:text-emerald-300">
-                    {locale === 'bn' ? 'মোট:' : 'Total:'}{' '}
+                    {locale === 'bn' ? 'মোট প্রদেয়:' : 'Total:'}{' '}
                     <span className="font-mono font-bold">
-                      {formatPoishaToBdt(
-                        smartLineSubtotalPoisha + smartDeliveryCalc.finalChargePoisha,
-                        locale
-                      )}
+                      {formatPoishaToBdt(smartTotalPayablePoisha, locale)}
                     </span>
                   </span>
                 </div>
-              </div>
+              )}
             </div>
 
+            {smartEntryView === 'recent' ? (
+              <SmartRecentOrdersPanel
+                locale={locale}
+                isSuperAdmin={isSuperAdmin}
+                orders={orders}
+                products={products}
+                pendingOrderNos={pendingActionOrderNos}
+                onEditOrder={(ord) => openOrderDetailsSheet(ord, 'top')}
+                onDuplicateOrder={duplicateOrderToSmartEntry}
+                onPrintOrder={(orderNo) => setPrintPreviewOrderNo(orderNo)}
+                onCancelOrder={async (orderNo) => {
+                  await executeGridAction({
+                    orderNos: [orderNo],
+                    actionType: 'update_status',
+                    newStatus: 'cancelled',
+                  });
+                }}
+                onOpenOrdersTable={(orderNo) => {
+                  openOrderQueue('ALL');
+                  if (orderNo) {
+                    setOrderSearch(orderNo);
+                    triggerFocusHighlight('order', orderNo);
+                  }
+                }}
+              />
+            ) : (
+            <>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -4006,6 +4312,16 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                     text: locale === 'bn'
                       ? 'অর্ডারের মোট ওজন ১০০ গ্রাম থেকে ৫০ কেজির মধ্যে হতে হবে।'
                       : 'Combined order weight must be between 100 g and 50 kg.',
+                  });
+                  return;
+                }
+                if (smartCustomDiscountInvalid || smartCustomDiscountExceedsMargin) {
+                  setActionFeedback({
+                    type: 'error',
+                    text:
+                      locale === 'bn'
+                        ? 'ম্যানুয়াল ডিসকাউন্ট ০ থেকে প্ল্যাটফর্ম মার্জিনের মধ্যে সঠিক অঙ্ক হতে হবে।'
+                        : 'Manual discount must be a valid amount within available platform margin.',
                   });
                   return;
                 }
@@ -4041,6 +4357,10 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                       operation: 'create_smart_order',
                       duplicateOverrideReason:
                         smartDupOverride.trim() || undefined,
+                      customDiscountPoisha:
+                        smartCustomDiscountRawPoisha > 0
+                          ? smartCustomDiscountRawPoisha
+                          : undefined,
                       orderInput: {
                         idempotencyKey: idemKey,
                         customerName: smartName.trim(),
@@ -4053,6 +4373,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                         recipientCity: smartRecipientCity.trim() || undefined,
                         recipientZone: smartRecipientZone.trim() || undefined,
                         recipientArea: smartRecipientArea.trim() || undefined,
+                        pathaoItemType: smartPathaoItemType,
+                        specialInstruction: smartSpecialInstruction.trim() || undefined,
                         totalWeightGrams: smartLineWeightGrams,
                         streetAddress: smartStreet.trim(),
                         landmark: smartLandmark.trim(),
@@ -4069,9 +4391,12 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                           smartPaymentMethod === 'bkash_manual'
                             ? (parsedAdvancePoisha ?? 0) > 0
                               ? (parsedAdvancePoisha ?? 0)
-                              : smartDeliveryCalc.finalChargePoisha
+                              : Math.min(smartTotalPayablePoisha, smartDeliveryCalc.finalChargePoisha)
                             : 0,
-                        customerNote: '',
+                        promoCode: smartPromoCode.trim()
+                          ? smartPromoCode.trim().toUpperCase()
+                          : undefined,
+                        customerNote: smartCustomerNote.trim(),
                         internalStaffNote: smartStaffNote.trim(),
                         items: smartCartLines.map(({ product, variant, quantity }) => ({
                           productId: product.productId,
@@ -4099,35 +4424,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                       type: 'success',
                       text:
                         locale === 'bn'
-                          ? `স্মার্ট অর্ডার ${data.orderNo} সফলভাবে তৈরি হয়েছে!`
-                          : `Smart order ${data.orderNo} created successfully!`,
+                          ? `স্মার্ট অর্ডার ${data.orderNo} সফলভাবে তৈরি হয়েছে! নিচে সাম্প্রতিক অর্ডার তালিকা থেকে যেকোনো সময় এডিট বা প্রিন্ট করতে পারবেন।`
+                          : `Smart order ${data.orderNo} created successfully! You can edit or print it anytime from Recent Orders below.`,
                     });
-                    smartDraftKeyRef.current = createSmartDraftKey();
-                    setSmartPhone('');
-                    setSmartName('');
-                    setSmartStreet('');
-                    setSmartLandmark('');
-                    setSmartStaffNote('');
-                    setSmartDupOverride('');
-                    setSmartTrxId('');
-                    setSmartAdvanceTaka('');
-                    setSmartQuantity(1);
-                    setSmartItems([]);
-                    setSmartPaymentMethod('cod');
-                    setSmartCustomerHistory(null);
-                    setSmartDivisionId(initialSmartDirDefaults.divisionId);
-                    setSmartDistrictId(initialSmartDistrictId);
-                    setSmartUpazilaId(initialSmartUpazilaId);
-                    setSmartLocalityArea(initialSmartDirDefaults.area);
-                    setSmartPostOffice(initialSmartDirDefaults.postOffice);
-                    setSmartPostCode(
-                      initialSmartDirDefaults.postCode || initialSmartGeo.postCode
-                    );
-                    setSmartRecipientCity(initialSmartGeo.recipientCity);
-                    setSmartRecipientZone(initialSmartGeo.recipientZone);
-                    setSmartRecipientArea(initialSmartGeo.recipientArea);
+                    resetSmartOrderDraft();
                     await fetchWorkspace();
-                    setActiveTab('orders_grid');
                   }
                 } catch {
                   setActionFeedback({
@@ -4140,7 +4441,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               }}
               className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
             >
-              {/* Left: Customer, Geo Cascade & Product Selection */}
+              {/* Left: Customer, Geo Cascade, Visual Product Picker & Payment */}
               <Card
                 surface="bg"
                 padding="md"
@@ -4280,11 +4581,10 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                     </span>
                     <Truck className="w-4 h-4 text-teal-700 dark:text-teal-400 shrink-0" aria-hidden="true" />
                     <h2 className="text-sm font-bold text-ink">
-                      {locale === 'bn' ? 'ডেলিভারি ঠিকানা ও পাঠাও জোন ম্যাপিং' : 'Delivery Address & Pathao Routing'}
+                      {locale === 'bn' ? 'ডেলিভারি ঠিকানা ও কুরিয়ার রাউটিং' : 'Delivery Address & Courier Routing'}
                     </h2>
                   </div>
 
-                  {/* Full Bangladesh Address Picker (Quick Search + Division -> District -> Upazila + Area/Post Office/4-Digit Post Code Auto-Fill) */}
                   <BangladeshAddressPicker
                     variant="checkout"
                     locale={locale}
@@ -4330,7 +4630,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   />
 
                   {/* Auto-Synced Pathao City/Zone/Area Bar */}
-                  <div className="space-y-2.5 p-3.5 border border-teal-700/20 dark:border-teal-800/60 rounded-xl bg-teal-50/45 dark:bg-teal-950/25 text-xs">
+                  <div className="space-y-2.5 p-3.5 border border-teal-700/20 dark:border-teal-800/60 rounded-xl bg-teal-50/40 dark:bg-teal-950/20 text-xs">
                     <p className="text-[11px] font-semibold text-teal-800 dark:text-teal-300">
                       {locale === 'bn'
                         ? 'স্বয়ংক্রিয় পাঠাও কুরিয়ার জোন (প্রয়োজনে সম্পাদনা করুন)'
@@ -4383,7 +4683,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   </div>
                 </div>
 
-                {/* Step 03: Multi-product cart with catalog thumbnails and live stock safety */}
+                {/* Step 03: Visual Multi-Product Picker (with real photos) + Editable Cart */}
                 <div className="space-y-4 pt-2 border-t border-border/80">
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/80">
                     <div className="flex items-center gap-2.5">
@@ -4391,154 +4691,238 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                         03
                       </span>
                       <Package className="w-4 h-4 text-violet-700 dark:text-violet-400 shrink-0" aria-hidden="true" />
-                      <label className="flex items-center gap-1.5 text-sm font-bold text-ink">
-                        <span>{locale === 'bn' ? 'অর্ডারের পণ্যসমূহ' : 'Order items'}</span>
+                      <div className="flex items-center gap-1.5 text-sm font-bold text-ink">
+                        <span>{locale === 'bn' ? 'অর্ডারের পণ্যসমূহ (ছবিসহ)' : 'Order Items (Visual Catalog)'}</span>
                         <FunctionInfoBadge
                           locale={locale}
-                          titleBn="একাধিক পণ্য ও ভ্যারিয়েন্ট"
-                          termEn="Multi-item order cart"
-                          explanationBn="ক্যাটালগ থেকে পণ্য ও ভ্যারিয়েন্ট বেছে ‘অর্ডারে যোগ করুন’ চাপুন। একাধিক পণ্য/ভ্যারিয়েন্ট যোগ করা যাবে; একই ভ্যারিয়েন্ট আবার যোগ করলে পরিমাণ বাড়বে। স্টক, ওজন, ডেলিভারি, মোট বিল ও লাভ সব লাইভ আপডেট হবে।"
-                          explanationEn="Choose a catalog product and variant, then add it to the order. Add multiple products or variants; adding the same variant again increases its quantity. Stock, weight, delivery, totals and profit update live."
-                          whereItWorksBn="অর্ডার সাবমিটে প্রতিটি পণ্য/ভ্যারিয়েন্ট/পরিমাণ একই অর্ডারের items তালিকায় API-তে যায়।"
+                          titleBn="ছবিসহ একাধিক পণ্য নির্বাচন ও এডিট"
+                          termEn="Visual Multi-Item Cart"
+                          explanationBn="নিচের ছবিসহ ক্যাটালগ থেকে সার্চ বা ক্যাটাগরি দিয়ে ১ ক্লিকে একাধিক পণ্য যোগ করুন। নির্বাচিত কার্টে সরাসরি ভ্যারিয়েন্ট বদলানো, পরিমাণ লেখা বা পণ্য বাদ দেওয়া যাবে। স্টক, ওজন, ডেলিভারি চার্জ, ডিসকাউন্ট ও লাভ সব লাইভ হিসাব হবে।"
+                          explanationEn="Search or filter the visual catalog with real product photos and add multiple items in 1 click. Edit variants, type quantities, or remove items inline. Stock, weight, delivery, discount and margin recalculate live."
                         />
-                      </label>
-                    </div>
-                    <span className="text-xs font-mono font-semibold text-violet-800 dark:text-violet-300 tabular-nums">
-                      {smartCartLines.length} {locale === 'bn' ? 'ধরন' : 'items'} · {smartCartLines.reduce((sum, line) => sum + line.quantity, 0)} {locale === 'bn' ? 'টি' : 'units'}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_110px_auto] sm:items-end">
-                    <div className="space-y-1.5">
-                      <label className="block text-sm font-medium text-ink" htmlFor="smart-order-product-variant">
-                        {locale === 'bn' ? 'ক্যাটালগ পণ্য ও ভ্যারিয়েন্ট' : 'Catalog product & variant'}
-                      </label>
-                      <select
-                        id="smart-order-product-variant"
-                        aria-label={uiText("Select product variant", locale)}
-                        value={selectedSmartPair?.variant.variantId ?? smartVariantId}
-                        onChange={(e) => {
-                          setSmartVariantId(e.target.value);
-                          setSmartQuantity(1);
-                        }}
-                        className="w-full min-h-[44px] px-3 py-2 text-base md:text-sm bg-bg text-ink border border-border rounded-[var(--radius-md)]"
-                      >
-                        {allVariantsFlat.map(({ product: p, variant: v }) => (
-                          <option key={v.variantId} value={v.variantId} disabled={v.stockAvailable <= 0}>
-                            {locale === 'bn' ? p.nameBn : p.nameEn} — {locale === 'bn' ? v.titleBn : v.titleEn} · {v.publicSku} · {locale === 'bn' ? 'স্টক:' : 'Stock:'} {v.stockAvailable} · {formatPoishaToBdt(v.salePricePoisha, locale)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <Input
-                      label={locale === 'bn' ? 'পরিমাণ' : 'Quantity'}
-                      type="number"
-                      min={1}
-                      max={Math.min(100, Math.max(1, selectedSmartPair?.variant.stockAvailable ?? 1))}
-                      value={String(smartQuantity)}
-                      onChange={(e) => {
-                        const maxAvail = Math.min(100, Math.max(1, selectedSmartPair?.variant.stockAvailable ?? 1));
-                        setSmartQuantity(Math.min(maxAvail, Math.max(1, Math.floor(Number(e.target.value) || 1))));
-                      }}
-                    />
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="!bg-[#0c3527] !text-white !border-[#0c3527] hover:!bg-[#144d39] dark:!bg-emerald-700 dark:!border-emerald-600 dark:hover:!bg-emerald-600 whitespace-nowrap"
-                      disabled={!selectedSmartPair || selectedSmartPair.variant.stockAvailable < smartQuantity}
-                      onClick={() => {
-                        const productId = selectedSmartPair?.product.productId;
-                        if (!selectedSmartPair || !productId) return;
-                        setSmartItems((current) => addSmartOrderCartItem(current, {
-                          productId,
-                          variantId: selectedSmartPair.variant.variantId,
-                          quantity: smartQuantity,
-                        }, selectedSmartPair.variant.stockAvailable));
-                        setSmartQuantity(1);
-                      }}
-                    >
-                      <PlusCircle className="mr-1.5 h-4 w-4" />
-                      {locale === 'bn' ? 'অর্ডারে যোগ করুন' : 'Add to order'}
-                    </Button>
-                  </div>
-
-                  {selectedSmartPair && (
-                    <div className="flex items-center gap-3.5 rounded-xl border border-violet-200/80 dark:border-violet-900/60 bg-violet-50/40 dark:bg-violet-950/25 p-3">
-                      <img
-                        src={productImageUrl(selectedSmartPair.product.images?.[0])}
-                        onError={productImageFallback}
-                        alt=""
-                        className="h-16 w-16 shrink-0 rounded-lg border border-border bg-bg object-cover shadow-xs"
-                        loading="lazy"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-bold text-ink">
-                          {locale === 'bn' ? selectedSmartPair.product.nameBn : selectedSmartPair.product.nameEn}
-                        </p>
-                        <p className="truncate text-xs text-muted">
-                          {locale === 'bn' ? selectedSmartPair.variant.titleBn : selectedSmartPair.variant.titleEn} · SKU {selectedSmartPair.variant.publicSku}
-                        </p>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs tabular-nums">
-                          <span
-                            className={`font-semibold ${
-                              selectedSmartPair.variant.stockAvailable > 5
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : selectedSmartPair.variant.stockAvailable > 0
-                                  ? 'text-amber-800 dark:text-amber-300'
-                                  : 'text-rose-700 dark:text-rose-400'
-                            }`}
-                          >
-                            {locale === 'bn' ? 'স্টক' : 'Stock'} {selectedSmartPair.variant.stockAvailable}
-                          </span>
-                          <span aria-hidden="true" className="text-muted">·</span>
-                          <span className="font-mono font-bold text-[#0c3527] dark:text-emerald-300">
-                            {formatPoishaToBdt(selectedSmartPair.variant.salePricePoisha, locale)}
-                          </span>
-                        </div>
                       </div>
                     </div>
-                  )}
+                    <div className="flex items-center gap-2.5 text-xs tabular-nums">
+                      <span className="font-mono font-semibold text-violet-800 dark:text-violet-300">
+                        {smartCartLines.length} {locale === 'bn' ? 'ধরন' : 'items'} · {smartCartLines.reduce((sum, line) => sum + line.quantity, 0)} {locale === 'bn' ? 'টি' : 'units'}
+                      </span>
+                      {smartCartLines.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSmartItems([])}
+                          className="text-[11px] font-semibold text-rose-700 hover:underline dark:text-rose-400 cursor-pointer"
+                        >
+                          {locale === 'bn' ? 'কার্ট খালি করুন' : 'Clear cart'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
 
+                  {/* Visual Searchable Catalog Picker with Real Product/Variant Photos */}
+                  <SmartCatalogProductPicker
+                    locale={locale}
+                    products={products}
+                    categories={snapshot?.categories ?? []}
+                    selectedQuantities={smartCartQtyMap}
+                    onAddVariant={(productId, variantId, stockAvailable) => {
+                      setSmartItems((current) =>
+                        addSmartOrderCartItem(
+                          current,
+                          { productId, variantId, quantity: 1 },
+                          stockAvailable,
+                        ),
+                      );
+                    }}
+                    onChangeQuantity={(variantId, nextQuantity, stockAvailable) => {
+                      setSmartItems((current) =>
+                        setSmartOrderCartItemQuantity(
+                          current,
+                          variantId,
+                          nextQuantity,
+                          stockAvailable,
+                        ),
+                      );
+                    }}
+                    onRemoveVariant={(variantId) => {
+                      setSmartItems((current) =>
+                        current.filter((item) => item.variantId !== variantId),
+                      );
+                    }}
+                  />
+
+                  {/* Selected Order Cart with Inline Variant Switch, Quantity Input & Remove */}
                   {smartCartLines.length > 0 ? (
                     <div className="space-y-2.5" aria-label={locale === 'bn' ? 'অর্ডারের পণ্য তালিকা' : 'Order item list'}>
-                      {smartCartLines.map(({ product, variant, quantity }) => (
-                        <div key={variant.variantId} className="grid grid-cols-[48px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-xl border border-emerald-900/15 dark:border-border bg-surface/50 p-2.5 shadow-[var(--shadow-xs)] sm:grid-cols-[56px_minmax(0,1fr)_auto_auto]">
-                          <img
-                            src={productImageUrl(product.images?.[0])}
-                            onError={productImageFallback}
-                            alt=""
-                            className="h-12 w-12 rounded-lg border border-border object-cover sm:h-14 sm:w-14"
-                            loading="lazy"
-                          />
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-bold text-ink">{locale === 'bn' ? product.nameBn : product.nameEn}</p>
-                            <p className="truncate text-[11px] text-muted">{locale === 'bn' ? variant.titleBn : variant.titleEn} · {variant.publicSku}</p>
-                            <p className="text-[11px] text-muted tabular-nums">{locale === 'bn' ? 'স্টক' : 'Stock'} {variant.stockAvailable} · {formatPoishaToBdt(variant.salePricePoisha, locale)}</p>
+                      <p className="text-xs font-semibold text-ink">
+                        {locale === 'bn' ? 'নির্বাচিত পণ্যের তালিকা (এডিটযোগ্য)' : 'Selected Order Items (Editable)'}
+                      </p>
+                      {smartCartLines.map(({ product, variant, quantity }) => {
+                        const siblingVariants = (product.variants ?? []).filter(
+                          (v) => v.stockAvailable > 0 || v.variantId === variant.variantId,
+                        );
+                        const thumbUrl = resolveProductVariantImage(product, variant);
+                        const maxQty = Math.min(100, Math.max(1, variant.stockAvailable));
+                        return (
+                          <div
+                            key={variant.variantId}
+                            className="flex flex-col gap-2.5 rounded-xl border border-emerald-900/15 dark:border-border bg-surface/50 p-3 shadow-[var(--shadow-xs)] sm:flex-row sm:items-center"
+                          >
+                            <div className="flex items-start gap-3 min-w-0 flex-1">
+                              <img
+                                src={thumbUrl}
+                                onError={productImageFallback}
+                                alt={locale === 'bn' ? product.nameBn : product.nameEn}
+                                referrerPolicy="no-referrer"
+                                className="h-14 w-14 shrink-0 rounded-lg border border-border bg-bg object-cover"
+                                loading="lazy"
+                              />
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <p className="truncate text-xs font-bold text-ink">
+                                  {locale === 'bn' ? product.nameBn : product.nameEn}
+                                </p>
+                                {siblingVariants.length > 1 && product.productId ? (
+                                  <select
+                                    aria-label={
+                                      locale === 'bn'
+                                        ? `${product.nameBn} ভ্যারিয়েন্ট পরিবর্তন`
+                                        : `Switch ${product.nameEn} variant`
+                                    }
+                                    value={variant.variantId}
+                                    onChange={(e) => {
+                                      const nextVar = siblingVariants.find(
+                                        (v) => v.variantId === e.target.value,
+                                      );
+                                      if (!nextVar || !product.productId) return;
+                                      setSmartItems((current) =>
+                                        switchSmartOrderCartVariant(
+                                          current,
+                                          variant.variantId,
+                                          nextVar.variantId,
+                                          product.productId!,
+                                          nextVar.stockAvailable,
+                                        ),
+                                      );
+                                    }}
+                                    className="max-w-full rounded-lg border border-border bg-bg px-2 py-1 text-[11px] font-medium text-ink"
+                                  >
+                                    {siblingVariants.map((sv) => (
+                                      <option key={sv.variantId} value={sv.variantId}>
+                                        {locale === 'bn' ? sv.titleBn : sv.titleEn} · {formatPoishaToBdt(sv.salePricePoisha, locale)} ({locale === 'bn' ? 'স্টক' : 'Stock'} {sv.stockAvailable})
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <p className="truncate text-[11px] text-muted">
+                                    {locale === 'bn' ? variant.titleBn : variant.titleEn} · {variant.publicSku}
+                                  </p>
+                                )}
+                                <p className="text-[11px] text-muted tabular-nums">
+                                  {locale === 'bn' ? 'একক মূল্য' : 'Unit'} {formatPoishaToBdt(variant.salePricePoisha, locale)} · {locale === 'bn' ? 'স্টক' : 'Stock'} {variant.stockAvailable} · {Math.round((variant.weightGrams || 500) * quantity)}g
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 sm:justify-end shrink-0">
+                              <div className="flex items-center gap-0.5 rounded-xl border border-border bg-bg p-0.5">
+                                <button
+                                  type="button"
+                                  aria-label={locale === 'bn' ? `${product.nameBn} পরিমাণ কমান` : `Decrease ${product.nameEn} quantity`}
+                                  className="grid min-h-[44px] min-w-[44px] place-items-center rounded-lg text-ink hover:bg-emerald-50 hover:text-[#0c3527] dark:hover:bg-emerald-950/50 disabled:opacity-40 cursor-pointer"
+                                  disabled={quantity <= 1}
+                                  onClick={() =>
+                                    setSmartItems((current) =>
+                                      setSmartOrderCartItemQuantity(
+                                        current,
+                                        variant.variantId,
+                                        quantity - 1,
+                                        variant.stockAvailable,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={maxQty}
+                                  aria-label={locale === 'bn' ? `${product.nameBn} পরিমাণ` : `${product.nameEn} quantity`}
+                                  value={quantity}
+                                  onChange={(e) => {
+                                    const parsed = parseInt(e.target.value, 10);
+                                    if (!Number.isNaN(parsed)) {
+                                      setSmartItems((current) =>
+                                        setSmartOrderCartItemQuantity(
+                                          current,
+                                          variant.variantId,
+                                          parsed,
+                                          variant.stockAvailable,
+                                        ),
+                                      );
+                                    }
+                                  }}
+                                  className="w-11 bg-transparent text-center font-mono text-xs font-bold text-ink tabular-nums focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  aria-label={locale === 'bn' ? `${product.nameBn} পরিমাণ বাড়ান` : `Increase ${product.nameEn} quantity`}
+                                  className="grid min-h-[44px] min-w-[44px] place-items-center rounded-lg text-ink hover:bg-emerald-50 hover:text-[#0c3527] dark:hover:bg-emerald-950/50 disabled:opacity-40 cursor-pointer"
+                                  disabled={quantity >= maxQty}
+                                  onClick={() =>
+                                    setSmartItems((current) =>
+                                      setSmartOrderCartItemQuantity(
+                                        current,
+                                        variant.variantId,
+                                        quantity + 1,
+                                        variant.stockAvailable,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+
+                              <span className="min-w-[64px] text-right font-mono text-xs font-bold text-[#0c3527] dark:text-emerald-300 tabular-nums">
+                                {formatPoishaToBdt(variant.salePricePoisha * quantity, locale)}
+                              </span>
+
+                              <button
+                                type="button"
+                                aria-label={locale === 'bn' ? `${product.nameBn} সরান` : `Remove ${product.nameEn}`}
+                                className="grid min-h-[44px] min-w-[44px] place-items-center rounded-lg text-muted hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/40 dark:hover:text-rose-300 cursor-pointer transition-colors"
+                                onClick={() =>
+                                  setSmartItems((current) =>
+                                    current.filter((item) => item.variantId !== variant.variantId),
+                                  )
+                                }
+                              >
+                                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                              </button>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-1 rounded-xl border border-border bg-bg p-0.5">
-                            <button type="button" aria-label={locale === 'bn' ? `${product.nameBn} পরিমাণ কমান` : `Decrease ${product.nameEn} quantity`} className="grid min-h-[44px] min-w-[44px] place-items-center rounded-lg text-ink hover:bg-emerald-50 hover:text-[#0c3527] dark:hover:bg-emerald-950/50 disabled:opacity-40 cursor-pointer" disabled={quantity <= 1} onClick={() => setSmartItems((current) => current.map((item) => item.variantId === variant.variantId ? { ...item, quantity: Math.max(1, item.quantity - 1) } : item))}><Minus className="h-3.5 w-3.5" aria-hidden="true" /></button>
-                            <span className="w-6 text-center font-mono text-xs font-bold text-ink tabular-nums">{quantity}</span>
-                            <button type="button" aria-label={locale === 'bn' ? `${product.nameBn} পরিমাণ বাড়ান` : `Increase ${product.nameEn} quantity`} className="grid min-h-[44px] min-w-[44px] place-items-center rounded-lg text-ink hover:bg-emerald-50 hover:text-[#0c3527] dark:hover:bg-emerald-950/50 disabled:opacity-40 cursor-pointer" disabled={quantity >= Math.min(100, variant.stockAvailable)} onClick={() => setSmartItems((current) => current.map((item) => item.variantId === variant.variantId ? { ...item, quantity: Math.min(100, variant.stockAvailable, item.quantity + 1) } : item))}><PlusCircle className="h-3.5 w-3.5" aria-hidden="true" /></button>
-                          </div>
-                          <div className="col-span-2 flex items-center justify-between gap-2 sm:col-span-1">
-                            <span className="font-mono text-xs font-bold text-[#0c3527] dark:text-emerald-300 tabular-nums">{formatPoishaToBdt(variant.salePricePoisha * quantity, locale)}</span>
-                            <button type="button" aria-label={locale === 'bn' ? `${product.nameBn} সরান` : `Remove ${product.nameEn}`} className="grid min-h-[44px] min-w-[44px] place-items-center rounded-lg text-muted hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/40 dark:hover:text-rose-300 cursor-pointer transition-colors" onClick={() => setSmartItems((current) => current.filter((item) => item.variantId !== variant.variantId))}><Trash2 className="h-4 w-4" aria-hidden="true" /></button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
-                    <div className="rounded-xl border border-dashed border-violet-300/80 dark:border-violet-800/60 bg-violet-50/25 dark:bg-violet-950/15 p-5 text-center text-xs text-muted">
-                      <Package className="mx-auto mb-1.5 h-5 w-5 text-violet-600/70 dark:text-violet-400/80" aria-hidden="true" />
+                    <div className="rounded-xl border border-dashed border-violet-300/80 dark:border-violet-800/60 bg-violet-50/20 dark:bg-violet-950/15 p-4 text-center text-xs text-muted">
                       <p className="font-medium text-ink">
-                        {locale === 'bn' ? 'ক্যাটালগ থেকে অন্তত একটি পণ্য যোগ করুন।' : 'Add at least one catalog item to this order.'}
+                        {locale === 'bn'
+                          ? 'উপরের ছবিসহ ক্যাটালগ থেকে অন্তত ১টি পণ্য যোগ করুন।'
+                          : 'Add at least 1 product from the visual catalog above.'}
                       </p>
                     </div>
                   )}
-                  {smartCartHasStockIssue && <p role="alert" className="text-xs font-semibold text-danger">{locale === 'bn' ? 'একটি বা একাধিক পণ্যের পরিমাণ বর্তমান স্টকের বেশি।' : 'One or more item quantities exceed available stock.'}</p>}
+                  {smartCartHasStockIssue && (
+                    <p role="alert" className="text-xs font-semibold text-danger">
+                      {locale === 'bn'
+                        ? 'একটি বা একাধিক পণ্যের পরিমাণ বর্তমান স্টকের বেশি।'
+                        : 'One or more item quantities exceed available stock.'}
+                    </p>
+                  )}
                 </div>
 
-                {/* Step 04: Fulfillment, Payment & Staff Notes */}
+                {/* Step 04: Delivery, Payment, Discount & Notes */}
                 <div className="space-y-4 pt-2 border-t border-border/80">
                   <div className="flex items-center gap-2.5 pb-2 border-b border-border/80">
                     <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300 font-mono text-xs font-bold">
@@ -4546,11 +4930,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                     </span>
                     <ShieldCheck className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" aria-hidden="true" />
                     <h2 className="text-sm font-bold text-ink">
-                      {locale === 'bn' ? 'ডেলিভারি, পেমেন্ট ও স্টাফ নোট' : 'Delivery, Payment & Notes'}
+                      {locale === 'bn' ? 'ডেলিভারি, পেমেন্ট, ডিসকাউন্ট ও নোট' : 'Delivery, Payment, Discount & Notes'}
                     </h2>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div className="space-y-1.5">
                       <label htmlFor="smart-order-delivery-method" className="block text-sm font-medium text-ink">
                         {locale === 'bn' ? 'ডেলিভারি মাধ্যম' : 'Delivery Method'}
@@ -4599,6 +4983,95 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                         </option>
                       </select>
                     </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="smart-order-item-type" className="block text-sm font-medium text-ink">
+                        {locale === 'bn' ? 'পার্সেল ধরন' : 'Parcel Type'}
+                      </label>
+                      <select
+                        id="smart-order-item-type"
+                        value={smartPathaoItemType}
+                        onChange={(e) =>
+                          setSmartPathaoItemType(
+                            e.target.value as 'parcel' | 'document' | 'fragile',
+                          )
+                        }
+                        className="w-full min-h-[44px] px-3 py-2 text-base md:text-sm bg-bg text-ink border border-border rounded-[var(--radius-md)]"
+                      >
+                        <option value="parcel">{locale === 'bn' ? 'সাধারণ পার্সেল' : 'Parcel'}</option>
+                        <option value="fragile">{locale === 'bn' ? 'ভঙ্গুর (Fragile)' : 'Fragile'}</option>
+                        <option value="document">{locale === 'bn' ? 'ডকুমেন্ট' : 'Document'}</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Promo Code & Manual Discount (Server-validated against Platform Margin & Role Cap) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl border border-amber-700/20 dark:border-amber-800/50 bg-amber-50/35 dark:bg-amber-950/20 p-3.5">
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="smart-order-promo-code"
+                        className="flex items-center gap-1.5 text-xs font-semibold text-ink"
+                      >
+                        <Tag className="h-3.5 w-3.5 text-amber-700 dark:text-amber-300" aria-hidden="true" />
+                        <span>{locale === 'bn' ? 'প্রোমো কোড (ঐচ্ছিক)' : 'Promo Code (Optional)'}</span>
+                      </label>
+                      <select
+                        id="smart-order-promo-code"
+                        value={smartPromoCode}
+                        onChange={(e) => setSmartPromoCode(e.target.value)}
+                        className="w-full min-h-[44px] px-3 py-2 text-base md:text-sm bg-bg text-ink border border-border rounded-[var(--radius-md)]"
+                      >
+                        <option value="">
+                          {locale === 'bn' ? '— প্রোমো কোড নেই —' : '— No promo code —'}
+                        </option>
+                        {smartActivePromos.map((p) => (
+                          <option key={p.code} value={p.code}>
+                            {p.code} (
+                            {p.discountType === 'fixed_poisha'
+                              ? formatPoishaToBdt(p.discountValue, locale)
+                              : `${(p.discountValue / 100).toFixed(0)}%`}
+                            )
+                          </option>
+                        ))}
+                      </select>
+                      {smartPromoCode && smartPromoEval && !smartPromoEval.valid && (
+                        <p className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                          {smartPromoEval.reasonBn}
+                        </p>
+                      )}
+                      {smartPromoDiscountPoisha > 0 && (
+                        <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                          {locale === 'bn'
+                            ? `প্রোমো ছাড়: -${formatPoishaToBdt(smartPromoDiscountPoisha, locale)}`
+                            : `Promo applied: -${formatPoishaToBdt(smartPromoDiscountPoisha, locale)}`}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="space-y-1">
+                      <Input
+                        label={locale === 'bn' ? 'ম্যানুয়াল ডিসকাউন্ট (৳, ঐচ্ছিক)' : 'Manual Discount (৳, Optional)'}
+                        type="number"
+                        min={0}
+                        step="1"
+                        value={smartCustomDiscountTaka}
+                        onChange={(e) => setSmartCustomDiscountTaka(e.target.value)}
+                        placeholder="0"
+                      />
+                      {smartCustomDiscountExceedsMargin ? (
+                        <p role="alert" className="text-[11px] font-semibold text-rose-700 dark:text-rose-400">
+                          {locale === 'bn'
+                            ? `সর্বোচ্চ অনুমোদিত মার্জিন ছাড়: ${formatPoishaToBdt(smartRemainingMarginForManualPoisha, locale)}`
+                            : `Max margin discount available: ${formatPoishaToBdt(smartRemainingMarginForManualPoisha, locale)}`}
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-muted">
+                          {locale === 'bn'
+                            ? 'ডিসকাউন্ট শুধু প্ল্যাটফর্ম মার্জিন থেকে কাটা হবে; ভেন্ডর প্রাপ্য অপরিবর্তিত থাকে।'
+                            : 'Deducted strictly from platform margin; vendor payable stays protected.'}
+                        </p>
+                      )}
+                    </div>
                   </div>
 
                   {smartPaymentMethod === 'bkash_manual' && (
@@ -4633,7 +5106,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                       <Input
                         label={
                           locale === 'bn'
-                            ? 'দাবিকৃত অগ্রিম (৳ — খালি রাখলে পুরো/চার্জ প্রযোজ্য)'
+                            ? 'দাবিকৃত অগ্রিম (৳ — খালি রাখলে ডেলিভারি চার্জ প্রযোজ্য)'
                             : 'Claimed Advance (৳, optional)'
                         }
                         type="number"
@@ -4651,9 +5124,25 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                     </div>
                   )}
 
+                  {/* Customer Note, Special Courier Instruction & Internal Staff Note */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <Input
+                      label={locale === 'bn' ? 'গ্রাহকের নোট (ইনভয়েসে দেখাবে)' : 'Customer Note (Shown on Invoice)'}
+                      value={smartCustomerNote}
+                      onChange={(e) => setSmartCustomerNote(e.target.value)}
+                      placeholder={locale === 'bn' ? 'যেমন: বিকেল ৫টার পরে কল দিয়ে ডেলিভারি দেবেন' : 'e.g. Please call before delivery after 5 PM'}
+                    />
+                    <Input
+                      label={locale === 'bn' ? 'কুরিয়ার নির্দেশনা (Special Instruction)' : 'Courier Instruction (Optional)'}
+                      value={smartSpecialInstruction}
+                      onChange={(e) => setSmartSpecialInstruction(e.target.value)}
+                      placeholder={locale === 'bn' ? 'যেমন: কাঁচের জার, সাবধানে হ্যান্ডেল করুন' : 'e.g. Fragile glass jar, handle with care'}
+                    />
+                  </div>
+
                   <div>
                     <Input
-                      label={locale === 'bn' ? 'ইন্টারনাল স্টাফ নোট' : 'Staff Note'}
+                      label={locale === 'bn' ? 'ইন্টারনাল স্টাফ নোট (শুধু টিমের জন্য)' : 'Internal Staff Note (Team Only)'}
                       value={smartStaffNote}
                       onChange={(e) => setSmartStaffNote(e.target.value)}
                       placeholder={locale === 'bn' ? 'দ্রুত প্যাকিং প্রয়োজন' : 'Urgent dispatch requested'}
@@ -4678,8 +5167,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                     </h2>
                     <p className="text-[11px] text-emerald-100/90 mt-0.5">
                       {locale === 'bn'
-                        ? 'লাইভ ওজন, ডেলিভারি ও লাভ বিশ্লেষণ'
-                        : 'Live weight, delivery & margin breakdown'}
+                        ? 'লাইভ ওজন, ডিসকাউন্ট, ডেলিভারি ও লাভ বিশ্লেষণ'
+                        : 'Live weight, discount, delivery & margin breakdown'}
                     </p>
                   </div>
                   <FunctionInfoBadge
@@ -4687,8 +5176,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                     locale={locale}
                     titleBn="পয়সা-নিখুঁত অর্ডার ও লাভ হিসাব"
                     termEn="Poisha Exact Math"
-                    explanationBn="সব হিসাব পূর্ণ সংখ্যা পয়সায় (১ টাকা = ১০০ পয়সা) হয় যাতে কোনো দশমিক গড়মিল না থাকে। মোট প্রদেয় = পণ্য সাবটোটাল + ডেলিভারি চার্জ − ডিসকাউন্ট।"
-                    explanationEn="All calculations run in exact integer Poisha (1 BDT = 100 Poisha) with zero floating-point drift. Total Payable = Subtotal + Delivery − Discount."
+                    explanationBn="সব হিসাব পূর্ণ সংখ্যা পয়সায় (১ টাকা = ১০০ পয়সা) হয় যাতে কোনো দশমিক গড়মিল না থাকে। মোট প্রদেয় = পণ্য সাবটোটাল − ডিসকাউন্ট + ডেলিভারি চার্জ।"
+                    explanationEn="All calculations run in exact integer Poisha (1 BDT = 100 Poisha) with zero floating-point drift. Total Payable = Subtotal − Discount + Delivery."
                     formula="Net Profit = Subtotal − Discount − COGS − Commission − Delivery Subsidy"
                   />
                 </div>
@@ -4730,6 +5219,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                         {formatPoishaToBdt(smartLineSubtotalPoisha, locale)}
                       </span>
                     </div>
+                    {smartCombinedDiscountPoisha > 0 && (
+                      <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-400">
+                        <span>{locale === 'bn' ? 'মোট ডিসকাউন্ট:' : 'Total Discount:'}</span>
+                        <span className="font-mono font-bold">
+                          -{formatPoishaToBdt(smartCombinedDiscountPoisha, locale)}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex items-center justify-between">
                       <span className="text-muted">{locale === 'bn' ? 'মোট ওজন:' : 'Combined weight:'}</span>
                       <span className="font-mono font-semibold text-ink">{(smartLineWeightGrams / 1000).toFixed(2)} kg</span>
@@ -4759,13 +5256,26 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                     <div className="flex items-center justify-between rounded-xl border border-emerald-700/20 dark:border-emerald-700/50 bg-emerald-50/75 dark:bg-emerald-950/40 px-3.5 py-3 text-sm font-bold text-[#0c3527] dark:text-emerald-100">
                       <span>{locale === 'bn' ? 'গ্রাহকের মোট প্রদেয়:' : 'Total Payable:'}</span>
                       <span className="font-mono text-base">
-                        {formatPoishaToBdt(
-                          smartLineSubtotalPoisha +
-                            smartDeliveryCalc.finalChargePoisha,
-                          locale
-                        )}
+                        {formatPoishaToBdt(smartTotalPayablePoisha, locale)}
                       </span>
                     </div>
+
+                    {smartPaymentMethod === 'bkash_manual' && smartPreviewAdvancePoisha > 0 && (
+                      <div className="space-y-1.5 rounded-xl border border-border bg-surface/50 px-3.5 py-2.5">
+                        <div className="flex items-center justify-between text-rose-700 dark:text-rose-300">
+                          <span>{locale === 'bn' ? 'বিকাশ অগ্রিম (যাচাই সাপেক্ষে):' : 'bKash Advance (pending verify):'}</span>
+                          <span className="font-mono font-semibold">
+                            -{formatPoishaToBdt(smartPreviewAdvancePoisha, locale)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between font-bold text-ink">
+                          <span>{locale === 'bn' ? 'সম্ভাব্য COD বাকি:' : 'Est. COD Collectable:'}</span>
+                          <span className="font-mono">
+                            {formatPoishaToBdt(smartEstimatedCodPoisha, locale)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Profit-at-Entry (Visible ONLY to Super Admin) */}
@@ -4786,6 +5296,14 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                             -{formatPoishaToBdt(smartSupplierPayablePoisha, locale)}
                           </span>
                         </div>
+                        {smartCombinedDiscountPoisha > 0 && (
+                          <div className="flex justify-between text-muted">
+                            <span>{locale === 'bn' ? 'প্রোমো/ম্যানুয়াল ডিসকাউন্ট:' : 'Promo/Manual Discount:'}</span>
+                            <span className="font-mono text-ink/90">
+                              -{formatPoishaToBdt(smartCombinedDiscountPoisha, locale)}
+                            </span>
+                          </div>
+                        )}
                         <div className="flex justify-between text-muted">
                           <span>{locale === 'bn' ? 'প্যাকেজিং ও ডেলিভারি ভর্তুকি:' : 'Packaging & Subsidy:'}</span>
                           <span className="font-mono text-ink/90">
@@ -4833,7 +5351,9 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                       smartCartLines.length === 0 ||
                       smartCartHasMissingItems ||
                       smartCartHasStockIssue ||
-                      smartCartHasWeightIssue
+                      smartCartHasWeightIssue ||
+                      smartCustomDiscountInvalid ||
+                      smartCustomDiscountExceedsMargin
                     }
                     className="w-full !bg-gradient-to-r !from-[#0c3527] !to-[#16834a] !border-[#0c3527] !text-white hover:!from-[#124835] hover:!to-[#15803d] shadow-sm"
                   >
@@ -4844,6 +5364,34 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 </div>
               </Card>
             </form>
+
+            {/* Quick Connected Recent Orders List right underneath for 1-click Edit / Copy / Cancel */}
+            <SmartRecentOrdersPanel
+              locale={locale}
+              isSuperAdmin={isSuperAdmin}
+              orders={orders}
+              products={products}
+              pendingOrderNos={pendingActionOrderNos}
+              onEditOrder={(ord) => openOrderDetailsSheet(ord, 'top')}
+              onDuplicateOrder={duplicateOrderToSmartEntry}
+              onPrintOrder={(orderNo) => setPrintPreviewOrderNo(orderNo)}
+              onCancelOrder={async (orderNo) => {
+                await executeGridAction({
+                  orderNos: [orderNo],
+                  actionType: 'update_status',
+                  newStatus: 'cancelled',
+                });
+              }}
+              onOpenOrdersTable={(orderNo) => {
+                openOrderQueue('ALL');
+                if (orderNo) {
+                  setOrderSearch(orderNo);
+                  triggerFocusHighlight('order', orderNo);
+                }
+              }}
+            />
+            </>
+            )}
           </section>
         )}
 
@@ -5334,6 +5882,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         isSuperAdmin={isSuperAdmin}
         currentUsername={currentUser.username}
         products={products}
+        categories={snapshot?.categories ?? []}
         allOrders={orders}
         manualPaymentSubmissions={snapshot?.manualPaymentSubmissions ?? []}
         siteSettings={siteSettings}

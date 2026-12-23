@@ -64,18 +64,28 @@ import type {
 } from '@/types/database.types';
 import type { MinimalOrderRow } from './orders-grid-minimal';
 import { focusOrderDetailsSection } from './order-details-navigation';
-import type { PublicSafeSiteSettingsDTO } from '@/lib/db/repository';
+import type { CategoryRecord, PublicSafeSiteSettingsDTO } from '@/lib/db/repository';
+import { productImageFallback } from '@/lib/storefront/product-image';
+import { resolveProductVariantImage } from '@/lib/admin/smart-order-cart';
+import { SmartCatalogProductPicker } from './smart-catalog-product-picker';
 
 interface ProductCatalogOption {
   productId?: string;
+  id?: string;
+  categoryId?: string | null;
+  status?: string;
   nameBn?: string;
   nameEn?: string;
+  images?: string[] | null;
   variants?: Array<{
     variantId: string;
     titleBn?: string;
     titleEn?: string;
     publicSku?: string;
     salePricePoisha?: number;
+    stockAvailable?: number;
+    weightGrams?: number;
+    imageUrl?: string | null;
   }>;
 }
 
@@ -88,6 +98,7 @@ export interface OrderDetailsSheetProps {
   /** Signed-in operator's username, used to detect their own maker entries. */
   currentUsername?: string;
   products: ProductCatalogOption[];
+  categories?: CategoryRecord[];
   allOrders?: ReadonlyArray<MinimalOrderRow>;
   manualPaymentSubmissions: PendingMfsSubmissionLike[];
   siteSettings: PublicSafeSiteSettingsDTO;
@@ -214,6 +225,7 @@ export function OrderDetailsSheet({
   isSuperAdmin,
   currentUsername,
   products,
+  categories = [],
   allOrders,
   manualPaymentSubmissions,
   siteSettings,
@@ -657,10 +669,30 @@ export function OrderDetailsSheet({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [showCatalogPicker, setShowCatalogPicker] = React.useState(false);
 
   React.useEffect(() => {
     setAdvanceFeedback(null);
+    setShowCatalogPicker(false);
   }, [order?.orderNo]);
+
+  const variantImageMap = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const prod of products) {
+      for (const variant of prod.variants ?? []) {
+        map.set(variant.variantId, resolveProductVariantImage(prod, variant));
+      }
+    }
+    return map;
+  }, [products]);
+
+  const selectedQuantitiesMap = React.useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const item of items) {
+      map[item.variantId] = (map[item.variantId] ?? 0) + item.quantity;
+    }
+    return map;
+  }, [items]);
 
   const normalizedFormTrx = normalizeDigits(advTrxId).trim().replace(/\s+/g, '').toUpperCase();
   const matchedFormSubmission = React.useMemo(
@@ -2981,27 +3013,40 @@ export function OrderDetailsSheet({
               </p>
             ) : (
               <div className="divide-y divide-border border border-border rounded-[var(--radius-sm)]">
-                {items.map((item, idx) => (
+                {items.map((item, idx) => {
+                  const itemThumb =
+                    variantImageMap.get(item.variantId) ?? resolveProductVariantImage(null, null);
+                  return (
                   <div
                     key={`${item.variantId}-${idx}`}
                     className="p-3 bg-surface/30 space-y-2"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-semibold text-ink">
-                          {localizedField(item, 'productNameBn', locale)}
-                        </p>
-                        <p className="text-[11px] text-muted">
-                          {localizedField(item, 'variantTitleBn', locale)} ·{' '}
-                          <span className="font-mono">{item.publicSku}</span>
-                        </p>
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <img
+                          src={itemThumb}
+                          alt={localizedField(item, 'productNameBn', locale)}
+                          onError={productImageFallback}
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                          className="h-11 w-11 shrink-0 rounded-lg border border-border/80 bg-surface object-cover"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-semibold text-ink leading-snug">
+                            {localizedField(item, 'productNameBn', locale)}
+                          </p>
+                          <p className="text-[11px] text-muted">
+                            {localizedField(item, 'variantTitleBn', locale)} ·{' '}
+                            <span className="font-mono">{item.publicSku}</span>
+                          </p>
+                        </div>
                       </div>
                       {canEditCoreOrder && items.length > 1 && (
                         <button
                           type="button"
                           onClick={() => handleRemoveItem(idx)}
                           aria-label={bn ? 'পণ্য বাদ দিন' : 'Remove item'}
-                          className="p-1.5 rounded-[var(--radius-sm)] text-rose-700 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                          className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-[var(--radius-sm)] text-rose-700 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer shrink-0"
                         >
                           <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
@@ -3085,38 +3130,51 @@ export function OrderDetailsSheet({
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
             {canEditCoreOrder && products.length > 0 && (
-              <div className="pt-1">
-                <select
-                  aria-label={bn ? 'নতুন পণ্য যোগ করুন' : 'Add product'}
-                  defaultValue=""
-                  onChange={(e) => {
-                    if (e.target.value) {
-                      handleAddVariant(e.target.value);
-                      e.target.value = '';
-                    }
-                  }}
-                  className="w-full min-h-[36px] px-2.5 py-1.5 border border-border rounded-[var(--radius-sm)] bg-surface text-ink text-xs cursor-pointer focus:outline-none focus:border-ink"
+              <div className="pt-1 space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowCatalogPicker((prev) => !prev)}
+                  className="inline-flex w-full min-h-[40px] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-emerald-700/25 bg-emerald-50/60 px-3 py-2 text-xs font-semibold text-emerald-950 transition-colors hover:bg-emerald-100/70 dark:border-emerald-400/25 dark:bg-emerald-950/30 dark:text-emerald-100 dark:hover:bg-emerald-950/50 cursor-pointer"
                 >
-                  <option value="">
-                    {bn
-                      ? '+ অর্ডারে নতুন পণ্য যোগ করুন...'
-                      : '+ Add product variant to order...'}
-                  </option>
-                  {products.map((prod) =>
-                    prod.variants?.map((v) => (
-                      <option key={v.variantId} value={v.variantId}>
-                        {localizedField(prod, 'nameBn', locale)} —{' '}
-                        {localizedField(v, 'titleBn', locale)} (
-                        {formatPoishaToBdt(v.salePricePoisha ?? 0, locale)})
-                      </option>
-                    ))
+                  {showCatalogPicker ? (
+                    <>
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      {bn ? 'ক্যাটালগ বন্ধ করুন' : 'Hide product catalog'}
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      {bn
+                        ? 'ছবিসহ নতুন পণ্য যোগ করুন'
+                        : 'Add products from catalog (with photos)'}
+                    </>
                   )}
-                </select>
+                </button>
+                {showCatalogPicker && (
+                  <SmartCatalogProductPicker
+                    locale={locale}
+                    products={products}
+                    categories={categories}
+                    selectedQuantities={selectedQuantitiesMap}
+                    compact
+                    idPrefix="order-details-catalog"
+                    onAddVariant={(_productId, variantId) => handleAddVariant(variantId)}
+                    onChangeQuantity={(variantId, nextQuantity) => {
+                      const idx = items.findIndex((it) => it.variantId === variantId);
+                      if (idx >= 0) handleQuantityChange(idx, nextQuantity);
+                    }}
+                    onRemoveVariant={(variantId) => {
+                      const idx = items.findIndex((it) => it.variantId === variantId);
+                      if (idx >= 0 && items.length > 1) handleRemoveItem(idx);
+                    }}
+                  />
+                )}
               </div>
             )}
           </section>
