@@ -307,3 +307,40 @@ test('payment reference is customer-visible while review notes stay on internal 
   assert.equal(page2.paymentSubmissions?.[0]?.reviewNote, 'PRIVATE-REVIEW-NOTE');
   assert.throws(() => mapSlipToPage2Input(internal(), { roleSlug: 'packaging_manager', checklistItemsBn: [] }), Page2RequiresSuperAdminError);
 });
+
+test('mapper formats raw enums into clean labels, detects fragile honey/glass items, and forwards new accounting fields', () => {
+  const base = slip();
+  const page1 = mapSlipToPage1Input(
+    {
+      ...base,
+      paymentStatus: 'partial_verified',
+      courierProvider: 'bd_post',
+      bdPostServiceType: 'VPP_PARCEL',
+      orderSource: 'PHONE_CALL',
+    },
+    page1Options,
+  );
+  assert.equal(page1.payment.statusBn, 'আংশিক পরিশোধিত');
+  assert.equal(page1.courier.providerBn, 'বাংলাদেশ পোস্ট');
+  assert.equal(page1.courier.bdPostServiceType, 'VPP Parcel');
+  assert.equal(page1.isFragileOrLiquid, true);
+
+  const page2 = mapSlipToPage2Input(
+    {
+      ...internal(),
+      accountingSummary: {
+        ...internal().accountingSummary,
+        discountBorneBy: 'vendor',
+        estimatedCodFeePoisha: 1450,
+        estimatedMfsFeePoisha: 925,
+        netCashReconciliationPoisha: 56875,
+      },
+    },
+    { roleSlug: 'super_admin', checklistItemsBn: [] },
+  );
+  assert.equal(page2.accountingSummary?.discountBorneBy, 'vendor');
+  assert.equal(page2.accountingSummary?.estimatedCodFeePoisha, 1450);
+  assert.equal(page2.accountingSummary?.estimatedMfsFeePoisha, 925);
+  assert.equal(page2.accountingSummary?.netCashReconciliationPoisha, 56875);
+});
+

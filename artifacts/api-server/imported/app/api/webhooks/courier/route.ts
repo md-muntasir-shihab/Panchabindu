@@ -7,9 +7,12 @@ import { backendRoute } from '@/src/lib/db/backend-route';
 import { ApiRequest as NextRequest, ApiResponse as NextResponse } from '@/src/lib/http';
 import { z } from 'zod';
 import {
+  isCourierWebhookLiveSyncEnabled,
   recordRejectedCourierWebhookAttempt,
+  syncVerifiedCourierWebhookEvent,
   verifyCourierWebhookHmac,
 } from '@/src/lib/admin/phase6-service';
+import { WEBHOOK_SERVICE_CONTEXT } from '@/src/types/permissions';
 import {
   assertJsonBodySize,
   checkRateLimit,
@@ -17,7 +20,7 @@ import {
 } from '@/src/lib/security/crypto-session';
 
 const courierWebhookBodySchema = z.object({
-  provider: z.enum(['steadfast', 'pathao']),
+  provider: z.enum(['steadfast', 'pathao', 'redx']),
   orderNo: z.string().min(3).max(40),
   consignmentId: z.string().max(64).optional(),
   eventId: z.string().max(128).optional(),
@@ -25,7 +28,9 @@ const courierWebhookBodySchema = z.object({
     'delivered',
     'partial_delivered',
     'returned',
+    'cancelled',
     'in_transit',
+    'out_for_delivery',
     'hold',
   ]),
   collectedCodPoisha: z.number().int().min(0).optional(),
@@ -79,13 +84,11 @@ async function handlePOST(req: NextRequest) {
       steadfast: process.env.STEADFAST_WEBHOOK_SECRET,
       pathao: process.env.PATHAO_WEBHOOK_SECRET,
       redx: process.env.REDX_WEBHOOK_SECRET,
-      bd_post: process.env.BD_POST_WEBHOOK_SECRET,
-      manual: process.env.MANUAL_COURIER_WEBHOOK_SECRET,
     };
 
     const configuredSecret = secretEnvMap[payload.provider];
 
-    // CRITICAL SECURITY FIX (Phase 1): Fail closed when secret or signature is missing or invalid!
+    // Fail closed when secret or signature is missing, expired, or invalid.
     const hmacVerification = verifyCourierWebhookHmac({
       rawPayload: rawBody,
       signatureHeader,
@@ -113,12 +116,41 @@ async function handlePOST(req: NextRequest) {
       );
     }
 
-    // This generic payload/signature contract has not been verified against
-    // either provider. A valid signature alone does not prove that an event
-    // matches an existing booking or that its financial effects are safe.
-    // Keep automatic mutations disabled until provider-specific integration
-    // and sandbox reconciliation tests have been completed.
-    return NextResponse.json({ success: false, code: 'NOT_INTEGRATED', errorBn: 'কুরিয়ার ওয়েবহুক সংযোগ চালু নেই।', errorEn: 'Courier webhook integration is not available.' }, { status: 503 });
+    // Fail closed unless COURIER_WEBHOOK_SYNC_ENABLED=true is explicitly opted in.
+    if (!isCourierWebhookLiveSyncEnabled()) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'NOT_INTEGRATED',
+          errorBn: 'কুরিয়ার ওয়েবহুক সংযোগ চালু নেই।',
+          errorEn: 'Courier webhook integration is not available.',
+        },
+        { status: 503 }
+      );
+    }
+
+    const synced = syncVerifiedCourierWebhookEvent(WEBHOOK_SERVICE_CONTEXT, {
+      provider: payload.provider,
+      orderNo: payload.orderNo,
+      consignmentId: payload.consignmentId,
+      rawStatus: payload.rawStatus,
+      collectedCodPoisha: payload.collectedCodPoisha,
+      eventId: payload.eventId,
+      signatureVerified: true,
+      enforceReplayDeduplication: true,
+    });
+
+    if (!synced.success) {
+      const status =
+        synced.code === 'ORDER_NOT_FOUND'
+          ? 404
+          : synced.code === 'CONSIGNMENT_MISMATCH' || synced.code === 'TERMINAL_STATUS_CONFLICT'
+            ? 409
+            : 400;
+      return NextResponse.json(synced, { status });
+    }
+
+    return NextResponse.json(synced, { status: 200 });
   } catch {
     return NextResponse.json(
       {

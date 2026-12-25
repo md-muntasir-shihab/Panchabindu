@@ -625,11 +625,16 @@ export class SteadfastCourierAdapter implements CourierProviderAdapter {
       case 'partial_delivered_approval_pending':
         return {
           canonicalStatus: 'PARTIALLY_DELIVERED',
-          mappedOrderStatus: 'out_for_delivery',
+          mappedOrderStatus: 'partial_delivered',
         };
       case 'cancelled':
-      case ' returned':
+      case 'cancelled_approval_pending':
+        return {
+          canonicalStatus: 'CANCELLED',
+          mappedOrderStatus: 'cancelled',
+        };
       case 'returned':
+      case 'return_in_transit':
         return {
           canonicalStatus: 'RETURNED_TO_WAREHOUSE',
           mappedOrderStatus: 'returned',

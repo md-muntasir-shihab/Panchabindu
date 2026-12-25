@@ -375,6 +375,11 @@ export function getSqlMigrationsManifest(): SqlMigrationManifestItem[] {
       titleBn: 'পাবলিক সাইট সেটিংস ভিউ সিকিউরিটি ইনভোকার ও সরাসরি অ্যাক্সেস রিভোক', titleEn: 'Enforce security_invoker on v_public_site_settings and revoke direct anon/authenticated access',
       tablesCovered: [], rlsEnforced: true, appendOnlyTriggers: false,
     },
+    {
+      migrationId: '0017', fileName: '0017_multi_courier_hub.sql',
+      titleBn: 'অ্যাডমিন-চালিত মাল্টি-কুরিয়ার হাব, এনক্রিপ্টেড ক্রেডেনশিয়াল ভল্ট ও ওয়েবহুক লগ', titleEn: 'Admin-driven multi-courier hub registry, encrypted credential vault, and webhook audit logs',
+      tablesCovered: ['courier_providers', 'courier_webhook_logs', 'orders'], rlsEnforced: true, appendOnlyTriggers: false,
+    },
   ];
 }
 

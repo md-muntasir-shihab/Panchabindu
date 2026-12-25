@@ -67,7 +67,7 @@ const schema = z.discriminatedUnion('action', [
     text: z.string().trim().min(1).max(400).optional(),
     channel: z.enum(['auto', 'android_gateway', 'http_provider']).optional(),
   }).strict(),
-  z.object({ action: z.literal('queue'), idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,100}$/), phone: z.string().regex(/^\+8801[3-9]\d{8}$/), text: z.string().min(1).max(1200), simNumber: z.number().int().min(1).max(3).optional(), consentConfirmed: z.literal(true), consentEvidence: z.string().trim().min(5).max(300) }).strict(),
+  z.object({ action: z.literal('queue'), idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{16,100}$/), phone: z.string().regex(/^\+8801[3-9]\d{8}$/), text: z.string().min(1).max(1200), simNumber: z.number().int().min(1).max(3).optional(), consentConfirmed: z.literal(true), consentEvidence: z.string().trim().min(5).max(300), orderNo: z.string().trim().min(1).max(64).optional(), eventKey: z.string().trim().min(1).max(48).optional() }).strict(),
   z.object({ action: z.literal('cancel'), id: z.string().uuid() }).strict(),
 ]);
 

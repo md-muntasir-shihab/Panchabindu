@@ -1,6 +1,6 @@
 'use client';
 import { renderQuickOrderTemplate } from './order-message-template';
-import { messageAppLinks } from './message-app-links';
+import { OrderMessageChannelModal } from './order-message-channel-modal';
 import { ForgotPasswordForm } from '@/components/auth/forgot-password';
 import { AccountSecurity } from '@/components/security/account-security';
 import { localizedField } from '@/lib/i18n/ui-text';
@@ -338,6 +338,7 @@ interface WorkspaceSnapshotResponse {
   printConfig?: PrintTemplateConfig;
   printConfigV2?: PdfDesignConfigDTO;
   courierConfigs?: CourierConfigUI[];
+  courierHubProviders?: import('@/types/domain').CourierProviderPublicDTO[];
   orderPackagingRecords?: OrderPackagingRecord[];
   districtRates?: DistrictRateOverrideRecord[];
   courier360?: Courier360ProviderSummary[];
@@ -598,6 +599,10 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const [loginTotpEnabled, setLoginTotpEnabled] = React.useState(false);
   const [loginLoading, setLoginLoading] = React.useState(false);
   const [loginError, setLoginError] = React.useState<string | null>(null);
+  const [previewSetupAvailable, setPreviewSetupAvailable] = React.useState(false);
+  const [previewNewPass, setPreviewNewPass] = React.useState('');
+  const [previewSetupBusy, setPreviewSetupBusy] = React.useState(false);
+  const [previewSetupError, setPreviewSetupError] = React.useState<string | null>(null);
 
   // First-Login Gate State
   const [gateUser, setGateUser] = React.useState<SanitizedAdminUserDTO | null>(
@@ -620,6 +625,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       const data = (await res.json()) as {
         twoFactorLoginEnabled?: boolean;
         defaultAdminUsername?: string;
+        previewSetupAvailable?: boolean;
         csrfToken?: string;
         isBypassSession?: boolean;
         user?: { twoFactorActive?: boolean } | null;
@@ -630,6 +636,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       }
       setLoginTotpEnabled(data.twoFactorLoginEnabled === true);
       if (data.defaultAdminUsername) setLoginUsername(data.defaultAdminUsername);
+      setPreviewSetupAvailable(data.previewSetupAvailable === true);
       setIsBypassSession(Boolean(data.isBypassSession));
       setAuthTwoFactorActive(Boolean(data.user?.twoFactorActive));
     } catch {
@@ -1811,6 +1818,57 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     }
   };
 
+  const handlePreviewSetupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPreviewSetupError(null);
+    if (previewNewPass.length < 8) {
+      setPreviewSetupError(
+        locale === 'bn'
+          ? 'কমপক্ষে ৮ অক্ষরের পাসওয়ার্ড দিন।'
+          : 'Enter a password of at least 8 characters.'
+      );
+      return;
+    }
+    setPreviewSetupBusy(true);
+    try {
+      const res = await fetch('/api/admin/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'preview_setup_admin',
+          password: previewNewPass,
+        }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        csrfToken?: string;
+        errorBn?: string;
+      };
+      if (!res.ok || !data.success) {
+        setPreviewSetupError(
+          data.errorBn ??
+            (locale === 'bn'
+              ? 'প্রিভিউ পাসওয়ার্ড সেট করা যায়নি।'
+              : 'Could not configure preview admin access.')
+        );
+        if (res.status === 409) setPreviewSetupAvailable(false);
+        return;
+      }
+      if (typeof window !== 'undefined' && data.csrfToken) {
+        window.sessionStorage.setItem('bg_admin_csrf_token', data.csrfToken);
+      }
+      setPreviewSetupAvailable(false);
+      setPreviewNewPass('');
+      await fetchWorkspace();
+    } catch {
+      setPreviewSetupError(
+        locale === 'bn' ? 'নেটওয়ার্ক ত্রুটি।' : 'Network error.'
+      );
+    } finally {
+      setPreviewSetupBusy(false);
+    }
+  };
+
   const handleCompleteFirstLoginGate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!gateUser) return;
@@ -2118,36 +2176,44 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const handleSyncCourierTracking = async () => {
     setIsSyncingTracking(true);
     try {
-      const res = await fetch('/api/admin/workspace', {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (snapshot?.csrfToken) headers['X-CSRF-Token'] = snapshot.csrfToken;
+      const res = await fetch('/api/admin/couriers', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ operation: 'sync_courier_tracking' }),
+        headers,
+        body: JSON.stringify({ action: 'sync_status' }),
       });
       const data = (await res.json()) as {
-        success: boolean;
-        syncedCount?: number;
+        success?: boolean;
+        checkedCount?: number;
         updatedCount?: number;
         messageBn?: string;
+        messageEn?: string;
         errorBn?: string;
+        errorEn?: string;
       };
 
-      if (data.success) {
+      if (res.ok && data.success) {
         setActionFeedback({
           type: 'success',
-          text: data.messageBn || 'কুরিয়ার ট্র্যাকিং সফলভাবে সিঙ্ক হয়েছে।',
+          text:
+            (locale === 'bn' ? data.messageBn : data.messageEn) ||
+            (locale === 'bn'
+              ? `কুরিয়ার স্ট্যাটাস সিঙ্ক সম্পন্ন (${data.checkedCount ?? 0}টি যাচাই, ${data.updatedCount ?? 0}টি আপডেট)।`
+              : `Courier status sync complete (${data.checkedCount ?? 0} checked, ${data.updatedCount ?? 0} updated).`),
         });
         setTrackingSyncAvailable(true);
         await fetchWorkspace();
       } else {
-        // The workspace policy refuses this operation outright. Stop offering a
-        // button that can only fail, and stop the silent interval from retrying
-        // it forever.
-        setTrackingSyncAvailable(false);
         setActionFeedback({
           type: 'error',
           text:
-            data.errorBn ||
-            'কুরিয়ার ট্র্যাকিং সিঙ্ক ও ওয়েবহুক সংযোগ যাচাই না হওয়া পর্যন্ত বন্ধ। ম্যানুয়াল পার্সেল স্ট্যাটাস ব্যবহার করুন।',
+            (locale === 'bn'
+              ? data.errorBn || data.errorEn
+              : data.errorEn || data.errorBn) ||
+            (locale === 'bn'
+              ? 'কুরিয়ার ট্র্যাকিং সিঙ্ক ব্যর্থ হয়েছে।'
+              : 'Courier status sync failed.'),
         });
       }
     } catch {
@@ -2207,11 +2273,31 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   };
 
   const openOrderMessageChoice = (ord: EnrichedOrderRow) => setOrderMessageChoice(ord);
-  const choiceText = orderMessageChoice ? buildOrderMessageText(orderMessageChoice,
-    orderMessageChoice.status === 'delivered' ? 'delivered' : orderMessageChoice.trackingCode ? 'tracking_link' : 'order_confirmed') : '';
-  const choicePhone = normalizeBdPhone(orderMessageChoice?.customerPhone ?? '');
-  const choiceLinks = choicePhone ? messageAppLinks(choicePhone, choiceText,
-    typeof navigator !== 'undefined' && /iPhone|iPad|iPod/.test(navigator.userAgent)) : null;
+  const choiceType = orderMessageChoice
+    ? (orderMessageChoice.status === 'delivered' ? 'delivered' : orderMessageChoice.trackingCode ? 'tracking_link' : 'order_confirmed')
+    : 'order_confirmed';
+  const choiceEventKey: 'ORDER_DELIVERED' | 'ORDER_SHIPPED' | 'ORDER_CONFIRMED' =
+    choiceType === 'delivered' ? 'ORDER_DELIVERED' : choiceType === 'tracking_link' ? 'ORDER_SHIPPED' : 'ORDER_CONFIRMED';
+  const choiceText = orderMessageChoice ? buildOrderMessageText(orderMessageChoice, choiceType) : '';
+  const choicePhoneLocal = normalizeBdPhone(orderMessageChoice?.customerPhone ?? '') ?? '';
+  const choicePhoneE164 = choicePhoneLocal ? `+88${choicePhoneLocal}` : '';
+  const recordOrderMessageHandoff = (channel: 'wa_me' | 'sms_app' | 'copy_clipboard') => {
+    if (!orderMessageChoice?.orderNo || !choicePhoneLocal || !choiceText.trim()) return;
+    void fetch('/api/admin/workspace', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        operation: 'record_dispatched_message',
+        orderNo: orderMessageChoice.orderNo,
+        eventKey: choiceEventKey,
+        channel,
+        recipientPhone: choicePhoneE164 || choicePhoneLocal,
+        messageText: choiceText,
+      }),
+    })
+      .then((r) => (r.ok ? fetchWorkspace() : undefined))
+      .catch(() => undefined);
+  };
 
   const handleOpenMfsModal = (ord: EnrichedOrderRow) => {
     openOrderDetailsSheet(ord, 'payment');
@@ -2681,10 +2767,59 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             </div>
 
             <div className="space-y-3">
-              <div className="flex items-start gap-3 rounded-[var(--radius-md)] border border-border bg-surface p-4">
-                <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden="true" />
-                <p className="text-xs leading-relaxed text-muted">{locale === 'bn' ? 'প্রথম প্রবেশে পাসওয়ার্ড পরিবর্তন ও অ্যাকাউন্টে চালু থাকলে 2FA যাচাই সম্পন্ন করুন। আপনার লগইন তথ্য কারও সঙ্গে শেয়ার করবেন না।' : 'Complete password rotation on first access and 2FA when enabled for your account. Never share your credentials.'}</p>
-              </div>
+              {previewSetupAvailable ? (
+                <form onSubmit={handlePreviewSetupSubmit} className="space-y-3 rounded-[var(--radius-md)] border border-border bg-surface p-4">
+                  <div className="space-y-1">
+                    <p className="text-xs font-bold text-ink">
+                      {locale === 'bn'
+                        ? 'ডেমো প্রিভিউ — অ্যাডমিন এক্সেস সেটআপ'
+                        : 'Demo Preview — Set Admin Access'}
+                    </p>
+                    <p className="text-[11px] leading-relaxed text-muted">
+                      {locale === 'bn'
+                        ? `এটি আইসোলেটেড ডেমো প্রিভিউ। ইউজারনেম "${loginUsername || 'preview_admin'}"-এর জন্য যেকোনো ৮+ অক্ষরের পাসওয়ার্ড দিয়ে সরাসরি অ্যাডমিন প্যানেলে প্রবেশ করুন। (প্রোডাকশনে এটি বন্ধ থাকে; একবার সেট করলে লক হয়ে যাবে।)`
+                        : `Isolated demo preview only. Set any 8+ character password for "${loginUsername || 'preview_admin'}" to sign in right away. (Disabled in production and locks once claimed.)`}
+                    </p>
+                  </div>
+                  <Input
+                    label={locale === 'bn' ? 'নতুন প্রিভিউ পাসওয়ার্ড (৮+ অক্ষর) *' : 'New preview password (8+ chars) *'}
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={8}
+                    maxLength={128}
+                    value={previewNewPass}
+                    onChange={(e) => setPreviewNewPass(e.target.value)}
+                    placeholder={locale === 'bn' ? 'যেকোনো ৮+ অক্ষরের পাসওয়ার্ড' : 'Any 8+ character password'}
+                    required
+                  />
+                  {previewSetupError && (
+                    <p role="alert" className="text-xs text-danger font-medium">
+                      {previewSetupError}
+                    </p>
+                  )}
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="md"
+                    disabled={previewSetupBusy || previewNewPass.length < 8}
+                    className="w-full"
+                    leftIcon={<KeyRound className="w-4 h-4" aria-hidden="true" />}
+                  >
+                    {previewSetupBusy
+                      ? locale === 'bn'
+                        ? 'সেটআপ হচ্ছে…'
+                        : 'Setting up…'
+                      : locale === 'bn'
+                        ? 'পাসওয়ার্ড সেট করে অ্যাডমিন প্যানেলে ঢুকুন'
+                        : 'Set Password & Enter Admin'}
+                  </Button>
+                </form>
+              ) : (
+                <div className="flex items-start gap-3 rounded-[var(--radius-md)] border border-border bg-surface p-4">
+                  <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden="true" />
+                  <p className="text-xs leading-relaxed text-muted">{locale === 'bn' ? 'প্রথম প্রবেশে পাসওয়ার্ড পরিবর্তন ও অ্যাকাউন্টে চালু থাকলে 2FA যাচাই সম্পন্ন করুন। আপনার লগইন তথ্য কারও সঙ্গে শেয়ার করবেন না।' : 'Complete password rotation on first access and 2FA when enabled for your account. Never share your credentials.'}</p>
+                </div>
+              )}
               <p className="text-xs text-muted">{locale === 'bn' ? 'প্রবেশে সমস্যা হলে অনুমোদিত অ্যাডমিনের সঙ্গে যোগাযোগ করুন।' : 'If access fails, contact your authorized administrator.'}</p>
             </div>
             </Card>
@@ -6368,6 +6503,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                setFocusedProductId(null);
                setFocusedVariantId(null);
              }}
+            onOpenDestination={openDashboardDestination}
             onRefresh={fetchWorkspace}
             currentUserId={currentUser.userId}
             userRole={currentUser.roleSlug}
@@ -6615,22 +6751,28 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       </nav>
 
       {orderMessageChoice && (
-        <div role="presentation" className="fixed inset-0 z-[90] flex items-center justify-center bg-black/55 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setOrderMessageChoice(null); }}>
-          <div role="dialog" aria-modal="true" aria-label={locale === 'bn' ? 'মেসেজ পাঠানোর মাধ্যম' : 'Choose message channel'} className="w-full max-w-md space-y-4 rounded-2xl border border-border bg-bg p-5 shadow-2xl">
-            <div className="flex items-start justify-between gap-3">
-              <div><p className="text-[11px] font-semibold uppercase tracking-widest text-muted">{orderMessageChoice.orderNo}</p><h2 className="text-lg font-bold text-ink">{locale === 'bn' ? 'কোন মাধ্যমে পাঠাবেন?' : 'Choose a channel'}</h2><p className="text-xs text-muted">{locale === 'bn' ? 'চ্যানেল বেছে নিয়ে পাঠানোর আগে মেসেজ দেখে নিন।' : 'Review the message before handing it off.'}</p></div>
-              <button type="button" aria-label={locale === 'bn' ? 'বন্ধ করুন' : 'Close'} onClick={() => setOrderMessageChoice(null)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-surface"><X className="h-5 w-5" /></button>
-            </div>
-            <div className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-xl border border-border bg-surface p-3 text-xs text-ink">{choiceText || (locale === 'bn' ? 'এই ইভেন্টের কোনো টেমপ্লেট নেই।' : 'No template for this event.')}</div>
-            {!choiceLinks && <p role="alert" className="text-sm text-danger">{locale === 'bn' ? 'বৈধ ফোন নম্বর ও টেমপ্লেট ছাড়া পাঠানো যাবে না।' : 'A valid phone number and template are required.'}</p>}
-            <div className="grid gap-2 sm:grid-cols-2">
-              {choiceLinks && <a href={choiceLinks.whatsapp} target="_blank" rel="noopener noreferrer" onClick={() => setOrderMessageChoice(null)} className="flex min-h-11 items-center justify-center rounded-xl border border-border bg-surface px-3 text-sm font-semibold text-ink hover:border-ink">WhatsApp · {locale === 'bn' ? 'অ্যাপে খুলুন' : 'Open app'}</a>}
-              {choiceLinks && <a href={choiceLinks.sms} onClick={() => setOrderMessageChoice(null)} className="flex min-h-11 items-center justify-center rounded-xl border border-border bg-surface px-3 text-sm font-semibold text-ink hover:border-ink">SMS · {locale === 'bn' ? 'অ্যাপে খুলুন' : 'Open app'}</a>}
-              <button type="button" onClick={() => { handleOpenMessageLogs(orderMessageChoice); setOrderMessageChoice(null); }} className="flex min-h-11 items-center justify-center rounded-xl bg-ink px-3 text-sm font-semibold text-bg sm:col-span-2">{locale === 'bn' ? 'মেসেজিং হাবে যান · SIM গেটওয়ে' : 'Messaging Hub · SIM gateway'}</button>
-            </div>
-            <p className="text-[11px] text-muted">{locale === 'bn' ? 'অ্যাপে খোলা মানেই পাঠানো হয়েছে নয়। স্বয়ংক্রিয় প্রেরণ শুধু সংযুক্ত গেটওয়ে ও অনুমতি থাকলে কার্যকর।' : 'Opening an app does not prove delivery. Automatic sending requires a connected, authorized gateway.'}</p>
-          </div>
-        </div>
+        <OrderMessageChannelModal
+          orderNo={orderMessageChoice.orderNo ?? ''}
+          customerName={orderMessageChoice.customerName ?? ''}
+          phoneLocal={choicePhoneLocal}
+          phoneE164={choicePhoneE164}
+          eventKey={choiceEventKey}
+          messageText={choiceText}
+          isSuperAdmin={isSuperAdmin}
+          locale={locale}
+          onClose={() => setOrderMessageChoice(null)}
+          onHandoffLog={recordOrderMessageHandoff}
+          onGatewayDispatched={() => fetchWorkspace()}
+          onOpenMessageHistory={() => {
+            setLogsCompose({ phone: choicePhoneE164 || choicePhoneLocal, text: choiceText });
+            setMessagingSubTab('history');
+            setActiveTab('messaging_hub');
+          }}
+          onOpenGatewaySettings={() => {
+            setMessagingSubTab('templates');
+            setActiveTab('messaging_hub');
+          }}
+        />
       )}
 
       {/* =====================================================================
@@ -6800,6 +6942,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
       <OrderDispatchSheet
         order={dispatchDialogState?.order ?? null}
         allOrders={orders}
+        courierHubProviders={snapshot?.courierHubProviders ?? []}
+        csrfToken={snapshot?.csrfToken}
         mode={dispatchDialogState?.mode ?? 'edit'}
         locale={locale}
         isSubmitting={isSavingTracking}
@@ -6809,6 +6953,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           setDispatchDialogState(null);
         }}
         onSubmit={handleSubmitDispatch}
+        onAutoBookSuccess={fetchWorkspace}
       />
 
       <ResponsiveSheet

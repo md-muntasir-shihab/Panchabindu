@@ -24,6 +24,7 @@ export interface VendorBalanceLike {
   lockedPoisha?: number;
   availablePoisha?: number;
   payoutHoldPoisha?: number;
+  orphanedHoldPoisha?: number;
   withdrawablePoisha?: number;
   clawbackDebtPoisha?: number;
 }
@@ -102,6 +103,12 @@ export const LEDGER_ENTRY_LABELS: Record<string, { bn: string; en: string }> = {
 /* ------------------------------------------------------------------ helpers */
 
 const DAY_MS = 86_400_000;
+
+const INTERNAL_PAYOUT_MOVEMENT_TYPES = new Set([
+  'PAYOUT_HOLD',
+  'PAYOUT_HOLD_RELEASE',
+  'PAYOUT_DISBURSED',
+]);
 
 export function monthKeyOf(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
@@ -276,6 +283,7 @@ export function summarizeSupply(lots: LotLike[], now: Date = new Date()): Supply
 
 export interface VendorMonthRow {
   key: string;
+  earnedPoisha: number;
   creditedPoisha: number;
   debitedPoisha: number;
   paidPoisha: number;
@@ -288,6 +296,8 @@ export interface VendorMoneyRow {
   nameBn: string;
   nameEn: string;
   status: string;
+  /** Net vendor earnings excluding internal payout movements and bucket-transfer double counting. */
+  earnedPoisha: number;
   creditedPoisha: number;
   debitedPoisha: number;
   netPoisha: number;
@@ -310,6 +320,7 @@ export interface VendorLedgerReport {
   vendors: VendorMoneyRow[];
   lots: SupplyLotRow[];
   totals: {
+    earnedPoisha: number;
     creditedPoisha: number;
     paidPoisha: number;
     requestedPoisha: number;
@@ -362,18 +373,20 @@ export function summarizeVendorLedger(input: VendorLedgerInput): VendorLedgerRep
     const lockedPoisha = poisha(balance.lockedPoisha);
     const availablePoisha = poisha(balance.availablePoisha);
     const holdPoisha = poisha(balance.payoutHoldPoisha);
+    const orphanedHoldPoisha = poisha(balance.orphanedHoldPoisha);
     rows.set(profile.vendorId, {
       vendorId: profile.vendorId,
       vendorCode: profile.vendorCode ?? '',
       nameBn: profile.businessNameBn ?? '',
       nameEn: profile.businessNameEn ?? '',
       status: profile.status ?? '',
+      earnedPoisha: 0,
       creditedPoisha: 0,
       debitedPoisha: 0,
       netPoisha: 0,
       paidPoisha: 0,
       requestedPoisha: 0,
-      owedPoisha: Math.max(0, pendingPoisha + lockedPoisha + availablePoisha),
+      owedPoisha: Math.max(0, pendingPoisha + lockedPoisha + availablePoisha + holdPoisha + orphanedHoldPoisha),
       pendingPoisha,
       lockedPoisha,
       availablePoisha,
@@ -382,6 +395,7 @@ export function summarizeVendorLedger(input: VendorLedgerInput): VendorLedgerRep
       lastPaidAt: null,
       months: windowKeys.map((key) => ({
         key,
+        earnedPoisha: 0,
         creditedPoisha: 0,
         debitedPoisha: 0,
         paidPoisha: 0,
@@ -405,6 +419,7 @@ export function summarizeVendorLedger(input: VendorLedgerInput): VendorLedgerRep
       nameBn: '',
       nameEn: '',
       status: '',
+      earnedPoisha: 0,
       creditedPoisha: 0,
       debitedPoisha: 0,
       netPoisha: 0,
@@ -419,6 +434,7 @@ export function summarizeVendorLedger(input: VendorLedgerInput): VendorLedgerRep
       lastPaidAt: null,
       months: windowKeys.map((key) => ({
         key,
+        earnedPoisha: 0,
         creditedPoisha: 0,
         debitedPoisha: 0,
         paidPoisha: 0,
@@ -435,8 +451,12 @@ export function summarizeVendorLedger(input: VendorLedgerInput): VendorLedgerRep
     const row = ensureRow(entry.vendorId ?? '');
     if (!row) continue;
     const amount = poisha(entry.amountPoisha);
+    const isPayoutMovement = INTERNAL_PAYOUT_MOVEMENT_TYPES.has(entry.entryType ?? '');
     row.ledgerEntryCount += 1;
     row.netPoisha += amount;
+    if (!isPayoutMovement) {
+      row.earnedPoisha += amount;
+    }
     const occurredAt = entry.eventTimestamp ?? entry.createdAt ?? entry.deliveredAt ?? null;
     if (amount >= 0) {
       row.creditedPoisha += amount;
@@ -452,26 +472,35 @@ export function summarizeVendorLedger(input: VendorLedgerInput): VendorLedgerRep
     if (!windowSet.has(bucketKey)) continue;
     const bucket = row.months.find((month) => month.key === bucketKey);
     if (!bucket) continue;
+    if (!isPayoutMovement) {
+      bucket.earnedPoisha += amount;
+    }
     if (amount >= 0) bucket.creditedPoisha += amount;
     else bucket.debitedPoisha += Math.abs(amount);
     bucket.netPoisha += amount;
   }
 
+  for (const row of rows.values()) {
+    row.earnedPoisha = Math.max(0, row.earnedPoisha);
+  }
+
   for (const payout of input.payouts ?? []) {
     const row = ensureRow(payout.vendorId ?? '');
     if (!row) continue;
-    const amount = poisha(payout.netPaidPoisha ?? payout.requestedAmountPoisha);
+    // Liability cleared on a paid payout is always the gross requestedAmountPoisha
+    // (before payment-rail fee deduction), matching vendor-financial-core.ts.
+    const grossAmount = poisha(payout.requestedAmountPoisha ?? payout.netPaidPoisha);
     if (payout.status === 'paid') {
-      row.paidPoisha += amount;
+      row.paidPoisha += grossAmount;
       const paidAt = payout.resolvedAt ?? payout.requestedAt ?? null;
       if (paidAt && (!row.lastPaidAt || paidAt > row.lastPaidAt)) row.lastPaidAt = paidAt;
       const date = parseDate(paidAt);
       if (date && windowSet.has(monthKeyOf(date))) {
         const bucket = row.months.find((month) => month.key === monthKeyOf(date));
-        if (bucket) bucket.paidPoisha += amount;
+        if (bucket) bucket.paidPoisha += grossAmount;
       }
     } else if (payout.status === 'requested' || payout.status === 'approved') {
-      row.requestedPoisha += amount;
+      row.requestedPoisha += grossAmount;
     }
   }
 
@@ -497,6 +526,7 @@ export function summarizeVendorLedger(input: VendorLedgerInput): VendorLedgerRep
   const months = windowKeys.map((key) => {
     const bucket: VendorMonthRow = {
       key,
+      earnedPoisha: 0,
       creditedPoisha: 0,
       debitedPoisha: 0,
       paidPoisha: 0,
@@ -505,6 +535,7 @@ export function summarizeVendorLedger(input: VendorLedgerInput): VendorLedgerRep
     for (const row of vendorRows) {
       const month = row.months.find((entry) => entry.key === key);
       if (!month) continue;
+      bucket.earnedPoisha += month.earnedPoisha;
       bucket.creditedPoisha += month.creditedPoisha;
       bucket.debitedPoisha += month.debitedPoisha;
       bucket.paidPoisha += month.paidPoisha;
@@ -520,6 +551,7 @@ export function summarizeVendorLedger(input: VendorLedgerInput): VendorLedgerRep
 
   const totals = vendorRows.reduce(
     (acc, row) => ({
+      earnedPoisha: acc.earnedPoisha + row.earnedPoisha,
       creditedPoisha: acc.creditedPoisha + row.creditedPoisha,
       paidPoisha: acc.paidPoisha + row.paidPoisha,
       requestedPoisha: acc.requestedPoisha + row.requestedPoisha,
@@ -532,6 +564,7 @@ export function summarizeVendorLedger(input: VendorLedgerInput): VendorLedgerRep
       vendorCount: acc.vendorCount + 1,
     }),
     {
+      earnedPoisha: 0,
       creditedPoisha: 0,
       paidPoisha: 0,
       requestedPoisha: 0,
@@ -561,7 +594,7 @@ export function sortVendorMoneyRows(rows: VendorMoneyRow[], key: VendorMoneySort
       case 'pendingSupply':
         return row.supply.pendingValuePoisha;
       default:
-        return row.creditedPoisha;
+        return row.earnedPoisha;
     }
   };
   return [...rows].sort((a, b) => value(b) - value(a));

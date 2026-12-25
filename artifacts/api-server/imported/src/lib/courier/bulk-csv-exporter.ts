@@ -61,9 +61,140 @@ export const BD_POST_CSV_HEADERS = [
   'Special_Note',
 ] as const;
 
+export const REDX_CSV_HEADERS = [
+  'Invoice ID',
+  'Customer Name',
+  'Customer Phone',
+  'Delivery Address',
+  'Area',
+  'Cash Collection Amount',
+  'Weight',
+  'Remarks',
+] as const;
+
+export const CARRYBEE_CSV_HEADERS = [
+  'Merchant Order ID',
+  'Recipient Name',
+  'Recipient Phone',
+  'Recipient Address',
+  'City',
+  'Zone',
+  'COD Amount',
+  'Weight (KG)',
+  'Item Description',
+  'Note',
+] as const;
+
+export const PAPERFLY_CSV_HEADERS = [
+  'merOrderRef',
+  'Customer Name',
+  'Customer Phone',
+  'Delivery Address',
+  'District',
+  'Thana',
+  'Package Price',
+  'Weight (KG)',
+  'Product Brief',
+] as const;
+
+export const ECOURIER_CSV_HEADERS = [
+  'package_code',
+  'recipient_name',
+  'recipient_mobile',
+  'recipient_city',
+  'recipient_thana',
+  'recipient_area',
+  'recipient_address',
+  'product_price',
+  'payment_method',
+  'parcel_detail',
+] as const;
+
+export const GENERIC_COURIER_CSV_HEADERS = [
+  'Order No',
+  'Recipient Name',
+  'Recipient Phone',
+  'District',
+  'Upazila / Thana',
+  'Post Code',
+  'Delivery Address',
+  'COD Amount (BDT)',
+  'Weight (KG)',
+  'Item Summary',
+  'Note',
+] as const;
+
 export const PATHAO_BULK_CSV_HEADERS = PATHAO_CSV_HEADERS;
 export const STEADFAST_BULK_CSV_HEADERS = STEADFAST_CSV_HEADERS;
 export const BD_POST_BULK_CSV_HEADERS = BD_POST_CSV_HEADERS;
+export const REDX_BULK_CSV_HEADERS = REDX_CSV_HEADERS;
+export const CARRYBEE_BULK_CSV_HEADERS = CARRYBEE_CSV_HEADERS;
+export const PAPERFLY_BULK_CSV_HEADERS = PAPERFLY_CSV_HEADERS;
+export const ECOURIER_BULK_CSV_HEADERS = ECOURIER_CSV_HEADERS;
+export const GENERIC_COURIER_BULK_CSV_HEADERS = GENERIC_COURIER_CSV_HEADERS;
+
+export function getCourierFormatHeaders(format: CourierFormatKey): readonly string[] {
+  switch (format) {
+    case 'pathao':
+      return PATHAO_CSV_HEADERS;
+    case 'steadfast':
+      return STEADFAST_CSV_HEADERS;
+    case 'bd_post':
+      return BD_POST_CSV_HEADERS;
+    case 'redx':
+      return REDX_CSV_HEADERS;
+    case 'carrybee':
+      return CARRYBEE_CSV_HEADERS;
+    case 'paperfly':
+      return PAPERFLY_CSV_HEADERS;
+    case 'ecourier':
+      return ECOURIER_CSV_HEADERS;
+    case 'generic':
+      return GENERIC_COURIER_CSV_HEADERS;
+  }
+}
+
+export function getCourierAmountHeader(format: CourierFormatKey): string {
+  switch (format) {
+    case 'pathao':
+      return 'AmountToCollect(*)';
+    case 'steadfast':
+      return 'Amount';
+    case 'bd_post':
+      return 'COD_VPP_Amount_BDT';
+    case 'redx':
+      return 'Cash Collection Amount';
+    case 'carrybee':
+      return 'COD Amount';
+    case 'paperfly':
+      return 'Package Price';
+    case 'ecourier':
+      return 'product_price';
+    case 'generic':
+      return 'COD Amount (BDT)';
+  }
+}
+
+export function getCourierAddressHeader(format: CourierFormatKey): string {
+  switch (format) {
+    case 'pathao':
+      return 'RecipientAddress(*)';
+    case 'steadfast':
+      return 'Address';
+    case 'bd_post':
+      return 'Recipient_Address';
+    case 'redx':
+      return 'Delivery Address';
+    case 'carrybee':
+      return 'Recipient Address';
+    case 'paperfly':
+      return 'Delivery Address';
+    case 'ecourier':
+      return 'recipient_address';
+    case 'generic':
+      return 'Delivery Address';
+  }
+}
 
 export interface ExporterOrderInput {
   id: string;
@@ -306,6 +437,11 @@ function getEffectiveFormatForOrder(order: ExporterOrderInput, explicit?: Courie
   if (explicit) return explicit;
   if (order.courierProvider === 'bd_post' || order.deliveryMethod === 'post_office') return 'bd_post';
   if (order.courierProvider === 'steadfast') return 'steadfast';
+  if (order.courierProvider === 'redx') return 'redx';
+  if (order.courierProvider === 'carrybee') return 'carrybee';
+  if (order.courierProvider === 'paperfly') return 'paperfly';
+  if (order.courierProvider === 'ecourier') return 'ecourier';
+  if (order.courierProvider === 'manual') return 'generic';
   return 'pathao';
 }
 
@@ -523,6 +659,85 @@ export function evaluateOrderCourierReadiness(params: {
     });
   }
 
+  const redxMissing: CourierMissingFieldDTO[] = [];
+  if (name.length < 2) {
+    redxMissing.push({ fieldKey: 'customerName', columnName: 'Customer Name', labelBn: 'প্রাপকের নাম অসম্পূর্ণ', labelEn: 'Missing Customer Name' });
+  }
+  if (!normalizedPhone) {
+    redxMissing.push({ fieldKey: 'customerPhone', columnName: 'Customer Phone', labelBn: '১১ ডিজিট মোবাইল নম্বর ভুল', labelEn: 'Invalid 11-digit Phone' });
+  }
+  if (street.length < 6) {
+    redxMissing.push({ fieldKey: 'streetAddress', columnName: 'Delivery Address', labelBn: 'পূর্ণ ঠিকানা অসম্পূর্ণ', labelEn: 'Address too short' });
+  }
+  if (!(recipientZone || upazila?.name_en || district?.name_en)) {
+    redxMissing.push({ fieldKey: 'recipientZone', columnName: 'Area', labelBn: 'ডেলিভারি এরিয়া নেই', labelEn: 'Missing Area' });
+  }
+
+  const carrybeeMissing: CourierMissingFieldDTO[] = [];
+  if (name.length < 2) {
+    carrybeeMissing.push({ fieldKey: 'customerName', columnName: 'Recipient Name', labelBn: 'প্রাপকের নাম অসম্পূর্ণ', labelEn: 'Missing Recipient Name' });
+  }
+  if (!normalizedPhone) {
+    carrybeeMissing.push({ fieldKey: 'customerPhone', columnName: 'Recipient Phone', labelBn: '১১ ডিজিট মোবাইল নম্বর ভুল', labelEn: 'Invalid 11-digit Phone' });
+  }
+  if (street.length < 6) {
+    carrybeeMissing.push({ fieldKey: 'streetAddress', columnName: 'Recipient Address', labelBn: 'পূর্ণ ঠিকানা অসম্পূর্ণ', labelEn: 'Address too short' });
+  }
+  if (!recipientCity) {
+    carrybeeMissing.push({ fieldKey: 'recipientCity', columnName: 'City', labelBn: 'City নেই', labelEn: 'Missing City' });
+  }
+  if (!recipientZone) {
+    carrybeeMissing.push({ fieldKey: 'recipientZone', columnName: 'Zone', labelBn: 'Zone নেই', labelEn: 'Missing Zone' });
+  }
+
+  const paperflyMissing: CourierMissingFieldDTO[] = [];
+  if (name.length < 2) {
+    paperflyMissing.push({ fieldKey: 'customerName', columnName: 'Customer Name', labelBn: 'প্রাপকের নাম অসম্পূর্ণ', labelEn: 'Missing Customer Name' });
+  }
+  if (!normalizedPhone) {
+    paperflyMissing.push({ fieldKey: 'customerPhone', columnName: 'Customer Phone', labelBn: '১১ ডিজিট মোবাইল নম্বর ভুল', labelEn: 'Invalid 11-digit Phone' });
+  }
+  if (street.length < 6) {
+    paperflyMissing.push({ fieldKey: 'streetAddress', columnName: 'Delivery Address', labelBn: 'পূর্ণ ঠিকানা অসম্পূর্ণ', labelEn: 'Address too short' });
+  }
+  if (!district) {
+    paperflyMissing.push({ fieldKey: 'districtId', columnName: 'District', labelBn: 'জেলা নেই', labelEn: 'Missing District' });
+  }
+  if (!upazila) {
+    paperflyMissing.push({ fieldKey: 'upazilaId', columnName: 'Thana', labelBn: 'থানা/উপজেলা নেই', labelEn: 'Missing Thana' });
+  }
+
+  const ecourierMissing: CourierMissingFieldDTO[] = [];
+  if (name.length < 2) {
+    ecourierMissing.push({ fieldKey: 'customerName', columnName: 'recipient_name', labelBn: 'প্রাপকের নাম অসম্পূর্ণ', labelEn: 'Missing recipient_name' });
+  }
+  if (!normalizedPhone) {
+    ecourierMissing.push({ fieldKey: 'customerPhone', columnName: 'recipient_mobile', labelBn: '১১ ডিজিট মোবাইল নম্বর ভুল', labelEn: 'Invalid recipient_mobile' });
+  }
+  if (street.length < 6) {
+    ecourierMissing.push({ fieldKey: 'streetAddress', columnName: 'recipient_address', labelBn: 'পূর্ণ ঠিকানা অসম্পূর্ণ', labelEn: 'Address too short' });
+  }
+  if (!recipientCity && !district) {
+    ecourierMissing.push({ fieldKey: 'recipientCity', columnName: 'recipient_city', labelBn: 'শহর/জেলা নেই', labelEn: 'Missing recipient_city' });
+  }
+  if (!upazila && !recipientZone) {
+    ecourierMissing.push({ fieldKey: 'upazilaId', columnName: 'recipient_thana', labelBn: 'থানা/উপজেলা নেই', labelEn: 'Missing recipient_thana' });
+  }
+
+  const genericMissing: CourierMissingFieldDTO[] = [];
+  if (name.length < 2) {
+    genericMissing.push({ fieldKey: 'customerName', columnName: 'Recipient Name', labelBn: 'প্রাপকের নাম অসম্পূর্ণ', labelEn: 'Missing Recipient Name' });
+  }
+  if (!normalizedPhone) {
+    genericMissing.push({ fieldKey: 'customerPhone', columnName: 'Recipient Phone', labelBn: '১১ ডিজিট মোবাইল নম্বর ভুল', labelEn: 'Invalid 11-digit Phone' });
+  }
+  if (street.length < 6) {
+    genericMissing.push({ fieldKey: 'streetAddress', columnName: 'Delivery Address', labelBn: 'পূর্ণ ঠিকানা অসম্পূর্ণ', labelEn: 'Address too short' });
+  }
+  if (!district) {
+    genericMissing.push({ fieldKey: 'districtId', columnName: 'District', labelBn: 'জেলা নেই', labelEn: 'Missing District' });
+  }
+
   const pathaoReady = pathaoMissing.length === 0;
   const steadfastReady = steadfastMissing.length === 0;
   const bdPostReady = bdPostMissing.length === 0;
@@ -549,8 +764,18 @@ export function evaluateOrderCourierReadiness(params: {
         labelEn: 'Missing PostCode',
       });
     }
-  } else {
+  } else if (targetFormat === 'bd_post') {
     activeMissing = [...bdPostMissing];
+  } else if (targetFormat === 'redx') {
+    activeMissing = [...redxMissing];
+  } else if (targetFormat === 'carrybee') {
+    activeMissing = [...carrybeeMissing];
+  } else if (targetFormat === 'paperfly') {
+    activeMissing = [...paperflyMissing];
+  } else if (targetFormat === 'ecourier') {
+    activeMissing = [...ecourierMissing];
+  } else {
+    activeMissing = [...genericMissing];
   }
 
   return {
@@ -622,12 +847,7 @@ export function buildCourierBulkExportBundle(params: {
     return true;
   });
 
-  const headers =
-    format === 'pathao'
-      ? [...PATHAO_CSV_HEADERS]
-      : format === 'steadfast'
-        ? [...STEADFAST_CSV_HEADERS]
-        : [...BD_POST_CSV_HEADERS];
+  const headers = [...getCourierFormatHeaders(format)];
 
   const defaultStoreName = (
     storeNameOverride?.trim() ||
@@ -716,7 +936,7 @@ export function buildCourierBulkExportBundle(params: {
         Amount: String(codBdt),
         Note: note,
       };
-    } else {
+    } else if (format === 'bd_post') {
       const senderPhone = normalizeBdPhone(siteSettings?.courierSenderPhone || siteSettings?.supportPhone || '') ?? '';
       values = {
         Order_No: order.orderNo,
@@ -737,6 +957,70 @@ export function buildCourierBulkExportBundle(params: {
         COD_VPP_Amount_BDT: String(codBdt),
         Declared_Value_BDT: String(declaredBdt),
         Special_Note: note,
+      };
+    } else if (format === 'redx') {
+      const area = resolvedOrder.recipientZone || upazila?.name_en || district?.name_en || '';
+      values = {
+        'Invoice ID': order.orderNo,
+        'Customer Name': order.customerName.trim(),
+        'Customer Phone': normalizedPhone,
+        'Delivery Address': fullAddress,
+        Area: area,
+        'Cash Collection Amount': String(codBdt),
+        Weight: weightKg,
+        Remarks: [desc, note].filter(Boolean).join(' | ').slice(0, 240),
+      };
+    } else if (format === 'carrybee') {
+      values = {
+        'Merchant Order ID': order.orderNo,
+        'Recipient Name': order.customerName.trim(),
+        'Recipient Phone': normalizedPhone,
+        'Recipient Address': fullAddress,
+        City: resolvedOrder.recipientCity ?? district?.name_en ?? '',
+        Zone: resolvedOrder.recipientZone ?? upazila?.name_en ?? '',
+        'COD Amount': String(codBdt),
+        'Weight (KG)': weightKg,
+        'Item Description': desc,
+        Note: note,
+      };
+    } else if (format === 'paperfly') {
+      values = {
+        merOrderRef: order.orderNo,
+        'Customer Name': order.customerName.trim(),
+        'Customer Phone': normalizedPhone,
+        'Delivery Address': fullAddress,
+        District: district?.name_en ?? order.districtNameBn ?? '',
+        Thana: upazila?.name_en ?? order.upazilaNameBn ?? '',
+        'Package Price': String(codBdt),
+        'Weight (KG)': weightKg,
+        'Product Brief': desc,
+      };
+    } else if (format === 'ecourier') {
+      values = {
+        package_code: order.orderNo,
+        recipient_name: order.customerName.trim(),
+        recipient_mobile: normalizedPhone,
+        recipient_city: resolvedOrder.recipientCity ?? district?.name_en ?? '',
+        recipient_thana: upazila?.name_en ?? resolvedOrder.recipientZone ?? '',
+        recipient_area: resolvedOrder.recipientArea ?? resolvedOrder.recipientZone ?? '',
+        recipient_address: fullAddress,
+        product_price: String(codBdt),
+        payment_method: codBdt > 0 ? 'COD' : 'MPAY',
+        parcel_detail: `${desc} (${quantity} pcs, ${weightKg} kg)`,
+      };
+    } else {
+      values = {
+        'Order No': order.orderNo,
+        'Recipient Name': order.customerName.trim(),
+        'Recipient Phone': normalizedPhone,
+        District: district?.name_en ?? order.districtNameBn ?? '',
+        'Upazila / Thana': upazila?.name_en ?? order.upazilaNameBn ?? '',
+        'Post Code': (resolvedOrder.postCode ?? '').trim(),
+        'Delivery Address': fullAddress,
+        'COD Amount (BDT)': String(codBdt),
+        'Weight (KG)': weightKg,
+        'Item Summary': `${desc} (x${quantity})`,
+        Note: note,
       };
     }
 

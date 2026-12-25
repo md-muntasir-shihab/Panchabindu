@@ -1736,11 +1736,13 @@ export function executeOrderGridAction(
 
       const currentOrderNo = ord.orderNo;
       const nextProvider = payload.courierProvider ?? ord.courierProvider ?? 'steadfast';
-      if (nextProvider === 'redx') {
+      const p4bHubProviders = (readPhase4BStore() as { courierHubProviders?: Array<{ slug: string; isActive: boolean }> }).courierHubProviders ?? [];
+      const redxEnabledInHub = p4bHubProviders.some((p) => p.slug === 'redx' && p.isActive);
+      if (nextProvider === 'redx' && !redxEnabledInHub) {
         results.push({
           orderNo: ord.orderNo,
           ok: false,
-          messageBn: 'RedX কুরিয়ার বর্তমানে সক্রিয় নয়; Steadfast, Pathao, ডাক বিভাগ বা কাস্টম নির্বাচন করুন।',
+          messageBn: 'RedX কুরিয়ার বর্তমানে সক্রিয় নয়; Courier Hub থেকে সক্রিয় করুন অথবা Steadfast, Pathao, ডাক বিভাগ বা কাস্টম নির্বাচন করুন।',
         });
         continue;
       }
@@ -1816,6 +1818,7 @@ export function executeOrderGridAction(
       const prevCustomUrl = ord.customTrackingUrl ?? null;
 
       ord.courierProvider = nextProvider;
+      ord.courierSlug = (payload as { courierSlug?: string }).courierSlug?.trim().toLowerCase() || nextProvider;
       ord.customCourierName = nextProvider === 'manual' ? rawCustomName : null;
       ord.trackingCode = nextTracking;
       if (payload.consignmentId !== undefined) {
@@ -1824,6 +1827,10 @@ export function executeOrderGridAction(
       if (payload.customTrackingUrl !== undefined) {
         ord.customTrackingUrl = rawCustomUrl || null;
       }
+      if (ord.courierBookingStatus !== 'booked') {
+        ord.courierBookingStatus = 'manual';
+      }
+      ord.courierBookingError = null;
 
       let statusNoteBn = '';
       if (payload.advanceToStatus === 'shipped' && ord.status === 'packed') {

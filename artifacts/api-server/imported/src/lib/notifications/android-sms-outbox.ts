@@ -84,9 +84,11 @@ function stopped(store: ReturnType<typeof readPhase4CStore>): boolean {
 }
 
 /** Explicit operator-attested consent is recorded, not inferred from order/analytics data. */
-export function queueManualSms(actor: ActorSecurityContext, input: { idempotencyKey: string; phone: string; text: string; simNumber?: number; consentConfirmed: boolean; consentEvidence: string }): SmsOutboxMetadata {
+export function queueManualSms(actor: ActorSecurityContext, input: { idempotencyKey: string; phone: string; text: string; simNumber?: number; consentConfirmed: boolean; consentEvidence: string; orderNo?: string; eventKey?: string }): SmsOutboxMetadata {
   requireTransactionAndAdmin(actor);
   if (!ID_KEY.test(input.idempotencyKey) || !PHONE.test(input.phone) || !input.text.trim() || input.text.length > 1200 || input.consentConfirmed !== true || input.consentEvidence.trim().length < 5 || input.consentEvidence.length > 300 || (input.simNumber !== undefined && (!Number.isInteger(input.simNumber) || input.simNumber < 1 || input.simNumber > 3))) throw new Error('SMS_INVALID_REQUEST');
+  const orderNo = typeof input.orderNo === 'string' && input.orderNo.trim() ? input.orderNo.trim().slice(0, 64) : undefined;
+  const eventKey = typeof input.eventKey === 'string' && input.eventKey.trim() ? input.eventKey.trim().slice(0, 48) : undefined;
   const store = readPhase4CStore();
   if (stopped(store)) throw new Error('SMS_STOPPED');
   const items = store.smsGatewayOutbox ?? [];
@@ -101,7 +103,18 @@ export function queueManualSms(actor: ActorSecurityContext, input: { idempotency
   const payload: SecretPayload = { id, phone: input.phone, text: input.text, ...(input.simNumber === undefined ? {} : { simNumber: input.simNumber }), consentEvidence: input.consentEvidence.trim() };
   const encryptedPayload = encryptSecretAtRest(JSON.stringify(payload));
   const at = new Date().toISOString();
-  const entry: SmsOutboxEntry = { id, actorUserId: actor.userId, idempotencyKey: input.idempotencyKey, encryptedPayload, status: 'queued', createdAt: at, updatedAt: at, history: [{ status: 'queued', at, reason: 'manual_consent_attested' }] };
+  const entry: SmsOutboxEntry = {
+    id,
+    actorUserId: actor.userId,
+    idempotencyKey: input.idempotencyKey,
+    encryptedPayload,
+    status: 'queued',
+    createdAt: at,
+    updatedAt: at,
+    ...(orderNo ? { orderNo } : {}),
+    ...(eventKey ? { eventKey } : {}),
+    history: [{ status: 'queued', at, reason: 'manual_consent_attested' }],
+  };
   store.smsGatewayOutbox = [...items, entry];
   writePhase4CStore(store);
   return metadata(entry);

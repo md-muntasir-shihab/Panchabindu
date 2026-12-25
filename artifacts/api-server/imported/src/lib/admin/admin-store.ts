@@ -133,6 +133,7 @@ export interface AdminPersistentStore {
   blacklistedPhones: Record<string, string>; // phone -> reasonBn
   consumedRecoveryTokens?: Record<string, number>;
   twoFactorDefaultOffRepairV3At?: string;
+  previewAdminClaimedAt?: string;
 }
 
 const ADMIN_DATA_DIR = path.join(process.cwd(), '.data');
@@ -658,6 +659,9 @@ export function readAdminStore(): AdminPersistentStore {
           ? { consumedRecoveryTokens: parsed.consumedRecoveryTokens }
           : {}),
         ...(twoFactorDefaultOffRepairV3At ? { twoFactorDefaultOffRepairV3At } : {}),
+        ...(typeof parsed.previewAdminClaimedAt === 'string'
+          ? { previewAdminClaimedAt: parsed.previewAdminClaimedAt }
+          : {}),
       };
 
       if (migratedSecrets) {

@@ -167,11 +167,16 @@ export interface MessageDispatchLogRecord {
   id: string;
   orderNo: string;
   eventKey: MessageEventKey;
-  channel: 'wa.me (Free)' | 'sms: (Free)' | 'WhatsApp Cloud API' | 'HTTP SMS' | 'Email';
+  channel: 'wa.me (Free)' | 'sms: (Free)' | 'WhatsApp Cloud API' | 'HTTP SMS' | 'Email' | 'Android SIM Gateway';
   recipientPhone: string;
   renderedMessage: string;
   deepLinkUrl: string;
   status: 'ready_deep_link' | 'sent' | 'blocked_not_connected';
+  gatewayStatus?: 'queued' | 'dispatching' | 'accepted' | 'sent' | 'delivered' | 'failed' | 'cancelled' | 'unknown';
+  providerMessageId?: string | null;
+  fallbackUsed?: boolean;
+  errorReason?: string | null;
+  outboxId?: string;
   createdAt: string;
 }
 

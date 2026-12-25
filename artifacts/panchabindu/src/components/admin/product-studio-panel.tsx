@@ -32,6 +32,8 @@ import { formatIntakeDate } from '@/lib/catalog/product-intake';
 import { UNIT_GROUPS, salesUnitDisplay, salesUnitOption } from '@/lib/catalog/sales-unit-display';
 import type { SalesUnit } from '@/lib/storefront/sales-unit';
 import { StudioReviews } from './product-studio-reviews';
+import { ProductHistoryModal, type ProductHistoryNavigationTarget } from './product-history-modal';
+import type { DashboardDestination } from './admin-command-dashboard';
 import {
   describeVariantAxes,
   summarizeProductStock,
@@ -92,6 +94,7 @@ interface ProductStudioPanelProps {
   focusedVariantId?: string | null;
   deepLinkNonce?: number;
   onConsumeDeepLink?: () => void;
+  onOpenDestination?: (target: DashboardDestination) => void;
 }
 
 interface VariantFormData {
@@ -180,6 +183,7 @@ export function ProductManagementStudioPanel({
   focusedVariantId = null,
   deepLinkNonce = 0,
   onConsumeDeepLink,
+  onOpenDestination,
 }: ProductStudioPanelProps) {
   const idPrefix = useId();
   const storeLocale = useLocaleStore((s) => s.adminLocale);
@@ -1058,12 +1062,27 @@ export function ProductManagementStudioPanel({
     }
   };
 
-  const inspectVendor = inspectProduct
-    ? vendors.find((v) => v.vendorId === inspectProduct.vendorId)
-    : undefined;
-  const inspectCategory = inspectProduct
-    ? categories.find((c) => c.id === inspectProduct.categoryId)
-    : undefined;
+  const handleProductHistoryNavigate = (target: ProductHistoryNavigationTarget) => {
+    setInspectProduct(null);
+    if (target.kind === 'studio_edit_product') {
+      const found = products.find((p) => p.productId === target.productId);
+      setActiveTab('products');
+      if (found && isSuperAdmin) {
+        handleEditProduct(found);
+      }
+      return;
+    }
+    if (target.kind === 'studio_reviews') {
+      setReviewProductId(target.productId);
+      setActiveTab('reviews');
+      return;
+    }
+    if (target.kind === 'studio_categories') {
+      setActiveTab('categories');
+      return;
+    }
+    onOpenDestination?.(target);
+  };
 
   return (
     <div className="space-y-6">
@@ -1692,11 +1711,15 @@ export function ProductManagementStudioPanel({
                             )}
                             <button
                               type="button"
-                              title={isBn ? 'পণ্যের সংযোগের তথ্য দেখুন' : 'View product linkage details'}
+                              title={
+                                isBn
+                                  ? 'পণ্যের সম্পূর্ণ A-to-Z হিস্ট্রি ও হিসাব-নিকাশ দেখুন'
+                                  : 'View complete A-to-Z product history & financials'
+                              }
                               aria-label={
                                 isBn
-                                  ? `${displayTitle} এর সংযোগের তথ্য দেখুন`
-                                  : `View linkage details for ${displayTitle}`
+                                  ? `${displayTitle} এর সম্পূর্ণ A-to-Z হিস্ট্রি ও হিসাব-নিকাশ দেখুন`
+                                  : `View complete A-to-Z history and financials for ${displayTitle}`
                               }
                               onClick={() => setInspectProduct(p)}
                               className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--radius-md)] border border-border bg-bg text-ink hover:border-ink"
@@ -3048,103 +3071,16 @@ export function ProductManagementStudioPanel({
         </div>
       )}
 
-      {/* MODAL 2: PRODUCT LINKAGE SNAPSHOT */}
+      {/* MODAL 2: PRODUCT 360 A-TO-Z HISTORY, FINANCIALS & DEEP-LINK NAVIGATION */}
       {inspectProduct && (
-        <div
-          style={{ top: bannerOffsetPx }}
-          className="fixed inset-x-0 bottom-0 z-50 bg-black/60 flex items-center justify-center p-4"
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={`${idPrefix}-inspect-title`}
-            style={{ maxHeight: `calc(100dvh - ${bannerOffsetPx}px - 2rem)` }}
-            className="w-full max-w-3xl bg-surface border border-border p-4 sm:p-6 space-y-4 overflow-y-auto"
-          >
-            <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
-              <div>
-                <h2 id={`${idPrefix}-inspect-title`} className="font-bold text-ink text-base">
-                  {isBn ? inspectProduct.nameBn : inspectProduct.nameEn || inspectProduct.nameBn}
-                </h2>
-                <p className="text-xs text-muted mt-0.5">
-                  {isBn
-                    ? 'এগুলো বর্তমান পণ্যের সংরক্ষিত তথ্য; অন্যান্য সেবার কার্যকারিতা নিশ্চিত করে না।'
-                    : 'These are fields from the current product snapshot; they do not verify downstream services.'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setInspectProduct(null)}
-                aria-label={isBn ? 'সংযোগ তথ্য বন্ধ করুন' : 'Close product linkage details'}
-                className="min-h-11 min-w-11 flex items-center justify-center text-muted hover:text-ink shrink-0"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-bg border border-border p-3">
-              <div>
-                <p className="text-muted">{isBn ? 'ভেন্ডর' : 'Vendor'}</p>
-                <p className="font-semibold text-ink">
-                  {inspectVendor
-                    ? `${isBn ? inspectVendor.businessNameBn : inspectVendor.businessNameEn} (${inspectVendor.vendorCode})`
-                    : inspectProduct.vendorBusinessName}
-                </p>
-                <p className="font-mono text-[11px] text-muted break-all">
-                  {isBn ? 'ভেন্ডর আইডি:' : 'Vendor ID:'} {inspectProduct.vendorId}
-                </p>
-              </div>
-              <div>
-                <p className="text-muted">{isBn ? 'ক্যাটাগরি' : 'Category'}</p>
-                <p className="font-semibold text-ink">
-                  {inspectCategory
-                    ? isBn
-                      ? inspectCategory.nameBn
-                      : inspectCategory.nameEn
-                    : inspectProduct.categoryId}
-                </p>
-                <p className="font-mono text-[11px] text-muted break-all">
-                  {isBn ? 'ক্যাটাগরি আইডি:' : 'Category ID:'} {inspectProduct.categoryId}
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              {inspectProduct.variants.map((variant) => (
-                <div key={variant.variantId} className="border border-border p-3 text-xs space-y-1">
-                  <p className="font-bold text-ink">
-                    {isBn ? variant.titleBn : variant.titleEn || variant.titleBn}
-                  </p>
-                  <p className="font-mono">
-                    {isBn ? 'পাবলিক SKU:' : 'Public SKU:'} {variant.publicSku}
-                  </p>
-                  <p>
-                    {isBn ? 'অন-হ্যান্ড স্টক:' : 'Stock on hand:'}{' '}
-                    {formatLocaleNumber(variant.stockOnHand, locale)}
-                  </p>
-                  <p>
-                    {isBn ? 'রিজার্ভড স্টক:' : 'Reserved stock:'}{' '}
-                    {formatLocaleNumber(variant.stockReserved, locale)}
-                  </p>
-                  <p>
-                    {isBn ? 'ওজন (গ্রাম):' : 'Weight (grams):'}{' '}
-                    {formatLocaleNumber(variant.weightGrams, locale)}
-                  </p>
-                </div>
-              ))}
-            </div>
-
-            <div className="flex justify-end pt-2 border-t border-border">
-              <button
-                type="button"
-                onClick={() => setInspectProduct(null)}
-                className="min-h-11 px-4 py-2 bg-ink text-bg font-bold text-xs"
-              >
-                {isBn ? 'বন্ধ করুন' : 'Close'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ProductHistoryModal
+          productId={inspectProduct.productId}
+          initialProductNameBn={inspectProduct.nameBn}
+          initialProductNameEn={inspectProduct.nameEn}
+          locale={locale}
+          onClose={() => setInspectProduct(null)}
+          onNavigate={handleProductHistoryNavigate}
+        />
       )}
 
       {/* MODAL 3: ARCHIVE PRODUCT CONFIRMATION DIALOG */}

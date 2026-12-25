@@ -401,10 +401,14 @@ test('redesigned 3-part document syncs support phone across Part 1 & Part 2 and 
   // Part 3 includes multi-supplier split, profit formula, 5 QC checks, confirmation, and verification strip.
   assert.match(page2!, /VND-A1/);
   assert.match(page2!, /VND-B2/);
-  assert.match(page2!, /০৭\. নিট লাভ হিসাবের ফর্মুলা/);
+  assert.match(page2!, /ডিসকাউন্ট বহনকারী/);
+  assert.match(page2!, /নেট ক্যাশ সমন্বয়:/);
+  assert.match(page2!, /পেআউট:/);
+  assert.match(page2!, /রিলিজ:/);
+  assert.match(page2!, /০৭\. গুদাম কোয়ালিটি কন্ট্রোল/);
   assert.match(page2!, /বাবল র‍্যাপ ও ওয়াটারপ্রুফ পলি সংযুক্ত/);
-  assert.match(page2!, /০৯\. গুদাম ও সাপ্লায়ার কনফার্মেশন/);
-  assert.match(page2!, /১০\. অভ্যন্তরীণ গুদাম কপি/);
+  assert.match(page2!, /০৮\. গুদাম ও সাপ্লায়ার কনফার্মেশন/);
+  assert.match(page2!, /০৯\. অভ্যন্তরীণ গুদাম ও অ্যাকাউন্টস কপি/);
   assert.match(page2!, /VERIFIED-INTERNAL-ONLY/);
   // Part 3 internal preview must display fixed Taka commission only, never percentage bp.
   assert.doesNotMatch(page2!, /25\.0%/);

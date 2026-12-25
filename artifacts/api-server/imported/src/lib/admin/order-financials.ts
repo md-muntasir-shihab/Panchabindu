@@ -56,6 +56,14 @@ export interface OrderFinancialInput {
   /** VAT provision on retained margin, in basis points (500 = 5%). */
   taxProvisionBp: number;
   platformExpensePoisha: Poisha;
+  /** Estimated courier COD fee in basis points (100 = 1%). Applied only to COD amount when no actual remittance exists. */
+  courierCodFeeBp?: number;
+  /** Estimated MFS cash-out / gateway fee in basis points (185 = 1.85%). Applied to MFS advance payments only. */
+  mfsFeeBp?: number;
+  /** Advance amount paid via MFS (bKash/Nagad/Rocket). Defaults to 0 when omitted. */
+  mfsAdvancePoisha?: Poisha;
+  /** Who bears promo/coupon discounts on this order. Defaults to 'company'. */
+  discountBorneBy?: 'company' | 'vendor';
 }
 
 export interface OrderFinancialSummary {
@@ -65,6 +73,7 @@ export interface OrderFinancialSummary {
     couponDiscountPoisha: Poisha;
     totalDiscountPoisha: Poisha;
     netProductSalesPoisha: Poisha;
+    discountBorneBy: 'company' | 'vendor';
   };
   supplier: {
     totalSupplierUnits: number;
@@ -89,6 +98,8 @@ export interface OrderFinancialSummary {
     deliverySubsidyPoisha: Poisha;
     returnChargePoisha: Poisha;
     additionalChargePoisha: Poisha;
+    estimatedCodFeePoisha: Poisha;
+    codFeeBp: number;
     totalEstimatedExpensePoisha: Poisha;
     totalActualExpensePoisha: Poisha | null;
     codReceivablePoisha: Poisha;
@@ -99,12 +110,17 @@ export interface OrderFinancialSummary {
     packagingCostPoisha: Poisha;
     taxProvisionPoisha: Poisha;
     platformExpensePoisha: Poisha;
+    mfsFeePoisha: Poisha;
+    mfsFeeBp: number;
+    codFeePoisha: Poisha;
+    totalEstimatedExpensesPoisha: Poisha;
   };
   profit: {
     grossMarginPoisha: Poisha;
     grossProfitPoisha: Poisha;
     estimatedNetProfitPoisha: Poisha;
     actualNetProfitPoisha: Poisha | null;
+    netCashReconciliationPoisha: Poisha;
     estimatedMarginBp: number;
     actualMarginBp: number | null;
   };
@@ -123,6 +139,11 @@ function taxProvisionPoisha(netProductSales: Poisha, supplierPayable: Poisha, bp
   return applyBasisPointsHalfUp(taxable, bp);
 }
 
+function clampFeeBp(bp: number | undefined): number {
+  if (bp == null || !Number.isFinite(bp)) return 0;
+  return Math.max(0, Math.min(1500, Math.round(bp)));
+}
+
 export function computeOrderFinancials(input: OrderFinancialInput): OrderFinancialSummary {
   const { order, lines, courier } = input;
 
@@ -134,32 +155,63 @@ export function computeOrderFinancials(input: OrderFinancialInput): OrderFinanci
     promo: sum(lines.map((l) => l.promoDiscountPoisha)),
   };
 
+  const discountBorneBy: 'company' | 'vendor' =
+    input.discountBorneBy === 'vendor' ? 'vendor' : 'company';
   const totalDiscountPoisha = order.productDiscountPoisha + order.couponDiscountPoisha;
   const netProductSalesPoisha = Math.max(0, order.subtotalPoisha - totalDiscountPoisha);
   const totalPayablePoisha = order.totalPayablePoisha;
   const paidPoisha = Math.min(order.advancePaidPoisha, totalPayablePoisha);
 
+  const effectiveSupplierPayable =
+    discountBorneBy === 'vendor'
+      ? Math.max(0, lineSums.payable - totalDiscountPoisha)
+      : lineSums.payable;
+
+  const codFeeBp = clampFeeBp(input.courierCodFeeBp);
+  const mfsFeeBp = clampFeeBp(input.mfsFeeBp);
+  const estimatedCodFeePoisha =
+    order.codCollectablePoisha > 0 && codFeeBp > 0
+      ? applyBasisPointsHalfUp(order.codCollectablePoisha, codFeeBp)
+      : 0;
+  const mfsAdvanceBase = Math.max(0, input.mfsAdvancePoisha ?? 0);
+  const mfsFeePoisha =
+    mfsAdvanceBase > 0 && mfsFeeBp > 0
+      ? applyBasisPointsHalfUp(mfsAdvanceBase, mfsFeeBp)
+      : 0;
+
   const estimatedCourierExpense =
     courier.estimatedCostPoisha + courier.returnChargePoisha + courier.additionalChargePoisha;
+  // When an actual remittance fee exists, it already includes courier delivery + COD fees,
+  // so estimatedCodFeePoisha is NEVER added on top of actualCourierExpense.
   const actualCourierExpense =
     courier.actualFeePoisha === null
       ? null
       : courier.actualFeePoisha + courier.returnChargePoisha + courier.additionalChargePoisha;
 
-  const tax = taxProvisionPoisha(netProductSalesPoisha, lineSums.payable, input.taxProvisionBp);
+  const tax = taxProvisionPoisha(netProductSalesPoisha, effectiveSupplierPayable, input.taxProvisionBp);
 
   // Delivery charge and additional charge are revenue the platform collected; the courier
   // expense is subtracted exactly once (estimate or actual), never both at the same time.
   const revenue = netProductSalesPoisha + order.deliveryChargePoisha + order.additionalChargePoisha;
-  const fixedExpenses = input.packagingCostPoisha + tax + input.platformExpensePoisha;
+  const fixedExpenses = input.packagingCostPoisha + tax + input.platformExpensePoisha + mfsFeePoisha;
+  const totalEstimatedExpensesPoisha = estimatedCourierExpense + estimatedCodFeePoisha + fixedExpenses;
 
   const estimatedNetProfitPoisha = Math.round(
-    revenue - lineSums.payable - (estimatedCourierExpense ?? 0) - fixedExpenses
+    revenue - effectiveSupplierPayable - totalEstimatedExpensesPoisha
   );
   const actualNetProfitPoisha =
     actualCourierExpense === null
       ? null
-      : Math.round(revenue - lineSums.payable - actualCourierExpense - fixedExpenses);
+      : Math.round(revenue - effectiveSupplierPayable - actualCourierExpense - fixedExpenses);
+
+  // Net Cash Reconciliation = Total Receivable - Supplier Payable - Total Expenses
+  const activeExpensesForRecon =
+    actualCourierExpense === null
+      ? totalEstimatedExpensesPoisha
+      : actualCourierExpense + fixedExpenses;
+  const netCashReconciliationPoisha = Math.round(
+    totalPayablePoisha - effectiveSupplierPayable - activeExpensesForRecon
+  );
 
   const marginBp = (profit: number) =>
     revenue > 0 ? Math.round((profit * 10000) / revenue) : 0;
@@ -171,12 +223,13 @@ export function computeOrderFinancials(input: OrderFinancialInput): OrderFinanci
       couponDiscountPoisha: order.couponDiscountPoisha,
       totalDiscountPoisha,
       netProductSalesPoisha,
+      discountBorneBy,
     },
     supplier: {
       totalSupplierUnits: lineSums.units,
       totalSupplierCostPoisha: lineSums.cost,
-      totalSupplierPayablePoisha: lineSums.payable,
-      totalSupplierProfitPoisha: Math.max(0, lineSums.payable - lineSums.cost),
+      totalSupplierPayablePoisha: effectiveSupplierPayable,
+      totalSupplierProfitPoisha: Math.max(0, effectiveSupplierPayable - lineSums.cost),
       totalPlatformMarginPoisha: lineSums.margin,
       totalPromoDiscountPoisha: lineSums.promo,
     },
@@ -195,6 +248,8 @@ export function computeOrderFinancials(input: OrderFinancialInput): OrderFinanci
       deliverySubsidyPoisha: Math.max(0, estimatedCourierExpense - courier.customerChargePoisha),
       returnChargePoisha: courier.returnChargePoisha,
       additionalChargePoisha: courier.additionalChargePoisha,
+      estimatedCodFeePoisha,
+      codFeeBp,
       totalEstimatedExpensePoisha: estimatedCourierExpense,
       totalActualExpensePoisha: actualCourierExpense,
       codReceivablePoisha: order.codCollectablePoisha,
@@ -205,12 +260,17 @@ export function computeOrderFinancials(input: OrderFinancialInput): OrderFinanci
       packagingCostPoisha: input.packagingCostPoisha,
       taxProvisionPoisha: tax,
       platformExpensePoisha: input.platformExpensePoisha,
+      mfsFeePoisha,
+      mfsFeeBp,
+      codFeePoisha: estimatedCodFeePoisha,
+      totalEstimatedExpensesPoisha,
     },
     profit: {
       grossMarginPoisha: lineSums.margin,
-      grossProfitPoisha: netProductSalesPoisha - lineSums.payable,
+      grossProfitPoisha: netProductSalesPoisha - effectiveSupplierPayable,
       estimatedNetProfitPoisha,
       actualNetProfitPoisha,
+      netCashReconciliationPoisha,
       estimatedMarginBp: marginBp(estimatedNetProfitPoisha),
       actualMarginBp: actualNetProfitPoisha === null ? null : marginBp(actualNetProfitPoisha),
     },

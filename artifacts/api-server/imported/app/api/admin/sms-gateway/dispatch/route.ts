@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { ApiRequest } from '@/src/lib/http';
 import { withRuntimePersistence } from '@/src/lib/db/runtime-persistence';
 import { getActorSecurityContext } from '@/src/lib/admin/phase4a-service';
-import { readIntegrationSecret, readPhase4CStore } from '@/src/lib/admin/phase4c-service';
+import { readIntegrationSecret, readPhase4CStore, writePhase4CStore, type MessageDispatchLogRecord, type MessageEventKey } from '@/src/lib/admin/phase4c-service';
 import { canAccessAdminWorkspace } from '@/src/types/permissions';
 import { extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf, checkRateLimit } from '@/src/lib/security/crypto-session';
 import { claimQueuedSms, recordRoutedSmsAttempt, cancelClaimBeforeSend } from '@/src/lib/notifications/android-sms-outbox';
@@ -15,6 +15,22 @@ import {
   recordSmsDeliveryLog,
   sendRoutedSms,
 } from '@/src/lib/notifications/sms-router';
+
+const KNOWN_MESSAGE_EVENTS: ReadonlySet<string> = new Set([
+  'ORDER_CONFIRMED',
+  'ADVANCE_REMINDER',
+  'ORDER_PACKED',
+  'ORDER_SHIPPED',
+  'OUT_FOR_DELIVERY',
+  'ORDER_DELIVERED',
+  'DELIVERY_DELAYED',
+  'RETURN_INITIATED',
+  'PAYOUT_APPROVED_PAID',
+]);
+
+function redactTrackingUrls(text: string): string {
+  return text.replace(/https:\/\/[^\s]+\/order-tracking\/[^\s]+/g, '[tracking link redacted]');
+}
 
 const schema = z.object({ id: z.string().uuid() }).strict();
 const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
@@ -90,9 +106,46 @@ export async function POST(req: ApiRequest): Promise<Response> {
           },
           claim.actor
         );
+        const p4cStore = readPhase4CStore();
+        const eventKey: MessageEventKey = KNOWN_MESSAGE_EVENTS.has(claim.eventKey)
+          ? (claim.eventKey as MessageEventKey)
+          : 'ORDER_CONFIRMED';
+        const channelLabel: MessageDispatchLogRecord['channel'] =
+          result.channelUsed === 'http_provider' ? 'HTTP SMS' : 'Android SIM Gateway';
+        const acceptedLike = meta.status === 'accepted' || meta.status === 'sent' || meta.status === 'delivered';
+        const logEntry: MessageDispatchLogRecord = {
+          id: `msg-gw-${id.slice(0, 8)}-${Date.now()}`,
+          orderNo: claim.orderNo,
+          eventKey,
+          channel: channelLabel,
+          recipientPhone: claim.message.phone,
+          renderedMessage: redactTrackingUrls(claim.message.text),
+          deepLinkUrl: '',
+          status: acceptedLike ? 'sent' : 'blocked_not_connected',
+          gatewayStatus: meta.status,
+          providerMessageId: result.providerMessageId ?? null,
+          fallbackUsed: result.fallbackUsed,
+          errorReason: result.ok ? null : result.errorEn ?? null,
+          outboxId: id,
+          createdAt: new Date().toISOString(),
+        };
+        p4cStore.messageLogs.unshift(logEntry);
+        writePhase4CStore(p4cStore);
         return meta;
       });
-      return Response.json({ success: true, message }, { headers });
+      return Response.json({
+        success: true,
+        message,
+        dispatchResult: {
+          ok: result.ok,
+          status: message.status,
+          channelUsed: result.channelUsed,
+          fallbackUsed: result.fallbackUsed,
+          primaryFailedReason: result.primaryFailedReason,
+          errorEn: result.ok ? null : result.errorEn ?? null,
+          providerMessageId: result.providerMessageId ?? null,
+        },
+      }, { headers });
     } catch {
       // The external request may have succeeded: NEVER retry automatically.
       return Response.json({ success: false, code: 'SMS_RESULT_NOT_RECORDED' }, { status: 503, headers });

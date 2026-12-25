@@ -17,6 +17,14 @@ import {
   PATHAO_CSV_HEADERS,
   STEADFAST_CSV_HEADERS,
   BD_POST_CSV_HEADERS,
+  REDX_CSV_HEADERS,
+  CARRYBEE_CSV_HEADERS,
+  PAPERFLY_CSV_HEADERS,
+  ECOURIER_CSV_HEADERS,
+  GENERIC_COURIER_CSV_HEADERS,
+  getCourierFormatHeaders,
+  getCourierAmountHeader,
+  getCourierAddressHeader,
 } from './bulk-csv-exporter';
 import {
   readErpState,
@@ -294,3 +302,57 @@ test('Customer Default Delivery Area profile lookup & geo auto-sync by phone + W
     .sort();
   assert.deepEqual(Object.keys(WORKSPACE_ACTIONS).sort(), schemaOperations);
 });
+
+test('Multi-Courier Hub CSV formats (RedX, CarryBee, Paperfly, eCourier, Generic) build valid formula-safe sheets', () => {
+  const sampleOrder = {
+    id: 'ord-hub-csv-1',
+    orderNo: 'PB-HUB-001',
+    customerName: '=HYPERLINK("bad") Rahim',
+    customerPhone: '01711223344',
+    districtId: 47,
+    upazilaId: 5064,
+    streetAddress: 'House 12, Road 4, Dhanmondi, Dhaka',
+    postCode: '1209',
+    recipientCity: 'Dhaka',
+    recipientZone: 'Dhanmondi',
+    recipientArea: 'Road 4',
+    status: 'confirmed' as const,
+    courierProvider: 'redx' as const,
+    codCollectablePoisha: 145000,
+    totalPayablePoisha: 145000,
+    totalWeightGrams: 1200,
+    createdAt: '2026-12-20T09:00:00Z',
+    items: [{ productTitleBn: 'খাঁটি সরিষার তেল', quantity: 2, unitPricePoisha: 72500 }],
+  };
+
+  const formatExpectations = [
+    { format: 'redx' as const, headers: REDX_CSV_HEADERS, amountHeader: 'Cash Collection Amount', addrHeader: 'Delivery Address' },
+    { format: 'carrybee' as const, headers: CARRYBEE_CSV_HEADERS, amountHeader: 'COD Amount', addrHeader: 'Recipient Address' },
+    { format: 'paperfly' as const, headers: PAPERFLY_CSV_HEADERS, amountHeader: 'Package Price', addrHeader: 'Delivery Address' },
+    { format: 'ecourier' as const, headers: ECOURIER_CSV_HEADERS, amountHeader: 'product_price', addrHeader: 'recipient_address' },
+    { format: 'generic' as const, headers: GENERIC_COURIER_CSV_HEADERS, amountHeader: 'COD Amount (BDT)', addrHeader: 'Delivery Address' },
+  ];
+
+  for (const spec of formatExpectations) {
+    assert.deepEqual(getCourierFormatHeaders(spec.format), spec.headers);
+    assert.equal(getCourierAmountHeader(spec.format), spec.amountHeader);
+    assert.equal(getCourierAddressHeader(spec.format), spec.addrHeader);
+
+    const bundle = buildCourierBulkExportBundle({
+      format: spec.format,
+      orders: [sampleOrder],
+      orderLines: [],
+      products: [],
+      statuses: ['confirmed'],
+    });
+
+    assert.equal(bundle.totalMatchedCount, 1, `${spec.format} should match sample order`);
+    assert.equal(bundle.readyCount, 1, `${spec.format} should be ready`);
+    assert.equal(bundle.flaggedCount, 0, `${spec.format} should have zero warnings`);
+    assert.deepEqual(bundle.headers, spec.headers);
+    assert.equal(bundle.previewRows[0].values[spec.amountHeader], '1450');
+    // Formula injection neutralization in CSV output
+    assert.ok(bundle.csvContent.includes(`'=HYPERLINK`), `${spec.format} must neutralize leading =`);
+  }
+});
+

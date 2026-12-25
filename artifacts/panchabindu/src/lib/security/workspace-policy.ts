@@ -9,7 +9,7 @@ export const WORKSPACE_ACTIONS = {
   generate_print_slips: ['print_engine', 'create'], update_print_config: ['settings_control_center', 'update'],
   update_print_design: ['settings_control_center', 'update'], upsert_courier_config: ['settings_control_center', 'update'],
   update_order_packaging: ['orders', 'update'],
-  upsert_district_rate: ['settings_control_center', 'update'], create_pickup_batch: ['couriers', 'create'], confirm_batch_handover: ['couriers', 'update'],
+  upsert_district_rate: ['settings_control_center', 'update'], bulk_upsert_district_rates: ['settings_control_center', 'update'], create_pickup_batch: ['couriers', 'create'], confirm_batch_handover: ['couriers', 'update'],
   settle_courier_remittance: ['finance', 'update'], process_four_way_return: ['finance', 'update'],
   request_vendor_payout: ['payouts', 'create'], resolve_vendor_payout: ['payouts', 'update'],
   audit_vendor_closure: ['vendors', 'update'],
@@ -40,6 +40,7 @@ export const WORKSPACE_ACTIONS = {
   verify_advance: ['finance', 'update'],
   upsert_manual_courier_parcel: ['couriers', 'create'],
   record_manual_courier_remittance: ['finance', 'update'],
+  upsert_courier_claim: ['finance', 'update'],
   record_manual_vendor_ledger: ['finance', 'update'],
   direct_vendor_payout: ['payouts', 'update'],
   update_order_courier_meta: ['orders', 'update'],
@@ -86,6 +87,6 @@ export function canExecuteWorkspaceAction(ctx: ActorSecurityContext | null, oper
   const [module, action] = WORKSPACE_ACTIONS[operation as keyof typeof WORKSPACE_ACTIONS];
   // Catalog editing is cost-bearing; a separate field-safe staff editor remains gated.
   // generate_print_slips enforces server-side Part 3 redaction for non-super_admin roles with print_engine:create.
-  if (['upsert_product', 'upsert_category', 'set_product_status', 'delete_product', 'upsert_blacklist', 'record_manual_courier_remittance', 'record_manual_vendor_ledger', 'direct_vendor_payout', 'trigger_sheets_sync', 'create_system_backup_snapshot', 'update_notification_email_settings', 'send_test_notification_email'].includes(operation) && ctx.roleSlug !== 'super_admin') return false;
+  if (['upsert_product', 'upsert_category', 'set_product_status', 'delete_product', 'upsert_blacklist', 'record_manual_courier_remittance', 'upsert_courier_claim', 'bulk_upsert_district_rates', 'record_manual_vendor_ledger', 'direct_vendor_payout', 'trigger_sheets_sync', 'create_system_backup_snapshot', 'update_notification_email_settings', 'send_test_notification_email'].includes(operation) && ctx.roleSlug !== 'super_admin') return false;
   return hasModulePermission(ctx, module, action);
 }

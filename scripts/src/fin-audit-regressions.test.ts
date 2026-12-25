@@ -42,6 +42,7 @@ const {
   generateOrderPrintSlips,
   readPhase4BStore,
   recordManualCourierRemittance,
+  requestVendorPayout,
   writePhase4BStore,
 } = await import('../../artifacts/api-server/imported/src/lib/admin/phase4b-service');
 const {
@@ -252,6 +253,7 @@ test('REG-036: ledger reversal preserves sign & bucket, blocks PAYOUT_*, duplica
   const postedNeg = readPhase4BStore().vendorLedger[0]!;
   assert.equal(postedNeg.amountPoisha, 50000);
   assert.equal(postedNeg.escrowBucket, 'available');
+  assert.equal(postedNeg.entryType, 'MANUAL_ADJUSTMENT');
 
   // Reversing locked entry posts into 'locked' bucket (not 'available')
   const lockedReq = createLedgerReversalRequest(marketing(), {
@@ -1050,4 +1052,79 @@ test('ADMIN-I18N-BE (REG-088): Control Center MaskedCredentialStatusDTO and Sche
     assert.equal(BANGLA.test(localizedField(job, 'nameBn', 'en')), false, `Bangla leaked in EN name for ${job.jobKey}`);
     assert.equal(BANGLA.test(localizedField(job, 'lastOutputBn', 'en')), false, `Bangla leaked in EN lastOutput for ${job.jobKey}`);
   }
+});
+
+test('VENDOR-ACC-RECON: ExecutiveAccountingSummary exposes totalVendorPayoutHoldLiabilityPoisha and locked positive reversal stays MANUAL_ADJUSTMENT', () => {
+  const p4b = readPhase4BStore();
+  const vendor = p4b.vendors[0]!;
+  const lockedMaturityIso = '2026-12-30T12:00:00.000Z';
+
+  // Seed available funds + a locked entry with a future maturity timestamp
+  p4b.vendorLedger.unshift(
+    {
+      id: 'vled-recon-avail',
+      vendorId: vendor.vendorId,
+      vendorCode: vendor.vendorCode,
+      orderNo: null,
+      orderItemId: null,
+      entryType: 'EARNING_MATURED',
+      escrowBucket: 'available',
+      amountPoisha: 200_000,
+      deliveredAt: new Date().toISOString(),
+      maturesAt: new Date().toISOString(),
+      descriptionBn: 'রিসনসিলিয়েশন এভেইলেবল',
+      recordedByUsername: 'super_admin',
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: 'vled-recon-locked',
+      vendorId: vendor.vendorId,
+      vendorCode: vendor.vendorCode,
+      orderNo: 'ORD-RECON-LOCK-1',
+      orderItemId: 'item-1',
+      entryType: 'EARNING_LOCKED',
+      escrowBucket: 'locked',
+      amountPoisha: 75_000,
+      deliveredAt: '2026-12-23T12:00:00.000Z',
+      maturesAt: lockedMaturityIso,
+      descriptionBn: 'রিসনসিলিয়েশন লকড',
+      recordedByUsername: 'super_admin',
+      createdAt: new Date().toISOString(),
+    },
+  );
+  writePhase4BStore(p4b);
+
+  const beforeSummary = computeExecutiveAccountingSummary(superAdmin())!;
+  const beforeHold = beforeSummary.totalVendorPayoutHoldLiabilityPoisha;
+
+  const payoutRes = requestVendorPayout(superAdmin(), {
+    vendorId: vendor.vendorId,
+    requestedAmountPoisha: 120_000,
+  });
+  assert.equal(payoutRes.success, true);
+
+  const afterSummary = computeExecutiveAccountingSummary(superAdmin())!;
+  const moneyMap = computeFinancialMoneyMapAndPnl(superAdmin());
+  assert.ok(moneyMap);
+  assert.equal(afterSummary.totalVendorPayoutHoldLiabilityPoisha, beforeHold + 120_000);
+  assert.equal(afterSummary.totalVendorPayoutHoldLiabilityPoisha, moneyMap.vendorPayoutHoldPoisha);
+
+  // Positive correction (+10,000) on a locked entry must remain MANUAL_ADJUSTMENT in locked bucket
+  // and preserve the original maturesAt timestamp instead of pretending to be EARNING_MATURED.
+  const revReq = createLedgerReversalRequest(marketing(), {
+    originalLedgerEntryId: 'vled-recon-locked',
+    correctedCreditPoisha: 85_000,
+    reasonBn: 'লকড পজিটিভ সমন্বয় যাচাই',
+  });
+  assert.equal(revReq.success, true);
+  const revApprove = resolveLedgerReversalRequest(superAdmin(), {
+    reversalId: revReq.reversal!.reversalId,
+    decision: 'approve',
+  });
+  assert.equal(revApprove.success, true);
+  const posted = readPhase4BStore().vendorLedger[0]!;
+  assert.equal(posted.amountPoisha, 10_000);
+  assert.equal(posted.escrowBucket, 'locked');
+  assert.equal(posted.entryType, 'MANUAL_ADJUSTMENT');
+  assert.equal(posted.maturesAt, lockedMaturityIso);
 });

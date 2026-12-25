@@ -1,6 +1,10 @@
 import * as React from 'react';
 import type { CourierBulkExportFormat } from '@/types/domain';
-import type { CourierPreviewRow } from '@/lib/courier/bulk-csv-exporter';
+import {
+  getCourierAddressHeader,
+  getCourierAmountHeader,
+  type CourierPreviewRow,
+} from '@/lib/courier/bulk-csv-exporter';
 import { formatPoishaToBdt } from '@/lib/money';
 import { tryParseNonNegativeTakaToPoisha } from '@/lib/admin/money-input';
 
@@ -13,7 +17,8 @@ export function CourierManifestDocument({ rows, locale, brandName, format }: {
 }) {
   const bn = locale === 'bn';
   const pages = Array.from({ length: Math.ceil(rows.length / 8) }, (_, page) => rows.slice(page * 8, page * 8 + 8));
-  const amountKey = format === 'pathao' ? 'AmountToCollect(*)' : format === 'steadfast' ? 'Amount' : 'COD_VPP_Amount_BDT';
+  const amountKey = getCourierAmountHeader(format);
+  const addressKey = getCourierAddressHeader(format);
   return (
     <div className="print-slips text-ink">
       {pages.map((pageRows, pageIndex) => (
@@ -45,7 +50,7 @@ export function CourierManifestDocument({ rows, locale, brandName, format }: {
                     <p>{row.editSeed.customerPhone}</p>
                   </td>
                   <td style={{ padding: '10px 4px', overflowWrap: 'anywhere' }}>
-                    <p>{row.values['RecipientAddress(*)'] ?? row.values.Address ?? row.values.Recipient_Address}</p>
+                    <p>{row.values[addressKey] ?? row.editSeed.streetAddress}</p>
                     <p>{[row.editSeed.recipientCity, row.editSeed.recipientZone, row.editSeed.postCode].filter(Boolean).join(' · ')}</p>
                     {row.editSeed.specialInstruction && <p className="mt-1">{row.editSeed.specialInstruction}</p>}
                     {!row.isReady && <p className="mt-1 font-bold">{bn ? 'অসম্পূর্ণ তথ্য — আগে যাচাই করুন' : 'Incomplete details — verify before handover'}</p>}

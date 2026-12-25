@@ -80,7 +80,10 @@ export function buildCashflowPipeline(
     moneyMapPnl?.vendorAvailablePoisha ??
     executiveAccounting?.totalVendorAvailableLiabilityPoisha ??
     0;
-  const vendorPayoutHoldPoisha = moneyMapPnl?.vendorPayoutHoldPoisha ?? 0;
+  const vendorPayoutHoldPoisha =
+    moneyMapPnl?.vendorPayoutHoldPoisha ??
+    executiveAccounting?.totalVendorPayoutHoldLiabilityPoisha ??
+    0;
   const vendorDisbursedPoisha =
     executiveAccounting?.totalVendorPaidDisbursedPoisha ?? 0;
   const cashCollectedAndRemittedPoisha =

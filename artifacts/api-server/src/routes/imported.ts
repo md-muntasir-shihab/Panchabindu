@@ -52,6 +52,9 @@ import * as adminSystemHealth from '../../imported/app/api/admin/system-health/r
 import * as adminKyc from '../../imported/app/api/admin/vendor-kyc/route';
 import * as adminVendorPayouts from '../../imported/app/api/admin/vendor-payouts/route';
 import * as adminVendorCommissions from '../../imported/app/api/admin/vendor-commissions/route';
+import * as adminProductHistory from '../../imported/app/api/admin/product-history/route';
+import * as adminCouriers from '../../imported/app/api/admin/couriers/route';
+import * as webhookBySlug from '../../imported/app/api/webhooks/courier/[slug]/route';
 import * as webhook from '../../imported/app/api/webhooks/courier/route';
 import * as courierStatusCron from '../../imported/app/api/cron/courier-status/route';
 import * as smsGatewayCron from '../../imported/app/api/cron/sms-gateway/route';
@@ -98,7 +101,8 @@ function platformBodyBytes(req: PlatformRequest): Uint8Array | null {
     if (typeof candidate === 'string') return Buffer.from(candidate);
     if (typeof candidate === 'object') {
       const contentType = String(req.headers['content-type'] || '');
-      if (req.originalUrl?.split('?')[0] === '/api/webhooks/resend') continue;
+      const cleanPath = req.originalUrl?.split('?')[0] ?? '';
+      if (cleanPath === '/api/webhooks/resend' || cleanPath.startsWith('/api/webhooks/courier')) continue;
       // Preserve existing parser fallback for legacy unsigned routes.
       if (contentType.includes('application/json')) return Buffer.from(JSON.stringify(candidate));
       if (contentType.includes('application/x-www-form-urlencoded')) {
@@ -262,10 +266,13 @@ const routes: Array<[string, Record<string, unknown>]> = [
   ['/api/admin/vendors', adminVendors], ['/api/admin/vendor-kyc', adminKyc], ['/api/vendor/kyc', vendorKyc],
   ['/api/admin/vendor-payouts', adminVendorPayouts],
   ['/api/admin/vendor-commissions', adminVendorCommissions],
+  ['/api/admin/product-history', adminProductHistory],
   ['/api/vendor/overview', vendor], ['/api/vendor/workspace', vendorWorkspace], ['/api/vendor/statement', vendorStatement],
   ['/api/vendor/products', vendorProducts], ['/api/vendor/stock', vendorStock],
   ['/api/vendor/price-proposals', vendorPriceProposals], ['/api/vendor/payouts', vendorPayouts],
   ['/api/vendor/profile', vendorProfile], ['/api/vendor/onboarding', vendorOnboarding],
+  ['/api/admin/couriers', adminCouriers],
+  ['/api/webhooks/courier/:slug', webhookBySlug],
   ['/api/webhooks/courier', webhook], ['/api/cron/courier-status', courierStatusCron],
   ['/api/brand-icon', brandIcon],
   ['/api/page-data', { GET: pageData }],

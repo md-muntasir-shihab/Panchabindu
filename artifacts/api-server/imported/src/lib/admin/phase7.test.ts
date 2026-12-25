@@ -561,6 +561,22 @@ test('Vendor Escrow Audit: partial unlock + auto-release on overdue remittance +
     assert.ok(partialHist, 'History must record partial unlock entry');
     assert.equal(partialHist.orderNo, testOrderNo);
     assert.ok(partialHist.orderContext?.productNamesBn.length);
+
+    // Negative partial-unlock ledger offsets (MANUAL_ADJUSTMENT) must NOT be tagged as releaseType: 'partial'
+    const ledgerHist = getVendorAdminHistory({ vendorId, category: 'ledger', q: testOrderNo, page: 1 });
+    const partialOffsetRows = ledgerHist.entries.filter((e) => e.id.startsWith('vle-mat-part-offset-'));
+    assert.ok(partialOffsetRows.length >= 2, 'Expected partial offset ledger rows');
+    for (const offsetRow of partialOffsetRows) {
+      assert.equal(offsetRow.financialContext?.releaseType, null);
+    }
+    const partialMaturedRows = ledgerHist.entries.filter(
+      (e) => e.action === 'EARNING_MATURED' && e.id.startsWith('vle-mat-part-')
+    );
+    assert.ok(partialMaturedRows.length >= 2, 'Expected partial matured ledger rows');
+    for (const matRow of partialMaturedRows) {
+      assert.equal(matRow.financialContext?.releaseType, 'partial');
+    }
+
     const remHist = getVendorAdminHistory({ vendorId, category: 'remittance', q: testOrderNo, page: 1 });
     assert.equal(remHist.entries.length, 1);
     assert.equal(remHist.entries[0]?.orderNo, testOrderNo);
@@ -573,5 +589,110 @@ test('Vendor Escrow Audit: partial unlock + auto-release on overdue remittance +
     writeAdminStore(adminSnapshot);
   }
 });
+
+test('Phase 7 Case 9: alreadyUnlockedPoisha ignores non-maturity adjustments and duplicate locked rows surface as blocked', () => {
+  const p4bSnapshot = readPhase4BStore();
+  try {
+    const p4b = readPhase4BStore();
+    const vendor = p4b.vendors[0]!;
+    const nowIso = new Date().toISOString();
+
+    // Case A: Non-maturity deduction (-20,000) + maturity partial offset (-30,000) on 100,000 lock
+    p4b.vendorLedger.unshift(
+      {
+        id: 'vled-adj-nonmat-1',
+        vendorId: vendor.vendorId,
+        vendorCode: vendor.vendorCode,
+        orderNo: 'ORD-NONMAT-TEST',
+        orderItemId: null,
+        entryType: 'MANUAL_ADJUSTMENT',
+        escrowBucket: 'locked',
+        amountPoisha: -20000,
+        deliveredAt: null,
+        maturesAt: null,
+        descriptionBn: 'Manual adjustment test',
+        recordedByUsername: 'admin',
+        createdAt: nowIso,
+      },
+      {
+        id: 'vle-mat-part-offset-vled-src-nonmat-1',
+        vendorId: vendor.vendorId,
+        vendorCode: vendor.vendorCode,
+        orderNo: 'ORD-NONMAT-TEST',
+        orderItemId: null,
+        entryType: 'MANUAL_ADJUSTMENT',
+        escrowBucket: 'locked',
+        amountPoisha: -30000,
+        deliveredAt: null,
+        maturesAt: null,
+        descriptionBn: 'Partial maturity offset test',
+        recordedByUsername: 'admin',
+        createdAt: nowIso,
+      },
+      {
+        id: 'vled-src-nonmat',
+        vendorId: vendor.vendorId,
+        vendorCode: vendor.vendorCode,
+        orderNo: 'ORD-NONMAT-TEST',
+        orderItemId: null,
+        entryType: 'EARNING_LOCKED',
+        escrowBucket: 'locked',
+        amountPoisha: 100000,
+        deliveredAt: nowIso,
+        maturesAt: nowIso,
+        descriptionBn: 'Locked earning test',
+        recordedByUsername: 'admin',
+        createdAt: nowIso,
+      },
+      // Case B: Duplicate EARNING_LOCKED rows for same vendor + orderNo -> must surface as blocked
+      {
+        id: 'vled-dup-1',
+        vendorId: vendor.vendorId,
+        vendorCode: vendor.vendorCode,
+        orderNo: 'ORD-DUPLOCK-TEST',
+        orderItemId: null,
+        entryType: 'EARNING_LOCKED',
+        escrowBucket: 'locked',
+        amountPoisha: 40000,
+        deliveredAt: nowIso,
+        maturesAt: nowIso,
+        descriptionBn: 'Duplicate lock 1',
+        recordedByUsername: 'admin',
+        createdAt: nowIso,
+      },
+      {
+        id: 'vled-dup-2',
+        vendorId: vendor.vendorId,
+        vendorCode: vendor.vendorCode,
+        orderNo: 'ORD-DUPLOCK-TEST',
+        orderItemId: null,
+        entryType: 'EARNING_LOCKED',
+        escrowBucket: 'locked',
+        amountPoisha: 60000,
+        deliveredAt: nowIso,
+        maturesAt: nowIso,
+        descriptionBn: 'Duplicate lock 2',
+        recordedByUsername: 'admin',
+        createdAt: nowIso,
+      }
+    );
+    writePhase4BStore(p4b);
+
+    const diag = getLockedEscrowDiagnostics({ vendorId: vendor.vendorId });
+    const nonMat = diag.items.find((i) => i.orderNo === 'ORD-NONMAT-TEST');
+    assert.ok(nonMat, 'ORD-NONMAT-TEST must appear in diagnostics');
+    assert.equal(nonMat.remainingLockedPoisha, 50000);
+    assert.equal(nonMat.alreadyUnlockedPoisha, 30000);
+
+    const dup = diag.items.find((i) => i.orderNo === 'ORD-DUPLOCK-TEST');
+    assert.ok(dup, 'Duplicate locked entries must surface instead of being silently dropped');
+    assert.equal(dup.status, 'blocked');
+    assert.equal(dup.blockerCode, 'MULTIPLE_LOCKED_ENTRIES');
+    assert.equal(dup.remainingLockedPoisha, 100000);
+  } finally {
+    writePhase4BStore(p4bSnapshot);
+  }
+});
+
 
 

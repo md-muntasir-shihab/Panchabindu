@@ -140,6 +140,7 @@ export interface ExecutiveAccountingSummaryDTO {
   totalVendorPendingLiabilityPoisha: Poisha;
   totalVendorLockedLiabilityPoisha: Poisha;
   totalVendorAvailableLiabilityPoisha: Poisha;
+  totalVendorPayoutHoldLiabilityPoisha: Poisha;
   totalVendorPaidDisbursedPoisha: Poisha;
   grossPlatformCommissionEarnedPoisha: Poisha;
   totalPromoAndFlashSubsidyPoisha: Poisha;
@@ -1338,13 +1339,71 @@ function evaluateLockedEscrowEntries(options?: {
         e.amountPoisha > 0 &&
         !existingIds.has(`vle-mat-${e.id}`)
     );
-    if (sources.length !== 1) continue;
-    const source = sources[0]!;
+    if (sources.length === 0) continue;
     const remainingLockedPoisha = group.reduce((total, entry) => total + entry.amountPoisha, 0);
-    if (!Number.isSafeInteger(remainingLockedPoisha) || remainingLockedPoisha <= 0 || remainingLockedPoisha > source.amountPoisha) {
+    if (!Number.isSafeInteger(remainingLockedPoisha) || remainingLockedPoisha <= 0) {
       continue;
     }
-    const alreadyUnlockedPoisha = Math.max(0, source.amountPoisha - remainingLockedPoisha);
+    if (sources.length > 1) {
+      const primary = sources[0]!;
+      const orderNo = primary.orderNo!;
+      const order = orders.get(orderNo);
+      const totalOriginalPoisha = sources.reduce((sum, entry) => sum + entry.amountPoisha, 0);
+      const sourceIds = new Set(sources.map((entry) => entry.id));
+      const alreadyUnlockedPoisha = group
+        .filter(
+          (e) =>
+            e.amountPoisha < 0 &&
+            Array.from(sourceIds).some(
+              (sid) => e.id === `vle-mat-offset-${sid}` || e.id.startsWith(`vle-mat-part-offset-${sid}-`)
+            )
+        )
+        .reduce((sum, e) => sum + Math.abs(e.amountPoisha), 0);
+      evaluated.push({
+        source: primary,
+        remainingLockedPoisha,
+        alreadyUnlockedPoisha,
+        eligibleForBatch: false,
+        eligibleForEarlyRelease: false,
+        diagnostic: {
+          sourceLedgerEntryId: primary.id,
+          vendorId: primary.vendorId,
+          vendorCode: primary.vendorCode,
+          vendorNameBn: vendorNameById.get(primary.vendorId) ?? primary.vendorCode,
+          orderNo,
+          originalLockedPoisha: totalOriginalPoisha,
+          alreadyUnlockedPoisha,
+          remainingLockedPoisha,
+          deliveredAt: primary.deliveredAt ?? order?.deliveredAt ?? null,
+          maturesAt: primary.maturesAt ?? null,
+          remainingMs: 0,
+          remainingDays: 0,
+          isPastMaturity: false,
+          requiresRemittance: Boolean(order && order.codCollectablePoisha > 0),
+          collectionStatus: order?.codCollectablePoisha ? 'cod_awaiting_remittance' : 'prepaid_unverified',
+          status: 'blocked',
+          blockerCode: 'MULTIPLE_LOCKED_ENTRIES',
+          blockerBn: 'একই অর্ডারে একাধিক লকড লেজার এন্ট্রি পাওয়া গেছে — ম্যানুয়াল লেজার সমন্বয় প্রয়োজন।',
+          blockerEn: 'Multiple locked ledger entries found for this order — manual reconciliation required.',
+          courierProvider: order?.courierProvider ?? null,
+          orderPaymentStatus: order?.paymentStatus ?? null,
+          orderStatus: order?.status ?? null,
+        },
+      });
+      continue;
+    }
+    const source = sources[0]!;
+    if (remainingLockedPoisha > source.amountPoisha) {
+      continue;
+    }
+    const alreadyUnlockedPoisha = group
+      .filter(
+        (e) =>
+          e.amountPoisha < 0 &&
+          (e.id === `vle-mat-offset-${source.id}` ||
+            e.id.startsWith(`vle-mat-part-offset-${source.id}-`))
+      )
+      .reduce((sum, e) => sum + Math.abs(e.amountPoisha), 0);
     const orderNo = source.orderNo!;
     const order = orders.get(orderNo);
 
@@ -1391,11 +1450,17 @@ function evaluateLockedEscrowEntries(options?: {
       (d) => d.orderNo === orderNo && d.vendorId === source.vendorId && d.status === 'ACTIVE_HOLD'
     );
 
-    if (!order || order.status !== 'delivered') {
+    if (!order) {
+      status = 'blocked';
+      blockerCode = 'ORDER_NOT_FOUND';
+      blockerBn = 'অর্ডার সিস্টেমে খুঁজে পাওয়া যায়নি।';
+      blockerEn = 'Order not found in ERP system.';
+      canReleaseIgnoringMaturity = false;
+    } else if (order.status !== 'delivered') {
       status = 'blocked';
       blockerCode = 'ORDER_NOT_DELIVERED';
-      blockerBn = 'অর্ডারটি এখনো delivered অবস্থায় নেই।';
-      blockerEn = 'Order is not in delivered status.';
+      blockerBn = `অর্ডারটি এখনো delivered অবস্থায় নেই (বর্তমান স্ট্যাটাস: ${order.status})।`;
+      blockerEn = `Order is not in delivered status (current status: ${order.status}).`;
       canReleaseIgnoringMaturity = false;
     } else if (!hasValidMaturity) {
       status = 'blocked';
@@ -1942,6 +2007,7 @@ export function computeExecutiveAccountingSummary(
   const totalVendorPendingLiabilityPoisha = pnl.vendorPendingPoisha;
   const totalVendorLockedLiabilityPoisha = pnl.vendorLockedPoisha;
   const totalVendorAvailableLiabilityPoisha = pnl.vendorAvailablePoisha;
+  const totalVendorPayoutHoldLiabilityPoisha = pnl.vendorPayoutHoldPoisha;
 
   const totalVendorPaidDisbursedPoisha = p4b.payoutRequests
     .filter((p) => p.status === 'paid')
@@ -1986,6 +2052,7 @@ export function computeExecutiveAccountingSummary(
     totalVendorPendingLiabilityPoisha,
     totalVendorLockedLiabilityPoisha,
     totalVendorAvailableLiabilityPoisha,
+    totalVendorPayoutHoldLiabilityPoisha,
     totalVendorPaidDisbursedPoisha,
     grossPlatformCommissionEarnedPoisha,
     totalPromoAndFlashSubsidyPoisha,
@@ -2517,12 +2584,14 @@ export function resolveLedgerReversalRequest(
         vendorId: rev.vendorId,
         vendorCode: rev.vendorCode,
         orderNo: rev.orderNo,
-        orderItemId: null,
-        entryType: netDiffPoisha < 0 ? 'MANUAL_ADJUSTMENT' : 'EARNING_MATURED',
+        orderItemId: origEntry?.orderItemId ?? null,
+        // Always post reversal corrections as MANUAL_ADJUSTMENT in the original escrowBucket
+        // so positive corrections on pending/locked rows never masquerade as matured earnings.
+        entryType: 'MANUAL_ADJUSTMENT',
         escrowBucket: targetBucket,
         amountPoisha: netDiffPoisha,
-        deliveredAt: nowIso,
-        maturesAt: nowIso,
+        deliveredAt: origEntry?.deliveredAt ?? (targetBucket === 'pending' ? null : nowIso),
+        maturesAt: targetBucket === 'available' ? nowIso : (origEntry?.maturesAt ?? null),
         descriptionBn: `[${rev.reversalCode}] রিভার্সাল ও কারেকশন জার্নাল পোস্টেড (${rev.reasonBn})।`,
         recordedByUsername: ctx.username,
         createdAt: nowIso,

@@ -19,6 +19,17 @@ import {
   prefersDarkTextOnAccent,
   type PdfDesignSettings,
 } from './design';
+import {
+  formatCallStatusBn,
+  formatCourierProviderBn,
+  formatDiscountBearerLabel,
+  formatOrderSourceBn,
+  formatOrderStatusBn,
+  formatPaymentMethodBn,
+  formatPaymentStatusBn,
+  isCallPending,
+  normalizeBrandNameBn,
+} from './labels';
 
 /**
  * Page 2 of the two-page order document: the internal warehouse / supplier / financial
@@ -163,6 +174,13 @@ export interface InternalReportAccounting {
   estimatedVatOnMarginPoisha: number;
   netPlatformRetainedProfitPoisha: number;
   actualNetProfitPoisha?: number | null;
+  discountBorneBy?: 'company' | 'vendor';
+  estimatedCodFeePoisha?: number;
+  codFeeBp?: number;
+  estimatedMfsFeePoisha?: number;
+  mfsFeeBp?: number;
+  totalEstimatedExpensesPoisha?: number;
+  netCashReconciliationPoisha?: number;
   vendorSplitBreakdown?: Array<{
     vendorCode: string;
     vendorNameBn: string;
@@ -176,6 +194,10 @@ export interface InternalReportAccounting {
     supplierProfitPoisha: number;
     supplierPayablePoisha: number;
     platformMarginPoisha: number;
+    payoutStatus?: 'Escrow' | 'Unpaid' | 'Paid';
+    releaseDueDateIso?: string | null;
+    releaseDueDateLabelBn?: string;
+    escrowHoldDays?: number;
   }>;
 }
 
@@ -291,7 +313,7 @@ export interface InternalReportLayoutEvent {
 function drawHeader(writer: PageWriter, input: InternalReportPage2Input): void {
   const { page, font, palette } = writer;
   const orderLines = wrapText(font, sanitizeText(input.orderNo), 9, 145);
-  const bandHeight = Math.max(64, 55 + orderLines.length * 11);
+  const bandHeight = Math.max(54, 45 + orderLines.length * 11);
   page.drawRectangle({
     x: 0,
     y: A4.height - bandHeight,
@@ -302,42 +324,87 @@ function drawHeader(writer: PageWriter, input: InternalReportPage2Input): void {
   // RGB objects are distinct references; comparing against WHITE selected dark
   // subtitle text even on a dark accent. Use the same contrast decision as the palette.
   const softOnBrand = palette.onBrand;
-  drawBanglaText(page, font, 'Part 3 – অভ্যন্তরীণ ওয়্যারহাউস ও সাপ্লায়ার কপি', {
+  drawBanglaText(page, font, 'Part 3 – অভ্যন্তরীণ ওয়্যারহাউস ও অ্যাকাউন্টস কপি', {
     x: M,
-    y: A4.height - 26,
-    fontSize: 13.5,
+    y: A4.height - 21,
+    fontSize: 12.8,
     color: palette.onBrand,
   });
-  drawBanglaText(page, font, 'কেবল সুপার অ্যাডমিন — বিক্রয়, সরবরাহকারী, কুরিয়ার, লাভ ও QC যাচাই', {
+  drawBanglaText(page, font, 'INTERNAL WAREHOUSE & ACCOUNTS COPY — কেবল সুপার অ্যাডমিন', {
     x: M,
-    y: A4.height - 44,
-    fontSize: 7.8,
+    y: A4.height - 37,
+    fontSize: 7.2,
     color: softOnBrand,
   });
   drawBanglaText(page, font, sanitizeText(input.orderNo), {
-    x: A4.width - M - 150, y: A4.height - 23, fontSize: 9, color: palette.onBrand, maxWidth: 145,
-    onLine: (line) => writer.recordIdentity('header-order', line, A4.width - M - 150, A4.height - 23),
+    x: A4.width - M - 150, y: A4.height - 19, fontSize: 9, color: palette.onBrand, maxWidth: 145,
+    onLine: (line) => writer.recordIdentity('header-order', line, A4.width - M - 150, A4.height - 19),
   });
   drawBanglaText(page, font, formatOrderDate(input.createdAtIso), {
-    x: A4.width - M - 150, y: A4.height - 24 - orderLines.length * 11, fontSize: 7.2, color: softOnBrand, maxWidth: 145,
-    onLine: (line) => writer.recordIdentity('header-date', line, A4.width - M - 150, A4.height - 24 - orderLines.length * 11),
+    x: A4.width - M - 150, y: A4.height - 20 - orderLines.length * 10, fontSize: 7.1, color: softOnBrand, maxWidth: 145,
+    onLine: (line) => writer.recordIdentity('header-date', line, A4.width - M - 150, A4.height - 20 - orderLines.length * 10),
   });
   drawBanglaText(page, font, `প্রিন্ট #${toBn(input.printCount)}${input.isReprintWarning ? ' (পুনর্মুদ্রণ)' : ''}`, {
-    x: A4.width - M - 150, y: A4.height - 39 - orderLines.length * 11, fontSize: 7.5, color: softOnBrand, maxWidth: 145,
+    x: A4.width - M - 150, y: A4.height - 33 - orderLines.length * 10, fontSize: 7.2, color: softOnBrand, maxWidth: 145,
   });
-  writer.y = A4.height - bandHeight - 16;
+  writer.y = A4.height - bandHeight - 6;
+
+  if (isCallPending(input.callStatus)) {
+    const alertH = 14;
+    const alertY = writer.y - alertH;
+    page.drawRectangle({
+      x: M,
+      y: alertY,
+      width: CONTENT_WIDTH,
+      height: alertH,
+      color: rgb(0.996, 0.918, 0.918),
+      borderColor: rgb(0.78, 0.12, 0.12),
+      borderWidth: 1,
+    });
+    // Crisp vector warning triangle (zero emoji reliance)
+    const tx = M + 7;
+    const ty = alertY + 3;
+    page.drawLine({ start: { x: tx + 4, y: ty + 8 }, end: { x: tx, y: ty }, thickness: 1, color: rgb(0.72, 0.08, 0.08) });
+    page.drawLine({ start: { x: tx + 4, y: ty + 8 }, end: { x: tx + 8, y: ty }, thickness: 1, color: rgb(0.72, 0.08, 0.08) });
+    page.drawLine({ start: { x: tx, y: ty }, end: { x: tx + 8, y: ty }, thickness: 1, color: rgb(0.72, 0.08, 0.08) });
+    page.drawText('!', { x: tx + 2.8, y: ty + 1.5, size: 5.5, font: writer.latinBold, color: rgb(0.72, 0.08, 0.08) });
+    page.drawText('CALL NOT CONFIRMED', {
+      x: M + 19,
+      y: alertY + 4,
+      size: 7,
+      font: writer.latinBold,
+      color: rgb(0.68, 0.06, 0.06),
+    });
+    drawBanglaText(page, font, '— কল নিশ্চিত হয়নি, ডিসপ্যাচের আগে গ্রাহককে কল করুন', {
+      x: M + 112,
+      y: alertY + 4,
+      fontSize: 6.9,
+      color: rgb(0.62, 0.06, 0.06),
+      maxWidth: CONTENT_WIDTH - 120,
+    });
+    writer.recordLine('identity', 'call-warning', 'CALL NOT CONFIRMED', M + 19, alertY + 4);
+    writer.y = alertY - 4;
+  } else {
+    writer.y -= 4;
+  }
 }
 
 function drawOrderInfo(writer: PageWriter, input: InternalReportPage2Input, design: PdfDesignSettings): void {
   writer.sectionTitle(design.labels.page2OrderInfo, writer.palette.brand, writer.palette.brandWash);
+  const callAttemptsDisplay =
+    input.callAttempts == null ? '—' : toBn(input.callAttempts);
+  const callStatusDisplay = isCallPending(input.callStatus)
+    ? `${formatCallStatusBn(input.callStatus)} [CALL NOT CONFIRMED]`
+    : formatCallStatusBn(input.callStatus);
   drawCompactFields(writer, [
-    ['স্ট্যাটাস', input.orderStatus ?? '—'],
-    ['সোর্স', input.orderSource ?? '—'],
-    ['কল স্ট্যাটাস', input.callStatus ?? '—'],
-    ['কল চেষ্টা', input.callAttempts == null ? '—' : toBn(input.callAttempts)],
+    ['স্ট্যাটাস', input.orderStatus ? formatOrderStatusBn(input.orderStatus) : '—'],
+    ['সোর্স', input.orderSource ? formatOrderSourceBn(input.orderSource) : '—'],
+    ['কল স্ট্যাটাস', callStatusDisplay],
+    ['কল চেষ্টা', callAttemptsDisplay],
     ['ঝুঁকি', input.fraudRiskTierBn ?? '—'],
     ['ঠিকানা স্কোর', input.addressQualityScore == null ? '—' : toBn(input.addressQualityScore)],
     ['ঝুঁকি স্কোর', input.riskScore == null ? '—' : toBn(input.riskScore)],
+    ['TrxID / রেফারেন্স', input.manualPaymentTrxId ?? input.transactionInfo?.trxId ?? '—'],
     ['প্রাপক (ডেলিভারি)', input.customerName ?? '—'],
     ['প্রাপক ফোন', input.customerPhone ?? '—'],
     ...(input.customerPublicId ? [['গ্রাহক আইডি', input.customerPublicId] as const] : []),
@@ -403,6 +470,12 @@ function drawAccounting(writer: PageWriter, input: InternalReportPage2Input, des
   const a = input.accountingSummary;
   if (!a) return;
   writer.sectionTitle(design.labels.page2Accounting, writer.palette.brand, writer.palette.brandWash);
+  const codFee = a.estimatedCodFeePoisha ?? 0;
+  const codFeePct = ((a.codFeeBp ?? design.financial.courierCodFeeBps ?? 100) / 100).toFixed(2).replace(/\.00$/, '');
+  const mfsFee = a.estimatedMfsFeePoisha ?? 0;
+  const mfsFeePct = ((a.mfsFeeBp ?? 0) / 100).toFixed(2).replace(/\.00$/, '');
+  const discountBearerLabel = formatDiscountBearerLabel(a.discountBorneBy);
+
   // Render the existing accounting engine's values; a PDF must not calculate another profit or tax.
   const rows: Array<{ label: string; value: number; strong?: boolean; negative?: boolean }> = [
     { label: 'মোট পণ্য বিক্রয়', value: a.grossMerchandiseSubtotalPoisha },
@@ -416,6 +489,12 @@ function drawAccounting(writer: PageWriter, input: InternalReportPage2Input, des
     { label: 'সরবরাহকারী লাভ', value: a.totalSupplierProfitPoisha },
     { label: 'প্ল্যাটফর্ম গ্রস মার্জিন', value: a.grossPlatformMarginPoisha },
     { label: 'কুরিয়ার সাবসিডি (আনুমানিক)', value: -a.deliverySubsidyPoisha, negative: true },
+    ...(codFee > 0 && a.actualCourierCostPoisha == null
+      ? [{ label: `কুরিয়ার COD চার্জ (${toBn(codFeePct)}%)`, value: -codFee, negative: true }]
+      : []),
+    ...(mfsFee > 0
+      ? [{ label: `MFS গেটওয়ে/ক্যাশ-আউট ফি (${toBn(mfsFeePct)}%)`, value: -mfsFee, negative: true }]
+      : []),
     { label: 'প্যাকেজিং খরচ', value: -a.packagingMaterialCostPoisha, negative: true },
     { label: 'নথিভুক্ত আনুমানিক ট্যাক্স প্রভিশন', value: -a.estimatedVatOnMarginPoisha, negative: true },
     { label: `ট্যাক্স প্রিভিউ (${toBn((design.financial.vatOnMarginBps / 100).toFixed(2))}%) · লাভে অন্তর্ভুক্ত নয়`, value: -Math.round(Math.max(0, (a.netMerchandiseSalesPoisha ?? Math.max(0, a.grossMerchandiseSubtotalPoisha - a.promoDiscountPoisha)) - a.totalSupplierPayableEscrowPoisha) * design.financial.vatOnMarginBps / 10000), negative: true },
@@ -437,6 +516,7 @@ function drawAccounting(writer: PageWriter, input: InternalReportPage2Input, des
       row.label,
       row.negative && row.value !== 0 ? `− ${money(Math.abs(row.value))}` : money(row.value),
     ]);
+  accountingFields.push(['ডিসকাউন্ট বহনকারী', discountBearerLabel]);
   if (a.netMerchandiseSalesPoisha != null) accountingFields.push(['নেট পণ্য বিক্রয় (হিসাব অনুযায়ী)', money(a.netMerchandiseSalesPoisha)]);
   accountingFields.push(
     ['গ্রাহক প্রদেয়', money(a.totalCustomerPayablePoisha)],
@@ -446,30 +526,57 @@ function drawAccounting(writer: PageWriter, input: InternalReportPage2Input, des
   drawCompactFields(writer, accountingFields, 6.9);
 
   if (input.sectionVisibility?.profitFormula !== false) {
-    const formulaText =
-      `লাভের ফর্মুলা: গ্রস মার্জিন (${money(a.grossPlatformMarginPoisha)}) ` +
-      `− প্রোমো ডিসকাউন্ট (${money(a.promoDiscountPoisha)}) ` +
-      `− ডেলিভারি সাবসিডি (${money(a.deliverySubsidyPoisha)}) ` +
-      `− প্যাকিং খরচ (${money(a.packagingMaterialCostPoisha)}) ` +
-      `− অনুমোদিত ট্যাক্স প্রভিশন (${money(a.estimatedVatOnMarginPoisha)}) ` +
-      `= আনুমানিক নিট লাভ (${money(a.netPlatformRetainedProfitPoisha)})`;
-    writer.paragraph(formulaText, { fontSize: 6.9, color: INK });
-    writer.gap(2);
+    const formulaParts = [
+      `গ্রস মার্জিন (${money(a.grossPlatformMarginPoisha)})`,
+      a.discountBorneBy === 'vendor'
+        ? `ডিসকাউন্ট [ভেন্ডর বহন: ${money(a.promoDiscountPoisha)}]`
+        : `− প্রোমো ডিসকাউন্ট (${money(a.promoDiscountPoisha)})`,
+      `− ডেলিভারি সাবসিডি (${money(a.deliverySubsidyPoisha)})`,
+      ...(codFee > 0 && a.actualCourierCostPoisha == null ? [`− COD চার্জ (${money(codFee)})`] : []),
+      ...(mfsFee > 0 ? [`− MFS ফি (${money(mfsFee)})`] : []),
+      `− প্যাকিং খরচ (${money(a.packagingMaterialCostPoisha)})`,
+      `− অনুমোদিত ট্যাক্স প্রভিশন (${money(a.estimatedVatOnMarginPoisha)})`,
+    ];
+    writer.paragraph(
+      `লাভের ফর্মুলা: ${formulaParts.join(' ')} = আনুমানিক নিট লাভ (${money(a.netPlatformRetainedProfitPoisha)})`,
+      { fontSize: 6.8, color: INK },
+    );
+    writer.gap(1);
   }
+
+  const activeTotalExpenses =
+    a.totalEstimatedExpensesPoisha ??
+    (a.actualCourierCostPoisha ?? a.estimatedActualCourierCostPoisha) +
+      (a.actualCourierCostPoisha == null ? codFee : 0) +
+      mfsFee +
+      a.packagingMaterialCostPoisha +
+      a.estimatedVatOnMarginPoisha;
+  const netCashRecon =
+    a.netCashReconciliationPoisha ??
+    a.totalCustomerPayablePoisha - a.totalSupplierPayableEscrowPoisha - activeTotalExpenses;
+  writer.paragraph(
+    `নেট ক্যাশ সমন্বয় (Net Cash Reconciliation): মোট পাওনা (${money(a.totalCustomerPayablePoisha)}) − সাপ্লায়ার প্রাপ্য (${money(a.totalSupplierPayableEscrowPoisha)}) − মোট খরচ (${money(activeTotalExpenses)}) = ${money(netCashRecon)}`,
+    { fontSize: 6.8, color: writer.palette.brandDark },
+  );
+  writer.gap(2);
 
   if (a.vendorSplitBreakdown?.length) {
     writer.sectionTitle('ভেন্ডর স্প্লিট (Supplier Payable Split)', writer.palette.brand, writer.palette.brandWash);
     const vendorFields: CompactField[] = [];
     for (const v of a.vendorSplitBreakdown) {
       const vendor = [v.vendorCode, v.vendorNameBn, v.vendorContactPhone, v.payoutMethodBn].filter(Boolean).join(' · ');
+      const statusText = v.payoutStatus ?? 'Unpaid';
+      const dueText = v.releaseDueDateLabelBn || (v.escrowHoldDays ? `ডেলিভারি + ${toBn(v.escrowHoldDays)} দিন` : 'ডেলিভারি + ৭ দিন');
       vendorFields.push(
         ['ভেন্ডর / যোগাযোগ / পেমেন্ট', vendor],
         ['আইটেম / ইউনিট', `${toBn(v.itemsCount)} / ${toBn(v.totalUnits)}${v.productLotSummary ? ` · ${v.productLotSummary}` : ''}`],
         ['সরবরাহ খরচ / লাভ', `${money(v.supplierCostPoisha)} / ${money(v.supplierProfitPoisha)}`],
         ['সরবরাহকারী প্রাপ্য / প্ল্যাটফর্ম মার্জিন', `${money(v.supplierPayablePoisha)} / ${money(v.platformMarginPoisha)}`],
+        ['পেআউট অবস্থা (Payout Status)', statusText],
+        ['রিলিজ / প্রদেয় তারিখ', dueText],
       );
     }
-    drawCompactFields(writer, vendorFields, 6.8);
+    drawCompactFields(writer, vendorFields, 6.7);
     writer.paragraph('অর্ডারভিত্তিক পেআউট নিশ্চিত নয়; ভেন্ডর-ব্যাপী পেআউট এই অর্ডারের প্রাপ্তি নয়।', { fontSize: 6.5, color: MUTED });
   }
 }
@@ -477,7 +584,7 @@ function drawAccounting(writer: PageWriter, input: InternalReportPage2Input, des
 function drawCourier(writer: PageWriter, input: InternalReportPage2Input, design: PdfDesignSettings): void {
   writer.sectionTitle(design.labels.page2Courier, writer.palette.brand, writer.palette.brandWash);
   const fields: CompactField[] = [
-    ['কুরিয়ার প্রোভাইডার', input.courierProvider ?? '—'],
+    ['কুরিয়ার প্রোভাইডার', input.courierProvider ? formatCourierProviderBn(input.courierProvider) : '—'],
     ['কনসাইনমেন্ট / ট্র্যাকিং', `${input.consignmentId ?? '—'} / ${input.trackingCode ?? '—'}`],
   ];
   if (input.accountingSummary) {
@@ -516,8 +623,8 @@ function drawTransactions(writer: PageWriter, input: InternalReportPage2Input, d
       ['COD সংগ্রহযোগ্য (প্রত্যাশিত)', money(a.codCollectablePoisha)],
     );
   }
-  if (input.paymentMethod) fields.push(['অর্ডারের পেমেন্ট পদ্ধতি', input.paymentMethod]);
-  if (input.paymentStatus) fields.push(['অর্ডারের পেমেন্ট স্ট্যাটাস', input.paymentStatus]);
+  if (input.paymentMethod) fields.push(['অর্ডারের পেমেন্ট পদ্ধতি', formatPaymentMethodBn(input.paymentMethod)]);
+  if (input.paymentStatus) fields.push(['অর্ডারের পেমেন্ট স্ট্যাটাস', formatPaymentStatusBn(input.paymentStatus)]);
   if (input.manualPaymentTrxId && !submissions.some((payment) => payment.trxId === input.manualPaymentTrxId)) {
     fields.push(['অর্ডারে নথিভুক্ত TrxID (আলাদা পেমেন্ট রেকর্ড নয়)', input.manualPaymentTrxId]);
   }
@@ -654,17 +761,17 @@ const PHYSICAL_CHECKLIST: ReadonlyArray<readonly [string, readonly string[]]> = 
 function drawChecklist(writer: PageWriter, input: InternalReportPage2Input, design: PdfDesignSettings): void {
   writer.sectionTitle(design.labels.page2Checklist, writer.palette.brand, writer.palette.brandWash);
   writer.paragraph('প্রিন্টের পর কলম দিয়ে প্রতিটি খালি বক্সে টিক দিন। এই বক্সগুলো অনলাইন রেকর্ড নয়।', { fontSize: 8 });
-  writer.gap(5);
+  writer.gap(2.5);
   for (const [heading, items] of PHYSICAL_CHECKLIST) {
-    writer.ensure(36);
-    writer.paragraph(heading, { fontSize: 8.5, color: writer.palette.brand });
-    writer.gap(3);
+    writer.ensure(34);
+    writer.paragraph(heading, { fontSize: 8.2, color: writer.palette.brand });
+    writer.gap(1.5);
     const columnWidth = CONTENT_WIDTH / 3;
     for (let index = 0; index < items.length; index += 3) {
       const row = items.slice(index, index + 3);
       const lineCount = Math.max(...row.map((item) =>
         wrapText(writer.font, item, writer.size(7.4), columnWidth - 22).length));
-      const height = lineCount * (writer.size(7.4) * 1.35 + 2) + 3;
+      const height = lineCount * (writer.size(7.4) * 1.22 + 1.2) + 1.5;
       writer.ensure(height);
       const top = writer.y;
       for (const [column, item] of row.entries()) {
@@ -678,7 +785,7 @@ function drawChecklist(writer: PageWriter, input: InternalReportPage2Input, desi
       }
       writer.y = top - height;
     }
-    writer.gap(4);
+    writer.gap(2.5);
   }
   if (input.checklistItemsBn.some((item) => item.trim())) {
     writer.paragraph('Additional template checks / অতিরিক্ত যাচাই', { fontSize: 8.5, color: writer.palette.brand });
@@ -707,7 +814,7 @@ function drawCustomFields(
 
 async function drawFooter(writer: PageWriter, input: InternalReportPage2Input): Promise<void> {
   const printedWhen = formatOrderDate(input.printedAtIso ?? new Date().toISOString());
-  const text = `Internal Warehouse Copy · Supplier Copy · প্রিন্ট: ${printedWhen} · প্রিন্ট #${toBn(input.printCount)} · ব্র্যান্ড: ${input.branding.brandNameBn} (অননুমোদিত শেয়ার নিষিদ্ধ)`;
+  const text = `Internal Warehouse & Accounts Copy · অভ্যন্তরীণ ওয়্যারহাউস ও অ্যাকাউন্টস কপি · প্রিন্ট: ${printedWhen} · প্রিন্ট #${toBn(input.printCount)} · ব্র্যান্ড: ${normalizeBrandNameBn(input.branding.brandNameBn)} (অননুমোদিত শেয়ার নিষিদ্ধ)`;
   writer.ensure(34);
   writer.hr(RULE, 0.6);
   writer.gap(4);
@@ -755,7 +862,7 @@ export async function buildInternalReportPage2Pdf(
   const design = options?.design ?? DEFAULT_PDF_DESIGN;
   const font = await loadBanglaFont();
   const doc = await PDFDocument.create();
-  const brandName = sanitizeText(input.branding.brandNameBn || 'पंचবিন্দু');
+  const brandName = sanitizeText(normalizeBrandNameBn(input.branding.brandNameBn));
   doc.setTitle(sanitizeText(`${brandName} অভ্যন্তরীণ রিপোর্ট ${input.orderNo}`).slice(0, 120));
   doc.setSubject('Internal order report (super admin only)');
   doc.setCreator(`${brandName} print engine`);

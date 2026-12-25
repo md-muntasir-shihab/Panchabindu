@@ -63,6 +63,10 @@ import {
 } from './admin-store';
 import { deriveNextBestAction } from './order-next-action';
 import { queueOrderStatusSmsIfEnabled } from '../notifications/android-sms-order-status';
+import {
+  getCourierProviderBySlugInternal,
+  listCourierProvidersPublic,
+} from '../courier/courier-registry-service';
 import { computeOrderFinancials } from './order-financials';
 import {
   postCourierRemittanceJournal,
@@ -81,6 +85,13 @@ import {
   normalizeLabelOverrides,
   resolvePdfDesign,
 } from '../pdf/design';
+import {
+  formatBdPostServiceLabel,
+  formatOrderStatusBn,
+  isFragileOrLiquidItems,
+  normalizeBrandNameBn,
+  resolveMfsGatewayKey,
+} from '../pdf/labels';
 
 // ============================================================================
 // 1. INTERFACES & DATA STRUCTURES (PHASE 4B)
@@ -174,6 +185,7 @@ export interface CustomerSafeSlipPartDTO {
   refundAmountPoisha?: Poisha;
   courierDeductionPoisha?: Poisha;
   netPaidPoisha?: Poisha;
+  isFragileOrLiquid?: boolean;
   items: Array<{
     productNameBn: string;
     variantTitleBn: string;
@@ -208,6 +220,13 @@ export interface InternalSlipPart3AccountingSummaryDTO {
   additionalChargePoisha?: Poisha;
   productDiscountPoisha?: Poisha;
   couponDiscountPoisha?: Poisha;
+  discountBorneBy?: 'company' | 'vendor';
+  estimatedCodFeePoisha?: Poisha;
+  codFeeBp?: number;
+  estimatedMfsFeePoisha?: Poisha;
+  mfsFeeBp?: number;
+  totalEstimatedExpensesPoisha?: Poisha;
+  netCashReconciliationPoisha?: Poisha;
   netPlatformRetainedProfitPoisha: Poisha;
   vendorSplitBreakdown: Array<{
     vendorCode: string;
@@ -222,6 +241,10 @@ export interface InternalSlipPart3AccountingSummaryDTO {
     supplierProfitPoisha: Poisha;
     supplierPayablePoisha: Poisha;
     platformMarginPoisha: Poisha;
+    payoutStatus?: 'Escrow' | 'Unpaid' | 'Paid';
+    releaseDueDateIso?: string | null;
+    releaseDueDateLabelBn?: string;
+    escrowHoldDays?: number;
   }>;
 }
 
@@ -404,6 +427,7 @@ export interface ManualCourierProviderAccountSummary {
   totalAdjustmentsPoisha: Poisha;
   totalReceivedPoisha: Poisha;
   netReceivablePoisha: Poisha;
+  overpaymentCreditPoisha?: Poisha;
   shortPaymentTotalPoisha: Poisha;
   openClaimsPoisha: Poisha;
 }
@@ -418,6 +442,7 @@ export interface ManualCourierAccountsSummary {
     totalAdjustmentsPoisha: Poisha;
     totalReceivedPoisha: Poisha;
     netReceivablePoisha: Poisha;
+    overpaymentCreditPoisha?: Poisha;
   };
 }
 
@@ -465,16 +490,29 @@ export function isOrderRemittanceFullyReconciled(
   return Number.isSafeInteger(covered) && covered === expectedCodPoisha;
 }
 
+export type CourierClaimCategory =
+  | 'short_payment'
+  | 'overcharge'
+  | 'damaged'
+  | 'lost'
+  | 'rto_dispute'
+  | 'other';
+
 export interface CourierClaimRecord {
   claimId: string;
   orderNo: string;
+  parcelId?: string | null;
   consignmentId: string;
   courierProvider: CourierProvider;
+  claimCategory?: CourierClaimCategory;
   claimAmountPoisha: Poisha;
+  resolvedAmountPoisha?: Poisha;
   reasonBn: string;
+  resolutionNoteBn?: string;
   proofUrl: string;
   status: 'open' | 'under_review' | 'settled' | 'rejected';
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface VendorProfileRecord {
@@ -650,6 +688,12 @@ export interface OrderPrintConfig {
     commissionBpDefault: number;
     vatProvisionBp: number;
     packagingCostPoishaDefault: number;
+    courierCodFeeBps?: number;
+    mfsFeeBps?: {
+      bkash: number;
+      nagad: number;
+      rocket: number;
+    };
     taxFormulaVersion: string;
     netProfitFormulaVersion: string;
     formulaLocked: boolean;
@@ -797,6 +841,8 @@ export const DEFAULT_ORDER_PRINT_CONFIG: OrderPrintConfig = {
     commissionBpDefault: 0,
     vatProvisionBp: 500,
     packagingCostPoishaDefault: 1500,
+    courierCodFeeBps: 100,
+    mfsFeeBps: { bkash: 185, nagad: 185, rocket: 185 },
     taxFormulaVersion: 'v1',
     netProfitFormulaVersion: 'v1',
     formulaLocked: true,
@@ -819,8 +865,8 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
     part1TitleEn: 'Customer Invoice',
     part2TitleBn: 'কুরিয়ার বক্স স্টিকার / Courier Box Label',
     part2TitleEn: 'Courier Box Sticker',
-    part3TitleBn: 'অভ্যন্তরীণ গুদাম ও সাপ্লায়ার কপি',
-    part3TitleEn: 'Internal Warehouse & Supplier Copy',
+    part3TitleBn: 'অভ্যন্তরীণ গুদাম ও অ্যাকাউন্টস কপি',
+    part3TitleEn: 'Internal Warehouse & Accounts Copy',
     part1HeightMm: 98,
     part2HeightMm: 98,
     part3HeightMm: 98,
@@ -1447,12 +1493,13 @@ export function generateOrderPrintSlips(
         erpState.siteSettings.supportPhone ||
         erpState.siteSettings.courierSenderPhone ||
         '';
-    const syncedSenderBrandBn =
+    const syncedSenderBrandBn = normalizeBrandNameBn(
       (useSiteSync
         ? erpState.siteSettings.brandNameBn || erpState.siteSettings.courierSenderNameBn
         : tplCfg.overrideSenderNameBn?.trim() ||
           erpState.siteSettings.brandNameBn ||
-          erpState.siteSettings.courierSenderNameBn) || 'পঞ্চবিন্দু';
+          erpState.siteSettings.courierSenderNameBn) || 'পঞ্চবিন্দু',
+    );
     const syncedSenderAddressBn = useSiteSync
       ? erpState.siteSettings.courierSenderAddressBn ||
         erpState.siteSettings.aboutContactPage?.warehouseAddressBn ||
@@ -1461,30 +1508,20 @@ export function generateOrderPrintSlips(
         erpState.siteSettings.courierSenderAddressBn ||
         erpState.siteSettings.aboutContactPage?.warehouseAddressBn ||
         '';
-    const ORDER_STATUS_BN_MAP: Record<string, string> = {
-      pending_confirmation: 'নিশ্চিতকরণ অপেক্ষমাণ',
-      confirmed: 'নিশ্চিত',
-      processing: 'প্রসেসিং',
-      packed: 'প্যাকিং সম্পন্ন',
-      shipped: 'কুরিয়ারে হস্তান্তরিত',
-      out_for_delivery: 'ডেলিভারির পথে',
-      delivered: 'ডেলিভারি সম্পন্ন',
-      partial_delivered: 'আংশিক ডেলিভারি',
-      return_initiated: 'রিটার্ন শুরু',
-      returned: 'ফেরত গৃহীত',
-      cancelled: 'বাতিল',
-    };
     const courierLabelFromConfig =
       p4bStore.printConfigV2?.courier?.[ord.courierProvider]?.labelBn?.trim() || '';
+    const rawBdPostType = ord.bdPostServiceType || erpState.siteSettings.defaultBdPostServiceType || '';
     const courierServiceTypeBn =
       ord.courierProvider === 'bd_post'
-        ? ord.bdPostServiceType || erpState.siteSettings.defaultBdPostServiceType || 'Bangladesh Post'
+        ? rawBdPostType
+          ? formatBdPostServiceLabel(rawBdPostType, 'en')
+          : 'Bangladesh Post'
         : courierLabelFromConfig || ord.courierProvider.toUpperCase();
     const customerAndCourierPart: CustomerSafeSlipPartDTO = {
       orderNo: ord.orderNo,
       ...(ord.invoiceNo ? { invoiceNo: ord.invoiceNo } : {}),
       createdAt: ord.createdAt,
-      orderStatusBn: ORDER_STATUS_BN_MAP[ord.status] ?? ord.status,
+      orderStatusBn: formatOrderStatusBn(ord.status),
       senderBrandNameBn: syncedSenderBrandBn,
       senderBrandNameEn: erpState.siteSettings.brandNameEn,
       senderSupportPhone: syncedSupportPhone,
@@ -1526,7 +1563,7 @@ export function generateOrderPrintSlips(
       totalWeightGrams,
       parcelTypeBn:
         ord.courierProvider === 'bd_post' && ord.bdPostServiceType
-          ? ord.bdPostServiceType
+          ? formatBdPostServiceLabel(ord.bdPostServiceType, 'en')
           : tplCfg.defaultParcelTypeBn?.trim() || 'Standard Parcel',
       courierServiceTypeBn,
       returnPolicyBn:
@@ -1574,6 +1611,7 @@ export function generateOrderPrintSlips(
         ? { netPaidPoisha: ord.netPaidPoisha }
         : {}),
       promoCode: (ord as { promoCode?: string | null }).promoCode ?? null,
+      isFragileOrLiquid: isFragileOrLiquidItems(customerSafeItems),
       items: customerSafeItems,
     };
 
@@ -1683,6 +1721,46 @@ export function generateOrderPrintSlips(
           l.internalVendorSku ? `SKU: ${l.internalVendorSku}` : '',
         ].filter(Boolean);
         const lotSummaryItem = lotPieces.join(' · ');
+        const holdDays =
+          vendor?.escrowHoldDaysOverride ?? erpState.siteSettings.globalEscrowHoldDays;
+        const ledgerEntriesForVendor = (p4bStore.vendorLedger ?? []).filter(
+          (entry) =>
+            entry.orderNo === ord.orderNo &&
+            (entry.vendorCode === vCode || (vendor && entry.vendorId === vendor.vendorId)),
+        );
+        const hasPaidEntry = ledgerEntriesForVendor.some(
+          (entry) =>
+            entry.entryType === 'PAYOUT_DISBURSED' ||
+            entry.entryType === 'EARNING_MATURED' && entry.escrowBucket === 'available',
+        );
+        const hasLockedEntry = ledgerEntriesForVendor.some(
+          (entry) => entry.escrowBucket === 'locked' || entry.entryType === 'EARNING_LOCKED',
+        );
+        const payoutStatus: 'Escrow' | 'Unpaid' | 'Paid' = hasPaidEntry
+          ? 'Paid'
+          : hasLockedEntry || Boolean(ord.deliveredAt)
+            ? 'Escrow'
+            : 'Unpaid';
+        const baseDeliveredIso =
+          ord.deliveredAt ??
+          ledgerEntriesForVendor.find((entry) => entry.deliveredAt)?.deliveredAt ??
+          null;
+        const existingMaturesIso =
+          ledgerEntriesForVendor.find((entry) => entry.maturesAt)?.maturesAt ?? null;
+        const releaseDueDateIso =
+          existingMaturesIso ??
+          (baseDeliveredIso
+            ? new Date(Date.parse(baseDeliveredIso) + holdDays * 86400000).toISOString()
+            : null);
+        const releaseDueDateLabelBn = releaseDueDateIso
+          ? new Intl.DateTimeFormat('en-CA', {
+              timeZone: 'Asia/Dhaka',
+              year: 'numeric',
+              month: '2-digit',
+              day: '2-digit',
+            }).format(new Date(releaseDueDateIso))
+          : `ডেলিভারি + ${holdDays} দিন`;
+
         const existing = vendorMap.get(vCode) ?? {
           vendorCode: vCode,
           vendorNameBn: vName,
@@ -1696,6 +1774,10 @@ export function generateOrderPrintSlips(
           supplierProfitPoisha: 0,
           supplierPayablePoisha: 0,
           platformMarginPoisha: 0,
+          payoutStatus,
+          releaseDueDateIso,
+          releaseDueDateLabelBn,
+          escrowHoldDays: holdDays,
         };
         existing.productLotSummary = existing.productLotSummary
           ? `${existing.productLotSummary}; ${lotSummaryItem}`
@@ -1733,6 +1815,23 @@ export function generateOrderPrintSlips(
       const couponDiscountPoisha = ord.couponDiscountPoisha ?? 0;
       const additionalChargePoisha = ord.additionalChargePoisha ?? 0;
 
+      const courierRegistryRecord = getCourierProviderBySlugInternal(ord.courierProvider);
+      const courierCodFeeBp =
+        courierRegistryRecord && Number.isFinite(courierRegistryRecord.defaultCodFeePercent)
+          ? Math.round(courierRegistryRecord.defaultCodFeePercent * 100)
+          : p4bStore.printConfigV2?.financial?.courierCodFeeBps ?? 100;
+      const mfsGatewayKey = resolveMfsGatewayKey(ord.paymentMethod);
+      const mfsFeeRates = p4bStore.printConfigV2?.financial?.mfsFeeBps;
+      const mfsFeeBp = mfsGatewayKey
+        ? mfsFeeRates?.[mfsGatewayKey] ?? 185
+        : 0;
+      const mfsAdvancePoisha =
+        mfsGatewayKey && ord.advancePaidPoisha > 0 ? ord.advancePaidPoisha : 0;
+      const discountBorneBy: 'company' | 'vendor' =
+        (ord as { discountBorneBy?: string }).discountBorneBy === 'vendor'
+          ? 'vendor'
+          : 'company';
+
       const financial = computeOrderFinancials({
         order: {
           subtotalPoisha: ord.subtotalPoisha,
@@ -1765,6 +1864,10 @@ export function generateOrderPrintSlips(
         packagingCostPoisha: erpState.siteSettings.defaultPackagingCostPoisha,
         taxProvisionBp: 500,
         platformExpensePoisha: 0,
+        courierCodFeeBp,
+        mfsFeeBp,
+        mfsAdvancePoisha,
+        discountBorneBy,
       });
 
       accountingSummary = {
@@ -1789,6 +1892,13 @@ export function generateOrderPrintSlips(
         additionalChargePoisha,
         productDiscountPoisha,
         couponDiscountPoisha,
+        discountBorneBy: financial.sales.discountBorneBy,
+        estimatedCodFeePoisha: financial.courier.estimatedCodFeePoisha,
+        codFeeBp: financial.courier.codFeeBp,
+        estimatedMfsFeePoisha: financial.expenses.mfsFeePoisha,
+        mfsFeeBp: financial.expenses.mfsFeeBp,
+        totalEstimatedExpensesPoisha: financial.expenses.totalEstimatedExpensesPoisha,
+        netCashReconciliationPoisha: financial.profit.netCashReconciliationPoisha,
         netPlatformRetainedProfitPoisha: financial.profit.estimatedNetProfitPoisha,
         vendorSplitBreakdown: Array.from(vendorMap.values()),
       };
@@ -1807,8 +1917,8 @@ export function generateOrderPrintSlips(
         printedAtIso: new Date().toISOString(),
         orderStatus: ord.status,
         orderSource: ord.source,
-        callStatus: meta?.callStatus ?? 'confirmed_yes',
-        callAttempts: meta?.callAttempts ?? 1,
+        callStatus: meta?.callStatus ?? 'pending',
+        callAttempts: meta?.callAttempts ?? 0,
         addressQualityScore: ord.addressQualityScore,
         riskScore: ord.riskScore,
         paymentVerifiedBy: (ord as { paymentVerifiedBy?: string | null }).paymentVerifiedBy ?? null,
@@ -2246,6 +2356,228 @@ export function upsertDistrictDeliveryRateOverride(
   writePhase4BStore(p4bStore);
   writeAdminStore(adminStore);
   return { success: true, record: updated };
+}
+
+export function bulkUpsertDistrictDeliveryRates(
+  ctx: ActorSecurityContext,
+  input: {
+    districtIds: number[];
+    resetToDefaults?: boolean;
+    base1KgPoisha?: Poisha;
+    extraPerKgPoisha?: Poisha;
+    bdPostPerKgPoisha?: Poisha;
+    isFreeDeliveryDistrict?: boolean;
+  }
+): {
+  success: boolean;
+  errorBn?: string;
+  updatedCount?: number;
+  districtRates?: DistrictRateOverrideRecord[];
+} {
+  if (ctx.roleSlug !== 'super_admin') {
+    return {
+      success: false,
+      errorBn: 'শুধুমাত্র সুপার অ্যাডমিন বাল্ক জেলা ডেলিভারি চার্জ পরিবর্তন করতে পারবেন।',
+    };
+  }
+  const uniqueIds = Array.from(
+    new Set(input.districtIds.filter((id) => Number.isInteger(id) && id >= 1 && id <= 64))
+  );
+  if (uniqueIds.length === 0) {
+    return { success: false, errorBn: 'অন্তত একটি জেলা নির্বাচন করুন।' };
+  }
+
+  const p4bStore = readPhase4BStore();
+  const erpState = readErpState();
+  const adminStore = readAdminStore();
+  erpState.siteSettings.districtRateOverrides =
+    erpState.siteSettings.districtRateOverrides ?? {};
+
+  let updatedCount = 0;
+  for (const districtId of uniqueIds) {
+    const district = BD_DISTRICTS.find((d) => d.id === districtId);
+    if (!district) continue;
+
+    if (input.resetToDefaults) {
+      delete p4bStore.districtRateOverrides[districtId];
+      delete erpState.siteSettings.districtRateOverrides[districtId];
+      updatedCount += 1;
+      continue;
+    }
+
+    const existing = p4bStore.districtRateOverrides[districtId];
+    const defaults = getDistrictDeliveryRates(
+      districtId,
+      erpState.siteSettings.bdPostDefaultPerKgPoisha
+    );
+    const updated: DistrictRateOverrideRecord = {
+      districtId: district.id,
+      districtNameBn: district.name_bn,
+      districtNameEn: district.name_en,
+      base1KgPoisha:
+        typeof input.base1KgPoisha === 'number'
+          ? Math.max(0, Math.round(input.base1KgPoisha))
+          : (existing?.base1KgPoisha ?? defaults.base1KgPoisha),
+      extraPerKgPoisha:
+        typeof input.extraPerKgPoisha === 'number'
+          ? Math.max(0, Math.round(input.extraPerKgPoisha))
+          : (existing?.extraPerKgPoisha ?? defaults.extraPerKgPoisha),
+      bdPostPerKgPoisha:
+        typeof input.bdPostPerKgPoisha === 'number'
+          ? Math.max(0, Math.round(input.bdPostPerKgPoisha))
+          : (existing?.bdPostPerKgPoisha ?? defaults.bdPostPerKgPoisha),
+      isFreeDeliveryDistrict:
+        typeof input.isFreeDeliveryDistrict === 'boolean'
+          ? input.isFreeDeliveryDistrict
+          : (existing?.isFreeDeliveryDistrict ?? erpState.siteSettings.globalFreeDelivery),
+    };
+
+    p4bStore.districtRateOverrides[districtId] = updated;
+    erpState.siteSettings.districtRateOverrides[districtId] = {
+      base1KgPoisha: updated.base1KgPoisha,
+      extraPerKgPoisha: updated.extraPerKgPoisha,
+      bdPostPerKgPoisha: updated.bdPostPerKgPoisha,
+      isFreeDeliveryDistrict: updated.isFreeDeliveryDistrict,
+    };
+    updatedCount += 1;
+  }
+
+  writeErpState(erpState);
+  appendImmutableAuditLog(adminStore, {
+    actorUserId: ctx.userId,
+    actorUsername: ctx.username,
+    actorRole: ctx.roleSlug,
+    actionCode: input.resetToDefaults
+      ? 'DISTRICT_DELIVERY_RATES_RESET_BULK'
+      : 'DISTRICT_DELIVERY_RATES_UPDATED_BULK',
+    targetType: 'system',
+    targetId: `districts:${uniqueIds.length}`,
+    summaryBn: input.resetToDefaults
+      ? `${updatedCount}টি জেলার ডেলিভারি রেট সিস্টেম ডিফল্টে রিসেট করা হয়েছে।`
+      : `${updatedCount}টি জেলার ডেলিভারি রেট একসাথে আপডেট করা হয়েছে।`,
+    metadata: {
+      districtIds: uniqueIds,
+      resetToDefaults: Boolean(input.resetToDefaults),
+      base1KgPoisha: input.base1KgPoisha,
+      extraPerKgPoisha: input.extraPerKgPoisha,
+      bdPostPerKgPoisha: input.bdPostPerKgPoisha,
+      isFreeDeliveryDistrict: input.isFreeDeliveryDistrict,
+    },
+  });
+  writePhase4BStore(p4bStore);
+  writeAdminStore(adminStore);
+
+  return {
+    success: true,
+    updatedCount,
+    districtRates: getAllDistrictDeliveryRatesWithOverrides(),
+  };
+}
+
+export function upsertCourierClaim(
+  ctx: ActorSecurityContext,
+  input: {
+    claimId?: string;
+    courierProvider: CourierProvider;
+    orderNo?: string | null;
+    parcelId?: string | null;
+    consignmentId?: string;
+    claimCategory?: CourierClaimCategory;
+    claimAmountPoisha: Poisha;
+    resolvedAmountPoisha?: Poisha;
+    reasonBn: string;
+    resolutionNoteBn?: string;
+    proofUrl?: string;
+    status?: 'open' | 'under_review' | 'settled' | 'rejected';
+  }
+): {
+  success: boolean;
+  errorBn?: string;
+  claim?: CourierClaimRecord;
+} {
+  if (ctx.roleSlug !== 'super_admin') {
+    return {
+      success: false,
+      errorBn: 'শুধুমাত্র সুপার অ্যাডমিন কুরিয়ার ক্লেইম বা ডিসপিউট রেকর্ড/আপডেট করতে পারবেন।',
+    };
+  }
+  if (!Number.isSafeInteger(input.claimAmountPoisha) || input.claimAmountPoisha <= 0) {
+    return {
+      success: false,
+      errorBn: 'ক্লেইম টাকার পরিমাণ ০-এর বেশি হতে হবে।',
+    };
+  }
+  const trimmedReason = input.reasonBn.trim();
+  if (trimmedReason.length < 3) {
+    return {
+      success: false,
+      errorBn: 'ক্লেইমের কারণ কমপক্ষে ৩ অক্ষরে লিখুন।',
+    };
+  }
+  const proofUrl = (input.proofUrl ?? '').trim();
+  if (
+    proofUrl &&
+    !proofUrl.startsWith('https://') &&
+    !proofUrl.startsWith('http://') &&
+    !proofUrl.startsWith('/')
+  ) {
+    return {
+      success: false,
+      errorBn: 'প্রুফ লিংক অবশ্যই https://, http:// অথবা / দিয়ে শুরু হতে হবে।',
+    };
+  }
+
+  const p4bStore = readPhase4BStore();
+  const adminStore = readAdminStore();
+  const nowIso = new Date().toISOString();
+  const existingIdx = input.claimId
+    ? p4bStore.courierClaims.findIndex((c) => c.claimId === input.claimId)
+    : -1;
+
+  const existing = existingIdx >= 0 ? p4bStore.courierClaims[existingIdx] : undefined;
+  const nextStatus = input.status ?? existing?.status ?? 'open';
+  const resolvedAmount =
+    typeof input.resolvedAmountPoisha === 'number' && Number.isSafeInteger(input.resolvedAmountPoisha)
+      ? Math.max(0, Math.min(input.claimAmountPoisha, input.resolvedAmountPoisha))
+      : existing?.resolvedAmountPoisha ?? (nextStatus === 'settled' ? input.claimAmountPoisha : 0);
+
+  const record: CourierClaimRecord = {
+    claimId: existing?.claimId ?? `CLM-${Date.now().toString().slice(-6)}-${cryptoRandomInt(100, 999)}`,
+    orderNo: (input.orderNo?.trim() || existing?.orderNo || 'STANDALONE').toUpperCase(),
+    parcelId: input.parcelId !== undefined ? input.parcelId : (existing?.parcelId ?? null),
+    consignmentId: input.consignmentId?.trim() || existing?.consignmentId || '—',
+    courierProvider: input.courierProvider,
+    claimCategory: input.claimCategory ?? existing?.claimCategory ?? 'short_payment',
+    claimAmountPoisha: input.claimAmountPoisha,
+    resolvedAmountPoisha: resolvedAmount,
+    reasonBn: trimmedReason,
+    resolutionNoteBn: input.resolutionNoteBn?.trim() ?? existing?.resolutionNoteBn ?? '',
+    proofUrl,
+    status: nextStatus,
+    createdAt: existing?.createdAt ?? nowIso,
+    updatedAt: nowIso,
+  };
+
+  if (existingIdx >= 0) {
+    p4bStore.courierClaims[existingIdx] = record;
+  } else {
+    p4bStore.courierClaims.unshift(record);
+  }
+
+  appendImmutableAuditLog(adminStore, {
+    actorUserId: ctx.userId,
+    actorUsername: ctx.username,
+    actorRole: ctx.roleSlug,
+    actionCode: existing ? 'COURIER_CLAIM_UPDATED' : 'COURIER_CLAIM_CREATED',
+    targetType: 'system',
+    targetId: record.claimId,
+    summaryBn: `${COURIER_PROVIDER_META[record.courierProvider].en} ক্লেইম ${record.claimId} (${record.orderNo}) — ৳${record.claimAmountPoisha / 100}, স্ট্যাটাস: ${record.status}।`,
+    metadata: { ...record },
+  });
+
+  writePhase4BStore(p4bStore);
+  writeAdminStore(adminStore);
+  return { success: true, claim: record };
 }
 
 /**
@@ -3066,7 +3398,10 @@ const COURIER_PROVIDER_META: Record<
   pathao: { bn: 'Pathao Courier', en: 'Pathao Courier' },
   bd_post: { bn: 'বাংলাদেশ ডাক বিভাগ (BD Post)', en: 'Bangladesh Post' },
   manual: { bn: 'ম্যানুয়াল / নিজস্ব রাইডার', en: 'Manual / Own Rider' },
-  redx: { bn: 'RedX (পুরোনো রেকর্ড)', en: 'RedX (Historical)' },
+  redx: { bn: 'RedX Courier', en: 'RedX Courier' },
+  carrybee: { bn: 'CarryBee Courier', en: 'CarryBee Courier' },
+  paperfly: { bn: 'Paperfly Courier', en: 'Paperfly Courier' },
+  ecourier: { bn: 'eCourier', en: 'eCourier' },
 };
 
 export function syncLinkedOrderVendorEscrow(params: {
@@ -3282,10 +3617,10 @@ export function upsertManualCourierParcel(
       errorBn: 'কুরিয়ার পার্সেল এন্ট্রি করার অনুমতি আপনার রোলের নেই।',
     };
   }
-  if (input.courierProvider === 'redx') {
+  if (input.courierProvider === 'redx' && !getCourierProviderBySlugInternal('redx')?.isActive) {
     return {
       success: false,
-      errorBn: 'RedX-এ নতুন পার্সেল এন্ট্রি অনুমোদিত নয়। Steadfast, Pathao, ডাক বিভাগ বা ম্যানুয়াল নির্বাচন করুন।',
+      errorBn: 'RedX বর্তমানে নিষ্ক্রিয়। কুরিয়ার প্রোফাইলস থেকে RedX সক্রিয় করুন অথবা অন্য কুরিয়ার নির্বাচন করুন।',
     };
   }
   if (
@@ -3589,10 +3924,10 @@ export function recordManualCourierRemittance(
       errorBn: 'শুধুমাত্র সুপার অ্যাডমিন কুরিয়ার পেমেন্ট/রেমিট্যান্স গ্রহণ রেকর্ড করতে পারবেন।',
     };
   }
-  if (input.courierProvider === 'redx') {
+  if (input.courierProvider === 'redx' && !getCourierProviderBySlugInternal('redx')?.isActive) {
     return {
       success: false,
-      errorBn: 'RedX-এ নতুন লেনদেন অনুমোদিত নয়।',
+      errorBn: 'RedX বর্তমানে নিষ্ক্রিয় থাকায় নতুন লেনদেন অনুমোদিত নয়।',
     };
   }
   const adjustmentPoisha = input.adjustmentPoisha ?? 0;
@@ -3714,6 +4049,37 @@ export function recordManualCourierRemittance(
       return {
         success: false,
         errorBn: 'মোট রেমিট্যান্স, ফি ও সমন্বয়ের যোগফল অর্ডারের প্রাপ্য COD-এর চেয়ে বেশি হতে পারে না।',
+      };
+    }
+  } else if (linkedParcel && linkedParcel.status !== 'returned') {
+    // Hybrid overpayment guard: block accidental over-remittance on single standalone parcels.
+    // Batch / unlinked standalone bank transfers remain allowed and surface as overpaymentCreditPoisha.
+    const priorParcelCovered = p4bStore.courierRemittanceLedger
+      .filter((r) => r.parcelId === linkedParcel.parcelId)
+      .reduce(
+        (sum, r) =>
+          sum + r.remittedAmountPoisha + r.courierFeeDeductedPoisha + (r.adjustmentPoisha ?? 0),
+        0
+      );
+    const incomingParcelCovered =
+      input.remittedAmountPoisha + input.courierFeeDeductedPoisha + adjustmentPoisha;
+    if (
+      linkedParcel.collectableCodPoisha > 0 &&
+      input.expectedCodPoisha !== 0 &&
+      input.expectedCodPoisha !== linkedParcel.collectableCodPoisha
+    ) {
+      return {
+        success: false,
+        errorBn: 'প্রত্যাশিত COD পরিমাণ পার্সেলের collectableCodPoisha-এর সাথে মিলছে না।',
+      };
+    }
+    if (
+      linkedParcel.collectableCodPoisha >= 0 &&
+      priorParcelCovered + incomingParcelCovered > linkedParcel.collectableCodPoisha
+    ) {
+      return {
+        success: false,
+        errorBn: 'মোট রেমিট্যান্স, ফি ও সমন্বয়ের যোগফল পার্সেলের প্রাপ্য COD-এর চেয়ে বেশি হতে পারে না।',
       };
     }
   }
@@ -3925,14 +4291,21 @@ export function computeManualCourierAccountsSummary(): ManualCourierAccountsSumm
   const remittances = p4bStore.courierRemittanceLedger;
   const claims = p4bStore.courierClaims;
 
-  const activeProviders: CourierProvider[] = ['steadfast', 'pathao', 'bd_post', 'manual'];
-  const hasRedx =
-    erpState.orders.some((o) => o.courierProvider === 'redx') ||
-    parcels.some((p) => p.courierProvider === 'redx') ||
-    remittances.some((r) => r.courierProvider === 'redx');
-  const providersToRender: CourierProvider[] = hasRedx
-    ? [...activeProviders, 'redx']
-    : activeProviders;
+  const coreProviders: CourierProvider[] = ['steadfast', 'pathao', 'bd_post', 'manual'];
+  const extraKnownProviders: CourierProvider[] = ['redx', 'carrybee', 'paperfly', 'ecourier'];
+  const hubProviders = listCourierProvidersPublic();
+  const activeHubSlugs = new Set(hubProviders.filter((p) => p.isActive).map((p) => p.slug));
+
+  const providersToRender: CourierProvider[] = [...coreProviders];
+  for (const extra of extraKnownProviders) {
+    const hasActivity =
+      activeHubSlugs.has(extra) ||
+      erpState.orders.some((o) => o.courierProvider === extra) ||
+      parcels.some((p) => p.courierProvider === extra) ||
+      remittances.some((r) => r.courierProvider === extra) ||
+      claims.some((c) => c.courierProvider === extra);
+    if (hasActivity) providersToRender.push(extra);
+  }
 
   const parcelByOrderUpper = new Map<string, ManualCourierParcelRecord>();
   for (const parcel of parcels) {
@@ -4026,13 +4399,13 @@ export function computeManualCourierAccountsSummary(): ManualCourierAccountsSumm
       remittances: provRemittances,
     });
 
-    const netReceivablePoisha = Math.max(
-      0,
+    const rawNetPoisha =
       deliveredCollectableCodPoisha -
-        effectiveFeesPoisha -
-        totalAdjustmentsPoisha -
-        totalReceivedPoisha
-    );
+      effectiveFeesPoisha -
+      totalAdjustmentsPoisha -
+      totalReceivedPoisha;
+    const netReceivablePoisha = Math.max(0, rawNetPoisha);
+    const overpaymentCreditPoisha = Math.max(0, -rawNetPoisha);
 
     const openClaimsPoisha = claims
       .filter((c) => c.courierProvider === provider && c.status !== 'rejected' && c.status !== 'settled')
@@ -4053,6 +4426,7 @@ export function computeManualCourierAccountsSummary(): ManualCourierAccountsSumm
       totalAdjustmentsPoisha,
       totalReceivedPoisha,
       netReceivablePoisha,
+      overpaymentCreditPoisha,
       shortPaymentTotalPoisha,
       openClaimsPoisha,
     };
@@ -4068,6 +4442,8 @@ export function computeManualCourierAccountsSummary(): ManualCourierAccountsSumm
       totalAdjustmentsPoisha: acc.totalAdjustmentsPoisha + item.totalAdjustmentsPoisha,
       totalReceivedPoisha: acc.totalReceivedPoisha + item.totalReceivedPoisha,
       netReceivablePoisha: acc.netReceivablePoisha + item.netReceivablePoisha,
+      overpaymentCreditPoisha:
+        acc.overpaymentCreditPoisha + (item.overpaymentCreditPoisha ?? 0),
     }),
     {
       totalParcelsSent: 0,
@@ -4077,6 +4453,7 @@ export function computeManualCourierAccountsSummary(): ManualCourierAccountsSumm
       totalAdjustmentsPoisha: 0,
       totalReceivedPoisha: 0,
       netReceivablePoisha: 0,
+      overpaymentCreditPoisha: 0,
     }
   );
 

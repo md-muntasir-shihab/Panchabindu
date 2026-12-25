@@ -337,7 +337,12 @@ export function getVendorAdminHistory(query: {
       financialContext: {
         unlockedAmountPoisha: row.entryType === 'EARNING_MATURED' && row.amountPoisha > 0 ? row.amountPoisha : null,
         remainingLockedPoisha: null,
-        releaseType: row.id.startsWith('vle-mat-part-') ? 'partial' : row.entryType === 'EARNING_MATURED' ? 'full' : null,
+        releaseType:
+          row.entryType === 'EARNING_MATURED'
+            ? row.id.startsWith('vle-mat-part-')
+              ? 'partial'
+              : 'full'
+            : null,
         paymentMethodBn: row.paymentMethodBn ?? null,
         paymentTrxId: row.referenceNo ?? null,
         feePoisha: null,

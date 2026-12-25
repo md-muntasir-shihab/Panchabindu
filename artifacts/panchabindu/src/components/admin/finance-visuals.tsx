@@ -800,6 +800,14 @@ export function EscrowMaturityPipelineCard({
       barClass: 'bg-success',
     },
     {
+      key: 'payout_hold',
+      label: t('পেআউট হোল্ড (প্রসেসিং)', 'Payout Hold (In Review)'),
+      sub: t('রিকোয়েস্ট / অনুমোদিত, পরিশোধ বাকি', 'Requested / approved, awaiting payout'),
+      amountPoisha: accounting.totalVendorPayoutHoldLiabilityPoisha ?? 0,
+      toneClass: 'text-warning',
+      barClass: 'bg-warning',
+    },
+    {
       key: 'disbursed',
       label: t('পরিশোধিত পেআউট', 'Disbursed Payouts'),
       sub: t('বিকাশ / ব্যাংক সেটেল্ড', 'Historical cleared'),
@@ -823,11 +831,11 @@ export function EscrowMaturityPipelineCard({
             locale={locale}
             titleBn="৭-দিনের এসক্রো ম্যাচুরিটি"
             termEn="Escrow Maturity Flow"
-            explanationBn="অর্ডার কনফার্ম হলে পেন্ডিং, ডেলিভারড হলে ৭ দিনের রিটার্ন-হোল্ডে লকড এবং ৭ দিন পর উত্তোলনযোগ্য ব্যালেন্সে পরিণত হয়।"
-            explanationEn="Tracks consignor payables through 4 lifecycle stages: Pending -> 7-Day Locked Hold -> Withdrawable -> Disbursed."
-            formula="Pending -> Locked (7d) -> Available -> Disbursed"
-            impactBn="রিটার্ন ক্ষতি ও অপরিপক্ব পেআউট ঝুঁকি থেকে প্ল্যাটফর্মকে রক্ষা করে।"
-            impactEn="Protects cashflow during the courier return window."
+            explanationBn="অর্ডার কনফার্ম হলে পেন্ডিং, ডেলিভারড হলে ৭ দিনের লকড হোল্ড, ম্যাচুরিটির পর উত্তোলনযোগ্য, রিকোয়েস্ট করলে পেআউট হোল্ড এবং শেষে পরিশোধিত ধাপে যায়।"
+            explanationEn="Tracks consignor payables through 5 lifecycle stages: Pending -> 7-Day Locked Hold -> Withdrawable -> Payout Hold -> Disbursed."
+            formula="Pending -> Locked (7d) -> Available -> Payout Hold -> Disbursed"
+            impactBn="রিটার্ন ক্ষতি ও অপরিপক্ব পেআউট ঝুঁকি থেকে প্ল্যাটফর্মকে রক্ষা করে এবং রিকোয়েস্টকৃত ফান্ডের স্বচ্ছ হিসাব রাখে।"
+            impactEn="Protects cashflow during the courier return window and keeps held payout liabilities visible."
           />
         </div>
         <span className="font-mono text-[11px] text-muted tabular-nums">
@@ -838,7 +846,7 @@ export function EscrowMaturityPipelineCard({
         </span>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
         {stages.map((st, idx) => {
           const fillPct = Math.round((st.amountPoisha / maxAmount) * 100);
           return (

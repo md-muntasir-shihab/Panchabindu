@@ -23,6 +23,7 @@ Disabled operations remain DENY even for super_admin. This is an executable regr
 | admin_upsert_guest_customer_profile | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | audit_vendor_closure | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | auto_sync_orders_geo | DENY | DENY | DENY | DENY | ALLOW | ALLOW | ALLOW |
+| bulk_upsert_district_rates | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | confirm_batch_handover | DENY | DENY | DENY | DENY | DENY | ALLOW | ALLOW |
 | create_flash_campaign | DENY | DENY | DENY | DENY | DENY | DENY | DENY |
 | create_ledger_reversal | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
@@ -90,6 +91,7 @@ Disabled operations remain DENY even for super_admin. This is an executable regr
 | update_user_profile | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | upsert_blacklist | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | upsert_category | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
+| upsert_courier_claim | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | upsert_courier_config | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | upsert_district_rate | DENY | DENY | DENY | DENY | DENY | DENY | ALLOW |
 | upsert_manual_courier_parcel | DENY | DENY | DENY | DENY | DENY | ALLOW | ALLOW |

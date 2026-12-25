@@ -75,7 +75,7 @@ function render(overrides: {
 test('hub view shows money over time and the received / not-received stock table', () => {
   const html = render();
   for (const section of [
-    'ভেন্ডর মোট আয় (ক্রেডিট)',
+    'ভেন্ডর মোট আয় (নিট)',
     'পরিশোধিত পেআউট',
     'এখন ভেন্ডর পাওনা',
     'মাল বাকি আছে',

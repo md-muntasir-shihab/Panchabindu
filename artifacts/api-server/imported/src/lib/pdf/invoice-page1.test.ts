@@ -458,3 +458,18 @@ test('invoice address removes spacing-variant Bangla duplicates and zero-width c
   assert.equal((sticker['পার্সেল ধরন'] ?? []).join(' '), 'Fragile Glass');
   assert.ok((sticker['ডেলিভারি চার্জ'] ?? []).length > 0);
 });
+
+test('courier sticker displays FRAGILE / LIQUID badge, includes alternate phone, hides raw payment status, and stays on 1 page', async () => {
+  const input = baseInput();
+  input.payment = { methodBn: 'ক্যাশ অন ডেলিভারি', statusBn: 'partial_verified' };
+  const sticker: Record<string, string[]> = {};
+  const result = await buildInvoicePage1Pdf(input, {
+    observeStickerLine: (field, text) => (sticker[field] ??= []).push(text),
+  });
+  assert.equal(result.pageCount, 1);
+  assert.equal((sticker.fragile ?? []).join(' '), 'FRAGILE / LIQUID');
+  const allStickerText = Object.values(sticker).flat().join(' ');
+  assert.ok(allStickerText.includes('01812345678') || allStickerText.includes('০১৮১২৩৪৫৬৭৮'), 'Alternate phone must appear on sticker');
+  assert.ok(!allStickerText.includes('partial_verified'), 'Raw DB payment status must not appear on sticker');
+});
+

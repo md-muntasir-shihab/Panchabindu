@@ -2,17 +2,24 @@
 
 import * as React from 'react';
 import {
+  AlertTriangle,
   Check,
+  CheckCircle2,
   Copy,
   ExternalLink,
   Link2,
   RefreshCw,
+  Send,
   Truck,
+  Zap,
 } from 'lucide-react';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import { FunctionInfoBadge } from '@/components/ui/primitives';
 import { formatPoishaToBdt } from '@/lib/money';
-import type { OrderGridRowDTO } from '@/types/domain';
+import type {
+  CourierProviderPublicDTO,
+  OrderGridRowDTO,
+} from '@/types/domain';
 import {
   CUSTOM_COURIER_PRESETS,
   computeOrderPaymentSummary,
@@ -38,12 +45,15 @@ export interface DispatchSubmitPayload {
 export interface OrderDispatchSheetProps {
   order: Partial<OrderGridRowDTO> | null;
   allOrders?: ReadonlyArray<Partial<OrderGridRowDTO>>;
+  courierHubProviders?: ReadonlyArray<CourierProviderPublicDTO>;
+  csrfToken?: string;
   mode: DispatchSheetMode;
   locale: 'bn' | 'en';
   isSubmitting: boolean;
   serverError?: string | null;
   onClose: () => void;
   onSubmit: (payload: DispatchSubmitPayload) => Promise<boolean>;
+  onAutoBookSuccess?: () => Promise<void> | void;
 }
 
 const COURIER_OPTIONS: ReadonlyArray<{
@@ -54,18 +64,21 @@ const COURIER_OPTIONS: ReadonlyArray<{
   { key: 'steadfast', labelBn: 'Steadfast', labelEn: 'Steadfast' },
   { key: 'pathao', labelBn: 'Pathao', labelEn: 'Pathao' },
   { key: 'bd_post', labelBn: 'ডাক বিভাগ', labelEn: 'BD Post' },
-  { key: 'manual', labelBn: 'কাস্টম কুরিয়ার', labelEn: 'Custom Courier' },
+  { key: 'manual', labelBn: 'কাস্টম / ব্রাঞ্চ', labelEn: 'Manual / Branch' },
 ];
 
 export function OrderDispatchSheet({
   order,
   allOrders,
+  courierHubProviders,
+  csrfToken,
   mode,
   locale,
   isSubmitting,
   serverError,
   onClose,
   onSubmit,
+  onAutoBookSuccess,
 }: OrderDispatchSheetProps) {
   const bn = locale === 'bn';
 
@@ -74,10 +87,26 @@ export function OrderDispatchSheet({
   const [trackingCode, setTrackingCode] = React.useState('');
   const [consignmentId, setConsignmentId] = React.useState('');
   const [trackingUrl, setTrackingUrl] = React.useState('');
+  const [selectedTemplate, setSelectedTemplate] = React.useState<string | null>(null);
   const [urlManuallyEdited, setUrlManuallyEdited] = React.useState(false);
   const [validationError, setValidationError] = React.useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = React.useState(false);
+  const [selectedApiSlug, setSelectedApiSlug] = React.useState<string>('');
+  const [isAutoBooking, setIsAutoBooking] = React.useState(false);
+  const [isSyncingSingle, setIsSyncingSingle] = React.useState(false);
+  const [autoBookError, setAutoBookError] = React.useState<string | null>(null);
+  const [autoBookNotice, setAutoBookNotice] = React.useState<string | null>(null);
   const copyTimerRef = React.useRef<number | null>(null);
+
+  const activeApiProviders = React.useMemo(
+    () => (courierHubProviders ?? []).filter((p) => p.mode === 'api' && p.isActive),
+    [courierHubProviders]
+  );
+
+  const activeManualProviders = React.useMemo(
+    () => (courierHubProviders ?? []).filter((p) => p.mode === 'manual' && p.isActive),
+    [courierHubProviders]
+  );
 
   React.useEffect(() => {
     return () => {
@@ -105,6 +134,7 @@ export function OrderDispatchSheet({
     setCustomCourierName((order.customCourierName ?? '').trim());
     setTrackingCode(nextCode);
     setConsignmentId(nextConsignment);
+    setSelectedTemplate(null);
 
     if (savedCustomUrl) {
       setTrackingUrl(savedCustomUrl);
@@ -118,25 +148,162 @@ export function OrderDispatchSheet({
       setTrackingUrl(suggested ?? '');
       setUrlManuallyEdited(false);
     }
+
+    const matchingApi =
+      activeApiProviders.find(
+        (p) => p.slug === order.courierSlug || p.adapterType === order.courierProvider
+      ) ??
+      activeApiProviders.find((p) => p.isDefault) ??
+      activeApiProviders[0];
+    setSelectedApiSlug(matchingApi?.slug ?? '');
+    setAutoBookError(order.courierBookingError ?? null);
+    setAutoBookNotice(null);
     setValidationError(null);
     setCopiedUrl(false);
-  }, [order, mode]);
+  }, [order, mode, activeApiProviders]);
 
-  // Keep auto-suggested URL in sync for official couriers unless operator manually edited it.
+  // Keep auto-suggested URL in sync for official couriers or selected manual Hub template.
   React.useEffect(() => {
     if (urlManuallyEdited) return;
     if (provider === 'manual') {
-      setTrackingUrl('');
+      if (selectedTemplate && (trackingCode.trim() || consignmentId.trim())) {
+        const interpolated = selectedTemplate
+          .replace(/\{tracking_code\}/gi, encodeURIComponent(trackingCode.trim()))
+          .replace(/\{consignment_id\}/gi, encodeURIComponent(consignmentId.trim()));
+        setTrackingUrl(isSafeHttpUrl(interpolated) ? interpolated : '');
+      } else {
+        setTrackingUrl('');
+      }
       return;
     }
     const suggested = getSuggestedTrackingUrl(provider, trackingCode, consignmentId);
     setTrackingUrl(suggested ?? '');
-  }, [provider, trackingCode, consignmentId, urlManuallyEdited]);
+  }, [provider, trackingCode, consignmentId, urlManuallyEdited, selectedTemplate]);
 
   const payment = React.useMemo(
     () => (order ? computeOrderPaymentSummary(order) : null),
     [order]
   );
+
+  const hasExistingBooking = Boolean(
+    order?.consignmentId?.trim() || order?.trackingCode?.trim()
+  );
+
+  const handleAutoBookViaHub = async () => {
+    if (!order?.orderNo || !selectedApiSlug || isAutoBooking) return;
+    setIsAutoBooking(true);
+    setAutoBookError(null);
+    setAutoBookNotice(null);
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+      const res = await fetch('/api/admin/couriers', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          action: 'book_order',
+          orderNo: order.orderNo,
+          courierSlug: selectedApiSlug,
+          advanceToOutForDelivery: mode === 'out_for_delivery',
+        }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        alreadyBooked?: boolean;
+        consignmentId?: string | null;
+        trackingCode?: string | null;
+        messageBn?: string;
+        messageEn?: string;
+        errorBn?: string;
+        errorEn?: string;
+      };
+      if (!res.ok || !data.success) {
+        setAutoBookError(
+          (bn ? data.errorBn || data.errorEn : data.errorEn || data.errorBn) ||
+            (bn
+              ? 'কুরিয়ার API বুকিং ব্যর্থ হয়েছে। নিচ থেকে পুনরায় চেষ্টা করুন অথবা ম্যানুয়াল ট্র্যাকিং দিন।'
+              : 'Courier API booking failed. Retry or use Manual Tracking Override below.')
+        );
+        await onAutoBookSuccess?.();
+        return;
+      }
+      if (data.trackingCode) setTrackingCode(data.trackingCode);
+      if (data.consignmentId) setConsignmentId(data.consignmentId);
+      setAutoBookNotice(
+        (bn ? data.messageBn : data.messageEn) ||
+          (data.alreadyBooked
+            ? bn
+              ? `ইতোমধ্যে বুক করা আছে (${data.consignmentId ?? data.trackingCode ?? ''}) — ডুপ্লিকেট বুকিং ব্লক করা হয়েছে।`
+              : `Already booked (${data.consignmentId ?? data.trackingCode ?? ''}) — duplicate API booking prevented.`
+            : bn
+              ? `কুরিয়ার API বুকিং সফল! কনসাইনমেন্ট: ${data.consignmentId ?? '—'}`
+              : `Courier API booking succeeded! Consignment: ${data.consignmentId ?? '—'}`)
+      );
+      await onAutoBookSuccess?.();
+      if (mode === 'out_for_delivery' && !data.alreadyBooked) {
+        onClose();
+      }
+    } catch {
+      setAutoBookError(
+        bn
+          ? 'কুরিয়ার সার্ভারে সংযোগ ব্যর্থ হয়েছে। অর্ডার স্ট্যাটাস অপরিবর্তিত আছে।'
+          : 'Network error reaching courier server. Order status was not changed.'
+      );
+    } finally {
+      setIsAutoBooking(false);
+    }
+  };
+
+  const handleSyncSingleOrderStatus = async () => {
+    if (!order?.orderNo || isSyncingSingle) return;
+    setIsSyncingSingle(true);
+    setAutoBookError(null);
+    setAutoBookNotice(null);
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+      const res = await fetch('/api/admin/couriers', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          action: 'sync_status',
+          orderNos: [order.orderNo],
+        }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        checkedCount?: number;
+        updatedCount?: number;
+        messageBn?: string;
+        messageEn?: string;
+        errorBn?: string;
+        errorEn?: string;
+        syncedOrders?: Array<{ courierStatus?: string | null; error?: string }>;
+      };
+      if (!res.ok || !data.success) {
+        setAutoBookError(
+          (bn ? data.errorBn || data.errorEn : data.errorEn || data.errorBn) ||
+            (bn ? 'স্ট্যাটাস সিঙ্ক ব্যর্থ হয়েছে।' : 'Status sync failed.')
+        );
+        return;
+      }
+      const first = data.syncedOrders?.[0];
+      if (first?.error) {
+        setAutoBookError(first.error);
+      } else {
+        setAutoBookNotice(
+          bn
+            ? `লাইভ স্ট্যাটাস সিঙ্ক হয়েছে${first?.courierStatus ? `: ${first.courierStatus}` : ''}।`
+            : `Live status synced${first?.courierStatus ? `: ${first.courierStatus}` : ''}.`
+        );
+      }
+      await onAutoBookSuccess?.();
+    } catch {
+      setAutoBookError(bn ? 'সিঙ্ক করতে নেটওয়ার্ক ত্রুটি হয়েছে।' : 'Network error syncing status.');
+    } finally {
+      setIsSyncingSingle(false);
+    }
+  };
 
   const suggestedOfficialUrl =
     provider !== 'manual'
@@ -154,8 +321,8 @@ export function OrderDispatchSheet({
   const title = React.useMemo(() => {
     if (mode === 'out_for_delivery') {
       return bn
-        ? 'আউট ফর ডেলিভারি — কুরিয়ার ও ট্র্যাকিং যাচাই'
-        : 'Out for Delivery — Review Courier & Tracking';
+        ? 'আউট ফর ডেলিভারি — কুরিয়ার বুকিং ও ট্র্যাকিং'
+        : 'Out for Delivery — Courier Booking & Tracking';
     }
     if (mode === 'ship') {
       return bn
@@ -318,11 +485,144 @@ export function OrderDispatchSheet({
             </div>
           </div>
 
+          {/* Multi-Courier Hub API Auto-Booking, Retry & Live Sync */}
+          {(activeApiProviders.length > 0 ||
+            hasExistingBooking ||
+            order.courierBookingStatus === 'failed' ||
+            autoBookError ||
+            autoBookNotice) && (
+            <div className="p-3.5 border border-border rounded-[var(--radius-md)] bg-surface/60 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 font-semibold text-ink">
+                  <Zap className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" aria-hidden="true" />
+                  <span>
+                    {bn ? 'মাল্টি-কুরিয়ার API বুকিং ও লাইভ সিঙ্ক' : 'Multi-Courier API Booking & Sync'}
+                  </span>
+                </div>
+                {order.courierBookingStatus === 'booked' && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
+                    <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                    <span>
+                      {order.courierStatus
+                        ? order.courierStatus.replace(/_/g, ' ')
+                        : bn
+                          ? 'বুকড'
+                          : 'Booked'}
+                    </span>
+                  </span>
+                )}
+                {order.courierBookingStatus === 'failed' && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 text-[11px] font-semibold">
+                    <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                    <span>{bn ? 'বুকিং ব্যর্থ' : 'Booking Failed'}</span>
+                  </span>
+                )}
+              </div>
+
+              {autoBookError && (
+                <div
+                  role="alert"
+                  className="p-2.5 rounded-[var(--radius-sm)] border border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[11px] space-y-1"
+                >
+                  <p className="font-semibold">
+                    {bn ? 'API বুকিং ব্যর্থ — অর্ডার স্ট্যাটাস পরিবর্তন হয়নি:' : 'API booking failed — order status unchanged:'}
+                  </p>
+                  <p className="break-words">{autoBookError}</p>
+                </div>
+              )}
+
+              {autoBookNotice && (
+                <div
+                  role="status"
+                  className="p-2.5 rounded-[var(--radius-sm)] border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium"
+                >
+                  {autoBookNotice}
+                </div>
+              )}
+
+              {hasExistingBooking ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
+                  <div className="space-y-0.5">
+                    <p className="text-ink font-medium">
+                      {bn
+                        ? 'ইতোমধ্যে কনসাইনমেন্ট/ট্র্যাকিং যুক্ত আছে — ডুপ্লিকেট API বুকিং স্বয়ংক্রিয়ভাবে ব্লকড।'
+                        : 'Consignment/tracking already saved — duplicate API booking is blocked.'}
+                    </p>
+                    {order.courierLastSyncedAt && (
+                      <p>
+                        {bn ? 'সর্বশেষ সিঙ্ক:' : 'Last synced:'}{' '}
+                        {new Date(order.courierLastSyncedAt).toLocaleString()}
+                      </p>
+                    )}
+                  </div>
+                  {order.consignmentId && (
+                    <button
+                      type="button"
+                      disabled={isSyncingSingle || isSubmitting}
+                      onClick={() => void handleSyncSingleOrderStatus()}
+                      className="min-h-[40px] sm:min-h-[34px] px-3 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink hover:border-ink font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${isSyncingSingle ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <span>{bn ? 'লাইভ স্ট্যাটাস সিঙ্ক' : 'Sync Live Status'}</span>
+                    </button>
+                  )}
+                </div>
+              ) : activeApiProviders.length > 0 ? (
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <select
+                    aria-label={bn ? 'API কুরিয়ার বেছে নিন' : 'Select API Courier'}
+                    value={selectedApiSlug}
+                    onChange={(e) => {
+                      setSelectedApiSlug(e.target.value);
+                      setAutoBookError(null);
+                    }}
+                    className="flex-1 min-h-[44px] sm:min-h-[36px] px-2.5 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink text-xs"
+                  >
+                    {activeApiProviders.map((p) => (
+                      <option key={p.slug} value={p.slug}>
+                        {bn ? p.nameBn || p.name : p.name} ({p.environment}
+                        {p.hasCredentials ? '' : bn ? ' · কী নেই' : ' · no keys'})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={isAutoBooking || isSubmitting || !selectedApiSlug}
+                    onClick={() => void handleAutoBookViaHub()}
+                    className="min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-[var(--radius-sm)] bg-teal-700 text-white hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    {isAutoBooking ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    <span>
+                      {order.courierBookingStatus === 'failed' || autoBookError
+                        ? bn
+                          ? 'পুনরায় API বুকিং চেষ্টা করুন'
+                          : 'Retry API Booking'
+                        : mode === 'out_for_delivery'
+                          ? bn
+                            ? 'API বুক ও আউট ফর ডেলিভারি'
+                            : 'Auto-Book & Out for Delivery'
+                          : bn
+                            ? 'কুরিয়ার API-তে বুক করুন'
+                            : 'Auto-Book via API'}
+                    </span>
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          )}
+
           {mode === 'out_for_delivery' && (
             <p className="text-xs text-muted leading-relaxed">
               {bn
-                ? 'আউট ফর ডেলিভারি করার আগে কুরিয়ারের নাম, ট্র্যাকিং কোড ও ট্র্যাকিং লিংক মিলিয়ে নিন। প্রয়োজনে কাস্টম কুরিয়ার বা নতুন লিংক এডিট করে নিশ্চিত করুন।'
-                : 'Review or update the courier, tracking code, and tracking link before marking this order Out for Delivery.'}
+                ? 'অথবা ম্যানুয়াল/ব্রাঞ্চ কুরিয়ার (সুন্দরবন, এস.এ পরিবহন, ডাক বিভাগ) বা ম্যানুয়াল ওভাররাইডের জন্য নিচে ট্র্যাকিং কোড ও লিংক যাচাই করে নিশ্চিত করুন।'
+                : 'Or use Manual Tracking Override / Branch Couriers (Sundarban, SA Paribahan, BD Post) below before marking Out for Delivery.'}
             </p>
           )}
 
@@ -332,7 +632,7 @@ export function OrderDispatchSheet({
               id="dispatch-courier-selector-label"
               className="flex items-center gap-1.5 text-xs font-semibold text-ink"
             >
-              <span>{bn ? 'কুরিয়ার নির্বাচন করুন' : 'Select Courier'}</span>
+              <span>{bn ? 'ম্যানুয়াল / ওভাররাইড কুরিয়ার নির্বাচন' : 'Manual / Override Courier'}</span>
               <FunctionInfoBadge
                 locale={locale}
                 titleBn="কুরিয়ার ও শিপমেন্ট নির্দেশনা"
@@ -355,6 +655,7 @@ export function OrderDispatchSheet({
                     aria-pressed={active}
                     onClick={() => {
                       setProvider(opt.key);
+                      setSelectedTemplate(null);
                       setUrlManuallyEdited(false);
                       setValidationError(null);
                     }}
@@ -378,7 +679,7 @@ export function OrderDispatchSheet({
                 htmlFor="dispatch-custom-courier-name"
                 className="block text-xs font-semibold text-ink"
               >
-                {bn ? 'কাস্টম কুরিয়ারের নাম *' : 'Custom Courier Name *'}
+                {bn ? 'কাস্টম / ব্রাঞ্চ কুরিয়ারের নাম *' : 'Manual / Branch Courier Name *'}
               </label>
               <input
                 id="dispatch-custom-courier-name"
@@ -396,7 +697,37 @@ export function OrderDispatchSheet({
                 className="w-full min-h-[38px] px-3 py-2 border border-border rounded-[var(--radius-sm)] bg-bg text-ink text-xs focus:outline-none focus:border-ink"
               />
               <div className="flex flex-wrap items-center gap-1.5">
-                {CUSTOM_COURIER_PRESETS.map((preset) => {
+                {activeManualProviders.map((hubManual) => {
+                  const label = bn ? hubManual.nameBn || hubManual.name : hubManual.name;
+                  const selected = customCourierName.trim() === label;
+                  return (
+                    <button
+                      key={`hub-${hubManual.slug}`}
+                      type="button"
+                      onClick={() => {
+                        setCustomCourierName(label);
+                        setSelectedTemplate(hubManual.trackingUrlTemplate ?? null);
+                        setUrlManuallyEdited(false);
+                        setValidationError(null);
+                      }}
+                      className={`px-2 py-1 rounded-[var(--radius-sm)] border text-[11px] transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-ink text-bg border-ink font-semibold'
+                          : 'bg-surface text-ink border-border hover:border-ink'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+                {CUSTOM_COURIER_PRESETS.filter(
+                  (preset) =>
+                    !activeManualProviders.some(
+                      (m) =>
+                        m.name.toLowerCase() === preset.en.toLowerCase() ||
+                        m.nameBn === preset.bn
+                    )
+                ).map((preset) => {
                   const label = bn ? preset.bn : preset.en;
                   const selected = customCourierName.trim() === label;
                   return (
@@ -405,6 +736,7 @@ export function OrderDispatchSheet({
                       type="button"
                       onClick={() => {
                         setCustomCourierName(label);
+                        setSelectedTemplate(null);
                         setValidationError(null);
                       }}
                       className={`px-2 py-1 rounded-[var(--radius-sm)] border text-[11px] transition-colors cursor-pointer ${

@@ -25,9 +25,15 @@ test('Golden Case 1: Exact Poisha & Half-Up Rounding (Zero Floating-Point Drift)
   // Reject floating point numbers immediately
   assert.throws(() => assertIntegerPoisha(120.5), /EXACT_MONEY_VIOLATION/);
 
-  // Parse string representations without float drift
+  // Parse string representations without float drift (including leading-dot decimals)
   assert.equal(parseTakaStringToPoisha('120.50'), 12050);
   assert.equal(parseTakaStringToPoisha('১২৫০.৭৫'), 125075);
+  assert.equal(parseTakaStringToPoisha('.50'), 50);
+  assert.equal(parseTakaStringToPoisha('.5'), 50);
+  assert.equal(parseTakaStringToPoisha('.৫০'), 50);
+  assert.throws(() => parseTakaStringToPoisha('.'), /Invalid Taka string/);
+  assert.throws(() => parseTakaStringToPoisha('12.'), /Invalid Taka string/);
+  assert.throws(() => parseTakaStringToPoisha('.123'), /Invalid Taka string/);
 
   // Half-up rounding at basis points boundary:
   // 105 poisha * 500 bp (5%) = 52500 / 10000 = 5.25 -> rounds to 5 poisha

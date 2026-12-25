@@ -50,6 +50,7 @@ export const ORDER_STATUS_META: Record<
   shipped: { bn: 'শিপড', en: 'Shipped', tone: 'sky' },
   out_for_delivery: { bn: 'ডেলিভারির পথে', en: 'Out for Delivery', tone: 'amber' },
   delivered: { bn: 'ডেলিভার্ড', en: 'Delivered', tone: 'emerald' },
+  partial_delivered: { bn: 'আংশিক ডেলিভার্ড', en: 'Partial Delivered', tone: 'amber' },
   return_initiated: { bn: 'রিটার্ন চলছে', en: 'Return Initiated', tone: 'rose' },
   returned: { bn: 'রিটার্ন হয়েছে', en: 'Returned', tone: 'rose' },
   cancelled: { bn: 'বাতিল', en: 'Cancelled', tone: 'muted' },

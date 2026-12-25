@@ -40,6 +40,7 @@ import {
   drawTopBotanicalCanopy,
   drawWovenBambooHeaderBar,
 } from './botanical-heritage-art';
+import { formatPaymentStatusBn, isFragileOrLiquidItems, normalizeBrandNameBn } from './labels';
 
 /**
  * Page 1 of the two-part order document: customer invoice and detachable courier sticker.
@@ -224,6 +225,8 @@ export interface InvoicePage1Input {
     showCourierDeliveryCharge?: boolean;
     showPart2ParcelType?: boolean;
   };
+  /** Optional auto-detected or explicit fragile/liquid flag for the sticker badge. */
+  isFragileOrLiquid?: boolean;
    /** Legacy input retained for compatibility; never rendered on a customer/courier copy. */
    packagingChecklistBn: string[];
   footerNoteBn: string;
@@ -351,7 +354,7 @@ function drawHeader(
   }
 
   const leftMaxW = Math.max(130, rightBoxX - textX - 8);
-  draw(writer, sanitizeText(input.branding.brandNameBn), {
+  draw(writer, sanitizeText(normalizeBrandNameBn(input.branding.brandNameBn)), {
     x: textX,
     y: bandTop - 21,
     fontSize: 13.5,
@@ -424,7 +427,7 @@ function drawHeader(
 /** Minimal header used when the admin turns the branded band off. */
 function drawPlainHeader(writer: PageWriter, input: InvoicePage1Input): void {
   const { page, palette } = writer;
-  draw(writer, sanitizeText(input.branding.brandNameBn), {
+  draw(writer, sanitizeText(normalizeBrandNameBn(input.branding.brandNameBn)), {
     x: M,
     y: A4.height - M - 4,
     fontSize: 12,
@@ -1055,6 +1058,7 @@ function drawTotals(
 
   const isPaidOrder =
     input.payment.statusCode === 'paid' ||
+    input.payment.statusCode === 'paid_verified' ||
     input.payment.statusBn === 'পরিশোধিত' ||
     input.totals.codCollectablePoisha <= 0;
 
@@ -1178,10 +1182,22 @@ function drawSticker(
   observe?: (field: string, text: string) => void,
 ): void {
   const font = writer.font;
+  const brandBn = normalizeBrandNameBn(input.branding.brandNameBn);
   const name = fitBanglaSize(font, sanitizeText(input.customer.name), 210, 10.5, 2, 10.5);
   const streetAddress = deduplicateStreetAddress(input.address.streetAddress);
   const street = fitBanglaSize(font, sanitizeText(streetAddress), 210, 8, 2, 8);
+  const altPhone = (input.customer.alternatePhone ?? '').trim();
+  const recipientPhone =
+    input.customer.recipientPhone && input.customer.recipientPhone.trim() !== input.customer.phone.trim()
+      ? input.customer.recipientPhone.trim()
+      : '';
+  const altPhoneLine = altPhone && altPhone !== input.customer.phone.trim()
+    ? `বিকল্প ফোন: ${altPhone}`
+    : recipientPhone
+      ? `বিকল্প ফোন: ${recipientPhone}`
+      : '';
   const phoneLines = wrapText(font, sanitizeText(input.customer.phone), 9.5, 210);
+  const altPhoneLines = altPhoneLine ? wrapText(font, sanitizeText(altPhoneLine), 8, 210) : [];
   const regionText = uniqueAddressParts([
     input.address.recipientArea,
     input.address.upazilaNameBn,
@@ -1197,8 +1213,10 @@ function drawSticker(
   const landmark = fitBanglaSize(font, sanitizeText(uniqueLandmark), 210, 7, 2, 7);
   const recipientDepth = 49 + Math.max(0, name.lines.length - 1) * name.size * 1.35 + 22 +
     Math.max(0, phoneLines.length - 1) * 9.5 * 1.35 +
+    (altPhoneLines.length ? altPhoneLines.length * 9.5 + 1 : 0) +
     Math.max(0, street.lines.length - 1) * street.size * 1.35 + 9 + Math.max(0, regionLines.length - 1) * 8 * 1.35 +
     (uniqueLandmark ? 8.5 + Math.max(0, landmark.lines.length - 1) * landmark.size * 1.35 : 0);
+  const isFragile = input.isFragileOrLiquid ?? isFragileOrLiquidItems(input.items);
   const serviceTypeLabel = input.courier.serviceTypeBn || input.courier.bdPostServiceType || '';
   const meta: Array<[string, string]> = [
     ['কুরিয়ার', input.courier.providerBn],
@@ -1210,25 +1228,28 @@ function drawSticker(
     ...(input.policies?.showPart2ParcelType !== false && input.courier.parcelTypeBn
       ? [['পার্সেল ধরন', input.courier.parcelTypeBn] as [string, string]]
       : []),
-    ['অগ্রিম', money(input.totals.advancePaidPoisha)],
+    ...(input.totals.advancePaidPoisha > 0
+      ? [['অগ্রিম', money(input.totals.advancePaidPoisha)] as [string, string]]
+      : []),
     ...(input.policies?.showCourierDeliveryCharge
       ? [['ডেলিভারি চার্জ', money(input.totals.deliveryChargePoisha)] as [string, string]]
       : []),
-    ['পেমেন্ট অবস্থা', input.payment.statusBn || '—'],
   ];
   const sender = `${input.branding.senderAddressBn} · ${toBanglaDigitString(input.branding.supportPhone)}`;
   const senderWidth = CONTENT_WIDTH - 160 - (courierLogo ? 28 : 0);
   const senderLines = wrapText(font, sanitizeText(sender), 6.5, senderWidth);
-  const brandLines = wrapText(font, sanitizeText(input.branding.brandNameBn), 8, 120);
+  const brandLines = wrapText(font, sanitizeText(brandBn), 8, 120);
   const senderHeight = Math.max(22, 22 + Math.max(0, senderLines.length - 1) * 6.5 * 1.35,
     22 + Math.max(0, brandLines.length - 1) * 8 * 1.35);
-  const identityOrderLines = wrapText(font, `অর্ডার: ${sanitizeText(input.orderNo)}`, 8, 260);
-  const identityDateLines = wrapText(font, `তারিখ: ${formatOrderDate(input.createdAtIso)}`, 7.5, CONTENT_WIDTH - 286);
+  const identityOrderLines = wrapText(font, `অর্ডার: ${sanitizeText(input.orderNo)}`, 8, 250);
+  const identityDateLines = wrapText(font, `তারিখ: ${formatOrderDate(input.createdAtIso)}`, 7.5, CONTENT_WIDTH - 360);
   const identityHeight = Math.max(22, Math.max(identityOrderLines.length * 10.8, identityDateLines.length * 10.125) + 8);
   const offset = senderHeight - 22 + identityHeight;
   const metaHeights = meta.map(([, value]) => Math.max(10.5, wrapText(font, sanitizeText(value), 7, 88).length * 7 * 1.35 + 2));
   const metaDepth = 38 + metaHeights.reduce((sum, value) => sum + value, 0);
-  const stickerHeight = Math.ceil(Math.max(156 + offset, recipientDepth + offset + 40, metaDepth + offset + 12));
+  // Reserve a generous bottom barcode strip (46pt) so the Code128 bars + caption never clip at the edge.
+  const barcodeBandReserve = 46;
+  const stickerHeight = Math.ceil(Math.max(166 + offset, recipientDepth + offset + barcodeBandReserve, metaDepth + offset + barcodeBandReserve));
   // Keep the entire detachable label on one physical sheet. Very large fields are
   // rejected rather than clipped or printed over the barcode.
   const maxStickerHeight = A4.height - 2 * M - 30 - 24 - 37;
@@ -1269,7 +1290,7 @@ function drawSticker(
     height: senderHeight,
     color: rgb(0.92, 0.96, 0.99),
   });
-  drawBanglaText(page, font, sanitizeText(input.branding.brandNameBn), {
+  drawBanglaText(page, font, sanitizeText(brandBn), {
     x: M + 8,
     y: top - 15,
     fontSize: 8,
@@ -1288,13 +1309,36 @@ function drawSticker(
   const identityY = top - senderHeight;
   page.drawRectangle({ x: M, y: identityY - identityHeight, width: CONTENT_WIDTH, height: identityHeight, color: rgb(0.97, 0.98, 0.99) });
   drawBanglaText(page, font, `অর্ডার: ${sanitizeText(input.orderNo)}`, {
-    x: M + 8, y: identityY - 12, fontSize: 8, color: INK, maxWidth: 260,
+    x: M + 8, y: identityY - 12, fontSize: 8, color: INK, maxWidth: 245,
     onLine: (line) => observe?.('order', line),
   });
   drawBanglaText(page, font, `তারিখ: ${formatOrderDate(input.createdAtIso)}`, {
-    x: M + 278, y: identityY - 12, fontSize: 7.5, color: INK, maxWidth: CONTENT_WIDTH - 286,
+    x: M + 258, y: identityY - 12, fontSize: 7.5, color: INK, maxWidth: isFragile ? CONTENT_WIDTH - 368 : CONTENT_WIDTH - 266,
     onLine: (line) => observe?.('date', line),
   });
+  if (isFragile) {
+    const badgeW = 94;
+    const badgeH = 14;
+    const badgeX = A4.width - M - badgeW - 8;
+    const badgeY = identityY - identityHeight + (identityHeight - badgeH) / 2;
+    page.drawRectangle({
+      x: badgeX,
+      y: badgeY,
+      width: badgeW,
+      height: badgeH,
+      color: rgb(0.996, 0.925, 0.925),
+      borderColor: rgb(0.75, 0.14, 0.14),
+      borderWidth: 1,
+    });
+    page.drawText('FRAGILE / LIQUID', {
+      x: badgeX + 9,
+      y: badgeY + 4,
+      size: 6.8,
+      font: writer.latinBold,
+      color: rgb(0.68, 0.08, 0.08),
+    });
+    observe?.('fragile', 'FRAGILE / LIQUID');
+  }
 
   // Recipient block (left column)
   const leftX = M + 8;
@@ -1320,7 +1364,20 @@ function drawSticker(
     maxWidth: leftWidth,
     onLine: (line) => observe?.('phone', line),
   });
-  y = phoneDraw.lastBaselineY - 11;
+  y = phoneDraw.lastBaselineY;
+  if (altPhoneLine) {
+    y -= 10;
+    const altDraw = drawBanglaText(page, font, sanitizeText(altPhoneLine), {
+      x: leftX,
+      y,
+      fontSize: 8,
+      color: INK,
+      maxWidth: leftWidth,
+      onLine: (line) => observe?.('alternatePhone', line),
+    });
+    y = altDraw.lastBaselineY;
+  }
+  y -= 11;
   const streetFit = fitBanglaSize(font, sanitizeText(streetAddress), leftWidth, 8, 2, 8);
   const streetDraw = drawBanglaText(page, font, sanitizeText(streetAddress), {
     x: leftX,
@@ -1353,7 +1410,7 @@ function drawSticker(
     });
   }
 
-  // Meta rows (middle column)
+  // Meta rows (middle column) — zero raw internal status strings on courier sticker
   const metaX = M + 226;
   const metaWidth = 150;
   let metaY = top - 38 - offset;
@@ -1365,56 +1422,81 @@ function drawSticker(
     });
     metaY -= metaHeights[index]!;
   }
-  // COD box + QR (right column)
+
+  // Emphasized COD TO COLLECT box + public tracking QR (right column)
   const rightX = M + 384;
   const rightWidth = CONTENT_WIDTH - 392;
+  const hasCod = input.totals.codCollectablePoisha > 0;
+  const codBoxH = 52;
+  const codBoxY = top - 26 - offset - codBoxH;
   page.drawRectangle({
     x: rightX,
-    y: top - 72 - offset,
+    y: codBoxY,
     width: rightWidth,
-    height: 46,
-    color: COD_WASH,
-    borderColor: rgb(0.85, 0.47, 0.02),
-    borderWidth: 1,
+    height: codBoxH,
+    color: hasCod ? COD_WASH : EMERALD_BG,
+    borderColor: hasCod ? rgb(0.76, 0.38, 0.02) : EMERALD_INK,
+    borderWidth: 1.5,
   });
-  drawBanglaText(page, font, 'সিওডি (COD) আদায়যোগ্য', {
+  page.drawText('COD TO COLLECT', {
     x: rightX + 6,
-    y: top - 40 - offset,
-    fontSize: 6.8,
-    color: MUTED,
+    y: codBoxY + codBoxH - 11,
+    size: 6.5,
+    font: writer.latinBold,
+    color: hasCod ? AMBER_INK : EMERALD_INK,
   });
-  drawBanglaText(page, font, money(input.totals.codCollectablePoisha), {
+  drawBanglaText(page, font, hasCod ? 'আদায়যোগ্য নগদ (ক্যাশ)' : formatPaymentStatusBn('paid'), {
     x: rightX + 6,
-    y: top - 62 - offset,
-    fontSize: 12.5,
-    color: INK,
+    y: codBoxY + codBoxH - 21,
+    fontSize: 6.4,
+    color: hasCod ? AMBER_INK : EMERALD_INK,
+  });
+  const codAmountLabel = hasCod ? money(input.totals.codCollectablePoisha) : 'পরিশোধিত (PAID)';
+  drawBanglaText(page, font, codAmountLabel, {
+    x: rightX + 6,
+    y: codBoxY + 9,
+    fontSize: hasCod ? 14.5 : 10,
+    color: hasCod ? INK : EMERALD_INK,
+    maxWidth: rightWidth - 12,
+    onLine: (line) => observe?.('cod', line),
   });
   if (codes.qrPng) {
+    const qrTopY = codBoxY - 8;
     page.drawImage(codes.qrPng, {
       x: rightX + 4,
-      y: top - 120 - offset,
-      width: 42,
-      height: 42,
+      y: qrTopY - 40,
+      width: 40,
+      height: 40,
     });
     page.drawText('SCAN TO TRACK', {
-      x: rightX + 50,
-      y: top - 88 - offset,
+      x: rightX + 48,
+      y: qrTopY - 12,
       size: 5.5,
-      font: writer.latin,
+      font: writer.latinBold,
       color: MUTED,
     });
   }
 
-  // Bottom band: barcode + order number
+  // Bottom band: Code128 barcode with safe vertical clearance & quiet zone
+  const barcodeY = bottom + 15;
   if (codes.barcodePng) {
-    page.drawImage(codes.barcodePng, { x: M + 8, y: bottom + 8, width: 170, height: 24 });
-    page.drawText(stickerBarcodeValue(input.orderNo, input.courier.trackingCode).kind === 'tracking' ? 'TRACKING BARCODE' : 'ORDER BARCODE', {
-      x: M + 8, y: bottom + 2, size: 5, font: writer.latin, color: MUTED,
-    });
+    page.drawImage(codes.barcodePng, { x: M + 12, y: barcodeY, width: 170, height: 24 });
+    page.drawText(
+      stickerBarcodeValue(input.orderNo, input.courier.trackingCode).kind === 'tracking'
+        ? 'TRACKING BARCODE'
+        : 'ORDER BARCODE',
+      {
+        x: M + 12,
+        y: bottom + 6,
+        size: 5.2,
+        font: writer.latin,
+        color: MUTED,
+      },
+    );
   } else {
     page.drawText(sanitizeText(input.orderNo), {
-      x: M + 8,
-      y: bottom + 16,
+      x: M + 12,
+      y: bottom + 18,
       size: 12,
       font: writer.latinBold,
       color: INK,
@@ -1482,7 +1564,7 @@ export async function buildInvoicePage1Pdf(
   let logoImage: PDFImage | undefined;
   const font = await loadBanglaFont();
   const doc = await PDFDocument.create();
-  const safeTitle = sanitizeText(`${input.branding.brandNameBn} ইনভয়েস ${input.orderNo}`).slice(0, 120);
+  const safeTitle = sanitizeText(`${normalizeBrandNameBn(input.branding.brandNameBn)} ইনভয়েস ${input.orderNo}`).slice(0, 120);
   doc.setTitle(safeTitle);
   doc.setSubject('Customer invoice and courier sticker');
   doc.setCreator(`${sanitizeText(input.branding.brandNameEn)} print engine`);

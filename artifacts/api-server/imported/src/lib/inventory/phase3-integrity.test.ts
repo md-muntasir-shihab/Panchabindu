@@ -4,7 +4,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ActorSecurityContext } from '../../types/permissions';
-import { readPhase4BStore } from '../admin/phase4b-service';
+import { readPhase4BStore, writePhase4BStore } from '../admin/phase4b-service';
 import {
   createStorefrontOrder,
   submitManualBkashPayment,
@@ -373,6 +373,93 @@ describe('Phase 3 — Inventory, Multi-Vendor Order, State Machine & Consignment
     // Since Vendor 1 was already delivered and Vendor 2 is cancelled, all active groups are now delivered!
     assert.equal(cancel2.orthogonalState?.fulfillmentStatus, 'delivered');
     assert.equal(cancel2.orthogonalState?.orderStatus, 'delivered');
+  });
+
+  it('6.2b: deliver_group offsets prior EARNING_PENDING and never duplicates EARNING_LOCKED', () => {
+    const erp = readErpState();
+    const prod =
+      erp.products.find((p) => p.variants.some((v) => v.stockAvailable >= 1)) ??
+      erp.products[0]!;
+    const vr = prod.variants.find((v) => v.stockAvailable >= 1) ?? prod.variants[0]!;
+    const orderRes = createStorefrontOrder({
+      customerName: 'পেন্ডিং অফসেট টেস্ট',
+      customerPhone: '01722334455',
+      districtId: 47,
+      upazilaId: 365,
+      streetAddress: 'বাসা ১২, রোড ৪, ধানমন্ডি',
+      landmark: 'মসজিদের পাশে',
+      deliveryMethod: 'courier',
+      paymentMethod: 'cod',
+      customerNote: '',
+      internalStaffNote: '',
+      source: 'storefront',
+      idempotencyKey: `idem-pend-off-${Date.now()}`,
+      items: [{ productId: prod.productId, variantId: vr.variantId, quantity: 1 }],
+    });
+    assert.equal(orderRes.success, true);
+    const orderNo = orderRes.order!.orderNo;
+
+    const groups = buildAndPersistOrderFulfillmentGroups(orderNo);
+    const grp = groups[0]!;
+
+    // Simulate a courier-sync EARNING_PENDING entry written when the parcel was shipped
+    const p4bBefore = readPhase4BStore();
+    p4bBefore.vendorLedger.unshift({
+      id: `vled-pre-pend-${Date.now()}`,
+      vendorId: grp.vendorId,
+      vendorCode: grp.vendorCode,
+      orderNo,
+      orderItemId: grp.groupCode,
+      entryType: 'EARNING_PENDING',
+      escrowBucket: 'pending',
+      amountPoisha: grp.groupSupplierPayablePoisha,
+      deliveredAt: null,
+      maturesAt: null,
+      descriptionBn: 'শিপড পেন্ডিং আর্নিং',
+      recordedByUsername: 'system',
+      createdAt: new Date().toISOString(),
+    });
+    writePhase4BStore(p4bBefore);
+
+    assert.equal(
+      executeVendorFulfillmentGroupAction(packagingCtx, {
+        orderNo,
+        groupCode: grp.groupCode,
+        action: 'pack_group',
+      }).success,
+      true
+    );
+    assert.equal(
+      executeVendorFulfillmentGroupAction(packagingCtx, {
+        orderNo,
+        groupCode: grp.groupCode,
+        action: 'ship_group',
+        courierProvider: 'steadfast',
+        consignmentId: 'CN-PEND-OFF-1',
+        trackingCode: 'SF-PEND-OFF-1',
+      }).success,
+      true
+    );
+    assert.equal(
+      executeVendorFulfillmentGroupAction(packagingCtx, {
+        orderNo,
+        groupCode: grp.groupCode,
+        action: 'deliver_group',
+      }).success,
+      true
+    );
+
+    const rows = readPhase4BStore().vendorLedger.filter(
+      (e) => e.orderNo === orderNo && e.vendorId === grp.vendorId
+    );
+    const netPending = rows
+      .filter((e) => e.escrowBucket === 'pending')
+      .reduce((s, e) => s + e.amountPoisha, 0);
+    const netLocked = rows
+      .filter((e) => e.escrowBucket === 'locked')
+      .reduce((s, e) => s + e.amountPoisha, 0);
+    assert.equal(netPending, 0, 'prior EARNING_PENDING must be fully offset to 0 on deliver_group');
+    assert.equal(netLocked, grp.groupSupplierPayablePoisha, 'exact supplier payable must be locked once');
   });
 
   it('6.3 & 6.4: enforces 5-dimension Order State Machine rules, idempotency, cancellation policy, and 4-Way Return QC inspection', () => {

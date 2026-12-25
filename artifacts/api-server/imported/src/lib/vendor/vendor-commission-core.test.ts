@@ -444,3 +444,74 @@ test('admin view keeps the tenant key and rolls up per vendor', () => {
   const vendors = new Set(admin.entries.map((entry) => entry.vendorId));
   assert.deepEqual([...vendors].sort(), ['v1', 'v2']);
 });
+
+test('partial escrow unlock keeps stage locked until fully unlocked while exposing partial availablePoisha', () => {
+  const partialRows = [
+    {
+      id: 'vled-lock-p',
+      vendorId: 'v1',
+      orderNo: 'ORD-261105-0002',
+      entryType: 'EARNING_LOCKED',
+      escrowBucket: 'locked',
+      amountPoisha: 200_000,
+      createdAt: '2026-11-06T09:00:00.000Z',
+      deliveredAt: '2026-11-06T09:00:00.000Z',
+      maturesAt: '2026-11-13T09:00:00.000Z',
+    },
+    {
+      id: 'vle-mat-part-offset-vled-lock-p-1',
+      vendorId: 'v1',
+      orderNo: 'ORD-261105-0002',
+      entryType: 'MANUAL_ADJUSTMENT',
+      escrowBucket: 'locked',
+      amountPoisha: -50_000,
+      createdAt: '2026-11-08T09:00:00.000Z',
+    },
+    {
+      id: 'vle-mat-part-vled-lock-p-1',
+      vendorId: 'v1',
+      orderNo: 'ORD-261105-0002',
+      entryType: 'EARNING_MATURED',
+      escrowBucket: 'available',
+      amountPoisha: 50_000,
+      createdAt: '2026-11-08T09:00:00.000Z',
+      deliveredAt: '2026-11-06T09:00:00.000Z',
+      maturesAt: '2026-11-08T09:00:00.000Z',
+    },
+  ];
+  const mid = resolveOrderEscrowState(orders[1], partialRows);
+  assert.equal(mid.stage, 'locked');
+  assert.equal(mid.bucket, 'locked');
+  assert.equal(mid.availablePoisha, 50_000);
+  assert.equal(mid.maturesAt, '2026-11-13T09:00:00.000Z');
+  assert.equal(mid.maturedAt, '2026-11-08T09:00:00.000Z');
+
+  const fullRows = [
+    ...partialRows,
+    {
+      id: 'vle-mat-offset-vled-lock-p',
+      vendorId: 'v1',
+      orderNo: 'ORD-261105-0002',
+      entryType: 'MANUAL_ADJUSTMENT',
+      escrowBucket: 'locked',
+      amountPoisha: -150_000,
+      createdAt: '2026-11-13T09:05:00.000Z',
+    },
+    {
+      id: 'vle-mat-vled-lock-p',
+      vendorId: 'v1',
+      orderNo: 'ORD-261105-0002',
+      entryType: 'EARNING_MATURED',
+      escrowBucket: 'available',
+      amountPoisha: 150_000,
+      createdAt: '2026-11-13T09:05:00.000Z',
+      deliveredAt: '2026-11-06T09:00:00.000Z',
+      maturesAt: '2026-11-13T09:05:00.000Z',
+    },
+  ];
+  const done = resolveOrderEscrowState(orders[1], fullRows);
+  assert.equal(done.stage, 'available');
+  assert.equal(done.bucket, 'available');
+  assert.equal(done.availablePoisha, 200_000);
+});
+

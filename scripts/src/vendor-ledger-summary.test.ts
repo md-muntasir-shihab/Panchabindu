@@ -88,38 +88,57 @@ test('month window ends at the current month and is ordered oldest first', () =>
   assert.deepEqual(buildMonthWindow(1, now), ['2026-11']);
 });
 
-test('vendor money separates credits, transfers, paid payouts and requests', () => {
+test('vendor money separates credits, transfers, net earnings, paid payouts and requests', () => {
   const report = summarizeVendorLedger({ vendors, ledger, payouts, lots, monthCount: 3, now });
   const v1 = report.vendors.find((row) => row.vendorId === 'v1');
   assert.ok(v1);
-  // 60,000 + 40,000 + 60,000 credits; the -60,000 maturity offset is a debit.
+  // 60,000 + 40,000 + 60,000 raw credits; -60,000 maturity offset is a debit -> net earned is 100,000 (no double count).
   assert.equal(v1.creditedPoisha, 160_000);
   assert.equal(v1.debitedPoisha, 60_000);
   assert.equal(v1.netPoisha, 100_000);
+  assert.equal(v1.earnedPoisha, 100_000, 'bucket transfer must not double-count vendor earnings');
   assert.equal(v1.paidPoisha, 50_000);
   assert.equal(v1.requestedPoisha, 30_000, 'a request is not a payment');
-  assert.equal(v1.owedPoisha, 150_000, 'pending + locked + available from the balance');
+  assert.equal(v1.owedPoisha, 150_000, 'pending + locked + available + payoutHold from the balance');
   assert.equal(v1.lastPaidAt, '2026-11-15T10:00:00.000Z');
   assert.equal(v1.lastCreditAt, '2026-11-09T10:00:00.000Z');
   assert.equal(v1.months.find((m) => m.key === '2026-11')?.paidPoisha, 50_000);
+  assert.equal(v1.months.find((m) => m.key === '2026-11')?.earnedPoisha, 60_000);
+  assert.equal(v1.months.find((m) => m.key === '2026-10')?.earnedPoisha, 40_000);
   assert.equal(v1.months.find((m) => m.key === '2026-10')?.creditedPoisha, 40_000);
 });
 
-test('rejected payouts are neither paid nor pending', () => {
-  const report = summarizeVendorLedger({ vendors, ledger, payouts, lots, monthCount: 3, now });
+test('rejected payouts are neither paid nor pending, and paid payouts count gross requestedAmountPoisha', () => {
+  const report = summarizeVendorLedger({
+    vendors,
+    ledger,
+    payouts: [
+      ...payouts,
+      // Fee-deducted paid payout (gross 20,000, net 19,630) must clear 20,000 liability;
+      // requested payout with netPaidPoisha: 0 must still report requestedAmountPoisha.
+      { payoutId: 'p4', vendorId: 'v2', status: 'paid', requestedAmountPoisha: 20_000, netPaidPoisha: 19_630, resolvedAt: '2026-11-19T10:00:00.000Z' },
+      { payoutId: 'p5', vendorId: 'v2', status: 'requested', requestedAmountPoisha: 5_000, netPaidPoisha: 0, requestedAt: '2026-11-20T10:00:00.000Z' },
+    ],
+    lots,
+    monthCount: 3,
+    now,
+  });
   const v2 = report.vendors.find((row) => row.vendorId === 'v2');
   assert.ok(v2);
-  assert.equal(v2.paidPoisha, 0);
-  assert.equal(v2.requestedPoisha, 0);
+  assert.equal(v2.paidPoisha, 20_000, 'gross requestedAmountPoisha clears vendor liability even when fee is deducted');
+  assert.equal(v2.requestedPoisha, 5_000, 'netPaidPoisha: 0 must not hide requested payout amount');
+  assert.equal(v2.owedPoisha, 15_000, 'owedPoisha must include locked (10,000) + payoutHold (5,000)');
 });
 
 test('totals add every vendor and never lose a vendor with its own ledger', () => {
   const report = summarizeVendorLedger({ vendors, ledger, payouts, lots, monthCount: 3, now });
   assert.equal(report.totals.vendorCount, 2);
+  assert.equal(report.totals.earnedPoisha, 110_000);
   assert.equal(report.totals.creditedPoisha, 170_000);
   assert.equal(report.totals.paidPoisha, 50_000);
   assert.equal(report.totals.requestedPoisha, 30_000);
-  assert.equal(report.totals.owedPoisha, 160_000);
+  // v1 (150,000) + v2 (10,000 locked + 5,000 payoutHold) = 165,000
+  assert.equal(report.totals.owedPoisha, 165_000);
 
   const ghost = summarizeVendorLedger({
     vendors,
@@ -132,15 +151,17 @@ test('totals add every vendor and never lose a vendor with its own ledger', () =
   const orphan = ghost.vendors.find((row) => row.vendorId === 'v9');
   assert.ok(orphan, 'a ledger row for an unknown vendor must stay visible');
   assert.equal(orphan.creditedPoisha, 5_000);
+  assert.equal(orphan.earnedPoisha, 5_000);
 });
 
 test('a single vendor filter hides every other vendor everywhere', () => {
   const report = summarizeVendorLedger({ vendors, ledger, payouts, lots, monthCount: 3, now, vendorId: 'v2' });
   assert.deepEqual(report.vendors.map((row) => row.vendorId), ['v2']);
   assert.deepEqual(report.lots.map((row) => row.lotId), ['lot2']);
-  // v2 only: 10,000 credited and 10,000 (locked) owed; v1's 160,000 must not leak in.
+  // v2 only: 10,000 earned and 15,000 (10,000 locked + 5,000 payoutHold) owed; v1 must not leak in.
+  assert.equal(report.totals.earnedPoisha, 10_000);
   assert.equal(report.totals.creditedPoisha, 10_000);
-  assert.equal(report.totals.owedPoisha, 10_000);
+  assert.equal(report.totals.owedPoisha, 15_000);
 });
 
 test('supply rows distinguish received, partial, missing and rejected', () => {

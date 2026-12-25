@@ -4,7 +4,7 @@ import * as React from 'react';
 import { AlertTriangle, CheckCircle2, Clock, ExternalLink, Lock, Unlock } from 'lucide-react';
 import { Button } from '@/components/ui/primitives';
 import type { ImmutableVendorLedgerRecord } from '@/lib/admin/phase4b-service';
-import { tryParseNonNegativeTakaToPoisha } from '@/lib/admin/money-input';
+import { poishaToExactTakaString, tryParseNonNegativeTakaToPoisha } from '@/lib/admin/money-input';
 import { formatPoishaToBdt } from '@/lib/money';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 
@@ -491,7 +491,7 @@ export function VendorEscrowReleaseForm({
                     type="text"
                     inputMode="decimal"
                     className={inputCls}
-                    placeholder={t(`যেমন: 500 (সর্বোচ্চ ${(maxLockedPoisha / 100).toFixed(2)})`, `e.g. 500 (max ${(maxLockedPoisha / 100).toFixed(2)})`)}
+                    placeholder={t(`যেমন: 500 (সর্বোচ্চ ${poishaToExactTakaString(maxLockedPoisha)})`, `e.g. 500 (max ${poishaToExactTakaString(maxLockedPoisha)})`)}
                     value={customAmountTaka}
                     onChange={(e) => {
                       setCustomAmountTaka(e.target.value);

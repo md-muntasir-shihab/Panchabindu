@@ -67,8 +67,9 @@ export function parseTakaStringToPoisha(input: string): Poisha {
   const isNegative = normalized.startsWith('-');
   const clean = isNegative ? normalized.slice(1) : normalized;
   const parts = clean.split('.');
-  const takaPart = parts[0] ?? '';
+  const rawTakaPart = parts[0] ?? '';
   const fracPart = parts[1];
+  const takaPart = rawTakaPart === '' && fracPart !== undefined ? '0' : rawTakaPart;
   if (
     parts.length > 2 ||
     !/^\d+$/.test(takaPart) ||

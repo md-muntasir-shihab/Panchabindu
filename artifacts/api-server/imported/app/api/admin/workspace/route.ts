@@ -62,10 +62,19 @@ import {
   updatePrintDesignSettings,
   listCourierConfigs,
   getCourierConfig,
+  bulkUpsertDistrictDeliveryRates,
+  upsertCourierClaim,
   upsertCourierConfig,
   upsertDistrictDeliveryRateOverride,
   upsertManualCourierParcel,
 } from '@/src/lib/admin/phase4b-service';
+import {
+  autoBookOrderWithCourier,
+  getCourierProviderBySlugInternal,
+  getDefaultCourierProviderInternal,
+  listCourierProvidersPublic,
+  toCourierProviderPublicDTO,
+} from '@/src/lib/courier/courier-registry-service';
 import {
   addExpenseOrAdSpendEntry,
   computeFinancialMoneyMapAndPnl,
@@ -254,6 +263,7 @@ async function handleGET(req: NextRequest) {
     // Two-page PDF design + courier configuration: super admin only.
     printConfigV2: isSuperAdmin ? readPrintDesignSettings() : undefined,
     courierConfigs: isSuperAdmin ? listCourierConfigs() : [],
+    courierHubProviders: listCourierProvidersPublic(),
     // Company-wide courier and finance records remain Super Admin only.
     orderPackagingRecords: ctx && hasModulePermission(ctx, 'packaging', 'read') ? (p4b.orderPackagingRecords ?? []) : [],
     districtRates: isSuperAdmin ? getAllDistrictDeliveryRatesWithOverrides() : [],
@@ -432,14 +442,16 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
         'shipped',
         'out_for_delivery',
         'delivered',
+        'partial_delivered',
         'return_initiated',
         'returned',
         'cancelled',
       ])
       .optional(),
     courierProvider: z
-      .enum(['pathao', 'steadfast', 'redx', 'bd_post', 'manual'])
+      .enum(['pathao', 'steadfast', 'redx', 'carrybee', 'paperfly', 'ecourier', 'bd_post', 'manual'])
       .optional(),
+    courierSlug: z.string().trim().max(49).optional(),
     callStatus: z
       .enum([
         'pending',
@@ -526,6 +538,10 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
       'manual',
       'steadfast',
       'pathao',
+      'redx',
+      'carrybee',
+      'paperfly',
+      'ecourier',
       'bd_post',
     ]),
     customCourierName: z.string().trim().max(120).nullable().optional(),
@@ -586,6 +602,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     orderNo: z.string().min(1),
     eventKey: z.enum([
       'ORDER_CONFIRMED',
+      'ADVANCE_REMINDER',
       'ORDER_PACKED',
       'ORDER_SHIPPED',
       'OUT_FOR_DELIVERY',
@@ -595,8 +612,8 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
       'PAYOUT_APPROVED_PAID',
     ]),
     channel: z.enum(['wa_me', 'sms_app', 'copy_clipboard']),
-    recipientPhone: z.string().min(11),
-    messageText: z.string().min(1),
+    recipientPhone: z.string().min(10).max(24),
+    messageText: z.string().min(1).max(2000),
   }),
   z.object({
     operation: z.literal('create_user'),
@@ -822,6 +839,15 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     extraPerKgPoisha: z.number().int().min(0),
     bdPostPerKgPoisha: z.number().int().min(0),
     isFreeDeliveryDistrict: z.boolean(),
+  }),
+  z.object({
+    operation: z.literal('bulk_upsert_district_rates'),
+    districtIds: z.array(z.number().int().min(1).max(64)).min(1).max(64),
+    resetToDefaults: z.boolean().optional(),
+    base1KgPoisha: z.number().int().min(0).optional(),
+    extraPerKgPoisha: z.number().int().min(0).optional(),
+    bdPostPerKgPoisha: z.number().int().min(0).optional(),
+    isFreeDeliveryDistrict: z.boolean().optional(),
   }),
   z.object({
     operation: z.literal('create_pickup_batch'),
@@ -1053,6 +1079,8 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
       whatsappNumber: z.string().optional(),
       bkashManualNumber: z.string().optional(),
       freeDeliveryThresholdPoisha: z.number().int().min(0).optional(),
+      globalFreeDelivery: z.boolean().optional(),
+      bdPostDefaultPerKgPoisha: z.number().int().min(0).optional(),
       mandatoryAdvanceThresholdPoisha: z.number().int().min(0).optional(),
       globalEscrowHoldDays: z.number().int().min(1).max(30).optional(),
       minPayoutRequestPoisha: z.number().int().min(100).optional(),
@@ -1416,7 +1444,16 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     parcelId: z.string().trim().max(80).optional(),
     isStandalone: z.boolean(),
     orderNo: z.string().trim().max(80).nullable().optional(),
-    courierProvider: z.enum(['pathao', 'steadfast', 'bd_post', 'manual']),
+    courierProvider: z.enum([
+      'pathao',
+      'steadfast',
+      'bd_post',
+      'manual',
+      'redx',
+      'carrybee',
+      'paperfly',
+      'ecourier',
+    ]),
     deliveryMethodBn: z.string().trim().min(2).max(120),
     consignmentId: z.string().trim().max(80).optional(),
     trackingCode: z.string().trim().max(80).optional(),
@@ -1452,7 +1489,16 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     isStandalone: z.boolean(),
     parcelId: z.string().trim().max(80).nullable().optional(),
     orderNo: z.string().trim().max(80).nullable().optional(),
-    courierProvider: z.enum(['pathao', 'steadfast', 'bd_post', 'manual']),
+    courierProvider: z.enum([
+      'pathao',
+      'steadfast',
+      'bd_post',
+      'manual',
+      'redx',
+      'carrybee',
+      'paperfly',
+      'ecourier',
+    ]),
     consignmentId: z.string().trim().max(80).optional(),
     settlementRef: z.string().trim().min(2).max(100),
     paymentChannelBn: z.string().trim().min(2).max(100),
@@ -1472,6 +1518,40 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
       .nullable()
       .optional(),
     noteBn: z.string().trim().max(600).optional(),
+  }),
+  z.object({
+    operation: z.literal('upsert_courier_claim'),
+    claimId: z.string().trim().max(80).optional(),
+    courierProvider: z.enum([
+      'pathao',
+      'steadfast',
+      'bd_post',
+      'manual',
+      'redx',
+      'carrybee',
+      'paperfly',
+      'ecourier',
+    ]),
+    orderNo: z.string().trim().max(80).nullable().optional(),
+    parcelId: z.string().trim().max(80).nullable().optional(),
+    consignmentId: z.string().trim().max(80).optional(),
+    claimCategory: z
+      .enum(['short_payment', 'overcharge', 'damaged', 'lost', 'rto_dispute', 'other'])
+      .optional(),
+    claimAmountPoisha: z.number().int().min(1).max(100_000_000),
+    resolvedAmountPoisha: z.number().int().min(0).max(100_000_000).optional(),
+    reasonBn: z.string().trim().min(3).max(600),
+    resolutionNoteBn: z.string().trim().max(600).optional(),
+    proofUrl: z
+      .string()
+      .trim()
+      .max(500)
+      .refine(
+        (v) => !v || v.startsWith('https://') || v.startsWith('http://') || v.startsWith('/'),
+        'প্রুফ লিংক অবশ্যই https://, http:// অথবা / হতে হবে।'
+      )
+      .optional(),
+    status: z.enum(['open', 'under_review', 'settled', 'rejected']).optional(),
   }),
   z.object({
     operation: z.literal('record_manual_vendor_ledger'),
@@ -1590,7 +1670,9 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
   }),
   z.object({
     operation: z.literal('preview_courier_bulk_csv'),
-    format: z.enum(['pathao', 'steadfast', 'bd_post']).optional(),
+    format: z
+      .enum(['pathao', 'steadfast', 'bd_post', 'redx', 'carrybee', 'paperfly', 'ecourier', 'generic'])
+      .optional(),
     fromDate: z.string().trim().max(32).optional(),
     toDate: z.string().trim().max(32).optional(),
     statuses: z
@@ -1609,7 +1691,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
       )
       .optional(),
     courierFilter: z
-      .enum(['all', 'pathao', 'steadfast', 'bd_post', 'manual'])
+      .enum(['all', 'pathao', 'steadfast', 'bd_post', 'manual', 'redx', 'carrybee', 'paperfly', 'ecourier'])
       .optional(),
     storeNameOverride: z.string().trim().max(100).optional(),
     forceIncludeFlagged: z.boolean().optional(),
@@ -1822,7 +1904,11 @@ async function handlePOST(req: NextRequest) {
       return NextResponse.json({ success: false, errorBn: 'এই অ্যাকশনের অনুমতি নেই।' }, { status: 403 });
     }
     if (('provider' in payload && ['nagad', 'rocket'].includes(String(payload.provider))) ||
-        ('courierProvider' in payload && payload.courierProvider === 'redx') ||
+        ('courierProvider' in payload &&
+          payload.courierProvider === 'redx' &&
+          payload.operation !== 'upsert_manual_courier_parcel' &&
+          payload.operation !== 'record_manual_courier_remittance' &&
+          !getCourierProviderBySlugInternal('redx')?.isActive) ||
         ('paymentMethod' in payload && !['cod', 'bkash_manual'].includes(String(payload.paymentMethod))) ||
         (payload.operation === 'create_smart_order' &&
           !['cod', 'bkash_manual'].includes(String(payload.orderInput.paymentMethod)))) {
@@ -1850,6 +1936,72 @@ async function handlePOST(req: NextRequest) {
     }
 
     if (payload.operation === 'order_grid_action') {
+      // Auto-Booking Trigger: when marking orders "Out for Delivery" without an existing consignment/tracking code,
+      // book via the assigned (or default) active API courier if auto-book is enabled and credentials are configured.
+      if (payload.actionType === 'update_status' && payload.newStatus === 'out_for_delivery') {
+        const erpSnapshot = readErpState();
+        const autoBookResults: Array<{ orderNo: string; ok: boolean; messageBn: string }> = [];
+        const remainingOrderNos: string[] = [];
+
+        for (const reqOrderNo of payload.orderNos) {
+          const ord = erpSnapshot.orders.find(
+            (o) => o.orderNo.toUpperCase() === reqOrderNo.trim().toUpperCase()
+          );
+          if (!ord || ord.consignmentId?.trim() || ord.trackingCode?.trim()) {
+            remainingOrderNos.push(reqOrderNo);
+            continue;
+          }
+          const slug = (
+            payload.courierSlug ||
+            ord.courierSlug ||
+            (ord.courierProvider && ord.courierProvider !== 'manual' ? ord.courierProvider : '') ||
+            getDefaultCourierProviderInternal().slug
+          )
+            .trim()
+            .toLowerCase();
+          const provider = getCourierProviderBySlugInternal(slug);
+          const publicProvider = provider ? toCourierProviderPublicDTO(provider) : null;
+
+          if (
+            provider &&
+            publicProvider &&
+            provider.mode === 'api' &&
+            provider.isActive &&
+            provider.settings.autoBookOnOutForDelivery &&
+            publicProvider.hasCredentials
+          ) {
+            const booked = await autoBookOrderWithCourier(ctx, ord.orderNo, {
+              courierSlug: provider.slug,
+              advanceToOutForDelivery: true,
+            });
+            autoBookResults.push({
+              orderNo: ord.orderNo,
+              ok: booked.success,
+              messageBn: booked.success ? booked.messageBn : booked.errorBn || booked.messageBn,
+            });
+          } else {
+            remainingOrderNos.push(reqOrderNo);
+          }
+        }
+
+        if (autoBookResults.length > 0) {
+          const gridRes =
+            remainingOrderNos.length > 0
+              ? executeOrderGridAction(ctx, { ...payload, orderNos: remainingOrderNos })
+              : { success: true, results: [] as Array<{ orderNo: string; ok: boolean; messageBn: string }> };
+          const combinedResults = [...autoBookResults, ...(gridRes.results ?? [])];
+          const allOk = combinedResults.every((r) => r.ok);
+          return NextResponse.json(
+            {
+              success: allOk,
+              results: combinedResults,
+              errorBn: allOk ? undefined : combinedResults.find((r) => !r.ok)?.messageBn,
+            },
+            { status: allOk ? 200 : 400 }
+          );
+        }
+      }
+
       const res = executeOrderGridAction(ctx, payload);
       if (payload.actionType === 'update_status' && payload.newStatus === 'delivered') {
         autoPromoteEligibleEscrowSafe({ trigger: 'order_delivered' });
@@ -1894,16 +2046,22 @@ async function handlePOST(req: NextRequest) {
       const adminStore = readAdminStore();
       const channelLabel: 'wa.me (Free)' | 'sms: (Free)' =
         payload.channel === 'sms_app' ? 'sms: (Free)' : 'wa.me (Free)';
+      // Redact bearer tracking tokens before saving to message history.
+      const redactedMessage = payload.messageText.replace(
+        /https:\/\/[^\s]+\/order-tracking\/[^\s]+/g,
+        '[tracking link redacted]'
+      );
 
       const logRecord: MessageDispatchLogRecord = {
         id: `msg-${Date.now()}-${cryptoRandomInt(100, 999)}`,
-        orderNo: payload.orderNo,
+        orderNo: payload.orderNo.trim().slice(0, 64),
         eventKey: payload.eventKey,
         channel: channelLabel,
-        recipientPhone: payload.recipientPhone,
-        renderedMessage: payload.messageText,
+        recipientPhone: payload.recipientPhone.trim(),
+        renderedMessage: redactedMessage,
         deepLinkUrl: '',
-        status: 'sent',
+        // Opening WhatsApp / SMS app or copying is a handoff, not proof of delivery.
+        status: 'ready_deep_link',
         createdAt: new Date().toISOString(),
       };
 
@@ -1916,11 +2074,11 @@ async function handlePOST(req: NextRequest) {
         actorRole: ctx.roleSlug,
         actionCode: 'CUSTOMER_MESSAGE_DISPATCHED',
         targetType: 'order',
-        targetId: payload.orderNo,
-        summaryBn: `${ctx.username} কর্তৃক ${payload.orderNo} অর্ডারের গ্রাহককে ${channelLabel}-এর মাধ্যমে মেসেজ পাঠানো হয়েছে।`,
+        targetId: logRecord.orderNo,
+        summaryBn: `${ctx.username} কর্তৃক ${logRecord.orderNo} অর্ডারের গ্রাহককে ${channelLabel}-এ মেসেজ হ্যান্ডঅফ রেকর্ড করা হয়েছে (${payload.channel})।`,
         metadata: {
           channel: payload.channel,
-          phone: payload.recipientPhone,
+          phone: logRecord.recipientPhone,
           eventKey: payload.eventKey,
         },
       });
@@ -2049,6 +2207,11 @@ async function handlePOST(req: NextRequest) {
 
     if (payload.operation === 'upsert_district_rate') {
       const res = upsertDistrictDeliveryRateOverride(ctx, payload);
+      return NextResponse.json(res, { status: res.success ? 200 : 400 });
+    }
+
+    if (payload.operation === 'bulk_upsert_district_rates') {
+      const res = bulkUpsertDistrictDeliveryRates(ctx, payload);
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }
 
@@ -2813,6 +2976,17 @@ async function handlePOST(req: NextRequest) {
           courierAccountsSummary: res.success ? computeManualCourierAccountsSummary() : undefined,
         },
         { status: res.success ? 201 : 400 }
+      );
+    }
+
+    if (payload.operation === 'upsert_courier_claim') {
+      const res = upsertCourierClaim(ctx, payload);
+      return NextResponse.json(
+        {
+          ...res,
+          courierAccountsSummary: res.success ? computeManualCourierAccountsSummary() : undefined,
+        },
+        { status: res.success ? 200 : 400 }
       );
     }
 

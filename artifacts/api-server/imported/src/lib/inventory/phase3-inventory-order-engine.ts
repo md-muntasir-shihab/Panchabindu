@@ -1387,29 +1387,62 @@ export function executeVendorFulfillmentGroupAction(
       }
     }
 
-    // Credit ONLY this vendor's Locked Escrow bucket with hold-days maturity
-    const vendorProfile = p4b.vendors.find((v) => v.vendorId === group.vendorId);
-    const holdDays =
-      vendorProfile?.escrowHoldDaysOverride ??
-      erp.siteSettings.globalEscrowHoldDays ??
-      7;
-    const maturesAt = calculateMaturityTimestamp(nowIso, holdDays);
+    // Credit ONLY this vendor's Locked Escrow bucket with hold-days maturity,
+    // offsetting any prior EARNING_PENDING and guarding against duplicate locked credits.
+    const existingVendorOrderEntries = p4b.vendorLedger.filter(
+      (e) => e.vendorId === group.vendorId && e.orderNo === ord.orderNo
+    );
+    const alreadyLockedOrMatured = existingVendorOrderEntries.some(
+      (e) =>
+        (e.entryType === 'EARNING_LOCKED' || e.entryType === 'EARNING_MATURED') &&
+        e.amountPoisha > 0
+    );
+    if (!alreadyLockedOrMatured) {
+      const netPending = existingVendorOrderEntries
+        .filter((e) => e.escrowBucket === 'pending')
+        .reduce((sum, e) => sum + e.amountPoisha, 0);
+      const pendingOffsetPoisha = Math.min(netPending, group.groupSupplierPayablePoisha);
+      if (pendingOffsetPoisha > 0) {
+        p4b.vendorLedger.unshift({
+          id: `vled-vfg-prel-${group.groupCode}-${Date.now()}`,
+          vendorId: group.vendorId,
+          vendorCode: group.vendorCode,
+          orderNo: ord.orderNo,
+          orderItemId: group.groupCode,
+          entryType: 'EARNING_PENDING',
+          escrowBucket: 'pending',
+          amountPoisha: -pendingOffsetPoisha,
+          deliveredAt: null,
+          maturesAt: null,
+          descriptionBn: `ভেন্ডর ফুলফিলমেন্ট গ্রুপ (${group.groupCode}) ডেলিভারড — Pending থেকে Locked এসক্রোতে স্থানান্তর।`,
+          recordedByUsername: ctx.username,
+          createdAt: nowIso,
+        });
+      }
 
-    p4b.vendorLedger.unshift({
-      id: `vled-vfg-${group.groupCode}-${Date.now()}`,
-      vendorId: group.vendorId,
-      vendorCode: group.vendorCode,
-      orderNo: ord.orderNo,
-      orderItemId: group.groupCode,
-      entryType: 'EARNING_LOCKED',
-      escrowBucket: 'locked',
-      amountPoisha: group.groupSupplierPayablePoisha,
-      deliveredAt: nowIso,
-      maturesAt,
-      descriptionBn: `ভেন্ডর ফুলফিলমেন্ট গ্রুপ (${group.groupCode}) ডেলিভারি সম্পন্ন — ${holdDays} দিনের হোল্ড পিরিয়ডে লকড এসক্রো।`,
-      recordedByUsername: ctx.username,
-      createdAt: nowIso,
-    });
+      const vendorProfile = p4b.vendors.find((v) => v.vendorId === group.vendorId);
+      const holdDays =
+        vendorProfile?.escrowHoldDaysOverride ??
+        erp.siteSettings.globalEscrowHoldDays ??
+        7;
+      const maturesAt = calculateMaturityTimestamp(nowIso, holdDays);
+
+      p4b.vendorLedger.unshift({
+        id: `vled-vfg-${group.groupCode}-${Date.now()}`,
+        vendorId: group.vendorId,
+        vendorCode: group.vendorCode,
+        orderNo: ord.orderNo,
+        orderItemId: group.groupCode,
+        entryType: 'EARNING_LOCKED',
+        escrowBucket: 'locked',
+        amountPoisha: group.groupSupplierPayablePoisha,
+        deliveredAt: nowIso,
+        maturesAt,
+        descriptionBn: `ভেন্ডর ফুলফিলমেন্ট গ্রুপ (${group.groupCode}) ডেলিভারি সম্পন্ন — ${holdDays} দিনের হোল্ড পিরিয়ডে লকড এসক্রো।`,
+        recordedByUsername: ctx.username,
+        createdAt: nowIso,
+      });
+    }
   } else if (input.action === 'cancel_group') {
     if (
       group.fulfillmentStatus === 'shipped' ||

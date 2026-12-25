@@ -3,6 +3,15 @@ import type { CustomerInvoiceOnlyInput } from './customer-invoice-pdf';
 import type { InvoicePage1Input } from './invoice-page1';
 import type { InternalReportLine, InternalReportPage2Input } from './internal-report-page2';
 import type { PdfDesignSettings } from './design';
+import {
+  formatBdPostServiceLabel,
+  formatCourierProviderBn,
+  formatOrderStatusBn,
+  formatPaymentMethodBn,
+  formatPaymentStatusBn,
+  isFragileOrLiquidItems,
+  normalizeBrandNameBn,
+} from './labels';
 
 /**
  * Maps the role-safe print DTOs produced by `generateOrderPrintSlips` onto the renderers.
@@ -20,40 +29,12 @@ export class Page2RequiresSuperAdminError extends Error {
   }
 }
 
-const PROVIDER_LABELS_BN: Record<string, string> = {
-  pathao: 'পাঠাও',
-  steadfast: 'স্টেডফাস্ট',
-  bd_post: 'বাংলাদেশ পোস্ট',
-  redx: 'রেডএক্স',
-  manual: 'ম্যানুয়াল কুরিয়ার',
-};
-
-const PAYMENT_METHOD_LABELS_BN: Record<string, string> = {
-  cod: 'ক্যাশ অন ডেলিভারি',
-  bkash_manual: 'বিকাশ (ম্যানুয়াল)',
-  nagak_manual: 'নগদ (ম্যানুয়াল)',
-  nagad_manual: 'নগদ (ম্যানুয়াল)',
-  rocket_manual: 'রকেট (ম্যানুয়াল)',
-  manual: 'ম্যানুয়াল পেমেন্ট',
-  bank: 'ব্যাংক ট্রান্সফার',
-  card: 'কার্ড',
-};
-
-const PAYMENT_STATUS_LABELS_BN: Record<string, string> = {
-  paid: 'পরিশোধিত',
-  partial: 'আংশিক পরিশোধিত',
-  unpaid: 'বাকি',
-  pending: 'অপেক্ষমাণ',
-  refunded: 'ফেরত দেওয়া হয়েছে',
-  failed: 'ব্যর্থ',
-};
-
 function paymentMethodBn(value: string | undefined): string {
-  return PAYMENT_METHOD_LABELS_BN[value ?? ''] ?? (value || '—');
+  return formatPaymentMethodBn(value);
 }
 
 function paymentStatusBn(value: string | undefined): string {
-  return PAYMENT_STATUS_LABELS_BN[value ?? ''] ?? (value || '—');
+  return formatPaymentStatusBn(value);
 }
 
 export function courierProviderLabelBn(
@@ -62,7 +43,7 @@ export function courierProviderLabelBn(
 ): string {
   const configured = provider ? config?.courier?.[provider]?.labelBn : undefined;
   if (configured && configured.trim()) return configured.trim();
-  return PROVIDER_LABELS_BN[provider ?? ''] ?? (provider || '—');
+  return formatCourierProviderBn(provider);
 }
 
 export interface Page1MapOptions {
@@ -87,9 +68,9 @@ export function mapSlipToPage1Input(
     orderNo: slip.orderNo,
     ...(slip.invoiceNo ? { invoiceNo: slip.invoiceNo } : {}),
     createdAtIso: slip.createdAt,
-    orderStatusBn: slip.orderStatusBn,
+    orderStatusBn: slip.orderStatusBn ? formatOrderStatusBn(slip.orderStatusBn) : undefined,
     branding: {
-      brandNameBn: slip.senderBrandNameBn,
+      brandNameBn: normalizeBrandNameBn(slip.senderBrandNameBn),
       brandNameEn: slip.senderBrandNameEn,
       supportPhone: slip.senderSupportPhone,
       ...(options.supportEmail ? { supportEmail: options.supportEmail } : {}),
@@ -163,11 +144,16 @@ export function mapSlipToPage1Input(
       trackingUrlTemplate: options.courierConfig?.courier?.[slip.courierProvider]?.trackingUrlTemplate,
       trustedTrackingOrigin: options.trustedTrackingOrigin,
       totalWeightGrams: slip.totalWeightGrams ?? 0,
-      bdPostServiceType: slip.bdPostServiceType,
-      serviceTypeBn: slip.courierServiceTypeBn,
-      parcelTypeBn: slip.parcelTypeBn,
+      bdPostServiceType: slip.bdPostServiceType ? formatBdPostServiceLabel(slip.bdPostServiceType, 'en') : undefined,
+      serviceTypeBn: slip.courierServiceTypeBn
+        ? formatBdPostServiceLabel(slip.courierServiceTypeBn, 'en')
+        : undefined,
+      parcelTypeBn: slip.parcelTypeBn
+        ? formatBdPostServiceLabel(slip.parcelTypeBn, 'en')
+        : undefined,
       declaredValuePoisha: slip.bdPostDeclaredValuePoisha,
     },
+    isFragileOrLiquid: slip.isFragileOrLiquid ?? isFragileOrLiquidItems(slip.items),
     policies: {
       returnPolicyBn: slip.returnPolicyBn ?? options.policies?.returnPolicyBn,
       supportInfoBn: slip.supportInfoBn ?? options.policies?.supportInfoBn,
@@ -198,9 +184,9 @@ export function mapSlipToCustomerInvoiceInput(
     orderNo: slip.orderNo,
     ...(slip.invoiceNo ? { invoiceNo: slip.invoiceNo } : {}),
     createdAtIso: slip.createdAt,
-    orderStatusBn: slip.orderStatusBn,
+    orderStatusBn: slip.orderStatusBn ? formatOrderStatusBn(slip.orderStatusBn) : undefined,
     branding: {
-      brandNameBn: slip.senderBrandNameBn,
+      brandNameBn: normalizeBrandNameBn(slip.senderBrandNameBn),
       brandNameEn: slip.senderBrandNameEn,
       supportPhone: slip.senderSupportPhone,
       supportEmail: options.supportEmail,
@@ -434,11 +420,18 @@ export function mapSlipToPage2Input(
             estimatedVatOnMarginPoisha: a.estimatedVatOnMarginPoisha,
             netPlatformRetainedProfitPoisha: a.netPlatformRetainedProfitPoisha,
             actualNetProfitPoisha: a.actualNetProfitPoisha,
+            discountBorneBy: a.discountBorneBy,
+            estimatedCodFeePoisha: a.estimatedCodFeePoisha,
+            codFeeBp: a.codFeeBp,
+            estimatedMfsFeePoisha: a.estimatedMfsFeePoisha,
+            mfsFeeBp: a.mfsFeeBp,
+            totalEstimatedExpensesPoisha: a.totalEstimatedExpensesPoisha,
+            netCashReconciliationPoisha: a.netCashReconciliationPoisha,
             vendorSplitBreakdown: a.vendorSplitBreakdown,
           },
         }
       : {}),
     lines,
-    branding: { brandNameBn: options.brandNameBn ?? '' },
+    branding: { brandNameBn: normalizeBrandNameBn(options.brandNameBn) },
   };
 }

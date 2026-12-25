@@ -24,6 +24,10 @@ import {
   updateOwnSecurity,
 } from '@/src/lib/admin/phase4a-service';
 import {
+  appendImmutableAuditLog,
+  writeAdminStore,
+} from '@/src/lib/admin/admin-store';
+import {
   ADMIN_SESSION_COOKIE_NAME,
   assertJsonBodySize,
   buildSessionCookieHeader,
@@ -32,12 +36,22 @@ import {
   ADMIN_SESSION_TTL_MS,
   extractAdminSessionTokenFromRequest,
   getClientIpFromRequest,
+  hashPassword,
   isAuthBypassEnabled,
   normalizeTotpInput,
   revokeAdminSession,
   verifyOriginAndCsrf,
   verifyAdminSessionToken,
 } from '@/src/lib/security/crypto-session';
+
+function isIsolatedOfflinePreview(): boolean {
+  return (
+    process.env.NODE_ENV !== 'production' &&
+    process.env.PANCHABINDU_ISOLATED_PREVIEW === '1' &&
+    process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH === '1' &&
+    !hasDurableRuntimeContext()
+  );
+}
 
 const authActionSchema = z.discriminatedUnion('action', [
   z.object({
@@ -73,6 +87,10 @@ const authActionSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('sandbox_totp_preview'),
     username: z.string().trim().min(2).max(64),
+  }),
+  z.object({
+    action: z.literal('preview_setup_admin'),
+    password: z.string().min(8).max(128),
   }),
 ]);
 
@@ -129,6 +147,86 @@ async function handlePOST(req: NextRequest) {
         { success: false, errorBn: 'TOTP প্রিভিউ নিষ্ক্রিয়। অথেনটিকেটর অ্যাপ ব্যবহার করুন।' },
         { status: 403 }
       );
+    }
+
+    if (data.action === 'preview_setup_admin') {
+      if (!isIsolatedOfflinePreview()) {
+        return NextResponse.json(
+          { success: false, errorBn: 'এই অ্যাকশন শুধু আইসোলেটেড ডেমো প্রিভিউতেই অনুমোদিত।' },
+          { status: 403 }
+        );
+      }
+      const adminStore = readAdminStore();
+      if (adminStore.previewAdminClaimedAt) {
+        return NextResponse.json(
+          { success: false, errorBn: 'প্রিভিউ অ্যাডমিন পাসওয়ার্ড ইতিমধ্যে সেট করা হয়েছে। লগইন ফর্ম ব্যবহার করুন।' },
+          { status: 409 }
+        );
+      }
+      const expectedUser = (process.env.PANCHABINDU_SANDBOX_ADMIN_USERNAME?.trim() || 'preview_admin').toLowerCase();
+      const targetUser =
+        adminStore.users.find((u) => u.username.toLowerCase() === expectedUser && u.isActive) ??
+        adminStore.users.find((u) => u.roleSlug === 'super_admin' && u.isActive);
+      if (!targetUser) {
+        return NextResponse.json(
+          { success: false, errorBn: 'ডেমো অ্যাডমিন অ্যাকাউন্ট পাওয়া যায়নি।' },
+          { status: 404 }
+        );
+      }
+      const nowIso = new Date().toISOString();
+      targetUser.passwordHash = hashPassword(data.password);
+      targetUser.mustChangePassword = false;
+      targetUser.failedLoginAttempts = 0;
+      targetUser.lockedUntilIso = null;
+      targetUser.lastLoginAt = nowIso;
+      adminStore.previewAdminClaimedAt = nowIso;
+      appendImmutableAuditLog(adminStore, {
+        actorUserId: targetUser.userId,
+        actorUsername: targetUser.username,
+        actorRole: targetUser.roleSlug,
+        actionCode: 'PREVIEW_ADMIN_PASSWORD_CLAIMED',
+        targetType: 'user',
+        targetId: targetUser.userId,
+        summaryBn: 'আইসোলেটেড ডেমো প্রিভিউ অ্যাডমিন পাসওয়ার্ড সেট করে প্রবেশ সম্পন্ন।',
+        metadata: { isolatedPreview: true },
+      });
+      writeAdminStore(adminStore);
+
+      const session = createAdminSession({
+        userId: targetUser.userId,
+        username: targetUser.username,
+        roleSlug: targetUser.roleSlug,
+        userAgent: req.headers.get('user-agent') ?? 'unknown',
+        ip: clientIp,
+      });
+      const res = NextResponse.json({
+        success: true,
+        requiresFirstLoginGate: false,
+        csrfToken: session.csrfToken,
+        user: {
+          userId: targetUser.userId,
+          username: targetUser.username,
+          displayNameBn: targetUser.displayNameBn,
+          displayNameEn: targetUser.displayNameEn,
+          email: targetUser.email ?? null,
+          phone: targetUser.phone ?? null,
+          roleSlug: targetUser.roleSlug,
+          require2fa: targetUser.require2fa,
+          totpEnrolled: targetUser.totpEnrolled,
+          mustChangePassword: false,
+          maxDiscountBp: targetUser.maxDiscountBp,
+          maskCustomerPiiForVendor: targetUser.maskCustomerPiiForVendor,
+          isActive: targetUser.isActive,
+          lastLoginAt: targetUser.lastLoginAt,
+          createdAt: targetUser.createdAt,
+        },
+      });
+      res.headers.append(
+        'set-cookie',
+        buildSessionCookieHeader(ADMIN_SESSION_COOKIE_NAME, session.token, Math.floor(ADMIN_SESSION_TTL_MS / 1000), req)
+      );
+      res.headers.append('set-cookie', buildSessionCookieHeader('bg_admin_session_uid', '', 0, req));
+      return res;
     }
 
     if (process.env.NODE_ENV === 'production' && !hasDurableRuntimeContext()) {
@@ -375,12 +473,15 @@ async function handleGET(req: NextRequest) {
       };
     }
   }
+  const previewSetupAvailable =
+    isIsolatedOfflinePreview() && !readAdminStore().previewAdminClaimedAt;
   return NextResponse.json({
     // Optional code field remains available even in local sandboxes if a user enables MFA.
     twoFactorLoginEnabled: true,
     defaultAdminUsername: localSandbox
       ? process.env.PANCHABINDU_SANDBOX_ADMIN_USERNAME?.trim() || 'admin'
       : 'admin',
+    previewSetupAvailable,
     authenticated: Boolean(session && session.purpose !== 'enrollment'),
     csrfToken: session && session.purpose !== 'enrollment' ? session.csrfToken : undefined,
     isBypassSession: Boolean(

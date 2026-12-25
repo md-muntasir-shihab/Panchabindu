@@ -140,6 +140,7 @@ export interface CustomerSafeSlipPartDTO {
   refundAmountPoisha?: Poisha;
   courierDeductionPoisha?: Poisha;
   netPaidPoisha?: Poisha;
+  isFragileOrLiquid?: boolean;
   items: Array<{
     productNameBn: string;
     variantTitleBn: string;
@@ -173,6 +174,15 @@ export interface InternalSlipPart3AccountingSummaryDTO {
   additionalChargePoisha?: Poisha;
   actualCourierCostPoisha?: Poisha | null;
   actualNetProfitPoisha?: Poisha | null;
+  productDiscountPoisha?: Poisha;
+  couponDiscountPoisha?: Poisha;
+  discountBorneBy?: 'company' | 'vendor';
+  estimatedCodFeePoisha?: Poisha;
+  codFeeBp?: number;
+  estimatedMfsFeePoisha?: Poisha;
+  mfsFeeBp?: number;
+  totalEstimatedExpensesPoisha?: Poisha;
+  netCashReconciliationPoisha?: Poisha;
   vendorSplitBreakdown: Array<{
     vendorCode: string;
     vendorNameBn: string;
@@ -186,6 +196,10 @@ export interface InternalSlipPart3AccountingSummaryDTO {
     supplierProfitPoisha: Poisha;
     supplierPayablePoisha: Poisha;
     platformMarginPoisha: Poisha;
+    payoutStatus?: 'Escrow' | 'Unpaid' | 'Paid';
+    releaseDueDateIso?: string | null;
+    releaseDueDateLabelBn?: string;
+    escrowHoldDays?: number;
   }>;
 }
 
@@ -198,6 +212,7 @@ export interface InternalSlipPart3DTO {
   callStatus?: string;
   callAttempts?: number;
   addressQualityScore?: number;
+  riskScore?: number;
   fraudRiskTierBn?: string;
   courierProvider?: CourierProvider;
   consignmentId?: string;
@@ -361,6 +376,7 @@ export interface ManualCourierProviderAccountSummary {
   totalAdjustmentsPoisha: Poisha;
   totalReceivedPoisha: Poisha;
   netReceivablePoisha: Poisha;
+  overpaymentCreditPoisha?: Poisha;
   shortPaymentTotalPoisha: Poisha;
   openClaimsPoisha: Poisha;
 }
@@ -375,6 +391,7 @@ export interface ManualCourierAccountsSummary {
     totalAdjustmentsPoisha: Poisha;
     totalReceivedPoisha: Poisha;
     netReceivablePoisha: Poisha;
+    overpaymentCreditPoisha?: Poisha;
   };
 }
 
@@ -400,16 +417,29 @@ export interface CourierRemittanceLedgerRecord {
   noteBn?: string;
 }
 
+export type CourierClaimCategory =
+  | 'short_payment'
+  | 'overcharge'
+  | 'damaged'
+  | 'lost'
+  | 'rto_dispute'
+  | 'other';
+
 export interface CourierClaimRecord {
   claimId: string;
   orderNo: string;
+  parcelId?: string | null;
   consignmentId: string;
   courierProvider: CourierProvider;
+  claimCategory?: CourierClaimCategory;
   claimAmountPoisha: Poisha;
+  resolvedAmountPoisha?: Poisha;
   reasonBn: string;
+  resolutionNoteBn?: string;
   proofUrl: string;
   status: 'open' | 'under_review' | 'settled' | 'rejected';
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface VendorProfileRecord {
@@ -534,8 +564,8 @@ function getInitialPhase4BStore(): Phase4BPersistentStore {
     part1TitleEn: 'Customer Invoice',
     part2TitleBn: 'কুরিয়ার বক্স স্টিকার / Courier Box Label',
     part2TitleEn: 'Courier Box Sticker',
-    part3TitleBn: 'অভ্যন্তরীণ গুদাম ও প্যাকিং কপি / Internal QC Copy',
-    part3TitleEn: 'Internal Warehouse & Supplier Copy',
+    part3TitleBn: 'অভ্যন্তরীণ গুদাম ও অ্যাকাউন্টস কপি',
+    part3TitleEn: 'Internal Warehouse & Accounts Copy',
     part1HeightMm: 98,
     part2HeightMm: 98,
     part3HeightMm: 98,

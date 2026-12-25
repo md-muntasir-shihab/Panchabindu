@@ -310,25 +310,137 @@ function PrintItemThumb({ src, alt }: { src?: string | null; alt: string }) {
   );
 }
 
+function humanizeEnumFallback(value: string | undefined): string {
+  if (!value || !value.trim()) return '—';
+  const cleaned = value.trim();
+  if (/^[A-Za-z0-9_]+$/.test(cleaned)) {
+    return cleaned
+      .split('_')
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+      .join(' ');
+  }
+  return cleaned;
+}
+
 function formatPaymentStatusLabel(status: string | undefined, locale: 'bn' | 'en'): string {
   const bn = locale === 'bn';
-  switch (status) {
+  switch ((status ?? '').trim().toLowerCase()) {
     case 'paid':
+    case 'paid_verified':
       return bn ? 'পরিশোধিত' : 'Paid';
     case 'partial':
-      return bn ? 'আংশিক পরিশোধিত' : 'Partial';
+    case 'partial_verified':
+      return bn ? 'আংশিক পরিশোধিত' : 'Partial Paid';
     case 'unpaid':
       return bn ? 'বকেয়া' : 'Unpaid';
+    case 'pending':
+    case 'pending_verification':
+      return bn ? 'অপেক্ষমাণ' : 'Pending Verification';
+    case 'under_review':
+      return bn ? 'পর্যালোচনাধীন' : 'Under Review';
     case 'refunded':
       return bn ? 'ফেরত' : 'Refunded';
+    case 'failed':
+      return bn ? 'ব্যর্থ' : 'Failed';
+    case 'cancelled':
+      return bn ? 'বাতিল' : 'Cancelled';
     default:
-      return status || '—';
+      return humanizeEnumFallback(status);
   }
+}
+
+function formatCourierProviderLabel(provider: string | undefined, locale: 'bn' | 'en'): string {
+  const bn = locale === 'bn';
+  switch ((provider ?? '').trim().toLowerCase()) {
+    case 'bd_post':
+      return bn ? 'বাংলাদেশ পোস্ট' : 'Bangladesh Post';
+    case 'pathao':
+      return bn ? 'পাঠাও' : 'Pathao';
+    case 'steadfast':
+      return bn ? 'স্টেডফাস্ট' : 'Steadfast';
+    case 'redx':
+      return bn ? 'রেডএক্স' : 'RedX';
+    case 'carrybee':
+      return bn ? 'ক্যারিবি' : 'CarryBee';
+    case 'paperfly':
+      return bn ? 'পেপারফ্লাই' : 'Paperfly';
+    case 'ecourier':
+      return bn ? 'ই-কুরিয়ার' : 'eCourier';
+    case 'sundarban':
+      return bn ? 'সুন্দরবন কুরিয়ার' : 'Sundarban Courier';
+    case 'sa_paribahan':
+      return bn ? 'এস এ পরিবহন' : 'SA Paribahan';
+    case 'manual':
+      return bn ? 'ম্যানুয়াল কুরিয়ার' : 'Manual Courier';
+    default:
+      return humanizeEnumFallback(provider);
+  }
+}
+
+function formatBdPostServiceLabelUi(value: string | undefined): string {
+  switch ((value ?? '').trim().toUpperCase()) {
+    case 'VPP_PARCEL':
+      return 'VPP Parcel';
+    case 'REGISTERED_PARCEL':
+      return 'Registered Parcel';
+    case 'GEP':
+      return 'GEP Parcel';
+    case 'EMS_DAK':
+      return 'EMS Dak';
+    default:
+      return humanizeEnumFallback(value);
+  }
+}
+
+function formatOrderSourceLabel(source: string | undefined, locale: 'bn' | 'en'): string {
+  const bn = locale === 'bn';
+  switch ((source ?? '').trim().toLowerCase()) {
+    case 'phone_call':
+    case 'phone':
+      return bn ? 'ফোন অর্ডার' : 'Phone Order';
+    case 'storefront':
+    case 'web':
+      return bn ? 'ওয়েবসাইট অর্ডার' : 'Website Order';
+    case 'facebook':
+      return bn ? 'ফেসবুক অর্ডার' : 'Facebook Order';
+    case 'messenger':
+      return bn ? 'মেসেঞ্জার অর্ডার' : 'Messenger Order';
+    case 'whatsapp':
+      return bn ? 'হোয়াটসঅ্যাপ অর্ডার' : 'WhatsApp Order';
+    case 'admin_manual':
+    case 'manual':
+      return bn ? 'ম্যানুয়াল অর্ডার' : 'Manual Order';
+    case 'pos':
+      return bn ? 'পিওএস অর্ডার' : 'POS Order';
+    default:
+      return humanizeEnumFallback(source);
+  }
+}
+
+function isCallStatusPending(status: string | undefined): boolean {
+  const key = (status ?? '').trim().toLowerCase();
+  return !key || key === 'pending' || key === 'not_called' || key === 'unconfirmed';
+}
+
+const FRAGILE_LIQUID_UI_PATTERN =
+  /\b(honey|glass|jar|oil|ghee|liquid|fragile|bottle|ceramic|syrup|vinegar|molasses|perfume|attar|serum)\b|মধু|কাঁচ|কাচ|বয়াম|বয়াম|তেল|ঘি|তরল|ভঙ্গুর|বোতল|সিরামিক|গুড়|গুড়|ভিনেগার|আতর|গোলাপজল/iu;
+
+function isFragileOrLiquidUi(
+  items: ReadonlyArray<{ productNameBn?: string; variantTitleBn?: string }>,
+): boolean {
+  return items.some((item) =>
+    FRAGILE_LIQUID_UI_PATTERN.test([item.productNameBn, item.variantTitleBn].filter(Boolean).join(' ')),
+  );
+}
+
+function normalizeBrandUi(raw: string): string {
+  return raw.replace(/पंचবিন্দু/g, 'পঞ্চবিন্দু');
 }
 
 function formatCallStatusLabel(status: string | undefined, locale: 'bn' | 'en'): string {
   const bn = locale === 'bn';
-  switch (status) {
+  switch ((status ?? '').trim().toLowerCase()) {
     case 'confirmed_yes':
       return bn ? 'নিশ্চিত (হ্যাঁ)' : 'Confirmed';
     case 'unreachable':
@@ -338,7 +450,7 @@ function formatCallStatusLabel(status: string | undefined, locale: 'bn' | 'en'):
     case 'cancelled_by_customer':
       return bn ? 'গ্রাহক বাতিল করেছেন' : 'Cancelled by customer';
     default:
-      return status || '—';
+      return humanizeEnumFallback(status);
   }
 }
 
@@ -785,9 +897,11 @@ export function PrintableSlipsDocument({
         const p3 = isSuperAdmin ? slip.internalPart3 : null;
 
         // Unified synced brand, support phone, and sender address across Part 1 & Part 2
-        const syncedBrandName = !autoSync && printConfig.overrideSenderNameBn?.trim()
-          ? printConfig.overrideSenderNameBn.trim()
-          : (bn ? p12.senderBrandNameBn : p12.senderBrandNameEn) || fallbackBrand;
+        const syncedBrandName = normalizeBrandUi(
+          !autoSync && printConfig.overrideSenderNameBn?.trim()
+            ? printConfig.overrideSenderNameBn.trim()
+            : (bn ? p12.senderBrandNameBn : p12.senderBrandNameEn) || fallbackBrand,
+        );
         const syncedSupportPhone = !autoSync && printConfig.overrideSupportPhone?.trim()
           ? printConfig.overrideSupportPhone.trim()
           : p12.senderSupportPhone || siteSettings.supportPhone || '—';
@@ -806,14 +920,26 @@ export function PrintableSlipsDocument({
           (bn
             ? `হেল্পলাইন: ${syncedSupportPhone} (সকাল ১০টা – রাত ১০টা)`
             : `Support helpline: ${syncedSupportPhone} (10 AM – 10 PM)`);
-        const parcelTypeLabel =
+        const rawParcelType =
           p12.parcelTypeBn?.trim() ||
           printConfig.defaultParcelTypeBn?.trim() ||
           'Standard Parcel';
-        const courierServiceLabel =
+        const parcelTypeLabel = formatBdPostServiceLabelUi(rawParcelType);
+        const rawCourierService =
           p12.courierServiceTypeBn?.trim() ||
           p12.bdPostServiceType?.trim() ||
-          p12.courierProvider.toUpperCase();
+          '';
+        const courierServiceLabel = rawCourierService
+          ? formatBdPostServiceLabelUi(rawCourierService)
+          : formatCourierProviderLabel(p12.courierProvider, locale);
+        const courierProviderDisplay = formatCourierProviderLabel(p12.courierProvider, locale);
+        const isFragile = p12.isFragileOrLiquid ?? isFragileOrLiquidUi(p12.items);
+        const stickerAltPhone =
+          p12.customerAlternatePhone?.trim() && p12.customerAlternatePhone.trim() !== p12.customerPhone.trim()
+            ? p12.customerAlternatePhone.trim()
+            : p12.recipientPhone?.trim() && p12.recipientPhone.trim() !== p12.customerPhone.trim()
+              ? p12.recipientPhone.trim()
+              : '';
         const safeQrUrl = resolveSafeQrUrl(p12.trackingUrl);
 
         // A4 Sheet 1: Part 1 (Customer Invoice) + Cut Line + Part 2 (Courier Box Sticker)
@@ -878,7 +1004,7 @@ export function PrintableSlipsDocument({
                   )}
                   <p className="text-[8.5px] text-[#52635c]">
                     {bn ? 'কুরিয়ার:' : 'Courier:'}{' '}
-                    <strong className="text-[#14261c] uppercase">{p12.courierProvider}</strong>
+                    <strong className="text-[#14261c]">{courierProviderDisplay}</strong>
                     {p12.trackingCode ? ` · ${p12.trackingCode}` : ''}
                   </p>
                 </div>
@@ -894,7 +1020,7 @@ export function PrintableSlipsDocument({
                   <span className="text-[#6d5943] block text-[7.5px] uppercase">{bn ? 'পেমেন্ট অবস্থা' : 'Payment Status'}</span>
                   <span
                     className={`inline-block font-bold px-1.5 py-0 rounded text-[8.5px] ${
-                      p12.paymentStatus === 'paid' || p12.codCollectablePoisha <= 0
+                      p12.paymentStatus === 'paid' || p12.paymentStatus === 'paid_verified' || p12.codCollectablePoisha <= 0
                         ? 'bg-[#e8f7ec] text-[#14532d] border border-[#14532d]/30'
                         : 'bg-[#fef6e4] text-[#8a4d0a] border border-[#bd821c]/40'
                     }`}
@@ -979,7 +1105,7 @@ export function PrintableSlipsDocument({
                         <tr className="print-bamboo-thead text-[#14261c] font-bold">
                           <th className="py-1 px-1.5 w-[20px]">#</th>
                           <th className="py-1 px-1.5">{bn ? 'পণ্য ও বিবরণ' : 'Product'}</th>
-                          {showItemVariant && <th className="py-1 px-1.5 w-[72px]">{bn ? 'রং / সাইজ' : 'Variant'}</th>}
+                          {showItemVariant && <th className="py-1 px-1.5 w-[72px] tracking-normal font-sans">{bn ? 'রং / সাইজ' : 'Variant'}</th>}
                           {showItemSku && <th className="py-1 px-1.5 w-[64px]">{bn ? 'Public SKU' : 'Public SKU'}</th>}
                           <th className="py-1 px-1 text-center w-[34px]">{bn ? 'পরিমাণ' : 'Qty'}</th>
                           <th className="py-1 px-1.5 text-right w-[56px]">{bn ? 'একক মূল্য' : 'Unit'}</th>
@@ -1093,7 +1219,7 @@ export function PrintableSlipsDocument({
                               <span className="text-[#b91c1c] font-semibold">-{formatPoishaToBdt(p12.refundAmountPoisha, locale)}</span>
                             </div>
                           )}
-                          {p12.codCollectablePoisha <= 0 || p12.paymentStatus === 'paid' ? (
+                          {p12.codCollectablePoisha <= 0 || p12.paymentStatus === 'paid' || p12.paymentStatus === 'paid_verified' ? (
                             <div className="flex justify-between px-2 py-1 bg-[#e8f7ec] text-[#14532d] font-bold text-[9.5px]">
                               <span>{bn ? 'পরিশোধ অবস্থা (PAID)' : 'Payment Status'}</span>
                               <span>{bn ? 'সম্পূর্ণ পরিশোধিত' : 'PAID IN FULL'}</span>
@@ -1169,11 +1295,19 @@ export function PrintableSlipsDocument({
                     </p>
                   </div>
                 </div>
-                <div className="text-right font-mono text-[9.5px] tabular-nums shrink-0">
-                  <span className="font-bold uppercase px-2 py-0.5 bg-slate-900 text-white rounded">
-                    {p12.courierProvider}
-                  </span>
-                  <div className="text-[8.5px] text-slate-700 font-semibold mt-0.5">
+                <div className="flex flex-col items-end gap-0.5 font-mono text-[9.5px] tabular-nums shrink-0">
+                  <div className="flex items-center gap-1.5">
+                    {isFragile && (
+                      <span className="inline-flex items-center gap-1 font-bold uppercase px-1.5 py-0.5 bg-red-50 text-red-800 border border-red-600 rounded text-[8px]">
+                        <AlertTriangle className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                        <span>FRAGILE / LIQUID</span>
+                      </span>
+                    )}
+                    <span className="font-bold px-2 py-0.5 bg-slate-900 text-white rounded">
+                      {courierProviderDisplay}
+                    </span>
+                  </div>
+                  <div className="text-[8.5px] text-slate-700 font-semibold">
                     {courierServiceLabel}
                   </div>
                 </div>
@@ -1192,7 +1326,7 @@ export function PrintableSlipsDocument({
               </div>
 
               {/* 3. Delivery Info + 4. Parcel Info + 5. Barcode/QR + 6. COD Box */}
-              <div className="p-2.5 print-layout-12 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-stretch">
+              <div className="px-2.5 pt-2.5 pb-3.5 print-layout-12 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-stretch">
                 {/* Left: Delivery Information */}
                 <div className="print-col-5 sm:col-span-5 text-[10px] space-y-1 border-r border-slate-200 pr-2.5">
                   <p className="text-[8px] font-mono uppercase tracking-wide text-slate-500 font-bold">
@@ -1204,6 +1338,11 @@ export function PrintableSlipsDocument({
                   <p className="font-mono font-bold text-slate-950 text-[11px]">
                     <LocalizedText source={"ফোন:"} area="admin" />{" "}{p12.customerPhone}
                   </p>
+                  {stickerAltPhone && (
+                    <p className="font-mono font-semibold text-slate-800 text-[9.5px]">
+                      {bn ? 'বিকল্প ফোন:' : 'Alt Phone:'} {stickerAltPhone}
+                    </p>
+                  )}
                   <p className="print-full-address rounded border border-slate-300 bg-slate-50 px-2 py-1 text-slate-950 text-[9.5px] leading-snug font-semibold">
                     {address}
                   </p>
@@ -1239,7 +1378,7 @@ export function PrintableSlipsDocument({
                 </div>
 
                 {/* Middle: Parcel Info + Barcode & QR Code */}
-                <div className="print-col-4 sm:col-span-4 flex flex-col justify-between items-center gap-1.5 py-0.5">
+                <div className="print-col-4 sm:col-span-4 flex flex-col justify-between items-center gap-2 py-1 pb-2">
                   {/* 4. Parcel Info Bar */}
                   <div className="w-full grid grid-cols-3 gap-1 bg-slate-50 border border-slate-200 rounded px-1.5 py-1 text-center font-mono text-[8.5px] tabular-nums">
                     <div>
@@ -1256,11 +1395,11 @@ export function PrintableSlipsDocument({
                     </div>
                   </div>
 
-                  {/* 5. Barcode & QR Code */}
-                  <div className="flex items-center justify-center gap-2.5">
+                  {/* 5. Barcode & QR Code with safe quiet zone */}
+                  <div className="flex items-center justify-center gap-2.5 px-2 pt-1 pb-2">
                     <div className="text-center">
-                      <Code128BarcodeSvg value={barcodeValue} height={36} />
-                      <p className="text-[8px] font-mono text-slate-500">
+                      <Code128BarcodeSvg value={barcodeValue} height={34} />
+                      <p className="text-[7.5px] font-mono text-slate-500 mt-1">
                         {validTrackingBarcode
                           ? (bn ? 'ট্র্যাকিং বারকোড' : 'Tracking barcode')
                           : (bn ? 'অর্ডার বারকোড' : 'Order barcode')}
@@ -1270,41 +1409,61 @@ export function PrintableSlipsDocument({
                       <div className="text-center shrink-0">
                         <QRCodeSVG
                           value={safeQrUrl}
-                          size={48}
+                          size={46}
                           title={`Tracking QR ${p12.orderNo}`}
                         />
-                        <span className="block text-[7px] font-mono text-slate-500 mt-0.5">ORDER QR</span>
+                        <span className="block text-[7px] font-mono text-slate-500 mt-0.5">SCAN TO TRACK</span>
                       </div>
                     ) : null}
                   </div>
                 </div>
 
-                {/* Right: 6. COD Information Box (Warm Amber Soft-Tinted Focal Box) */}
-                <div className="print-col-3 sm:col-span-3 border-2 border-slate-900 bg-amber-50/80 p-2 rounded flex flex-col justify-between text-center font-mono tabular-nums">
+                {/* Right: 6. Emphasized COD TO COLLECT Box (Zero raw internal status leak) */}
+                <div
+                  className={`print-col-3 sm:col-span-3 border-2 p-2 rounded flex flex-col justify-between text-center font-mono tabular-nums ${
+                    p12.codCollectablePoisha > 0
+                      ? 'border-amber-700 bg-amber-50'
+                      : 'border-emerald-700 bg-emerald-50'
+                  }`}
+                >
                   <div>
-                    <p className="text-[8px] font-bold uppercase tracking-wide text-amber-900">
-                      <LocalizedText source={"ডেলিভারির সময় প্রদেয় (COD)"} area="admin" />
+                    <p
+                      className={`text-[8.5px] font-extrabold uppercase tracking-wide ${
+                        p12.codCollectablePoisha > 0 ? 'text-amber-950' : 'text-emerald-950'
+                      }`}
+                    >
+                      {p12.codCollectablePoisha > 0
+                        ? 'COD TO COLLECT'
+                        : bn ? 'সম্পূর্ণ পরিশোধিত' : 'PAID IN FULL'}
                     </p>
-                    <p className="print-cod-amount text-lg font-bold text-slate-950 leading-tight my-1">
-                      {formatPoishaToBdt(p12.codCollectablePoisha, locale)}
+                    <p
+                      className={`print-cod-amount font-extrabold leading-tight my-1.5 ${
+                        p12.codCollectablePoisha > 0
+                          ? 'text-xl text-slate-950'
+                          : 'text-sm text-emerald-900'
+                      }`}
+                    >
+                      {p12.codCollectablePoisha > 0
+                        ? formatPoishaToBdt(p12.codCollectablePoisha, locale)
+                        : bn ? 'পরিশোধিত (PAID)' : '৳ 0 (PAID)'}
                     </p>
                   </div>
-                  <div className="border-t border-amber-200/90 pt-1 space-y-0.5 text-[8px] text-slate-700 text-left">
-                    <div className="flex justify-between">
-                      <span>{bn ? 'অগ্রিম:' : 'Advance:'}</span>
-                      <strong className="text-slate-900">{formatPoishaToBdt(p12.advancePaidPoisha, locale)}</strong>
+                  {(p12.advancePaidPoisha > 0 || showCourierDeliveryCharge) && (
+                    <div className="border-t border-amber-300/80 pt-1 space-y-0.5 text-[8px] text-slate-800 text-left">
+                      {p12.advancePaidPoisha > 0 && (
+                        <div className="flex justify-between">
+                          <span>{bn ? 'অগ্রিম:' : 'Advance:'}</span>
+                          <strong className="text-slate-950">{formatPoishaToBdt(p12.advancePaidPoisha, locale)}</strong>
+                        </div>
+                      )}
+                      {showCourierDeliveryCharge && (
+                        <div className="flex justify-between">
+                          <span>{bn ? 'ডেলিভারি:' : 'Delivery:'}</span>
+                          <strong className="text-slate-950">{formatPoishaToBdt(p12.deliveryChargePoisha, locale)}</strong>
+                        </div>
+                      )}
                     </div>
-                    {showCourierDeliveryCharge && (
-                      <div className="flex justify-between">
-                        <span>{bn ? 'ডেলিভারি চার্জ:' : 'Delivery:'}</span>
-                        <strong className="text-slate-900">{formatPoishaToBdt(p12.deliveryChargePoisha, locale)}</strong>
-                      </div>
-                    )}
-                    <div className="flex justify-between">
-                      <span>{bn ? 'অবস্থা:' : 'Status:'}</span>
-                      <strong className="text-slate-950">{formatPaymentStatusLabel(p12.paymentStatus, locale)}</strong>
-                    </div>
-                  </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -1312,7 +1471,7 @@ export function PrintableSlipsDocument({
           </div>
 
           {/* ==============================================================
-              PAGE 2+: PART 3 — INTERNAL WAREHOUSE & SUPPLIER COPY (SUPER ADMIN ONLY)
+              PAGE 2+: PART 3 — INTERNAL WAREHOUSE & ACCOUNTS COPY (SUPER ADMIN ONLY)
              ============================================================== */}
           {isSuperAdmin && p3 && visibleParts[2] && (
           <div className="print-a4-sheet print-internal-sheet w-full max-w-[210mm] min-h-[290mm] mx-auto border border-slate-300 bg-white text-slate-900 p-3 sm:p-4 print:border-0 print:p-[5mm] print:break-after-page shadow-xs print:shadow-none">
@@ -1332,7 +1491,7 @@ export function PrintableSlipsDocument({
                   <div className="space-y-0.5">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9px] font-mono">
                       <span className="font-bold uppercase px-1.5 py-0.5 bg-slate-900 text-white rounded">
-                        <LocalizedText source={"PART 3 ·"} area="admin" />{" "}{localizedField(printConfig, "part3TitleBn", locale)}
+                        01. PART 3 · {bn ? 'অভ্যন্তরীণ গুদাম ও অ্যাকাউন্টস কপি' : 'Internal Warehouse & Accounts Copy'}
                       </span>
                       <PrintOrderIdentity orderNo={p3.orderNo} createdAt={p12.createdAt} locale={locale} />
                     </div>
@@ -1357,6 +1516,19 @@ export function PrintableSlipsDocument({
                 </div>
               </div>
 
+              {isCallStatusPending(p3.callStatus) && (
+                <div className="mx-2.5 flex items-center gap-2 rounded border-2 border-red-600 bg-red-50 px-2.5 py-1.5 text-[9px] font-bold text-red-900">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-red-700" aria-hidden="true" />
+                  <span>
+                    CALL NOT CONFIRMED
+                    {' — '}
+                    {bn
+                      ? 'কল এখনো নিশ্চিত হয়নি, ডিসপ্যাচের আগে গ্রাহককে কল করুন।'
+                      : 'Call confirmation is still pending — call customer before dispatch.'}
+                  </span>
+                </div>
+              )}
+
               <div className="px-2.5 space-y-2">
                 {/* 02. Customer & Order Information */}
                 <div className="print-internal-section border border-slate-200 rounded overflow-hidden">
@@ -1374,25 +1546,31 @@ export function PrintableSlipsDocument({
                     </div>
                     <div>
                       <span className="text-slate-500 block text-[7.5px]">{bn ? 'অর্ডার সোর্স' : 'Order Source'}</span>
-                      <strong className="text-slate-900 uppercase">{p3.orderSource || '—'}</strong>
+                      <strong className="text-slate-900">{formatOrderSourceLabel(p3.orderSource, locale)}</strong>
                     </div>
                     <div>
                       <span className="text-slate-500 block text-[7.5px]">{bn ? 'কল স্ট্যাটাস ও চেষ্টা' : 'Call Status'}</span>
-                      <strong className="text-slate-900">
+                      <strong className={isCallStatusPending(p3.callStatus) ? 'text-red-700' : 'text-slate-900'}>
                         {formatCallStatusLabel(p3.callStatus, locale)} ({p3.callAttempts == null ? '—' : formatLocaleNumber(p3.callAttempts, locale)})
                       </strong>
                     </div>
                     <div>
-                      <span className="text-slate-500 block text-[7.5px]">{bn ? 'ঝুঁকি ও ঠিকানা মান' : 'Risk & Address Quality'}</span>
+                      <span className="text-slate-500 block text-[7.5px]">{bn ? 'ঝুঁকি ও স্কোর' : 'Risk & Score'}</span>
                       <strong className="text-slate-900">
-                        {formatFraudRiskLabel(p3.fraudRiskTierBn, locale)} · {p3.addressQualityScore == null ? '—' : `${formatLocaleNumber(p3.addressQualityScore, locale)}%`}
+                        {formatFraudRiskLabel(p3.fraudRiskTierBn, locale)}
+                        {p3.riskScore != null ? ` · Risk ${formatLocaleNumber(p3.riskScore, locale)}` : ''}
+                        {' · '}{p3.addressQualityScore == null ? '—' : `${formatLocaleNumber(p3.addressQualityScore, locale)}%`}
                       </strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-500 block text-[7.5px]">{bn ? 'TrxID / রেফারেন্স' : 'Transaction ID'}</span>
+                      <strong className="text-slate-900 break-all">{p3.manualPaymentTrxId || p12.paymentReference || '—'}</strong>
                     </div>
                     <div>
                       <span className="text-slate-500 block text-[7.5px]">{bn ? 'পোস্ট কোড' : 'Post Code'}</span>
                       <strong className="text-slate-900">{p3.postCode || structuredAddress.postCode || '—'}</strong>
                     </div>
-                    <div className="col-span-2 sm:col-span-3">
+                    <div className="col-span-2">
                       <span className="text-slate-500 block text-[7.5px]">{bn ? 'ডেলিভারি এলাকা / লোকেশন' : 'Delivery Area / Location'}</span>
                       <span className="text-slate-900 font-sans font-medium">
                         {p3.customerFullAddressBn || address}
@@ -1408,7 +1586,7 @@ export function PrintableSlipsDocument({
                   </div>
                 </div>
 
-                {/* 03. Supplier & Product Details (Main 9-Column Table) */}
+                {/* 03. Supplier & Product Details */}
                 <div className="print-internal-section border border-slate-200 rounded overflow-hidden">
                   <div className="bg-slate-100 border-b border-slate-300 px-2 py-1 text-[8.5px] font-bold text-slate-900">
                     {bn ? '০৩. সাপ্লায়ার ও পণ্যের বিস্তারিত বিবরণ (Supplier & Product Details)' : '03. Supplier & Product Details'}
@@ -1506,8 +1684,27 @@ export function PrintableSlipsDocument({
                   </div>
                 </div>
 
-                {/* 04. Supplier Payable Split & 06. Order Profit + Ledger Summary */}
-                {isSuperAdmin && p3.accountingSummary && (
+                {/* 04. Supplier Payable Split & 05. Order Profit + Ledger Summary */}
+                {isSuperAdmin && p3.accountingSummary && (() => {
+                  const acct = p3.accountingSummary;
+                  const codFee = acct.estimatedCodFeePoisha ?? 0;
+                  const codFeePct = ((acct.codFeeBp ?? 100) / 100).toFixed(2).replace(/\.00$/, '');
+                  const mfsFee = acct.estimatedMfsFeePoisha ?? 0;
+                  const mfsFeePct = ((acct.mfsFeeBp ?? 0) / 100).toFixed(2).replace(/\.00$/, '');
+                  const discountBearer = acct.discountBorneBy === 'vendor'
+                    ? (bn ? 'ভেন্ডর (Vendor)' : 'Vendor')
+                    : (bn ? 'কোম্পানি (Company)' : 'Company');
+                  const totalExp =
+                    acct.totalEstimatedExpensesPoisha ??
+                    (acct.actualCourierCostPoisha ?? acct.estimatedActualCourierCostPoisha ?? 0) +
+                      (acct.actualCourierCostPoisha == null ? codFee : 0) +
+                      mfsFee +
+                      (acct.packagingMaterialCostPoisha ?? 0) +
+                      (acct.estimatedVatOnMarginPoisha ?? 0);
+                  const netCashRecon =
+                    acct.netCashReconciliationPoisha ??
+                    (acct.totalCustomerPayablePoisha ?? 0) - (acct.totalSupplierPayableEscrowPoisha ?? 0) - totalExp;
+                  return (
                   <div className="print-internal-section print-layout-12 grid grid-cols-1 sm:grid-cols-12 gap-2 font-mono tabular-nums text-[8px]">
                     {/* 04. Supplier Payable Split */}
                     <div className="print-col-5 sm:col-span-5 border border-slate-200 rounded overflow-hidden bg-white">
@@ -1515,7 +1712,18 @@ export function PrintableSlipsDocument({
                         {bn ? '০৪. সাপ্লায়ার প্রদেয় বিভাজন (Supplier Payable Split)' : '04. Supplier Payable Split'}
                       </div>
                       <div className="p-1.5 divide-y divide-slate-200">
-                        {p3.accountingSummary.vendorSplitBreakdown.map((vs) => (
+                        {acct.vendorSplitBreakdown.map((vs) => {
+                          const payoutStatus = vs.payoutStatus ?? 'Unpaid';
+                          const statusClass =
+                            payoutStatus === 'Paid'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                              : payoutStatus === 'Escrow'
+                                ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                : 'bg-slate-100 text-slate-700 border-slate-300';
+                          const dueLabel =
+                            vs.releaseDueDateLabelBn ||
+                            (vs.escrowHoldDays ? `ডেলিভারি + ${vs.escrowHoldDays} দিন` : 'ডেলিভারি + ৭ দিন');
+                          return (
                           <div key={vs.vendorCode} className="py-1 first:pt-0 last:pb-0 space-y-0.5">
                             <div className="flex items-start justify-between gap-1">
                               <div className="leading-tight font-sans">
@@ -1539,102 +1747,143 @@ export function PrintableSlipsDocument({
                                 </div>
                               </div>
                             </div>
-                            <div className="flex justify-between text-[7.5px] text-slate-600 bg-slate-50 px-1.5 py-0.5 rounded">
-                              <span>{bn ? 'ক্রয়মূল্য:' : 'Cost:'} {formatPoishaToBdt(vs.supplierCostPoisha, locale)}</span>
+                            <div className="flex flex-wrap items-center justify-between gap-1 text-[7.5px] text-slate-600 bg-slate-50 px-1.5 py-0.5 rounded">
+                              <span>{bn ? 'ক্রয়:' : 'Cost:'} {formatPoishaToBdt(vs.supplierCostPoisha, locale)}</span>
                               <span>{bn ? 'লাভ:' : 'Profit:'} +{formatPoishaToBdt(vs.supplierProfitPoisha, locale)}</span>
                             </div>
+                            <div className="flex flex-wrap items-center justify-between gap-1 text-[7.2px] pt-0.5">
+                              <span className={`inline-block rounded border px-1 py-0 font-bold ${statusClass}`}>
+                                {bn ? 'পেআউট:' : 'Payout:'} {payoutStatus}
+                              </span>
+                              <span className="text-slate-600">
+                                {bn ? 'রিলিজ:' : 'Due:'} <strong className="text-slate-900">{dueLabel}</strong>
+                              </span>
+                            </div>
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
 
-                    {/* 06. Order Profit and Ledger Summary + 07. Formula */}
+                    {/* 05. Order Profit & Ledger Summary */}
                     <div className="print-col-7 sm:col-span-7 border border-slate-200 rounded overflow-hidden bg-white">
                       <div className="bg-emerald-50/80 border-b border-emerald-200/70 px-2 py-1 text-[8.5px] font-sans font-bold text-emerald-950">
-                        {bn ? '০৬. অর্ডার লাভ ও লেজার সারাংশ (Order Profit & Ledger Summary)' : '06. Order Profit & Ledger Summary'}
+                        {bn ? '০৫. অর্ডার লাভ ও লেজার সারাংশ (Order Profit & Ledger Summary)' : '05. Order Profit & Ledger Summary'}
                       </div>
                       <div className="p-1.5 space-y-1.5">
                         <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 leading-snug">
                           <div className="flex justify-between">
                             <span className="text-slate-600">{bn ? 'মোট পণ্য বিক্রয়:' : 'Total Product Sales:'}</span>
-                            <strong className="text-slate-950">{formatPoishaToBdt(p3.accountingSummary.grossMerchandiseSubtotalPoisha, locale)}</strong>
+                            <strong className="text-slate-950">{formatPoishaToBdt(acct.grossMerchandiseSubtotalPoisha, locale)}</strong>
                           </div>
                           <div className="flex justify-between">
                             <span className="text-slate-600">{bn ? 'মোট ক্রয়মূল্য (Supplier):' : 'Total Supplier Cost:'}</span>
-                            <span>{formatPoishaToBdt(p3.accountingSummary.totalSupplierCostPoisha, locale)}</span>
+                            <span>{formatPoishaToBdt(acct.totalSupplierCostPoisha, locale)}</span>
                           </div>
                           <div className="flex justify-between">
                             <span className="text-slate-600">{bn ? 'অগ্রিম পেমেন্ট:' : 'Advance Payment:'}</span>
-                            <span>{formatPoishaToBdt(p3.accountingSummary.advancePaidPoisha, locale)}</span>
+                            <span>{formatPoishaToBdt(acct.advancePaidPoisha, locale)}</span>
                           </div>
                           <div className="flex justify-between">
                             <span className="text-slate-600">{bn ? 'প্রোমো ছাড়:' : 'Promo Discount:'}</span>
-                            <span className="text-rose-700">-{formatPoishaToBdt(p3.accountingSummary.promoDiscountPoisha, locale)}</span>
+                            <span className="text-rose-700">-{formatPoishaToBdt(acct.promoDiscountPoisha, locale)}</span>
+                          </div>
+                          <div className="flex justify-between col-span-2 bg-slate-50 px-1.5 py-0.5 rounded">
+                            <span className="text-slate-600">{bn ? 'ডিসকাউন্ট বহনকারী (Discount Borne By):' : 'Discount Borne By:'}</span>
+                            <strong className="text-slate-950">{discountBearer}</strong>
                           </div>
                           <div className="flex justify-between">
                             <span className="text-slate-600">{bn ? 'সাপ্লায়ার মোট লাভ:' : 'Total Supplier Profit:'}</span>
-                            <span>+{formatPoishaToBdt(p3.accountingSummary.totalSupplierProfitPoisha, locale)}</span>
+                            <span>+{formatPoishaToBdt(acct.totalSupplierProfitPoisha, locale)}</span>
                           </div>
                           <div className="flex justify-between font-bold text-slate-950">
                             <span>{bn ? 'কুরিয়ার COD পাওনা:' : 'Courier COD Receivable:'}</span>
-                            <span>{formatPoishaToBdt(p3.accountingSummary.codCollectablePoisha, locale)}</span>
+                            <span>{formatPoishaToBdt(acct.codCollectablePoisha, locale)}</span>
                           </div>
                           <div className="flex justify-between">
                             <span className="text-slate-600">{bn ? 'ডেলিভারি (গ্রাহক/আনুমানিক):' : 'Delivery (Cust/Est):'}</span>
                             <span>
-                              {formatPoishaToBdt(p3.accountingSummary.customerDeliveryChargePoisha, locale)} / {formatPoishaToBdt(p3.accountingSummary.estimatedActualCourierCostPoisha, locale)}
+                              {formatPoishaToBdt(acct.customerDeliveryChargePoisha, locale)} / {formatPoishaToBdt(acct.estimatedActualCourierCostPoisha, locale)}
                             </span>
                           </div>
                           <div className="flex justify-between font-bold text-slate-950">
                             <span>{bn ? 'সাপ্লায়ার প্রদেয়:' : 'Supplier Payable:'}</span>
-                            <span>{formatPoishaToBdt(p3.accountingSummary.totalSupplierPayableEscrowPoisha, locale)}</span>
+                            <span>{formatPoishaToBdt(acct.totalSupplierPayableEscrowPoisha, locale)}</span>
                           </div>
+                          {codFee > 0 && acct.actualCourierCostPoisha == null && (
+                            <div className="flex justify-between">
+                              <span className="text-slate-600">{bn ? `কুরিয়ার COD চার্জ (${codFeePct}%):` : `Courier COD Charge (${codFeePct}%):`}</span>
+                              <span className="text-rose-700">-{formatPoishaToBdt(codFee, locale)}</span>
+                            </div>
+                          )}
+                          {mfsFee > 0 && (
+                            <div className="flex justify-between">
+                              <span className="text-slate-600">{bn ? `MFS ফি (${mfsFeePct}%):` : `MFS Fee (${mfsFeePct}%):`}</span>
+                              <span className="text-rose-700">-{formatPoishaToBdt(mfsFee, locale)}</span>
+                            </div>
+                          )}
                           <div className="flex justify-between col-span-2 border-t border-slate-100 pt-0.5">
                             <span className="text-slate-600">{bn ? 'প্যাকিং ও ট্যাক্স প্রভিশন:' : 'Packing & Tax Provision:'}</span>
                             <span>
-                              -{formatPoishaToBdt(p3.accountingSummary.packagingMaterialCostPoisha + p3.accountingSummary.estimatedVatOnMarginPoisha, locale)}{' '}
+                              -{formatPoishaToBdt(acct.packagingMaterialCostPoisha + acct.estimatedVatOnMarginPoisha, locale)}{' '}
                               <span className="text-slate-500">
-                                ({bn ? 'প্যাকিং' : 'Pack'} {formatPoishaToBdt(p3.accountingSummary.packagingMaterialCostPoisha, locale)} + {bn ? 'ট্যাক্স' : 'Tax'} {formatPoishaToBdt(p3.accountingSummary.estimatedVatOnMarginPoisha, locale)})
+                                ({bn ? 'প্যাকিং' : 'Pack'} {formatPoishaToBdt(acct.packagingMaterialCostPoisha, locale)} + {bn ? 'ট্যাক্স' : 'Tax'} {formatPoishaToBdt(acct.estimatedVatOnMarginPoisha, locale)})
                               </span>
                             </span>
                           </div>
                         </div>
 
-                        {/* 07. Profit Calculation Formula */}
                         {showPart3ProfitFormula && (
                           <div className="bg-slate-50 border border-slate-200 rounded px-2 py-1 text-[7.5px] text-slate-700 leading-snug">
                             <strong className="text-slate-900 font-sans block mb-0.5">
-                              {bn ? '০৭. নিট লাভ হিসাবের ফর্মুলা (Profit Calculation Formula)' : '07. Profit Calculation Formula'}
+                              {bn ? 'নিট লাভ হিসাবের ফর্মুলা (Profit Calculation Formula)' : 'Profit Calculation Formula'}
                             </strong>
                             <span>
-                              {bn ? 'গ্রস মার্জিন' : 'Gross Margin'} ({formatPoishaToBdt(p3.accountingSummary.grossPlatformMarginPoisha ?? 0, locale)})
-                              {' − '}{bn ? 'প্রোমো ছাড়' : 'Promo Discount'} ({formatPoishaToBdt(p3.accountingSummary.promoDiscountPoisha ?? 0, locale)})
-                              {' − '}{bn ? 'ডেলিভারি সাবসিডি' : 'Delivery Subsidy'} ({formatPoishaToBdt(p3.accountingSummary.deliverySubsidyPoisha ?? 0, locale)})
-                              {' − '}{bn ? 'প্যাকিং খরচ' : 'Packing'} ({formatPoishaToBdt(p3.accountingSummary.packagingMaterialCostPoisha ?? 0, locale)})
-                              {' − '}{bn ? 'ট্যাক্স প্রভিশন' : 'Tax Provision'} ({formatPoishaToBdt(p3.accountingSummary.estimatedVatOnMarginPoisha ?? 0, locale)})
-                              {(p3.accountingSummary.additionalChargePoisha ?? 0) > 0
-                                ? ` + ${bn ? 'অতিরিক্ত চার্জ' : 'Extra'} (${formatPoishaToBdt(p3.accountingSummary.additionalChargePoisha ?? 0, locale)})`
+                              {bn ? 'গ্রস মার্জিন' : 'Gross Margin'} ({formatPoishaToBdt(acct.grossPlatformMarginPoisha ?? 0, locale)})
+                              {acct.discountBorneBy === 'vendor'
+                                ? ` · ${bn ? 'ডিসকাউন্ট (ভেন্ডর বহন:' : 'Discount (Vendor-borne:'} ${formatPoishaToBdt(acct.promoDiscountPoisha ?? 0, locale)})`
+                                : ` − ${bn ? 'প্রোমো ছাড়' : 'Promo Discount'} (${formatPoishaToBdt(acct.promoDiscountPoisha ?? 0, locale)})`}
+                              {' − '}{bn ? 'ডেলিভারি সাবসিডি' : 'Delivery Subsidy'} ({formatPoishaToBdt(acct.deliverySubsidyPoisha ?? 0, locale)})
+                              {codFee > 0 && acct.actualCourierCostPoisha == null
+                                ? ` − ${bn ? 'COD চার্জ' : 'COD Fee'} (${formatPoishaToBdt(codFee, locale)})`
+                                : ''}
+                              {mfsFee > 0
+                                ? ` − ${bn ? 'MFS ফি' : 'MFS Fee'} (${formatPoishaToBdt(mfsFee, locale)})`
+                                : ''}
+                              {' − '}{bn ? 'প্যাকিং খরচ' : 'Packing'} ({formatPoishaToBdt(acct.packagingMaterialCostPoisha ?? 0, locale)})
+                              {' − '}{bn ? 'ট্যাক্স প্রভিশন' : 'Tax Provision'} ({formatPoishaToBdt(acct.estimatedVatOnMarginPoisha ?? 0, locale)})
+                              {(acct.additionalChargePoisha ?? 0) > 0
+                                ? ` + ${bn ? 'অতিরিক্ত চার্জ' : 'Extra'} (${formatPoishaToBdt(acct.additionalChargePoisha ?? 0, locale)})`
                                 : ''}
                             </span>
                           </div>
                         )}
 
+                        <div className="bg-blue-50/70 border border-blue-200 rounded px-2 py-1 text-[7.5px] text-blue-950 leading-snug">
+                          <strong>{bn ? 'নেট ক্যাশ সমন্বয়:' : 'Net Cash Reconciliation:'}</strong>{' '}
+                          {bn ? 'মোট পাওনা' : 'Total Receivable'} ({formatPoishaToBdt(acct.totalCustomerPayablePoisha ?? 0, locale)})
+                          {' − '}{bn ? 'সাপ্লায়ার প্রাপ্য' : 'Supplier Payable'} ({formatPoishaToBdt(acct.totalSupplierPayableEscrowPoisha ?? 0, locale)})
+                          {' − '}{bn ? 'মোট খরচ' : 'Total Expenses'} ({formatPoishaToBdt(totalExp, locale)})
+                          {' = '}<strong>{formatPoishaToBdt(netCashRecon, locale)}</strong>
+                        </div>
+
                         <div className="bg-emerald-50 border border-emerald-300 rounded px-2 py-1 flex items-center justify-between text-[9.5px] font-bold text-emerald-950">
                           <span className="font-sans">
                             {bn ? 'আনুমানিক নিট লাভ (Estimated Net Profit)' : 'Estimated Net Profit'}
                           </span>
-                          <span>{formatPoishaToBdt(p3.accountingSummary.netPlatformRetainedProfitPoisha, locale)}</span>
+                          <span>{formatPoishaToBdt(acct.netPlatformRetainedProfitPoisha, locale)}</span>
                         </div>
                       </div>
                     </div>
                   </div>
-                )}
+                  );
+                })()}
 
-                {/* 05. Payment Submissions and Review (Internal) */}
+                {/* 06. Payment Submissions and Review (Internal) */}
                 {showPart3PaymentSubmissions && (
                   <div className="print-internal-section border border-slate-200 rounded overflow-hidden bg-white">
                     <div className="bg-slate-100 border-b border-slate-300 px-2 py-1 text-[8.5px] font-bold text-slate-900">
-                      {bn ? '০৫. পেমেন্ট জমা ও যাচাই (Payment Submissions & Review — Internal)' : '05. Payment Submissions and Review (Internal)'}
+                      {bn ? '০৬. পেমেন্ট জমা ও যাচাই (Payment Submissions & Review — Internal)' : '06. Payment Submissions and Review (Internal)'}
                     </div>
                     {(p3.paymentSubmissions ?? []).length > 0 ? (
                       <table className="w-full text-left border-collapse text-[8px] font-mono tabular-nums">
@@ -1677,13 +1926,13 @@ export function PrintableSlipsDocument({
                   </div>
                 )}
 
-                {/* 08. Warehouse Quality Control (QC) + 09. Warehouse & Supplier Confirmation */}
+                {/* 07. Warehouse Quality Control (QC) + 08. Warehouse & Supplier Confirmation */}
                 {(showPart3QcChecklist || showPart3Confirmation) && (
                   <div className="print-internal-section print-layout-12 grid grid-cols-1 sm:grid-cols-12 gap-2">
                     {showPart3QcChecklist && (
                       <div className={`${showPart3Confirmation ? 'print-col-5 sm:col-span-5' : 'print-col-12 sm:col-span-12'} border border-slate-200 rounded overflow-hidden bg-white`}>
                         <div className="bg-amber-50/80 border-b border-amber-200/80 px-2 py-1 text-[8.5px] font-bold text-amber-950">
-                          {bn ? '০৮. গুদাম কোয়ালিটি কন্ট্রোল (Warehouse QC)' : '08. Warehouse Quality Control (QC)'}
+                          {bn ? '০৭. গুদাম কোয়ালিটি কন্ট্রোল (Warehouse QC)' : '07. Warehouse Quality Control (QC)'}
                         </div>
                         <div className="p-2 grid grid-cols-1 gap-1 text-[8.5px]">
                           {qcChecklistItems.map((chk, idx) => (
@@ -1699,7 +1948,7 @@ export function PrintableSlipsDocument({
                     {showPart3Confirmation && (
                       <div className={`${showPart3QcChecklist ? 'print-col-7 sm:col-span-7' : 'print-col-12 sm:col-span-12'} border border-slate-200 rounded overflow-hidden bg-white`}>
                         <div className="bg-slate-100 border-b border-slate-300 px-2 py-1 text-[8.5px] font-bold text-slate-900">
-                          {bn ? '০৯. গুদাম ও সাপ্লায়ার কনফার্মেশন (Warehouse & Supplier Confirmation)' : '09. Warehouse & Supplier Confirmation'}
+                          {bn ? '০৮. গুদাম ও সাপ্লায়ার কনফার্মেশন (Warehouse & Supplier Confirmation)' : '08. Warehouse & Supplier Confirmation'}
                         </div>
                         <div className="p-2 grid grid-cols-2 sm:grid-cols-3 gap-x-2.5 gap-y-2 text-[8px]">
                           <div>
@@ -1744,11 +1993,11 @@ export function PrintableSlipsDocument({
                   </div>
                 )}
 
-                {/* 10. Final Print & Verification Strip */}
+                {/* 09. Final Print & Verification Strip */}
                 <div className="print-internal-section border border-slate-300 rounded bg-slate-50 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[8px] font-mono tabular-nums">
                   <div className="space-y-0.5">
                     <div className="font-bold text-slate-950 uppercase">
-                      {bn ? '১০. অভ্যন্তরীণ গুদাম কপি · সাপ্লায়ার কপি' : '10. Internal Warehouse Copy · Supplier Copy'}
+                      {bn ? '০৯. অভ্যন্তরীণ গুদাম ও অ্যাকাউন্টস কপি' : '09. Internal Warehouse & Accounts Copy'}
                     </div>
                     <div className="text-slate-700">
                       {bn ? 'অর্ডার আইডি:' : 'Order ID:'} <strong className="text-slate-950">{p3.orderNo}</strong>

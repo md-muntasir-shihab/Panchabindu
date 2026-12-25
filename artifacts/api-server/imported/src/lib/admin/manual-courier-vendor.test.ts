@@ -548,3 +548,264 @@ test('HTTP workspace & payout-register routes enforce RBAC, reject redx, and val
   assert.equal(okBody.payout.paymentTrxId, 'HTTP-DIR-4455');
   assert.equal(okBody.payout.feePoisha, 200);
 });
+
+test('HTTP workspace bulk_upsert_district_rates & upsert_courier_claim enforce RBAC, sync checkout, and validate proof URLs', async () => {
+  const admin = sessionFor('usr-super-admin');
+  const pkg = sessionFor('usr-packaging-01');
+
+  // 1. Non-super-admin denied for both operations
+  for (const body of [
+    {
+      operation: 'bulk_upsert_district_rates',
+      districtIds: [41, 43],
+      base1KgPoisha: 9000,
+    },
+    {
+      operation: 'upsert_courier_claim',
+      courierProvider: 'steadfast',
+      claimCategory: 'short_payment',
+      claimAmountPoisha: 15000,
+      reasonBn: 'অবৈধ ক্লেম',
+    },
+  ]) {
+    const denied = await workspacePost(
+      makeReq('/api/admin/workspace', {
+        method: 'POST',
+        token: pkg.token,
+        csrf: pkg.csrf,
+        body,
+      })
+    );
+    assert.equal(denied.status, 403);
+  }
+
+  // 2. Super admin bulk updates Sub-Dhaka districts (Gazipur 41 & Narayanganj 43)
+  const bulkRes = await workspacePost(
+    makeReq('/api/admin/workspace', {
+      method: 'POST',
+      token: admin.token,
+      csrf: admin.csrf,
+      body: {
+        operation: 'bulk_upsert_district_rates',
+        districtIds: [41, 43],
+        base1KgPoisha: 8500,
+        extraPerKgPoisha: 2500,
+        bdPostPerKgPoisha: 1200,
+        isFreeDeliveryDistrict: false,
+      },
+    })
+  );
+  assert.equal(bulkRes.status, 200);
+  const bulkBody = (await bulkRes.json()) as { success: boolean; updatedCount: number };
+  assert.equal(bulkBody.success, true);
+  assert.equal(bulkBody.updatedCount, 2);
+
+  // Verify checkout siteSettings.districtRateOverrides stayed in sync
+  const erpAfterBulk = readErpState();
+  assert.equal(erpAfterBulk.siteSettings.districtRateOverrides?.[41]?.base1KgPoisha, 8500);
+  assert.equal(erpAfterBulk.siteSettings.districtRateOverrides?.[43]?.extraPerKgPoisha, 2500);
+
+  // 3. Reset those two districts back to system defaults
+  const resetRes = await workspacePost(
+    makeReq('/api/admin/workspace', {
+      method: 'POST',
+      token: admin.token,
+      csrf: admin.csrf,
+      body: {
+        operation: 'bulk_upsert_district_rates',
+        districtIds: [41, 43],
+        resetToDefaults: true,
+      },
+    })
+  );
+  assert.equal(resetRes.status, 200);
+  const erpAfterReset = readErpState();
+  assert.equal(erpAfterReset.siteSettings.districtRateOverrides?.[41], undefined);
+  assert.equal(erpAfterReset.siteSettings.districtRateOverrides?.[43], undefined);
+
+  // 4. Reject unsafe javascript: proofUrl on upsert_courier_claim
+  const badClaim = await workspacePost(
+    makeReq('/api/admin/workspace', {
+      method: 'POST',
+      token: admin.token,
+      csrf: admin.csrf,
+      body: {
+        operation: 'upsert_courier_claim',
+        courierProvider: 'steadfast',
+        claimCategory: 'damaged',
+        claimAmountPoisha: 25000,
+        reasonBn: 'ক্ষতিগ্রস্ত পার্সেল',
+        proofUrl: 'javascript:alert(1)',
+      },
+    })
+  );
+  assert.equal(badClaim.status, 400);
+
+  // 5. Create & settle a valid courier claim
+  const createClaimRes = await workspacePost(
+    makeReq('/api/admin/workspace', {
+      method: 'POST',
+      token: admin.token,
+      csrf: admin.csrf,
+      body: {
+        operation: 'upsert_courier_claim',
+        courierProvider: 'pathao',
+        claimCategory: 'short_payment',
+        claimAmountPoisha: 30000,
+        reasonBn: 'ব্যাংক স্টেটমেন্টে ৩০০ টাকা কম এসেছে',
+        proofUrl: '/proofs/shortfall-claim.png',
+      },
+    })
+  );
+  assert.equal(createClaimRes.status, 200);
+  const createdBody = (await createClaimRes.json()) as {
+    success: boolean;
+    claim: { claimId: string; status: string; claimAmountPoisha: number };
+  };
+  assert.equal(createdBody.success, true);
+  assert.equal(createdBody.claim.status, 'open');
+  assert.equal(createdBody.claim.claimAmountPoisha, 30000);
+
+  const settleClaimRes = await workspacePost(
+    makeReq('/api/admin/workspace', {
+      method: 'POST',
+      token: admin.token,
+      csrf: admin.csrf,
+      body: {
+        operation: 'upsert_courier_claim',
+        claimId: createdBody.claim.claimId,
+        courierProvider: 'pathao',
+        claimCategory: 'short_payment',
+        claimAmountPoisha: 30000,
+        resolvedAmountPoisha: 30000,
+        status: 'settled',
+        reasonBn: 'ব্যাংক স্টেটমেন্টে ৩০০ টাকা কম এসেছে',
+        resolutionNoteBn: 'পরবর্তী পেআউটে সমন্বয় হয়েছে',
+      },
+    })
+  );
+  assert.equal(settleClaimRes.status, 200);
+  const settledBody = (await settleClaimRes.json()) as {
+    success: boolean;
+    claim: { status: string; resolvedAmountPoisha: number };
+  };
+  assert.equal(settledBody.success, true);
+  assert.equal(settledBody.claim.status, 'settled');
+  assert.equal(settledBody.claim.resolvedAmountPoisha, 30000);
+});
+
+test('Hybrid overpayment: blocks over-remittance on standalone linked parcel, tracks batch overpaymentCreditPoisha', () => {
+  const admin = getActorSecurityContext('usr-super-admin')!;
+
+  // 1. Create a standalone BD Post parcel with collectableCodPoisha = 100000 (৳1,000)
+  const parcelRes = upsertManualCourierParcel(admin, {
+    isStandalone: true,
+    courierProvider: 'bd_post',
+    deliveryMethodBn: 'বিডি পোস্ট',
+    consignmentId: 'BP-HYB-001',
+    trackingCode: 'BP-HYB-001',
+    destinationAddressBn: 'বগুড়া সদর',
+    collectableCodPoisha: 100000,
+    courierChargePoisha: 10000,
+    status: 'delivered',
+  });
+  assert.equal(parcelRes.success, true, parcelRes.errorBn);
+  const parcelId = parcelRes.parcel!.parcelId;
+
+  // 2. Single over-remittance on linked standalone parcel MUST be blocked
+  const overSingle = recordManualCourierRemittance(admin, {
+    isStandalone: false,
+    parcelId,
+    courierProvider: 'bd_post',
+    settlementRef: 'BP-HYB-OVER-1',
+    paymentChannelBn: 'ক্যাশ',
+    expectedCodPoisha: 100000,
+    courierFeeDeductedPoisha: 10000,
+    adjustmentPoisha: 0,
+    remittedAmountPoisha: 95000, // 95000 + 10000 = 105000 > 100000
+  });
+  assert.equal(overSingle.success, false, 'single parcel over-remittance must be rejected');
+
+  // 3. Mismatched expectedCodPoisha on linked standalone parcel MUST be blocked
+  const badCod = recordManualCourierRemittance(admin, {
+    isStandalone: false,
+    parcelId,
+    courierProvider: 'bd_post',
+    settlementRef: 'BP-HYB-BADCOD-1',
+    paymentChannelBn: 'ক্যাশ',
+    expectedCodPoisha: 80000,
+    courierFeeDeductedPoisha: 10000,
+    remittedAmountPoisha: 70000,
+  });
+  assert.equal(badCod.success, false, 'mismatched expectedCodPoisha must be rejected');
+
+  // 4. First valid partial payment succeeds
+  const part1 = recordManualCourierRemittance(admin, {
+    isStandalone: false,
+    parcelId,
+    courierProvider: 'bd_post',
+    settlementRef: 'BP-HYB-P1',
+    paymentChannelBn: 'ব্যাংক ট্রান্সফার',
+    expectedCodPoisha: 100000,
+    courierFeeDeductedPoisha: 10000,
+    remittedAmountPoisha: 60000,
+  });
+  assert.equal(part1.success, true, part1.errorBn);
+  assert.equal(part1.record!.shortPaymentPoisha, 30000);
+
+  // 5. Split second payment that exceeds remaining MUST be blocked
+  const overPart2 = recordManualCourierRemittance(admin, {
+    isStandalone: false,
+    parcelId,
+    courierProvider: 'bd_post',
+    settlementRef: 'BP-HYB-P2-OVER',
+    paymentChannelBn: 'বিকাশ',
+    expectedCodPoisha: 0,
+    courierFeeDeductedPoisha: 0,
+    remittedAmountPoisha: 35000, // 70000 + 35000 = 105000 > 100000
+  });
+  assert.equal(overPart2.success, false, 'split parcel over-remittance must be rejected');
+
+  // 6. Exact split completion succeeds
+  const okPart2 = recordManualCourierRemittance(admin, {
+    isStandalone: false,
+    parcelId,
+    courierProvider: 'bd_post',
+    settlementRef: 'BP-HYB-P2-OK',
+    paymentChannelBn: 'বিকাশ',
+    expectedCodPoisha: 0,
+    courierFeeDeductedPoisha: 0,
+    remittedAmountPoisha: 30000,
+  });
+  assert.equal(okPart2.success, true, okPart2.errorBn);
+
+  // 7. Real-world standalone batch overpayment IS ALLOWED and surfaces in overpaymentCreditPoisha
+  const beforeSummary = computeManualCourierAccountsSummary();
+  const bpBefore = beforeSummary.providers.find((p) => p.provider === 'bd_post')!;
+  assert.equal(bpBefore.netReceivablePoisha, 0);
+  assert.equal(bpBefore.overpaymentCreditPoisha, 0);
+
+  const batchOver = recordManualCourierRemittance(admin, {
+    isStandalone: true,
+    courierProvider: 'bd_post',
+    settlementRef: 'BP-HYB-BATCH-OVER',
+    paymentChannelBn: 'ব্যাংক ট্রান্সফার',
+    expectedCodPoisha: 0,
+    courierFeeDeductedPoisha: 0,
+    remittedAmountPoisha: 20000, // ৳200 genuine overpayment in bank batch
+  });
+  assert.equal(batchOver.success, true, batchOver.errorBn);
+
+  const afterSummary = computeManualCourierAccountsSummary();
+  const bpAfter = afterSummary.providers.find((p) => p.provider === 'bd_post')!;
+  assert.equal(bpAfter.netReceivablePoisha, 0);
+  assert.equal(bpAfter.overpaymentCreditPoisha, 20000);
+  assert.equal(
+    afterSummary.totals.overpaymentCreditPoisha,
+    afterSummary.providers.reduce((s, p) => s + (p.overpaymentCreditPoisha ?? 0), 0)
+  );
+  assert.equal(
+    afterSummary.totals.overpaymentCreditPoisha,
+    (beforeSummary.totals.overpaymentCreditPoisha ?? 0) + 20000
+  );
+});

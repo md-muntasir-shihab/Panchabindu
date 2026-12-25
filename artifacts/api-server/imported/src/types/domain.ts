@@ -201,7 +201,15 @@ export type BdPostServiceType =
 
 export type PathaoItemType = 'parcel' | 'document' | 'fragile';
 
-export type CourierFormatKey = 'pathao' | 'steadfast' | 'bd_post';
+export type CourierFormatKey =
+  | 'pathao'
+  | 'steadfast'
+  | 'bd_post'
+  | 'redx'
+  | 'carrybee'
+  | 'paperfly'
+  | 'ecourier'
+  | 'generic';
 export type CourierBulkExportFormat = CourierFormatKey;
 
 export interface CourierMissingFieldDTO {
@@ -354,10 +362,17 @@ export interface OrderGridRowDTO {
   status: OrderStatus;
   deliveryMethod: DeliveryMethod;
   courierProvider: CourierProvider;
+  courierSlug?: string | null;
   customCourierName?: string | null;
   consignmentId: string | null;
   trackingCode: string | null;
   customTrackingUrl?: string | null;
+  courierBookingStatus?: CourierBookingStatus;
+  courierStatus?: CanonicalCourierStatus | null;
+  courierBookedAt?: string | null;
+  courierLastSyncedAt?: string | null;
+  courierBookingError?: string | null;
+  courierRawResponseSummary?: string | null;
   subtotalPoisha: Poisha;
   discountPoisha: Poisha;
   productDiscountPoisha?: Poisha;
@@ -477,6 +492,106 @@ export interface OrderPrintConfig {
     expiryHours: number;
   };
 }
+
+export type CourierHubMode = 'api' | 'manual';
+
+export type CourierHubAdapterType =
+  | 'pathao'
+  | 'steadfast'
+  | 'redx'
+  | 'carrybee'
+  | 'paperfly'
+  | 'ecourier'
+  | 'manual';
+
+export type CourierEnvironment = 'sandbox' | 'production';
+
+export type CanonicalCourierStatus =
+  | 'booked'
+  | 'picked_up'
+  | 'in_transit'
+  | 'out_for_delivery'
+  | 'delivered'
+  | 'partial_delivered'
+  | 'returned'
+  | 'cancelled';
+
+export type CourierBookingStatus = 'not_booked' | 'booked' | 'manual' | 'failed';
+
+export interface CourierProviderSettingsDTO {
+  autoBookOnOutForDelivery: boolean;
+  defaultStoreId?: string | null;
+  defaultItemType?: number | null;
+  defaultDeliveryType?: number | null;
+  defaultPackageCode?: string | null;
+  cachedStores?: Array<{ id: string; name: string; address?: string }>;
+  cachedLocationsCount?: number;
+  lastConnectionTestAt?: string | null;
+  lastConnectionStatus?: 'ok' | 'error' | null;
+  lastConnectionMessage?: string | null;
+}
+
+/**
+ * Client-safe courier provider representation.
+ * NEVER includes decrypted credentials, tokens, or raw webhook secrets.
+ */
+export interface CourierProviderPublicDTO {
+  id: string;
+  slug: string;
+  name: string;
+  nameBn: string;
+  mode: CourierHubMode;
+  adapterType: CourierHubAdapterType;
+  environment: CourierEnvironment;
+  isActive: boolean;
+  isDefault: boolean;
+  isSystem: boolean;
+  hasCredentials: boolean;
+  credentialsMaskedPreview: Record<string, string>;
+  hasWebhookSecret: boolean;
+  webhookSecretMasked: string | null;
+  webhookPath: string;
+  defaultCodFeePercent: number;
+  defaultDeliveryChargePoisha: Poisha;
+  trackingUrlTemplate: string | null;
+  csvExportFormat: string;
+  settings: CourierProviderSettingsDTO;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CourierWebhookLogDTO {
+  id: string;
+  providerSlug: string;
+  eventId: string | null;
+  requestHeaders: Record<string, string>;
+  rawPayload: Record<string, unknown>;
+  verificationStatus:
+    | 'verified'
+    | 'handshake'
+    | 'rejected_signature'
+    | 'missing_secret'
+    | 'provider_inactive'
+    | 'invalid_payload';
+  verificationError: string | null;
+  matchedOrderNo: string | null;
+  consignmentId: string | null;
+  rawStatus: string | null;
+  normalizedStatus: CanonicalCourierStatus | null;
+  processingStatus:
+    | 'processed'
+    | 'handshake_ack'
+    | 'duplicate_replay'
+    | 'order_not_found'
+    | 'consignment_mismatch'
+    | 'terminal_ignored'
+    | 'rejected'
+    | 'failed';
+  errorMessage: string | null;
+  receivedAt: string;
+  processedAt: string | null;
+}
+
 
 
 

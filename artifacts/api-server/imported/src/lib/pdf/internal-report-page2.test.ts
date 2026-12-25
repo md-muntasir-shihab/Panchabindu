@@ -370,7 +370,7 @@ test('part 3 PDF renders profit calculation formula, supplier product/lot split,
   assert.ok(allText.includes('LOT-9'), 'Vendor split product/lot summary must render');
   assert.ok(allText.includes('রহিম'), 'Warehouse staff must render');
   assert.ok(allText.includes('ALL-VERIFIED-NOTE'), 'Internal remarks must render');
-  assert.ok(allText.includes('Internal Warehouse Copy'), 'Final verification footer must render');
+  assert.ok(allText.includes('Internal Warehouse & Accounts Copy'), 'Final verification footer must render');
 
   // Verify sectionVisibility can hide optional Part 3 sections cleanly.
   const hiddenEvents: InternalReportLayoutEvent[] = [];
@@ -413,3 +413,105 @@ test('part 3 PDF renders profit calculation formula, supplier product/lot split,
   assert.ok(!hiddenText.includes('Order ID matches'));
   assert.ok(!hiddenText.includes('Warehouse Staff'));
 });
+
+test('Page 2 normalizes Devanagari brand text, shows CALL NOT CONFIRMED only when pending, and renders COD/MFS fees, discount bearer, payout status, and reconciliation', async () => {
+  const pendingEvents: InternalReportLayoutEvent[] = [];
+  await buildInternalReportPage2Pdf({
+    orderNo: 'PB-AUDIT-01',
+    createdAtIso: '2026-12-15T10:00:00Z',
+    printCount: 1,
+    isReprintWarning: false,
+    callStatus: 'pending',
+    callAttempts: 2,
+    fraudRiskScore: 34,
+    escrowHoldDays: 7,
+    estimatedMaturityDaysLabelBn: 'ডেলিভারির ৭ দিন পর উত্তোলনযোগ্য',
+    branding: { brandNameBn: 'पंचবিন্দু' },
+    checklistItemsBn: [],
+    lines: [],
+    accountingSummary: {
+      grossMerchandiseSubtotalPoisha: 100000,
+      promoDiscountPoisha: 5000,
+      discountBorneBy: 'vendor',
+      customerDeliveryChargePoisha: 8000,
+      estimatedActualCourierCostPoisha: 10000,
+      deliverySubsidyPoisha: 2000,
+      packagingMaterialCostPoisha: 1000,
+      estimatedCodFeePoisha: 830,
+      codFeeBp: 100,
+      estimatedMfsFeePoisha: 370,
+      mfsFeeBp: 185,
+      totalCustomerPayablePoisha: 103000,
+      advancePaidPoisha: 20000,
+      codCollectablePoisha: 83000,
+      totalSupplierCostPoisha: 60000,
+      totalSupplierProfitPoisha: 10000,
+      totalSupplierPayableEscrowPoisha: 65000,
+      grossPlatformMarginPoisha: 30000,
+      estimatedVatOnMarginPoisha: 1500,
+      netPlatformRetainedProfitPoisha: 24300,
+      netCashReconciliationPoisha: 24300,
+      vendorSplitBreakdown: [
+        {
+          vendorCode: 'VND-01',
+          vendorNameBn: 'সাপ্লায়ার ১',
+          itemsCount: 1,
+          totalUnits: 1,
+          supplierCostPoisha: 60000,
+          supplierProfitPoisha: 10000,
+          supplierPayablePoisha: 65000,
+          platformMarginPoisha: 30000,
+          payoutStatus: 'escrow',
+          releaseDueDateLabelBn: '২২ ডিসেম্বর ২০২৬',
+        },
+      ],
+    },
+  }, { observeLine: (event) => pendingEvents.push(event) });
+
+  const pendingText = pendingEvents.map((e) => e.text).join(' ');
+  assert.ok(!pendingText.includes('पंच'), 'Devanagari fallback must be normalized to Bengali পঞ্চবিন্দু');
+  assert.ok(pendingText.includes('পঞ্চবিন্দু'), 'Normalized Bengali brand name must render');
+  assert.ok(pendingText.includes('CALL NOT CONFIRMED'), 'Pending call status must display warning');
+  assert.ok(pendingText.includes('COD চার্জ'), 'Courier COD fee must render');
+  assert.ok(pendingText.includes('MFS'), 'MFS gateway/cash-out fee must render');
+  assert.ok(pendingText.includes('ডিসকাউন্ট বহনকারী'), 'Discount bearer must render');
+  assert.ok(pendingText.includes('নেট ক্যাশ সমন্বয়'), 'Net Cash Reconciliation must render');
+  assert.ok(pendingText.includes('পেআউট অবস্থা'), 'Vendor payout status must render');
+  assert.ok(pendingText.includes('রিলিজ / প্রদেয় তারিখ'), 'Vendor release/due date must render');
+
+  const confirmedEvents: InternalReportLayoutEvent[] = [];
+  await buildInternalReportPage2Pdf({
+    orderNo: 'PB-AUDIT-02',
+    createdAtIso: '2026-12-15T10:00:00Z',
+    printCount: 1,
+    isReprintWarning: false,
+    callStatus: 'confirmed_yes',
+    callAttempts: 1,
+    escrowHoldDays: 7,
+    estimatedMaturityDaysLabelBn: '',
+    branding: { brandNameBn: 'পঞ্চবিন্দু' },
+    checklistItemsBn: [],
+    lines: [],
+    accountingSummary: {
+      grossMerchandiseSubtotalPoisha: 100000,
+      promoDiscountPoisha: 0,
+      customerDeliveryChargePoisha: 0,
+      estimatedActualCourierCostPoisha: 0,
+      deliverySubsidyPoisha: 0,
+      packagingMaterialCostPoisha: 0,
+      totalCustomerPayablePoisha: 100000,
+      advancePaidPoisha: 0,
+      codCollectablePoisha: 100000,
+      totalSupplierCostPoisha: 60000,
+      totalSupplierProfitPoisha: 10000,
+      totalSupplierPayableEscrowPoisha: 70000,
+      grossPlatformMarginPoisha: 30000,
+      estimatedVatOnMarginPoisha: 0,
+      netPlatformRetainedProfitPoisha: 30000,
+    },
+  }, { observeLine: (event) => confirmedEvents.push(event) });
+
+  const confirmedText = confirmedEvents.map((e) => e.text).join(' ');
+  assert.ok(!confirmedText.includes('CALL NOT CONFIRMED'), 'Confirmed call status must not display warning');
+});
+

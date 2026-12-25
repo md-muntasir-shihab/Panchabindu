@@ -174,7 +174,10 @@ export function VendorLedgerSupplyPanel({
   );
 
   const visibleLots = showAllLots ? supplyRows : supplyRows.slice(0, 12);
-  const moneyMax = Math.max(1, ...report.months.flatMap((month) => [month.creditedPoisha, month.paidPoisha]));
+  const moneyMax = Math.max(
+    1,
+    ...report.months.flatMap((month) => [Math.max(0, month.earnedPoisha), month.paidPoisha]),
+  );
 
   const pendingPayoutAmount = report.totals.requestedPoisha;
   const oldestPending = report.lots.reduce((max, row) => Math.max(max, row.waitingDays), 0);
@@ -185,12 +188,12 @@ export function VendorLedgerSupplyPanel({
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         <div className="rounded-[var(--radius-md)] border border-border bg-bg p-3.5">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs text-muted">{t('ভেন্ডর মোট আয় (ক্রেডিট)', 'Vendor earnings (credit)')}</p>
+            <p className="text-xs text-muted">{t('ভেন্ডর মোট আয় (নিট)', 'Vendor net earnings')}</p>
             <Coins className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
           </div>
-          <LedgerMoney value={report.totals.creditedPoisha} locale={locale} className="mt-1 block text-xl font-bold text-ink" />
+          <LedgerMoney value={report.totals.earnedPoisha} locale={locale} className="mt-1 block text-xl font-bold text-ink" />
           <p className="mt-0.5 text-[11px] text-muted">
-            {t('লেজারে জমা হওয়া সব ক্রেডিট', 'Every credit written to the ledger')}
+            {t('বাকেট ট্রান্সফার ও পেআউট বাদে নিট আয়', 'Net earnings without bucket-transfer double count')}
           </p>
         </div>
 
@@ -201,7 +204,7 @@ export function VendorLedgerSupplyPanel({
           </div>
           <LedgerMoney value={report.totals.paidPoisha} locale={locale} className="mt-1 block text-xl font-bold text-ink" />
           <p className="mt-0.5 text-[11px] text-muted">
-            {t('শুধু paid স্ট্যাটাস', 'Only paid requests')}
+            {t('শুধু paid স্ট্যাটাস (গ্রস দায় শোধ)', 'Paid requests (gross liability cleared)')}
             {pendingPayoutAmount > 0 && (
               <>
                 {' · '}
@@ -219,7 +222,7 @@ export function VendorLedgerSupplyPanel({
             <Wallet className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
           </div>
           <LedgerMoney value={report.totals.owedPoisha} locale={locale} className="mt-1 block text-xl font-bold text-ink" />
-          <p className="mt-0.5 text-[11px] text-muted">{t('পেন্ডিং + লকড + ছাড়যোগ্য', 'Pending + locked + available')}</p>
+          <p className="mt-0.5 text-[11px] text-muted">{t('পেন্ডিং + লকড + ছাড়যোগ্য + হোল্ড', 'Pending + locked + available + hold')}</p>
         </div>
 
         <div
@@ -289,9 +292,10 @@ export function VendorLedgerSupplyPanel({
           </div>
         </div>
 
-        <ul className="mt-3 flex h-40 items-end gap-1.5 sm:gap-2" aria-label={t('মাসিক ক্রেডিট ও পেআউট', 'Monthly credits and payouts')}>
+        <ul className="mt-3 flex h-40 items-end gap-1.5 sm:gap-2" aria-label={t('মাসিক নিট আয় ও পেআউট', 'Monthly net earnings and payouts')}>
           {report.months.map((month, index) => {
-            const creditedHeight = (month.creditedPoisha / moneyMax) * 100;
+            const earnedVal = Math.max(0, month.earnedPoisha);
+            const earnedHeight = (earnedVal / moneyMax) * 100;
             const paidHeight = (month.paidPoisha / moneyMax) * 100;
             return (
               <li key={month.key} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-1">
@@ -299,9 +303,9 @@ export function VendorLedgerSupplyPanel({
                   <motion.div
                     className="w-1/2 max-w-[18px] rounded-t-[3px] bg-emerald-700"
                     initial={reduced ? false : { height: 0 }}
-                    animate={{ height: `${Math.max(creditedHeight > 0 ? 3 : 0, creditedHeight)}%` }}
+                    animate={{ height: `${Math.max(earnedHeight > 0 ? 3 : 0, earnedHeight)}%` }}
                     transition={{ duration: 0.55, delay: index * 0.03, ease: 'easeOut' }}
-                    title={`${monthLabel(month.key, locale)} · ${t('ক্রেডিট', 'Credit')}: ${formatPoishaToBdt(month.creditedPoisha, locale)}`}
+                    title={`${monthLabel(month.key, locale)} · ${t('নিট আয়', 'Net earned')}: ${formatPoishaToBdt(month.earnedPoisha, locale)}`}
                   />
                   <motion.div
                     className="w-1/2 max-w-[18px] rounded-t-[3px] bg-sky-700"
@@ -313,7 +317,7 @@ export function VendorLedgerSupplyPanel({
                 </div>
                 <span className="w-full truncate text-center text-[9px] text-muted">{monthLabel(month.key, locale)}</span>
                 <span className="sr-only">
-                  {formatPoishaToBdt(month.creditedPoisha, locale)} {t('ক্রেডিট,', 'credit,')}{' '}
+                  {formatPoishaToBdt(month.earnedPoisha, locale)} {t('নিট আয়,', 'net earned,')}{' '}
                   {formatPoishaToBdt(month.paidPoisha, locale)} {t('পরিশোধিত', 'paid')}
                 </span>
               </li>
@@ -324,7 +328,7 @@ export function VendorLedgerSupplyPanel({
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-muted">
           <span className="inline-flex items-center gap-1">
             <span className="h-2 w-2 rounded-full bg-[#15803D]" aria-hidden="true" />
-            {t('ক্রেডিট (জমা)', 'Credit in')}
+            {t('নিট আয়', 'Net earned')}
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="h-2 w-2 rounded-full bg-[#1D4ED8]" aria-hidden="true" />
@@ -332,8 +336,8 @@ export function VendorLedgerSupplyPanel({
           </span>
           <span>
             {t(
-              'নোট: এসক্রো বাকেট বদলালে (ম্যাচুরিটি/হোল্ড) একই সময়ে ক্রেডিট ও ডেবিট দুইটাই লেখা হয় — ব্যালান্স বদলায় শুধু নিট অঙ্কে।',
-              'Note: moving money between escrow buckets writes both a credit and a debit at once — only the net changes the balance.',
+              'নোট: এসক্রো বাকেট স্থানান্তর (পেন্ডিং→লকড→ছাড়যোগ্য) নিট আয়ে দ্বিগুণ গোনা হয় না।',
+              'Note: escrow bucket transfers (pending→locked→available) are netted out and never double-counted.',
             )}
           </span>
         </div>
@@ -462,7 +466,7 @@ export function VendorLedgerSupplyPanel({
                         </p>
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink">
-                        {formatPoishaToBdt(row.creditedPoisha, locale)}
+                        {formatPoishaToBdt(row.earnedPoisha, locale)}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono tabular-nums text-info">
                         {formatPoishaToBdt(row.paidPoisha, locale)}
@@ -525,7 +529,7 @@ export function VendorLedgerSupplyPanel({
                       {t('মোট', 'Total')} ({formatLocaleNumber(sortedVendors.length, locale)})
                     </th>
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink">
-                      {formatPoishaToBdt(report.totals.creditedPoisha, locale)}
+                      {formatPoishaToBdt(report.totals.earnedPoisha, locale)}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums text-ink">
                       {formatPoishaToBdt(report.totals.paidPoisha, locale)}

@@ -1418,6 +1418,21 @@ export function OrdersGridMinimal({
                                   />
                                 </a>
                               )}
+                              {ord.courierBookingStatus === 'failed' && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenDispatch(ord, 'out_for_delivery')}
+                                  className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 text-[10px] font-semibold hover:underline cursor-pointer"
+                                  title={ord.courierBookingError ?? undefined}
+                                >
+                                  {bn ? 'বুকিং ব্যর্থ · রিট্রাই' : 'Booking Failed · Retry'}
+                                </button>
+                              )}
+                              {ord.courierBookingStatus === 'booked' && ord.courierStatus && (
+                                <span className="px-1.5 py-0.5 rounded bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[10px] font-medium">
+                                  {ord.courierStatus.replace(/_/g, ' ')}
+                                </span>
+                              )}
                             </div>
 
                             {canEditCourier && (
@@ -1822,6 +1837,28 @@ export function OrdersGridMinimal({
                                           : 'No tracking yet'}
                                       </p>
                                     )}
+
+                                    {ord.courierBookingStatus === 'failed' && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onOpenDispatch(ord, 'out_for_delivery')
+                                        }
+                                        title={ord.courierBookingError ?? undefined}
+                                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 text-[10px] font-semibold hover:underline cursor-pointer"
+                                      >
+                                        {bn
+                                          ? 'বুকিং ব্যর্থ · রিট্রাই / ম্যানুয়াল'
+                                          : 'Booking Failed · Retry'}
+                                      </button>
+                                    )}
+                                    {ord.courierBookingStatus === 'booked' &&
+                                      ord.courierStatus && (
+                                        <span className="inline-block px-1.5 py-0.5 rounded bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[10px] font-medium">
+                                          {bn ? 'কুরিয়ার:' : 'Courier:'}{' '}
+                                          {ord.courierStatus.replace(/_/g, ' ')}
+                                        </span>
+                                      )}
 
                                     {tracking.trackingUrl && (
                                       <a

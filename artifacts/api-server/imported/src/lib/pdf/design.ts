@@ -91,6 +91,14 @@ export interface PdfTableSettings {
 export interface PdfFinancialSettings {
   /** VAT preview applied to the printed platform margin. Stored accounting is not changed. */
   vatOnMarginBps: number;
+  /** Default courier COD fee estimate in basis points (100 = 1%). Overridden per courier when set. */
+  courierCodFeeBps?: number;
+  /** Configurable MFS cash-out / gateway fee estimates in basis points (default 185 = 1.85%). */
+  mfsFeeBps?: {
+    bkash: number;
+    nagad: number;
+    rocket: number;
+  };
 }
 
 export interface PdfDesignSettings {
@@ -137,7 +145,11 @@ export const DEFAULT_PDF_DESIGN: PdfDesignSettings = {
   customFields: [],
   table: { borderWidthPt: 0.6, borderHex: '#c9d1d9', rowPaddingPt: 6 },
   sectionGapPt: 16,
-  financial: { vatOnMarginBps: 500 },
+  financial: {
+    vatOnMarginBps: 500,
+    courierCodFeeBps: 100,
+    mfsFeeBps: { bkash: 185, nagad: 185, rocket: 185 },
+  },
 };
 
 export const MIN_ROW_PADDING_PT = 3;
@@ -208,7 +220,15 @@ export interface PdfDesignConfigInput {
   customFields?: unknown;
   table?: { borderWidthPt?: unknown; borderHex?: unknown; rowPaddingPt?: unknown };
   spacing?: { sectionGapPt?: unknown };
-  financial?: { vatOnMarginBps?: unknown } | Record<string, unknown>;
+  financial?: {
+    vatOnMarginBps?: unknown;
+    courierCodFeeBps?: unknown;
+    mfsFeeBps?: {
+      bkash?: unknown;
+      nagad?: unknown;
+      rocket?: unknown;
+    };
+  } | Record<string, unknown>;
 }
 
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
@@ -286,6 +306,13 @@ export function resolvePdfDesign(config?: PdfDesignConfigInput): PdfDesignSettin
     if (typeof stored === 'boolean') showField[field] = stored;
   }
 
+  const rawFin = (config?.financial ?? {}) as {
+    vatOnMarginBps?: unknown;
+    courierCodFeeBps?: unknown;
+    mfsFeeBps?: { bkash?: unknown; nagad?: unknown; rocket?: unknown };
+  };
+  const defaultMfs = DEFAULT_PDF_DESIGN.financial.mfsFeeBps!;
+
   return {
     accentHex: accent,
     logoPosition,
@@ -330,11 +357,22 @@ export function resolvePdfDesign(config?: PdfDesignConfigInput): PdfDesignSettin
     ),
     financial: {
       vatOnMarginBps: clampNumber(
-        (config?.financial as { vatOnMarginBps?: unknown } | undefined)?.vatOnMarginBps,
+        rawFin.vatOnMarginBps,
         0,
         MAX_VAT_BPS,
         DEFAULT_PDF_DESIGN.financial.vatOnMarginBps,
       ),
+      courierCodFeeBps: clampNumber(
+        rawFin.courierCodFeeBps,
+        0,
+        1500,
+        DEFAULT_PDF_DESIGN.financial.courierCodFeeBps ?? 100,
+      ),
+      mfsFeeBps: {
+        bkash: clampNumber(rawFin.mfsFeeBps?.bkash, 0, 1500, defaultMfs.bkash),
+        nagad: clampNumber(rawFin.mfsFeeBps?.nagad, 0, 1500, defaultMfs.nagad),
+        rocket: clampNumber(rawFin.mfsFeeBps?.rocket, 0, 1500, defaultMfs.rocket),
+      },
     },
   };
 }

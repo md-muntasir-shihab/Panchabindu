@@ -298,6 +298,25 @@ export function resolveOrderEscrowState(
 
   if (maturedRow) {
     const availablePoisha = matured.reduce((sum, entry) => sum + entry.amountPoisha, 0);
+    const totalLockedGross = locked.reduce((sum, entry) => sum + entry.amountPoisha, 0);
+    const remainingLockedPoisha = ledgerEntries
+      .filter((entry) => entry.escrowBucket === 'locked')
+      .reduce((sum, entry) => sum + entry.amountPoisha, 0);
+    const isPartiallyUnlocked =
+      lockedRow !== null && remainingLockedPoisha > 0 && availablePoisha < totalLockedGross;
+
+    if (isPartiallyUnlocked) {
+      return {
+        stage: 'locked',
+        bucket: 'locked',
+        ledgerEntryId: lockedRow.id,
+        deliveredAt: lockedRow.deliveredAt ?? maturedRow.deliveredAt ?? null,
+        maturesAt: lockedRow.maturesAt ?? maturedRow.maturesAt ?? null,
+        availablePoisha,
+        maturedAt: maturedRow.createdAt,
+      };
+    }
+
     return {
       stage: 'available',
       bucket: 'available',

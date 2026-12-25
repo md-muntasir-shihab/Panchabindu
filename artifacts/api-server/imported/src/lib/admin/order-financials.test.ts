@@ -155,3 +155,44 @@ test('net remittance is not evidence of gross COD collected or customer outstand
   assert.equal(summary.customer.outstandingPoisha, null);
   assert.equal(summary.profit.actualNetProfitPoisha, 57250, 'fee deducted exactly once from revenue, not from net remittance again');
 });
+
+test('COD fee and MFS fee are included in estimated profit and net cash reconciliation without double-counting actual remittance', () => {
+  const input = baseInput();
+  input.courierCodFeeBp = 100; // 1% of 145000 = 1450
+  input.mfsFeeBp = 185; // 1.85% of 50000 = 925
+  input.mfsAdvancePoisha = 50000;
+  const est = computeOrderFinancials(input);
+
+  assert.equal(est.courier.estimatedCodFeePoisha, 1450);
+  assert.equal(est.courier.codFeeBp, 100);
+  assert.equal(est.expenses.mfsFeePoisha, 925);
+  assert.equal(est.expenses.mfsFeeBp, 185);
+  // Base est profit was 59250; subtract 1450 COD fee and 925 MFS fee => 56875
+  assert.equal(est.profit.estimatedNetProfitPoisha, 56875);
+  assert.equal(est.profit.netCashReconciliationPoisha, 56875);
+
+  // When actual courier remittance fee exists, estimatedCodFeePoisha must NOT be double-counted.
+  const actualInput = baseInput();
+  actualInput.courierCodFeeBp = 100;
+  actualInput.mfsFeeBp = 185;
+  actualInput.mfsAdvancePoisha = 50000;
+  actualInput.courier.actualFeePoisha = 12500;
+  const actual = computeOrderFinancials(actualInput);
+  // Base revenue 195000 - payable 120000 - actualCourier 12500 - (pack 1500 + tax 3250 + plat 0 + mfs 925) = 56825
+  assert.equal(actual.profit.actualNetProfitPoisha, 56825);
+  assert.equal(actual.profit.netCashReconciliationPoisha, 56825);
+});
+
+test('vendor-funded discount shifts promo discount out of company margin and adjusts supplier payable', () => {
+  const input = baseInput();
+  input.discountBorneBy = 'vendor';
+  const summary = computeOrderFinancials(input);
+  assert.equal(summary.sales.discountBorneBy, 'vendor');
+  // effectiveSupplierPayable = 120000 - 15000 = 105000
+  // tax = round((185000 - 105000) * 500 / 10000) = 4000
+  // profit = 195000 - 105000 - 11000 - 1500 - 4000 = 73500
+  assert.equal(summary.expenses.taxProvisionPoisha, 4000);
+  assert.equal(summary.profit.estimatedNetProfitPoisha, 73500);
+  assert.equal(summary.profit.netCashReconciliationPoisha, 73500);
+});
+

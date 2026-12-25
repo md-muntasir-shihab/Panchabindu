@@ -132,6 +132,7 @@ export interface ExecutiveAccountingSummaryDTO {
   totalVendorPendingLiabilityPoisha: Poisha;
   totalVendorLockedLiabilityPoisha: Poisha;
   totalVendorAvailableLiabilityPoisha: Poisha;
+  totalVendorPayoutHoldLiabilityPoisha: Poisha;
   totalVendorPaidDisbursedPoisha: Poisha;
   grossPlatformCommissionEarnedPoisha: Poisha;
   totalPromoAndFlashSubsidyPoisha: Poisha;
@@ -1215,6 +1216,7 @@ export function computeExecutiveAccountingSummary(
   let totalVendorPendingLiabilityPoisha = 0;
   let totalVendorLockedLiabilityPoisha = 0;
   let totalVendorAvailableLiabilityPoisha = 0;
+  let totalVendorPayoutHoldLiabilityPoisha = 0;
 
   for (const v of p4b.vendors) {
     const vEntries = p4b.vendorLedger.filter(
@@ -1227,6 +1229,7 @@ export function computeExecutiveAccountingSummary(
     totalVendorPendingLiabilityPoisha += bal.pendingPoisha;
     totalVendorLockedLiabilityPoisha += bal.lockedPoisha;
     totalVendorAvailableLiabilityPoisha += bal.availablePoisha;
+    totalVendorPayoutHoldLiabilityPoisha += bal.payoutHoldPoisha;
   }
 
   const totalVendorPaidDisbursedPoisha = p4b.payoutRequests
@@ -1279,6 +1282,7 @@ export function computeExecutiveAccountingSummary(
     totalVendorPendingLiabilityPoisha,
     totalVendorLockedLiabilityPoisha,
     totalVendorAvailableLiabilityPoisha,
+    totalVendorPayoutHoldLiabilityPoisha,
     totalVendorPaidDisbursedPoisha,
     grossPlatformCommissionEarnedPoisha,
     totalPromoAndFlashSubsidyPoisha,
@@ -1763,6 +1767,8 @@ export function resolveLedgerReversalRequest(
   rev.resolvedAt = nowIso;
 
   if (input.decision === 'approve') {
+    const origEntry = p4b.vendorLedger.find((e) => e.id === rev.originalLedgerEntryId);
+    const targetBucket = origEntry?.escrowBucket ?? 'available';
     const netDiffPoisha = rev.correctedCreditPoisha - rev.originalAmountPoisha;
     if (netDiffPoisha !== 0) {
       p4b.vendorLedger.unshift({
@@ -1770,12 +1776,12 @@ export function resolveLedgerReversalRequest(
         vendorId: rev.vendorId,
         vendorCode: rev.vendorCode,
         orderNo: rev.orderNo,
-        orderItemId: null,
-        entryType: netDiffPoisha < 0 ? 'MANUAL_ADJUSTMENT' : 'EARNING_MATURED',
-        escrowBucket: 'available',
+        orderItemId: origEntry?.orderItemId ?? null,
+        entryType: 'MANUAL_ADJUSTMENT',
+        escrowBucket: targetBucket,
         amountPoisha: netDiffPoisha,
-        deliveredAt: nowIso,
-        maturesAt: nowIso,
+        deliveredAt: origEntry?.deliveredAt ?? (targetBucket === 'pending' ? null : nowIso),
+        maturesAt: targetBucket === 'available' ? nowIso : (origEntry?.maturesAt ?? null),
         descriptionBn: `[${rev.reversalCode}] রিভার্সাল ও কারেকশন জার্নাল পোস্টেড (${rev.reasonBn})।`,
         recordedByUsername: ctx.username,
         createdAt: nowIso,

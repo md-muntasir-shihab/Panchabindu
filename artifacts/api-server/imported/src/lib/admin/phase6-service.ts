@@ -45,8 +45,12 @@ import {
 import {
   readPhase4BStore,
   recordCourierRemittanceSettlement,
+  syncLinkedOrderVendorEscrow,
+  writePhase4BStore,
 } from './phase4b-service';
 import { readPhase4CStore } from './phase4c-service';
+import { deriveNextBestAction } from './order-next-action';
+import { newOrderStatusEventId, queueOrderStatusSmsIfEnabled } from '../notifications/android-sms-order-status';
 
 export interface ManagedAbandonedCartRecord {
   cartId: string;
@@ -197,10 +201,26 @@ export interface Phase6PersistentStore {
   analyticsConsentRecords?: Record<string, import('../analytics/analytics-types').AnalyticsConsentRecord>;
 }
 
+export interface CourierWebhookProviderStatusDTO {
+  provider: 'steadfast' | 'pathao' | 'redx';
+  secretConfigured: boolean;
+  liveSyncEnabled: boolean;
+}
+
+export interface CourierWebhookStatusOverviewDTO {
+  liveSyncEnabled: boolean;
+  endpointPath: string;
+  providers: CourierWebhookProviderStatusDTO[];
+  totalProcessedCount: number;
+  totalRejectedCount: number;
+  lastReceivedAt: string | null;
+}
+
 export interface Phase6WorkspaceOverviewDTO {
   abandonedCarts: ManagedAbandonedCartRecord[];
   customers360: Customer360ProfileDTO[];
   webhookEvents: CourierWebhookEventRecord[];
+  webhookSyncStatus?: CourierWebhookStatusOverviewDTO;
   moderatedReviews: ModeratedReviewItemDTO[];
   vendorScorecards: VendorScorecardRowDTO[];
   backupSnapshots: SystemBackupSnapshotMeta[];
@@ -784,6 +804,351 @@ export function recordRejectedCourierWebhookAttempt(params: {
   return event;
 }
 
+export function isCourierWebhookLiveSyncEnabled(): boolean {
+  const flag = (process.env.COURIER_WEBHOOK_SYNC_ENABLED ?? '').trim().toLowerCase();
+  return flag === 'true' || flag === '1';
+}
+
+export function getCourierWebhookSyncStatus(): CourierWebhookStatusOverviewDTO {
+  const store = readPhase6Store();
+  const liveSyncEnabled = isCourierWebhookLiveSyncEnabled();
+  const providers: CourierWebhookProviderStatusDTO[] = [
+    {
+      provider: 'steadfast',
+      secretConfigured: Boolean(process.env.STEADFAST_WEBHOOK_SECRET?.trim()),
+      liveSyncEnabled: liveSyncEnabled && Boolean(process.env.STEADFAST_WEBHOOK_SECRET?.trim()),
+    },
+    {
+      provider: 'pathao',
+      secretConfigured: Boolean(process.env.PATHAO_WEBHOOK_SECRET?.trim()),
+      liveSyncEnabled: liveSyncEnabled && Boolean(process.env.PATHAO_WEBHOOK_SECRET?.trim()),
+    },
+    {
+      provider: 'redx',
+      secretConfigured: Boolean(process.env.REDX_WEBHOOK_SECRET?.trim()),
+      liveSyncEnabled: liveSyncEnabled && Boolean(process.env.REDX_WEBHOOK_SECRET?.trim()),
+    },
+  ];
+  let totalProcessedCount = 0;
+  let totalRejectedCount = 0;
+  for (const ev of store.webhookEvents) {
+    if (ev.signatureVerified && !ev.rejectedReasonBn) totalProcessedCount += 1;
+    else totalRejectedCount += 1;
+  }
+  return {
+    liveSyncEnabled,
+    endpointPath: '/api/webhooks/courier',
+    providers,
+    totalProcessedCount,
+    totalRejectedCount,
+    lastReceivedAt: store.webhookEvents[0]?.receivedAt ?? null,
+  };
+}
+
+export type CourierWebhookRawStatus =
+  | 'delivered'
+  | 'partial_delivered'
+  | 'returned'
+  | 'cancelled'
+  | 'in_transit'
+  | 'out_for_delivery'
+  | 'hold';
+
+const WEBHOOK_STATUS_RANK: Partial<Record<OrderStatus, number>> = {
+  pending_confirmation: 1,
+  confirmed: 2,
+  packed: 3,
+  shipped: 4,
+  out_for_delivery: 5,
+  partial_delivered: 6,
+  delivered: 7,
+  returned: 7,
+  cancelled: 7,
+};
+
+/**
+ * Automated Courier API Webhook Sync processor.
+ * Called ONLY after fail-closed HMAC + live-sync verification on `/api/webhooks/courier`,
+ * or explicitly by an authenticated Super Admin via `sync_courier_webhook`.
+ * Never auto-marks COD remittance without bank reconciliation.
+ */
+export function syncVerifiedCourierWebhookEvent(
+  ctx: ActorSecurityContext,
+  input: {
+    provider: 'steadfast' | 'pathao' | 'redx';
+    orderNo: string;
+    consignmentId?: string;
+    rawStatus: CourierWebhookRawStatus;
+    collectedCodPoisha?: Poisha;
+    eventId?: string;
+    signatureVerified: boolean;
+    enforceReplayDeduplication?: boolean;
+  }
+): {
+  success: boolean;
+  duplicate?: boolean;
+  code?: 'ORDER_NOT_FOUND' | 'DUPLICATE_EVENT' | 'CONSIGNMENT_MISMATCH' | 'TERMINAL_STATUS_CONFLICT' | 'FORBIDDEN';
+  errorBn?: string;
+  event?: CourierWebhookEventRecord;
+} {
+  const isWebhookWorker = ctx.userId === 'sys-courier-webhook-worker';
+  if (!isWebhookWorker && ctx.roleSlug !== 'super_admin') {
+    return {
+      success: false,
+      code: 'FORBIDDEN',
+      errorBn: 'শুধুমাত্র সুপার অ্যাডমিন বা যাচাইকৃত কুরিয়ার ওয়েবহুক সিঙ্ক চালাতে পারবেন।',
+    };
+  }
+
+  const p6 = readPhase6Store();
+  const normalizedOrderNo = input.orderNo.trim().toUpperCase();
+  const trimmedConsignment = input.consignmentId?.trim() ?? '';
+  const eventKey = input.eventId?.trim()
+    ? `${input.provider}:${input.eventId.trim()}`
+    : undefined;
+
+  if (input.enforceReplayDeduplication && eventKey) {
+    const existing = p6.webhookEvents.find((ev) => ev.eventKey === eventKey && ev.signatureVerified);
+    if (existing) {
+      return {
+        success: true,
+        duplicate: true,
+        code: 'DUPLICATE_EVENT',
+        event: existing,
+      };
+    }
+  }
+
+  const erp = readErpState();
+  const ord =
+    erp.orders.find((o) => o.orderNo.toUpperCase() === normalizedOrderNo) ??
+    (trimmedConsignment
+      ? erp.orders.find(
+          (o) => o.consignmentId?.trim().toUpperCase() === trimmedConsignment.toUpperCase()
+        )
+      : undefined);
+  if (!ord) {
+    recordRejectedCourierWebhookAttempt({
+      provider: input.provider,
+      orderNo: normalizedOrderNo,
+      rawStatus: input.rawStatus,
+      reasonBn: `অর্ডার ${normalizedOrderNo} সিস্টেমে পাওয়া যায়নি।`,
+    });
+    return {
+      success: false,
+      code: 'ORDER_NOT_FOUND',
+      errorBn: `অর্ডার ${normalizedOrderNo} খুঁজে পাওয়া যায়নি।`,
+    };
+  }
+
+  if (
+    ord.consignmentId &&
+    trimmedConsignment &&
+    ord.consignmentId.trim().toUpperCase() !== trimmedConsignment.toUpperCase()
+  ) {
+    const reasonBn = `কনসাইনমেন্ট আইডি মেলেনি (প্রত্যাশিত ${ord.consignmentId}, প্রাপ্ত ${trimmedConsignment})।`;
+    recordRejectedCourierWebhookAttempt({
+      provider: input.provider,
+      orderNo: ord.orderNo,
+      rawStatus: input.rawStatus,
+      reasonBn,
+    });
+    return {
+      success: false,
+      code: 'CONSIGNMENT_MISMATCH',
+      errorBn: reasonBn,
+    };
+  }
+
+  if (ord.status === 'cancelled') {
+    return {
+      success: false,
+      code: 'TERMINAL_STATUS_CONFLICT',
+      errorBn: `বাতিল অর্ডার (${ord.orderNo})-এ কুরিয়ার ওয়েবহুক স্ট্যাটাস আপডেট অনুমোদিত নয়।`,
+    };
+  }
+
+  const mappedStatus: OrderStatus =
+    input.rawStatus === 'delivered'
+      ? 'delivered'
+      : input.rawStatus === 'partial_delivered'
+        ? 'partial_delivered'
+        : input.rawStatus === 'returned'
+          ? 'returned'
+          : input.rawStatus === 'cancelled'
+            ? 'cancelled'
+            : input.rawStatus === 'out_for_delivery'
+              ? 'out_for_delivery'
+              : input.rawStatus === 'in_transit'
+                ? 'shipped'
+                : ord.status;
+
+  const currentRank = WEBHOOK_STATUS_RANK[ord.status] ?? 0;
+  const targetRank = WEBHOOK_STATUS_RANK[mappedStatus] ?? 0;
+  if (
+    (ord.status === 'delivered' || ord.status === 'returned') &&
+    mappedStatus !== ord.status &&
+    targetRank < currentRank
+  ) {
+    return {
+      success: false,
+      code: 'TERMINAL_STATUS_CONFLICT',
+      errorBn: `অর্ডার ${ord.orderNo} ইতিমধ্যে "${ord.status}" অবস্থায় আছে; "${input.rawStatus}" এ ফিরিয়ে নেওয়া যাবে না।`,
+    };
+  }
+
+  const nowIso = new Date().toISOString();
+  const previousStatus = ord.status;
+  if (!ord.consignmentId && trimmedConsignment) {
+    ord.consignmentId = trimmedConsignment;
+  }
+  if (!ord.courierProvider || ord.courierProvider === 'manual') {
+    ord.courierProvider = input.provider;
+  }
+
+  const p4b = readPhase4BStore();
+  let escrowPromoted = false;
+
+  if (mappedStatus !== ord.status) {
+    ord.status = mappedStatus;
+  }
+  if (input.rawStatus === 'delivered') {
+    const deliveredIso = ord.deliveredAt ?? nowIso;
+    ord.deliveredAt = deliveredIso;
+    for (const line of erp.orderLines) {
+      if (line.orderId === ord.id) {
+        line.itemStatus = 'delivered';
+        line.deliveredAt = line.deliveredAt ?? deliveredIso;
+      }
+    }
+  }
+  ord.nextBestAction = deriveNextBestAction(ord);
+
+  const linkedParcel = (p4b.manualCourierParcels ?? []).find(
+    (p) => p.orderNo?.toUpperCase() === ord.orderNo.toUpperCase()
+  );
+  if (linkedParcel) {
+    if (input.rawStatus === 'delivered') {
+      linkedParcel.status = linkedParcel.status === 'settled' ? 'settled' : 'delivered';
+      linkedParcel.deliveredAt = linkedParcel.deliveredAt ?? ord.deliveredAt ?? nowIso;
+    } else if (input.rawStatus === 'returned') {
+      linkedParcel.status = 'returned';
+    } else if (input.rawStatus === 'in_transit' || input.rawStatus === 'out_for_delivery') {
+      if (linkedParcel.status === 'dispatched') linkedParcel.status = 'in_transit';
+    }
+    if (!linkedParcel.consignmentId && trimmedConsignment) {
+      linkedParcel.consignmentId = trimmedConsignment;
+    }
+    linkedParcel.updatedAt = nowIso;
+  }
+
+  if (input.rawStatus === 'in_transit' || input.rawStatus === 'out_for_delivery') {
+    syncLinkedOrderVendorEscrow({
+      ctx,
+      erpState: erp,
+      p4bStore: p4b,
+      orderNo: ord.orderNo,
+      targetStage: 'in_transit',
+      eventIso: nowIso,
+      proofRef: trimmedConsignment || input.eventId || null,
+      deliveryMethodBn: `${input.provider.toUpperCase()} Webhook`,
+      noteBn: `কুরিয়ার ওয়েবহুক সিঙ্ক (${input.rawStatus})`,
+      parcelId: linkedParcel?.parcelId,
+      courierProvider: input.provider,
+      trackingCode: ord.trackingCode ?? undefined,
+    });
+  } else if (input.rawStatus === 'delivered') {
+    const ledgerBefore = p4b.vendorLedger.length;
+    syncLinkedOrderVendorEscrow({
+      ctx,
+      erpState: erp,
+      p4bStore: p4b,
+      orderNo: ord.orderNo,
+      targetStage: 'delivered',
+      eventIso: ord.deliveredAt ?? nowIso,
+      proofRef: trimmedConsignment || input.eventId || null,
+      deliveryMethodBn: `${input.provider.toUpperCase()} Webhook`,
+      noteBn: 'কুরিয়ার ওয়েবহুক ডেলিভারি নিশ্চিত — হোল্ড পিরিয়ডে লকড (রেমিট্যান্সের অপেক্ষায়)।',
+      parcelId: linkedParcel?.parcelId,
+      courierProvider: input.provider,
+      trackingCode: ord.trackingCode ?? undefined,
+    });
+    escrowPromoted = p4b.vendorLedger.length > ledgerBefore;
+  } else if (input.rawStatus === 'returned') {
+    syncLinkedOrderVendorEscrow({
+      ctx,
+      erpState: erp,
+      p4bStore: p4b,
+      orderNo: ord.orderNo,
+      targetStage: 'returned',
+      eventIso: nowIso,
+      proofRef: trimmedConsignment || input.eventId || null,
+      deliveryMethodBn: `${input.provider.toUpperCase()} Webhook`,
+      noteBn: 'কুরিয়ার ওয়েবহুক রিটার্ন আপডেট।',
+      parcelId: linkedParcel?.parcelId,
+      courierProvider: input.provider,
+      trackingCode: ord.trackingCode ?? undefined,
+    });
+  }
+
+  const event: CourierWebhookEventRecord = {
+    webhookId: `wh-${Date.now()}-${cryptoRandomInt(100, 999)}`,
+    eventKey,
+    provider: input.provider,
+    consignmentId: trimmedConsignment || ord.consignmentId || 'UNASSIGNED',
+    orderNo: ord.orderNo,
+    rawStatus: input.rawStatus,
+    mappedStatus,
+    collectedCodPoisha: input.collectedCodPoisha ?? 0,
+    signatureVerified: input.signatureVerified,
+    escrowPromoted,
+    remittanceRecorded: false,
+    rejectedReasonBn: null,
+    summaryBn: `${input.provider.toUpperCase()} ওয়েবহুক সিঙ্ক: ${ord.orderNo} (${previousStatus} → ${mappedStatus})${escrowPromoted ? ' · ভেন্ডর এসক্রো লকড' : ''}।`,
+    receivedAt: nowIso,
+  };
+
+  p6.webhookEvents.unshift(event);
+  if (p6.webhookEvents.length > 500) p6.webhookEvents.length = 500;
+
+  const adminStore = readAdminStore();
+  appendImmutableAuditLog(adminStore, {
+    actorUserId: ctx.userId,
+    actorUsername: ctx.username,
+    actorRole: ctx.roleSlug,
+    actionCode: 'COURIER_WEBHOOK_SYNCED',
+    targetType: 'order',
+    targetId: ord.orderNo,
+    summaryBn: event.summaryBn,
+    metadata: {
+      webhookId: event.webhookId,
+      eventKey: eventKey ?? null,
+      provider: input.provider,
+      consignmentId: event.consignmentId,
+      rawStatus: input.rawStatus,
+      previousStatus,
+      mappedStatus,
+      escrowPromoted,
+    },
+  });
+
+  writeErpState(erp);
+  writePhase4BStore(p4b);
+  writePhase6Store(p6);
+  writeAdminStore(adminStore);
+
+  if (previousStatus !== mappedStatus) {
+    queueOrderStatusSmsIfEnabled({
+      orderNo: ord.orderNo,
+      previousStatus,
+      nextStatus: mappedStatus,
+      eventId: newOrderStatusEventId(`courier-wh-${input.provider}`),
+    });
+  }
+
+  return { success: true, event };
+}
+
 export function processCourierWebhookPayload(
   ctx: ActorSecurityContext,
   input: {
@@ -1364,6 +1729,7 @@ export function getPhase6WorkspaceOverview(
     abandonedCarts: isVendor ? [] : store.abandonedCarts,
     customers360: isVendor ? [] : computeCustomer360Directory(),
     webhookEvents: isVendor ? [] : store.webhookEvents,
+    webhookSyncStatus: isVendor ? undefined : getCourierWebhookSyncStatus(),
     moderatedReviews: isVendor ? [] : getModeratedReviewsList(),
     vendorScorecards: isVendor
       ? allScorecards.filter((s) => s.vendorId === ctx.vendorId)

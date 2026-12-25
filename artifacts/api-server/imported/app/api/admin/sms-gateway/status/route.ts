@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { ApiRequest } from '@/src/lib/http';
 import { withRuntimePersistence } from '@/src/lib/db/runtime-persistence';
 import { getActorSecurityContext } from '@/src/lib/admin/phase4a-service';
-import { readPhase4CStore } from '@/src/lib/admin/phase4c-service';
+import { readPhase4CStore, writePhase4CStore } from '@/src/lib/admin/phase4c-service';
 import { canAccessAdminWorkspace } from '@/src/types/permissions';
 import { extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf, checkRateLimit, decryptSecretAtRest } from '@/src/lib/security/crypto-session';
 import { listSmsOutbox, markInterruptedSmsUnknown, reconcileUnknownSms, refreshSmsStatus } from '@/src/lib/notifications/android-sms-outbox';
@@ -40,7 +40,20 @@ export async function POST(req: ApiRequest): Promise<Response> {
     const message = await withRuntimePersistence(() => {
       const actor = authorize(req); const store = readPhase4CStore();
       if (!actor || actor.userId !== lookup.actor.userId || store.emergencyStopActive || store.smsGatewayCredentials?.encrypted !== lookup.encrypted) throw new Error('SMS_FORBIDDEN');
-      return lookup.status === 'unknown' ? reconcileUnknownSms(actor, id, result) : refreshSmsStatus(actor, id, result);
+      const updated = lookup.status === 'unknown' ? reconcileUnknownSms(actor, id, result) : refreshSmsStatus(actor, id, result);
+      const freshStore = readPhase4CStore();
+      const matchingLog = freshStore.messageLogs.find((item) => item.outboxId === id);
+      if (matchingLog) {
+        matchingLog.gatewayStatus = updated.status;
+        if (updated.status === 'accepted' || updated.status === 'sent' || updated.status === 'delivered') {
+          matchingLog.status = 'sent';
+          matchingLog.errorReason = null;
+        } else if (updated.status === 'failed' || updated.status === 'cancelled' || updated.status === 'unknown') {
+          matchingLog.status = 'blocked_not_connected';
+        }
+        writePhase4CStore(freshStore);
+      }
+      return updated;
     });
     return Response.json({ success: true, message }, { headers });
   } catch (error) {

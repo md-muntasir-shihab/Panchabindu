@@ -898,6 +898,7 @@ export function MessagingHubPanel({
           messageLogs={messageLogs}
           inquiries={inquiries}
           composeRequest={customerComposeRequest ?? logsCompose}
+          onRefreshWorkspace={onRefreshWorkspace}
         />
       )}
 

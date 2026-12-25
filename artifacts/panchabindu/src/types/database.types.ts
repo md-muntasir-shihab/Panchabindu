@@ -43,6 +43,7 @@ export type OrderStatus =
   | 'shipped'
   | 'out_for_delivery'
   | 'delivered'
+  | 'partial_delivered'
   | 'return_initiated'
   | 'returned'
   | 'cancelled';
@@ -54,6 +55,9 @@ export type CourierProvider =
   | 'steadfast'
   | 'pathao'
   | 'redx'
+  | 'carrybee'
+  | 'paperfly'
+  | 'ecourier'
   | 'bd_post';
 
 export type PaymentMethod =
