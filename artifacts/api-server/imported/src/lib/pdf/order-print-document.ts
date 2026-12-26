@@ -59,6 +59,7 @@ export async function buildOrderPrintDocumentPdf(
     const page2Result = await buildInternalReportPage2Pdf(input.page2, {
       design: options?.design,
       density: options?.requireExactlyTwoPages ? 'dense' : 'comfortable',
+      autoFitSinglePage: true,
     });
     const second = await PDFDocument.load(page2Result.bytes);
     const copied = await merged.copyPages(second, second.getPageIndices());

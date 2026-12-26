@@ -141,6 +141,16 @@ export interface PageWriterOptions {
   fontScale?: number;
   /** Compact fit profile used only when a caller needs a fixed page budget. */
   density?: DensityProfile;
+  /** Additional auto-compaction multiplier (0.55–1.0) when fitting content onto one page. */
+  fitScale?: number;
+  /** Additional vertical gap multiplier (0.55–1.0) for tight single-page layouts. */
+  lineGapMultiplier?: number;
+  /** Optional readable font floor in points (e.g., 6.0pt during single-page auto-compaction). */
+  minFontPt?: number;
+  /** Optional line-height multiplier override for body paragraphs. */
+  paragraphLineHeight?: number;
+  /** When true, computes exact pagination and cursor geometry without drawing PDF streams. */
+  dryRun?: boolean;
   /** Optional hook invoked immediately after adding a page, before running header or content. */
   onPageCreated?: (page: PDFPage, pageNumber: number) => void;
 }
@@ -161,6 +171,7 @@ export class PageWriter {
   readonly latin: PDFFont;
   readonly latinBold: PDFFont;
   readonly orderNo: string;
+  readonly dryRun: boolean;
   private readonly margin: number;
   private readonly observeLine?: PageWriterOptions['observeLine'];
   private readonly runningHeader: boolean;
@@ -168,6 +179,10 @@ export class PageWriter {
   private readonly _palette: PdfPalette;
   private readonly _fontScale: number;
   private readonly _density: DensityFactors;
+  private readonly _fitScale: number;
+  private readonly _lineGapMultiplier: number;
+  private readonly _minFontPt: number;
+  private readonly _paragraphLineHeight: number;
   private readonly onPageCreated?: PageWriterOptions['onPageCreated'];
 
   constructor(
@@ -191,6 +206,15 @@ export class PageWriter {
     const scale = options.fontScale ?? 1;
     this._fontScale = Number.isFinite(scale) ? Math.min(1.15, Math.max(0.85, scale)) : 1;
     this._density = DENSITY_PROFILES[options.density ?? 'comfortable'];
+    const fitScale = options.fitScale ?? 1;
+    this._fitScale = Number.isFinite(fitScale) ? Math.min(1, Math.max(0.55, fitScale)) : 1;
+    const gapMult = options.lineGapMultiplier ?? 1;
+    this._lineGapMultiplier = Number.isFinite(gapMult) ? Math.min(1, Math.max(0.5, gapMult)) : 1;
+    const minPt = options.minFontPt ?? 0;
+    this._minFontPt = Number.isFinite(minPt) && minPt > 0 ? minPt : 0;
+    const paraLh = options.paragraphLineHeight ?? 1.35;
+    this._paragraphLineHeight = Number.isFinite(paraLh) ? Math.min(1.5, Math.max(1.05, paraLh)) : 1.35;
+    this.dryRun = options.dryRun === true;
     this.onPageCreated = options.onPageCreated;
   }
 
@@ -202,9 +226,15 @@ export class PageWriter {
     return this._fontScale;
   }
 
-  /** Scales an admin-facing font size. Never below a legible floor. */
+  get gapFactor(): number {
+    return this._density.lineGapFactor * this._lineGapMultiplier;
+  }
+
+  /** Scales a font size while enforcing any configured minimum readable floor. */
   size(points: number): number {
-    return Math.round(points * this._fontScale * this._density.fontSizeFactor * 100) / 100;
+    const scaled = points * this._fontScale * this._density.fontSizeFactor * this._fitScale;
+    const bounded = this._minFontPt > 0 ? Math.max(this._minFontPt, scaled) : scaled;
+    return Math.round(bounded * 100) / 100;
   }
 
   get contentWidth(): number {
@@ -212,9 +242,13 @@ export class PageWriter {
   }
 
   newPage(withRunningHeader = false): void {
-    this.page = this.doc.addPage([A4.width, A4.height]);
-    this.pageCount += 1;
-    this.onPageCreated?.(this.page, this.pageCount);
+    if (!this.dryRun) {
+      this.page = this.doc.addPage([A4.width, A4.height]);
+      this.pageCount += 1;
+      this.onPageCreated?.(this.page, this.pageCount);
+    } else {
+      this.pageCount += 1;
+    }
     this.y = A4.height - this.margin;
     if (withRunningHeader || (this.runningHeader && this.pageCount > 1)) {
       this.drawRunningHeader();
@@ -224,23 +258,32 @@ export class PageWriter {
   private drawRunningHeader(): void {
     const identity = `অর্ডার: ${sanitizeText(this.orderNo)}  ·  অর্ডারের তারিখ: ${formatOrderDate(this.orderCreatedAt)}`;
     const top = A4.height - this.margin - 8;
-    const drawn = drawBanglaText(this.page, this.font, identity, {
-      x: this.margin, y: top, fontSize: 8, color: this._palette.ink, maxWidth: this.contentWidth,
-      onLine: (text) => this.observeLine?.({ kind: 'identity', label: 'running-identity', text, page: this.pageCount, x: this.margin, y: top }),
-    });
-    const ruleY = drawn.lastBaselineY - 7;
-    this.page.drawLine({
-      start: { x: this.margin, y: ruleY },
-      end: { x: A4.width - this.margin, y: ruleY },
-      thickness: 0.6,
-      color: this._palette.rule,
-    });
+    let ruleY: number;
+    if (this.dryRun) {
+      const lines = wrapText(this.font, identity, 8, this.contentWidth);
+      const lastBaselineY = top - Math.max(0, lines.length - 1) * (1.35 * 8);
+      ruleY = lastBaselineY - 7;
+    } else {
+      const drawn = drawBanglaText(this.page, this.font, identity, {
+        x: this.margin, y: top, fontSize: 8, color: this._palette.ink, maxWidth: this.contentWidth,
+        onLine: (text) => this.observeLine?.({ kind: 'identity', label: 'running-identity', text, page: this.pageCount, x: this.margin, y: top }),
+      });
+      ruleY = drawn.lastBaselineY - 7;
+      this.page.drawLine({
+        start: { x: this.margin, y: ruleY },
+        end: { x: A4.width - this.margin, y: ruleY },
+        thickness: 0.6,
+        color: this._palette.rule,
+      });
+    }
     this.y = ruleY - 14;
   }
 
   /** Reserves vertical space, starting a continuation page when it does not fit. */
   recordIdentity(label: string, text: string, x: number, y: number): void {
-    this.observeLine?.({ kind: 'identity', label, text, page: this.pageCount, x, y });
+    if (!this.dryRun) {
+      this.observeLine?.({ kind: 'identity', label, text, page: this.pageCount, x, y });
+    }
   }
 
   ensure(height: number, onNewPage?: () => void): void {
@@ -250,12 +293,77 @@ export class PageWriter {
   }
 
   gap(height: number): void {
-    this.y -= height * this._density.lineGapFactor;
+    this.y -= height * this.gapFactor;
   }
 
   /** Reports a rendered label/value line to in-process layout diagnostics only. */
   recordLine(kind: LayoutEvent['kind'], label: string | undefined, text: string, x: number, y: number): void {
-    this.observeLine?.({ kind, ...(label ? { label } : {}), text, page: this.pageCount, x, y });
+    if (!this.dryRun) {
+      this.observeLine?.({ kind, ...(label ? { label } : {}), text, page: this.pageCount, x, y });
+    }
+  }
+
+  /** Draws a rectangle safely (no-op during dry-run layout measurement). */
+  drawRect(options: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    color?: Color;
+    borderColor?: Color;
+    borderWidth?: number;
+  }): void {
+    if (this.dryRun) return;
+    this.page.drawRectangle(options);
+  }
+
+  /** Draws a line segment safely (no-op during dry-run layout measurement). */
+  drawLineSeg(options: {
+    start: { x: number; y: number };
+    end: { x: number; y: number };
+    thickness?: number;
+    color?: Color;
+    dashArray?: number[];
+  }): void {
+    if (this.dryRun) return;
+    this.page.drawLine(options);
+  }
+
+  /** Draws Bangla text at explicit coordinates safely (skips glyph curves in dry-run). */
+  drawBanglaAt(
+    text: string,
+    options: {
+      x: number;
+      y: number;
+      fontSize: number;
+      color?: Color;
+      maxWidth?: number;
+      lineHeight?: number;
+      rawFontSize?: boolean;
+      onLine?: (line: string, baselineY: number) => void;
+    },
+  ): { lineCount: number; lastBaselineY: number } {
+    const safe = sanitizeText(text);
+    const fontSize = options.rawFontSize ? options.fontSize : this.size(options.fontSize);
+    const lhMult = options.lineHeight ?? this._paragraphLineHeight;
+    if (this.dryRun) {
+      const lines = options.maxWidth
+        ? wrapText(this.font, safe, fontSize, options.maxWidth)
+        : [safe.replace(/\s+/g, ' ').trim()].filter(Boolean);
+      const count = lines.length;
+      const lastBaselineY = options.y - Math.max(0, count - 1) * (lhMult * fontSize);
+      return { lineCount: count, lastBaselineY };
+    }
+    const drawn = drawBanglaText(this.page, this.font, safe, {
+      x: options.x,
+      y: options.y,
+      fontSize,
+      color: options.color ?? this._palette.ink,
+      maxWidth: options.maxWidth,
+      lineHeight: lhMult,
+      onLine: options.onLine,
+    });
+    return { lineCount: drawn.lines.length, lastBaselineY: drawn.lastBaselineY };
   }
 
   /** Draws wrapped Bangla text at the cursor; returns the widest line (points). */
@@ -265,13 +373,22 @@ export class PageWriter {
   ): number {
     const safe = sanitizeText(text);
     if (!safe) return 0;
+    const fontSize = this.size(options.fontSize);
+    const lhMult = options.lineHeight ?? 1.35;
+    if (this.dryRun) {
+      const lines = options.maxWidth
+        ? wrapText(this.font, safe, fontSize, options.maxWidth)
+        : [safe.replace(/\s+/g, ' ').trim()].filter(Boolean);
+      this.y -= Math.max(0, lines.length - 1) * (lhMult * fontSize);
+      return 0;
+    }
     const drawn = drawBanglaText(this.page, this.font, safe, {
       x: options.x ?? this.margin,
       y: this.y,
-      fontSize: this.size(options.fontSize),
+      fontSize,
       color: options.color ?? this._palette.ink,
       maxWidth: options.maxWidth,
-      lineHeight: options.lineHeight,
+      lineHeight: lhMult,
     });
     this.y = drawn.lastBaselineY;
     return drawn.width;
@@ -280,7 +397,7 @@ export class PageWriter {
   /** Right-aligned single-line Bangla at the cursor. */
   banglaRight(text: string, options: { xRight: number; fontSize: number; color?: Color }): void {
     const safe = sanitizeText(text).slice(0, 60);
-    if (!safe) return;
+    if (!safe || this.dryRun) return;
     const scaled = this.size(options.fontSize);
     const width = measureLine(this.font, safe, scaled);
     drawBanglaText(this.page, this.font, safe, {
@@ -292,17 +409,19 @@ export class PageWriter {
   }
 
   /** ASCII/Latin text (order numbers, SKUs, barcodes) at an explicit coordinate. */
-  latinText(text: string, options: { x: number; y?: number; size: number; color?: Color; bold?: boolean }): void {
+  latinText(text: string, options: { x: number; y?: number; size: number; color?: Color; bold?: boolean; rawSize?: boolean }): void {
+    if (this.dryRun) return;
     this.page.drawText(sanitizeText(text).slice(0, 120), {
       x: options.x,
       y: options.y ?? this.y,
-      size: this.size(options.size),
+      size: options.rawSize ? options.size : this.size(options.size),
       color: options.color ?? this._palette.ink,
       ...(options.bold ? { font: this.latinBold } : { font: this.latin }),
     });
   }
 
   hr(color: Color = this._palette.rule, thickness = 0.7, dashArray?: number[]): void {
+    if (this.dryRun) return;
     this.page.drawLine({
       start: { x: this.margin, y: this.y },
       end: { x: A4.width - this.margin, y: this.y },
@@ -313,25 +432,29 @@ export class PageWriter {
   }
 
   sectionTitle(text: string, color: Color, bandColor: Color): void {
-    this.ensure(38);
-    const rowScale = this._density.lineGapFactor;
+    const rowScale = this.gapFactor;
     const bandHeight = 16 * rowScale;
+    this.ensure(24 * rowScale + 12);
     const titleY = this.y - 11.5 * rowScale;
-    this.page.drawRectangle({
-      x: this.margin,
-      y: this.y - bandHeight,
-      width: this.contentWidth,
-      height: bandHeight,
-      color: bandColor,
-    });
+    if (!this.dryRun) {
+      this.page.drawRectangle({
+        x: this.margin,
+        y: this.y - bandHeight,
+        width: this.contentWidth,
+        height: bandHeight,
+        color: bandColor,
+      });
+    }
     const title = sanitizeText(text).slice(0, 120);
-    drawBanglaText(this.page, this.font, title, {
-      x: this.margin + 8,
-      y: titleY,
-      fontSize: this.size(8.5),
-      color,
-    });
-    this.observeLine?.({ kind: 'label', label: title, text: title, page: this.pageCount, x: this.margin + 8, y: titleY });
+    if (!this.dryRun) {
+      drawBanglaText(this.page, this.font, title, {
+        x: this.margin + 8,
+        y: titleY,
+        fontSize: this.size(8.5),
+        color,
+      });
+      this.observeLine?.({ kind: 'label', label: title, text: title, page: this.pageCount, x: this.margin + 8, y: titleY });
+    }
     this.y -= 20 * rowScale;
   }
 
@@ -341,49 +464,67 @@ export class PageWriter {
     const labels = wrapText(this.font, sanitizeText(label).slice(0, 80), labelSize, 150);
     const values = wrapText(this.font, sanitizeText(value) || '—', valueSize, this.contentWidth - 160);
     const count = Math.max(labels.length, values.length);
-    const lineStep = 13 * this._density.lineGapFactor;
+    const lineStep = Math.max(labelSize, valueSize) * 1.25 * this._lineGapMultiplier + 2 * this._density.lineGapFactor;
     for (let i = 0; i < count; i += 1) {
-      this.ensure(15);
-      if (labels[i]) {
-        drawBanglaText(this.page, this.font, labels[i]!, { x: this.margin, y: this.y, fontSize: labelSize, color: this._palette.muted });
-        this.observeLine?.({ kind: 'label', label, text: labels[i]!, page: this.pageCount, x: this.margin, y: this.y });
-      }
-      if (values[i]) {
-        drawBanglaText(this.page, this.font, values[i]!, { x: this.margin + 156, y: this.y, fontSize: valueSize, color: valueColor });
-        this.observeLine?.({ kind: 'value', label, text: values[i]!, page: this.pageCount, x: this.margin + 156, y: this.y });
+      this.ensure(lineStep + 2);
+      if (!this.dryRun) {
+        if (labels[i]) {
+          drawBanglaText(this.page, this.font, labels[i]!, { x: this.margin, y: this.y, fontSize: labelSize, color: this._palette.muted });
+          this.observeLine?.({ kind: 'label', label, text: labels[i]!, page: this.pageCount, x: this.margin, y: this.y });
+        }
+        if (values[i]) {
+          drawBanglaText(this.page, this.font, values[i]!, { x: this.margin + 156, y: this.y, fontSize: valueSize, color: valueColor });
+          this.observeLine?.({ kind: 'value', label, text: values[i]!, page: this.pageCount, x: this.margin + 156, y: this.y });
+        }
       }
       this.y -= lineStep;
     }
   }
 
-  paragraph(text: string, options: { fontSize: number; x?: number; width?: number; color?: Color; checkbox?: boolean }): void {
+  paragraph(
+    text: string,
+    options: {
+      fontSize: number;
+      x?: number;
+      width?: number;
+      color?: Color;
+      checkbox?: boolean;
+      checkboxSize?: number;
+      lineHeight?: number;
+    },
+  ): void {
     const safe = sanitizeText(text);
     if (!safe) return;
     const x = options.x ?? this.margin;
     const width = options.width ?? this.contentWidth;
     const fontSize = this.size(options.fontSize);
+    const lhMult = options.lineHeight ?? this._paragraphLineHeight;
+    const boxSize = options.checkboxSize ?? 12;
     const lines = wrapText(this.font, safe, fontSize, width);
+    const step = (fontSize * lhMult + 2 * this._lineGapMultiplier) * this._density.lineGapFactor;
     for (const [index, line] of lines.entries()) {
-      this.ensure(fontSize * 1.5 + 2);
-      if (index === 0 && options.checkbox) {
-        this.page.drawRectangle({
-          x: x - 14,
-          y: this.y - 2,
-          width: 12,
-          height: 12,
-          borderColor: this._palette.ink,
-          borderWidth: 1,
-          color: this._palette.white,
+      this.ensure(Math.max(step, fontSize * 1.45) + 2);
+      if (!this.dryRun) {
+        if (index === 0 && options.checkbox) {
+          this.page.drawRectangle({
+            x: x - (boxSize + 2),
+            y: this.y - 2,
+            width: boxSize,
+            height: boxSize,
+            borderColor: this._palette.ink,
+            borderWidth: 1,
+            color: this._palette.white,
+          });
+        }
+        drawBanglaText(this.page, this.font, line, {
+          x,
+          y: this.y,
+          fontSize,
+          color: options.color,
         });
+        this.observeLine?.({ kind: 'paragraph', text: line, page: this.pageCount, x, y: this.y });
       }
-      drawBanglaText(this.page, this.font, line, {
-        x,
-        y: this.y,
-        fontSize,
-        color: options.color,
-      });
-      this.observeLine?.({ kind: 'paragraph', text: line, page: this.pageCount, x, y: this.y });
-      this.y -= (fontSize * 1.35 + 2) * this._density.lineGapFactor;
+      this.y -= step;
     }
   }
 }

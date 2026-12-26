@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
 import { buildInternalReportPage2Pdf, type InternalReportLayoutEvent } from './internal-report-page2';
+import { buildOrderPrintDocumentPdf } from './order-print-document';
 import { DEFAULT_PDF_DESIGN } from './design';
 
 test('buildInternalReportPage2Pdf produces a valid A4 PDF and renders Taka platform margin without bp commission', async () => {
@@ -83,7 +84,7 @@ test('buildInternalReportPage2Pdf produces a valid A4 PDF and renders Taka platf
   }, { observeLine: (event) => events.push(event) });
   const doc = await PDFDocument.load(result.bytes);
   assert.ok(result.bytes.length > 2000);
-  assert.ok(doc.getPageCount() >= 1 && doc.getPageCount() <= 3);
+  assert.equal(doc.getPageCount(), 1, 'standard multi-section internal report must fit on 1 A4 page');
   const size = doc.getPage(0).getSize();
   assert.ok(Math.abs(size.width - 595.28) < 1);
   assert.ok(Math.abs(size.height - 841.89) < 1);
@@ -110,7 +111,7 @@ test('long private fields wrap over continuation pages without dropping text or 
       internalVendorSku: 'INT-ABC', publicSku: 'PUB-ABC', productNameBn: 'PRODUCT',
       variantTitleBn: 'VARIANT', warehouseBinCode: 'BIN-12', consignmentLotRef: 'LOT-9',
       quantity: 2, snapSupplierCostPoisha: 12345, allocatedPromoDiscountPoisha: 123 }],
-  }, { observeLine: (event) => events.push(event) });
+  }, { observeLine: (event) => events.push(event), autoFitSinglePage: false });
   assert.ok(result.pageCount > 3);
   const values = (label: string) => events.filter((e) => e.kind === 'value' && e.label === label).map((e) => e.text).join('');
   assert.equal(values('পূর্ণ ঠিকানা'), address);
@@ -254,7 +255,7 @@ test('internal report shows order identity on the first and continuation pages',
     orderNo, createdAtIso: '2026-12-08T20:30:00Z', printCount: 2, isReprintWarning: true,
     escrowHoldDays: 0, estimatedMaturityDaysLabelBn: '', checklistItemsBn: [], lines: [], branding: { brandNameBn: 'PB' },
     activityLog: Array.from({ length: 35 }, (_, i) => ({ actionCode: `EVENT-${i}`, summaryBn: 'Test activity', actorUsername: 'test', createdAt: '2026-12-09T00:00:00Z' })),
-  }, { observeLine: (event) => events.push(event) });
+  }, { observeLine: (event) => events.push(event), autoFitSinglePage: false });
   assert.ok(result.pageCount > 1);
   const normalized = (text: string) => text.replace(/\s/g, '');
   assert.equal(normalized(events.filter((e) => e.label === 'header-order').map((e) => e.text).join('')), orderNo);
@@ -514,4 +515,366 @@ test('Page 2 normalizes Devanagari brand text, shows CALL NOT CONFIRMED only whe
   const confirmedText = confirmedEvents.map((e) => e.text).join(' ');
   assert.ok(!confirmedText.includes('CALL NOT CONFIRMED'), 'Confirmed call status must not display warning');
 });
+
+function inspectPageTextAndFontScales(doc: PDFDocument, pageIndex: number): {
+  glyphFontSizesPt: number[];
+  latinTextSizesPt: number[];
+  minGlyphY: number;
+  maxGlyphY: number;
+  minGlyphX: number;
+  maxGlyphX: number;
+} {
+  const page = doc.getPage(pageIndex);
+  const contents = page.node.Contents();
+  const refs =
+    contents instanceof PDFArray
+      ? Array.from({ length: contents.size() }, (_, i) => contents.get(i))
+      : [contents];
+  const raw = refs
+    .map((ref) => {
+      const stream = doc.context.lookup(ref);
+      return stream instanceof PDFRawStream
+        ? Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1')
+        : '';
+    })
+    .join('\n');
+
+  const tokens = raw
+    .replace(/\((?:\\.|[^\\()])*\)/g, ' () ')
+    .replace(/<[0-9A-Fa-f\s]*>/g, ' <hex> ')
+    .split(/\s+/)
+    .filter(Boolean);
+
+  type Matrix = [number, number, number, number, number, number];
+  const mul = (m: Matrix, n: Matrix): Matrix => [
+    m[0] * n[0] + m[2] * n[1],
+    m[1] * n[0] + m[3] * n[1],
+    m[0] * n[2] + m[2] * n[3],
+    m[1] * n[2] + m[3] * n[3],
+    m[0] * n[4] + m[2] * n[5] + m[4],
+    m[1] * n[4] + m[3] * n[5] + m[5],
+  ];
+  const tx = (m: Matrix, x: number, y: number): [number, number] => [
+    m[0] * x + m[2] * y + m[4],
+    m[1] * x + m[3] * y + m[5],
+  ];
+
+  const nums: number[] = [];
+  let ctm: Matrix = [1, 0, 0, 1, 0, 0];
+  const stack: Matrix[] = [];
+  let currentBlockPts: Array<[number, number]> = [];
+  const glyphFontSizesPt: number[] = [];
+  const latinTextSizesPt: number[] = [];
+  let minGlyphY = Infinity;
+  let maxGlyphY = -Infinity;
+  let minGlyphX = Infinity;
+  let maxGlyphX = -Infinity;
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]!;
+    if (/^[-+]?\d*\.?\d+$/.test(token)) {
+      nums.push(Number(token));
+      continue;
+    }
+    switch (token) {
+      case 'q':
+        stack.push(ctm);
+        currentBlockPts = [];
+        break;
+      case 'Q': {
+        const scale = Math.max(Math.abs(ctm[0]), Math.abs(ctm[3]));
+        if (scale > 0 && scale < 0.5 && currentBlockPts.length > 0) {
+          // Bangla glyph outlines scale 1000-unit EM space by fontSize / 1000.
+          const pt = scale * 1000;
+          if (pt >= 4) {
+            glyphFontSizesPt.push(pt);
+            for (const [gx, gy] of currentBlockPts) {
+              if (gy < minGlyphY) minGlyphY = gy;
+              if (gy > maxGlyphY) maxGlyphY = gy;
+              if (gx < minGlyphX) minGlyphX = gx;
+              if (gx > maxGlyphX) maxGlyphX = gx;
+            }
+          }
+        }
+        ctm = stack.pop() ?? [1, 0, 0, 1, 0, 0];
+        break;
+      }
+      case 'cm': {
+        const m = nums.slice(-6);
+        if (m.length === 6) ctm = mul(ctm, [m[0]!, m[1]!, m[2]!, m[3]!, m[4]!, m[5]!]);
+        break;
+      }
+      case 'm':
+      case 'l': {
+        const [x, y] = nums.slice(-2);
+        if (x !== undefined && y !== undefined) currentBlockPts.push(tx(ctm, x, y));
+        break;
+      }
+      case 'c':
+        for (let k = 0; k < 3; k += 1) {
+          const x = nums[nums.length - 6 + k * 2];
+          const y = nums[nums.length - 5 + k * 2];
+          if (x !== undefined && y !== undefined) currentBlockPts.push(tx(ctm, x, y));
+        }
+        break;
+      case 'Tf': {
+        const sz = nums[nums.length - 1];
+        if (sz !== undefined && sz > 0) latinTextSizesPt.push(sz);
+        break;
+      }
+      default:
+        break;
+    }
+    nums.length = 0;
+  }
+
+  return { glyphFontSizesPt, latinTextSizesPt, minGlyphY, maxGlyphY, minGlyphX, maxGlyphX };
+}
+
+test('heavy multi-item order auto-compacts onto 1 single A4 Page 2 keeping all records and >= 6.0pt font floor', async () => {
+  const events: InternalReportLayoutEvent[] = [];
+  const lines = Array.from({ length: 6 }, (_, idx) => ({
+    lineNo: idx + 1,
+    vendorCode: `VND-0${(idx % 3) + 1}`,
+    vendorBusinessName: `সাপ্লায়ার ${(idx % 3) + 1}`,
+    vendorContactPhone: `0171000000${idx}`,
+    vendorPayoutMethodBn: idx % 2 === 0 ? 'বিকাশ' : 'ব্যাংক',
+    weightGrams: 500 + idx * 100,
+    warehouseBinCode: `BIN-${idx + 1}`,
+    consignmentLotRef: `LOT-2026-${idx + 1}`,
+    internalVendorSku: `SKU-INT-${idx + 1}`,
+    publicSku: `PB-BULK-${idx + 1}`,
+    productNameBn: `প্রিমিয়াম অর্গানিক পণ্য ${idx + 1}`,
+    variantTitleBn: `৫০০ গ্রাম প্যাক #${idx + 1}`,
+    quantity: 2,
+    unitSalePricePoisha: 45000,
+    lineSaleSubtotalPoisha: 90000,
+    snapSupplierCostPoisha: 30000,
+    snapSupplierProfitPoisha: 5000,
+    snapSupplierPayablePoisha: 35000,
+    lineSupplierCostTotalPoisha: 60000,
+    lineSupplierProfitTotalPoisha: 10000,
+    lineSupplierPayableTotalPoisha: 70000,
+    snapPlatformMarginPoisha: 10000,
+    linePlatformMarginTotalPoisha: 20000,
+    allocatedPromoDiscountPoisha: 2500,
+    lineNetPlatformMarginPoisha: 17500,
+  }));
+
+  const input: import('./internal-report-page2').InternalReportPage2Input = {
+    orderNo: 'PB-HEAVY-2612',
+    createdAtIso: '2026-12-15T10:15:00+06:00',
+    printedAtIso: '2026-12-15T11:00:00+06:00',
+    orderStatus: 'processing',
+    orderSource: 'web',
+    callStatus: 'pending',
+    callAttempts: 2,
+    fraudRiskTierBn: 'নিরাপদ',
+    addressQualityScore: 92,
+    riskScore: 12,
+    customerName: 'মোঃ তানভীর আহমেদ চৌধুরী',
+    customerPhone: '01712345678',
+    customerPublicId: 'CUST-8899',
+    customerFullAddressBn: 'ফ্ল্যাট ৪-বি, বাড়ি ২১, রোড ৯/এ, ধানমন্ডি, ঢাকা-১২০৯',
+    postCode: '1209',
+    recipientCity: 'ঢাকা',
+    recipientZone: 'ধানমন্ডি',
+    totalWeightGrams: 4500,
+    courierReadinessReady: true,
+    courierProvider: 'steadfast',
+    consignmentId: 'SF-778899',
+    trackingCode: 'TRK-778899',
+    paymentMethod: 'bkash_manual',
+    paymentStatus: 'partial',
+    manualPaymentTrxId: 'TRX-H-1',
+    paymentVerifiedBy: 'admin-rafi',
+    printCount: 1,
+    isReprintWarning: false,
+    escrowHoldDays: 7,
+    estimatedMaturityDaysLabelBn: 'ডেলিভারির ৭ দিন পর উত্তোলনযোগ্য',
+    internalStaffNote: 'INTERNAL-HEAVY-NOTE: ক্রেতার নির্দেশনা অনুযায়ী ভঙ্গুর লেবেল নিশ্চিত করুন।',
+    packagingStatusBn: 'প্যাকড',
+    checklistItemsBn: ['কাচের বোতল বাবল র‍্যাপ যাচাই', 'মেয়াদ ও ব্যাচ নম্বর মিলানো', 'সীল অক্ষত আছে', 'গিফট কার্ড সংযুক্ত'],
+    branding: { brandNameBn: 'পঞ্চবিন্দু' },
+    lines,
+    paymentSubmissions: [
+      { trxId: 'TRX-H-1', provider: 'bkash', amountPoisha: 50000, status: 'approved', submittedAt: '2026-12-15T10:10:00Z', reviewedByUsername: 'admin-rafi' },
+      { trxId: 'TRX-H-2', provider: 'nagad', amountPoisha: 25000, status: 'pending_verification', submittedAt: '2026-12-15T10:12:00Z', reviewNote: 'যাচাই চলমান' },
+    ],
+    courierSettlements: [
+      { reference: 'SET-H-1', provider: 'steadfast', expectedCodPoisha: 465000, remittedPoisha: 450000, feePoisha: 15000, shortPaymentPoisha: 0, settledAt: '2026-12-16', recordedBy: 'accounts' },
+    ],
+    refunds: [
+      { code: 'REF-H-1', amountPoisha: 10000, status: 'approved', channel: 'bkash', requestedBy: 'support', createdAt: '2026-12-16' },
+    ],
+    activityLog: Array.from({ length: 8 }, (_, idx) => ({
+      actionCode: `HEAVY-ACT-${idx + 1}`,
+      summaryBn: `অর্ডার ধাপ ${idx + 1} সম্পন্ন`,
+      actorUsername: 'ops-user',
+      createdAt: '2026-12-15T10:20:00Z',
+    })),
+    qcSignoffs: { packingOfficer: 'packer-1', qcReviewer: 'qc-2', financialReviewer: 'fin-3' },
+    qcConfirmation: { warehouseStaff: 'staff-a', supplierConfirmed: true, internalRemarks: 'QC-OK-HEAVY' },
+    accountingSummary: {
+      grossMerchandiseSubtotalPoisha: 540000,
+      promoDiscountPoisha: 15000,
+      customerDeliveryChargePoisha: 10000,
+      estimatedActualCourierCostPoisha: 13000,
+      deliverySubsidyPoisha: 3000,
+      packagingMaterialCostPoisha: 2000,
+      estimatedCodFeePoisha: 4650,
+      codFeeBp: 100,
+      estimatedMfsFeePoisha: 925,
+      mfsFeeBp: 185,
+      totalCustomerPayablePoisha: 535000,
+      advancePaidPoisha: 75000,
+      codCollectablePoisha: 460000,
+      totalSupplierCostPoisha: 360000,
+      totalSupplierProfitPoisha: 60000,
+      totalSupplierPayableEscrowPoisha: 420000,
+      grossPlatformMarginPoisha: 120000,
+      estimatedVatOnMarginPoisha: 4500,
+      netPlatformRetainedProfitPoisha: 91925,
+      vendorSplitBreakdown: [1, 2, 3].map((v) => ({
+        vendorCode: `VND-0${v}`,
+        vendorNameBn: `সাপ্লায়ার ${v}`,
+        itemsCount: 2,
+        totalUnits: 4,
+        supplierCostPoisha: 120000,
+        supplierProfitPoisha: 20000,
+        supplierPayablePoisha: 140000,
+        platformMarginPoisha: 40000,
+      })),
+    },
+  };
+
+  const design = {
+    ...DEFAULT_PDF_DESIGN,
+    fontScale: 0.85,
+    customFields: [{ key: 'batch', label: 'ব্যাচ কোড', value: 'B-99', showOnPage1: false, showOnPage2: true }],
+  };
+
+  const result = await buildInternalReportPage2Pdf(input, {
+    design,
+    observeLine: (event) => events.push(event),
+  });
+  const doc = await PDFDocument.load(result.bytes);
+  assert.equal(result.pageCount, 1, 'heavy 6-item full order internal report must auto-compact onto 1 A4 page');
+  assert.equal(doc.getPageCount(), 1);
+
+  const renderedText = events.map((e) => e.text).join(' ');
+  for (let idx = 1; idx <= 6; idx += 1) {
+    assert.ok(renderedText.includes(`SKU-INT-${idx}`), `must keep SKU-INT-${idx}`);
+    assert.ok(renderedText.includes(`PB-BULK-${idx}`), `must keep PB-BULK-${idx}`);
+    assert.ok(renderedText.includes(`BIN-${idx}`), `must keep BIN-${idx}`);
+    assert.ok(renderedText.includes(`LOT-2026-${idx}`), `must keep LOT-2026-${idx}`);
+  }
+  for (let idx = 1; idx <= 8; idx += 1) {
+    assert.ok(renderedText.includes(`HEAVY-ACT-${idx}`), `must keep HEAVY-ACT-${idx}`);
+  }
+  assert.ok(renderedText.includes('TRX-H-1'));
+  assert.ok(renderedText.includes('TRX-H-2'));
+  assert.ok(renderedText.includes('SET-H-1'));
+  assert.ok(renderedText.includes('REF-H-1'));
+  assert.ok(renderedText.includes('INTERNAL-HEAVY-NOTE'));
+  assert.ok(renderedText.includes('QC-OK-HEAVY'));
+  assert.ok(renderedText.includes('B-99'));
+
+  // Enforce >= 6.0pt font-size floor (ignoring the 5.5pt vector '!' glyph inside the call-warning triangle)
+  // and 36pt A4 page margins even when fontScale is pushed to 0.85.
+  const metrics = inspectPageTextAndFontScales(doc, 0);
+  const nonBadgeBanglaSizes = metrics.glyphFontSizesPt;
+  assert.ok(nonBadgeBanglaSizes.length > 50, 'must draw Bangla vector glyphs');
+  assert.ok(
+    nonBadgeBanglaSizes.every((pt) => pt >= 5.99),
+    `all Bangla font sizes must stay >= 6.0pt floor (min observed: ${Math.min(...nonBadgeBanglaSizes)})`,
+  );
+  const textLatinSizes = metrics.latinTextSizesPt.filter((pt) => Math.abs(pt - 5.5) > 0.05);
+  assert.ok(
+    textLatinSizes.every((pt) => pt >= 5.99),
+    `all Latin text font sizes must stay >= 6.0pt floor (min observed: ${Math.min(...textLatinSizes)})`,
+  );
+  assert.ok(metrics.minGlyphY >= 36, `bottom margin 36pt respected (minY=${metrics.minGlyphY})`);
+  assert.ok(metrics.minGlyphX >= 32, `left margin respected (minX=${metrics.minGlyphX})`);
+  assert.ok(metrics.maxGlyphX <= 595.28 - 32, `right margin respected (maxX=${metrics.maxGlyphX})`);
+
+  // End-to-end full 2-page PDF document integration (1 Customer/Courier page + 1 Admin Page 2).
+  const fullDoc = await buildOrderPrintDocumentPdf(
+    {
+      page1: {
+        orderNo: 'PB-HEAVY-2612',
+        createdAtIso: '2026-12-15T10:15:00+06:00',
+        branding: { brandNameBn: 'পঞ্চবিন্দু', brandNameEn: 'Panchabindu', supportPhone: '', senderAddressBn: '', senderPostCode: '' },
+        customer: { name: 'মোঃ তানভীর আহমেদ চৌধুরী', phone: '01712345678' },
+        address: { districtNameBn: 'ঢাকা', upazilaNameBn: 'ধানমন্ডি', streetAddress: 'ফ্ল্যাট ৪-বি, বাড়ি ২১', landmark: '' },
+        totals: {
+          subtotalPoisha: 540000, productDiscountPoisha: 15000, couponDiscountPoisha: 0,
+          deliveryChargePoisha: 10000, additionalChargePoisha: 0, totalPayablePoisha: 535000,
+          advancePaidPoisha: 75000, codCollectablePoisha: 460000,
+        },
+        payment: { methodBn: 'bKash', statusBn: 'আংশিক' },
+        items: lines.map((l) => ({
+          nameBn: l.productNameBn,
+          variantBn: l.variantTitleBn,
+          publicSku: l.publicSku,
+          quantity: l.quantity,
+          unitPricePoisha: l.unitSalePricePoisha ?? 0,
+          lineTotalPoisha: l.lineSaleSubtotalPoisha ?? 0,
+        })),
+        courier: { providerBn: 'স্টেডফাস্ট', consignmentId: 'SF-778899', trackingCode: 'TRK-778899', trackingUrl: '', totalWeightGrams: 4500 },
+        packagingChecklistBn: [],
+        footerNoteBn: '',
+      },
+      page2: input,
+    },
+    { copy: 'full', design, requireExactlyTwoPages: true },
+  );
+  assert.equal(fullDoc.pageCount, 2, 'full PDF with heavy Page 2 fits strict 2-page A4 contract');
+});
+
+test('auto-compaction fits 35 activity entries onto 1 page and preserves running identity if 150 entries overflow', async () => {
+  const fit35 = await buildInternalReportPage2Pdf({
+    orderNo: 'ORD-AUTO-35',
+    createdAtIso: '2026-12-08T20:30:00Z',
+    printCount: 1,
+    isReprintWarning: false,
+    escrowHoldDays: 0,
+    estimatedMaturityDaysLabelBn: '',
+    checklistItemsBn: [],
+    lines: [],
+    branding: { brandNameBn: 'পঞ্চবিন্দু' },
+    activityLog: Array.from({ length: 35 }, (_, i) => ({
+      actionCode: `EVENT-${i}`,
+      summaryBn: 'Test activity',
+      actorUsername: 'test',
+      createdAt: '2026-12-09T00:00:00Z',
+    })),
+  });
+  assert.equal(fit35.pageCount, 1, '35 short activity entries must auto-compact onto 1 A4 page');
+
+  const overflowEvents: InternalReportLayoutEvent[] = [];
+  const overflow150 = await buildInternalReportPage2Pdf({
+    orderNo: 'ORD-OVERFLOW-150',
+    createdAtIso: '2026-12-08T20:30:00Z',
+    printCount: 1,
+    isReprintWarning: false,
+    escrowHoldDays: 0,
+    estimatedMaturityDaysLabelBn: '',
+    checklistItemsBn: [],
+    lines: [],
+    branding: { brandNameBn: 'পঞ্চবিন্দু' },
+    activityLog: Array.from({ length: 150 }, (_, i) => ({
+      actionCode: `EV-${String(i).padStart(3, '0')}`,
+      summaryBn: `Activity entry ${i}`,
+      actorUsername: 'audit',
+      createdAt: '2026-12-09T00:00:00Z',
+    })),
+  }, { observeLine: (event) => overflowEvents.push(event) });
+  assert.ok(overflow150.pageCount > 1, 'pathological 150 events cannot shrink past 6pt floor and must spill cleanly');
+  const p2Headers = overflowEvents.filter((e) => e.page === 2 && e.label === 'running-identity').map((e) => e.text).join('');
+  assert.ok(p2Headers.includes('ORD-OVERFLOW-150'), 'continuation page must carry running identity');
+  const allObs = overflowEvents.map((e) => e.text).join(' ');
+  assert.ok(allObs.includes('EV-000') && allObs.includes('EV-149'), 'no activity entries dropped on overflow');
+});
+
 

@@ -226,7 +226,9 @@ export function getSmsRoutingSettings(store = readPhase4CStore()): SmsRoutingSet
 
 export function hasAnyReadySmsChannel(store = readPhase4CStore()): boolean {
   const routing = getSmsRoutingSettings(store);
-  const androidReady = routing.androidGatewayEnabled && Boolean(store.smsGatewayCredentials?.encrypted?.startsWith('enc:v1:'));
+  const androidReady =
+    routing.androidGatewayEnabled &&
+    Boolean(decodeAndroidGatewayCredentials(store.smsGatewayCredentials?.encrypted));
   const httpUrl = routing.httpProviderConfig.endpointUrl.trim();
   const httpReady = routing.httpProviderEnabled && Boolean(httpUrl) && !isMisconfiguredThirdPartySmsUrl(httpUrl);
   return androidReady || httpReady;

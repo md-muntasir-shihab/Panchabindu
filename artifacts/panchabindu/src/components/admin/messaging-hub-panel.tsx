@@ -822,21 +822,25 @@ export function MessagingHubPanel({
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label={t('মেসেজিং ট্যাব', 'Messaging tabs')}>
+        <div
+          className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5 max-w-full"
+          role="tablist"
+          aria-label={t('মেসেজিং ট্যাব', 'Messaging tabs')}
+        >
           <button
             type="button"
             role="tab"
             aria-selected={subTab === 'customer'}
             onClick={() => setSubTab('customer')}
-            className={`min-h-[44px] px-3.5 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors ${
+            className={`min-h-[44px] px-3 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               subTab === 'customer'
                 ? 'bg-ink text-bg border-ink'
-                : 'bg-surface text-ink border-border hover:bg-bg'
+                : 'bg-bg text-ink border-border hover:bg-surface'
             }`}
           >
             <Inbox className="w-3.5 h-3.5" aria-hidden="true" />
-            {t('কাস্টমার ইনবক্স', 'Customer Inbox')}
-            <span className="tabular-nums opacity-80">
+            <span>{t('কাস্টমার ইনবক্স', 'Customer Inbox')}</span>
+            <span className="tabular-nums">
               ({formatLocaleNumber(unreadCustomerCount > 0 ? unreadCustomerCount : inquiries.length, locale)})
             </span>
           </button>
@@ -847,15 +851,15 @@ export function MessagingHubPanel({
               role="tab"
               aria-selected={subTab === 'vendor'}
               onClick={() => setSubTab('vendor')}
-              className={`min-h-[44px] px-3.5 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors ${
+              className={`min-h-[44px] px-3 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 subTab === 'vendor'
                   ? 'bg-ink text-bg border-ink'
-                  : 'bg-surface text-ink border-border hover:bg-bg'
+                  : 'bg-bg text-ink border-border hover:bg-surface'
               }`}
             >
               <Store className="w-3.5 h-3.5" aria-hidden="true" />
-              {t('ভেন্ডর ইনবক্স', 'Vendor Inbox')}
-              <span className="tabular-nums opacity-80">
+              <span>{t('ভেন্ডর ইনবক্স', 'Vendor Inbox')}</span>
+              <span className="tabular-nums">
                 ({formatLocaleNumber(openVendorCount, locale)})
               </span>
             </button>
@@ -869,15 +873,15 @@ export function MessagingHubPanel({
               setMessagesInitialFilter('all');
               setSubTab('messages');
             }}
-            className={`min-h-[44px] px-3.5 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors ${
+            className={`min-h-[44px] px-3 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               subTab === 'messages'
                 ? 'bg-ink text-bg border-ink'
-                : 'bg-surface text-ink border-border hover:bg-bg'
+                : 'bg-bg text-ink border-border hover:bg-surface'
             }`}
           >
             <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-            {t('মেসেজ ও লগস', 'Messages & Logs')}
-            <span className="tabular-nums opacity-80">
+            <span>{t('মেসেজ ও লগস', 'Messages & Logs')}</span>
+            <span className="tabular-nums">
               ({formatLocaleNumber(messageLogs.length, locale)})
             </span>
           </button>
@@ -887,14 +891,14 @@ export function MessagingHubPanel({
             role="tab"
             aria-selected={subTab === 'templates'}
             onClick={() => setSubTab('templates')}
-            className={`min-h-[44px] px-3.5 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors ${
+            className={`min-h-[44px] px-3 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               subTab === 'templates'
                 ? 'bg-ink text-bg border-ink'
-                : 'bg-surface text-ink border-border hover:bg-bg'
+                : 'bg-bg text-ink border-border hover:bg-surface'
             }`}
           >
             <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
-            {t('টেমপ্লেট ও অটোমেশন', 'Templates')}
+            <span>{t('টেমপ্লেট ও অটোমেশন', 'Templates')}</span>
           </button>
 
           {isSuperAdmin && (
@@ -903,14 +907,14 @@ export function MessagingHubPanel({
               role="tab"
               aria-selected={subTab === 'setup'}
               onClick={() => setSubTab('setup')}
-              className={`min-h-[44px] px-3.5 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors ${
+              className={`min-h-[44px] px-3 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 subTab === 'setup'
                   ? 'bg-ink text-bg border-ink'
-                  : 'bg-surface text-ink border-border hover:bg-bg'
+                  : 'bg-bg text-ink border-border hover:bg-surface'
               }`}
             >
               <Settings2 className="w-3.5 h-3.5" aria-hidden="true" />
-              {t('SMS সেটআপ', 'SMS Setup')}
+              <span>{t('SMS সেটআপ', 'SMS Setup')}</span>
             </button>
           )}
         </div>

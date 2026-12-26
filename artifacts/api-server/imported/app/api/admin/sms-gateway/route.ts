@@ -115,8 +115,14 @@ function state(actor: NonNullable<ReturnType<typeof authorized>>['actor'], clear
   const routing = getSmsRoutingSettings(store);
   const httpUrl = routing.httpProviderConfig.endpointUrl.trim();
   const httpMisconfigured = isMisconfiguredThirdPartySmsUrl(httpUrl);
+  const hasEncryptedGatewayCreds = Boolean(store.smsGatewayCredentials?.encrypted);
+  const decodedGatewayCreds = hasEncryptedGatewayCreds
+    ? decodeAndroidGatewayCredentials(store.smsGatewayCredentials?.encrypted)
+    : null;
+  const androidConfigured = Boolean(decodedGatewayCreds);
   return {
-    configured: !!store.smsGatewayCredentials?.encrypted,
+    configured: androidConfigured,
+    credentialsKeyMismatch: hasEncryptedGatewayCreds && !androidConfigured,
     configuredAt: store.smsGatewayCredentials?.updatedAt ?? null,
     gatewayMeta: getAndroidGatewayPublicMeta(store),
     httpProviderConfigured: Boolean(httpUrl) && !httpMisconfigured,

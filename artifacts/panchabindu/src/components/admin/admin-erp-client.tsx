@@ -464,116 +464,65 @@ function getOrderStatusUrl(order: Partial<OrderGridRowDTO>): string {
   return `${window.location.origin}/order-tracking/${encodeURIComponent(token)}`;
 }
 
-// Each existing page has exactly one home in the navigation; role filtering still
-// happens on the original items, not on these presentation groups.
-const ADMIN_NAV_GROUPS: Array<{ id: string; bn: string; en: string; keys: AdminTabKey[] }> = [
-  { id: 'overview', bn: 'ওভারভিউ', en: 'Overview', keys: ['dashboard'] },
-  { id: 'orders', bn: 'অর্ডার ও ডেলিভারি', en: 'Orders & Delivery', keys: ['orders_grid', 'smart_order_entry', 'courier_360', 'print_engine'] },
-  { id: 'catalog', bn: 'পণ্য ও ক্যাটালগ', en: 'Products & Catalog', keys: ['product_studio'] },
-  { id: 'vendors', bn: 'ভেন্ডরস', en: 'Vendors', keys: ['vendors'] },
-  { id: 'finance', bn: 'ফাইন্যান্স', en: 'Finance', keys: ['finance_product360'] },
-  { id: 'operations', bn: 'সিআরএম ও মেসেজিং', en: 'CRM & Messaging', keys: ['crm_contacts', 'messaging_hub'] },
-  { id: 'settings', bn: 'সিস্টেম ও নিরাপত্তা', en: 'System & Security', keys: ['sync_health', 'visitor_analytics', 'phase5_readiness', 'users_and_rbac', 'control_center'] },
+// Single source of truth for Admin ERP sidebar navigation groups and item order.
+// Role-based visibility is resolved per item when building NAV_SECTIONS.
+const ADMIN_NAV_GROUPS: Array<{
+  id: string;
+  bn: string;
+  en: string;
+  keys: AdminTabKey[];
+}> = [
+  {
+    id: 'overview',
+    bn: 'ওভারভিউ',
+    en: 'Overview',
+    keys: ['dashboard'],
+  },
+  {
+    id: 'orders',
+    bn: 'অর্ডার ও ডেলিভারি',
+    en: 'Orders & Delivery',
+    keys: ['orders_grid', 'smart_order_entry', 'print_engine', 'courier_360'],
+  },
+  {
+    id: 'catalog',
+    bn: 'পণ্য ও ক্যাটালগ',
+    en: 'Products & Catalog',
+    keys: ['product_studio'],
+  },
+  {
+    id: 'vendors',
+    bn: 'ভেন্ডরস',
+    en: 'Vendors',
+    keys: ['vendors'],
+  },
+  {
+    id: 'finance',
+    bn: 'ফাইন্যান্স',
+    en: 'Finance',
+    keys: ['finance_product360'],
+  },
+  {
+    id: 'operations',
+    bn: 'সিআরএম ও মেসেজিং',
+    en: 'CRM & Messaging',
+    keys: ['crm_contacts', 'messaging_hub'],
+  },
+  {
+    id: 'settings',
+    bn: 'সিস্টেম, অ্যানালিটিক্স ও নিরাপত্তা',
+    en: 'System, Analytics & Security',
+    keys: [
+      'control_center',
+      'users_and_rbac',
+      'visitor_analytics',
+      'sync_health',
+      'phase5_readiness',
+    ],
+  },
 ];
 
-/**
- * Navigation groups keep a single hue accent each (only a 2px dot, and the number
- * chip when active) on top of one calm surface system. The previous version gave
- * every group its own gradient card, icon tint and badge colour, which made a
- * 15-item rail read as a rainbow and was the main source of "অতিরিক্ত কমপ্লেক্স".
- */
-const NAV_GROUP_THEMES: Record<
-  string,
-  {
-    headerTint: string;
-    chipNum: string;
-    dot: string;
-    activeCard: string;
-    activeBar: string;
-    activeIcon: string;
-    restIcon: string;
-    activeBadge: string;
-    hoverItem: string;
-  }
-> = {
-  overview: {
-    headerTint: 'text-ink',
-    chipNum: 'border-border bg-bg text-muted',
-    dot: 'bg-emerald-500',
-    activeCard: 'border-border bg-bg text-ink shadow-[var(--shadow-xs)]',
-    activeBar: 'bg-ink',
-    activeIcon: 'bg-ink text-bg',
-    restIcon: 'bg-bg text-muted group-hover:text-ink',
-    activeBadge: 'bg-ink text-bg',
-    hoverItem: 'hover:border-border hover:bg-bg',
-  },
-  orders: {
-    headerTint: 'text-ink',
-    chipNum: 'border-border bg-bg text-muted',
-    dot: 'bg-blue-500',
-    activeCard: 'border-border bg-bg text-ink shadow-[var(--shadow-xs)]',
-    activeBar: 'bg-ink',
-    activeIcon: 'bg-ink text-bg',
-    restIcon: 'bg-bg text-muted group-hover:text-ink',
-    activeBadge: 'bg-ink text-bg',
-    hoverItem: 'hover:border-border hover:bg-bg',
-  },
-  catalog: {
-    headerTint: 'text-ink',
-    chipNum: 'border-border bg-bg text-muted',
-    dot: 'bg-amber-500',
-    activeCard: 'border-border bg-bg text-ink shadow-[var(--shadow-xs)]',
-    activeBar: 'bg-ink',
-    activeIcon: 'bg-ink text-bg',
-    restIcon: 'bg-bg text-muted group-hover:text-ink',
-    activeBadge: 'bg-ink text-bg',
-    hoverItem: 'hover:border-border hover:bg-bg',
-  },
-  vendors: {
-    headerTint: 'text-ink',
-    chipNum: 'border-border bg-bg text-muted',
-    dot: 'bg-cyan-500',
-    activeCard: 'border-border bg-bg text-ink shadow-[var(--shadow-xs)]',
-    activeBar: 'bg-ink',
-    activeIcon: 'bg-ink text-bg',
-    restIcon: 'bg-bg text-muted group-hover:text-ink',
-    activeBadge: 'bg-ink text-bg',
-    hoverItem: 'hover:border-border hover:bg-bg',
-  },
-  finance: {
-    headerTint: 'text-ink',
-    chipNum: 'border-border bg-bg text-muted',
-    dot: 'bg-violet-500',
-    activeCard: 'border-border bg-bg text-ink shadow-[var(--shadow-xs)]',
-    activeBar: 'bg-ink',
-    activeIcon: 'bg-ink text-bg',
-    restIcon: 'bg-bg text-muted group-hover:text-ink',
-    activeBadge: 'bg-ink text-bg',
-    hoverItem: 'hover:border-border hover:bg-bg',
-  },
-  operations: {
-    headerTint: 'text-ink',
-    chipNum: 'border-border bg-bg text-muted',
-    dot: 'bg-sky-500',
-    activeCard: 'border-border bg-bg text-ink shadow-[var(--shadow-xs)]',
-    activeBar: 'bg-ink',
-    activeIcon: 'bg-ink text-bg',
-    restIcon: 'bg-bg text-muted group-hover:text-ink',
-    activeBadge: 'bg-ink text-bg',
-    hoverItem: 'hover:border-border hover:bg-bg',
-  },
-  settings: {
-    headerTint: 'text-ink',
-    chipNum: 'border-border bg-bg text-muted',
-    dot: 'bg-slate-500',
-    activeCard: 'border-border bg-bg text-ink shadow-[var(--shadow-xs)]',
-    activeBar: 'bg-ink',
-    activeIcon: 'bg-ink text-bg',
-    restIcon: 'bg-bg text-muted group-hover:text-ink',
-    activeBadge: 'bg-ink text-bg',
-    hoverItem: 'hover:border-border hover:bg-bg',
-  },
-};
+const DEFAULT_OPEN_NAV_GROUPS = ADMIN_NAV_GROUPS.map((group) => group.id);
 
 export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientProps) {
   const locale = useLocaleStore((s) => s.adminLocale);
@@ -730,10 +679,10 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     },
     []
   );
-  const [openNavGroups, setOpenNavGroups] = React.useState<string[]>(['overview', 'settings']);
+  const [openNavGroups, setOpenNavGroups] = React.useState<string[]>(DEFAULT_OPEN_NAV_GROUPS);
   React.useEffect(() => {
     const group = ADMIN_NAV_GROUPS.find((entry) => entry.keys.includes(activeTab));
-    if (group) setOpenNavGroups((open) => open.includes(group.id) ? open : [...open, group.id]);
+    if (group) setOpenNavGroups((open) => (open.includes(group.id) ? open : [...open, group.id]));
   }, [activeTab]);
   const [helpModalTab, setHelpModalTab] = React.useState<AdminTabKey | null>(null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = React.useState(false);
@@ -3661,288 +3610,210 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
     snapshot?.product360
   );
 
+  type NavItemConfig = {
+    key: AdminTabKey;
+    /** Short label for the sidebar; must stay readable when truncated. */
+    labelBn: string;
+    labelEn: string;
+    /** Optional descriptive title used in the page header only. */
+    fullLabelBn?: string;
+    fullLabelEn?: string;
+    icon: React.ReactNode;
+    badge?: number | string;
+    badgeStatus?: 'neutral' | 'success' | 'warning' | 'danger' | 'info';
+    hidden?: boolean;
+  };
+
+  const vendorPendingApprovalsCount =
+    (snapshot.vendorEscrow?.vendors ?? []).filter(
+      (v) => v.profile.status === 'pending_onboarding'
+    ).length +
+    (snapshot.phase7Overview?.consignmentLots ?? []).filter(
+      (l) => l.status === 'pending_qc'
+    ).length +
+    (snapshot.phase7Overview?.priceProposals ?? []).filter(
+      (p) => p.status === 'pending_review'
+    ).length +
+    (snapshot.pendingVendorRequests ?? []).length +
+    (snapshot.pendingVendorKycDocs ?? []).length +
+    (snapshot.vendorEscrow?.payoutRequests ?? []).filter(
+      (p) => p.status === 'requested' || p.status === 'approved'
+    ).length +
+    (snapshot.phase7Overview?.ledgerReversals ?? []).filter(
+      (r) => r.status === 'pending_checker_approval'
+    ).length;
+
+  const messagingUnreadTotal =
+    (snapshot.inquiries ?? []).filter((i) => i.status === 'unread').length +
+    (isSuperAdmin
+      ? (snapshot.vendorSupportTickets ?? []).filter((st) => st.status === 'open').length
+      : 0);
+
+  const NAV_ITEMS_BY_KEY: Partial<Record<AdminTabKey, NavItemConfig>> = {
+    dashboard: {
+      key: 'dashboard',
+      labelBn: 'ড্যাশবোর্ড',
+      labelEn: 'Dashboard',
+      icon: <LayoutDashboard className="w-4 h-4 shrink-0" aria-hidden="true" />,
+    },
+    orders_grid: {
+      key: 'orders_grid',
+      labelBn: 'অর্ডার গ্রিড',
+      labelEn: 'Orders Grid',
+      fullLabelBn: 'অর্ডার গ্রিড ও ভেরিফিকেশন',
+      fullLabelEn: 'Orders Grid & Verification',
+      icon: <ClipboardList className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      badge: orders.length,
+      badgeStatus: 'neutral',
+    },
+    smart_order_entry: {
+      key: 'smart_order_entry',
+      labelBn: 'নতুন অর্ডার',
+      labelEn: 'New Order',
+      fullLabelBn: 'নতুন স্মার্ট অর্ডার এন্ট্রি',
+      fullLabelEn: 'Smart Order Entry',
+      icon: <PlusCircle className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      hidden: isVendor,
+    },
+    print_engine: {
+      key: 'print_engine',
+      labelBn: 'প্রিন্ট ও ইনভয়েস',
+      labelEn: 'Print & Invoice',
+      fullLabelBn: 'প্রিন্ট ইঞ্জিন ও ইনভয়েস স্টুডিও',
+      fullLabelEn: 'Print Engine & Invoice Studio',
+      icon: <Printer className="w-4 h-4 shrink-0" aria-hidden="true" />,
+    },
+    courier_360: {
+      key: 'courier_360',
+      labelBn: 'কুরিয়ার ও রেট',
+      labelEn: 'Courier & Rates',
+      fullLabelBn: 'কুরিয়ার ৩৬০, ম্যানিফেস্ট ও রেট',
+      fullLabelEn: 'Courier 360, Manifest & Rates',
+      icon: <Truck className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      hidden: isVendor,
+    },
+    product_studio: {
+      key: 'product_studio',
+      labelBn: 'প্রোডাক্ট স্টুডিও',
+      labelEn: 'Product Studio',
+      fullLabelBn: 'প্রোডাক্ট ও ক্যাটাগরি স্টুডিও',
+      fullLabelEn: 'Product & Category Studio',
+      icon: <Package className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      badge: snapshot.products
+        ? catalogIntake.thisMonth > 0
+          ? `+${catalogIntake.thisMonth} · ${snapshot.products.length}`
+          : `${snapshot.products.length}`
+        : undefined,
+    },
+    vendors: {
+      key: 'vendors',
+      labelBn: 'ভেন্ডরস',
+      labelEn: 'Vendors',
+      fullLabelBn: 'ভেন্ডর ব্যবস্থাপনা',
+      fullLabelEn: 'Vendor Management',
+      icon: <Store className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      hidden: isVendor || (!isSuperAdmin && !snapshot.vendorEscrow),
+      badge:
+        vendorPendingApprovalsCount > 0
+          ? vendorPendingApprovalsCount
+          : snapshot.vendors?.length || undefined,
+      badgeStatus: vendorPendingApprovalsCount > 0 ? 'warning' : 'neutral',
+    },
+    finance_product360: {
+      key: 'finance_product360',
+      hidden: !canOpenFinance,
+      labelBn: 'ফাইন্যান্স ও মানি-ম্যাপ',
+      labelEn: 'Finance & Money Map',
+      fullLabelBn: 'ফাইন্যান্স, মানি-ম্যাপ, ভ্যাট ও প্রোমো',
+      fullLabelEn: 'Finance, Money Map, VAT & Promo',
+      icon: <TrendingUp className="w-4 h-4 shrink-0" aria-hidden="true" />,
+    },
+    crm_contacts: {
+      key: 'crm_contacts',
+      labelBn: 'সিআরএম ও কন্টাক্টস',
+      labelEn: 'CRM & Contacts',
+      fullLabelBn: 'সিআরএম, কন্টাক্ট ডিরেক্টরি, কার্ট রিকভারি ও ব্ল্যাকলিস্ট',
+      fullLabelEn: 'CRM, Contacts Directory, Cart Recovery & Blacklist',
+      icon: <UserCheck className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      hidden: isVendor,
+      badge: snapshot.phase6Overview
+        ? snapshot.phase6Overview.abandonedCarts.filter((c) => !c.isRecovered).length || undefined
+        : undefined,
+      badgeStatus: 'warning',
+    },
+    messaging_hub: {
+      key: 'messaging_hub',
+      labelBn: 'মেসেজিং',
+      labelEn: 'Messaging',
+      fullLabelBn: 'কাস্টমার ইনবক্স, ভেন্ডর ইনবক্স ও টেমপ্লেট',
+      fullLabelEn: 'Customer Inbox, Vendor Inbox & Templates',
+      icon: <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      hidden: isVendor,
+      badge: messagingUnreadTotal > 0 ? messagingUnreadTotal : undefined,
+      badgeStatus: 'warning',
+    },
+    control_center: {
+      key: 'control_center',
+      labelBn: 'কন্ট্রোল সেন্টার ও স্টোর ডিজাইন',
+      labelEn: 'Control Center & Store Design',
+      fullLabelBn: 'স্টোর ডিজাইন, কনটেন্ট ও কন্ট্রোল সেন্টার',
+      fullLabelEn: 'Store Design, Content & Control Center',
+      icon: <Sliders className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      hidden: !isSuperAdmin,
+    },
+    users_and_rbac: {
+      key: 'users_and_rbac',
+      labelBn: 'ইউজার ও রোল',
+      labelEn: 'Users & Roles',
+      fullLabelBn: 'ইউজার ও RBAC সিকিউরিটি ম্যাট্রিক্স',
+      fullLabelEn: 'Users & RBAC Security Matrix',
+      icon: <Users className="w-4 h-4 shrink-0" aria-hidden="true" />,
+    },
+    visitor_analytics: {
+      key: 'visitor_analytics',
+      labelBn: 'ভিজিটর অ্যানালিটিক্স',
+      labelEn: 'Visitor Analytics',
+      fullLabelBn: 'ভিজিটর ও পণ্য অ্যানালিটিক্স',
+      fullLabelEn: 'Visitor & Product Analytics',
+      icon: <BarChart3 className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      hidden: !isSuperAdmin,
+    },
+    sync_health: {
+      key: 'sync_health',
+      labelBn: 'সিঙ্ক ও হেলথ',
+      labelEn: 'Sync & Health',
+      fullLabelBn: 'লাইভ হেলথ ও Google Sheets সিঙ্ক',
+      fullLabelEn: 'Live Health & Google Sheets Sync',
+      icon: <Activity className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      hidden: !isSuperAdmin,
+    },
+    phase5_readiness: {
+      key: 'phase5_readiness',
+      labelBn: 'অডিট রিপোর্ট',
+      labelEn: 'Audit Reports',
+      fullLabelBn: 'প্রি-লঞ্চ অডিট ও সিকিউরিটি রিপোর্টস',
+      fullLabelEn: 'Pre-Launch Audit & Security Reports',
+      icon: <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />,
+      hidden: !isSuperAdmin,
+      badge: snapshot.phase5Audit
+        ? `${snapshot.phase5Audit.passedChecks}/${snapshot.phase5Audit.totalChecks}`
+        : undefined,
+    },
+  };
+
   const NAV_SECTIONS: Array<{
+    id: string;
     groupLabelBn: string;
     groupLabelEn: string;
-    items: Array<{
-      key: AdminTabKey;
-      /** Short label for the sidebar; must stay readable when truncated. */
-      labelBn: string;
-      labelEn: string;
-      /** Optional descriptive title used in the page header only. */
-      fullLabelBn?: string;
-      fullLabelEn?: string;
-      icon: React.ReactNode;
-      badge?: number | string;
-      badgeStatus?: 'neutral' | 'success' | 'warning' | 'danger' | 'info';
-      hidden?: boolean;
-    }>;
-  }> = [
-    {
-      groupLabelBn: '০১. ওভারভিউ',
-      groupLabelEn: '01. Overview',
-      items: [
-        {
-          key: 'dashboard',
-          labelBn: 'ড্যাশবোর্ড',
-          labelEn: 'Dashboard',
-          icon: <LayoutDashboard className="w-4 h-4 shrink-0" aria-hidden="true" />,
-        },
-      ],
-    },
-    {
-      groupLabelBn: '০২. অর্ডার',
-      groupLabelEn: '02. Orders',
-      items: [
-        {
-          key: 'orders_grid',
-          labelBn: 'অর্ডার গ্রিড',
-          labelEn: 'Orders Grid',
-          fullLabelBn: 'অর্ডার গ্রিড ও ভেরিফিকেশন',
-          fullLabelEn: 'Orders Grid & Verification',
-          icon: <ClipboardList className="w-4 h-4 shrink-0" aria-hidden="true" />,
-          badge: orders.length,
-          badgeStatus: 'neutral',
-        },
-        {
-          key: 'smart_order_entry',
-          labelBn: 'নতুন অর্ডার',
-          labelEn: 'New Order',
-          fullLabelBn: 'নতুন স্মার্ট অর্ডার এন্ট্রি',
-          fullLabelEn: 'Smart Order Entry',
-          icon: <PlusCircle className="w-4 h-4 shrink-0" aria-hidden="true" />,
-          hidden: isVendor,
-        },
-      ],
-    },
-    {
-      groupLabelBn: '০৩. ক্যাটালগ',
-      groupLabelEn: '03. Catalog',
-      items: [
-        {
-          key: 'product_studio',
-          labelBn: 'প্রোডাক্ট স্টুডিও',
-          labelEn: 'Product Studio',
-          fullLabelBn: 'প্রোডাক্ট ও ক্যাটাগরি স্টুডিও',
-          fullLabelEn: 'Product & Category Studio',
-          icon: <Package className="w-4 h-4 shrink-0" aria-hidden="true" />,
-          badge: snapshot.products
-            ? catalogIntake.thisMonth > 0
-              ? `+${catalogIntake.thisMonth} · ${snapshot.products.length}`
-              : `${snapshot.products.length}`
-            : undefined,
-        },
-      ],
-    },
-    {
-      groupLabelBn: '০৪. ভেন্ডরস',
-      groupLabelEn: '04. Vendors',
-      items: [
-        {
-          key: 'vendors',
-          labelBn: 'ভেন্ডরস',
-          labelEn: 'Vendors',
-          fullLabelBn: 'ভেন্ডর ব্যবস্থাপনা',
-          fullLabelEn: 'Vendor Management',
-          icon: <Store className="w-4 h-4 shrink-0" aria-hidden="true" />,
-          hidden: isVendor || (!isSuperAdmin && !snapshot.vendorEscrow),
-          badge: (() => {
-            const pendingOnboarding = (snapshot.vendorEscrow?.vendors ?? []).filter(
-              (v) => v.profile.status === 'pending_onboarding'
-            ).length;
-            const pendingLots = (snapshot.phase7Overview?.consignmentLots ?? []).filter(
-              (l) => l.status === 'pending_qc'
-            ).length;
-            const pendingProposals = (snapshot.phase7Overview?.priceProposals ?? []).filter(
-              (p) => p.status === 'pending_review'
-            ).length;
-            const pendingReqs = (snapshot.pendingVendorRequests ?? []).length;
-            const pendingKyc = (snapshot.pendingVendorKycDocs ?? []).length;
-            const pendingPayouts = (snapshot.vendorEscrow?.payoutRequests ?? []).filter(
-              (p) => p.status === 'requested' || p.status === 'approved'
-            ).length;
-            const pendingReversals = (snapshot.phase7Overview?.ledgerReversals ?? []).filter(
-              (r) => r.status === 'pending_checker_approval'
-            ).length;
-            const totalPending =
-              pendingOnboarding +
-              pendingLots +
-              pendingProposals +
-              pendingReqs +
-              pendingKyc +
-              pendingPayouts +
-              pendingReversals;
-            return totalPending > 0 ? totalPending : snapshot.vendors?.length || undefined;
-          })(),
-          badgeStatus: (() => {
-            const pendingCount =
-              (snapshot.vendorEscrow?.vendors ?? []).filter(
-                (v) => v.profile.status === 'pending_onboarding'
-              ).length +
-              (snapshot.phase7Overview?.consignmentLots ?? []).filter(
-                (l) => l.status === 'pending_qc'
-              ).length +
-              (snapshot.phase7Overview?.priceProposals ?? []).filter(
-                (p) => p.status === 'pending_review'
-              ).length +
-              (snapshot.pendingVendorRequests ?? []).length +
-              (snapshot.pendingVendorKycDocs ?? []).length +
-              (snapshot.vendorEscrow?.payoutRequests ?? []).filter(
-                (p) => p.status === 'requested' || p.status === 'approved'
-              ).length +
-              (snapshot.phase7Overview?.ledgerReversals ?? []).filter(
-                (r) => r.status === 'pending_checker_approval'
-              ).length;
-            return pendingCount > 0 ? 'warning' : 'neutral';
-          })(),
-        },
-      ],
-    },
-    {
-      groupLabelBn: '০৬. কুরিয়ার',
-      groupLabelEn: '06. Courier',
-      items: [
-        {
-          key: 'courier_360',
-          labelBn: 'কুরিয়ার ও রেট',
-          labelEn: 'Courier & Rates',
-          fullLabelBn: 'কুরিয়ার ৩৬০, ম্যানিফেস্ট ও রেট',
-          fullLabelEn: 'Courier 360, Manifest & Rates',
-          icon: <Truck className="w-4 h-4 shrink-0" aria-hidden="true" />,
-          hidden: isVendor,
-        },
-      ],
-    },
-    {
-      groupLabelBn: '০৭. ফাইন্যান্স',
-      groupLabelEn: '07. Finance',
-      items: [
-        {
-          key: 'finance_product360',
-          hidden: !canOpenFinance,
-          labelBn: 'ফাইন্যান্স ও মানি-ম্যাপ',
-          labelEn: 'Finance & Money Map',
-          fullLabelBn: 'ফাইন্যান্স, মানি-ম্যাপ, ভ্যাট ও প্রোমো',
-          fullLabelEn: 'Finance, Money Map, VAT & Promo',
-          icon: <TrendingUp className="w-4 h-4 shrink-0" aria-hidden="true" />,
-        },
-      ],
-    },
-    {
-      groupLabelBn: '০৮. সিআরএম ও মেসেজিং',
-      groupLabelEn: '08. CRM & Messaging',
-      items: [
-        {
-          key: 'crm_contacts',
-          labelBn: 'সিআরএম ও কন্টাক্টস',
-          labelEn: 'CRM & Contacts',
-          fullLabelBn: 'সিআরএম, কন্টাক্ট ডিরেক্টরি, কার্ট রিকভারি ও ব্ল্যাকলিস্ট',
-          fullLabelEn: 'CRM, Contacts Directory, Cart Recovery & Blacklist',
-          icon: <Users className="w-4 h-4 shrink-0" aria-hidden="true" />,
-          hidden: isVendor,
-          badge: snapshot.phase6Overview
-            ? snapshot.phase6Overview.abandonedCarts.filter((c) => !c.isRecovered).length || undefined
-            : undefined,
-          badgeStatus: 'warning',
-        },
-        {
-          key: 'messaging_hub',
-          labelBn: 'মেসেজিং',
-          labelEn: 'Messaging',
-          fullLabelBn: 'কাস্টমার ইনবক্স, ভেন্ডর ইনবক্স ও টেমপ্লেট',
-          fullLabelEn: 'Customer Inbox, Vendor Inbox & Templates',
-          icon: <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />,
-          hidden: isVendor,
-          badge: (() => {
-            const unreadInq = (snapshot.inquiries ?? []).filter((i) => i.status === 'unread').length;
-            const openVendor = (snapshot.vendorSupportTickets ?? []).filter((st) => st.status === 'open').length;
-            const total = unreadInq + (isSuperAdmin ? openVendor : 0);
-            return total > 0 ? total : undefined;
-          })(),
-          badgeStatus: 'warning',
-        },
-        {
-          key: 'sync_health',
-          labelBn: 'সিঙ্ক ও হেলথ',
-          labelEn: 'Sync & Health',
-          fullLabelBn: 'লাইভ হেলথ ও Google Sheets সিঙ্ক',
-          fullLabelEn: 'Live Health & Google Sheets Sync',
-          icon: <Activity className="w-4 h-4 shrink-0" aria-hidden="true" />,
-          hidden: !isSuperAdmin,
-        },
-        {
-          key: 'visitor_analytics',
-          labelBn: 'ভিজিটর অ্যানালিটিক্স',
-          labelEn: 'Visitor Analytics',
-          fullLabelBn: 'ভিজিটর ও পণ্য অ্যানালিটিক্স',
-          fullLabelEn: 'Visitor & Product Analytics',
-          icon: <BarChart3 className="w-4 h-4 shrink-0" aria-hidden="true" />,
-          hidden: !isSuperAdmin,
-        },
-      ],
-    },
-    {
-      groupLabelBn: '১০. প্রিন্ট ও ইনভয়েস',
-      groupLabelEn: '10. Print & Invoice',
-      items: [
-        {
-          key: 'print_engine',
-          labelBn: 'প্রিন্ট ও ইনভয়েস',
-          labelEn: 'Print & Invoice',
-          fullLabelBn: 'প্রিন্ট ইঞ্জিন ও ইনভয়েস স্টুডিও',
-          fullLabelEn: 'Print Engine & Invoice Studio',
-          icon: <Printer className="w-4 h-4 shrink-0" aria-hidden="true" />,
-        },
-      ],
-    },
-    {
-      groupLabelBn: '১১. অডিট ও সিকিউরিটি',
-      groupLabelEn: '11. Audit & Security',
-      items: [
-        {
-          key: 'phase5_readiness',
-          labelBn: 'অডিট রিপোর্ট',
-          labelEn: 'Audit Reports',
-          fullLabelBn: 'প্রি-লঞ্চ অডিট ও সিকিউরিটি রিপোর্টস',
-          fullLabelEn: 'Pre-Launch Audit & Security Reports',
-          icon: <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />,
-          hidden: !isSuperAdmin,
-          badge: snapshot.phase5Audit
-            ? `${snapshot.phase5Audit.passedChecks}/${snapshot.phase5Audit.totalChecks}`
-            : undefined,
-        },
-      ],
-    },
-    {
-      groupLabelBn: '১২. টিম ও অ্যাক্সেস',
-      groupLabelEn: '12. Team & Access',
-      items: [
-        {
-          key: 'users_and_rbac',
-          labelBn: 'ইউজার ও রোল',
-          labelEn: 'Users & Roles',
-          fullLabelBn: 'ইউজার ও RBAC সিকিউরিটি ম্যাট্রিক্স',
-          fullLabelEn: 'Users & RBAC Security Matrix',
-          icon: <Users className="w-4 h-4 shrink-0" aria-hidden="true" />,
-        },
-      ],
-    },
-    {
-      groupLabelBn: '১৩. সিস্টেম',
-      groupLabelEn: '13. System',
-      items: [
-        {
-          key: 'control_center',
-          labelBn: 'কন্ট্রোল সেন্টার ও স্টোর ডিজাইন',
-          labelEn: 'Control Center & Store Design',
-          fullLabelBn: 'স্টোর ডিজাইন, কনটেন্ট ও কন্ট্রোল সেন্টার',
-          fullLabelEn: 'Store Design, Content & Control Center',
-          icon: <Sliders className="w-4 h-4 shrink-0" aria-hidden="true" />,
-          hidden: !isSuperAdmin,
-        },
-      ],
-    },
-  ];
+    items: NavItemConfig[];
+  }> = ADMIN_NAV_GROUPS.map((group) => ({
+    id: group.id,
+    groupLabelBn: group.bn,
+    groupLabelEn: group.en,
+    items: group.keys
+      .map((key) => NAV_ITEMS_BY_KEY[key])
+      .filter((item): item is NavItemConfig => Boolean(item && !item.hidden)),
+  })).filter((section) => section.items.length > 0);
 
   const currentTabTitle =
     NAV_SECTIONS.flatMap((s) => s.items).find((i) => i.key === activeTab);
@@ -3973,60 +3844,73 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         />
       )}
 
-      {/* Admin ERP Side Navigation Panel — colorful executive rail */}
+      {/* Admin ERP Side Navigation Panel */}
       <aside
         aria-label={locale === 'bn' ? 'অ্যাডমিন নেভিগেশন' : 'Admin navigation'}
-        className={`fixed lg:sticky top-0 lg:top-[var(--preview-banner-h,0px)] left-0 z-50 flex h-[100dvh] shrink-0 flex-col border-r border-border bg-surface shadow-[var(--shadow-md)] transition-[width,transform] duration-200 ease-out motion-reduce:transition-none lg:h-[calc(100dvh-var(--preview-banner-h,0px))] w-[min(17.5rem,86vw)] ${
-          isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-        } ${activeTab === 'vendors' && !isMobileSidebarOpen ? 'max-lg:invisible' : ''
-        } ${isSidebarCollapsed ? 'lg:w-[4.75rem]' : 'lg:w-[17.5rem]'}`}
+        className={`fixed lg:sticky top-0 lg:top-[var(--preview-banner-h,0px)] left-0 z-50 flex h-[100dvh] shrink-0 flex-col border-r border-border bg-surface max-lg:shadow-[var(--shadow-lg)] transition-[width,transform] duration-200 ease-out motion-reduce:transition-none lg:h-[calc(100dvh-var(--preview-banner-h,0px))] w-[min(17.25rem,86vw)] ${
+          isMobileSidebarOpen
+            ? 'translate-x-0'
+            : '-translate-x-full lg:translate-x-0 max-lg:invisible max-lg:pointer-events-none'
+        } ${isSidebarCollapsed ? 'lg:w-[4.5rem]' : 'lg:w-[17.25rem]'}`}
       >
-        {/* Brand zone — vivid emerald brand crest + user badge */}
+        {/* Brand & Account Header */}
         <div className="shrink-0 border-b border-border bg-bg">
-          <div className="flex min-h-[3.75rem] items-center justify-between gap-2.5 px-3.5 py-2.5">
-            <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-h-[3.75rem] items-center justify-between gap-2 px-3.5 py-2.5">
+            <div className={`flex min-w-0 items-center gap-2.5 ${isSidebarCollapsed ? 'lg:mx-auto' : ''}`}>
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-ink text-sm font-bold text-bg shadow-[var(--shadow-xs)]">
                 <LocalizedText source={"প"} area="admin" />{" "}
               </div>
               {!isSidebarCollapsed && (
                 <div className="min-w-0">
-                  <p className="truncate font-display text-[1.18rem] font-bold leading-tight tracking-tight text-ink">
+                  <p className="truncate font-display text-[1.125rem] font-bold leading-tight tracking-tight text-ink">
                     {brandName}
                   </p>
-                  <p className="truncate font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+                  <p className="truncate font-mono text-[10px] font-medium tracking-[0.08em] text-muted">
                     <LocalizedText source={"Panchabindu ERP"} area="admin" />{" "}
                   </p>
                 </div>
               )}
             </div>
 
-            {/* Collapse / Close Buttons */}
-            <div className="flex items-center">
-              <button
-                type="button"
-                onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-                className="hidden lg:flex min-w-11 min-h-11 items-center justify-center rounded-lg border border-transparent text-muted transition-colors hover:border-emerald-500/30 hover:bg-emerald-500/10 hover:text-emerald-800 dark:hover:text-emerald-200 cursor-pointer"
-                title={isSidebarCollapsed ? 'সাইডবার প্রসারিত করুন' : 'সাইডবার সংকুচিত করুন'}
-                aria-label={isSidebarCollapsed ? (locale === 'bn' ? 'সাইডবার প্রসারিত করুন' : 'Expand sidebar') : (locale === 'bn' ? 'সাইডবার সংকুচিত করুন' : 'Collapse sidebar')}
-              >
-                {isSidebarCollapsed ? (
-                  <ChevronRight className="w-4 h-4" aria-hidden="true" />
-                ) : (
+            {/* Collapse (Desktop) / Close (Mobile) */}
+            <div className="flex items-center shrink-0">
+              {!isSidebarCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => setIsSidebarCollapsed(true)}
+                  className="hidden lg:flex min-w-11 min-h-11 items-center justify-center rounded-[var(--radius-sm)] border border-transparent text-muted transition-colors hover:border-border hover:bg-surface hover:text-ink cursor-pointer"
+                  title={locale === 'bn' ? 'সাইডবার সংকুচিত করুন' : 'Collapse sidebar'}
+                  aria-label={locale === 'bn' ? 'সাইডবার সংকুচিত করুন' : 'Collapse sidebar'}
+                >
                   <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-                )}
-              </button>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setIsMobileSidebarOpen(false)}
-                className="lg:hidden w-11 h-11 flex items-center justify-center rounded-lg border border-transparent text-muted cursor-pointer hover:border-emerald-500/30 hover:bg-emerald-500/10 hover:text-ink"
+                className="lg:hidden min-w-11 min-h-11 flex items-center justify-center rounded-[var(--radius-sm)] border border-transparent text-muted cursor-pointer hover:border-border hover:bg-surface hover:text-ink"
                 aria-label={locale === 'bn' ? 'মেনু বন্ধ করুন' : 'Close menu'}
               >
-                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
           </div>
 
-          {/* Account chip — clickable profile & 2FA drawer trigger for all roles */}
+          {isSidebarCollapsed && (
+            <div className="hidden lg:flex justify-center pb-2">
+              <button
+                type="button"
+                onClick={() => setIsSidebarCollapsed(false)}
+                className="flex min-w-11 min-h-11 items-center justify-center rounded-[var(--radius-sm)] border border-border bg-surface text-muted transition-colors hover:border-ink/40 hover:bg-bg hover:text-ink cursor-pointer"
+                title={locale === 'bn' ? 'সাইডবার প্রসারিত করুন' : 'Expand sidebar'}
+                aria-label={locale === 'bn' ? 'সাইডবার প্রসারিত করুন' : 'Expand sidebar'}
+              >
+                <ChevronRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          {/* Account Profile & 2FA Trigger */}
           <div className={isSidebarCollapsed ? 'px-2 pb-3 lg:px-2' : 'px-3.5 pb-3.5'}>
             <button
               type="button"
@@ -4035,30 +3919,27 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                 setProfileSheetOpen(true);
               }}
               title={locale === 'bn' ? 'প্রোফাইল, পাসওয়ার্ড ও 2FA সেটিংস' : 'Profile, Password & 2FA Settings'}
-              // Deliberately no aria-label: it replaced the visible name/handle as the
-              // accessible name (WCAG 2.5.3 label-in-name). The sr-only suffix below
-              // adds the action while the visible text stays part of the name.
-              className={`w-full text-left flex items-center gap-2.5 rounded-xl border border-emerald-500/25 bg-surface/90 px-3 py-2.5 shadow-xs transition-colors hover:border-emerald-500/60 hover:bg-surface cursor-pointer ${
-                isSidebarCollapsed ? 'justify-center px-1.5' : ''
+              className={`w-full min-h-11 text-left flex items-center gap-2.5 rounded-[var(--radius-md)] border border-border bg-surface px-2.5 py-2 transition-colors hover:border-ink/35 hover:bg-bg cursor-pointer ${
+                isSidebarCollapsed ? 'lg:justify-center lg:px-0' : ''
               }`}
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-600 to-cyan-600 font-mono text-[11px] font-bold text-white shadow-xs">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-ink font-mono text-[11px] font-bold text-bg">
                 {(currentUser.displayNameEn || currentUser.username).slice(0, 2).toUpperCase()}
               </span>
               {!isSidebarCollapsed && (
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-bold leading-tight text-ink">
+                  <p className="truncate text-xs font-semibold leading-tight text-ink">
                     {localizedField(currentUser, 'displayNameBn', locale) || `@${currentUser.username}`}
                   </p>
-                  <div className="mt-1 flex items-center gap-1.5 min-w-0">
-                    <span className="truncate font-mono text-[10px] text-muted">
+                  <div className="mt-0.5 flex items-center justify-between gap-1.5 min-w-0">
+                    <span className="truncate font-mono text-[11px] text-muted">
                       @{currentUser.username}
                     </span>
                     <span
-                      className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider ${
+                      className={`shrink-0 rounded-[var(--radius-sm)] px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wide ${
                         (currentUser.require2fa && currentUser.totpEnrolled) || authTwoFactorActive
-                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                          ? 'bg-success/10 text-success-ink'
+                          : 'bg-warning/10 text-warning-ink'
                       }`}
                     >
                       {(currentUser.require2fa && currentUser.totpEnrolled) || authTwoFactorActive ? '2FA ON' : '2FA OFF'}
@@ -4075,61 +3956,46 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           </div>
         </div>
 
-        {/* Grouped navigation; each group carries its own harmonious color system. */}
+        {/* Unified Section Navigation */}
         <nav
           aria-label={uiText("Admin ERP Sidebar", locale)}
-          className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-2.5 space-y-2 text-xs font-medium"
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-3 text-xs font-medium"
         >
-          {ADMIN_NAV_GROUPS.map((group, groupIndex) => {
-            const allItems = NAV_SECTIONS.flatMap((section) => section.items);
-            const visibleItems = group.keys
-              .map((key) => allItems.find((item) => item.key === key))
-              .filter((item): item is (typeof allItems)[number] => Boolean(item && !item.hidden));
-            if (visibleItems.length === 0) return null;
-            const isOpen = openNavGroups.includes(group.id);
-            const hasActive = visibleItems.some((item) => item.key === activeTab);
-            const groupName = locale === 'bn' ? group.bn : group.en;
-            const theme = NAV_GROUP_THEMES[group.id] ?? NAV_GROUP_THEMES.overview;
+          {NAV_SECTIONS.map((section, groupIndex) => {
+            const isOpen = openNavGroups.includes(section.id);
+            const hasActive = section.items.some((item) => item.key === activeTab);
+            const groupName = locale === 'bn' ? section.groupLabelBn : section.groupLabelEn;
             return (
               <div
-                key={group.id}
-                data-nav-group={group.id}
+                key={section.id}
+                data-nav-group={section.id}
                 className={
-                  isSidebarCollapsed && groupIndex > 0
-                    ? 'mt-1.5 border-t border-border/60 pt-1.5'
-                    : 'rounded-xl'
+                  groupIndex > 0
+                    ? isSidebarCollapsed
+                      ? 'mt-2 border-t border-border/80 pt-2'
+                      : 'mt-3 border-t border-border/60 pt-2.5'
+                    : ''
                 }
               >
                 {!isSidebarCollapsed && (
                   <button
                     type="button"
                     aria-expanded={isOpen}
-                    aria-controls={`admin-nav-${group.id}`}
+                    aria-controls={`admin-nav-${section.id}`}
                     onClick={() =>
                       setOpenNavGroups((open) =>
-                        isOpen ? open.filter((id) => id !== group.id) : [...open, group.id]
+                        isOpen ? open.filter((id) => id !== section.id) : [...open, section.id]
                       )
                     }
-                    className={`flex w-full min-h-11 items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink cursor-pointer ${
-                      hasActive ? `${theme.headerTint} font-bold` : `text-muted ${theme.headerTint}`
+                    className={`flex w-full min-h-11 lg:min-h-8 items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2 py-1 text-left transition-colors cursor-pointer ${
+                      hasActive ? 'text-ink font-semibold' : 'text-muted hover:text-ink'
                     }`}
                   >
-                    <span
-                      className={`inline-flex h-5 min-w-5 items-center justify-center rounded-md border px-1 font-mono text-[10px] font-bold tabular-nums ${theme.chipNum}`}
-                    >
-                      {String(groupIndex + 1).padStart(2, '0')}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-[11px] font-bold tracking-wide">
+                    <span className="min-w-0 flex-1 truncate text-[11px] font-semibold tracking-wide">
                       {groupName}
                     </span>
-                    {hasActive && (
-                      <span
-                        className={`h-2 w-2 shrink-0 rounded-full ${theme.dot}`}
-                        aria-hidden="true"
-                      />
-                    )}
                     <ChevronDown
-                      className={`h-3.5 w-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none ${
+                      className={`h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-150 motion-reduce:transition-none ${
                         isOpen ? 'rotate-180' : ''
                       }`}
                       aria-hidden="true"
@@ -4137,12 +4003,13 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                   </button>
                 )}
                 <div
-                  id={`admin-nav-${group.id}`}
+                  id={`admin-nav-${section.id}`}
                   hidden={!isSidebarCollapsed && !isOpen}
-                  className={isSidebarCollapsed ? 'space-y-1' : 'mt-1 space-y-1 pl-1'}
+                  className={isSidebarCollapsed ? 'space-y-1' : 'mt-1 space-y-0.5'}
                 >
-                  {visibleItems.map((item) => {
+                  {section.items.map((item) => {
                     const isActive = activeTab === item.key;
+                    const itemLabel = locale === 'bn' ? item.labelBn : item.labelEn;
                     return (
                       <button
                         key={item.key}
@@ -4152,41 +4019,35 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
                           setActiveTab(item.key);
                           setIsMobileSidebarOpen(false);
                         }}
-                        title={locale === 'bn' ? item.labelBn : item.labelEn}
+                        title={itemLabel}
                         aria-current={isActive ? 'page' : undefined}
-                        className={`group relative w-full min-h-11 flex items-center gap-2.5 rounded-xl border px-2.5 py-1.5 text-left transition-all duration-150 motion-reduce:transition-none cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ink ${
+                        className={`group w-full min-h-11 lg:min-h-10 flex items-center gap-2.5 rounded-[var(--radius-md)] border px-2.5 py-2 text-left transition-colors duration-150 motion-reduce:transition-none cursor-pointer ${
                           isActive
-                            ? `${theme.activeCard} font-bold`
-                            : `border-transparent text-ink/90 ${theme.hoverItem} hover:text-ink`
-                        } ${isSidebarCollapsed ? 'justify-center px-0' : 'justify-between'}`}
+                            ? 'border-ink bg-ink text-bg font-semibold shadow-[var(--shadow-xs)]'
+                            : 'border-transparent text-ink/85 hover:border-border hover:bg-bg hover:text-ink'
+                        } ${isSidebarCollapsed ? 'lg:justify-center lg:px-0' : 'justify-between'}`}
                       >
-                        {isActive && !isSidebarCollapsed && (
-                          <span
-                            aria-hidden="true"
-                            className={`absolute left-0 top-2 bottom-2 w-1 rounded-r-full ${theme.activeBar}`}
-                          />
-                        )}
                         <span className="flex min-w-0 items-center gap-2.5">
                           <span
-                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all ${
-                              isActive ? theme.activeIcon : theme.restIcon
+                            className={`shrink-0 transition-colors ${
+                              isActive ? 'text-bg' : 'text-muted group-hover:text-ink'
                             }`}
                           >
                             {item.icon}
                           </span>
                           {!isSidebarCollapsed && (
-                            <span className="min-w-0 break-words leading-snug">
-                              {locale === 'bn' ? item.labelBn : item.labelEn}
+                            <span className="min-w-0 truncate leading-snug">
+                              {itemLabel}
                             </span>
                           )}
                         </span>
                         {!isSidebarCollapsed && item.badge !== undefined && (
                           <span
-                            className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
+                            className={`shrink-0 rounded-[var(--radius-sm)] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
                               isActive
-                                ? theme.activeBadge
+                                ? 'bg-bg/20 text-bg'
                                 : item.badgeStatus === 'warning'
-                                  ? 'border border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                                  ? 'border border-warning/30 bg-warning/10 text-warning-ink'
                                   : 'border border-border bg-bg text-muted'
                             }`}
                           >
@@ -4202,49 +4063,27 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           })}
         </nav>
 
-        {/* Footer — storefront + locale share one polished action bar */}
-        <div className="shrink-0 border-t border-border/80 bg-gradient-to-t from-emerald-500/[0.06] to-transparent px-3 py-2.5">
+        {/* Footer — Storefront Shortcut */}
+        <div className="shrink-0 border-t border-border bg-bg px-3 py-2.5">
           {!isSidebarCollapsed ? (
-            <div className="flex items-center gap-2">
-              <Link
-                href="/"
-                className="inline-flex flex-1 min-h-11 items-center gap-2 rounded-xl border border-emerald-500/25 bg-surface px-3 py-2 text-xs font-semibold text-ink shadow-xs transition-colors hover:border-emerald-500/60 hover:bg-emerald-500/10"
-              >
-                <Store className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
-                <span className="truncate">{locale === 'bn' ? 'স্টোরফ্রন্ট দেখুন' : 'View Store'}</span>
-                <ArrowUpRight className="ml-auto w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
-              </Link>
-              <button
-                type="button"
-                onClick={toggleLocale}
-                title={locale === 'bn' ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
-                className="min-w-11 min-h-11 shrink-0 inline-flex items-center justify-center rounded-xl border border-indigo-500/25 bg-surface px-2.5 font-mono text-[11px] font-bold text-indigo-700 dark:text-indigo-300 shadow-xs transition-colors hover:border-indigo-500/60 hover:bg-indigo-500/10 cursor-pointer"
-              >
-                <span aria-hidden="true">{locale === 'bn' ? 'EN' : 'বাং'}</span>
-                <span className="sr-only">{locale === 'bn' ? 'Switch to English (EN)' : 'বাংলায় পরিবর্তন করুন (বাং)'}</span>
-              </button>
-            </div>
+            <Link
+              href="/"
+              className="inline-flex w-full min-h-11 items-center gap-2 rounded-[var(--radius-md)] border border-border bg-surface px-3 py-2 text-xs font-semibold text-ink transition-colors hover:border-ink/40 hover:bg-bg"
+            >
+              <Store className="w-4 h-4 text-muted shrink-0" aria-hidden="true" />
+              <span className="truncate">{locale === 'bn' ? 'স্টোরফ্রন্ট দেখুন' : 'View Store'}</span>
+              <ArrowUpRight className="ml-auto w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+            </Link>
           ) : (
-            <div className="flex flex-col items-center gap-1.5">
+            <div className="flex justify-center">
               <Link
                 href="/"
                 title={uiText("স্টোরফ্রন্ট", locale)}
                 aria-label={locale === 'bn' ? 'স্টোরফ্রন্ট' : 'Store'}
-                className="w-11 h-11 flex items-center justify-center rounded-xl border border-emerald-500/25 bg-surface text-emerald-700 dark:text-emerald-300 hover:border-emerald-500/60 hover:bg-emerald-500/10"
+                className="w-11 h-11 flex items-center justify-center rounded-[var(--radius-md)] border border-border bg-surface text-ink transition-colors hover:border-ink/40 hover:bg-bg"
               >
                 <Store className="w-4 h-4" aria-hidden="true" />
               </Link>
-              <button
-                type="button"
-                onClick={toggleLocale}
-                title={locale === 'bn' ? 'Switch to English' : 'বাংলায় পরিবর্তন করুন'}
-                className="w-11 h-11 flex items-center justify-center rounded-xl border border-indigo-500/25 bg-surface text-xs font-mono font-bold text-indigo-700 dark:text-indigo-300 hover:border-indigo-500/60 hover:bg-indigo-500/10 cursor-pointer"
-              >
-                <span aria-hidden="true">{locale === 'bn' ? 'EN' : 'বাং'}</span>
-                <span className="sr-only">
-                  {locale === 'bn' ? 'Switch to English (EN)' : 'বাংলায় পরিবর্তন করুন (বাং)'}
-                </span>
-              </button>
             </div>
           )}
         </div>

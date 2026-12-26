@@ -53,8 +53,8 @@ export function IntegrationSetupDirectory({
       icon: Smartphone,
       titleBn: 'Phone SMS Gateway (Android SIM)',
       titleEn: 'Phone SMS Gateway (Android SIM)',
-      locationBn: '08. CRM & Messaging → SMS সেটআপ',
-      locationEn: '08. CRM & Messaging → SMS Setup',
+      locationBn: 'সিআরএম ও মেসেজিং → মেসেজিং → SMS সেটআপ',
+      locationEn: 'CRM & Messaging → Messaging → SMS Setup',
       detailBn: 'Cloud (api.sms-gate.app) বা Private HTTPS সার্ভার, Basic Auth, Device ID ও SIM slot।',
       detailEn: 'Cloud (api.sms-gate.app) or Private HTTPS server, Basic Auth, Device ID & SIM slot.',
       statusBn:
@@ -77,8 +77,8 @@ export function IntegrationSetupDirectory({
       icon: Server,
       titleBn: 'Third-Party SMS Provider API',
       titleEn: 'Third-Party SMS Provider API',
-      locationBn: '08. CRM & Messaging → SMS সেটআপ',
-      locationEn: '08. CRM & Messaging → SMS Setup',
+      locationBn: 'সিআরএম ও মেসেজিং → মেসেজিং → SMS সেটআপ',
+      locationEn: 'CRM & Messaging → Messaging → SMS Setup',
       detailBn: 'BulkSMSBD, GreenWeb, SSL Wireless ইত্যাদি HTTPS API (api.sms-gate.app নয়)।',
       detailEn: 'BulkSMSBD, GreenWeb, SSL Wireless HTTPS APIs (do not enter api.sms-gate.app here).',
       statusBn:

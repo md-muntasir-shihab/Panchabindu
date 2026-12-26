@@ -65,6 +65,34 @@ export function loadBanglaFont(): Promise<BanglaFont> {
   return fontPromise;
 }
 
+const advanceWidthCache = new WeakMap<BanglaFont, Map<string, number>>();
+const MAX_ADVANCE_CACHE_ENTRIES = 4000;
+
+function measureAdvanceUnits(font: BanglaFont, text: string): number {
+  let cache = advanceWidthCache.get(font);
+  if (!cache) {
+    cache = new Map();
+    advanceWidthCache.set(font, cache);
+  }
+  const cached = cache.get(text);
+  if (cached !== undefined) return cached;
+
+  const buffer = new HbBuffer();
+  buffer.addText(text);
+  buffer.guessSegmentProperties();
+  shape(font.font, buffer);
+  const positions = buffer.getGlyphPositions();
+  let width = 0;
+  for (let i = 0; i < positions.length; i += 1) {
+    width += positions[i]?.xAdvance ?? 0;
+  }
+  if (cache.size >= MAX_ADVANCE_CACHE_ENTRIES) {
+    cache.clear();
+  }
+  cache.set(text, width);
+  return width;
+}
+
 export function shapeLine(font: BanglaFont, text: string): ShapedRun {
   const buffer = new HbBuffer();
   buffer.addText(text);
@@ -88,7 +116,7 @@ export function shapeLine(font: BanglaFont, text: string): ShapedRun {
 /** Advance width of a single line, in points. */
 export function measureLine(font: BanglaFont, text: string, fontSize: number): number {
   if (!text) return 0;
-  return (shapeLine(font, text).width * fontSize) / font.upem;
+  return (measureAdvanceUnits(font, text) * fontSize) / font.upem;
 }
 
 /** Wrap to the measured width, splitting long words only at grapheme boundaries. */

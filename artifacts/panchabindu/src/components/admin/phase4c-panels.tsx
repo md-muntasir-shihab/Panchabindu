@@ -1635,8 +1635,8 @@ export function SuperAdminControlCenterPanel({
               </p>
               <p className="text-[11px] text-muted">
                 {t(
-                  'ডুপ্লিকেট ফর্ম এড়াতে Android SMS Gateway (Cloud/Private), SIM ও HTTP SMS সেটিংস 08. CRM & Messaging → SMS সেটআপ ট্যাবে সরানো হয়েছে।',
-                  'To avoid duplicate forms, Android SMS Gateway (Cloud/Private), SIM, and HTTP SMS settings now live solely in 08. CRM & Messaging → SMS Setup.'
+                  'ডুপ্লিকেট ফর্ম এড়াতে Android SMS Gateway (Cloud/Private), SIM ও HTTP SMS সেটিংস সিআরএম ও মেসেজিং → মেসেজিং → SMS সেটআপ ট্যাবে সরানো হয়েছে।',
+                  'To avoid duplicate forms, Android SMS Gateway (Cloud/Private), SIM, and HTTP SMS settings now live solely in CRM & Messaging → Messaging → SMS Setup.'
                 )}
               </p>
             </div>

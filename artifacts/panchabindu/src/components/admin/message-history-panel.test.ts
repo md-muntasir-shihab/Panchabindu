@@ -116,3 +116,12 @@ test('the hub renders unified Messages & Logs, Templates, and Super Admin SMS Se
   assert.doesNotMatch(html, />মেসেজ হিস্টোরি</);
   assert.doesNotMatch(html, />লগস</);
 });
+
+test('numeric-only thread avatar labels render the last 2 digits rather than a single digit', async () => {
+  const { MessageAvatar } = await import('@/components/admin/message-avatar');
+  const avatarHtml = renderToStaticMarkup(
+    React.createElement(MessageAvatar, { label: '01317138570', tone: 'subtle' })
+  );
+  assert.match(avatarHtml, />70</);
+});
+
