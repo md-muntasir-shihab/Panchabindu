@@ -2261,5 +2261,3 @@ function PayoutDetailDrawer({
     </div>
   );
 }
-
-export default VendorPayoutsLedgerPanel;

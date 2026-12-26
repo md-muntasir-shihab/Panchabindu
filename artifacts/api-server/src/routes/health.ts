@@ -4,17 +4,23 @@ import { probeRuntimePersistence } from "../../imported/src/lib/db/runtime-persi
 
 const router: IRouter = Router();
 
-router.get("/healthz", (_req, res) => {
+router.get("/healthz", (req, res) => {
   const data = HealthCheckResponse.parse({ status: "ok" });
+  res.setHeader("cache-control", "no-store");
+  if (req.method === "HEAD") {
+    res.setHeader("content-type", "application/json; charset=utf-8");
+    res.status(200).end();
+    return;
+  }
   res.json(data);
 });
 
 /**
  * Lightweight Anti-Pause Keep-Alive endpoint (/api/health).
- * Queries Supabase so a free cron service (e.g. cron-job.org every 3 days)
- * keeps the Supabase Free Tier project active and prevents 7-day auto-pause.
+ * Queries Supabase on GET and HEAD so Uptime Bots (e.g. UptimeRobot, Better Stack, cron-job.org)
+ * keep both the web runtime and Supabase Free Tier project active.
  */
-router.get("/health", async (_req, res) => {
+router.get("/health", async (req, res) => {
   const started = performance.now();
   const persistence = await probeRuntimePersistence();
   let anonPingOk = false;
@@ -54,6 +60,11 @@ router.get("/health", async (_req, res) => {
     (persistence.configured && persistence.error === null) || anonPingOk;
 
   res.setHeader("cache-control", "no-store");
+  if (req.method === "HEAD") {
+    res.setHeader("content-type", "application/json; charset=utf-8");
+    res.status(200).end();
+    return;
+  }
   res.status(200).json({
     status: "ok",
     keepAlive: true,

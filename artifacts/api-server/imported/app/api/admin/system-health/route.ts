@@ -12,6 +12,7 @@ import {
 } from '@/src/lib/supabase/admin';
 import { usesPostgresPersistence } from '@/src/lib/db/runtime-persistence';
 import { readPhase4CStore } from '@/src/lib/admin/phase4c-service';
+import { listCourierProvidersPublic } from '@/src/lib/courier/courier-registry-service';
 
 export type HealthCheckStatus = 'healthy' | 'unverified' | 'warning' | 'degraded' | 'not_configured';
 
@@ -246,63 +247,73 @@ export const GET = backendRoute(async (req: ApiRequest) => {
       : 'Add GOOGLE_SHEETS_APPS_SCRIPT_URL and GOOGLE_SHEETS_SHARED_SECRET to server env.',
   });
 
-  // 5. Courier Providers Readiness
-  const steadfastReady =
-    isNonPlaceholderEnv(process.env.STEADFAST_API_KEY) ||
-    Boolean(p4cStore.encryptedCredentialsVault['STEADFAST_API_KEY']);
-  const pathaoReady =
-    isNonPlaceholderEnv(process.env.PATHAO_CLIENT_ID) ||
-    Boolean(p4cStore.encryptedCredentialsVault['PATHAO_CLIENT_ID']);
-  const redxReady =
-    isNonPlaceholderEnv(process.env.REDX_ACCESS_TOKEN) ||
-    Boolean(p4cStore.encryptedCredentialsVault['REDX_ACCESS_TOKEN']);
-  const activeCouriers = [
-    steadfastReady ? 'Steadfast' : null,
-    pathaoReady ? 'Pathao' : null,
-    redxReady ? 'RedX' : null,
-  ].filter(Boolean) as string[];
+  // 5. Courier Providers Readiness (single source of truth: Courier Profiles registry + env fallback)
+  const apiCourierProviders = listCourierProvidersPublic().filter((p) => p.mode === 'api');
+  const configuredApiCouriers = apiCourierProviders.filter((p) => p.hasCredentials);
+  const verifiedApiCouriers = configuredApiCouriers.filter(
+    (p) => p.settings.lastConnectionStatus === 'ok'
+  );
+  const activeCourierNames = configuredApiCouriers.map((p) => p.name);
 
   checks.push({
     key: 'courier_apis',
-    labelBn: 'কুরিয়ার API ইন্টিগ্রেশন (Steadfast / Pathao / RedX)',
-    labelEn: 'Courier API Integrations (Steadfast / Pathao / RedX)',
+    labelBn: 'কুরিয়ার API ইন্টিগ্রেশন (Courier Profiles)',
+    labelEn: 'Courier API Integrations (Courier Profiles)',
     category: 'integrations',
-    status: activeCouriers.length > 0 ? 'unverified' : 'not_configured',
+    status:
+      configuredApiCouriers.length === 0
+        ? 'not_configured'
+        : verifiedApiCouriers.length > 0
+          ? 'healthy'
+          : 'unverified',
     detailBn:
-      activeCouriers.length > 0
-        ? `কী পাওয়া গেছে: ${activeCouriers.join(', ')}। সব প্রয়োজনীয় কী বা সংযোগ যাচাই হয়নি।`
-        : 'কোনো লাইভ কুরিয়ার API কী সেট নেই — ম্যানুয়াল পার্সেল ও CSV ডিসপ্যাচ মোড সচল।',
+      configuredApiCouriers.length > 0
+        ? verifiedApiCouriers.length > 0
+          ? `সংযোগ যাচাইকৃত: ${verifiedApiCouriers.map((p) => p.name).join(', ')} (মোট কনফিগার্ড: ${activeCourierNames.join(', ')})।`
+          : `ক্রেডেনশিয়াল পাওয়া গেছে: ${activeCourierNames.join(', ')}। সংযোগ এখনো টেস্ট করা হয়নি।`
+        : 'কোনো লাইভ কুরিয়ার API ক্রেডেনশিয়াল সেট নেই — ম্যানুয়াল পার্সেল ও CSV ডিসপ্যাচ মোড সচল।',
     detailEn:
-      activeCouriers.length > 0
-        ? `Credential entries found: ${activeCouriers.join(', ')}. Completeness and connectivity not tested.`
-        : 'No live courier API keys configured — Manual parcel & CSV dispatch mode active.',
+      configuredApiCouriers.length > 0
+        ? verifiedApiCouriers.length > 0
+          ? `Connection verified: ${verifiedApiCouriers.map((p) => p.name).join(', ')} (configured: ${activeCourierNames.join(', ')}).`
+          : `Credentials found: ${activeCourierNames.join(', ')}. Connectivity has not been tested yet.`
+        : 'No live courier API credentials configured — Manual parcel & CSV dispatch mode active.',
     actionHintBn:
-      activeCouriers.length > 0
+      configuredApiCouriers.length > 0
         ? undefined
-        : 'Control Center বা Vercel Env-এ Steadfast / Pathao / RedX কী যোগ করুন।',
+        : 'Courier Command Center → Courier Profiles থেকে API ক্রেডেনশিয়াল যোগ করুন।',
     actionHintEn:
-      activeCouriers.length > 0
+      configuredApiCouriers.length > 0
         ? undefined
-        : 'Add Steadfast, Pathao, or RedX credentials in server env.',
+        : 'Add courier API credentials in Courier Command Center → Courier Profiles.',
   });
 
-  // 6. Messaging Gateways (Resend / SMS)
+  // 6. Messaging Gateways (Resend / Brevo / Phone SMS Gateway / Third-Party SMS)
   const resendReady =
     isNonPlaceholderEnv(process.env.RESEND_API_KEY) ||
     Boolean(p4cStore.encryptedCredentialsVault['RESEND_API_KEY']);
-  const smsReady =
+  const brevoReady =
+    isNonPlaceholderEnv(process.env.BREVO_API_KEY) ||
+    Boolean(p4cStore.encryptedCredentialsVault['BREVO_API_KEY']);
+  const androidSmsReady = Boolean(p4cStore.smsGatewayCredentials?.encrypted?.startsWith('enc:v1:'));
+  const routedHttpUrl = p4cStore.smsRoutingSettings?.httpProviderConfig?.endpointUrl?.trim() ?? '';
+  const hasValidRoutedHttpSms =
+    Boolean(routedHttpUrl) && !/sms-gate\.app|\/mobile\/v1/i.test(routedHttpUrl);
+  const httpSmsReady =
     isNonPlaceholderEnv(process.env.HTTP_SMS_GATEWAY_URL) ||
-    isNonPlaceholderEnv(process.env.TEXTBEE_API_KEY) ||
-    Boolean(p4cStore.encryptedCredentialsVault['HTTP_SMS_GATEWAY_URL']);
+    Boolean(p4cStore.encryptedCredentialsVault['HTTP_SMS_GATEWAY_URL']) ||
+    hasValidRoutedHttpSms;
   const activeMsg = [
     resendReady ? 'Resend Email' : null,
-    smsReady ? 'HTTP SMS' : null,
+    brevoReady ? 'Brevo Email' : null,
+    androidSmsReady ? 'Phone SMS Gateway' : null,
+    httpSmsReady ? 'Third-Party SMS API' : null,
   ].filter(Boolean) as string[];
 
   checks.push({
     key: 'messaging_gateways',
-    labelBn: 'মেসেজিং গেটওয়ে (Email / SMS / Free Deep-Link)',
-    labelEn: 'Messaging Gateways (Email / SMS / Free Deep-Link)',
+    labelBn: 'মেসেজিং গেটওয়ে (Email / Phone SMS / Third-Party SMS)',
+    labelEn: 'Messaging Gateways (Email / Phone SMS / Third-Party SMS)',
     category: 'integrations',
     status: activeMsg.length > 0 ? 'unverified' : 'not_configured',
     detailBn:

@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
-  History,
   Inbox,
   MessageSquare,
   Phone,
@@ -13,14 +12,14 @@ import {
   RefreshCw,
   Search,
   Send,
+  Settings2,
   ShieldCheck,
   Sliders,
   Store,
 } from 'lucide-react';
 import { adminFetch } from '@/lib/admin/admin-fetch';
 import { SmsGatewayPanel } from './sms-gateway-panel';
-import { MessageHistoryPanel } from './message-history-panel';
-import { MessageLogsPanel } from './message-logs-panel';
+import { MessageHistoryPanel, type HistoryViewFilter } from './message-history-panel';
 import { MessageAvatar } from './message-avatar';
 import { focusTargetAttr } from './admin-deep-link';
 import type { CustomerInquiryRecord } from '@/lib/db/repository';
@@ -50,7 +49,21 @@ import {
   type MessageTemplateIssue,
 } from './messaging-template';
 
-export type MessagingHubSubTab = 'customer' | 'vendor' | 'history' | 'logs' | 'templates';
+export type MessagingHubSubTab =
+  | 'customer'
+  | 'vendor'
+  | 'messages'
+  | 'templates'
+  | 'setup'
+  | 'history'
+  | 'logs';
+
+type ResolvedMessagingSubTab = 'customer' | 'vendor' | 'messages' | 'templates' | 'setup';
+
+function normalizeMessagingSubTab(tab: MessagingHubSubTab): ResolvedMessagingSubTab {
+  if (tab === 'history' || tab === 'logs') return 'messages';
+  return tab;
+}
 
 type InquiryStatus = CustomerInquiryRecord['status'];
 type InquiryPriority = NonNullable<CustomerInquiryRecord['priority']>;
@@ -94,7 +107,7 @@ export interface MessagingHubPanelProps {
   initialSupportTicketId?: string | null;
   openUnreadOnly?: boolean;
   /** Compose pre-fill requested from the order screens (order → message flows here). */
-  logsCompose?: { phone: string; text: string } | null;
+  logsCompose?: { phone: string; text: string; orderNo?: string } | null;
   inquiries: CustomerInquiryRecord[];
   users: SanitizedAdminUserDTO[];
   vendors: VendorLookupItem[];
@@ -364,13 +377,20 @@ export function MessagingHubPanel({
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
 
-  const [subTab, setSubTab] = React.useState<MessagingHubSubTab>(initialSubTab);
+  const [subTab, setSubTab] = React.useState<ResolvedMessagingSubTab>(() =>
+    normalizeMessagingSubTab(initialSubTab)
+  );
+  const [messagesInitialFilter, setMessagesInitialFilter] = React.useState<HistoryViewFilter>(() =>
+    initialSubTab === 'logs' ? 'audit' : 'all'
+  );
   const [customerComposePhone, setCustomerComposePhone] = React.useState<string | null>(null);
   const customerComposeRequest = React.useMemo(
-    () => customerComposePhone ? { phone: customerComposePhone, text: '' } : null,
+    () => (customerComposePhone ? { phone: customerComposePhone, text: '' } : null),
     [customerComposePhone]
   );
-  React.useEffect(() => { if (logsCompose) setCustomerComposePhone(null); }, [logsCompose]);
+  React.useEffect(() => {
+    if (logsCompose) setCustomerComposePhone(null);
+  }, [logsCompose]);
 
   // Customer inbox state
   const [customerSearch, setCustomerSearch] = React.useState('');
@@ -414,7 +434,8 @@ export function MessagingHubPanel({
   const [templateIssues, setTemplateIssues] = React.useState<MessageTemplateIssue[]>([]);
 
   React.useEffect(() => {
-    setSubTab(initialSubTab);
+    setSubTab(normalizeMessagingSubTab(initialSubTab));
+    if (initialSubTab === 'logs') setMessagesInitialFilter('audit');
   }, [initialSubTab]);
 
   React.useEffect(() => {
@@ -843,34 +864,22 @@ export function MessagingHubPanel({
           <button
             type="button"
             role="tab"
-            aria-selected={subTab === 'history'}
-            onClick={() => setSubTab('history')}
+            aria-selected={subTab === 'messages'}
+            onClick={() => {
+              setMessagesInitialFilter('all');
+              setSubTab('messages');
+            }}
             className={`min-h-[44px] px-3.5 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors ${
-              subTab === 'history'
+              subTab === 'messages'
                 ? 'bg-ink text-bg border-ink'
                 : 'bg-surface text-ink border-border hover:bg-bg'
             }`}
           >
             <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-            {t('মেসেজ হিস্টোরি', 'Message History')}
+            {t('মেসেজ ও লগস', 'Messages & Logs')}
             <span className="tabular-nums opacity-80">
               ({formatLocaleNumber(messageLogs.length, locale)})
             </span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'logs'}
-            onClick={() => setSubTab('logs')}
-            className={`min-h-[44px] px-3.5 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors ${
-              subTab === 'logs'
-                ? 'bg-ink text-bg border-ink'
-                : 'bg-surface text-ink border-border hover:bg-bg'
-            }`}
-          >
-            <History className="w-3.5 h-3.5" aria-hidden="true" />
-            {t('লগস', 'Logs')}
           </button>
 
           <button
@@ -887,30 +896,49 @@ export function MessagingHubPanel({
             <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
             {t('টেমপ্লেট ও অটোমেশন', 'Templates')}
           </button>
+
+          {isSuperAdmin && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'setup'}
+              onClick={() => setSubTab('setup')}
+              className={`min-h-[44px] px-3.5 rounded-[var(--radius-md)] text-xs font-medium border inline-flex items-center gap-1.5 transition-colors ${
+                subTab === 'setup'
+                  ? 'bg-ink text-bg border-ink'
+                  : 'bg-surface text-ink border-border hover:bg-bg'
+              }`}
+            >
+              <Settings2 className="w-3.5 h-3.5" aria-hidden="true" />
+              {t('SMS সেটআপ', 'SMS Setup')}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* TAB: Message History (per-number threads + the one send composer) */}
-      {subTab === 'history' && (
+      {/* TAB: Unified Messages & Logs (threads, audit table, SIM outbox, delivery trace, automation logs & composer) */}
+      {subTab === 'messages' && (
         <MessageHistoryPanel
           locale={locale}
           isSuperAdmin={isSuperAdmin}
           messageLogs={messageLogs}
           inquiries={inquiries}
+          automationLogs={automationLogs}
+          initialViewFilter={messagesInitialFilter}
           composeRequest={customerComposeRequest ?? logsCompose}
           onRefreshWorkspace={onRefreshWorkspace}
+          onOpenSetup={isSuperAdmin ? () => setSubTab('setup') : undefined}
         />
       )}
 
-      {/* TAB: Logs (dispatch audit, Android SIM lifecycle, automation runs) */}
-      {subTab === 'logs' && (
-        <MessageLogsPanel
+      {/* TAB: Dedicated SMS Setup (Super Admin only) */}
+      {subTab === 'setup' && isSuperAdmin && (
+        <SmsGatewayPanel
           locale={locale}
-          isSuperAdmin={isSuperAdmin}
-          messageLogs={messageLogs}
-          inquiries={inquiries}
-          automationLogs={automationLogs}
-          onRefreshWorkspace={onRefreshWorkspace}
+          onOpenMessagesLogs={() => {
+            setMessagesInitialFilter('all');
+            setSubTab('messages');
+          }}
         />
       )}
 
@@ -1023,7 +1051,11 @@ export function MessagingHubPanel({
                     users={users}
                     locale={locale}
                     onRefresh={onRefreshWorkspace}
-                    onCompose={(phone) => { setSubTab('history'); setCustomerComposePhone(phone); }}
+                    onCompose={(phone) => {
+                      setMessagesInitialFilter('all');
+                      setSubTab('messages');
+                      setCustomerComposePhone(phone);
+                    }}
                   />
                 )}
               </div>
@@ -1500,8 +1532,6 @@ export function MessagingHubPanel({
             )}
           </Card>
 
-          {isSuperAdmin && <SmsGatewayPanel locale={locale} mode="operations" />}
-
           {/* Editable message templates (super admin only) */}
           {isSuperAdmin && messageTemplates.length > 0 && (
             <Card surface="bg" padding="md" className="space-y-3">
@@ -1523,7 +1553,12 @@ export function MessagingHubPanel({
               <div className="rounded-xl border border-border bg-surface p-4 text-xs text-ink space-y-2">
                 <p className="font-bold">{t('টেমপ্লেট ব্যবহারের ধাপ', 'How templates work')}</p>
                 <p>{t('১. ইভেন্ট বাছুন → ২. বাংলা/ইংরেজি লেখা লিখুন → ৩. প্রিভিউ যাচাই করুন → ৪. সংরক্ষণ করুন। {order_id}, {customer_name} ইত্যাদি স্বয়ংক্রিয়ভাবে বসবে।', '1. Choose an event → 2. Write both languages → 3. Check the preview → 4. Save. Variables such as {order_id} and {customer_name} are filled in automatically.')}</p>
-                <p className="text-muted">{t('চ্যানেল টিক দেওয়া শুধু টেমপ্লেট পছন্দ সংরক্ষণ করে; WhatsApp Cloud/HTTP SMS/Email সরাসরি গ্রাহককে পাঠানোর সংযোগ যাচাই না হলে স্বয়ংক্রিয় প্রেরণ হবে না। Android SIM-এর সেটিংস নিচে; সকল গোপন কী Settings → Credential Vault-এ।', 'Channel checkboxes save template preferences only; they do not enable unverified WhatsApp Cloud, generic HTTP SMS or customer email dispatch. Configure the connected SIM below and keep secrets in Settings → Credential Vault.')}</p>
+                <p className="text-muted">
+                  {t(
+                    'চ্যানেল টিক দেওয়া শুধু টেমপ্লেট পছন্দ সংরক্ষণ করে। Phone SMS Gateway (Cloud বা Private), থার্ড-পার্টি API এবং অটো-SMS ট্রিগার "SMS সেটআপ" ট্যাব থেকে কনফিগার করুন।',
+                    'Channel checkboxes save template preferences only. Configure Phone SMS Gateway (Cloud or Private), Third-Party API, and auto-SMS triggers in the "SMS Setup" tab.'
+                  )}
+                </p>
               </div>
               <ul className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-surface">
                 {messageTemplates.map((tpl) => {
@@ -1817,29 +1852,6 @@ export function MessagingHubPanel({
             </Card>
           )}
 
-          {/* Recent Dispatch Logs */}
-          {messageLogs.length > 0 && (
-            <Card surface="bg" padding="md" className="space-y-2.5">
-              <h3 className="text-xs font-semibold text-ink uppercase tracking-wide">
-                {t('সাম্প্রতিক মেসেজ প্রিভিউ লগ (পাঠানো নিশ্চিত নয়)', 'Recent message preview log (not proof of sending)')} (
-                {formatLocaleNumber(messageLogs.length, locale)})
-              </h3>
-              <ul className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-surface max-h-52 overflow-y-auto text-xs">
-                {messageLogs.slice(0, 15).map((m) => (
-                  <li key={m.id} className="p-2.5 flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="font-mono font-semibold text-ink">{m.orderNo}</span> ·{' '}
-                      <span className="text-muted">{m.channel}</span> ·{' '}
-                      <span className="font-mono text-muted tabular-nums">{m.recipientPhone}</span> · <span>{m.status === 'ready_deep_link' ? t('শুধু প্রিভিউ', 'Preview only') : m.status === 'blocked_not_connected' ? t('সংযোগ নেই', 'Not connected') : t('পুরোনো রেকর্ড: পাঠানো', 'Legacy record: sent')}</span>
-                    </div>
-                    <span className="text-[11px] text-muted tabular-nums">
-                      {formatLocaleDateTime(m.createdAt, locale)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
         </div>
       )}
     </section>

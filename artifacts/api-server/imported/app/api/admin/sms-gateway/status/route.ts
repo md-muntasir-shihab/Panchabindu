@@ -5,9 +5,10 @@ import { withRuntimePersistence } from '@/src/lib/db/runtime-persistence';
 import { getActorSecurityContext } from '@/src/lib/admin/phase4a-service';
 import { readPhase4CStore, writePhase4CStore } from '@/src/lib/admin/phase4c-service';
 import { canAccessAdminWorkspace } from '@/src/types/permissions';
-import { extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf, checkRateLimit, decryptSecretAtRest } from '@/src/lib/security/crypto-session';
+import { extractAdminSessionTokenFromRequest, verifyAdminSessionToken, verifyOriginAndCsrf, checkRateLimit } from '@/src/lib/security/crypto-session';
 import { listSmsOutbox, markInterruptedSmsUnknown, reconcileUnknownSms, refreshSmsStatus } from '@/src/lib/notifications/android-sms-outbox';
 import { getGatewaySmsState } from '@/src/lib/notifications/android-sms-gateway';
+import { decodeAndroidGatewayCredentials } from '@/src/lib/notifications/sms-router';
 const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
 function authorize(req: ApiRequest) {
   const session = verifyAdminSessionToken(extractAdminSessionTokenFromRequest(req));
@@ -28,8 +29,8 @@ export async function POST(req: ApiRequest): Promise<Response> {
       const store = readPhase4CStore();
       if (store.emergencyStopActive) throw new Error('SMS_STOPPED');
       const encrypted = store.smsGatewayCredentials?.encrypted;
-      if (!encrypted?.startsWith('enc:v1:')) throw new Error('SMS_NOT_CONFIGURED');
-      const credentials = z.object({ username: z.string().min(1).max(128), password: z.string().min(1).max(512) }).strict().parse(JSON.parse(decryptSecretAtRest(encrypted)));
+      const credentials = decodeAndroidGatewayCredentials(encrypted);
+      if (!credentials) throw new Error('SMS_NOT_CONFIGURED');
       let entry = listSmsOutbox(actor).find((item) => item.id === id);
       if (!entry) throw new Error('SMS_NOT_FOUND');
       if (entry.status === 'dispatching') entry = markInterruptedSmsUnknown(actor, id);

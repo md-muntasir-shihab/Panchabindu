@@ -23,12 +23,18 @@ test('Vercel handler disables body parsing and serves API and metadata routes', 
     const health = await fetch(`${base}/api/healthz`);
     assert.equal(health.status, 200);
     assert.equal((await health.json()).status, 'ok');
+    const healthHead = await fetch(`${base}/api/healthz`, { method: 'HEAD' });
+    assert.equal(healthHead.status, 200);
+    assert.equal(healthHead.headers.get('cache-control'), 'no-store');
     const keepAlive = await fetch(`${base}/api/health`);
     assert.equal(keepAlive.status, 200);
     const keepAliveBody = await keepAlive.json();
     assert.equal(keepAliveBody.status, 'ok');
     assert.equal(keepAliveBody.keepAlive, true);
     assert.equal(typeof keepAliveBody.database?.mode, 'string');
+    const keepAliveHead = await fetch(`${base}/api/health`, { method: 'HEAD' });
+    assert.equal(keepAliveHead.status, 200);
+    assert.equal(keepAliveHead.headers.get('cache-control'), 'no-store');
     const robots = await fetch(`${base}/api/__metadata/robots.txt`);
     assert.equal(robots.status, 200);
     assert.match(await robots.text(), /Disallow: \/admin/);

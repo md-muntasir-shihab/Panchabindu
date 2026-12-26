@@ -737,7 +737,7 @@ export function runPhase5PreLaunchAudit(
   // 13. CHK-13: External Integration Honesty Check (No Fake Success State)
   const creds = getMaskedCredentialsList();
   const honestyValid =
-    creds.length >= 7 &&
+    creds.length >= 4 &&
     creds.every(
       (c) =>
         (c.isConfigured && c.statusBadgeBn.startsWith('Configured')) ||

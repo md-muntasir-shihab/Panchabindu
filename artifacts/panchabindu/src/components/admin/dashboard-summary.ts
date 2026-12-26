@@ -49,14 +49,6 @@ export function poisha(value: unknown): number {
   return Number.isFinite(numeric) ? Math.round(numeric) : 0;
 }
 
-export const EXPENSE_CATEGORY_LABELS: Record<string, { bn: string; en: string }> = {
-  ad_spend: { bn: 'বিজ্ঞাপন খরচ', en: 'Ad spend' },
-  packaging: { bn: 'প্যাকেজিং', en: 'Packaging' },
-  courier_return_loss: { bn: 'কুরিয়ার/রিটার্ন ক্ষতি', en: 'Courier & return loss' },
-  damage_compensation: { bn: 'ড্যামেজ ক্ষতিপূরণ', en: 'Damage compensation' },
-  office_ops: { bn: 'অফিস ও পরিচালনা', en: 'Office & operations' },
-};
-
 export const PAYOUT_STATUS_LABELS: Record<string, { bn: string; en: string }> = {
   requested: { bn: 'অনুরোধ করা', en: 'Requested' },
   approved: { bn: 'অনুমোদিত', en: 'Approved' },
@@ -303,16 +295,3 @@ export function buildPnlBreakdown(pnl: PnlLike | null | undefined): PnlBreakdown
     isEmpty: gross === 0 && totalCost === 0,
   };
 }
-
-export const PNL_LINE_LABELS: Record<string, { bn: string; en: string }> = {
-  revenue: { bn: 'ডেলিভারি হওয়া বিক্রি', en: 'Delivered sales' },
-  supplier: { bn: 'সাপ্লায়ার/ভেন্ডর পাওনা', en: 'Supplier payable' },
-  promo: { bn: 'প্রমো ডিসকাউন্ট', en: 'Promo discount' },
-  adSpend: { bn: 'বিজ্ঞাপন', en: 'Ad spend' },
-  packaging: { bn: 'প্যাকেজিং', en: 'Packaging' },
-  courier: { bn: 'কুরিয়ার ক্ষতি', en: 'Courier loss' },
-  damage: { bn: 'ড্যামেজ', en: 'Damage' },
-  other: { bn: 'অন্যান্য খরচ', en: 'Other expenses' },
-  net: { bn: 'নিট লাভ', en: 'Net profit' },
-  netLoss: { bn: 'নিট লোকসান', en: 'Net loss' },
-};

@@ -88,18 +88,6 @@ export const SUPPLY_STATE_LABELS: Record<string, { bn: string; en: string }> = {
   rejected: { bn: 'রিজেক্ট', en: 'Rejected' },
 };
 
-export const LEDGER_ENTRY_LABELS: Record<string, { bn: string; en: string }> = {
-  EARNING_PENDING: { bn: 'আয় (পেন্ডিং)', en: 'Earning (pending)' },
-  EARNING_LOCKED: { bn: 'আয় (লকড)', en: 'Earning (locked)' },
-  EARNING_MATURED: { bn: 'আয় (ছাড়যোগ্য)', en: 'Earning (available)' },
-  HOLD_PERIOD_RETURN_REVERSAL: { bn: 'রিটার্ন রিভার্সাল', en: 'Return reversal' },
-  POST_PAYOUT_CLAWBACK: { bn: 'পেআউট-পরবর্তী clawback', en: 'Post-payout clawback' },
-  PAYOUT_HOLD: { bn: 'পেআউট হোল্ড', en: 'Payout hold' },
-  PAYOUT_HOLD_RELEASE: { bn: 'হোল্ড রিলিজ', en: 'Hold release' },
-  PAYOUT_DISBURSED: { bn: 'পেআউট পরিশোধ', en: 'Payout disbursed' },
-  MANUAL_ADJUSTMENT: { bn: 'ম্যানুয়াল সমন্বয়', en: 'Manual adjustment' },
-};
-
 /* ------------------------------------------------------------------ helpers */
 
 const DAY_MS = 86_400_000;
@@ -110,7 +98,7 @@ const INTERNAL_PAYOUT_MOVEMENT_TYPES = new Set([
   'PAYOUT_DISBURSED',
 ]);
 
-export function monthKeyOf(date: Date): string {
+function monthKeyOf(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
 

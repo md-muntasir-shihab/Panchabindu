@@ -21,7 +21,7 @@ function safeAccentHex(hex: string | undefined): string {
   return hex && /^#[0-9a-fA-F]{6}$/.test(hex) ? hex : '#1B4332';
 }
 
-export function buildDefaultEmblemSvg(accentColor?: string): Buffer {
+function buildDefaultEmblemSvg(accentColor?: string): Buffer {
   const accent = safeAccentHex(accentColor);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <rect width="512" height="512" rx="112" fill="${accent}"/>

@@ -133,6 +133,8 @@ const ADAPTER_CREDENTIAL_FIELDS: Record<CourierHubAdapterType, CredentialFieldSp
     { key: 'merchant_name', labelEn: 'Pickup Merchant Name', labelBn: 'পিকআপ মার্চেন্ট নাম', type: 'text', placeholder: 'Panchabindu' },
     { key: 'pickup_phone', labelEn: 'Pickup Phone', labelBn: 'পিকআপ ফোন', type: 'text', placeholder: '017XXXXXXXX' },
     { key: 'pickup_address', labelEn: 'Pickup Address', labelBn: 'পিকআপ ঠিকানা', type: 'text', placeholder: 'Warehouse address' },
+    { key: 'pickup_thana', labelEn: 'Pickup Thana', labelBn: 'পিকআপ থানা', type: 'text', placeholder: 'e.g. Dhanmondi' },
+    { key: 'pickup_district', labelEn: 'Pickup District', labelBn: 'পিকআপ জেলা', type: 'text', placeholder: 'e.g. Dhaka' },
   ],
   ecourier: [
     { key: 'api_key', labelEn: 'API-KEY', labelBn: 'API-KEY', type: 'password', placeholder: 'eCourier API-KEY' },
@@ -364,6 +366,7 @@ export function CourierProfilesPanel({
   const [cfgDefaultStoreId, setCfgDefaultStoreId] = React.useState('');
   const [cfgCredentials, setCfgCredentials] = React.useState<Record<string, string>>({});
   const [cfgWebhookSecret, setCfgWebhookSecret] = React.useState('');
+  const [confirmClearCreds, setConfirmClearCreds] = React.useState(false);
 
   // Add Custom Courier State
   const [newSlug, setNewSlug] = React.useState('');
@@ -453,6 +456,7 @@ export function CourierProfilesPanel({
     setCfgDefaultStoreId(hub.settings.defaultStoreId ?? '');
     setCfgCredentials({});
     setCfgWebhookSecret('');
+    setConfirmClearCreds(false);
   }, [activeHubSlug, activeHubUpdatedAt]);
 
   const copyText = async (key: string, text: string) => {
@@ -910,6 +914,57 @@ export function CourierProfilesPanel({
       setFeedback({
         type: 'success',
         text: t('কুরিয়ার কনফিগারেশন এনক্রিপ্টেড অবস্থায় সংরক্ষিত হয়েছে।', 'Courier configuration saved securely (AES-256-GCM).'),
+      });
+      await Promise.all([onRefreshHub(), onRefreshWorkspace()]);
+    } catch {
+      setFeedback({ type: 'error', text: t('নেটওয়ার্ক ত্রুটি।', 'Network error.') });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleClearHubCredentials = async () => {
+    const hub = activeProfile?.hubProvider;
+    if (!hub || !isSuperAdmin || busyAction) return;
+    setBusyAction('clear_creds');
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/admin/couriers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'upsert_provider',
+          slug: hub.slug,
+          clearCredentials: true,
+        }),
+      });
+      const data = (await res.json()) as {
+        success?: boolean;
+        errorBn?: string;
+        errorEn?: string;
+        provider?: CourierProviderPublicDTO;
+      };
+      if (!res.ok || !data.success) {
+        setFeedback({
+          type: 'error',
+          text: (bn ? data.errorBn : data.errorEn) || t('ক্রেডেনশিয়াল মুছে ফেলা যায়নি।', 'Failed to revoke credentials.'),
+        });
+        return;
+      }
+      setCfgCredentials({});
+      setConfirmClearCreds(false);
+      const stillHasEnv = Boolean(data.provider?.hasCredentials);
+      setFeedback({
+        type: 'success',
+        text: stillHasEnv
+          ? t(
+              'সংরক্ষিত API ক্রেডেনশিয়াল মুছে ফেলা হয়েছে (তবে সার্ভার .env ফলব্যাক এখনো সক্রিয় আছে)।',
+              'Saved API credentials removed (note: server .env fallback credentials are still active).'
+            )
+          : t(
+              'API ক্রেডেনশিয়াল প্রত্যাহার ও মুছে ফেলা হয়েছে।',
+              'API credentials revoked and removed.'
+            ),
       });
       await Promise.all([onRefreshHub(), onRefreshWorkspace()]);
     } catch {
@@ -2047,7 +2102,10 @@ export function CourierProfilesPanel({
                         <span>
                           {hasEncryptionKey
                             ? t('AES-256-GCM ক্রেডেনশিয়াল এনক্রিপশন সক্রিয়', 'AES-256-GCM Credential Vault Ready')
-                            : t('COURIER_ENCRYPTION_KEY সেট নেই', 'COURIER_ENCRYPTION_KEY Missing')}
+                            : t(
+                                'সার্ভারে COURIER_ENCRYPTION_KEY (বা CREDENTIALS_ENCRYPTION_KEY, ন্যূনতম ৩২ অক্ষর) সেট নেই — এনক্রিপ্টেড কী সেভ করতে এটি যোগ করুন।',
+                                'Server COURIER_ENCRYPTION_KEY (or CREDENTIALS_ENCRYPTION_KEY, min 32 chars) is missing — set it to save encrypted credentials.'
+                              )}
                         </span>
                       </div>
                       {activeProfile.hubProvider.settings.lastConnectionMessage && (
@@ -2078,7 +2136,7 @@ export function CourierProfilesPanel({
                               `${activeProfile.name} ${!activeProfile.hubProvider!.isActive ? 'enabled' : 'disabled'}.`
                             )
                           }
-                          className="min-h-[38px]"
+                          className="min-h-[44px]"
                         >
                           {activeProfile.hubProvider.isActive ? t('সক্রিয় (Active)', 'Active') : t('নিষ্ক্রিয় (Inactive)', 'Inactive')}
                         </Button>
@@ -2095,7 +2153,7 @@ export function CourierProfilesPanel({
                                 `${activeProfile.name} set as default courier.`
                               )
                             }
-                            className="min-h-[38px]"
+                            className="min-h-[44px]"
                             leftIcon={<Star className="w-3.5 h-3.5" aria-hidden="true" />}
                           >
                             {t('সিস্টেম ডিফল্ট করুন', 'Set Default')}
@@ -2107,7 +2165,7 @@ export function CourierProfilesPanel({
                             variant="outline"
                             disabled={Boolean(busyAction)}
                             onClick={() => void handleTestConnection(activeProfile.hubProvider!.slug)}
-                            className="min-h-[38px]"
+                            className="min-h-[44px]"
                             leftIcon={<Activity className="w-3.5 h-3.5" aria-hidden="true" />}
                           >
                             {busyAction === `test:${activeProfile.hubProvider.slug}`
@@ -2357,13 +2415,54 @@ export function CourierProfilesPanel({
                     )}
 
                     {isSuperAdmin && (
-                      <div className="flex justify-end pt-3 border-t border-border">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {activeProfile.hubProvider.mode === 'api' &&
+                            Object.keys(activeProfile.hubProvider.credentialsMaskedPreview).length > 0 &&
+                            (confirmClearCreds ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  isLoading={busyAction === 'clear_creds'}
+                                  disabled={Boolean(busyAction)}
+                                  onClick={() => void handleClearHubCredentials()}
+                                  className="min-h-[44px] border-danger/50 text-danger"
+                                >
+                                  {t('হ্যাঁ, কী প্রত্যাহার করুন', 'Confirm Revoke')}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={Boolean(busyAction)}
+                                  onClick={() => setConfirmClearCreds(false)}
+                                  className="min-h-[44px]"
+                                >
+                                  {t('বাতিল', 'Cancel')}
+                                </Button>
+                              </>
+                            ) : (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={Boolean(busyAction)}
+                                onClick={() => setConfirmClearCreds(true)}
+                                className="min-h-[44px]"
+                              >
+                                {t('ক্রেডেনশিয়াল প্রত্যাহার', 'Revoke Credentials')}
+                              </Button>
+                            ))}
+                        </div>
                         <Button
                           type="submit"
                           variant="primary"
                           size="sm"
                           isLoading={busyAction === 'save_settings'}
-                          className="min-h-[42px]"
+                          disabled={Boolean(busyAction)}
+                          className="min-h-[44px]"
                         >
                           {t('কনফিগারেশন সংরক্ষণ করুন', 'Save Configuration')}
                         </Button>

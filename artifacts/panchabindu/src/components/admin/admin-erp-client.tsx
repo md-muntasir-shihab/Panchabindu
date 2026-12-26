@@ -688,7 +688,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   const [productStudioStockView, setProductStudioStockView] = React.useState<
     'all' | 'stock' | 'low_stock' | 'out_of_stock' | 'drafts' | 'reviews'
   >('all');
-  const [focusedCourierClaimId, setFocusedCourierClaimId] = React.useState<string | null>(null);
   const [crmAbandonedNonce, setCrmAbandonedNonce] = React.useState<number>(0);
   const [dashboardExpandSection, setDashboardExpandSection] = React.useState<
     'reconciliation' | 'alerts' | null
@@ -702,7 +701,35 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   useEntityHighlight(focusHighlight, {
     onSettled: () => setFocusHighlight(null),
   });
-  const [controlInitialSection, setControlInitialSection] = React.useState<'storefront' | 'operations'>('storefront');
+  const [controlInitialSection, setControlInitialSection] = React.useState<'storefront' | 'about_cms' | 'operations' | 'vault' | 'jobs_backups'>('storefront');
+  const [courierInitialTab, setCourierInitialTab] = React.useState<{
+    tab: 'overview' | 'profiles' | 'bulk_export' | 'district_rates';
+    nonce: number;
+  } | null>(null);
+  const handleNavigateSetup = React.useCallback(
+    (target: {
+      tab: 'messaging_hub' | 'control_center' | 'courier_360';
+      controlSection?: 'storefront' | 'about_cms' | 'operations' | 'vault' | 'jobs_backups';
+      messagingSubTab?: MessagingHubSubTab;
+      courierTab?: 'overview' | 'profiles' | 'bulk_export' | 'district_rates';
+    }) => {
+      if (target.tab === 'control_center') {
+        setControlInitialSection(target.controlSection ?? 'operations');
+        setActiveTab('control_center');
+        return;
+      }
+      if (target.tab === 'messaging_hub') {
+        if (target.messagingSubTab) setMessagingSubTab(target.messagingSubTab);
+        setActiveTab('messaging_hub');
+        return;
+      }
+      if (target.courierTab) {
+        setCourierInitialTab({ tab: target.courierTab, nonce: Date.now() });
+      }
+      setActiveTab('courier_360');
+    },
+    []
+  );
   const [openNavGroups, setOpenNavGroups] = React.useState<string[]>(['overview', 'settings']);
   React.useEffect(() => {
     const group = ADMIN_NAV_GROUPS.find((entry) => entry.keys.includes(activeTab));
@@ -1374,8 +1401,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
   } | null>(null);
   const [printPreviewOrderNo, setPrintPreviewOrderNo] = React.useState<string | null>(null);
 
-  // Compose requests handed off to the Messaging Hub (Message History tab) — the one place to compose and send a custom message.
-  const [logsCompose, setLogsCompose] = React.useState<{ phone: string; text: string } | null>(null);
+  // Compose requests handed off to the Messaging Hub (Messages & Logs tab) — the one place to compose and send a custom message.
+  const [logsCompose, setLogsCompose] = React.useState<{ phone: string; text: string; orderNo?: string } | null>(null);
   const [orderMessageChoice, setOrderMessageChoice] = React.useState<EnrichedOrderRow | null>(null);
 
   // Live Courier Tracking Sync State
@@ -2250,28 +2277,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
 
   };
 
-  const handleOpenMessageLogs = (
-    ord: EnrichedOrderRow,
-    defaultType?:
-      | 'tracking_link'
-      | 'order_confirmed'
-      | 'delivered'
-      | 'advance_reminder'
-  ) => {
-    const tType = defaultType
-      ? defaultType
-      : ord.status === 'delivered'
-        ? 'delivered'
-        : ord.trackingCode || ord.status === 'shipped' || ord.status === 'out_for_delivery'
-          ? 'tracking_link'
-          : 'order_confirmed';
-    const text = buildOrderMessageText(ord, tType);
-    const phone = normalizeBdPhone(ord.customerPhone ?? '');
-    setLogsCompose({ phone: phone ? `+88${phone}` : '', text });
-    setMessagingSubTab('history');
-    setActiveTab('messaging_hub');
-  };
-
   const openOrderMessageChoice = (ord: EnrichedOrderRow) => setOrderMessageChoice(ord);
   const choiceType = orderMessageChoice
     ? (orderMessageChoice.status === 'delivered' ? 'delivered' : orderMessageChoice.trackingCode ? 'tracking_link' : 'order_confirmed')
@@ -2987,7 +2992,6 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         }
         break;
       case 'courier_claim':
-        setFocusedCourierClaimId(target.claimId ?? null);
         setActiveTab('courier_360');
         if (target.claimId) {
           triggerFocusHighlight('courier_claim', target.claimId);
@@ -6404,6 +6408,8 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
               onOpenOrder={(orderNo) => setDetailsSheetState({ orderNo, initialFocus: 'courier' })}
               products={products.flatMap((product) => product.productId ? [{ productId: product.productId, variants: (product.variants ?? []).map((variant) => ({ variantId: variant.variantId, weightGrams: variant.weightGrams })) }] : [])}
               siteSettings={siteSettings}
+              initialTab={courierInitialTab?.tab}
+              initialTabNonce={courierInitialTab?.nonce}
               onRefreshWorkspace={fetchWorkspace}
             />
             </React.Suspense>
@@ -6655,6 +6661,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             backupSnapshots={snapshot.phase6Overview?.backupSnapshots ?? []}
             platformVendors={snapshot.vendorEscrow?.vendors?.map((v) => v.profile) ?? []}
             onRefreshWorkspace={fetchWorkspace}
+            onNavigateSetup={handleNavigateSetup}
             locale={locale}
           />
           </React.Suspense>
@@ -6765,12 +6772,16 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           onHandoffLog={recordOrderMessageHandoff}
           onGatewayDispatched={() => fetchWorkspace()}
           onOpenMessageHistory={() => {
-            setLogsCompose({ phone: choicePhoneE164 || choicePhoneLocal, text: choiceText });
-            setMessagingSubTab('history');
+            setLogsCompose({
+              phone: choicePhoneE164 || choicePhoneLocal,
+              text: choiceText,
+              orderNo: orderMessageChoice.orderNo ?? undefined,
+            });
+            setMessagingSubTab('messages');
             setActiveTab('messaging_hub');
           }}
           onOpenGatewaySettings={() => {
-            setMessagingSubTab('templates');
+            setMessagingSubTab('setup');
             setActiveTab('messaging_hub');
           }}
         />

@@ -68,6 +68,8 @@ export interface Courier360AndRatesPanelProps {
   siteSettings?: ExporterSiteSettingsInput & DistrictRatesSiteSettingsInput;
   onRefreshWorkspace: () => Promise<void>;
   onOpenOrder?: (orderNo: string) => void;
+  initialTab?: CourierCenterTab;
+  initialTabNonce?: number;
 }
 
 export function Courier360AndRatesPanel({
@@ -83,12 +85,18 @@ export function Courier360AndRatesPanel({
   courierAccountsSummary = null,
   onRefreshWorkspace,
   onOpenOrder,
+  initialTab,
+  initialTabNonce,
 }: Courier360AndRatesPanelProps) {
   const bn = locale === 'bn';
 
   const [activeTab, setActiveTab] = React.useState<CourierCenterTab>(
-    isSuperAdmin ? 'overview' : 'bulk_export'
+    isSuperAdmin ? (initialTab ?? 'overview') : 'bulk_export'
   );
+  React.useEffect(() => {
+    if (!isSuperAdmin || !initialTab) return;
+    setActiveTab(initialTab);
+  }, [isSuperAdmin, initialTab, initialTabNonce]);
   const [selectedProfileSlug, setSelectedProfileSlug] = React.useState<string | null>(null);
   const [profileDetailTab, setProfileDetailTab] =
     React.useState<ProfileDetailTab>('parcels');

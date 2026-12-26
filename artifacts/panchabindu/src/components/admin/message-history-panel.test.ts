@@ -82,7 +82,15 @@ test('empty preview logs show a designed empty state', async () => {
   assert.match(html, /এখনও কোনো মেসেজ লগ নেই/);
 });
 
-test('the hub renders History and Logs tabs next to the customer and vendor inboxes', async () => {
+test('when composeRequest includes an orderNo, transactional consent is auto-filled', async () => {
+  const html = await renderPanel({
+    isSuperAdmin: true,
+    composeRequest: { phone: '+8801712345678', text: 'Order confirmed', orderNo: 'ORD-555' },
+  });
+  assert.match(html, /অর্ডার #ORD-555 লেনদেন সংক্রান্ত আপডেট/);
+});
+
+test('the hub renders unified Messages & Logs, Templates, and Super Admin SMS Setup tabs without duplicate History/Logs tabs', async () => {
   const { MessagingHubPanel } = await import('@/components/admin/messaging-hub-panel');
   const html = renderToStaticMarkup(
     React.createElement(MessagingHubPanel as never, {
@@ -102,6 +110,9 @@ test('the hub renders History and Logs tabs next to the customer and vendor inbo
   );
   assert.match(html, /কাস্টমার ইনবক্স/);
   assert.match(html, /ভেন্ডর ইনবক্স/);
-  assert.match(html, /মেসেজ হিস্টোরি/);
-  assert.match(html, /লগস/);
+  assert.match(html, /মেসেজ ও লগস/);
+  assert.match(html, /টেমপ্লেট ও অটোমেশন/);
+  assert.match(html, /SMS সেটআপ/);
+  assert.doesNotMatch(html, />মেসেজ হিস্টোরি</);
+  assert.doesNotMatch(html, />লগস</);
 });

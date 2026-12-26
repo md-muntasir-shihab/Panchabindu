@@ -302,6 +302,8 @@ test('validateHttpSmsEndpointUrl enforces HTTPS and blocks private/metadata host
   assert.equal(validateHttpSmsEndpointUrl('https://169.254.169.254/latest/meta-data').ok, false);
   assert.equal(validateHttpSmsEndpointUrl('https://10.0.0.5/sms').ok, false);
   assert.equal(validateHttpSmsEndpointUrl('https://192.168.1.50/sms').ok, false);
+  assert.equal(validateHttpSmsEndpointUrl('https://api.sms-gate.app/mobile/v1').ok, false);
+  assert.equal(validateHttpSmsEndpointUrl('https://api.sms-gate.app/3rdparty/v1/messages').ok, false);
 });
 
 test('sendHttpProviderSms supports POST_JSON, POST_FORM, GET_QUERY and catches provider body errors', async () => {

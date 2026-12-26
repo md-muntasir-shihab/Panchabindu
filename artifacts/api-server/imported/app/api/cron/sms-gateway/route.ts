@@ -28,7 +28,7 @@ export async function GET(req: ApiRequest): Promise<Response> {
   try {
     const claim = await withRuntimePersistence(() => {
       const store = readPhase4CStore(); const config = store.smsBackgroundWorker;
-      if (config?.enabled !== true || typeof config.ownerUserId !== 'string' || typeof config.updatedAt !== 'string' || store.automationKillSwitchActive !== false || store.emergencyStopActive === true) return null;
+      if (config?.enabled !== true || typeof config.ownerUserId !== 'string' || typeof config.updatedAt !== 'string' || store.automationKillSwitchActive || store.emergencyStopActive === true) return null;
       const actor = getActorSecurityContext(config.ownerUserId);
       if (!actor || actor.roleSlug !== 'super_admin' || !canAccessAdminWorkspace(actor)) return null;
       if (!hasAnyReadySmsChannel(store)) return null;
@@ -55,7 +55,7 @@ export async function GET(req: ApiRequest): Promise<Response> {
     const ready = await withRuntimePersistence(() => {
       const store = readPhase4CStore(); const config = store.smsBackgroundWorker;
       const actor = config && getActorSecurityContext(config.ownerUserId);
-      const allowed = config?.enabled === true && config.updatedAt === claim.configuredAt && actor?.userId === claim.actor.userId && actor.roleSlug === 'super_admin' && canAccessAdminWorkspace(actor) && !store.automationKillSwitchActive && !store.emergencyStopActive && store.smsGatewayCredentials?.encrypted === claim.encrypted;
+      const allowed = config?.enabled === true && config.updatedAt === claim.configuredAt && actor?.userId === claim.actor.userId && actor.roleSlug === 'super_admin' && canAccessAdminWorkspace(actor) && !store.automationKillSwitchActive && !store.emergencyStopActive && hasAnyReadySmsChannel(store) && store.smsGatewayCredentials?.encrypted === claim.encrypted;
       if (!allowed) cancelClaimBeforeSend(claim.actor, claim.message.id);
       return allowed;
     });

@@ -220,14 +220,22 @@ test('Phase 4C Case 4: Automation Rules Engine (Dry-Run Simulation & Global Kill
 test('Phase 4C Case 5: Masked Credentials Vault (Never Leak Secret), Google Sheets One-Way Sync & Branding', () => {
   const superCtx = getActorSecurityContext('usr-super-admin')!;
 
-  const rawSecret = 'sk_live_SUPER_SECRET_KEY_9876';
+  const rawSecret = 're_live_SUPER_SECRET_KEY_9876';
   const credRes = saveOrRevokeEncryptedCredential(superCtx, {
-    keyName: 'STEADFAST_API_KEY',
+    keyName: 'RESEND_API_KEY',
     rawSecretValue: rawSecret,
   });
   assert.equal(credRes.success, true);
 
-  const allCredsJson = JSON.stringify(getMaskedCredentialsList());
+  const creds = getMaskedCredentialsList();
+  const keyNames = creds.map((c) => c.keyName as string);
+  assert.equal(keyNames.includes('STEADFAST_API_KEY'), false);
+  assert.equal(keyNames.includes('PATHAO_CLIENT_ID'), false);
+  assert.equal(keyNames.includes('REDX_ACCESS_TOKEN'), false);
+  assert.equal(keyNames.includes('HTTP_SMS_GATEWAY_URL'), false);
+  assert.equal(keyNames.includes('HTTP_SMS_API_KEY'), false);
+
+  const allCredsJson = JSON.stringify(creds);
   // Raw secret MUST NEVER appear in serialized response
   assert.equal(allCredsJson.includes(rawSecret), false);
   assert.equal(allCredsJson.includes('••••••••••••9876'), true);

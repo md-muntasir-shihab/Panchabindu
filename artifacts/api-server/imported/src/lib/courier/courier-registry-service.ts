@@ -725,9 +725,14 @@ export async function upsertCourierProvider(
           providers: listCourierProvidersPublic(),
         };
       }
-      const priorPlain = existing?.encryptedCredentials
-        ? decryptCourierJson<Record<string, string>>(existing.encryptedCredentials) ?? {}
-        : {};
+      let priorPlain: Record<string, string> = {};
+      if (existing?.encryptedCredentials) {
+        try {
+          priorPlain = decryptCourierJson<Record<string, string>>(existing.encryptedCredentials) ?? {};
+        } catch {
+          priorPlain = {};
+        }
+      }
       const merged = { ...priorPlain, ...incomingNonEmpty };
       encryptedCredentials = encryptCourierJson(merged);
       credentialsMaskedPreview = buildMaskedCredentialsPreview(merged);
@@ -754,8 +759,8 @@ export async function upsertCourierProvider(
     if (!hasValidCourierEncryptionKey()) {
       return {
         success: false,
-        errorBn: 'সার্ভারে COURIER_ENCRYPTION_KEY সেট করা নেই।',
-        errorEn: 'Server COURIER_ENCRYPTION_KEY is not configured.',
+        errorBn: 'সার্ভারে COURIER_ENCRYPTION_KEY (অথবা CREDENTIALS_ENCRYPTION_KEY, ন্যূনতম ৩২ অক্ষর) সেট করা নেই।',
+        errorEn: 'Server COURIER_ENCRYPTION_KEY (or CREDENTIALS_ENCRYPTION_KEY, min 32 chars) is not configured.',
         providers: listCourierProvidersPublic(),
       };
     }
@@ -874,8 +879,8 @@ export async function rotateCourierWebhookSecret(
   if (!hasValidCourierEncryptionKey()) {
     return {
       success: false,
-      errorBn: 'সার্ভারে COURIER_ENCRYPTION_KEY সেট করা নেই।',
-      errorEn: 'Server COURIER_ENCRYPTION_KEY is not configured.',
+      errorBn: 'সার্ভারে COURIER_ENCRYPTION_KEY (অথবা CREDENTIALS_ENCRYPTION_KEY, ন্যূনতম ৩২ অক্ষর) সেট করা নেই।',
+      errorEn: 'Server COURIER_ENCRYPTION_KEY (or CREDENTIALS_ENCRYPTION_KEY, min 32 chars) is not configured.',
       providers: listCourierProvidersPublic(),
     };
   }

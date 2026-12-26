@@ -84,6 +84,14 @@ function gatewayStatusText(status: string, bn: boolean): string {
   }
 }
 
+function buildDefaultOrderConsent(orderNo: string, bn: boolean): string {
+  const clean = orderNo.trim();
+  if (!clean) return '';
+  return bn
+    ? `অর্ডার #${clean} লেনদেন সংক্রান্ত আপডেট`
+    : `Transactional update for order #${clean}`;
+}
+
 export function OrderMessageChannelModal({
   orderNo,
   customerName,
@@ -104,10 +112,24 @@ export function OrderMessageChannelModal({
 
   const [isIos, setIsIos] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
-  const [consentEvidence, setConsentEvidence] = React.useState('');
+  const initialConsent = buildDefaultOrderConsent(orderNo, bn);
+  const [consentEvidence, setConsentEvidence] = React.useState(initialConsent);
+  const autoConsentRef = React.useRef(initialConsent);
   const [sending, setSending] = React.useState(false);
   const [dispatchResult, setDispatchResult] = React.useState<DispatchResultState | null>(null);
   const requestKeyRef = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    const nextAuto = buildDefaultOrderConsent(orderNo, bn);
+    setConsentEvidence((prev) => {
+      if (!prev.trim() || prev === autoConsentRef.current) {
+        autoConsentRef.current = nextAuto;
+        return nextAuto;
+      }
+      autoConsentRef.current = nextAuto;
+      return prev;
+    });
+  }, [orderNo, bn]);
 
   const [probe, setProbe] = React.useState<GatewayProbeState>({
     loading: isSuperAdmin,
@@ -244,19 +266,27 @@ export function OrderMessageChannelModal({
       const queueData = (await queueRes.json()) as {
         success?: boolean;
         code?: string;
+        errorEn?: string;
+        errorBn?: string;
         message?: { id?: string };
       };
       if (!queueRes.ok || !queueData.success || !queueData.message?.id) {
         const isUncertain = queueRes.status >= 500;
+        const qDetail =
+          (bn ? queueData.errorBn : queueData.errorEn) ||
+          queueData.errorEn ||
+          queueData.errorBn ||
+          t(
+            `সার্ভার কোড: ${queueData.code ?? queueRes.status}। গেটওয়ে সেটিংস ও অনুমতি যাচাই করুন।`,
+            `Server code: ${queueData.code ?? queueRes.status}. Verify gateway settings and try again.`
+          );
+        if (!isUncertain) requestKeyRef.current = null;
         setDispatchResult({
           tone: isUncertain ? 'warning' : 'danger',
           statusLabel: isUncertain
             ? t('ফলাফল অনিশ্চিত', 'Outcome unknown')
             : t('পাঠানো শুরু হয়নি', 'Could not queue message'),
-          detail: t(
-            `সার্ভার কোড: ${queueData.code ?? queueRes.status}। গেটওয়ে সেটিংস ও অনুমতি যাচাই করুন।`,
-            `Server code: ${queueData.code ?? queueRes.status}. Verify gateway settings and try again.`
-          ),
+          detail: qDetail,
           outcomeUnknown: isUncertain,
         });
         return;
@@ -270,6 +300,8 @@ export function OrderMessageChannelModal({
       const dispatchData = (await dispatchRes.json()) as {
         success?: boolean;
         code?: string;
+        errorEn?: string;
+        errorBn?: string;
         message?: { status?: string; channelUsed?: 'android_gateway' | 'http_provider' | null; fallbackUsed?: boolean; primaryFailedReason?: string | null; providerMessageId?: string | null };
         dispatchResult?: {
           ok?: boolean;
@@ -283,14 +315,26 @@ export function OrderMessageChannelModal({
       };
 
       if (!dispatchRes.ok || !dispatchData.success) {
+        const isUncertain =
+          dispatchRes.status >= 500 ||
+          dispatchData.dispatchResult?.status === 'unknown';
+        if (!isUncertain) requestKeyRef.current = null;
+        const errDetail =
+          (bn ? dispatchData.errorBn : dispatchData.errorEn) ||
+          dispatchData.dispatchResult?.errorEn ||
+          dispatchData.errorEn ||
+          dispatchData.errorBn ||
+          t(
+            `কোড: ${dispatchData.code ?? dispatchRes.status}। মেসেজ ও লগস বা আউটবক্সে বাস্তব অবস্থা যাচাই করুন।`,
+            `Code: ${dispatchData.code ?? dispatchRes.status}. Check Messages & Logs or the outbox before retrying.`
+          );
         setDispatchResult({
-          tone: 'warning',
-          statusLabel: t('ফলাফল অনিশ্চিত — পুনরায় পাঠাবেন না', 'Outcome unknown — do not retry blindly'),
-          detail: t(
-            `কোড: ${dispatchData.code ?? dispatchRes.status}। মেসেজ হিস্টোরি বা আউটবক্সে বাস্তব অবস্থা যাচাই করুন।`,
-            `Code: ${dispatchData.code ?? dispatchRes.status}. Check Message History or the outbox before sending again.`
-          ),
-          outcomeUnknown: true,
+          tone: isUncertain ? 'warning' : 'danger',
+          statusLabel: isUncertain
+            ? t('ফলাফল অনিশ্চিত — পুনরায় পাঠাবেন না', 'Outcome unknown — do not retry blindly')
+            : t('পাঠানো হয়নি', 'Message not sent'),
+          detail: errDetail,
+          outcomeUnknown: isUncertain,
         });
         await onGatewayDispatched();
         return;
@@ -301,7 +345,7 @@ export function OrderMessageChannelModal({
       const st = meta?.status ?? dispatchData.message?.status ?? 'accepted';
       const channelUsed = meta?.channelUsed ?? dispatchData.message?.channelUsed ?? null;
       const fallbackUsed = Boolean(meta?.fallbackUsed ?? dispatchData.message?.fallbackUsed);
-      const isOk = st === 'accepted' || st === 'sent' || st === 'delivered';
+      const isOk = meta?.ok !== false && (st === 'accepted' || st === 'sent' || st === 'delivered');
       const isUnknown = st === 'unknown';
 
       setDispatchResult({
@@ -314,8 +358,8 @@ export function OrderMessageChannelModal({
         providerMessageId: meta?.providerMessageId ?? dispatchData.message?.providerMessageId ?? null,
         detail: isOk
           ? t(
-              'মেসেজটি হিস্টোরিতে সেভ হয়েছে। মনে রাখবেন: গেটওয়ে গ্রহণ মানেই ডেলিভারি নিশ্চিত নয়।',
-              'Saved to Message History by Number. Note: gateway acceptance is not proof of delivery.'
+              'মেসেজটি "মেসেজ ও লগস" ট্যাবে সেভ হয়েছে। মনে রাখবেন: গেটওয়ে গ্রহণ মানেই ডেলিভারি নিশ্চিত নয়।',
+              'Saved to Messages & Logs. Note: gateway acceptance is not proof of delivery.'
             )
           : isUnknown
             ? t(
@@ -323,8 +367,8 @@ export function OrderMessageChannelModal({
                 meta?.errorEn || 'Gateway outcome is uncertain (timeout/409/5xx). No automatic retry.'
               )
             : t(
-                meta?.errorEn || 'গেটওয়ে মেসেজটি পাঠাতে পারেনি। হিস্টোরিতে কারণ সংরক্ষিত হয়েছে।',
-                meta?.errorEn || 'Gateway could not send the message. Error reason saved in Message History.'
+                meta?.errorEn || 'গেটওয়ে মেসেজটি পাঠাতে পারেনি। কারণটি "মেসেজ ও লগস" ট্যাবে সংরক্ষিত হয়েছে।',
+                meta?.errorEn || 'Gateway could not send the message. Error reason saved in Messages & Logs.'
               ),
         outcomeUnknown: isUnknown,
       });
@@ -345,9 +389,13 @@ export function OrderMessageChannelModal({
     }
   };
 
-  const quickPresets = bn
-    ? ['অর্ডার ফর্মে সম্মতি', 'ফোন কলে অর্ডার নিশ্চিত']
-    : ['Order form consent', 'Confirmed on order call'];
+  const quickPresets = React.useMemo(() => {
+    const orderNote = buildDefaultOrderConsent(orderNo, bn);
+    const base = bn
+      ? ['অর্ডার ফর্মে সম্মতি', 'ফোন কলে অর্ডার নিশ্চিত']
+      : ['Order form consent', 'Confirmed on order call'];
+    return orderNote ? [orderNote, ...base] : base;
+  }, [orderNo, bn]);
 
   const channelLabel =
     probe.primaryChannel === 'http_provider'
@@ -473,10 +521,10 @@ export function OrderMessageChannelModal({
                   onOpenMessageHistory();
                   onClose();
                 }}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-[11px] font-medium text-ink hover:border-ink"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-[11px] font-medium text-ink hover:border-ink"
               >
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                {t('মেসেজ হিস্টোরিতে দেখুন', 'View in Message History')}
+                {t('মেসেজ ও লগস-এ দেখুন', 'View in Messages & Logs')}
               </button>
             </div>
           </div>
@@ -620,8 +668,8 @@ export function OrderMessageChannelModal({
 
         <p className="text-[11px] text-muted">
           {t(
-            'সব অ্যাকশন স্বয়ংক্রিয়ভাবে "মেসেজ হিস্টোরি" ট্যাবে সংরক্ষিত হয়। অ্যাপে খোলা মানেই পাঠানো হয়েছে নয় — আর গেটওয়ে গ্রহণ মানেই ডেলিভারি নিশ্চিত নয়।',
-            'Every action is logged in Message History by Number. Opening an app does not prove sending, and gateway acceptance does not prove delivery.'
+            'সব অ্যাকশন স্বয়ংক্রিয়ভাবে "মেসেজ ও লগস" ট্যাবে সংরক্ষিত হয়। অ্যাপে খোলা মানেই পাঠানো হয়েছে নয় — আর গেটওয়ে গ্রহণ মানেই ডেলিভারি নিশ্চিত নয়।',
+            'Every action is logged in Messages & Logs. Opening an app does not prove sending, and gateway acceptance does not prove delivery.'
           )}
         </p>
       </div>

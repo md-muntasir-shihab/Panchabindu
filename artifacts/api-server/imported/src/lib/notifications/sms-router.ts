@@ -8,7 +8,15 @@ import { readPhase4CStore, readIntegrationSecret, writePhase4CStore } from '../a
 import { appendImmutableAuditLog, readAdminStore, writeAdminStore } from '../admin/admin-store';
 import { decryptSecretAtRest } from '../security/crypto-session';
 import { cryptoRandomBase36 } from '../security/secure-id';
-import { enqueueGatewaySms, type GatewayCredentials, type GatewayMessage, type GatewayResult } from './android-sms-gateway';
+import {
+  enqueueGatewaySms,
+  isAndroidSmsGateMobilePath,
+  isAndroidSmsGateUrl,
+  type GatewayCredentials,
+  type GatewayMessage,
+  type GatewayResult,
+  type GatewayServerMode,
+} from './android-sms-gateway';
 import {
   DEFAULT_HTTP_SMS_PROVIDER_CONFIG,
   sendHttpProviderSms,
@@ -113,20 +121,87 @@ export function maskPhoneForLog(phone: string): string {
   return `${clean.slice(0, 6)}••••${clean.slice(-2)}`;
 }
 
+const gatewayCredentialsSchema = z
+  .object({
+    username: z.string().min(1).max(128).regex(/^[^:\r\n]+$/),
+    password: z.string().min(1).max(512).regex(/^[^\r\n]+$/),
+    serverMode: z.enum(['cloud', 'private']).optional(),
+    serverUrl: z.string().trim().max(500).optional(),
+    deviceId: z.string().trim().max(128).optional(),
+    defaultSimNumber: z.number().int().min(1).max(3).optional(),
+  })
+  .strict();
+
+export interface AndroidGatewayPublicMeta {
+  serverMode: GatewayServerMode;
+  serverUrl: string;
+  deviceId: string;
+  defaultSimNumber: number | null;
+}
+
 export function decodeAndroidGatewayCredentials(encrypted: string | undefined): GatewayCredentials | null {
   if (!encrypted?.startsWith('enc:v1:')) return null;
   try {
     const value: unknown = JSON.parse(decryptSecretAtRest(encrypted));
-    return z
-      .object({
-        username: z.string().min(1).max(128).regex(/^[^:\r\n]+$/),
-        password: z.string().min(1).max(512).regex(/^[^\r\n]+$/),
-      })
-      .strict()
-      .parse(value);
+    return gatewayCredentialsSchema.parse(value);
   } catch {
     return null;
   }
+}
+
+/** Returns ONLY non-secret Android gateway metadata — never username or password. */
+export function getAndroidGatewayPublicMeta(store = readPhase4CStore()): AndroidGatewayPublicMeta {
+  const creds = decodeAndroidGatewayCredentials(store.smsGatewayCredentials?.encrypted);
+  return {
+    serverMode: creds?.serverMode === 'private' ? 'private' : 'cloud',
+    serverUrl: creds?.serverUrl ?? '',
+    deviceId: creds?.deviceId ?? '',
+    defaultSimNumber: creds?.defaultSimNumber ?? null,
+  };
+}
+
+export function isMisconfiguredThirdPartySmsUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  return isAndroidSmsGateUrl(trimmed) || isAndroidSmsGateMobilePath(trimmed);
+}
+
+/** Clears an accidentally saved api.sms-gate.app / /mobile/v1 URL from Third-Party SMS settings or Vault. */
+export function clearMisconfiguredHttpSmsEndpointIfPresent(store = readPhase4CStore()): string | null {
+  let cleared: string | null = null;
+  let dirty = false;
+  const savedUrl = store.smsRoutingSettings?.httpProviderConfig?.endpointUrl?.trim() ?? '';
+  if (savedUrl && isMisconfiguredThirdPartySmsUrl(savedUrl)) {
+    cleared = savedUrl;
+    if (store.smsRoutingSettings) {
+      store.smsRoutingSettings = {
+        ...store.smsRoutingSettings,
+        httpProviderEnabled: false,
+        httpProviderConfig: {
+          ...store.smsRoutingSettings.httpProviderConfig,
+          endpointUrl: '',
+        },
+      };
+      dirty = true;
+    }
+  }
+  const vaultEntry = store.encryptedCredentialsVault?.HTTP_SMS_GATEWAY_URL;
+  if (vaultEntry?.encryptedSecret) {
+    try {
+      const vaultUrl = decryptSecretAtRest(vaultEntry.encryptedSecret).trim();
+      if (vaultUrl && isMisconfiguredThirdPartySmsUrl(vaultUrl)) {
+        cleared ??= vaultUrl;
+        delete store.encryptedCredentialsVault.HTTP_SMS_GATEWAY_URL;
+        dirty = true;
+      }
+    } catch {
+      // Ignore unreadable vault secret while clearing endpoint URL.
+    }
+  }
+  if (dirty) {
+    writePhase4CStore(store);
+  }
+  return cleared;
 }
 
 export function getSmsRoutingSettings(store = readPhase4CStore()): SmsRoutingSettings {
@@ -152,7 +227,8 @@ export function getSmsRoutingSettings(store = readPhase4CStore()): SmsRoutingSet
 export function hasAnyReadySmsChannel(store = readPhase4CStore()): boolean {
   const routing = getSmsRoutingSettings(store);
   const androidReady = routing.androidGatewayEnabled && Boolean(store.smsGatewayCredentials?.encrypted?.startsWith('enc:v1:'));
-  const httpReady = routing.httpProviderEnabled && Boolean(routing.httpProviderConfig.endpointUrl.trim());
+  const httpUrl = routing.httpProviderConfig.endpointUrl.trim();
+  const httpReady = routing.httpProviderEnabled && Boolean(httpUrl) && !isMisconfiguredThirdPartySmsUrl(httpUrl);
   return androidReady || httpReady;
 }
 
@@ -206,15 +282,27 @@ export function recordSmsDeliveryLog(
 }
 
 function describeGatewayFailure(res: Extract<GatewayResult, { kind: 'rejected' | 'unknown' }>): string {
+  const suffix = res.detail ? `: ${res.detail}` : '';
+  const codeTag = res.httpStatus ? `HTTP ${res.httpStatus}` : '';
   if (res.kind === 'rejected') {
-    if (res.reason === 'unauthorized') return 'Phone SMS Gateway rejected credentials (401/403).';
-    if (res.reason === 'invalid_request') return 'Phone SMS Gateway rejected request payload (400/422).';
-    return 'Phone SMS Gateway input validation failed.';
+    if (res.reason === 'unauthorized') {
+      return `Phone SMS Gateway rejected credentials (${codeTag || '401/403'})${suffix}`;
+    }
+    if (res.reason === 'invalid_request') {
+      return `Phone SMS Gateway rejected request (${codeTag || '400/404/422'})${suffix}`;
+    }
+    if (res.reason === 'mobile_endpoint_not_supported') {
+      return 'Invalid Phone SMS Gateway path (/mobile/v1 is for the Android app, not sending SMS).';
+    }
+    if (res.reason === 'invalid_server_url') {
+      return 'Phone SMS Gateway private server URL is invalid or unreachable.';
+    }
+    return `Phone SMS Gateway input validation failed${suffix || '.'}`;
   }
   if (res.reason === 'network') return 'Phone SMS Gateway network error or request timed out.';
-  if (res.reason === 'conflict') return 'Phone SMS Gateway duplicate message ID conflict (409).';
-  if (res.reason === 'invalid_response') return 'Phone SMS Gateway returned an invalid response.';
-  return 'Phone SMS Gateway server error (5xx).';
+  if (res.reason === 'conflict') return `Phone SMS Gateway duplicate message ID conflict (${codeTag || '409'})${suffix}`;
+  if (res.reason === 'invalid_response') return `Phone SMS Gateway returned an invalid response${suffix || '.'}`;
+  return `Phone SMS Gateway server error (${codeTag || '5xx'})${suffix}`;
 }
 
 export async function sendRoutedSms(params: {
@@ -253,7 +341,7 @@ export async function sendRoutedSms(params: {
       const res = await enqueueGatewaySms(androidCredentials, message, transport);
       const durationMs = Math.max(0, Date.now() - startedAt);
       if (res.kind === 'accepted') {
-        attempts.push({ channel, role, attemptedAt, durationMs, ok: true, providerMessageId: res.id });
+        attempts.push({ channel, role, attemptedAt, durationMs, ok: true, httpStatus: 202, providerMessageId: res.id });
         return {
           ok: true,
           status: res.state === 'Sent' || res.state === 'Delivered' ? 'sent' : 'accepted',
@@ -263,7 +351,15 @@ export async function sendRoutedSms(params: {
         };
       }
       const errorEn = describeGatewayFailure(res);
-      attempts.push({ channel, role, attemptedAt, durationMs, ok: false, errorEn });
+      attempts.push({
+        channel,
+        role,
+        attemptedAt,
+        durationMs,
+        ok: false,
+        ...(res.httpStatus !== undefined ? { httpStatus: res.httpStatus } : {}),
+        errorEn,
+      });
       // Never fallback on 409 duplicate-ID conflict — the gateway already has this ID.
       const allowFallback = !(res.kind === 'unknown' && res.reason === 'conflict');
       return {

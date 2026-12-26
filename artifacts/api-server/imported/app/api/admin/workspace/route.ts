@@ -1022,13 +1022,8 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
   z.object({
     operation: z.literal('save_or_revoke_credential'),
     keyName: z.enum([
-      'STEADFAST_API_KEY',
-      'PATHAO_CLIENT_ID',
-      'REDX_ACCESS_TOKEN',
       'RESEND_API_KEY',
       'BREVO_API_KEY',
-      'HTTP_SMS_GATEWAY_URL',
-      'HTTP_SMS_API_KEY',
       'WHATSAPP_CLOUD_TOKEN',
       'GOOGLE_SHEETS_WEBHOOK_URL',
     ]),

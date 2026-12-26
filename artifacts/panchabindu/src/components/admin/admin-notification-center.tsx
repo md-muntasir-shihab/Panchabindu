@@ -77,15 +77,6 @@ export interface AdminNotificationCenterProps {
 const STORAGE_KEY = 'bg_admin_read_notifications_v2';
 const LEGACY_STORAGE_KEY = 'bg_admin_read_notifications';
 
-function isNotificationItem(value: unknown): value is AdminNotificationItem {
-  return Boolean(
-    value &&
-      typeof value === 'object' &&
-      typeof (value as AdminNotificationItem).id === 'string' &&
-      typeof (value as AdminNotificationItem).severity === 'string'
-  );
-}
-
 function loadInitialReadIds(): string[] {
   if (typeof window === 'undefined') return [];
   try {
@@ -1042,5 +1033,3 @@ export function AdminNotificationCenter({
     </>
   );
 }
-
-export { isNotificationItem };

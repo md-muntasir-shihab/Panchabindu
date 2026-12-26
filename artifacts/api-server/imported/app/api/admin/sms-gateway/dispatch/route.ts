@@ -75,11 +75,21 @@ export async function POST(req: ApiRequest): Promise<Response> {
     const ready = await withRuntimePersistence(() => {
       const store = readPhase4CStore();
       const actor = authorized(req);
-      const permitted = !!actor && actor.userId === claim.actor.userId && !store.automationKillSwitchActive && store.emergencyStopActive !== true && store.smsGatewayCredentials?.encrypted === claim.encrypted;
+      const permitted = !!actor && actor.userId === claim.actor.userId && !store.automationKillSwitchActive && store.emergencyStopActive !== true && hasAnyReadySmsChannel(store) && store.smsGatewayCredentials?.encrypted === claim.encrypted;
       if (!permitted) cancelClaimBeforeSend(claim.actor, id);
       return permitted;
     });
-    if (!ready) return Response.json({ success: false, code: 'SMS_STOPPED_BEFORE_SEND' }, { status: 409, headers });
+    if (!ready) {
+      return Response.json(
+        {
+          success: false,
+          code: 'SMS_STOPPED_BEFORE_SEND',
+          errorEn: 'SMS sending was paused by Kill-Switch/Emergency Stop or gateway credentials changed before send.',
+          errorBn: 'কিল-সুইচ বা Emergency Stop চালু থাকায় অথবা ক্রেডেনশিয়াল বদলে যাওয়ায় SMS পাঠানো হয়নি।',
+        },
+        { status: 409, headers }
+      );
+    }
     const result = await sendRoutedSms({
       message: claim.message,
       routing: claim.routing,
@@ -153,6 +163,33 @@ export async function POST(req: ApiRequest): Promise<Response> {
   } catch (error) {
     const code = error instanceof Error ? error.message : '';
     const status = code === 'SMS_FORBIDDEN' ? 403 : code === 'SMS_RATE_LIMIT' ? 429 : ['SMS_NOT_CONFIGURED', 'SMS_NOT_QUEUED', 'SMS_STOPPED'].includes(code) ? 409 : 503;
-    return Response.json({ success: false, code: status === 503 ? 'SMS_UNAVAILABLE' : code }, { status, headers });
+    const resolvedCode = status === 503 ? 'SMS_UNAVAILABLE' : code;
+    const messages: Record<string, { en: string; bn: string }> = {
+      SMS_NOT_CONFIGURED: {
+        en: 'No SMS channel is configured and enabled. Open Messaging → Setup first.',
+        bn: 'কোনো SMS চ্যানেল কনফিগার ও সক্রিয় করা নেই। আগে Messaging → Setup সেটআপ করুন।',
+      },
+      SMS_STOPPED: {
+        en: 'SMS sending is paused by Kill-Switch or Emergency Stop.',
+        bn: 'কিল-সুইচ বা Emergency Stop চালু থাকায় SMS পাঠানো বন্ধ আছে।',
+      },
+      SMS_NOT_QUEUED: {
+        en: 'This SMS was already claimed, sent, or cancelled.',
+        bn: 'এই SMS-টি ইতিমধ্যে পাঠানো বা বাতিল করা হয়েছে।',
+      },
+      SMS_RATE_LIMIT: {
+        en: 'Too many dispatch requests. Wait a moment and retry.',
+        bn: 'অতিরিক্ত অনুরোধ পাঠানো হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+      },
+    };
+    const detail = messages[resolvedCode];
+    return Response.json(
+      {
+        success: false,
+        code: resolvedCode,
+        ...(detail ? { errorEn: detail.en, errorBn: detail.bn } : {}),
+      },
+      { status, headers }
+    );
   }
 }

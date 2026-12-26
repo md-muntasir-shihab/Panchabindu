@@ -199,6 +199,7 @@ export async function dispatchOrderStatusSms(id: string): Promise<void> {
     const allowed = config?.enabled === true
       && !store.automationKillSwitchActive && store.emergencyStopActive !== true
       && actor?.userId === claim.actor.userId && actor.roleSlug === 'super_admin' && canAccessAdminWorkspace(actor)
+      && hasAnyReadySmsChannel(store)
       && store.smsGatewayCredentials?.encrypted === claim.encryptedCredentials;
     if (!allowed) cancelClaimBeforeSend(claim.actor, id);
     return allowed;

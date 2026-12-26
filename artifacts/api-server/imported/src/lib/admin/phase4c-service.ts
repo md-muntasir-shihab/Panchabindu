@@ -204,9 +204,6 @@ export interface SheetsSyncJobRecord {
 }
 
 export type IntegrationCredentialKey =
-  | 'STEADFAST_API_KEY'
-  | 'PATHAO_CLIENT_ID'
-  | 'REDX_ACCESS_TOKEN'
   | 'RESEND_API_KEY'
   | 'BREVO_API_KEY'
   | 'HTTP_SMS_GATEWAY_URL'
@@ -218,7 +215,7 @@ export interface MaskedCredentialStatusDTO {
   keyName: IntegrationCredentialKey;
   labelBn: string;
   labelEn?: string;
-  category: 'courier' | 'messaging' | 'sync';
+  category: 'messaging' | 'sync';
   isConfigured: boolean;
   maskedPreview: string; // Never returns raw secret!
   statusBadgeBn: string;
@@ -650,8 +647,8 @@ export function readPhase4CStore(): Phase4CPersistentStore {
   const parsed = readLocalJsonStore<Phase4CPersistentStore>(PHASE4C_DATA_FILE, {
     arrays: ['expenses', 'messageTemplates', 'messageLogs', 'automationRules', 'automationLogs', 'sheetsSyncHistory', 'scheduledJobs'],
     objects: ['encryptedCredentialsVault'],
-    optionalArrays: ['smsGatewayOutbox'],
-    optionalObjects: ['smsGatewayCredentials', 'smsBackgroundWorker', 'smsStatusAutoSms'],
+    optionalArrays: ['smsGatewayOutbox', 'smsDeliveryLog', 'notificationEmailLog'],
+    optionalObjects: ['smsGatewayCredentials', 'smsBackgroundWorker', 'smsStatusAutoSms', 'smsRoutingSettings', 'notificationEmailSettings', 'ownerNotifications'],
     booleans: ['automationKillSwitchActive'],
   });
   if (parsed) {
@@ -2156,40 +2153,10 @@ const CREDENTIAL_DEFINITIONS: Array<{
   keyName: IntegrationCredentialKey;
   labelBn: string;
   labelEn: string;
-  category: 'courier' | 'messaging' | 'sync';
+  category: 'messaging' | 'sync';
   setupGuideBn: string;
   setupGuideEn: string;
 }> = [
-  {
-    keyName: 'STEADFAST_API_KEY',
-    labelBn: 'Steadfast Courier API Key & Secret',
-    labelEn: 'Steadfast Courier API Key & Secret',
-    category: 'courier',
-    setupGuideBn:
-      'Steadfast মার্চেন্ট পোর্টাল → API Settings থেকে Api-Key ও Secret-Key নিয়ে এখানে সংরক্ষণ করুন। না থাকলে Manual / CSV মোড সচল থাকবে।',
-    setupGuideEn:
-      'Copy Api-Key and Secret-Key from Steadfast Merchant Portal → API Settings and save here. Manual / CSV fallback remains active when unset.',
-  },
-  {
-    keyName: 'PATHAO_CLIENT_ID',
-    labelBn: 'Pathao Hermes OAuth Client ID & Secret',
-    labelEn: 'Pathao Hermes OAuth Client ID & Secret',
-    category: 'courier',
-    setupGuideBn:
-      'Pathao Merchant Panel → Developer API থেকে Client ID ও Secret সংগ্রহ করুন।',
-    setupGuideEn:
-      'Obtain the OAuth Client ID and Secret from Pathao Merchant Panel → Developer API.',
-  },
-  {
-    keyName: 'REDX_ACCESS_TOKEN',
-    labelBn: 'RedX OpenAPI Bearer Access Token',
-    labelEn: 'RedX OpenAPI Bearer Access Token',
-    category: 'courier',
-    setupGuideBn:
-      'RedX মার্চেন্ট সাপোর্ট থেকে প্রোডাকশন JWT Access Token সংগ্রহ করুন।',
-    setupGuideEn:
-      'Obtain the production JWT Bearer Access Token from RedX merchant support.',
-  },
   {
     keyName: 'RESEND_API_KEY',
     labelBn: 'Resend Email API Key (ফ্রি ৩,০০০ ইমেইল/মাস)',
@@ -2209,26 +2176,6 @@ const CREDENTIAL_DEFINITIONS: Array<{
       'app.brevo.com → SMTP & API → API Keys থেকে xkeysib-... কী তৈরি করে পেস্ট করুন। Resend-এর সাথে প্রাইমারি বা ফলব্যাক হিসেবে কাজ করে।',
     setupGuideEn:
       'Create an xkeysib-... key from app.brevo.com → SMTP & API → API Keys and paste it here. Works alongside Resend as primary or fallback.',
-  },
-  {
-    keyName: 'HTTP_SMS_GATEWAY_URL',
-    labelBn: 'Third-Party SMS Provider Endpoint URL (HTTPS)',
-    labelEn: 'Third-Party SMS Provider Endpoint URL (HTTPS)',
-    category: 'messaging',
-    setupGuideBn:
-      'স্থানীয় বা আন্তর্জাতিক HTTPS SMS প্রোভাইডার (BulkSMSBD / GreenWeb / TextBee) API Endpoint URL দিন।',
-    setupGuideEn:
-      'Provide the HTTPS API endpoint URL for a local or international SMS provider (e.g., BulkSMSBD / GreenWeb / TextBee).',
-  },
-  {
-    keyName: 'HTTP_SMS_API_KEY',
-    labelBn: 'Third-Party SMS Provider API Key / Token',
-    labelEn: 'Third-Party SMS Provider API Key / Token',
-    category: 'messaging',
-    setupGuideBn:
-      'থার্ড-পার্টি SMS প্রোভাইডারের গোপন API Key / Bearer Token এখানে সংরক্ষণ করুন। সার্ভারে AES-256-GCM এনক্রিপ্টেড থাকবে।',
-    setupGuideEn:
-      'Store the secret API key or Bearer token for your third-party SMS provider here. Encrypted server-side with AES-256-GCM.',
   },
   {
     keyName: 'WHATSAPP_CLOUD_TOKEN',

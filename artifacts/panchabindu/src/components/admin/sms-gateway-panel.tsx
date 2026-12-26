@@ -1,9 +1,34 @@
 'use client';
 import * as React from 'react';
-import { ArrowLeftRight, ChevronDown, Send, Server, Smartphone } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  CheckCircle2,
+  ListChecks,
+  PlugZap,
+  Power,
+  Send,
+  Smartphone,
+  Trash2,
+  XCircle,
+} from 'lucide-react';
 import { adminFetch } from '@/lib/admin/admin-fetch';
 
 type SmsChannelId = 'android_gateway' | 'http_provider';
+type GatewayServerMode = 'cloud' | 'private';
+
+interface GatewayMeta {
+  serverMode: GatewayServerMode;
+  serverUrl: string;
+  deviceId: string;
+  defaultSimNumber: number | null;
+}
+
+interface GatewayDevice {
+  id: string;
+  name?: string;
+  lastSeen?: string;
+}
 
 interface HttpSmsProviderConfig {
   providerName: string;
@@ -67,11 +92,16 @@ interface Message {
 interface GatewayData {
   configured: boolean;
   configuredAt: string | null;
+  gatewayMeta?: GatewayMeta;
   httpProviderConfigured?: boolean;
+  httpProviderMisconfigured?: boolean;
+  clearedMisconfiguredHttpUrl?: string | null;
   httpApiKeyConfigured?: boolean;
   anyChannelReady?: boolean;
   routing?: SmsRoutingSettings;
   stopped: boolean;
+  killSwitchActive?: boolean;
+  emergencyStopActive?: boolean;
   workerEnabled: boolean;
   backgroundEnabled: boolean;
   automaticEnabled: boolean;
@@ -102,8 +132,42 @@ const SMS_EVENT_OPTIONS: Array<{ key: string; bn: string; en: string }> = [
   { key: 'ABANDONED_CART', bn: 'কার্ট অ্যাবানডনমেন্ট', en: 'Cart abandonment' },
 ];
 
-/** Super-admin UI only; all credentials, routing, and queue validation are enforced on the server. */
-export function SmsGatewayPanel({ locale, mode = 'operations' }: { locale: 'bn' | 'en'; mode?: 'operations' | 'credentials' }) {
+const BENGALI_DIGITS: Record<string, string> = {
+  '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4',
+  '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9',
+};
+
+function normalizeClientBdPhone(raw: string): string | null {
+  const ascii = raw.replace(/[০-৯]/g, (ch) => BENGALI_DIGITS[ch] ?? ch).trim();
+  const stripped = ascii.replace(/[\s\-()]/g, '');
+  if (!/^\+?\d+$/.test(stripped)) return null;
+  const digits = stripped.replace(/\D/g, '');
+  if (digits.length === 11 && digits.startsWith('01') && /^01[3-9]\d{8}$/.test(digits)) {
+    return `+88${digits}`;
+  }
+  if (digits.length === 13 && digits.startsWith('8801') && /^8801[3-9]\d{8}$/.test(digits)) {
+    return `+${digits}`;
+  }
+  return null;
+}
+
+function isAndroidGatewayHostInThirdParty(url: string): boolean {
+  const clean = url.trim();
+  if (!clean) return false;
+  return /sms-gate\.app|\/mobile\/v1(?:\/|$)/i.test(clean);
+}
+
+/**
+ * Single authoritative SMS setup home (inside 08. CRM & Messaging → Setup).
+ * Super-admin UI only; all credentials, routing, and queue validation are enforced on the server.
+ */
+export function SmsGatewayPanel({
+  locale,
+  onOpenMessagesLogs,
+}: {
+  locale: 'bn' | 'en';
+  onOpenMessagesLogs?: () => void;
+}) {
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
   const channelLabel = React.useCallback(
@@ -117,8 +181,24 @@ export function SmsGatewayPanel({ locale, mode = 'operations' }: { locale: 'bn' 
   );
 
   const [data, setData] = React.useState<GatewayData | null>(null);
+
+  // Android SMS Gateway credentials & server settings (Cloud or Private HTTPS)
+  const [serverMode, setServerMode] = React.useState<GatewayServerMode>('cloud');
+  const [serverUrl, setServerUrl] = React.useState('');
   const [username, setUsername] = React.useState('');
   const [password, setPassword] = React.useState('');
+  const [deviceId, setDeviceId] = React.useState('');
+  const [defaultSim, setDefaultSim] = React.useState<string>('');
+  const [testingConn, setTestingConn] = React.useState(false);
+  const [connResult, setConnResult] = React.useState<{
+    ok: boolean;
+    message: string;
+    devices?: GatewayDevice[];
+    endpointUrl?: string;
+  } | null>(null);
+
+  // Warning when accidentally saved api.sms-gate.app/mobile/v1 is auto-cleared
+  const [clearedUrlWarning, setClearedUrlWarning] = React.useState<string | null>(null);
 
   // Routing & Third-Party HTTP SMS Provider state
   const [androidEnabled, setAndroidEnabled] = React.useState(true);
@@ -132,7 +212,14 @@ export function SmsGatewayPanel({ locale, mode = 'operations' }: { locale: 'bn' 
   // Direct / Failover Test SMS state
   const [testPhone, setTestPhone] = React.useState('');
   const [testText, setTestText] = React.useState('');
+  const [testSimOverride, setTestSimOverride] = React.useState<string>('');
   const [testingChannel, setTestingChannel] = React.useState<null | 'auto' | SmsChannelId>(null);
+  const [testOutcome, setTestOutcome] = React.useState<{
+    ok: boolean;
+    summary: string;
+    errorEn?: string | null;
+    attempts?: SmsAttemptTrace[];
+  } | null>(null);
 
   // Manual queue state
   const [phone, setPhone] = React.useState('');
@@ -140,16 +227,21 @@ export function SmsGatewayPanel({ locale, mode = 'operations' }: { locale: 'bn' 
   const [evidence, setEvidence] = React.useState('');
   const [consent, setConsent] = React.useState(false);
 
-  // History filter state
-  const [logFilter, setLogFilter] = React.useState<'all' | 'sent' | 'failed' | 'fallback' | 'android_gateway' | 'http_provider'>('all');
-  const [expandedLogId, setExpandedLogId] = React.useState<string | null>(null);
-
   const [busy, setBusy] = React.useState(false);
-  const [notice, setNotice] = React.useState('');
+  const [notice, setNotice] = React.useState<{ tone: 'info' | 'error' | 'success'; text: string } | null>(null);
   const requestKey = React.useRef<string | null>(null);
 
   const syncFromPayload = React.useCallback((payload: GatewayData) => {
     setData(payload);
+    if (payload.clearedMisconfiguredHttpUrl) {
+      setClearedUrlWarning(payload.clearedMisconfiguredHttpUrl);
+    }
+    if (payload.gatewayMeta) {
+      setServerMode(payload.gatewayMeta.serverMode === 'private' ? 'private' : 'cloud');
+      setServerUrl(payload.gatewayMeta.serverUrl ?? '');
+      setDeviceId(payload.gatewayMeta.deviceId ?? '');
+      setDefaultSim(payload.gatewayMeta.defaultSimNumber ? String(payload.gatewayMeta.defaultSimNumber) : '');
+    }
     if (payload.routing) {
       setAndroidEnabled(payload.routing.androidGatewayEnabled);
       setHttpEnabled(payload.routing.httpProviderEnabled);
@@ -167,12 +259,17 @@ export function SmsGatewayPanel({ locale, mode = 'operations' }: { locale: 'bn' 
   }, [syncFromPayload]);
 
   React.useEffect(() => {
-    void load().catch(() => setNotice(bn ? 'SMS Gateway অবস্থা পাওয়া যায়নি।' : 'Could not load SMS gateway status.'));
+    void load().catch(() =>
+      setNotice({
+        tone: 'error',
+        text: bn ? 'SMS Gateway অবস্থা পাওয়া যায়নি।' : 'Could not load SMS gateway status.',
+      })
+    );
   }, [load, bn]);
 
   async function action(body: Record<string, unknown>, successMsg?: string): Promise<boolean> {
     setBusy(true);
-    setNotice('');
+    setNotice(null);
     try {
       const response = await adminFetch('/api/admin/sms-gateway', {
         method: 'POST',
@@ -186,22 +283,150 @@ export function SmsGatewayPanel({ locale, mode = 'operations' }: { locale: 'bn' 
         errorBn?: string;
       };
       if (!response.ok || !result.success) {
-        const detail = result.errorBn || result.errorEn || result.code || String(response.status);
-        setNotice(t(`অনুরোধ সফল হয়নি (${detail})।`, `Request failed (${detail}).`));
+        const detail =
+          (bn ? result.errorBn : result.errorEn) ||
+          result.errorBn ||
+          result.errorEn ||
+          result.code ||
+          String(response.status);
+        setNotice({
+          tone: 'error',
+          text: t(`অনুরোধ সফল হয়নি: ${detail}`, `Request failed: ${detail}`),
+        });
         return false;
       }
       syncFromPayload(result);
-      if (successMsg) setNotice(successMsg);
+      if (successMsg) setNotice({ tone: 'success', text: successMsg });
       return true;
     } catch {
-      setNotice(t('নেটওয়ার্ক ত্রুটি। একই অনুরোধ আবার চেষ্টা করলে আগের ID ব্যবহার হবে।', 'Network error. Retrying uses the same request ID.'));
+      setNotice({
+        tone: 'error',
+        text: t(
+          'নেটওয়ার্ক ত্রুটি। একই অনুরোধ আবার চেষ্টা করলে আগের ID ব্যবহার হবে।',
+          'Network error. Retrying uses the same request ID.'
+        ),
+      });
       return false;
     } finally {
       setBusy(false);
     }
   }
 
+  async function saveAndroidGateway(event: React.FormEvent) {
+    event.preventDefault();
+    if (!data?.configured && (!username.trim() || !password)) {
+      setNotice({
+        tone: 'error',
+        text: t('প্রথমবার সংযোগের জন্য Username ও Password উভয়ই দিন।', 'Enter both Username and Password for initial setup.'),
+      });
+      return;
+    }
+    if (serverMode === 'private' && !serverUrl.trim()) {
+      setNotice({
+        tone: 'error',
+        text: t('Private সার্ভারের HTTPS URL দিন।', 'Enter your private server HTTPS URL.'),
+      });
+      return;
+    }
+    if (serverMode === 'private' && /\/mobile\/v1(?:\/|$)/i.test(serverUrl)) {
+      setNotice({
+        tone: 'error',
+        text: t(
+          '/mobile/v1 শুধু Android অ্যাপের রেজিস্ট্রেশন URL। শুধু সার্ভার ডোমেইন দিন (যেমন: https://sms.yourdomain.com)।',
+          '/mobile/v1 is for the Android app registration API. Enter only the server root URL (e.g., https://sms.yourdomain.com).'
+        ),
+      });
+      return;
+    }
+
+    const ok = await action(
+      {
+        action: 'save_credentials',
+        ...(username.trim() ? { username: username.trim() } : {}),
+        ...(password ? { password } : {}),
+        serverMode,
+        ...(serverMode === 'private' ? { serverUrl: serverUrl.trim() } : { serverUrl: '' }),
+        deviceId: deviceId.trim(),
+        defaultSimNumber: defaultSim ? Number(defaultSim) : null,
+      },
+      t('Phone SMS Gateway সেটিংস এনক্রিপ্ট করে সংরক্ষিত হয়েছে।', 'Phone SMS Gateway settings encrypted and saved.')
+    );
+    if (ok) {
+      setUsername('');
+      setPassword('');
+    }
+  }
+
+  async function testAndroidConnection() {
+    setTestingConn(true);
+    setConnResult(null);
+    setNotice(null);
+    try {
+      const response = await adminFetch('/api/admin/sms-gateway', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'test_connection',
+          ...(username.trim() ? { username: username.trim() } : {}),
+          ...(password ? { password } : {}),
+          serverMode,
+          ...(serverMode === 'private' ? { serverUrl: serverUrl.trim() } : { serverUrl: '' }),
+        }),
+      });
+      const result = (await response.json()) as {
+        success?: boolean;
+        devices?: GatewayDevice[];
+        endpointUrl?: string;
+        errorEn?: string;
+        errorBn?: string;
+        code?: string;
+      };
+      if (response.ok && result.success) {
+        const list = result.devices ?? [];
+        setConnResult({
+          ok: true,
+          devices: list,
+          endpointUrl: result.endpointUrl,
+          message:
+            list.length > 0
+              ? t(`সংযোগ সফল। ${list.length}টি Android ডিভাইস পাওয়া গেছে।`, `Connected. Found ${list.length} Android device(s).`)
+              : t(
+                  'সংযোগ ও লগইন সফল, কিন্তু এখনো কোনো ডিভাইস রেজিস্টার করা দেখাচ্ছে না।',
+                  'Connected and authenticated, but no registered Android devices were returned yet.'
+                ),
+        });
+      } else {
+        setConnResult({
+          ok: false,
+          message:
+            (bn ? result.errorBn : result.errorEn) ||
+            result.errorEn ||
+            result.errorBn ||
+            result.code ||
+            `HTTP ${response.status}`,
+        });
+      }
+    } catch {
+      setConnResult({
+        ok: false,
+        message: t('নেটওয়ার্ক ত্রুটি। সার্ভার URL ও সংযোগ পরীক্ষা করুন।', 'Network error while testing connection.'),
+      });
+    } finally {
+      setTestingConn(false);
+    }
+  }
+
   async function saveRouting(extra?: { revokeHttpApiKey?: boolean }) {
+    if (isAndroidGatewayHostInThirdParty(httpCfg.endpointUrl)) {
+      setNotice({
+        tone: 'error',
+        text: t(
+          'api.sms-gate.app বা /mobile/v1 Third-Party API ঘরে দেবেন না — উপরের Phone SMS Gateway ফর্মে Basic Auth দিয়ে সেট করুন।',
+          'Do not enter api.sms-gate.app or /mobile/v1 in Third-Party API — configure it inside the Phone SMS Gateway form above using Basic Auth.'
+        ),
+      });
+      return;
+    }
     const ok = await action(
       {
         action: 'save_routing',
@@ -222,26 +447,38 @@ export function SmsGatewayPanel({ locale, mode = 'operations' }: { locale: 'bn' 
   }
 
   async function runTestSms(channel: 'auto' | SmsChannelId) {
-    if (!/^\+8801[3-9]\d{8}$/.test(testPhone.trim())) {
-      setNotice(t('সঠিক বাংলাদেশি নম্বর দিন (+8801XXXXXXXXX)।', 'Enter a valid Bangladesh phone number (+8801XXXXXXXXX).'));
+    const normalized = normalizeClientBdPhone(testPhone);
+    if (!normalized) {
+      setNotice({
+        tone: 'error',
+        text: t(
+          'সঠিক বাংলাদেশি নম্বর দিন (01XXXXXXXXX বা +8801XXXXXXXXX)।',
+          'Enter a valid Bangladesh phone number (01XXXXXXXXX or +8801XXXXXXXXX).'
+        ),
+      });
       return;
     }
+    setTestPhone(normalized);
     setTestingChannel(channel);
-    setNotice('');
+    setNotice(null);
+    setTestOutcome(null);
     try {
       const response = await adminFetch('/api/admin/sms-gateway', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'test_sms',
-          phone: testPhone.trim(),
+          phone: normalized,
           ...(testText.trim() ? { text: testText.trim() } : {}),
+          ...(testSimOverride ? { simNumber: Number(testSimOverride) } : {}),
           channel,
         }),
       });
       const result = (await response.json()) as GatewayData & {
         success?: boolean;
         code?: string;
+        errorEn?: string;
+        errorBn?: string;
         testResult?: {
           ok: boolean;
           primaryChannel: SmsChannelId;
@@ -250,10 +487,11 @@ export function SmsGatewayPanel({ locale, mode = 'operations' }: { locale: 'bn' 
           primaryFailedReason: string | null;
           status: string;
           errorEn: string | null;
+          attempts?: SmsAttemptTrace[];
         };
       };
       if (result.messages) syncFromPayload(result);
-      if (result.success && result.testResult) {
+      if (result.success && result.testResult?.ok) {
         const used = channelLabel(result.testResult.channelUsed);
         const fb = result.testResult.fallbackUsed
           ? t(
@@ -261,122 +499,177 @@ export function SmsGatewayPanel({ locale, mode = 'operations' }: { locale: 'bn' 
               ` (Auto-switched to ${used} fallback after primary failed: ${result.testResult.primaryFailedReason ?? 'error'})`
             )
           : ` (${used})`;
-        setNotice(`${t('টেস্ট SMS পাঠানো হয়েছে', 'Test SMS sent')}${fb}.`);
+        const summary = `${t('টেস্ট SMS পাঠানো হয়েছে', 'Test SMS accepted by gateway')}${fb}.`;
+        setNotice({ tone: 'success', text: summary });
+        setTestOutcome({ ok: true, summary, attempts: result.testResult.attempts });
       } else {
-        setNotice(
-          t(
-            `টেস্ট SMS ব্যর্থ: ${result.testResult?.errorEn || result.code || response.status}`,
-            `Test SMS failed: ${result.testResult?.errorEn || result.code || response.status}`
-          )
-        );
+        const reason =
+          result.testResult?.errorEn ||
+          (bn ? result.errorBn : result.errorEn) ||
+          result.errorEn ||
+          result.errorBn ||
+          result.code ||
+          `HTTP ${response.status}`;
+        const summary = t(`টেস্ট SMS ব্যর্থ: ${reason}`, `Test SMS failed: ${reason}`);
+        setNotice({ tone: 'error', text: summary });
+        setTestOutcome({
+          ok: false,
+          summary,
+          errorEn: result.testResult?.errorEn ?? reason,
+          attempts: result.testResult?.attempts,
+        });
       }
     } catch {
-      setNotice(t('টেস্ট SMS পাঠাতে নেটওয়ার্ক ত্রুটি হয়েছে।', 'Network error while sending test SMS.'));
+      const summary = t('টেস্ট SMS পাঠাতে নেটওয়ার্ক ত্রুটি হয়েছে।', 'Network error while sending test SMS.');
+      setNotice({ tone: 'error', text: summary });
+      setTestOutcome({ ok: false, summary });
     } finally {
       setTestingChannel(null);
     }
   }
 
-  async function sendQueued(id: string) {
-    if (!window.confirm(t('সক্রিয় SMS চ্যানেল দিয়ে এই queued SMS পাঠানোর অনুরোধ করবেন?', 'Dispatch this queued SMS via the active SMS channel?'))) return;
-    setBusy(true);
-    setNotice('');
-    try {
-      const response = await adminFetch('/api/admin/sms-gateway/dispatch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id }),
-      });
-      const result = (await response.json()) as { success?: boolean; code?: string; message?: Message };
-      if (!response.ok || !result.success) {
-        setNotice(t(`ফল নিশ্চিত নয় বা পাঠানো যায়নি (${result.code || response.status}); পুনরায় পাঠানোর আগে অবস্থা যাচাই করুন।`, `Unable to confirm send (${result.code || response.status}); check status before retrying.`));
-      } else {
-        const fbNote = result.message?.fallbackUsed ? t(' (ফলব্যাক ব্যবহৃত)', ' (fallback used)') : '';
-        setNotice(t(`SMS অবস্থা: ${result.message?.status}${fbNote}। গ্রহণ করা মানে পৌঁছানো নয়।`, `SMS status: ${result.message?.status}${fbNote}. Acceptance is not delivery.`));
-      }
-      await load();
-    } catch {
-      setNotice(t('ফল নিশ্চিত নয়। আবার পাঠানোর আগে যাচাই করুন।', 'Outcome unknown. Check status before retrying.'));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function refreshStatus(id: string) {
-    setBusy(true);
-    setNotice('');
-    try {
-      const response = await adminFetch('/api/admin/sms-gateway/status', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id }),
-      });
-      const result = (await response.json()) as { success?: boolean; code?: string; message?: Message };
-      setNotice(
-        response.ok && result.success
-          ? t(`Gateway অবস্থা: ${result.message?.status}`, `Gateway status: ${result.message?.status}`)
-          : t(`অবস্থা নিশ্চিত নয় (${result.code || response.status})।`, `Status could not be confirmed (${result.code || response.status}).`)
-      );
-      await load();
-    } catch {
-      setNotice(t('অবস্থা জানা যায়নি।', 'Could not determine status.'));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const field = 'w-full min-h-[42px] rounded border border-border bg-surface px-3 py-2 text-ink text-xs';
-  const btn = 'min-h-[40px] rounded border border-border bg-surface px-3.5 py-2 text-xs font-semibold text-ink hover:bg-bg disabled:opacity-50 cursor-pointer';
+  const field = 'w-full min-h-[44px] rounded border border-border bg-surface px-3 py-2 text-ink text-base md:text-sm focus:outline-none focus:border-ink';
+  const btn = 'min-h-[44px] rounded border border-border bg-surface px-3.5 py-2 text-xs font-semibold text-ink hover:bg-bg disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5';
+  const btnPrimary = 'min-h-[44px] rounded bg-ink px-4 py-2 text-xs font-semibold text-bg hover:opacity-90 disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5';
   const anyReady = data?.anyChannelReady === true || data?.configured === true;
-  const deliveryLogs = data?.deliveryLogs ?? [];
-  const filteredLogs = deliveryLogs.filter((entry) => {
-    if (logFilter === 'sent') return entry.status === 'sent' || entry.status === 'accepted';
-    if (logFilter === 'failed') return entry.status === 'failed' || entry.status === 'unknown';
-    if (logFilter === 'fallback') return entry.fallbackUsed === true;
-    if (logFilter === 'android_gateway') return entry.channelUsed === 'android_gateway';
-    if (logFilter === 'http_provider') return entry.channelUsed === 'http_provider';
-    return true;
-  });
+  const thirdPartyUrlInvalid = isAndroidGatewayHostInThirdParty(httpCfg.endpointUrl);
+  const outboxCount = data?.messages?.length ?? 0;
+  const deliveryLogCount = data?.deliveryLogs?.length ?? 0;
 
   return (
-    <section className="rounded border border-border bg-bg p-4 space-y-4" aria-label="SMS Channels & Fallback">
+    <section className="rounded border border-border bg-bg p-4 space-y-4" aria-label="SMS Channels & Setup">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-1">
           <h2 className="font-bold text-ink flex items-center gap-2">
             <Smartphone className="w-4 h-4 text-muted" aria-hidden="true" />
-            <span>
-              {mode === 'credentials'
-                ? t('SMS চ্যানেল ক্রেডেনশিয়াল (ফোন গেটওয়ে ও থার্ড-পার্টি API)', 'SMS Channel Credentials (Phone Gateway & Third-Party API)')
-                : t('SMS চ্যানেল ও ফলব্যাক কন্ট্রোল (ফোন গেটওয়ে ↔ থার্ড-পার্টি প্রোভাইডার)', 'SMS Channels & Fallback Control (Phone Gateway ↔ Third-Party Provider)')}
-            </span>
+            <span>{t('SMS গেটওয়ে, রাউটিং ও অটোমেশন সেটআপ', 'SMS Gateway, Routing & Automation Setup')}</span>
           </h2>
           <p className="text-xs text-muted">
             {t(
-              'ফোনভিত্তিক Android SIM গেটওয়ে এবং থার্ড-পার্টি HTTP SMS প্রোভাইডারের মধ্যে প্রাইমারি/ফলব্যাক রাউটিং নিয়ন্ত্রণ করুন। এক সময়ে শুধু ১টি সক্রিয় চ্যানেল কাজ করবে; প্রাইমারি ব্যর্থ হলেই অটো-ফলব্যাক চলবে।',
-              'Control Primary/Fallback routing between the phone-based Android SIM Gateway and Third-Party HTTP SMS Provider. Strictly one channel runs at a time; fallback fires only on primary failure.'
+              'ফোনভিত্তিক Android SIM গেটওয়ে, থার্ড-পার্টি HTTP SMS প্রোভাইডার, প্রাইমারি/ফলব্যাক এবং অর্ডার/কার্ট অটো-ট্রিগার এখানেই নিয়ন্ত্রণ করুন।',
+              'Single setup hub for Phone Android SIM Gateway, Third-Party HTTP SMS Provider, Primary/Fallback routing, and order/cart auto-triggers.'
             )}
           </p>
         </div>
-        <a
-          className="text-xs underline text-muted hover:text-ink shrink-0"
-          href="https://github.com/capcom6/android-sms-gateway"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {t('অফিসিয়াল Android অ্যাপ', 'Official Android app')} ↗
-        </a>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenMessagesLogs && (
+            <button type="button" onClick={onOpenMessagesLogs} className={btn}>
+              <ListChecks className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
+              <span>{t('মেসেজ ও লগস দেখুন', 'Open Messages & Logs')}</span>
+            </button>
+          )}
+          <a
+            className="inline-flex min-h-[44px] items-center px-2 text-xs underline text-muted hover:text-ink shrink-0"
+            href="https://github.com/capcom6/android-sms-gateway"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t('অফিসিয়াল Android অ্যাপ', 'Official Android app')} ↗
+          </a>
+        </div>
       </div>
 
+      {/* Kill-Switch / Emergency Stop Banner with actionable Resume when Automation Kill Switch is active */}
+      {data?.stopped && (
+        <div
+          role="alert"
+          className="rounded border border-rose-500/40 bg-rose-500/10 px-3.5 py-3 text-xs text-ink flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="space-y-0.5 min-w-0 flex-1">
+            <p className="font-bold flex items-center gap-1.5 text-rose-700 dark:text-rose-400">
+              <Power className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {data.emergencyStopActive
+                  ? t('গ্লোবাল ইমার্জেন্সি স্টপ চালু — সকল SMS পাঠানো বন্ধ', 'Global Emergency Stop active — all SMS sending paused')
+                  : t('SMS কিল সুইচ চালু — সরাসরি ও অটো SMS সাময়িকভাবে বন্ধ', 'SMS Kill Switch active — direct & automated SMS paused')}
+              </span>
+            </p>
+            <p className="text-[11px] text-muted">
+              {data.emergencyStopActive
+                ? t(
+                    'ড্যাশবোর্ড / কন্ট্রোল সেন্টার থেকে Emergency Stop বন্ধ করলে SMS পাঠানো পুনরায় চালু হবে।',
+                    'Turn off Emergency Stop from the header or Control Center to resume SMS sending.'
+                  )
+                : t(
+                    'আগে জরুরি কিল-সুইচ চালু করা হয়েছিল বলে কোনো SMS যাচ্ছে না। নিচের বাটনে ক্লিক করে আবার চালু করতে পারেন।',
+                    'SMS dispatching is paused because the Automation Kill Switch is active. Click Resume below to re-enable SMS sending.'
+                  )}
+            </p>
+          </div>
+          {!data.emergencyStopActive && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void action(
+                  { action: 'resume_kill_switch' },
+                  t('SMS পাঠানো পুনরায় চালু করা হয়েছে।', 'SMS sending has been resumed.')
+                )
+              }
+              className={btnPrimary}
+            >
+              {t('SMS পুনরায় চালু করুন', 'Resume SMS Sending')}
+            </button>
+          )}
+        </div>
+      )}
+
+      {clearedUrlWarning && (
+        <div role="alert" className="rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs text-ink flex items-start justify-between gap-2">
+          <div className="space-y-0.5">
+            <p className="font-semibold flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" aria-hidden="true" />
+              <span>
+                {t(
+                  'Third-Party SMS API থেকে ভুল URL সরিয়ে দেওয়া হয়েছে',
+                  'Removed misconfigured URL from Third-Party SMS API'
+                )}
+              </span>
+            </p>
+            <p className="text-[11px] text-muted">
+              {t(
+                `আগে Third-Party API ঘরে "${clearedUrlWarning}" দেওয়া ছিল। ওটা capcom6/android-sms-gateway-এর রেজিস্ট্রেশন URL। এখন নিচের "১. ফোন SMS গেটওয়ে" কার্ডে আপনার অ্যাপের Username ও Password দিয়ে সেটআপ করুন।`,
+                `"${clearedUrlWarning}" was saved under Third-Party SMS API, which is the Android app registration path. Use card "1. Phone SMS Gateway" below with your app Username and Password instead.`
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setClearedUrlWarning(null)}
+            className="min-h-[44px] px-2 text-[11px] underline text-muted hover:text-ink shrink-0 cursor-pointer"
+          >
+            {t('বন্ধ', 'Dismiss')}
+          </button>
+        </div>
+      )}
+
       {notice && (
-        <p role="status" className="text-xs font-medium text-ink rounded border border-border bg-surface px-3 py-2">
-          {notice}
+        <p
+          role="status"
+          className={`text-xs font-medium rounded border px-3 py-2 ${
+            notice.tone === 'error'
+              ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-400'
+              : notice.tone === 'success'
+              ? 'border-emerald-500/40 bg-emerald-500/10 text-ink'
+              : 'border-border bg-surface text-ink'
+          }`}
+        >
+          {notice.text}
         </p>
       )}
 
       <div className="flex flex-wrap gap-3 text-xs rounded border border-border bg-surface px-3 py-2">
         <span>
           {t('ফোন গেটওয়ে:', 'Phone Gateway:')}{' '}
-          <strong>{data?.configured ? t('সংরক্ষিত', 'Configured') : t('নেই', 'Not set')}</strong>
+          <strong>
+            {data?.configured
+              ? t(
+                  `সংরক্ষিত (${data.gatewayMeta?.serverMode === 'private' ? 'Private' : 'Cloud'})`,
+                  `Configured (${data.gatewayMeta?.serverMode === 'private' ? 'Private' : 'Cloud'})`
+                )
+              : t('নেই', 'Not set')}
+          </strong>
+          {data?.gatewayMeta?.defaultSimNumber ? ` · SIM ${data.gatewayMeta.defaultSimNumber}` : ''}
         </span>
         <span>·</span>
         <span>
@@ -391,538 +684,599 @@ export function SmsGatewayPanel({ locale, mode = 'operations' }: { locale: 'bn' 
         </span>
         <span>·</span>
         <span>
-          {data?.stopped ? t('কিল সুইচ চালু', 'Kill switch active') : t('কিল সুইচ বন্ধ', 'Kill switch off')}
+          {data?.stopped ? t('কিল সুইচ চালু', 'Paused / Stopped') : t('পাঠানো সচল', 'Active')}
         </span>
       </div>
 
-      {mode === 'credentials' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <form
-            className="space-y-2.5 rounded border border-border bg-surface p-3.5"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void action(
-                { action: 'save_credentials', username, password },
-                t('Android SMS Gateway Credentials সংরক্ষিত।', 'Android SMS Gateway credentials saved.')
-              ).then((ok) => {
-                if (ok) {
-                  setUsername('');
-                  setPassword('');
-                }
-              });
-            }}
-          >
+      {/* 1. Phone SMS Gateway (capcom6/android-sms-gateway) */}
+      <form
+        className="space-y-3 rounded border border-border bg-surface p-3.5 text-xs"
+        onSubmit={saveAndroidGateway}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="space-y-0.5">
             <h3 className="text-xs font-bold text-ink flex items-center gap-1.5">
-              <Smartphone className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
-              {t('১. ফোন SMS গেটওয়ে (Android SIM Cloud)', '1. Phone SMS Gateway (Android SIM Cloud)')}
+              <Smartphone className="w-3.5 h-3.5 text-muted shrink-0" aria-hidden="true" />
+              <span>{t('১. ফোন SMS গেটওয়ে (capcom6/android-sms-gateway)', '1. Phone SMS Gateway (capcom6/android-sms-gateway)')}</span>
             </h3>
-            <label className="block text-xs">
-              {t('Cloud username', 'Cloud username')}
-              <input className={field} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" required maxLength={128} />
-            </label>
-            <label className="block text-xs">
-              {t('Cloud password', 'Cloud password')}
-              <input type="password" className={field} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required maxLength={512} />
-            </label>
-            <div className="flex gap-2 flex-wrap">
-              <button disabled={busy} className={btn} type="submit">{t('সংরক্ষণ', 'Save')}</button>
-              <button
-                disabled={busy || !data?.configured}
-                className={btn}
-                type="button"
-                onClick={() => void action({ action: 'revoke_credentials' }, t('সংযোগ প্রত্যাহার হয়েছে।', 'Credentials revoked.'))}
-              >
-                {t('সংযোগ প্রত্যাহার', 'Revoke')}
-              </button>
-            </div>
-          </form>
-
-          <form
-            className="space-y-2.5 rounded border border-border bg-surface p-3.5"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void saveRouting();
-            }}
-          >
-            <h3 className="text-xs font-bold text-ink flex items-center gap-1.5">
-              <Server className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
-              {t('২. থার্ড-পার্টি SMS প্রোভাইডার API (HTTPS)', '2. Third-Party SMS Provider API (HTTPS)')}
-            </h3>
-            <label className="block text-xs">
-              {t('প্রোভাইডার নাম', 'Provider name')}
-              <input
-                className={field}
-                value={httpCfg.providerName}
-                onChange={(e) => setHttpCfg((p) => ({ ...p, providerName: e.target.value }))}
-                placeholder="BulkSMSBD / SSL Wireless / Alpha SMS"
-                maxLength={80}
-              />
-            </label>
-            <label className="block text-xs">
-              {t('API Endpoint URL (HTTPS)', 'API Endpoint URL (HTTPS)')}
-              <input
-                className={field}
-                type="url"
-                value={httpCfg.endpointUrl}
-                onChange={(e) => setHttpCfg((p) => ({ ...p, endpointUrl: e.target.value }))}
-                placeholder="https://api.smsprovider.com/v1/send"
-              />
-            </label>
-            <label className="block text-xs">
-              {t('API Key / Token (এনক্রিপ্টেড ভল্টে সংরক্ষিত হবে)', 'API Key / Token (stored encrypted)')}
-              <input
-                type="password"
-                className={field}
-                value={httpApiKeyInput}
-                onChange={(e) => setHttpApiKeyInput(e.target.value)}
-                placeholder={data?.httpApiKeyConfigured ? '•••••••• (saved — enter new to replace)' : 'Paste provider API key'}
-              />
-            </label>
-            <div className="flex gap-2 flex-wrap">
-              <button disabled={busy} className={btn} type="submit">{t('সংরক্ষণ', 'Save Provider')}</button>
-              {data?.httpApiKeyConfigured && (
-                <button disabled={busy} className={btn} type="button" onClick={() => void saveRouting({ revokeHttpApiKey: true })}>
-                  {t('API কী প্রত্যাহার', 'Revoke Key')}
-                </button>
+            <p className="text-[11px] text-muted">
+              {t(
+                'অ্যাপ খুলে Cloud Server (অথবা আপনার Private HTTPS Server) চালু করে সেখানকার Username ও Password দিন। HTTP Basic Auth ব্যবহৃত হয়।',
+                'Open the Android app, enable Cloud Server (or your Private HTTPS Server), and enter the generated Username and Password. Uses HTTP Basic Auth.'
               )}
-            </div>
-          </form>
+            </p>
+          </div>
+          <span className="text-[11px] font-medium text-muted shrink-0">
+            {data?.configured
+              ? t(
+                  `সংরক্ষিত (${data.gatewayMeta?.serverMode === 'private' ? 'Private' : 'Cloud'})`,
+                  `Configured (${data.gatewayMeta?.serverMode === 'private' ? 'Private' : 'Cloud'})`
+                )
+              : t('এখনো সেট করা হয়নি', 'Not configured')}
+          </span>
         </div>
-      )}
 
-      {mode === 'operations' && (
-        <>
-          {/* 1. Primary -> Fallback Routing, HTTP Provider Config & Per-Event Toggles */}
-          <form
-            className="border-t border-border pt-3 space-y-3.5 text-xs"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void saveRouting();
-            }}
+        {/* Server Mode Switcher */}
+        <div className="flex flex-wrap gap-1 p-1 bg-bg border border-border rounded w-fit">
+          <button
+            type="button"
+            onClick={() => setServerMode('cloud')}
+            className={`min-h-[44px] px-3 rounded text-xs font-medium cursor-pointer whitespace-nowrap ${
+              serverMode === 'cloud' ? 'bg-surface text-ink border border-border font-semibold' : 'text-muted hover:text-ink'
+            }`}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-bold text-ink flex items-center gap-1.5">
-                <ArrowLeftRight className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
-                <span>{t('SMS প্রাইমারি ও ফলব্যাক রাউটিং', 'SMS Primary & Fallback Routing')}</span>
-              </h3>
-              <span className="text-[11px] text-muted">
-                {t(
-                  `প্রাইমারি: ${channelLabel(primaryChannel)} → ফলব্যাক: ${fallbackEnabled ? channelLabel(primaryChannel === 'android_gateway' ? 'http_provider' : 'android_gateway') : 'বন্ধ'}`,
-                  `Primary: ${channelLabel(primaryChannel)} → Fallback: ${fallbackEnabled ? channelLabel(primaryChannel === 'android_gateway' ? 'http_provider' : 'android_gateway') : 'Off'}`
-                )}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label className="flex items-center justify-between gap-2 min-h-[42px] px-3 py-2 rounded border border-border bg-surface cursor-pointer">
-                <span className="flex items-center gap-2 font-semibold text-ink">
-                  <input type="checkbox" className="w-4 h-4" checked={androidEnabled} onChange={(e) => setAndroidEnabled(e.target.checked)} />
-                  <span>{t('ফোন SMS গেটওয়ে (Android SIM)', 'Phone SMS Gateway (Android SIM)')}</span>
-                </span>
-                <span className="text-[11px] text-muted">
-                  {data?.configured ? t('প্রস্তুত', 'Ready') : t('ক্রেডেনশিয়াল নেই', 'Not set')}
-                </span>
-              </label>
-
-              <label className="flex items-center justify-between gap-2 min-h-[42px] px-3 py-2 rounded border border-border bg-surface cursor-pointer">
-                <span className="flex items-center gap-2 font-semibold text-ink">
-                  <input type="checkbox" className="w-4 h-4" checked={httpEnabled} onChange={(e) => setHttpEnabled(e.target.checked)} />
-                  <span>{t('থার্ড-পার্টি SMS প্রোভাইডার (API)', 'Third-Party SMS Provider (API)')}</span>
-                </span>
-                <span className="text-[11px] text-muted">
-                  {data?.httpProviderConfigured ? t('কনফিগার্ড', 'Ready') : t('URL নেই', 'No URL')}
-                </span>
-              </label>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-              <div>
-                <label htmlFor="sms-primary-channel" className="block font-medium text-ink mb-1">
-                  {t('প্রাইমারি SMS চ্যানেল', 'Primary SMS Channel')}
-                </label>
-                <select
-                  id="sms-primary-channel"
-                  value={primaryChannel}
-                  onChange={(e) => setPrimaryChannel(e.target.value === 'http_provider' ? 'http_provider' : 'android_gateway')}
-                  className={field}
-                >
-                  <option value="android_gateway">
-                    {t('ফোন SMS গেটওয়ে (প্রাইমারি) → SMS প্রোভাইডার (ফলব্যাক)', 'Phone SMS Gateway (Primary) → SMS Provider (Fallback)')}
-                  </option>
-                  <option value="http_provider">
-                    {t('SMS প্রোভাইডার (প্রাইমারি) → ফোন SMS গেটওয়ে (ফলব্যাক)', 'SMS Provider (Primary) → Phone SMS Gateway (Fallback)')}
-                  </option>
-                </select>
-              </div>
-              <label className="flex items-center gap-2 min-h-[42px] px-3 rounded border border-border bg-surface cursor-pointer">
-                <input type="checkbox" className="w-4 h-4" checked={fallbackEnabled} onChange={(e) => setFallbackEnabled(e.target.checked)} />
-                <span className="font-medium text-ink">
-                  {t('প্রাইমারি ব্যর্থ হলে স্বয়ংক্রিয় ফলব্যাক চালু রাখুন', 'Enable automatic fallback on primary failure')}
-                </span>
-              </label>
-            </div>
-
-            {/* Third-Party HTTP SMS Provider Configuration */}
-            <details className="rounded border border-border bg-surface p-3" open={httpEnabled || !data?.httpProviderConfigured}>
-              <summary className="cursor-pointer font-semibold text-ink">
-                {t('থার্ড-পার্টি SMS প্রোভাইডার API কনফিগারেশন', 'Third-Party SMS Provider API Configuration')}
-                {data?.httpProviderConfigured ? ` · ${httpCfg.providerName}` : ''}
-              </summary>
-              <div className="mt-3 space-y-2.5">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <label className="block">
-                    {t('প্রোভাইডার নাম', 'Provider Name')}
-                    <input className={field} value={httpCfg.providerName} onChange={(e) => setHttpCfg((p) => ({ ...p, providerName: e.target.value }))} maxLength={80} />
-                  </label>
-                  <label className="block">
-                    {t('Sender ID / Masking (ঐচ্ছিক)', 'Sender ID / Masking (optional)')}
-                    <input className={field} value={httpCfg.senderId} onChange={(e) => setHttpCfg((p) => ({ ...p, senderId: e.target.value }))} placeholder="PANCHABINDU" maxLength={40} />
-                  </label>
-                </div>
-                <label className="block">
-                  {t('API Endpoint URL (শুধু HTTPS)', 'API Endpoint URL (HTTPS only)')}
-                  <input className={field} type="url" value={httpCfg.endpointUrl} onChange={(e) => setHttpCfg((p) => ({ ...p, endpointUrl: e.target.value }))} placeholder="https://bulksmsbd.net/api/smsapi" />
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <label className="block">
-                    {t('HTTP মেথড', 'HTTP Method')}
-                    <select className={field} value={httpCfg.httpMethod} onChange={(e) => setHttpCfg((p) => ({ ...p, httpMethod: e.target.value as HttpSmsProviderConfig['httpMethod'] }))}>
-                      <option value="POST_JSON">POST (JSON)</option>
-                      <option value="POST_FORM">POST (Form URL-encoded)</option>
-                      <option value="GET_QUERY">GET (Query Params)</option>
-                    </select>
-                  </label>
-                  <label className="block">
-                    {t('Auth পদ্ধতি', 'Auth Mode')}
-                    <select className={field} value={httpCfg.authMode} onChange={(e) => setHttpCfg((p) => ({ ...p, authMode: e.target.value as HttpSmsProviderConfig['authMode'] }))}>
-                      <option value="bearer">Authorization: Bearer</option>
-                      <option value="header_x_api_key">Header: x-api-key</option>
-                      <option value="body_param">Body Parameter</option>
-                      <option value="query_param">Query Parameter</option>
-                    </select>
-                  </label>
-                  <label className="block">
-                    {t('API Key (এনক্রিপ্টেড)', 'API Key (Encrypted)')}
-                    <input
-                      type="password"
-                      className={field}
-                      value={httpApiKeyInput}
-                      onChange={(e) => setHttpApiKeyInput(e.target.value)}
-                      placeholder={data?.httpApiKeyConfigured ? '•••••••• (saved)' : 'Paste API key'}
-                    />
-                  </label>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <label className="block">
-                    To param
-                    <input className={field} value={httpCfg.toParam} onChange={(e) => setHttpCfg((p) => ({ ...p, toParam: e.target.value }))} maxLength={40} />
-                  </label>
-                  <label className="block">
-                    Message param
-                    <input className={field} value={httpCfg.messageParam} onChange={(e) => setHttpCfg((p) => ({ ...p, messageParam: e.target.value }))} maxLength={40} />
-                  </label>
-                  <label className="block">
-                    Sender param
-                    <input className={field} value={httpCfg.senderParam} onChange={(e) => setHttpCfg((p) => ({ ...p, senderParam: e.target.value }))} maxLength={40} />
-                  </label>
-                  <label className="block">
-                    API key param
-                    <input className={field} value={httpCfg.apiKeyParam} onChange={(e) => setHttpCfg((p) => ({ ...p, apiKeyParam: e.target.value }))} maxLength={40} />
-                  </label>
-                </div>
-                {data?.httpApiKeyConfigured && (
-                  <button type="button" disabled={busy} className={btn} onClick={() => void saveRouting({ revokeHttpApiKey: true })}>
-                    {t('সংরক্ষিত API কী মুছুন', 'Revoke Saved API Key')}
-                  </button>
-                )}
-              </div>
-            </details>
-
-            {/* Per-event SMS notification switches */}
-            <fieldset className="space-y-1.5">
-              <legend className="font-semibold text-ink">
-                {t('কোন কোন ইভেন্টে SMS যাবে (অর্ডার ও কার্ট)', 'SMS Trigger Events (Orders & Cart)')}
-              </legend>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
-                {SMS_EVENT_OPTIONS.map((ev) => (
-                  <label key={ev.key} className="flex items-center gap-2 min-h-[38px] px-2.5 rounded border border-border bg-surface cursor-pointer">
-                    <input
-                      type="checkbox"
-                      className="w-4 h-4"
-                      checked={smsEvents[ev.key] !== false}
-                      onChange={(e) => setSmsEvents((prev) => ({ ...prev, [ev.key]: e.target.checked }))}
-                    />
-                    <span className="text-ink">{bn ? ev.bn : ev.en}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-
-            <button type="submit" disabled={busy} className={btn}>
-              {t('SMS রাউটিং ও প্রোভাইডার সেভ করুন', 'Save SMS Routing & Provider')}
-            </button>
-          </form>
-
-          {/* 2. Separate Test SMS Section */}
-          <div className="border-t border-border pt-3 space-y-2.5 text-xs">
-            <h3 className="font-bold text-ink flex items-center gap-1.5">
-              <Send className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
-              <span>{t('আলাদাভাবে SMS চ্যানেল ও ফলব্যাক টেস্ট করুন', 'Test SMS Channels & Fallback Individually')}</span>
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <label className="block">
-                {t('টেস্ট নম্বর (+8801XXXXXXXXX)', 'Test recipient (+8801XXXXXXXXX)')}
-                <input className={field} value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="+8801XXXXXXXXX" />
-              </label>
-              <label className="block">
-                {t('টেস্ট মেসেজ (ঐচ্ছিক)', 'Test message (optional)')}
-                <input className={field} value={testText} onChange={(e) => setTestText(e.target.value)} placeholder={t('ফাঁকা রাখলে ডিফল্ট টেস্ট বার্তা যাবে', 'Leave empty for default test text')} maxLength={400} />
-              </label>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy || testingChannel !== null || data?.stopped} className={btn} onClick={() => void runTestSms('auto')}>
-                {testingChannel === 'auto' ? t('পাঠানো হচ্ছে...', 'Sending...') : t('টেস্ট (প্রাইমারি → ফলব্যাক)', 'Test Primary → Fallback')}
-              </button>
-              <button type="button" disabled={busy || testingChannel !== null || !data?.configured || data?.stopped} className={btn} onClick={() => void runTestSms('android_gateway')}>
-                {testingChannel === 'android_gateway' ? t('পাঠানো হচ্ছে...', 'Sending...') : t('টেস্ট ফোন গেটওয়ে', 'Test Phone Gateway')}
-              </button>
-              <button type="button" disabled={busy || testingChannel !== null || !data?.httpProviderConfigured || data?.stopped} className={btn} onClick={() => void runTestSms('http_provider')}>
-                {testingChannel === 'http_provider' ? t('পাঠানো হচ্ছে...', 'Sending...') : t('টেস্ট SMS প্রোভাইডার', 'Test SMS Provider')}
-              </button>
-            </div>
-          </div>
-
-          {/* 3. Background Worker & Order-Status Automation Switches */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-border pt-3">
-            <div className="rounded border border-border bg-surface p-3 space-y-2">
-              <p className="text-xs font-semibold text-ink">
-                {t('ব্যাকগ্রাউন্ড worker', 'Background worker')}: {data?.backgroundEnabled ? t('চালু', 'Enabled') : t('বন্ধ', 'Disabled')}
-              </p>
-              <p className="text-[11px] text-muted">
-                {t('সক্রিয় করলে নির্ধারিত scheduler চলার সময় queued মেসেজ সক্রিয় প্রাইমারি/ফলব্যাক চ্যানেলে পাঠানোর চেষ্টা হবে।', 'When enabled, the scheduler dispatches queued SMS through Primary → Fallback routing.')}
-              </p>
-              <button
-                type="button"
-                className={btn}
-                disabled={busy || (!data?.backgroundEnabled && (!anyReady || data?.stopped))}
-                onClick={() => {
-                  const enabled = !data?.backgroundEnabled;
-                  if (enabled && !window.confirm(t('সম্মতি-নথিভুক্ত queued SMS ব্যাকগ্রাউন্ডে পাঠানো চালু করবেন?', 'Enable background sending of consent-attested queued SMS?'))) return;
-                  void action({ action: 'set_background', enabled });
-                }}
-              >
-                {data?.backgroundEnabled ? t('বন্ধ করুন', 'Disable') : t('চালু করুন', 'Enable')}
-              </button>
-            </div>
-
-            <div className="rounded border border-border bg-surface p-3 space-y-2">
-              <p className="text-xs font-semibold text-ink">
-                {t('অর্ডার ও কার্ট স্বয়ংক্রিয় SMS', 'Automated Order & Cart SMS')}: {data?.automaticEnabled ? t('চালু', 'Enabled') : t('বন্ধ', 'Disabled')}
-              </p>
-              <p className="text-[11px] text-muted">
-                {t('চালু করলে উপরের টিক দেওয়া ইভেন্টগুলোতে স্বয়ংক্রিয়ভাবে প্রাইমারি/ফলব্যাক চ্যানেলে SMS যাবে।', 'When enabled, checked events above automatically dispatch SMS via Primary → Fallback.')}
-              </p>
-              <button
-                type="button"
-                className={btn}
-                disabled={busy || (!data?.automaticEnabled && (!anyReady || data?.stopped))}
-                onClick={() => {
-                  const enabled = !data?.automaticEnabled;
-                  if (enabled && !window.confirm(t('স্বয়ংক্রিয় অর্ডার ও কার্ট SMS চালু করবেন?', 'Enable automated order & cart SMS?'))) return;
-                  void action({ action: 'set_status_auto', enabled });
-                }}
-              >
-                {data?.automaticEnabled ? t('বন্ধ করুন', 'Disable') : t('চালু করুন', 'Enable')}
-              </button>
-            </div>
-          </div>
-
-          {/* 4. Manual SMS Queue */}
-          <form
-            className="space-y-2 border-t border-border pt-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (!requestKey.current) requestKey.current = crypto.randomUUID();
-              void action(
-                { action: 'queue', idempotencyKey: requestKey.current, phone, text, consentConfirmed: consent, consentEvidence: evidence },
-                t('Queue-তে সংরক্ষিত; পাঠানো হয়নি।', 'Queued; not sent.')
-              ).then((ok) => {
-                if (ok) {
-                  requestKey.current = null;
-                  setText('');
-                  setEvidence('');
-                  setConsent(false);
-                }
-              });
-            }}
+            {t('Cloud (api.sms-gate.app)', 'Cloud (api.sms-gate.app)')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setServerMode('private')}
+            className={`min-h-[44px] px-3 rounded text-xs font-medium cursor-pointer whitespace-nowrap ${
+              serverMode === 'private' ? 'bg-surface text-ink border border-border font-semibold' : 'text-muted hover:text-ink'
+            }`}
           >
-            <h3 className="font-semibold text-xs text-ink">{t('ম্যানুয়াল SMS queue', 'Manual SMS queue')}</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label className="block text-xs">
-                {t('প্রাপকের নম্বর (+880...)', 'Recipient (+880...)')}
-                <input className={field} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+8801XXXXXXXXX" required pattern={'\\+8801[3-9][0-9]{8}'} />
-              </label>
-              <label className="block text-xs">
-                {t('সম্মতির প্রমাণ / উৎস', 'Consent evidence / source')}
-                <input className={field} value={evidence} onChange={(e) => setEvidence(e.target.value)} minLength={5} maxLength={300} required />
-              </label>
-            </div>
-            <label className="block text-xs">
-              {t('মেসেজ', 'Message')}
-              <textarea className={field} value={text} onChange={(e) => setText(e.target.value)} maxLength={1200} required />
-            </label>
-            <label className="flex gap-2 text-xs">
-              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} required />
-              {t('প্রাপকের সম্মতি আছে বলে নিশ্চিত করছি।', 'I confirm recipient consent.')}
-            </label>
-            <button type="submit" disabled={busy || !consent || data?.stopped} className={btn}>
-              {t('Queue-তে রাখুন', 'Queue message')}
-            </button>
-          </form>
+            {t('Private HTTPS Server', 'Private HTTPS Server')}
+          </button>
+        </div>
 
-          {/* 5. Queue History */}
-          <div className="border-t border-border pt-3 space-y-2">
-            <h3 className="font-semibold text-xs text-ink">{t('Queue ইতিহাস', 'Queue history')}</h3>
-            {!data?.messages.length && <p className="text-xs text-muted">{t('কোনো রেকর্ড নেই।', 'No records.')}</p>}
-            <ul className="space-y-1.5">
-              {data?.messages.map((m) => (
-                <li key={m.id} className="flex flex-wrap gap-2 items-center text-xs rounded border border-border bg-surface px-2.5 py-2">
-                  <span className="font-mono break-all">{m.id.slice(0, 12)}</span>
-                  <strong className="uppercase">{m.status}</strong>
-                  {m.channelUsed && <span className="rounded border border-border px-1.5 py-0.5 text-[11px]">{channelLabel(m.channelUsed)}</span>}
-                  {m.fallbackUsed && <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-semibold">{t('ফলব্যাক', 'Fallback')}</span>}
-                  <span className="text-muted text-[11px]">{new Date(m.createdAt).toLocaleString(bn ? 'bn-BD' : 'en-GB')}</span>
-                  {['accepted', 'sent', 'unknown', 'dispatching'].includes(m.status) && m.channelUsed !== 'http_provider' && (
-                    <button type="button" disabled={busy || !data?.configured} className={btn} onClick={() => void refreshStatus(m.id)}>
-                      {t('অবস্থা যাচাই', 'Check status')}
+        {serverMode === 'private' ? (
+          <label className="block space-y-1">
+            <span className="font-medium text-ink">
+              {t('Private Server Base URL (শুধু HTTPS)', 'Private Server Base URL (HTTPS only)')}
+            </span>
+            <input
+              type="url"
+              className={field}
+              value={serverUrl}
+              onChange={(e) => setServerUrl(e.target.value)}
+              placeholder="https://sms.yourdomain.com"
+              required
+            />
+            <span className="block text-[11px] text-muted">
+              {t(
+                'সার্ভার URL অটোমেটিক /3rdparty/v1/messages-এ সেট হবে। /mobile/v1 বা লোকাল Wi-Fi IP (192.168.x.x) দেবেন না।',
+                'Automatically appends /3rdparty/v1/messages. Do not enter /mobile/v1 or local Wi-Fi IPs (192.168.x.x).'
+              )}
+            </span>
+          </label>
+        ) : (
+          <p className="text-[11px] text-muted bg-bg border border-border rounded px-2.5 py-1.5 font-mono break-all">
+            Endpoint: https://api.sms-gate.app/3rdparty/v1/messages · Auth: Basic
+          </p>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <label className="block space-y-1">
+            <span className="font-medium text-ink">{t('Username (অ্যাপ থেকে)', 'Username (from app)')}</span>
+            <input
+              className={field}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              autoComplete="off"
+              maxLength={128}
+              required={!data?.configured}
+              placeholder={data?.configured ? t('সংরক্ষিত — বদলাতে নতুন লিখুন', 'Saved — enter new to replace') : 'App Cloud username'}
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="font-medium text-ink">{t('Password (অ্যাপ থেকে)', 'Password (from app)')}</span>
+            <input
+              type="password"
+              className={field}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
+              maxLength={512}
+              required={!data?.configured}
+              placeholder={data?.configured ? t('•••••••• (সংরক্ষিত)', '•••••••• (saved)') : 'App Cloud password'}
+            />
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <label className="block space-y-1">
+            <span className="font-medium text-ink">{t('Device ID (ঐচ্ছিক — একাধিক ফোন থাকলে)', 'Device ID (optional — multi-phone)')}</span>
+            <input
+              className={field}
+              value={deviceId}
+              onChange={(e) => setDeviceId(e.target.value)}
+              autoComplete="off"
+              maxLength={128}
+              placeholder={t('ফাঁকা রাখলে ডিফল্ট ফোন', 'Blank = default device')}
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="font-medium text-ink">{t('ডিফল্ট SIM Slot', 'Default SIM Slot')}</span>
+            <select
+              className={field}
+              value={defaultSim}
+              onChange={(e) => setDefaultSim(e.target.value)}
+            >
+              <option value="">{t('Auto (ফোনের ডিফল্ট SIM)', 'Auto (phone default SIM)')}</option>
+              <option value="1">SIM 1</option>
+              <option value="2">SIM 2</option>
+              <option value="3">SIM 3</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button disabled={busy} className={btnPrimary} type="submit">
+            {t('Phone Gateway সংরক্ষণ', 'Save Phone Gateway')}
+          </button>
+          <button
+            disabled={busy || testingConn}
+            className={btn}
+            type="button"
+            onClick={() => void testAndroidConnection()}
+          >
+            <PlugZap className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
+            <span>{testingConn ? t('যাচাই হচ্ছে...', 'Checking...') : t('সংযোগ ও Device ID চেক', 'Test Connection & Devices')}</span>
+          </button>
+          <button
+            disabled={busy || !data?.configured}
+            className={btn}
+            type="button"
+            onClick={() => void action({ action: 'revoke_credentials' }, t('সংযোগ প্রত্যাহার হয়েছে।', 'Credentials revoked.'))}
+          >
+            {t('সংযোগ প্রত্যাহার', 'Revoke')}
+          </button>
+        </div>
+
+        {connResult && (
+          <div
+            className={`rounded border px-3 py-2 space-y-2 text-[11px] ${
+              connResult.ok
+                ? 'border-emerald-500/40 bg-emerald-500/5 text-ink'
+                : 'border-rose-500/40 bg-rose-500/5 text-ink'
+            }`}
+          >
+            <p className="font-semibold flex items-center gap-1.5">
+              {connResult.ok ? (
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+              ) : (
+                <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" aria-hidden="true" />
+              )}
+              <span>{connResult.message}</span>
+            </p>
+            {connResult.devices && connResult.devices.length > 0 && (
+              <ul className="divide-y divide-border border border-border rounded bg-surface">
+                {connResult.devices.map((dev) => (
+                  <li key={dev.id} className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
+                    <div className="min-w-0">
+                      <span className="font-mono font-semibold text-ink break-all">{dev.id}</span>
+                      {dev.name && <span className="text-muted"> · {dev.name}</span>}
+                      {dev.lastSeen && (
+                        <span className="text-muted tabular-nums">
+                          {' '}· {new Date(dev.lastSeen).toLocaleString(bn ? 'bn-BD' : 'en-GB')}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeviceId(dev.id);
+                        setNotice({
+                          tone: 'info',
+                          text: t(`Device ID নির্বাচিত: ${dev.id}। সেভ বাটনে ক্লিক করুন।`, `Selected Device ID: ${dev.id}. Click Save to persist.`),
+                        });
+                      }}
+                      className="min-h-[44px] px-3 rounded border border-border bg-bg text-[11px] font-medium text-ink hover:bg-surface cursor-pointer whitespace-nowrap"
+                    >
+                      {t('ব্যবহার করুন', 'Use')}
                     </button>
-                  )}
-                  {m.status === 'queued' && (
-                    <>
-                      <button type="button" disabled={busy || !anyReady || data?.stopped} className={btn} onClick={() => void sendQueued(m.id)}>
-                        {t('পাঠান', 'Send')}
-                      </button>
-                      <button type="button" disabled={busy} className={btn} onClick={() => void action({ action: 'cancel', id: m.id })}>
-                        {t('বাতিল', 'Cancel')}
-                      </button>
-                    </>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* 6. Detailed SMS Delivery & Fallback History */}
-          <div className="border-t border-border pt-3 space-y-2.5 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-bold text-ink">
-                {t('সম্পূর্ণ SMS ডেলিভারি ও ফলব্যাক ইতিহাস', 'SMS Delivery & Fallback History')}
-                <span className="ml-1.5 font-mono text-[11px] text-muted">({deliveryLogs.length})</span>
-              </h3>
-              <div className="flex flex-wrap gap-1">
-                {([
-                  ['all', t('সব', 'All')],
-                  ['sent', t('সফল', 'Sent')],
-                  ['failed', t('ব্যর্থ', 'Failed')],
-                  ['fallback', t('ফলব্যাক', 'Fallback')],
-                  ['android_gateway', t('ফোন গেটওয়ে', 'Phone Gateway')],
-                  ['http_provider', t('SMS প্রোভাইডার', 'SMS Provider')],
-                ] as const).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setLogFilter(key)}
-                    className={`px-2 py-1 rounded text-[11px] border cursor-pointer ${logFilter === key ? 'bg-ink text-bg border-ink font-semibold' : 'bg-surface text-muted border-border hover:text-ink'}`}
-                  >
-                    {label}
-                  </button>
+                  </li>
                 ))}
-              </div>
-            </div>
-
-            {filteredLogs.length === 0 ? (
-              <p className="text-[11px] text-muted">{t('এই ফিল্টারে কোনো SMS ডেলিভারি লগ নেই।', 'No SMS delivery logs match this filter.')}</p>
-            ) : (
-              <ul className="divide-y divide-border border border-border rounded bg-surface max-h-[380px] overflow-y-auto">
-                {filteredLogs.map((entry) => {
-                  const expanded = expandedLogId === entry.id;
-                  const ok = entry.status === 'sent' || entry.status === 'accepted';
-                  return (
-                    <li key={entry.id} className="p-2.5 space-y-1.5">
-                      <button
-                        type="button"
-                        aria-expanded={expanded}
-                        onClick={() => setExpandedLogId(expanded ? null : entry.id)}
-                        className="w-full text-left flex flex-wrap items-start justify-between gap-2 cursor-pointer"
-                      >
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex items-center gap-1.5">
-                            <ChevronDown className={`w-3.5 h-3.5 text-muted shrink-0 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
-                            <span className="font-mono font-semibold text-ink">{entry.orderNo}</span>
-                            <span className="text-muted">· {entry.eventKey}</span>
-                            <span className="text-muted font-mono">· {entry.recipientMasked}</span>
-                          </div>
-                          <p className="text-[11px] text-muted pl-5 tabular-nums">
-                            {new Date(entry.createdAt).toLocaleString(bn ? 'bn-BD' : 'en-GB')}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                          <span className="rounded border border-border bg-bg px-2 py-0.5 text-[11px] font-semibold text-ink">
-                            {channelLabel(entry.channelUsed)}
-                          </span>
-                          {entry.fallbackUsed && (
-                            <span className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-ink">
-                              {t('ফলব্যাক', 'Fallback')}
-                            </span>
-                          )}
-                          <span className={`rounded px-2 py-0.5 text-[11px] font-semibold ${ok ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'}`}>
-                            {entry.status}
-                          </span>
-                        </div>
-                      </button>
-
-                      {entry.fallbackUsed && entry.primaryFailedReason && (
-                        <p className="ml-5 px-2 py-1 rounded bg-amber-500/10 border border-amber-500/30 text-[11px] text-ink">
-                          <strong>{t('ফলব্যাক কারণ:', 'Fallback reason:')}</strong> {entry.primaryFailedReason}
-                        </p>
-                      )}
-                      {!ok && entry.errorEn && (
-                        <p className="ml-5 text-[11px] text-danger break-words">{entry.errorEn}</p>
-                      )}
-
-                      {expanded && (
-                        <div className="ml-5 mt-1 pt-2 border-t border-border space-y-1.5 text-[11px]">
-                          <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted">
-                            <span>{t('প্রাইমারি:', 'Primary:')} <strong className="text-ink">{channelLabel(entry.primaryChannel)}</strong></span>
-                            <span>{t('ব্যবহৃত:', 'Used:')} <strong className="text-ink">{channelLabel(entry.channelUsed)}</strong></span>
-                            {entry.providerMessageId && <span className="font-mono">ID: {entry.providerMessageId}</span>}
-                          </div>
-                          {entry.attempts.length > 0 && (
-                            <ol className="space-y-1">
-                              {entry.attempts.map((att, idx) => (
-                                <li key={`${entry.id}-att-${idx}`} className="flex flex-wrap items-center gap-x-2 text-muted bg-bg px-2 py-1 rounded border border-border">
-                                  <span className="font-semibold text-ink uppercase text-[10px]">{att.role}</span>
-                                  <span className="font-semibold text-ink">{channelLabel(att.channel)}</span>
-                                  <span className={att.ok ? 'text-emerald-600' : 'text-rose-600'}>{att.ok ? 'OK' : 'FAIL'}</span>
-                                  {att.httpStatus ? <span className="font-mono">HTTP {att.httpStatus}</span> : null}
-                                  <span className="font-mono tabular-nums">{att.durationMs}ms</span>
-                                  {att.providerMessageId && <span className="font-mono">({att.providerMessageId})</span>}
-                                  {att.errorEn && <span className="text-rose-600 break-words">· {att.errorEn}</span>}
-                                </li>
-                              ))}
-                            </ol>
-                          )}
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
               </ul>
             )}
           </div>
-        </>
-      )}
+        )}
+      </form>
+
+      {/* 2. Primary -> Fallback Routing, Third-Party HTTP Provider & Per-Event Toggles */}
+      <form
+        className="border-t border-border pt-3 space-y-3.5 text-xs"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void saveRouting();
+        }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-bold text-ink flex items-center gap-1.5">
+            <ArrowLeftRight className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
+            <span>{t('SMS প্রাইমারি ও ফলব্যাক রাউটিং', 'SMS Primary & Fallback Routing')}</span>
+          </h3>
+          <span className="text-[11px] text-muted">
+            {t(
+              `প্রাইমারি: ${channelLabel(primaryChannel)} → ফলব্যাক: ${fallbackEnabled ? channelLabel(primaryChannel === 'android_gateway' ? 'http_provider' : 'android_gateway') : 'বন্ধ'}`,
+              `Primary: ${channelLabel(primaryChannel)} → Fallback: ${fallbackEnabled ? channelLabel(primaryChannel === 'android_gateway' ? 'http_provider' : 'android_gateway') : 'Off'}`
+            )}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label className="flex items-center justify-between gap-2 min-h-[44px] px-3 py-2 rounded border border-border bg-surface cursor-pointer">
+            <span className="flex items-center gap-2 font-semibold text-ink">
+              <input type="checkbox" className="w-4 h-4" checked={androidEnabled} onChange={(e) => setAndroidEnabled(e.target.checked)} />
+              <span>{t('ফোন SMS গেটওয়ে (Android SIM)', 'Phone SMS Gateway (Android SIM)')}</span>
+            </span>
+            <span className="text-[11px] text-muted">
+              {data?.configured ? t('প্রস্তুত', 'Ready') : t('সেট করা হয়নি', 'Not set')}
+            </span>
+          </label>
+
+          <label className="flex items-center justify-between gap-2 min-h-[44px] px-3 py-2 rounded border border-border bg-surface cursor-pointer">
+            <span className="flex items-center gap-2 font-semibold text-ink">
+              <input type="checkbox" className="w-4 h-4" checked={httpEnabled} onChange={(e) => setHttpEnabled(e.target.checked)} />
+              <span>{t('থার্ড-পার্টি SMS প্রোভাইডার (API)', 'Third-Party SMS Provider (API)')}</span>
+            </span>
+            <span className="text-[11px] text-muted">
+              {data?.httpProviderConfigured ? t('কনফিগার্ড', 'Ready') : t('URL নেই', 'No URL')}
+            </span>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+          <div>
+            <label htmlFor="sms-primary-channel" className="block font-medium text-ink mb-1">
+              {t('প্রাইমারি SMS চ্যানেল', 'Primary SMS Channel')}
+            </label>
+            <select
+              id="sms-primary-channel"
+              value={primaryChannel}
+              onChange={(e) => setPrimaryChannel(e.target.value === 'http_provider' ? 'http_provider' : 'android_gateway')}
+              className={field}
+            >
+              <option value="android_gateway">
+                {t('ফোন SMS গেটওয়ে (প্রাইমারি) → SMS প্রোভাইডার (ফলব্যাক)', 'Phone SMS Gateway (Primary) → SMS Provider (Fallback)')}
+              </option>
+              <option value="http_provider">
+                {t('SMS প্রোভাইডার (প্রাইমারি) → ফোন SMS গেটওয়ে (ফলব্যাক)', 'SMS Provider (Primary) → Phone SMS Gateway (Fallback)')}
+              </option>
+            </select>
+          </div>
+          <label className="flex items-center gap-2 min-h-[44px] px-3 rounded border border-border bg-surface cursor-pointer">
+            <input type="checkbox" className="w-4 h-4" checked={fallbackEnabled} onChange={(e) => setFallbackEnabled(e.target.checked)} />
+            <span className="font-medium text-ink">
+              {t('প্রাইমারি ব্যর্থ হলে স্বয়ংক্রিয় ফলব্যাক চালু রাখুন', 'Enable automatic fallback on primary failure')}
+            </span>
+          </label>
+        </div>
+
+        {/* Third-Party HTTP SMS Provider Configuration (collapsed by default unless enabled) */}
+        <details className="rounded border border-border bg-surface p-3" open={httpEnabled || thirdPartyUrlInvalid}>
+          <summary className="cursor-pointer font-semibold text-ink min-h-[32px] flex items-center">
+            {t('২. থার্ড-পার্টি SMS প্রোভাইডার API কনফিগারেশন (ঐচ্ছিক — BulkSMSBD / GreenWeb)', '2. Third-Party SMS Provider API Configuration (Optional — BulkSMSBD / GreenWeb)')}
+            {data?.httpProviderConfigured ? ` · ${httpCfg.providerName}` : ''}
+          </summary>
+          <div className="mt-3 space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <label className="block space-y-1">
+                <span>{t('প্রোভাইডার নাম', 'Provider Name')}</span>
+                <input className={field} value={httpCfg.providerName} onChange={(e) => setHttpCfg((p) => ({ ...p, providerName: e.target.value }))} maxLength={80} />
+              </label>
+              <label className="block space-y-1">
+                <span>{t('Sender ID / Masking (ঐচ্ছিক)', 'Sender ID / Masking (optional)')}</span>
+                <input className={field} value={httpCfg.senderId} onChange={(e) => setHttpCfg((p) => ({ ...p, senderId: e.target.value }))} placeholder="PANCHABINDU" maxLength={40} />
+              </label>
+            </div>
+            <label className="block space-y-1">
+              <span>{t('API Endpoint URL (শুধু HTTPS — api.sms-gate.app নয়)', 'API Endpoint URL (HTTPS only — NOT api.sms-gate.app)')}</span>
+              <input className={field} type="url" value={httpCfg.endpointUrl} onChange={(e) => setHttpCfg((p) => ({ ...p, endpointUrl: e.target.value }))} placeholder="https://bulksmsbd.net/api/smsapi" />
+            </label>
+            {thirdPartyUrlInvalid && (
+              <p className="text-[11px] text-rose-700 dark:text-rose-400">
+                {t(
+                  'এটি Android SMS Gateway URL — উপরের "১. ফোন SMS গেটওয়ে" কার্ড ব্যবহার করুন।',
+                  'This is an Android SMS Gateway URL — use card "1. Phone SMS Gateway" above.'
+                )}
+              </p>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <label className="block space-y-1">
+                <span>{t('HTTP মেথড', 'HTTP Method')}</span>
+                <select className={field} value={httpCfg.httpMethod} onChange={(e) => setHttpCfg((p) => ({ ...p, httpMethod: e.target.value as HttpSmsProviderConfig['httpMethod'] }))}>
+                  <option value="POST_JSON">POST (JSON)</option>
+                  <option value="POST_FORM">POST (Form URL-encoded)</option>
+                  <option value="GET_QUERY">GET (Query Params)</option>
+                </select>
+              </label>
+              <label className="block space-y-1">
+                <span>{t('Auth পদ্ধতি', 'Auth Mode')}</span>
+                <select className={field} value={httpCfg.authMode} onChange={(e) => setHttpCfg((p) => ({ ...p, authMode: e.target.value as HttpSmsProviderConfig['authMode'] }))}>
+                  <option value="bearer">Authorization: Bearer</option>
+                  <option value="header_x_api_key">Header: x-api-key</option>
+                  <option value="body_param">Body Parameter</option>
+                  <option value="query_param">Query Parameter</option>
+                </select>
+              </label>
+              <label className="block space-y-1">
+                <span>{t('API Key (এনক্রিপ্টেড)', 'API Key (Encrypted)')}</span>
+                <input
+                  type="password"
+                  className={field}
+                  value={httpApiKeyInput}
+                  onChange={(e) => setHttpApiKeyInput(e.target.value)}
+                  placeholder={data?.httpApiKeyConfigured ? '•••••••• (saved)' : 'Paste API key'}
+                />
+              </label>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <label className="block space-y-1">
+                <span>To param</span>
+                <input className={field} value={httpCfg.toParam} onChange={(e) => setHttpCfg((p) => ({ ...p, toParam: e.target.value }))} maxLength={40} />
+              </label>
+              <label className="block space-y-1">
+                <span>Message param</span>
+                <input className={field} value={httpCfg.messageParam} onChange={(e) => setHttpCfg((p) => ({ ...p, messageParam: e.target.value }))} maxLength={40} />
+              </label>
+              <label className="block space-y-1">
+                <span>Sender param</span>
+                <input className={field} value={httpCfg.senderParam} onChange={(e) => setHttpCfg((p) => ({ ...p, senderParam: e.target.value }))} maxLength={40} />
+              </label>
+              <label className="block space-y-1">
+                <span>API key param</span>
+                <input className={field} value={httpCfg.apiKeyParam} onChange={(e) => setHttpCfg((p) => ({ ...p, apiKeyParam: e.target.value }))} maxLength={40} />
+              </label>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {httpCfg.endpointUrl && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={btn}
+                  onClick={() => void action({ action: 'clear_http_endpoint' }, t('Third-Party Endpoint URL মুছে দেওয়া হয়েছে।', 'Third-Party endpoint URL cleared.'))}
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
+                  <span>{t('Endpoint URL মুছুন', 'Clear Endpoint URL')}</span>
+                </button>
+              )}
+              {data?.httpApiKeyConfigured && (
+                <button type="button" disabled={busy} className={btn} onClick={() => void saveRouting({ revokeHttpApiKey: true })}>
+                  {t('সংরক্ষিত API কী মুছুন', 'Revoke Saved API Key')}
+                </button>
+              )}
+            </div>
+          </div>
+        </details>
+
+        {/* Per-event SMS notification switches */}
+        <fieldset className="space-y-1.5">
+          <legend className="font-semibold text-ink">
+            {t('কোন কোন ইভেন্টে অটো SMS যাবে (অর্ডার ও কার্ট)', 'Automatic SMS Trigger Events (Orders & Cart)')}
+          </legend>
+          <p className="text-[11px] text-muted">
+            {t(
+              'ইমেইল অটো-ইভেন্টগুলো আলাদাভাবে Control Center → Operations ট্যাবে নিয়ন্ত্রিত হয়।',
+              'Email trigger events are managed separately inside Control Center → Operations.'
+            )}
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
+            {SMS_EVENT_OPTIONS.map((ev) => (
+              <label key={ev.key} className="flex items-center gap-2 min-h-[44px] px-2.5 rounded border border-border bg-surface cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="w-4 h-4"
+                  checked={smsEvents[ev.key] !== false}
+                  onChange={(e) => setSmsEvents((prev) => ({ ...prev, [ev.key]: e.target.checked }))}
+                />
+                <span className="text-ink">{bn ? ev.bn : ev.en}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <button type="submit" disabled={busy || thirdPartyUrlInvalid} className={btnPrimary}>
+          {t('SMS রাউটিং, প্রোভাইডার ও ইভেন্ট সেভ করুন', 'Save SMS Routing, Provider & Events')}
+        </button>
+      </form>
+
+      {/* 3. Test SMS Section (auto-normalizes 01... -> +8801... + shows full gateway error trace) */}
+      <div className="border-t border-border pt-3 space-y-2.5 text-xs">
+        <h3 className="font-bold text-ink flex items-center gap-1.5">
+          <Send className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
+          <span>{t('আলাদাভাবে SMS চ্যানেল ও ফলব্যাক টেস্ট করুন', 'Test SMS Channels & Fallback Individually')}</span>
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+          <label className="block space-y-1 sm:col-span-4">
+            <span>{t('টেস্ট নম্বর (01... বা +8801...)', 'Test recipient (01... or +8801...)')}</span>
+            <input className={field} value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="01712345678" />
+          </label>
+          <label className="block space-y-1 sm:col-span-5">
+            <span>{t('টেস্ট মেসেজ (ঐচ্ছিক)', 'Test message (optional)')}</span>
+            <input className={field} value={testText} onChange={(e) => setTestText(e.target.value)} placeholder={t('ফাঁকা রাখলে ডিফল্ট টেস্ট বার্তা যাবে', 'Leave empty for default test text')} maxLength={400} />
+          </label>
+          <label className="block space-y-1 sm:col-span-3">
+            <span>{t('SIM Override', 'SIM Override')}</span>
+            <select className={field} value={testSimOverride} onChange={(e) => setTestSimOverride(e.target.value)}>
+              <option value="">{t('ডিফল্ট SIM', 'Default SIM')}</option>
+              <option value="1">SIM 1</option>
+              <option value="2">SIM 2</option>
+              <option value="3">SIM 3</option>
+            </select>
+          </label>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={busy || testingChannel !== null || data?.stopped} className={btn} onClick={() => void runTestSms('auto')}>
+            {testingChannel === 'auto' ? t('পাঠানো হচ্ছে...', 'Sending...') : t('টেস্ট (প্রাইমারি → ফলব্যাক)', 'Test Primary → Fallback')}
+          </button>
+          <button type="button" disabled={busy || testingChannel !== null || !data?.configured || data?.stopped} className={btn} onClick={() => void runTestSms('android_gateway')}>
+            {testingChannel === 'android_gateway' ? t('পাঠানো হচ্ছে...', 'Sending...') : t('টেস্ট ফোন গেটওয়ে', 'Test Phone Gateway')}
+          </button>
+          <button type="button" disabled={busy || testingChannel !== null || !data?.httpProviderConfigured || data?.stopped} className={btn} onClick={() => void runTestSms('http_provider')}>
+            {testingChannel === 'http_provider' ? t('পাঠানো হচ্ছে...', 'Sending...') : t('টেস্ট SMS প্রোভাইডার', 'Test SMS Provider')}
+          </button>
+        </div>
+
+        {testOutcome && (
+          <div
+            role="status"
+            className={`rounded border px-3 py-2.5 space-y-2 text-[11px] ${
+              testOutcome.ok
+                ? 'border-emerald-500/40 bg-emerald-500/5 text-ink'
+                : 'border-rose-500/40 bg-rose-500/5 text-ink'
+            }`}
+          >
+            <p className="font-semibold flex items-center gap-1.5">
+              {testOutcome.ok ? (
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+              ) : (
+                <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" aria-hidden="true" />
+              )}
+              <span>{testOutcome.summary}</span>
+            </p>
+            {!testOutcome.ok && testOutcome.errorEn && (
+              <p className="font-mono text-[11px] text-rose-700 dark:text-rose-400 break-words">{testOutcome.errorEn}</p>
+            )}
+            {testOutcome.attempts && testOutcome.attempts.length > 0 && (
+              <ol className="space-y-1">
+                {testOutcome.attempts.map((att, idx) => (
+                  <li key={`test-att-${idx}`} className="flex flex-wrap items-center gap-x-2 text-muted bg-surface px-2 py-1 rounded border border-border">
+                    <span className="font-semibold text-ink uppercase text-[10px]">{att.role}</span>
+                    <span className="font-semibold text-ink">{channelLabel(att.channel)}</span>
+                    <span className={att.ok ? 'text-emerald-600' : 'text-rose-600'}>{att.ok ? 'OK' : 'FAIL'}</span>
+                    {att.httpStatus ? <span className="font-mono">HTTP {att.httpStatus}</span> : null}
+                    <span className="font-mono tabular-nums">{att.durationMs}ms</span>
+                    {att.errorEn && <span className="text-rose-600 break-words">· {att.errorEn}</span>}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 4. Background Worker & Order-Status Automation Switches */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-border pt-3">
+        <div className="rounded border border-border bg-surface p-3 space-y-2">
+          <p className="text-xs font-semibold text-ink">
+            {t('ব্যাকগ্রাউন্ড worker', 'Background worker')}: {data?.backgroundEnabled ? t('চালু', 'Enabled') : t('বন্ধ', 'Disabled')}
+          </p>
+          <p className="text-[11px] text-muted">
+            {t('সক্রিয় করলে নির্ধারিত scheduler চলার সময় queued মেসেজ সক্রিয় প্রাইমারি/ফলব্যাক চ্যানেলে পাঠানোর চেষ্টা হবে।', 'When enabled, the scheduler dispatches queued SMS through Primary → Fallback routing.')}
+          </p>
+          <button
+            type="button"
+            className={btn}
+            disabled={busy || (!data?.backgroundEnabled && (!anyReady || data?.stopped))}
+            onClick={() => {
+              const enabled = !data?.backgroundEnabled;
+              if (enabled && !window.confirm(t('সম্মতি-নথিভুক্ত queued SMS ব্যাকগ্রাউন্ডে পাঠানো চালু করবেন?', 'Enable background sending of consent-attested queued SMS?'))) return;
+              void action({ action: 'set_background', enabled });
+            }}
+          >
+            {data?.backgroundEnabled ? t('বন্ধ করুন', 'Disable') : t('চালু করুন', 'Enable')}
+          </button>
+        </div>
+
+        <div className="rounded border border-border bg-surface p-3 space-y-2">
+          <p className="text-xs font-semibold text-ink">
+            {t('অর্ডার ও কার্ট স্বয়ংক্রিয় SMS', 'Automated Order & Cart SMS')}: {data?.automaticEnabled ? t('চালু', 'Enabled') : t('বন্ধ', 'Disabled')}
+          </p>
+          <p className="text-[11px] text-muted">
+            {t('চালু করলে উপরের টিক দেওয়া ইভেন্টগুলোতে স্বয়ংক্রিয়ভাবে প্রাইমারি/ফলব্যাক চ্যানেলে SMS যাবে।', 'When enabled, checked events above automatically dispatch SMS via Primary → Fallback.')}
+          </p>
+          <button
+            type="button"
+            className={btn}
+            disabled={busy || (!data?.automaticEnabled && (!anyReady || data?.stopped))}
+            onClick={() => {
+              const enabled = !data?.automaticEnabled;
+              if (enabled && !window.confirm(t('স্বয়ংক্রিয় অর্ডার ও কার্ট SMS চালু করবেন?', 'Enable automated order & cart SMS?'))) return;
+              void action({ action: 'set_status_auto', enabled });
+            }}
+          >
+            {data?.automaticEnabled ? t('বন্ধ করুন', 'Disable') : t('চালু করুন', 'Enable')}
+          </button>
+        </div>
+      </div>
+
+      {/* 5. Manual SMS Queue (auto-normalizes 01... -> +8801...) */}
+      <form
+        className="space-y-2 border-t border-border pt-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const normalized = normalizeClientBdPhone(phone);
+          if (!normalized) {
+            setNotice({
+              tone: 'error',
+              text: t('সঠিক বাংলাদেশি নম্বর দিন (01XXXXXXXXX বা +8801XXXXXXXXX)।', 'Enter a valid Bangladesh phone number (01XXXXXXXXX or +8801XXXXXXXXX).'),
+            });
+            return;
+          }
+          setPhone(normalized);
+          if (!requestKey.current) requestKey.current = crypto.randomUUID();
+          void action(
+            { action: 'queue', idempotencyKey: requestKey.current, phone: normalized, text, consentConfirmed: consent, consentEvidence: evidence },
+            t('Queue-তে সংরক্ষিত; "মেসেজ ও লগস" ট্যাব থেকে পাঠাতে বা ট্র্যাক করতে পারবেন।', 'Queued; dispatch or inspect status inside Messages & Logs.')
+          ).then((ok) => {
+            if (ok) {
+              requestKey.current = null;
+              setText('');
+              setEvidence('');
+              setConsent(false);
+            }
+          });
+        }}
+      >
+        <h3 className="font-semibold text-xs text-ink">{t('ম্যানুয়াল SMS queue', 'Manual SMS queue')}</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label className="block text-xs space-y-1">
+            <span>{t('প্রাপকের নম্বর (01... বা +8801...)', 'Recipient (01... or +8801...)')}</span>
+            <input className={field} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="01712345678" required />
+          </label>
+          <label className="block text-xs space-y-1">
+            <span>{t('সম্মতির প্রমাণ / উৎস', 'Consent evidence / source')}</span>
+            <input className={field} value={evidence} onChange={(e) => setEvidence(e.target.value)} minLength={5} maxLength={300} required />
+          </label>
+        </div>
+        <label className="block text-xs space-y-1">
+          <span>{t('মেসেজ', 'Message')}</span>
+          <textarea className={field} value={text} onChange={(e) => setText(e.target.value)} maxLength={1200} required />
+        </label>
+        <label className="flex items-center gap-2 text-xs min-h-[44px] cursor-pointer">
+          <input type="checkbox" className="w-4 h-4" checked={consent} onChange={(e) => setConsent(e.target.checked)} required />
+          <span>{t('প্রাপকের সম্মতি আছে বলে নিশ্চিত করছি।', 'I confirm recipient consent.')}</span>
+        </label>
+        <button type="submit" disabled={busy || !consent || data?.stopped} className={btnPrimary}>
+          {t('Queue-তে রাখুন', 'Queue message')}
+        </button>
+      </form>
+
+      {/* Jump link to Unified Messages & Logs (no duplicate queue/delivery tables here!) */}
+      <div className="border-t border-border pt-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <p className="text-muted">
+          {t(
+            `SIM আউটবক্স (${outboxCount}) ও ডেলিভারি অ্যাটম্পট (${deliveryLogCount}) সহ সব মেসেজ হিস্টোরি এক জায়গায় দেখুন।`,
+            `View queue items (${outboxCount}), delivery attempts (${deliveryLogCount}), and full history in Messages & Logs.`
+          )}
+        </p>
+        {onOpenMessagesLogs && (
+          <button type="button" onClick={onOpenMessagesLogs} className={btn}>
+            <ListChecks className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
+            <span>{t('মেসেজ ও লগস খুলুন', 'Open Messages & Logs')}</span>
+          </button>
+        )}
+      </div>
     </section>
   );
 }
-

@@ -229,7 +229,7 @@ const CODE128_PATTERNS = [
   '114131','311141','411131','211412','211214','211232','2331112',
 ];
 
-export function Code128BarcodeSvg({ value, height = 42 }: { value: string; height?: number }) {
+function Code128BarcodeSvg({ value, height = 42 }: { value: string; height?: number }) {
   // Code 128 B represents ASCII 32–126. Never render a fake barcode for unsupported input.
   if (!value || !/^[\x20-\x7e]+$/.test(value)) return <span className="text-xs">{value || '—'}</span>;
   const codes = Array.from(value, char => char.charCodeAt(0) - 32);

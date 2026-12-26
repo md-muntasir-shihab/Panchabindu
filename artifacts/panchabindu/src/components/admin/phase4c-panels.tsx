@@ -17,7 +17,11 @@ import { OwnerNotificationsPanel } from './owner-notifications-panel';
 //   2. SuperAdminControlCenterPanel (Module L & R: Dynamic Branding, Maintenance Mode, Masked Credentials Vault, Scheduled Cron Jobs & Backup Export)
 
 import * as React from 'react';
-import { SmsGatewayPanel } from './sms-gateway-panel';
+import {
+  IntegrationSetupDirectory,
+  type SetupControlSection,
+  type SetupNavTarget,
+} from './integration-setup-directory';
 import { adminFetch as fetch } from '@/lib/admin/admin-fetch';
 import { tryParseNonNegativeTakaToPoisha } from '@/lib/admin/money-input';
 import {
@@ -102,7 +106,7 @@ export interface NotificationEmailLogDTO {
 }
 
 /** The order & cart events that can reach the admin inbox; kept in server order. */
-export const NOTIFICATION_EMAIL_EVENT_OPTIONS: Array<{ key: string; bn: string; en: string }> = [
+const NOTIFICATION_EMAIL_EVENT_OPTIONS: Array<{ key: string; bn: string; en: string }> = [
   { key: 'ORDER_CONFIRMED', bn: 'অর্ডার কনফার্মড', en: 'Order confirmed' },
   { key: 'ORDER_PACKED', bn: 'প্যাকিং সম্পন্ন', en: 'Order packed' },
   { key: 'ORDER_SHIPPED', bn: 'কুরিয়ারে হস্তান্তর', en: 'Order shipped' },
@@ -123,7 +127,8 @@ export interface SuperAdminControlCenterPanelProps {
   platformVendors?: PlatformVendorImportOption[];
   onRefreshWorkspace: () => Promise<void>;
   locale?: SupportedLocale;
-  initialSection?: 'storefront' | 'about_cms' | 'operations';
+  initialSection?: SetupControlSection;
+  onNavigateSetup?: (target: SetupNavTarget) => void;
 }
 
 export function SuperAdminControlCenterPanel({
@@ -137,12 +142,14 @@ export function SuperAdminControlCenterPanel({
   onRefreshWorkspace,
   locale = 'en',
   initialSection = 'storefront',
+  onNavigateSetup,
 }: SuperAdminControlCenterPanelProps) {
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
-  const [controlSubTab, setControlSubTab] = React.useState<
-    'storefront' | 'about_cms' | 'operations' | 'vault' | 'jobs_backups'
-  >(initialSection);
+  const [controlSubTab, setControlSubTab] = React.useState<SetupControlSection>(initialSection);
+  React.useEffect(() => {
+    setControlSubTab(initialSection);
+  }, [initialSection]);
   const [ownerAlertsConfigured, setOwnerAlertsConfigured] = React.useState(false);
   const [creatingSnapshot, setCreatingSnapshot] = React.useState(false);
   const [feedback, setFeedback] = React.useState<{
@@ -231,7 +238,7 @@ export function SuperAdminControlCenterPanel({
   }, [notificationEmail]);
 
   const [selectedCredKey, setSelectedCredKey] =
-    React.useState<IntegrationCredentialKey>('STEADFAST_API_KEY');
+    React.useState<IntegrationCredentialKey>('RESEND_API_KEY');
   const [rawSecretInput, setRawSecretInput] = React.useState('');
   const [savingCred, setSavingCred] = React.useState(false);
   const [credentialAction, setCredentialAction] = React.useState<'save' | 'revoke' | null>(null);
@@ -576,8 +583,8 @@ export function SuperAdminControlCenterPanel({
                 titleEn="Store Design, Branding, Credential Vault & Backup Control Center"
                 descriptionBn="পুরো ওয়েবসাইটের ডিজাইন ও লেখা পরিবর্তন, ফ্রি ডেলিভারি ও এসক্রো হোল্ডের নিয়ম, মেইনটেন্যান্স মোড (On/Off), গোপন API Key ভল্ট, ইমেইল নোটিফিকেশন এবং SHA-256 ব্যাকআপ এখান থেকে নিয়ন্ত্রণ করা হয়।"
                 descriptionEn="Master control center for storefront design & copy, free-delivery and escrow thresholds, Maintenance Mode (On/Off), encrypted API key vault, email alerts, and SHA-256 backups."
-                whereItWorksBn="১. স্টোর ডিজাইন ও কনটেন্ট: হোমপেজ ব্যানার, ঘোষণা ও কন্টাক্ট পেজ এডিট করে। ২. ব্র্যান্ডিং, কুরিয়ার ও ইমেইল: বিকাশ নম্বর, ফ্রি ডেলিভারি সীমা, মেইনটেন্যান্স সুইচ ও Resend ইমেইল অ্যালার্ট সেট করে। ৩. ক্রেডেনশিয়াল ভল্ট: কুরিয়ার ও পেমেন্ট API Key AES-256-GCM এনক্রিপশনে সেভ করে। ৪. ক্রন জবস ও ব্যাকআপ: শিডিউলড জব রান ও পূর্ণ JSON ব্যাকআপ তৈরি করে।"
-                whereItWorksEn="1. Store Design & Content: edits storefront banners, announcements, and About/Contact copy. 2. Branding, Courier & Email: sets bKash number, free-delivery threshold, Maintenance Mode, and Resend email alerts. 3. Credential Vault: stores encrypted API keys. 4. Cron Jobs & Backups: runs background jobs and creates SHA-256 backups."
+                whereItWorksBn="১. স্টোর ডিজাইন ও কনটেন্ট: হোমপেজ ব্যানার, ঘোষণা ও কন্টাক্ট পেজ এডিট করে। ২. ব্র্যান্ডিং, কুরিয়ার ও ইমেইল: বিকাশ নম্বর, ফ্রি ডেলিভারি সীমা, মেইনটেন্যান্স সুইচ ও ইমেইল অ্যালার্ট সেট করে। ৩. ক্রেডেনশিয়াল ভল্ট: ইমেইল, WhatsApp Cloud ও Google Sheets API Key AES-256-GCM এনক্রিপশনে সেভ করে (কুরিয়ার API রয়েছে Courier Profiles-এ)। ৪. ক্রন জবস ও ব্যাকআপ: শিডিউলড জব রান ও পূর্ণ JSON ব্যাকআপ তৈরি করে।"
+                whereItWorksEn="1. Store Design & Content: edits storefront banners, announcements, and About/Contact copy. 2. Branding, Courier & Email: sets bKash number, free-delivery threshold, Maintenance Mode, and email alerts. 3. Credential Vault: stores encrypted email, WhatsApp Cloud, and Google Sheets secrets (courier APIs live in Courier Profiles). 4. Cron Jobs & Backups: runs background jobs and creates SHA-256 backups."
                 onOffBehaviorBn="• 'মেইনটেন্যান্স মোড সক্রিয় করুন' অন (On) করলে স্টোরফ্রন্টে মেইনটেন্যান্স ব্যানার দেখাবে ও নতুন অর্ডার সাময়িক বন্ধ থাকবে; অফ (Off) করলে স্টোরফ্রন্ট স্বাভাবিক লাইভ থাকবে। • 'অর্ডার আপডেট ইমেইল চালু রাখুন' অন (On) করলে টিক দেওয়া ইভেন্টগুলোতে স্বয়ংক্রিয়ভাবে অ্যাডমিন ইমেইলে অ্যালার্ট যাবে।"
                 onOffBehaviorEn="• Turning On 'Enable Maintenance Mode' activates the storefront maintenance state; turning it Off keeps the storefront live. • Turning On 'Enable order update emails' sends automated emails for checked order events."
                 impactBn="ওয়েবসাইটের লাইভ উপস্থিতি, কুরিয়ার ও ইমেইল ইন্টিগ্রেশন এবং ডিজাস্টার রিকভারি নিরাপত্তায় সরাসরি প্রভাব ফেলে।"
@@ -1457,6 +1464,10 @@ export function SuperAdminControlCenterPanel({
       {/* SUB-TAB 3: MASKED CREDENTIALS VAULT */}
       {controlSubTab === 'vault' && (
         <div className="space-y-4">
+          <IntegrationSetupDirectory
+            locale={locale === 'bn' ? 'bn' : 'en'}
+            onNavigateSetup={onNavigateSetup}
+          />
           <Card surface="surface" padding="md" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
             <div>
@@ -1472,8 +1483,8 @@ export function SuperAdminControlCenterPanel({
                   locale={locale}
                   titleBn="সার্ভার-সাইড এনক্রিপ্টেড ক্রেডেনশিয়াল ভল্ট"
                   titleEn="Server-Side Encrypted Credential Vault"
-                  descriptionBn="Resend, Pathao, Steadfast, RedX ও অন্যান্য থার্ড-পার্টি API কী এক জায়গায় AES-256-GCM এনক্রিপ্ট করে সংরক্ষণ বা প্রত্যাহার করার একমাত্র কেন্দ্র।"
-                  descriptionEn="Single authoritative vault to store or revoke Resend, Pathao, Steadfast, RedX, and other third-party API secrets with AES-256-GCM encryption at rest."
+                  descriptionBn="Resend, Brevo, WhatsApp Cloud ও Google Sheets API কী এক জায়গায় AES-256-GCM এনক্রিপ্ট করে সংরক্ষণ বা প্রত্যাহার করার কেন্দ্র। কুরিয়ার API কী এখন Courier Profiles-এ থাকে।"
+                  descriptionEn="Central vault to store or revoke Resend, Brevo, WhatsApp Cloud, and Google Sheets secrets with AES-256-GCM encryption at rest. Courier API keys live in Courier Profiles."
                   whereItWorksBn="কন্ট্রোল সেন্টারের ক্রেডেনশিয়াল ভল্ট ট্যাবে কাজ করে; সংরক্ষিত কী কখনোই ব্রাউজারে প্লেইনটেক্সটে ফেরত পাঠানো হয় না।"
                   whereItWorksEn="Operates in Control Center → Credential Vault; saved secrets are never sent back to the browser in plaintext."
                   impactBn="সকল বাহ্যিক ইন্টিগ্রেশনের API কী নিরাপদে এক স্থান থেকে পরিচালনা নিশ্চিত করে।"
@@ -1518,7 +1529,17 @@ export function SuperAdminControlCenterPanel({
                 type="password"
                 value={rawSecretInput}
                 onChange={(e) => setRawSecretInput(e.target.value)}
-                placeholder="sk_live_..."
+                placeholder={
+                  selectedCredKey === 'RESEND_API_KEY'
+                    ? 're_...'
+                    : selectedCredKey === 'BREVO_API_KEY'
+                      ? 'xkeysib-...'
+                      : selectedCredKey === 'WHATSAPP_CLOUD_TOKEN'
+                        ? 'EAAG...'
+                        : selectedCredKey === 'GOOGLE_SHEETS_WEBHOOK_URL'
+                          ? 'https://script.google.com/macros/s/.../exec'
+                          : '••••••••'
+                }
               />
             </div>
             <div className="sm:col-span-3 flex gap-2">
@@ -1576,7 +1597,58 @@ export function SuperAdminControlCenterPanel({
             ))}
           </div>
           </Card>
-          <SmsGatewayPanel locale={locale} mode="credentials" />
+          <Card surface="surface" padding="md" className="flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="space-y-0.5 min-w-0">
+              <p className="font-bold text-ink">
+                {t(
+                  'Phone SMS Gateway ও Third-Party SMS API এখন এক জায়গায় সেটআপ হয়',
+                  'Phone SMS Gateway & Third-Party SMS API are configured in one place'
+                )}
+              </p>
+              <p className="text-[11px] text-muted">
+                {t(
+                  'ডুপ্লিকেট ফর্ম এড়াতে Android SMS Gateway (Cloud/Private), SIM ও HTTP SMS সেটিংস 08. CRM & Messaging → SMS সেটআপ ট্যাবে সরানো হয়েছে।',
+                  'To avoid duplicate forms, Android SMS Gateway (Cloud/Private), SIM, and HTTP SMS settings now live solely in 08. CRM & Messaging → SMS Setup.'
+                )}
+              </p>
+            </div>
+            {onNavigateSetup && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onNavigateSetup({ tab: 'messaging_hub', messagingSubTab: 'setup' })}
+              >
+                {t('SMS সেটআপ খুলুন', 'Open SMS Setup')}
+              </Button>
+            )}
+          </Card>
+          <Card surface="surface" padding="md" className="flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="space-y-0.5 min-w-0">
+              <p className="font-bold text-ink">
+                {t(
+                  'কুরিয়ার API কী ও ওয়েবহুক এখন এক জায়গায় সেটআপ হয়',
+                  'Courier API keys & webhooks are configured in one place'
+                )}
+              </p>
+              <p className="text-[11px] text-muted">
+                {t(
+                  'ডুপ্লিকেট ফর্ম এড়াতে Steadfast, Pathao, RedX, CarryBee, Paperfly ও eCourier-এর API ক্রেডেনশিয়াল ও ওয়েবহুক সিক্রেট শুধু Courier Command Center → Courier Profiles-এ থাকে।',
+                  'To avoid duplicate settings, Steadfast, Pathao, RedX, CarryBee, Paperfly, and eCourier API credentials and webhook secrets live solely in Courier Command Center → Courier Profiles.'
+                )}
+              </p>
+            </div>
+            {onNavigateSetup && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onNavigateSetup({ tab: 'courier_360', courierTab: 'profiles' })}
+              >
+                {t('কুরিয়ার প্রোফাইলস খুলুন', 'Open Courier Profiles')}
+              </Button>
+            )}
+          </Card>
         </div>
       )}
 

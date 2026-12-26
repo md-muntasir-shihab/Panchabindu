@@ -111,3 +111,38 @@ test('the inquiry detail offers call/WhatsApp for a valid BD number and no auto-
   assert.match(html, /https:\/\/wa\.me\/8801712345678/);
   assert.match(html, /no message is sent automatically/);
 });
+
+test('MessagingHubPanel consolidates SMS setup into Setup tab and keeps 44px targets there too', async () => {
+  const staffHtml = await renderPanel({ isSuperAdmin: false, messageTemplates: [template] });
+  assert.match(staffHtml, /মেসেজ ও লগস/);
+  assert.doesNotMatch(staffHtml, /SMS সেটআপ/);
+
+  const setupHtml = await renderPanel({ isSuperAdmin: true, initialSubTab: 'setup' });
+  assert.match(setupHtml, /SMS গেটওয়ে, রাউটিং ও অটোমেশন সেটআপ/);
+  assert.doesNotMatch(setupHtml, /min-h-\[38px\]/);
+  assert.doesNotMatch(setupHtml, /min-h-\[40px\]/);
+  assert.match(setupHtml, /min-h-\[44px\]/);
+  assert.match(setupHtml, /text-base md:text-sm/);
+
+  // Templates tab no longer renders the duplicated Recent message preview log card or SmsGatewayPanel
+  const tplHtml = await renderPanel({
+    isSuperAdmin: true,
+    initialSubTab: 'templates',
+    messageTemplates: [template],
+    messageLogs: [
+      {
+        id: 'log-dup',
+        orderNo: 'ORD-99',
+        eventKey: 'ORDER_CONFIRMED',
+        channel: 'wa.me (Free)',
+        deepLinkUrl: '',
+        recipientPhone: '01712345678',
+        renderedMessage: 'test preview',
+        status: 'ready_deep_link',
+        createdAt: '2026-12-01T10:00:00.000Z',
+      },
+    ],
+  });
+  assert.doesNotMatch(tplHtml, /সাম্প্রতিক মেসেজ প্রিভিউ লগ/);
+  assert.doesNotMatch(tplHtml, /১\. ফোন SMS গেটওয়ে/);
+});

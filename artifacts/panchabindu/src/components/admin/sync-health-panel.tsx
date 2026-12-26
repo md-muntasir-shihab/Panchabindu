@@ -6,13 +6,16 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  Check,
   CheckCircle2,
   Clock3,
   Cloud,
   Copy,
   Database,
   Download,
+  ExternalLink,
   FileSpreadsheet,
+  Globe,
   HardDrive,
   Layers,
   RefreshCw,
@@ -147,6 +150,86 @@ export function SyncHealthPanel({
   } | null>(null);
   const [latestSnapshotPayload, setLatestSnapshotPayload] = React.useState<unknown>(null);
   const [copiedCodeGs, setCopiedCodeGs] = React.useState(false);
+  const [siteOrigin, setSiteOrigin] = React.useState('');
+  const [copiedUptimeKey, setCopiedUptimeKey] = React.useState<'health' | 'healthz' | null>(null);
+  const uptimeCopyTimerRef = React.useRef<number | null>(null);
+  const [uptimePing, setUptimePing] = React.useState<{
+    state: 'idle' | 'probing' | 'ok' | 'error';
+    httpStatus?: number;
+    latencyMs?: number;
+    dbActive?: boolean;
+    message?: string;
+  }>({ state: 'idle' });
+
+  React.useEffect(() => {
+    setSiteOrigin(window.location.origin);
+    return () => {
+      if (uptimeCopyTimerRef.current !== null) {
+        window.clearTimeout(uptimeCopyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const uptimeUrls = React.useMemo(
+    () => ({
+      health: `${siteOrigin}/api/health`,
+      healthz: `${siteOrigin}/api/healthz`,
+    }),
+    [siteOrigin],
+  );
+
+  const handleCopyUptimeUrl = React.useCallback(async (key: 'health' | 'healthz') => {
+    const targetUrl = `${window.location.origin}/api/${key}`;
+    try {
+      await navigator.clipboard.writeText(targetUrl);
+      setCopiedUptimeKey(key);
+      if (uptimeCopyTimerRef.current !== null) {
+        window.clearTimeout(uptimeCopyTimerRef.current);
+      }
+      uptimeCopyTimerRef.current = window.setTimeout(() => {
+        setCopiedUptimeKey(null);
+      }, 1800);
+    } catch {
+      setUptimePing({
+        state: 'error',
+        message: bn
+          ? 'ক্লিপবোর্ডে কপি করা যায়নি; অনুগ্রহ করে URL-টি ম্যানুয়ালি কপি করুন।'
+          : 'Could not access clipboard; please copy the URL manually.',
+      });
+    }
+  }, [bn]);
+
+  const handleTestUptimePing = React.useCallback(async () => {
+    setUptimePing({ state: 'probing' });
+    const started = performance.now();
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store' });
+      const latencyMs = Math.round(performance.now() - started);
+      let dbActive: boolean | undefined;
+      try {
+        const body = (await res.json()) as { database?: { active?: boolean } };
+        if (typeof body?.database?.active === 'boolean') {
+          dbActive = body.database.active;
+        }
+      } catch {
+        // Non-JSON error bodies still report HTTP status cleanly.
+      }
+      setUptimePing({
+        state: res.ok ? 'ok' : 'error',
+        httpStatus: res.status,
+        latencyMs,
+        dbActive,
+      });
+    } catch {
+      setUptimePing({
+        state: 'error',
+        latencyMs: Math.round(performance.now() - started),
+        message: bn
+          ? 'হেলথ রুট সাড়া দেয়নি।'
+          : 'Health route could not be reached.',
+      });
+    }
+  }, [bn]);
 
   const loadAnalytics = React.useCallback(async () => {
     const id = ++analyticsRequest.current;
@@ -674,6 +757,138 @@ export function SyncHealthPanel({
                     </p>
                   </div>
                 </div>
+              </Card>
+
+              {/* Public Uptime Bot & Keep-Alive Route Links */}
+              <Card surface="surface" padding="md" className="space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Globe className="w-4 h-4 text-muted shrink-0" aria-hidden="true" />
+                      <h2 className="text-sm font-bold text-ink">
+                        {t('আপটাইম বট ও কিপ-অ্যালাইভ রুট লিংক', 'Uptime Bot & Keep-Alive Route Links')}
+                      </h2>
+                    </div>
+                    <p className="text-xs text-muted">
+                      {t(
+                        'GET ও HEAD সাপোর্ট · HTTP 200 · লগইন ছাড়াই পাবলিক প্রোব',
+                        'Supports GET & HEAD · HTTP 200 · Public unauthenticated probe',
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {uptimePing.state === 'ok' && (
+                      <span className="text-xs font-mono tabular-nums text-success font-semibold">
+                        HTTP {uptimePing.httpStatus} · {uptimePing.latencyMs ?? 0}ms
+                        {typeof uptimePing.dbActive === 'boolean'
+                          ? ` · DB ${uptimePing.dbActive ? 'Active' : 'Fallback'}`
+                          : ''}
+                      </span>
+                    )}
+                    {uptimePing.state === 'error' && (
+                      <span className="text-xs font-mono tabular-nums text-danger font-semibold">
+                        {uptimePing.httpStatus
+                          ? `HTTP ${uptimePing.httpStatus} · ${uptimePing.latencyMs ?? 0}ms`
+                          : uptimePing.message || t('প্রোব ব্যর্থ', 'Probe failed')}
+                      </span>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="min-h-[44px] whitespace-nowrap shrink-0"
+                      disabled={uptimePing.state === 'probing'}
+                      onClick={() => void handleTestUptimePing()}
+                      leftIcon={
+                        <Activity
+                          className={`w-3.5 h-3.5 ${uptimePing.state === 'probing' ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                      }
+                    >
+                      {uptimePing.state === 'probing'
+                        ? t('পরীক্ষা চলছে...', 'Testing...')
+                        : t('লাইভ পিং পরীক্ষা', 'Test Ping Now')}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="rounded-[var(--radius-md)] border border-border bg-bg divide-y divide-border">
+                  {(
+                    [
+                      {
+                        key: 'health' as const,
+                        url: uptimeUrls.health,
+                        title: t('প্রাইমারি কিপ-অ্যালাইভ রুট (সুপারিশকৃত)', 'Primary Keep-Alive Route (Recommended)'),
+                        subtitle: t(
+                          'সাইট চালু রাখে এবং Supabase Free Tier-এর অটো-পজ বন্ধ করতে ডাটাবেজ সক্রিয় রাখে',
+                          'Keeps the web app warm and performs a read ping to prevent Supabase Free Tier auto-pause',
+                        ),
+                      },
+                      {
+                        key: 'healthz' as const,
+                        url: uptimeUrls.healthz,
+                        title: t('লাইটওয়েট সার্ভার লাইভনেস রুট', 'Lightweight Server Liveness Route'),
+                        subtitle: t(
+                          'ডাটাবেজ কোয়েরি ছাড়া দ্রুত সার্ভার রেসপন্স যাচাই করে',
+                          'Instant HTTP server check without hitting the database',
+                        ),
+                      },
+                    ] as const
+                  ).map((item) => {
+                    const isCopied = copiedUptimeKey === item.key;
+                    return (
+                      <div
+                        key={item.key}
+                        className="p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <p className="text-xs font-semibold text-ink">{item.title}</p>
+                          <p className="text-xs text-muted">{item.subtitle}</p>
+                          <code className="block truncate rounded-[var(--radius-sm)] border border-border bg-surface px-2.5 py-1.5 font-mono text-xs text-ink">
+                            {item.url}
+                          </code>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={isCopied ? 'primary' : 'outline'}
+                            className="min-h-[44px] whitespace-nowrap shrink-0"
+                            onClick={() => void handleCopyUptimeUrl(item.key)}
+                            leftIcon={
+                              isCopied ? (
+                                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                              )
+                            }
+                          >
+                            {isCopied ? t('কপি হয়েছে', 'Copied') : t('লিংক কপি', 'Copy Link')}
+                          </Button>
+                          <a
+                            href={`/api/${item.key}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface px-3 text-xs font-medium text-ink hover:bg-bg transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{t('খুলুন', 'Open')}</span>
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <p className="text-xs text-muted">
+                  {t(
+                    'UptimeRobot, Better Stack বা cron-job.org-এ HTTP(s) মনিটর তৈরি করে উপরের /api/health লিংকটি বসান (GET বা HEAD মেথড · প্রতি ৫ মিনিটে)।',
+                    'Add the /api/health URL above to UptimeRobot, Better Stack, or cron-job.org as an HTTP(s) monitor (GET or HEAD · every 5 minutes).',
+                  )}
+                </p>
               </Card>
 
               {/* Unified Event Storage & Live Telemetry Strip */}

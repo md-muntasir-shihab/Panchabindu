@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -7,6 +8,8 @@ const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'pb-sms-route-'));
 const originalCwd = process.cwd();
 process.chdir(fixture);
 process.env.NODE_ENV = 'test';
+delete process.env.APP_URL;
+delete process.env.CORS_ALLOWED_ORIGINS;
 process.env.PANCHABINDU_PERSISTENCE = 'json';
 process.env.CREDENTIALS_ENCRYPTION_KEY = 'isolated-synthetic-credentials-key-test-2026';
 process.env.SESSION_SECRET = 'isolated-synthetic-session-secret-key-test-2026';
@@ -108,5 +111,196 @@ test('background worker is opt-in, authenticated, and claims only once', async (
     assert.equal((await after.json()).messages.find((entry: { id: string }) => entry.id === item.id).status, 'accepted');
   } finally { globalThis.fetch = previous; }
   assert.equal((await POST(req('POST', { action: 'set_background', enabled: false }, admin.token, admin.csrfToken))).status, 200);
+});
+test('route auto-clears api.sms-gate.app/mobile/v1, rejects saving it, normalizes 01..., and supports Private metadata + test_connection + status refresh', async () => {
+  await withRuntimePersistence(() => {
+    const s = readPhase4CStore();
+    s.smsRoutingSettings = {
+      androidGatewayEnabled: true,
+      httpProviderEnabled: true,
+      primaryChannel: 'android_gateway',
+      fallbackEnabled: true,
+      events: {},
+      httpProviderConfig: {
+        providerName: 'Third-Party SMS Provider',
+        endpointUrl: 'https://api.sms-gate.app/mobile/v1',
+        httpMethod: 'POST_JSON',
+        authMode: 'bearer',
+        senderId: 'LVB00D',
+        apiKeyParam: 'api_key',
+        toParam: 'to',
+        messageParam: 'message',
+        senderParam: 'senderid',
+      },
+    };
+    writePhase4CStore(s);
+  });
+
+  const cleanedRes = await GET(req('GET', undefined, admin.token));
+  assert.equal(cleanedRes.status, 200);
+  const cleaned = await cleanedRes.json();
+  assert.equal(cleaned.clearedMisconfiguredHttpUrl, 'https://api.sms-gate.app/mobile/v1');
+  assert.equal(cleaned.routing.httpProviderConfig.endpointUrl, '');
+  assert.equal(cleaned.routing.httpProviderEnabled, false);
+
+  const rejectRouting = await POST(req('POST', {
+    action: 'save_routing',
+    androidGatewayEnabled: true,
+    httpProviderEnabled: true,
+    primaryChannel: 'android_gateway',
+    fallbackEnabled: true,
+    httpProviderConfig: {
+      providerName: 'Wrong',
+      endpointUrl: 'https://api.sms-gate.app/mobile/v1',
+      httpMethod: 'POST_JSON',
+      authMode: 'bearer',
+      senderId: '',
+      apiKeyParam: 'api_key',
+      toParam: 'to',
+      messageParam: 'message',
+      senderParam: 'senderid',
+    },
+  }, admin.token, admin.csrfToken));
+  assert.equal(rejectRouting.status, 400);
+
+  let queuedItemId = '';
+  const server = http.createServer((reqMsg, resMsg) => {
+    const reqUrl = reqMsg.url ?? '';
+    if (reqMsg.method === 'GET' && reqUrl === '/3rdparty/v1/devices') {
+      resMsg.writeHead(200, { 'content-type': 'application/json' });
+      resMsg.end(JSON.stringify([{ id: 'phone-1', name: 'Office Android' }]));
+      return;
+    }
+    if (reqMsg.method === 'POST' && reqUrl === '/3rdparty/v1/messages') {
+      const chunks: Buffer[] = [];
+      reqMsg.on('data', (chunk) => chunks.push(chunk));
+      reqMsg.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        assert.deepEqual(body.phoneNumbers, ['+8801712345678']);
+        assert.equal(body.deviceId, 'phone-1');
+        assert.equal(body.simNumber, 2);
+        resMsg.writeHead(202, { 'content-type': 'application/json' });
+        resMsg.end(JSON.stringify({ id: body.id, state: 'Pending' }));
+      });
+      return;
+    }
+    if (reqMsg.method === 'GET' && reqUrl === `/3rdparty/v1/messages/${queuedItemId}`) {
+      resMsg.writeHead(200, { 'content-type': 'application/json' });
+      resMsg.end(JSON.stringify({ id: queuedItemId, state: 'Delivered' }));
+      return;
+    }
+    resMsg.writeHead(404);
+    resMsg.end();
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const localServerUrl = `http://127.0.0.1:${address.port}`;
+
+  try {
+    const saveMeta = await POST(req('POST', {
+      action: 'save_credentials',
+      username: 'priv-user',
+      password: 'priv-password',
+      serverMode: 'private',
+      serverUrl: localServerUrl,
+      deviceId: 'phone-1',
+      defaultSimNumber: 2,
+    }, admin.token, admin.csrfToken));
+    assert.equal(saveMeta.status, 200, await saveMeta.clone().text());
+    const metaJson = await saveMeta.json();
+    assert.equal(metaJson.gatewayMeta.serverMode, 'private');
+    assert.equal(metaJson.gatewayMeta.serverUrl, localServerUrl);
+    assert.equal(metaJson.gatewayMeta.deviceId, 'phone-1');
+    assert.equal(metaJson.gatewayMeta.defaultSimNumber, 2);
+    assert.doesNotMatch(JSON.stringify(metaJson), /priv-password|priv-user/);
+
+    const queued01 = await POST(req('POST', {
+      action: 'queue',
+      idempotencyKey: 'local-phone-norm-1234',
+      phone: '01712345678',
+      text: 'Normalized local BD phone',
+      consentConfirmed: true,
+      consentEvidence: 'operator test note',
+    }, admin.token, admin.csrfToken));
+    assert.equal(queued01.status, 200, await queued01.clone().text());
+    const queuedItem = (await queued01.json()).message;
+    queuedItemId = queuedItem.id;
+
+    const connRes = await POST(req('POST', { action: 'test_connection' }, admin.token, admin.csrfToken));
+    assert.equal(connRes.status, 200, await connRes.clone().text());
+    const connJson = await connRes.json();
+    assert.equal(connJson.devices.length, 1);
+    assert.equal(connJson.devices[0].id, 'phone-1');
+
+    const disp = await dispatch(new ApiRequest('http://localhost/api/admin/sms-gateway/dispatch', {
+      method: 'POST',
+      headers: { origin: 'http://localhost', host: 'localhost', cookie: `bg_admin_session=${admin.token}`, 'x-csrf-token': admin.csrfToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ id: queuedItem.id }),
+    }));
+    assert.equal(disp.status, 200, await disp.clone().text());
+
+    const st = await status(new ApiRequest('http://localhost/api/admin/sms-gateway/status', {
+      method: 'POST',
+      headers: { origin: 'http://localhost', host: 'localhost', cookie: `bg_admin_session=${admin.token}`, 'x-csrf-token': admin.csrfToken, 'content-type': 'application/json' },
+      body: JSON.stringify({ id: queuedItem.id }),
+    }));
+    assert.equal(st.status, 200, await st.clone().text());
+    assert.equal((await st.json()).message.status, 'delivered');
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+  }
+});
+
+test('route cleans legacy Vault HTTP_SMS_GATEWAY_URL /mobile/v1, supports resume_kill_switch, and surfaces gateway 400 details', async () => {
+  const { encryptSecretAtRest } = await import('../security/crypto-session');
+  await withRuntimePersistence(() => {
+    const s = readPhase4CStore();
+    s.automationKillSwitchActive = true;
+    s.encryptedCredentialsVault.HTTP_SMS_GATEWAY_URL = {
+      encryptedSecret: encryptSecretAtRest('https://api.sms-gate.app/mobile/v1'),
+      maskedPreview: 'https://a•••v1',
+      updatedAt: new Date().toISOString(),
+    };
+    writePhase4CStore(s);
+  });
+
+  const getRes = await GET(req('GET', undefined, admin.token));
+  assert.equal(getRes.status, 200);
+  const getJson = await getRes.json();
+  assert.equal(getJson.clearedMisconfiguredHttpUrl, 'https://api.sms-gate.app/mobile/v1');
+  assert.equal(getJson.killSwitchActive, true);
+  assert.equal(getJson.stopped, true);
+
+  const resumed = await POST(req('POST', { action: 'resume_kill_switch' }, admin.token, admin.csrfToken));
+  assert.equal(resumed.status, 200, await resumed.clone().text());
+  const resumedJson = await resumed.json();
+  assert.equal(resumedJson.killSwitchActive, false);
+  assert.equal(resumedJson.stopped, false);
+
+  const saveCreds = await POST(req('POST', {
+    action: 'save_credentials',
+    username: 'cloud-user',
+    password: 'cloud-password',
+    serverMode: 'cloud',
+  }, admin.token, admin.csrfToken));
+  assert.equal(saveCreds.status, 200);
+
+  const prevFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => Response.json({ message: 'Device offline or invalid simNumber' }, { status: 400 });
+    const failTest = await POST(req('POST', {
+      action: 'test_sms',
+      phone: '01712345678',
+      channel: 'android_gateway',
+    }, admin.token, admin.csrfToken));
+    assert.equal(failTest.status, 400);
+    const failJson = await failTest.json();
+    assert.equal(failJson.testResult.ok, false);
+    assert.match(failJson.testResult.errorEn, /Device offline or invalid simNumber/);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
 });
 test.after(() => { process.chdir(originalCwd); fs.rmSync(fixture, { recursive: true, force: true }); });

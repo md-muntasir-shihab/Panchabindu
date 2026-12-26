@@ -4847,5 +4847,3 @@ export function MultiSupplierOffersSection({
     </div>
   );
 }
-
-export default VendorsHubPanel;

@@ -8,11 +8,13 @@ import {
   Ban,
   Check,
   CheckCheck,
+  ChevronDown,
   Clock3,
   Copy,
   CornerDownLeft,
   Eye,
   HelpCircle,
+  History,
   Inbox,
   Loader2,
   MessageSquare,
@@ -20,12 +22,17 @@ import {
   RefreshCw,
   Search,
   Send,
+  Settings2,
   Smartphone,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import { adminFetch } from '@/lib/admin/admin-fetch';
 import type { CustomerInquiryRecord } from '@/lib/db/repository';
-import type { MessageDispatchLogRecord } from '@/lib/admin/phase4c-service';
+import type {
+  AutomationExecutionLogRecord,
+  MessageDispatchLogRecord,
+} from '@/lib/admin/phase4c-service';
 import { formatLocaleDateTime, formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { Badge, Button, EmptyState } from '../ui/primitives';
 import { MessageAvatar } from './message-avatar';
@@ -88,12 +95,14 @@ interface GatewayState {
   primaryChannel: 'android_gateway' | 'http_provider';
 }
 
-type ChannelFilter = 'all' | 'sim' | 'delivery' | 'preview';
+export type HistoryViewFilter = 'all' | 'preview' | 'audit' | 'sim' | 'delivery' | 'automation';
 type StatusFilter = 'all' | 'served' | 'pending' | 'issues' | 'preview';
 type Selection =
   | { kind: 'thread'; key: string }
   | { kind: 'sim'; id: string }
   | { kind: 'delivery'; id: string };
+
+const AUDIT_PAGE_SIZE = 40;
 
 const SMS_STATUS_META: Record<SmsStatus, { bn: string; en: string; cls: string; badge: 'neutral' | 'success' | 'warning' | 'danger' | 'info'; icon: React.ComponentType<{ className?: string }> }> = {
   queued: { bn: 'অপেক্ষমাণ', en: 'Queued', cls: 'bg-surface text-muted border-border', badge: 'neutral', icon: Clock3 },
@@ -158,6 +167,14 @@ function formatChannelName(ch: 'android_gateway' | 'http_provider' | null | unde
   return bn ? 'কোনোটি নয়' : 'None';
 }
 
+function buildDefaultOrderConsent(orderNo: string, bn: boolean): string {
+  const clean = orderNo.trim();
+  if (!clean) return '';
+  return bn
+    ? `অর্ডার #${clean} লেনদেন সংক্রান্ত আপডেট`
+    : `Transactional update for order #${clean}`;
+}
+
 function resolveLogBadge(log: MessageDispatchLogRecord, bn: boolean): { label: string; status: 'neutral' | 'success' | 'warning' | 'danger' | 'info' } {
   if (log.gatewayStatus) {
     const gm = SMS_STATUS_META[log.gatewayStatus];
@@ -194,20 +211,31 @@ function matchesStatusFilter(log: MessageDispatchLogRecord, statusFilter: Status
   return log.status === 'ready_deep_link';
 }
 
+/**
+ * Unified Messages & Logs Workspace:
+ * Combines number threads, chronological dispatch audit table, SIM outbox (with actions),
+ * gateway delivery attempts, automation runs, and the single direct SMS composer.
+ */
 export function MessageHistoryPanel({
   locale,
   isSuperAdmin,
   messageLogs,
   inquiries,
+  automationLogs = [],
+  initialViewFilter = 'all',
   composeRequest = null,
   onRefreshWorkspace,
+  onOpenSetup,
 }: {
   locale: 'bn' | 'en';
   isSuperAdmin: boolean;
   messageLogs: MessageDispatchLogRecord[];
   inquiries: CustomerInquiryRecord[];
-  composeRequest?: { phone: string; text: string } | null;
+  automationLogs?: AutomationExecutionLogRecord[];
+  initialViewFilter?: HistoryViewFilter;
+  composeRequest?: { phone: string; text: string; orderNo?: string } | null;
   onRefreshWorkspace?: () => Promise<void>;
+  onOpenSetup?: () => void;
 }) {
   const bn = locale === 'bn';
   const t = React.useCallback((b: string, e: string) => (bn ? b : e), [bn]);
@@ -217,28 +245,41 @@ export function MessageHistoryPanel({
   const [deliveryLogs, setDeliveryLogs] = React.useState<SmsDeliveryLogItem[]>([]);
   const [outboxLoading, setOutboxLoading] = React.useState(false);
   const [outboxError, setOutboxError] = React.useState('');
+  const [outboxActionNotice, setOutboxActionNotice] = React.useState<{ tone: 'success' | 'error'; text: string } | null>(null);
 
-  const [filter, setFilter] = React.useState<ChannelFilter>('all');
+  const [filter, setFilter] = React.useState<HistoryViewFilter>(initialViewFilter);
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>('all');
   const [query, setQuery] = React.useState('');
   const [selection, setSelection] = React.useState<Selection | null>(null);
+  const [auditVisibleCount, setAuditVisibleCount] = React.useState(AUDIT_PAGE_SIZE);
+  const [expandedAuditId, setExpandedAuditId] = React.useState<string | null>(null);
 
   const [composePhone, setComposePhone] = React.useState('');
-  const [composeOrderNo, setComposeOrderNo] = React.useState('');
+  const [composeOrderNo, setComposeOrderNo] = React.useState(composeRequest?.orderNo ?? '');
   const [draft, setDraft] = React.useState('');
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
   const [sendBusy, setSendBusy] = React.useState(false);
   const [confirmSend, setConfirmSend] = React.useState(false);
   const [outcomeUnknown, setOutcomeUnknown] = React.useState(false);
   const unknownRequestKey = React.useRef<string | null>(null);
-  const [consentEvidence, setConsentEvidence] = React.useState('');
+  const initialAutoConsent = buildDefaultOrderConsent(composeRequest?.orderNo ?? '', bn);
+  const [consentEvidence, setConsentEvidence] = React.useState(initialAutoConsent);
+  const lastAutoConsentRef = React.useRef(initialAutoConsent);
   const [sendNotice, setSendNotice] = React.useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const requestKey = React.useRef<string | null>(null);
   const [isIos, setIsIos] = React.useState(false);
 
   React.useEffect(() => {
+    setFilter(initialViewFilter);
+  }, [initialViewFilter]);
+
+  React.useEffect(() => {
     setIsIos(/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
   }, []);
+
+  React.useEffect(() => {
+    setAuditVisibleCount(AUDIT_PAGE_SIZE);
+  }, [query, statusFilter, filter]);
 
   const loadGateway = React.useCallback(async () => {
     if (!isSuperAdmin) return;
@@ -297,11 +338,27 @@ export function MessageHistoryPanel({
     if (!composeRequest || unknownRequestKey.current) return;
     setComposePhone(composeRequest.phone);
     setDraft(composeRequest.text);
+    if (composeRequest.orderNo !== undefined) {
+      setComposeOrderNo(composeRequest.orderNo);
+    }
     requestKey.current = null;
     setSendNotice(null);
     setConfirmSend(false);
     setCopiedId(null);
   }, [composeRequest]);
+
+  // Auto-fill transactional consent whenever an order number is present (editable by admin)
+  React.useEffect(() => {
+    const nextAuto = buildDefaultOrderConsent(composeOrderNo, bn);
+    setConsentEvidence((prev) => {
+      if (!prev.trim() || prev === lastAutoConsentRef.current) {
+        lastAutoConsentRef.current = nextAuto;
+        return nextAuto;
+      }
+      lastAutoConsentRef.current = nextAuto;
+      return prev;
+    });
+  }, [composeOrderNo, bn]);
 
   const nameByPhone = React.useMemo(() => {
     const map = new Map<string, string>();
@@ -377,6 +434,31 @@ export function MessageHistoryPanel({
     });
   }, [threads, query]);
 
+  const filteredAuditLogs = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const sorted = [...messageLogs]
+      .filter((log) => matchesStatusFilter(log, statusFilter))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    if (!q) return sorted;
+    return sorted.filter((log) => {
+      const { local } = normalizeBdPhone(log.recipientPhone);
+      const name = local ? nameByPhone.get(local) ?? '' : '';
+      return [
+        log.orderNo,
+        log.recipientPhone,
+        local ?? '',
+        name,
+        log.channel,
+        log.eventKey,
+        log.renderedMessage,
+        log.errorReason ?? '',
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [messageLogs, nameByPhone, query, statusFilter]);
+
   const filteredSim = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     const sorted = [...outbox].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -413,6 +495,17 @@ export function MessageHistoryPanel({
       );
     });
   }, [deliveryLogs, query, statusFilter]);
+
+  const filteredAutomationLogs = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const sorted = [...automationLogs].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    if (!q) return sorted;
+    return sorted.filter((log) =>
+      `${log.ruleNameBn} ${log.sampleOrderNo} ${log.outcomeSummaryBn} ${log.mode}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [automationLogs, query]);
 
   const visibleSelection =
     selection?.kind === 'thread'
@@ -498,8 +591,9 @@ export function MessageHistoryPanel({
       fallbackCount,
       simTotal: outbox.length,
       deliveryTotal: deliveryLogs.length,
+      automationTotal: automationLogs.length,
     };
-  }, [messageLogs, outbox, deliveryLogs]);
+  }, [messageLogs, outbox, deliveryLogs, automationLogs]);
 
   const composeTarget = normalizeBdPhone(composePhone);
   const appLinks = composeTarget.local ? messageAppLinks(composeTarget.local, draft, isIos) : null;
@@ -557,6 +651,62 @@ export function MessageHistoryPanel({
       .catch(() => undefined);
   };
 
+  const handleSimItemAction = async (kind: 'dispatch' | 'status' | 'cancel', id: string) => {
+    if (kind === 'dispatch' && !window.confirm(t('সক্রিয় SMS চ্যানেল দিয়ে এই queued SMS পাঠানোর অনুরোধ করবেন?', 'Dispatch this queued SMS via the active channel?'))) {
+      return;
+    }
+    setOutboxLoading(true);
+    setOutboxActionNotice(null);
+    try {
+      const endpoint =
+        kind === 'dispatch'
+          ? '/api/admin/sms-gateway/dispatch'
+          : kind === 'status'
+            ? '/api/admin/sms-gateway/status'
+            : '/api/admin/sms-gateway';
+      const body = kind === 'cancel' ? { action: 'cancel', id } : { id };
+      const res = await adminFetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const result = (await res.json()) as {
+        success?: boolean;
+        code?: string;
+        errorEn?: string;
+        errorBn?: string;
+        message?: SmsOutboxItem;
+        dispatchResult?: { ok?: boolean; status?: SmsStatus; errorEn?: string | null; fallbackUsed?: boolean };
+      };
+      if (!res.ok || !result.success || result.dispatchResult?.ok === false || result.dispatchResult?.status === 'failed') {
+        const msg =
+          (bn ? result.errorBn : result.errorEn) ||
+          result.dispatchResult?.errorEn ||
+          result.errorEn ||
+          result.errorBn ||
+          result.code ||
+          `HTTP ${res.status}`;
+        setOutboxActionNotice({ tone: 'error', text: msg });
+      } else {
+        setOutboxActionNotice({
+          tone: 'success',
+          text:
+            kind === 'cancel'
+              ? t('Queued SMS বাতিল করা হয়েছে।', 'Queued SMS cancelled.')
+              : t(`SMS অবস্থা: ${result.dispatchResult?.status ?? result.message?.status ?? 'updated'}`, `SMS status: ${result.dispatchResult?.status ?? result.message?.status ?? 'updated'}`),
+        });
+      }
+      await handleRefreshAll();
+    } catch {
+      setOutboxActionNotice({
+        tone: 'error',
+        text: t('নেটওয়ার্ক ত্রুটি। আউটবক্স রিফ্রেশ করে যাচাই করুন।', 'Network error. Refresh and check outbox status.'),
+      });
+    } finally {
+      setOutboxLoading(false);
+    }
+  };
+
   const handleSend = async () => {
     if (!isSuperAdmin) return;
     const text = draft.trim();
@@ -595,15 +745,33 @@ export function MessageHistoryPanel({
           ...(composeOrderNo.trim() ? { orderNo: composeOrderNo.trim(), eventKey: 'MANUAL_SMS' } : {}),
         }),
       });
-      const queueData = (await queueRes.json()) as { success?: boolean; code?: string; message?: { id?: string } };
+      const queueData = (await queueRes.json()) as {
+        success?: boolean;
+        code?: string;
+        errorEn?: string;
+        errorBn?: string;
+        message?: { id?: string };
+      };
       if (!queueRes.ok || !queueData.success || !queueData.message?.id) {
-        setSendNotice({ tone: 'error', text: t(`Queue হয়নি (${queueData.code ?? queueRes.status})।`, `Could not queue (${queueData.code ?? queueRes.status}).`) });
+        const qDetail =
+          (bn ? queueData.errorBn : queueData.errorEn) ||
+          queueData.errorEn ||
+          queueData.errorBn ||
+          queueData.code ||
+          String(queueRes.status);
+        setSendNotice({
+          tone: 'error',
+          text: t(`Queue হয়নি: ${qDetail}`, `Could not queue: ${qDetail}`),
+        });
         if (queueRes.status >= 500) {
           unknownRequestKey.current = requestKey.current;
           setOutcomeUnknown(true);
+        } else {
+          requestKey.current = null;
         }
         return;
       }
+
       const dispatchRes = await adminFetch('/api/admin/sms-gateway/dispatch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -612,26 +780,74 @@ export function MessageHistoryPanel({
       const dispatchData = (await dispatchRes.json()) as {
         success?: boolean;
         code?: string;
+        errorEn?: string;
+        errorBn?: string;
         message?: { status?: SmsStatus };
-        dispatchResult?: { status?: SmsStatus; channelUsed?: 'android_gateway' | 'http_provider' | null; fallbackUsed?: boolean };
+        dispatchResult?: {
+          ok?: boolean;
+          status?: SmsStatus;
+          channelUsed?: 'android_gateway' | 'http_provider' | null;
+          fallbackUsed?: boolean;
+          errorEn?: string | null;
+        };
       };
-      if (!dispatchRes.ok || !dispatchData.success) {
+
+      const finalStatus =
+        dispatchData.dispatchResult?.status ??
+        dispatchData.message?.status ??
+        (dispatchData.success ? 'accepted' : 'failed');
+      const isUncertain = dispatchRes.status >= 500 || finalStatus === 'unknown';
+      const dispatchSucceeded =
+        dispatchRes.ok &&
+        dispatchData.success === true &&
+        dispatchData.dispatchResult?.ok !== false &&
+        ['accepted', 'sent', 'delivered', 'queued', 'dispatching'].includes(finalStatus);
+
+      if (isUncertain) {
         unknownRequestKey.current = requestKey.current;
         setOutcomeUnknown(true);
+        const detail =
+          (bn ? dispatchData.errorBn : dispatchData.errorEn) ||
+          dispatchData.dispatchResult?.errorEn ||
+          dispatchData.errorEn ||
+          dispatchData.code ||
+          String(dispatchRes.status);
         setSendNotice({
           tone: 'error',
           text: t(
-            `ফলাফল অনিশ্চিত (${dispatchData.code ?? dispatchRes.status}) — আউটবক্সে অবস্থা যাচাই করুন।`,
-            `Outcome unclear (${dispatchData.code ?? dispatchRes.status}) — verify status in the outbox before retrying.`
+            `ফলাফল অনিশ্চিত (${detail}) — আউটবক্সে অবস্থা যাচাই না করে আবার পাঠাবেন না।`,
+            `Outcome unclear (${detail}) — verify status in the outbox before retrying.`
           ),
         });
         await handleRefreshAll();
         return;
       }
+
+      if (!dispatchSucceeded) {
+        // Real rejection or gateway 4xx error — do NOT claim success and do NOT lock resend!
+        requestKey.current = null;
+        const detail =
+          (bn ? dispatchData.errorBn : dispatchData.errorEn) ||
+          dispatchData.dispatchResult?.errorEn ||
+          dispatchData.errorEn ||
+          dispatchData.errorBn ||
+          dispatchData.code ||
+          `HTTP ${dispatchRes.status}`;
+        setSendNotice({
+          tone: 'error',
+          text: t(
+            `SMS পাঠানো যায়নি (${finalStatus}): ${detail}`,
+            `SMS failed (${finalStatus}): ${detail}`
+          ),
+        });
+        await handleRefreshAll();
+        return;
+      }
+
       requestKey.current = null;
       setDraft('');
-      setConsentEvidence('');
-      const finalStatus = dispatchData.dispatchResult?.status ?? dispatchData.message?.status ?? 'accepted';
+      setConsentEvidence(buildDefaultOrderConsent(composeOrderNo, bn));
+      lastAutoConsentRef.current = buildDefaultOrderConsent(composeOrderNo, bn);
       const usedChannel = formatChannelName(dispatchData.dispatchResult?.channelUsed, bn);
       setSendNotice({
         tone: 'success',
@@ -664,7 +880,7 @@ export function MessageHistoryPanel({
     requestKey.current = null;
     setOutcomeUnknown(false);
     setDraft('');
-    setConsentEvidence('');
+    setConsentEvidence(buildDefaultOrderConsent(composeOrderNo, bn));
     setSendNotice(null);
   };
 
@@ -684,7 +900,7 @@ export function MessageHistoryPanel({
         key={thread.key}
         type="button"
         onClick={() => selectThread(thread)}
-        className={`w-full text-left px-3 py-3 flex items-start gap-2.5 transition-colors cursor-pointer ${
+        className={`w-full min-h-[44px] text-left px-3 py-3 flex items-start gap-2.5 transition-colors cursor-pointer ${
           active ? 'bg-bg border-l-2 border-l-ink' : 'hover:bg-bg/60 border-l-2 border-l-transparent'
         }`}
       >
@@ -736,7 +952,7 @@ export function MessageHistoryPanel({
         key={item.id}
         type="button"
         onClick={() => setSelection({ kind: 'sim', id: item.id })}
-        className={`w-full text-left px-3 py-2.5 flex items-center gap-2.5 transition-colors cursor-pointer ${
+        className={`w-full min-h-[44px] text-left px-3 py-2.5 flex items-center gap-2.5 transition-colors cursor-pointer ${
           activeRow ? 'bg-bg border-l-2 border-l-ink' : 'hover:bg-bg/60 border-l-2 border-l-transparent'
         }`}
       >
@@ -767,7 +983,7 @@ export function MessageHistoryPanel({
         key={item.id}
         type="button"
         onClick={() => setSelection({ kind: 'delivery', id: item.id })}
-        className={`w-full text-left px-3 py-2.5 flex items-center gap-2.5 transition-colors cursor-pointer ${
+        className={`w-full min-h-[44px] text-left px-3 py-2.5 flex items-center gap-2.5 transition-colors cursor-pointer ${
           activeRow ? 'bg-bg border-l-2 border-l-ink' : 'hover:bg-bg/60 border-l-2 border-l-transparent'
         }`}
       >
@@ -792,18 +1008,38 @@ export function MessageHistoryPanel({
     gateway === null
       ? t('গেটওয়ে অবস্থা লোড হচ্ছে…', 'Checking gateway state…')
       : !gateway.anyChannelReady
-        ? t('Messaging Hub → টেমপ্লেট/সেটিংস থেকে গেটওয়ে সংযুক্ত করুন।', 'Connect a SMS gateway in Messaging Hub settings first.')
+        ? t('SMS সেটআপ ট্যাব থেকে Phone Gateway বা HTTP SMS সংযুক্ত করুন।', 'Connect a gateway in the SMS Setup tab first.')
         : gateway.stopped
-          ? t('কিল সুইচ/ইমার্জেন্সি স্টপ চালু — পাঠানো বন্ধ।', 'Kill switch / emergency stop active — sending is blocked.')
+          ? t('কিল সুইচ/ইমার্জেন্সি স্টপ চালু — SMS সেটআপ থেকে রিজিউম করুন।', 'Kill switch / emergency stop active — resume in SMS Setup.')
           : t(
               `${formatChannelName(gateway.primaryChannel, bn)} থেকে পাঠানো হবে — গ্রহণ মানে ডেলিভারি নয়।`,
               `Sends via ${formatChannelName(gateway.primaryChannel, bn)} — acceptance is not delivery.`
             );
 
   const activeThreadLinks = activeThread ? messageAppLinks(activeThread.phoneLocal, '', isIos) : null;
-  const quickConsentPresets = bn
-    ? ['অর্ডার ফর্মে সম্মতি', 'ফোন কলে অর্ডার নিশ্চিত']
-    : ['Order form consent', 'Confirmed on order call'];
+  const quickConsentPresets = React.useMemo(() => {
+    const orderNote = buildDefaultOrderConsent(composeOrderNo, bn);
+    const base = bn
+      ? ['অর্ডার ফর্মে সম্মতি', 'ফোন কলে অর্ডার নিশ্চিত']
+      : ['Order form consent', 'Confirmed on order call'];
+    return orderNote ? [orderNote, ...base] : base;
+  }, [composeOrderNo, bn]);
+
+  const filterTabs: Array<[HistoryViewFilter, string, number]> = [
+    ['all', t('সব', 'All'), stats.totalLogs],
+    ['preview', t('নম্বর থ্রেড', 'Threads'), threads.length],
+    ['audit', t('ডিসপ্যাচ অডিট', 'Dispatch Audit'), messageLogs.length],
+    ...(isSuperAdmin
+      ? ([
+          ['sim', t('SIM আউটবক্স', 'SIM Outbox'), stats.simTotal],
+          ['delivery', t('ডেলিভারি লগ', 'Delivery Logs'), stats.deliveryTotal],
+        ] as Array<[HistoryViewFilter, string, number]>)
+      : []),
+    ['automation', t('অটোমেশন রান', 'Automation Runs'), stats.automationTotal],
+  ];
+
+  const isWideTableMode = filter === 'audit' || filter === 'automation';
+  const visibleAuditRows = filteredAuditLogs.slice(0, auditVisibleCount);
 
   return (
     <div className="space-y-4">
@@ -811,19 +1047,19 @@ export function MessageHistoryPanel({
         <div className="min-w-0">
           <h2 className="text-base font-bold text-ink flex items-center gap-2">
             <MessageSquare className="w-4 h-4" aria-hidden="true" />
-            {t('প্রতি নম্বরের মেসেজ হিস্টোরি', 'Message history by number')}
+            {t('মেসেজ ও লগস (প্রতি নম্বর ও ডিসপ্যাচ অডিট)', 'Messages & Logs (Threads & Dispatch Audit)')}
           </h2>
           <p className="text-xs text-muted mt-0.5">
             {t(
-              'কোন নম্বরে, কোন অর্ডারের, কোন মাধ্যমে কী মেসেজ পাঠানো বা হ্যান্ডঅফ হয়েছে — সব এখানে সংরক্ষিত।',
-              'Every customer message, direct gateway send, and app handoff grouped cleanly by phone number.'
+              'প্রতিটি নম্বরের মেসেজ ইতিহাস, ডিসপ্যাচ অডিট, SIM আউটবক্স ও ডেলিভারি অ্যাটম্পট এক জায়গায় — কোনো পুনরাবৃত্তি ছাড়াই।',
+              'Unified workspace for per-number conversations, dispatch audit, SIM outbox, and delivery attempts.'
             )}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {isSuperAdmin && gateway && (
             <span
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-[var(--radius-md)] border px-2.5 text-[11px] font-medium ${
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border px-3 text-[11px] font-medium ${
                 gateway.stopped
                   ? 'border-danger/30 bg-danger/10 text-danger'
                   : gateway.anyChannelReady
@@ -839,11 +1075,21 @@ export function MessageHistoryPanel({
                   : t('গেটওয়ে সংযুক্ত নয়', 'Not connected')}
             </span>
           )}
+          {isSuperAdmin && onOpenSetup && (
+            <button
+              type="button"
+              onClick={onOpenSetup}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-surface px-3 text-xs font-medium text-ink hover:bg-bg cursor-pointer"
+            >
+              <Settings2 className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
+              {t('SMS সেটআপ', 'SMS Setup')}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void handleRefreshAll()}
             disabled={outboxLoading}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-surface px-3 text-xs font-medium text-ink hover:bg-bg disabled:opacity-60"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-surface px-3 text-xs font-medium text-ink hover:bg-bg disabled:opacity-60 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${outboxLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
             {t('রিফ্রেশ', 'Refresh')}
@@ -851,6 +1097,7 @@ export function MessageHistoryPanel({
         </div>
       </div>
 
+      {/* Summary metrics */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
         <div className="rounded-[var(--radius-md)] border border-border bg-surface p-3">
           <p className="text-[11px] text-muted">{t('মোট নম্বর / কথোপকথন', 'Numbers / Threads')}</p>
@@ -858,7 +1105,7 @@ export function MessageHistoryPanel({
             {formatLocaleNumber(stats.uniquePhones, locale)}
           </p>
           <p className="mt-0.5 text-[10px] text-muted tabular-nums">
-            {formatLocaleNumber(stats.totalLogs, locale)} {t('মোট রেকর্ড', 'total logs')}
+            {formatLocaleNumber(stats.totalLogs, locale)} {t('মোট ডিসপ্যাচ লগ', 'total logs')}
           </p>
         </div>
         <div className="rounded-[var(--radius-md)] border border-border bg-surface p-3">
@@ -882,636 +1129,849 @@ export function MessageHistoryPanel({
           </p>
         </div>
         <div className="rounded-[var(--radius-md)] border border-border bg-surface p-3">
-          <p className="text-[11px] text-muted">{t('হ্যান্ডঅফ ও প্রিভিউ', 'Handoffs & Previews')}</p>
+          <p className="text-[11px] text-muted">{t('হ্যান্ডঅফ ও অটোমেশন', 'Handoffs & Automation')}</p>
           <p className="mt-1 text-xl font-bold text-ink font-mono tabular-nums">
             {formatLocaleNumber(stats.previewCount, locale)}
           </p>
           <p className="mt-0.5 text-[10px] text-muted tabular-nums">
-            {t('WhatsApp / SMS অ্যাপ / কপি', 'WhatsApp / SMS app / Copy')}
+            {formatLocaleNumber(stats.automationTotal, locale)} {t('অটোমেশন রান', 'automation runs')}
           </p>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <div className="lg:col-span-4 flex flex-col border border-border rounded-[var(--radius-md)] bg-surface overflow-hidden min-h-[440px]">
-          <div className="p-3 border-b border-border space-y-2.5 bg-bg/40">
-            <div className="relative">
-              <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={t('ফোন, নাম, অর্ডার বা মেসেজ খুঁজুন…', 'Search phone, name, order or message…')}
-                className="w-full min-h-[44px] pl-9 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-base md:text-sm text-ink focus:outline-none focus:border-ink"
-              />
-            </div>
-
-            <div className="flex flex-wrap gap-1.5" role="tablist" aria-label={t('লগ ধরন', 'Log type')}>
-              {(
-                [
-                  ['all', t('সব', 'All')],
-                  ['preview', t('নম্বর থ্রেড', 'Threads')],
-                  ['sim', t('SIM আউটবক্স', 'SIM Outbox')],
-                  ['delivery', t('ডেলিভারি লগ', 'Delivery Logs')],
-                ] as const
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  role="tab"
-                  aria-selected={filter === k}
-                  onClick={() => setFilter(k)}
-                  className={`min-h-[36px] px-2.5 rounded-[var(--radius-md)] text-[11px] border transition-colors ${
-                    filter === k ? 'bg-ink text-bg border-ink font-medium' : 'bg-surface text-muted border-border hover:text-ink'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <label htmlFor="history-status-filter" className="text-[10px] font-medium text-muted shrink-0">
-                {t('অবস্থা:', 'Status:')}
-              </label>
-              <select
-                id="history-status-filter"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-                className="min-h-[36px] flex-1 rounded-[var(--radius-md)] border border-border bg-bg px-2 text-base md:text-xs text-ink focus:outline-none focus:border-ink"
-              >
-                <option value="all">{t('সব অবস্থা', 'All statuses')}</option>
-                <option value="served">{t('গেটওয়ে প্রেরিত / গ্রহণ', 'Gateway accepted / sent')}</option>
-                <option value="pending">{t('অপেক্ষমাণ (Queued)', 'Pending / Queued')}</option>
-                <option value="issues">{t('ব্যর্থ / অনিশ্চিত / ব্লকড', 'Failed / Unknown / Blocked')}</option>
-                <option value="preview">{t('প্রিভিউ ও হ্যান্ডঅফ', 'Preview & Handoffs')}</option>
-              </select>
-            </div>
-
-            {outboxError && <p role="alert" className="text-[11px] text-danger">{outboxError}</p>}
+      {/* Unified Filter & Search Toolbar */}
+      <div className="rounded-[var(--radius-md)] border border-border bg-surface p-3 space-y-2.5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t('ফোন, নাম, অর্ডার বা মেসেজ খুঁজুন…', 'Search phone, name, order or message…')}
+              aria-label={t('লগ খুঁজুন', 'Search logs')}
+              className="w-full min-h-[44px] pl-9 pr-3 rounded-[var(--radius-md)] border border-border bg-bg text-base md:text-sm text-ink focus:outline-none focus:border-ink"
+            />
           </div>
+          <div className="flex items-center gap-2">
+            <label htmlFor="history-status-filter" className="text-xs font-medium text-muted shrink-0">
+              {t('অবস্থা:', 'Status:')}
+            </label>
+            <select
+              id="history-status-filter"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+              className="min-h-[44px] rounded-[var(--radius-md)] border border-border bg-bg px-3 text-base md:text-sm text-ink focus:outline-none focus:border-ink"
+            >
+              <option value="all">{t('সব অবস্থা', 'All statuses')}</option>
+              <option value="served">{t('গেটওয়ে প্রেরিত / গ্রহণ', 'Gateway accepted / sent')}</option>
+              <option value="pending">{t('অপেক্ষমাণ (Queued)', 'Pending / Queued')}</option>
+              <option value="issues">{t('ব্যর্থ / অনিশ্চিত / ব্লকড', 'Failed / Unknown / Blocked')}</option>
+              <option value="preview">{t('প্রিভিউ ও হ্যান্ডঅফ', 'Preview & Handoffs')}</option>
+            </select>
+          </div>
+        </div>
 
-          <div className="flex-1 overflow-y-auto divide-y divide-border max-h-[580px]">
-            {(filter === 'all' || filter === 'preview') && (
-              filteredThreads.length > 0 ? (
-                <>
-                  <p className="px-3 py-2 text-[10px] uppercase tracking-wide text-muted font-semibold bg-bg/30">
-                    {t('প্রিভিউ কথোপকথন', 'Conversations')} ({formatLocaleNumber(filteredThreads.length, locale)})
-                  </p>
-                  {filteredThreads.map(renderThreadRow)}
-                </>
-              ) : (
-                filter === 'preview' && (
-                  <EmptyState
-                    title={t('কোনো কথোপকথন পাওয়া যায়নি', 'No matching conversations')}
-                    description={t(
-                      'অর্ডার থেকে মেসেজ পাঠালে বা ফিল্টার পরিবর্তন করলে এখানে দেখা যাবে।',
-                      'Send a message from an order or adjust your filter to see threads here.'
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label={t('লগ ধরন', 'Log type')}>
+          {filterTabs.map(([k, label, count]) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={filter === k}
+              onClick={() => setFilter(k)}
+              className={`min-h-[44px] px-3 rounded-[var(--radius-md)] text-xs border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                filter === k ? 'bg-ink text-bg border-ink font-semibold' : 'bg-bg text-muted border-border hover:text-ink'
+              }`}
+            >
+              <span>{label}</span>
+              <span className="tabular-nums opacity-80">({formatLocaleNumber(count, locale)})</span>
+            </button>
+          ))}
+        </div>
+
+        {outboxError && <p role="alert" className="text-xs text-danger">{outboxError}</p>}
+        {outboxActionNotice && (
+          <p role="status" className={`text-xs font-medium ${outboxActionNotice.tone === 'success' ? 'text-success' : 'text-danger'}`}>
+            {outboxActionNotice.text}
+          </p>
+        )}
+      </div>
+
+      {/* Main Content Area: Audit Table / Automation Runs OR Split-Pane Threads + Outbox/Delivery + Composer */}
+      {isWideTableMode ? (
+        <div className="border border-border rounded-[var(--radius-md)] bg-surface p-4 space-y-3">
+          {filter === 'audit' ? (
+            <>
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-3">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-ink flex items-center gap-1.5">
+                    <History className="w-4 h-4" aria-hidden="true" />
+                    {t('মেসেজ ডিসপ্যাচ লগ', 'Message dispatch log')}
+                  </h3>
+                  <p className="text-xs text-muted mt-0.5">
+                    {t(
+                      'কোন নম্বরে, কী মেসেজ, কোন চ্যানেলে ও কখন তৈরি হয়েছে — প্রিভিউ লগ পাঠানোর প্রমাণ নয়। গ্রহণ মানে ডেলিভারি নয়।',
+                      'Which number, what message, which channel and when — a preview log is not proof of delivery. Acceptance is not delivery.'
                     )}
-                  />
-                )
-              )
-            )}
+                  </p>
+                </div>
+                <span className="text-xs text-muted tabular-nums">
+                  {formatLocaleNumber(filteredAuditLogs.length, locale)} / {formatLocaleNumber(messageLogs.length, locale)}
+                </span>
+              </div>
 
-            {isSuperAdmin && (filter === 'all' || filter === 'sim') && (
-              filteredSim.length > 0 ? (
+              {filteredAuditLogs.length === 0 ? (
+                <EmptyState
+                  icon={<History className="w-6 h-6" aria-hidden="true" />}
+                  title={
+                    messageLogs.length === 0
+                      ? t('এখনও কোনো ডিসপ্যাচ লগ নেই', 'No dispatch logs yet')
+                      : t('এই ফিল্টারে কোনো লগ নেই', 'No logs match this filter')
+                  }
+                  description={
+                    messageLogs.length === 0
+                      ? t(
+                          'টেমপ্লেট বা অর্ডার থেকে মেসেজ পাঠালে লগ এখানে জমা হবে।',
+                          'Messages generated or dispatched from orders or templates will appear here.'
+                        )
+                      : t('সার্চ বা ফিল্টার বদলে আবার দেখুন।', 'Change the search or filter to see more.')
+                  }
+                />
+              ) : (
+                <>
+                  <div tabIndex={0} role="region" aria-label={t('মেসেজ ডিসপ্যাচ লগ টেবিল', 'Message dispatch log table')} className="overflow-x-auto">
+                    <table className="w-full min-w-[820px] text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-border text-muted">
+                          <th scope="col" className="p-2 font-medium">{t('সময়', 'Time')}</th>
+                          <th scope="col" className="p-2 font-medium">{t('প্রাপক নম্বর', 'Recipient')}</th>
+                          <th scope="col" className="p-2 font-medium">{t('অর্ডার ও ইভেন্ট', 'Order & event')}</th>
+                          <th scope="col" className="p-2 font-medium">{t('চ্যানেল', 'Channel')}</th>
+                          <th scope="col" className="p-2 font-medium">{t('কী মেসেজ', 'Message')}</th>
+                          <th scope="col" className="p-2 font-medium text-right">{t('অবস্থা', 'Status')}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border align-top">
+                        {visibleAuditRows.map((log) => {
+                          const badge = resolveLogBadge(log, bn);
+                          const { local } = normalizeBdPhone(log.recipientPhone);
+                          const recipientName = local ? nameByPhone.get(local) ?? null : null;
+                          const expanded = expandedAuditId === log.id;
+                          return (
+                            <tr key={log.id} className="hover:bg-bg/60">
+                              <td className="p-2 whitespace-nowrap text-muted tabular-nums">
+                                {formatLocaleDateTime(log.createdAt, locale)}
+                              </td>
+                              <td className="p-2">
+                                <span className="block font-mono tabular-nums text-ink">
+                                  {local ?? log.recipientPhone}
+                                </span>
+                                {recipientName && <span className="block text-[11px] text-muted">{recipientName}</span>}
+                              </td>
+                              <td className="p-2">
+                                <span className="block font-mono text-ink">{log.orderNo || '—'}</span>
+                                <span className="block text-[11px] text-muted">{log.eventKey}</span>
+                              </td>
+                              <td className="p-2">
+                                <span className="inline-flex items-center gap-1.5 text-ink">
+                                  <MessageSquare className="w-3 h-3 text-muted" aria-hidden="true" />
+                                  {log.channel}
+                                </span>
+                              </td>
+                              <td className="p-2 max-w-[360px]">
+                                <p className={expanded ? 'whitespace-pre-wrap break-words text-ink' : 'text-ink line-clamp-2'}>
+                                  {log.renderedMessage}
+                                </p>
+                                {log.errorReason && (
+                                  <p className="mt-1 text-[11px] text-danger break-words">{log.errorReason}</p>
+                                )}
+                                {log.renderedMessage.length > 80 && (
+                                  <button
+                                    type="button"
+                                    aria-expanded={expanded}
+                                    onClick={() => setExpandedAuditId(expanded ? null : log.id)}
+                                    className="mt-1 inline-flex items-center gap-1 min-h-[44px] text-[11px] text-muted hover:text-ink cursor-pointer"
+                                  >
+                                    <ChevronDown
+                                      className={`w-3 h-3 transition-transform ${expanded ? 'rotate-180' : ''}`}
+                                      aria-hidden="true"
+                                    />
+                                    {expanded ? t('কম দেখান', 'Show less') : t('পুরো মেসেজ', 'Full message')}
+                                  </button>
+                                )}
+                              </td>
+                              <td className="p-2 text-right">
+                                <Badge status={badge.status}>{badge.label}</Badge>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {filteredAuditLogs.length > visibleAuditRows.length && (
+                    <div className="flex justify-center pt-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setAuditVisibleCount((prev) => prev + AUDIT_PAGE_SIZE)}
+                      >
+                        {t('আরও লগ দেখুন', 'Show more logs')} (
+                        {formatLocaleNumber(filteredAuditLogs.length - visibleAuditRows.length, locale)})
+                      </Button>
+                    </div>
+                  )}
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="border-b border-border pb-3">
+                <h3 className="text-sm font-bold text-ink flex items-center gap-1.5">
+                  <Zap className="w-4 h-4" aria-hidden="true" />
+                  {t('অটোমেশন রান লগ', 'Automation run log')}
+                </h3>
+                <p className="text-xs text-muted mt-0.5">
+                  {t(
+                    'ড্রাই-রান ও লাইভ রুল এক্সিকিউশনের রেকর্ড — ড্রাই-রান কোনো আসল SMS পাঠায় না।',
+                    'Dry-run and live rule executions — dry-run checks do not send live SMS.'
+                  )}
+                </p>
+              </div>
+              {filteredAutomationLogs.length === 0 ? (
+                <p className="text-xs text-muted">
+                  {t('এখনও কোনো অটোমেশন রান হয়নি।', 'No automation run has been recorded yet.')}
+                </p>
+              ) : (
+                <ul className="divide-y divide-border border border-border rounded-[var(--radius-md)] bg-bg max-h-[420px] overflow-y-auto text-xs">
+                  {filteredAutomationLogs.slice(0, 60).map((log) => (
+                    <li key={log.id} className="p-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-semibold text-ink">{log.ruleNameBn}</span>
+                        <span className="text-muted"> · {log.sampleOrderNo} · {log.outcomeSummaryBn}</span>
+                      </div>
+                      <span className="flex items-center gap-2 shrink-0">
+                        <Badge status={log.mode === 'LIVE' ? 'warning' : 'neutral'}>
+                          {log.mode === 'LIVE' ? t('লাইভ', 'Live') : t('ড্রাই-রান', 'Dry-run')}
+                        </Badge>
+                        <span className="text-[11px] text-muted tabular-nums">
+                          {formatLocaleDateTime(log.createdAt, locale)}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          <div className="lg:col-span-4 flex flex-col border border-border rounded-[var(--radius-md)] bg-surface overflow-hidden min-h-[440px]">
+            <div className="flex-1 overflow-y-auto divide-y divide-border max-h-[580px]">
+              {(filter === 'all' || filter === 'preview') && (
+                filteredThreads.length > 0 ? (
+                  <>
+                    <p className="px-3 py-2 text-[10px] uppercase tracking-wide text-muted font-semibold bg-bg/30">
+                      {t('প্রিভিউ কথোপকথন', 'Conversations')} ({formatLocaleNumber(filteredThreads.length, locale)})
+                    </p>
+                    {filteredThreads.map(renderThreadRow)}
+                  </>
+                ) : (
+                  filter === 'preview' && (
+                    <EmptyState
+                      title={t('কোনো কথোপকথন পাওয়া যায়নি', 'No matching conversations')}
+                      description={t(
+                        'অর্ডার থেকে মেসেজ পাঠালে বা ফিল্টার পরিবর্তন করলে এখানে দেখা যাবে।',
+                        'Send a message from an order or adjust your filter to see threads here.'
+                      )}
+                    />
+                  )
+                )
+              )}
+
+              {isSuperAdmin && (filter === 'all' || filter === 'sim') && (filteredSim.length > 0 || filter === 'sim') && (
                 <>
                   <p className="px-3 py-2 text-[10px] uppercase tracking-wide text-muted font-semibold bg-bg/30 border-t border-border">
                     {t('Android SIM আউটবক্স', 'Gateway outbox')} ({formatLocaleNumber(filteredSim.length, locale)})
                   </p>
                   <p className="px-3 pb-2 pt-1 text-[10px] text-muted">
                     {t(
-                      'আউটবক্সে পেলোড এনক্রিপ্টেড থাকে — শুধু মেটাডেটা, অবস্থা ও সময় দেখায়।',
-                      'Outbox payloads stay encrypted — only status metadata and timestamps appear here.'
+                      'নম্বর ও মেসেজের লেখা সার্ভারে সংরক্ষণ করা হয় না — শুধু এনক্রিপ্টেড মেটাডেটা, অবস্থা ও সময় দেখায়।',
+                      'Number and message text are never stored unencrypted — only status metadata and timestamps appear here.'
                     )}
                   </p>
-                  {filteredSim.map(renderSimRow)}
-                </>
-              ) : (
-                filter === 'sim' && !outboxLoading && (
-                  <EmptyState
-                    title={t('কোনো SIM মেসেজ নেই', 'No gateway outbox entries')}
-                    description={t(
-                      'সুপার অ্যাডমিন গেটওয়ে দিয়ে পাঠালে এখানে দেখা যাবে।',
-                      'Messages dispatched through the SMS gateway will appear here.'
-                    )}
-                  />
-                )
-              )
-            )}
-
-            {isSuperAdmin && (filter === 'all' || filter === 'delivery') && (
-              filteredDelivery.length > 0 ? (
-                <>
-                  <p className="px-3 py-2 text-[10px] uppercase tracking-wide text-muted font-semibold bg-bg/30 border-t border-border">
-                    {t('গেটওয়ে ডেলিভারি লগ', 'Gateway delivery logs')} ({formatLocaleNumber(filteredDelivery.length, locale)})
-                  </p>
-                  {filteredDelivery.map(renderDeliveryRow)}
-                </>
-              ) : (
-                filter === 'delivery' && !outboxLoading && (
-                  <EmptyState
-                    title={t('কোনো ডেলিভারি লগ নেই', 'No delivery logs yet')}
-                    description={t(
-                      'লাইভ SMS বা টেস্ট SMS পাঠানোর প্রতিটি অ্যাটেম্পট এখানে রেকর্ড হবে।',
-                      'Every live or test SMS attempt with fallback traces is recorded here.'
-                    )}
-                  />
-                )
-              )
-            )}
-
-            {outboxLoading && filter !== 'preview' && (
-              <p className="p-4 text-xs text-muted inline-flex items-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                {t('লোড হচ্ছে…', 'Loading…')}
-              </p>
-            )}
-
-            {filter === 'all' &&
-              !outboxLoading &&
-              filteredThreads.length === 0 &&
-              filteredSim.length === 0 &&
-              filteredDelivery.length === 0 && (
-                <EmptyState
-                  title={t('এখনও কোনো মেসেজ লগ নেই', 'No message logs yet')}
-                  description={t(
-                    'অর্ডার থেকে সরাসরি গেটওয়ে, WhatsApp বা SMS অ্যাপে পাঠালে এখানে সংরক্ষিত হবে।',
-                    'Messages sent via gateway, WhatsApp, or SMS app will be logged here.'
+                  {filteredSim.length > 0 ? (
+                    filteredSim.map(renderSimRow)
+                  ) : (
+                    !outboxLoading && (
+                      <EmptyState
+                        title={t('কোনো SIM মেসেজ নেই', 'No gateway outbox entries')}
+                        description={t(
+                          'সুপার অ্যাডমিন গেটওয়ে দিয়ে পাঠালে এখানে দেখা যাবে।',
+                          'Messages dispatched through the SMS gateway will appear here.'
+                        )}
+                      />
+                    )
                   )}
-                />
+                </>
               )}
-          </div>
-        </div>
 
-        <div className="lg:col-span-8 flex flex-col border border-border rounded-[var(--radius-md)] overflow-hidden min-h-[440px] bg-surface">
-          {activeThread ? (
-            <>
-              <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-border bg-bg/50">
-                <MessageAvatar label={activeThread.displayName ?? activeThread.phoneLocal.slice(-3)} />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-ink truncate">
-                    {activeThread.displayName ?? activeThread.phoneLocal}
-                  </p>
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
-                    <span className="font-mono tabular-nums">{activeThread.phoneLocal}</span>
-                    <span>·</span>
-                    <span>{formatLocaleNumber(activeThread.items.length, locale)} {t('মেসেজ', 'messages')}</span>
-                    {activeThread.orderNos.slice(0, 3).map((ord) => (
-                      <span key={ord} className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-ink">
-                        {ord}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => void copyText(activeThread.phoneLocal, `phone-${activeThread.key}`, true)}
-                    className="inline-flex min-h-[38px] items-center gap-1 rounded-[var(--radius-md)] border border-border bg-surface px-2.5 text-xs font-medium text-ink hover:bg-bg"
-                    title={t('নম্বর কপি করুন', 'Copy number')}
-                  >
-                    {copiedId === `phone-${activeThread.key}` ? (
-                      <Check className="w-3.5 h-3.5 text-success" aria-hidden="true" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+              {isSuperAdmin && (filter === 'all' || filter === 'delivery') && (
+                filteredDelivery.length > 0 ? (
+                  <>
+                    <p className="px-3 py-2 text-[10px] uppercase tracking-wide text-muted font-semibold bg-bg/30 border-t border-border">
+                      {t('গেটওয়ে ডেলিভারি লগ', 'Gateway delivery logs')} ({formatLocaleNumber(filteredDelivery.length, locale)})
+                    </p>
+                    {filteredDelivery.map(renderDeliveryRow)}
+                  </>
+                ) : (
+                  filter === 'delivery' && !outboxLoading && (
+                    <EmptyState
+                      title={t('কোনো ডেলিভারি লগ নেই', 'No delivery logs yet')}
+                      description={t(
+                        'লাইভ SMS বা টেস্ট SMS পাঠানোর প্রতিটি অ্যাটেম্পট এখানে রেকর্ড হবে।',
+                        'Every live or test SMS attempt with fallback traces is recorded here.'
+                      )}
+                    />
+                  )
+                )
+              )}
+
+              {outboxLoading && filter !== 'preview' && (
+                <p className="p-4 text-xs text-muted inline-flex items-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  {t('লোড হচ্ছে…', 'Loading…')}
+                </p>
+              )}
+
+              {filter === 'all' &&
+                !outboxLoading &&
+                filteredThreads.length === 0 &&
+                filteredSim.length === 0 &&
+                filteredDelivery.length === 0 && (
+                  <EmptyState
+                    title={t('এখনও কোনো মেসেজ লগ নেই', 'No message logs yet')}
+                    description={t(
+                      'অর্ডার থেকে সরাসরি গেটওয়ে, WhatsApp বা SMS অ্যাপে পাঠালে এখানে সংরক্ষিত হবে।',
+                      'Messages sent via gateway, WhatsApp, or SMS app will be logged here.'
                     )}
-                    <span className="hidden sm:inline">{t('নম্বর', 'Copy')}</span>
-                  </button>
-                  <a
-                    href={`tel:${activeThread.phoneLocal}`}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 px-2.5 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink hover:bg-bg"
-                  >
-                    <Phone className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>{t('কল', 'Call')}</span>
-                  </a>
-                  {activeThreadLinks && (
-                    <a
-                      href={activeThreadLinks.whatsapp}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-[38px] items-center gap-1.5 px-2.5 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink hover:bg-bg"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span className="hidden sm:inline">WhatsApp</span>
-                    </a>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex-1 overflow-y-auto px-3.5 sm:px-5 py-4 max-h-[420px]">
-                <ol className="relative border-l border-border ml-1.5 space-y-3">
-                  {activeThread.items.map((item) => {
-                    const log = item.log;
-                    const badge = resolveLogBadge(log, bn);
-                    const evLabel = EVENT_LABEL_MAP[log.eventKey];
-                    const isGateway = log.channel === 'Android SIM Gateway' || log.channel === 'HTTP SMS';
-                    return (
-                      <li key={log.id} className="relative pl-5">
-                        <span
-                          className={`absolute -left-[5px] top-3.5 w-2.5 h-2.5 rounded-full border border-surface ${
-                            badge.status === 'success'
-                              ? 'bg-success'
-                              : badge.status === 'danger'
-                                ? 'bg-danger'
-                                : badge.status === 'warning'
-                                  ? 'bg-warning'
-                                  : 'bg-muted'
-                          }`}
-                          aria-hidden="true"
-                        />
-                        <div className="border border-border rounded-[var(--radius-md)] bg-bg p-3 space-y-2">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                              <span className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 font-medium text-ink">
-                                {isGateway ? (
-                                  <Smartphone className="w-3 h-3" aria-hidden="true" />
-                                ) : (
-                                  <Eye className="w-3 h-3" aria-hidden="true" />
-                                )}
-                                {log.channel}
-                              </span>
-                              {log.orderNo && (
-                                <span className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-ink">
-                                  {log.orderNo}
-                                </span>
-                              )}
-                              {evLabel && (
-                                <span className="text-[10px] text-muted">{bn ? evLabel.bn : evLabel.en}</span>
-                              )}
-                              {log.fallbackUsed && (
-                                <span className="rounded border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-[10px] font-medium text-warning">
-                                  {t('ফলব্যাক', 'Fallback')}
-                                </span>
-                              )}
-                            </div>
-                            <Badge status={badge.status}>{badge.label}</Badge>
-                          </div>
-
-                          <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-ink">
-                            {log.renderedMessage}
-                          </p>
-
-                          {log.errorReason && (
-                            <p className="flex items-start gap-1.5 rounded border border-danger/30 bg-danger/10 px-2.5 py-1.5 text-[11px] text-danger">
-                              <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
-                              <span>{log.errorReason}</span>
-                            </p>
-                          )}
-
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/60">
-                            <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted font-mono tabular-nums">
-                              <span>{formatLocaleDateTime(log.createdAt, locale)}</span>
-                              {log.providerMessageId && (
-                                <span className="truncate max-w-[180px]" title={log.providerMessageId}>
-                                  ID: {log.providerMessageId}
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => void copyText(log.renderedMessage, `msg-${log.id}`, true)}
-                                className="inline-flex min-h-[30px] items-center gap-1 rounded border border-border bg-surface px-2 text-[10px] font-medium text-ink hover:bg-bg"
-                              >
-                                {copiedId === `msg-${log.id}` ? (
-                                  <Check className="w-3 h-3 text-success" aria-hidden="true" />
-                                ) : (
-                                  <Copy className="w-3 h-3" aria-hidden="true" />
-                                )}
-                                {t('কপি', 'Copy')}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => loadIntoComposer(log)}
-                                className="inline-flex min-h-[30px] items-center gap-1 rounded border border-border bg-surface px-2 text-[10px] font-medium text-ink hover:bg-bg"
-                              >
-                                <CornerDownLeft className="w-3 h-3" aria-hidden="true" />
-                                {t('পুনরায় লিখুন', 'Use text')}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ol>
-              </div>
-            </>
-          ) : activeDeliveryItem ? (
-            <>
-              <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-bg/50">
-                <span className="w-10 h-10 shrink-0 rounded-[var(--radius-md)] border border-border bg-surface text-ink flex items-center justify-center">
-                  <Activity className="w-5 h-5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-ink font-mono truncate">
-                    {activeDeliveryItem.orderNo} · {activeDeliveryItem.recipientMasked}
-                  </p>
-                  <p className="text-[11px] text-muted">
-                    {EVENT_LABEL_MAP[activeDeliveryItem.eventKey]?.[bn ? 'bn' : 'en'] ?? activeDeliveryItem.eventKey} · {formatLocaleDateTime(activeDeliveryItem.createdAt, locale)}
-                  </p>
-                </div>
-                <Badge status={activeDeliveryItem.status === 'sent' ? 'success' : activeDeliveryItem.status === 'accepted' ? 'info' : activeDeliveryItem.status === 'unknown' ? 'warning' : 'danger'}>
-                  {activeDeliveryItem.status}
-                </Badge>
-              </div>
-              <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4 max-h-[420px]">
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-                  <div className="rounded-[var(--radius-md)] border border-border bg-bg p-2.5">
-                    <p className="text-[10px] text-muted">{t('প্রাইমারি চ্যানেল', 'Primary')}</p>
-                    <p className="font-semibold text-ink">{formatChannelName(activeDeliveryItem.primaryChannel, bn)}</p>
-                  </div>
-                  <div className="rounded-[var(--radius-md)] border border-border bg-bg p-2.5">
-                    <p className="text-[10px] text-muted">{t('ব্যবহৃত চ্যানেল', 'Used')}</p>
-                    <p className="font-semibold text-ink">{formatChannelName(activeDeliveryItem.channelUsed, bn)}</p>
-                  </div>
-                  <div className="rounded-[var(--radius-md)] border border-border bg-bg p-2.5">
-                    <p className="text-[10px] text-muted">{t('ফলব্যাক', 'Fallback')}</p>
-                    <p className="font-semibold text-ink">{activeDeliveryItem.fallbackUsed ? t('হ্যাঁ', 'Yes') : t('না', 'No')}</p>
-                  </div>
-                </div>
-
-                {activeDeliveryItem.errorEn && (
-                  <div role="alert" className="rounded-[var(--radius-md)] border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
-                    {activeDeliveryItem.errorEn}
-                  </div>
+                  />
                 )}
+            </div>
+          </div>
 
-                <div>
-                  <p className="text-[11px] font-semibold text-ink mb-2">{t('রাউটিং ও অ্যাটেম্পট ট্রেস', 'Routing & attempt trace')}</p>
-                  <ol className="space-y-2">
-                    {activeDeliveryItem.attempts.map((a, idx) => (
-                      <li key={`${a.attemptedAt}-${idx}`} className="rounded-[var(--radius-md)] border border-border bg-bg p-3 text-xs space-y-1">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-ink inline-flex items-center gap-1.5">
-                            <ArrowRight className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
-                            {formatChannelName(a.channel, bn)} ({a.role})
-                          </span>
-                          <Badge status={a.ok ? 'success' : 'danger'}>{a.ok ? 'OK' : 'Failed'}</Badge>
-                        </div>
-                        <p className="text-[10px] text-muted font-mono tabular-nums">
-                          {formatLocaleDateTime(a.attemptedAt, locale)} · {a.durationMs}ms
-                          {a.httpStatus ? ` · HTTP ${a.httpStatus}` : ''}
-                          {a.providerMessageId ? ` · ID: ${a.providerMessageId}` : ''}
-                        </p>
-                        {a.errorEn && <p className="text-[11px] text-danger">{a.errorEn}</p>}
-                      </li>
-                    ))}
+          <div className="lg:col-span-8 flex flex-col border border-border rounded-[var(--radius-md)] overflow-hidden min-h-[440px] bg-surface">
+            {activeThread ? (
+              <>
+                <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-border bg-bg/50">
+                  <MessageAvatar label={activeThread.displayName ?? activeThread.phoneLocal.slice(-3)} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-ink truncate">
+                      {activeThread.displayName ?? activeThread.phoneLocal}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
+                      <span className="font-mono tabular-nums">{activeThread.phoneLocal}</span>
+                      <span>·</span>
+                      <span>{formatLocaleNumber(activeThread.items.length, locale)} {t('মেসেজ', 'messages')}</span>
+                      {activeThread.orderNos.slice(0, 3).map((ord) => (
+                        <span key={ord} className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-ink">
+                          {ord}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void copyText(activeThread.phoneLocal, `phone-${activeThread.key}`, true)}
+                      className="inline-flex min-h-[44px] items-center gap-1 rounded-[var(--radius-md)] border border-border bg-surface px-3 text-xs font-medium text-ink hover:bg-bg cursor-pointer"
+                      title={t('নম্বর কপি করুন', 'Copy number')}
+                    >
+                      {copiedId === `phone-${activeThread.key}` ? (
+                        <Check className="w-3.5 h-3.5 text-success" aria-hidden="true" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      <span className="hidden sm:inline">{t('নম্বর', 'Copy')}</span>
+                    </button>
+                    <a
+                      href={`tel:${activeThread.phoneLocal}`}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink hover:bg-bg"
+                    >
+                      <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{t('কল', 'Call')}</span>
+                    </a>
+                    {activeThreadLinks && (
+                      <a
+                        href={activeThreadLinks.whatsapp}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[44px] items-center gap-1.5 px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink hover:bg-bg"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span className="hidden sm:inline">WhatsApp</span>
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex-1 overflow-y-auto px-3.5 sm:px-5 py-4 max-h-[420px]">
+                  <ol className="relative border-l border-border ml-1.5 space-y-3">
+                    {activeThread.items.map((item) => {
+                      const log = item.log;
+                      const badge = resolveLogBadge(log, bn);
+                      const evLabel = EVENT_LABEL_MAP[log.eventKey];
+                      const isGateway = log.channel === 'Android SIM Gateway' || log.channel === 'HTTP SMS';
+                      return (
+                        <li key={log.id} className="relative pl-5">
+                          <span
+                            className={`absolute -left-[5px] top-3.5 w-2.5 h-2.5 rounded-full border border-surface ${
+                              badge.status === 'success'
+                                ? 'bg-success'
+                                : badge.status === 'danger'
+                                  ? 'bg-danger'
+                                  : badge.status === 'warning'
+                                    ? 'bg-warning'
+                                    : 'bg-muted'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <div className="border border-border rounded-[var(--radius-md)] bg-bg p-3 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                <span className="inline-flex items-center gap-1 rounded border border-border bg-surface px-1.5 py-0.5 font-medium text-ink">
+                                  {isGateway ? (
+                                    <Smartphone className="w-3 h-3" aria-hidden="true" />
+                                  ) : (
+                                    <Eye className="w-3 h-3" aria-hidden="true" />
+                                  )}
+                                  {log.channel}
+                                </span>
+                                {log.orderNo && (
+                                  <span className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[10px] text-ink">
+                                    {log.orderNo}
+                                  </span>
+                                )}
+                                {evLabel && (
+                                  <span className="text-[10px] text-muted">{bn ? evLabel.bn : evLabel.en}</span>
+                                )}
+                                {log.fallbackUsed && (
+                                  <span className="rounded border border-warning/40 bg-warning/10 px-1.5 py-0.5 text-[10px] font-medium text-warning">
+                                    {t('ফলব্যাক', 'Fallback')}
+                                  </span>
+                                )}
+                              </div>
+                              <Badge status={badge.status}>{badge.label}</Badge>
+                            </div>
+
+                            <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-ink">
+                              {log.renderedMessage}
+                            </p>
+
+                            {log.errorReason && (
+                              <p className="flex items-start gap-1.5 rounded border border-danger/30 bg-danger/10 px-2.5 py-1.5 text-[11px] text-danger">
+                                <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
+                                <span>{log.errorReason}</span>
+                              </p>
+                            )}
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/60">
+                              <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted font-mono tabular-nums">
+                                <span>{formatLocaleDateTime(log.createdAt, locale)}</span>
+                                {log.providerMessageId && (
+                                  <span className="truncate max-w-[180px]" title={log.providerMessageId}>
+                                    ID: {log.providerMessageId}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => void copyText(log.renderedMessage, `msg-${log.id}`, true)}
+                                  className="inline-flex min-h-[44px] items-center gap-1 rounded border border-border bg-surface px-2.5 text-[11px] font-medium text-ink hover:bg-bg cursor-pointer"
+                                >
+                                  {copiedId === `msg-${log.id}` ? (
+                                    <Check className="w-3 h-3 text-success" aria-hidden="true" />
+                                  ) : (
+                                    <Copy className="w-3 h-3" aria-hidden="true" />
+                                  )}
+                                  {t('কপি', 'Copy')}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => loadIntoComposer(log)}
+                                  className="inline-flex min-h-[44px] items-center gap-1 rounded border border-border bg-surface px-2.5 text-[11px] font-medium text-ink hover:bg-bg cursor-pointer"
+                                >
+                                  <CornerDownLeft className="w-3 h-3" aria-hidden="true" />
+                                  {t('পুনরায় লিখুন', 'Use text')}
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ol>
                 </div>
-              </div>
-            </>
-          ) : activeSimItem ? (
-            <>
-              <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-bg/50">
-                <span className="w-10 h-10 shrink-0 rounded-[var(--radius-md)] border border-border bg-surface text-ink flex items-center justify-center">
-                  <Smartphone className="w-5 h-5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold text-ink">
-                    {activeSimItem.orderNo ? `${activeSimItem.orderNo} · ` : ''}Android SIM
-                  </p>
-                  <p className="text-[11px] text-muted font-mono truncate">{activeSimItem.id}</p>
-                </div>
-                <Badge status={SMS_STATUS_META[activeSimItem.status].badge}>
-                  {bn ? SMS_STATUS_META[activeSimItem.status].bn : SMS_STATUS_META[activeSimItem.status].en}
-                </Badge>
-              </div>
-              <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 max-h-[420px]">
-                {activeSimItem.status === 'unknown' && (
-                  <div role="alert" className="mb-3 rounded-[var(--radius-md)] border border-warning/40 bg-warning/10 text-ink text-[11px] px-3 py-2 flex items-start gap-2">
-                    <HelpCircle className="w-4 h-4 mt-0.5 shrink-0 text-warning" aria-hidden="true" />
-                    <span>
-                      {t(
-                        'ফলাফল অনিশ্চিত (timeout/409/5xx)। স্বয়ংক্রিয় পুনঃপ্রচেষ্টা নেই; Messaging Hub থেকে বাস্তব অবস্থা যাচাই করুন।',
-                        'Outcome unknown (timeout/409/5xx). No automatic retry; verify the real state in Messaging Hub.'
-                      )}
-                    </span>
+              </>
+            ) : activeDeliveryItem ? (
+              <>
+                <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-bg/50">
+                  <span className="w-10 h-10 shrink-0 rounded-[var(--radius-md)] border border-border bg-surface text-ink flex items-center justify-center">
+                    <Activity className="w-5 h-5" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-ink font-mono truncate">
+                      {activeDeliveryItem.orderNo} · {activeDeliveryItem.recipientMasked}
+                    </p>
+                    <p className="text-[11px] text-muted">
+                      {EVENT_LABEL_MAP[activeDeliveryItem.eventKey]?.[bn ? 'bn' : 'en'] ?? activeDeliveryItem.eventKey} · {formatLocaleDateTime(activeDeliveryItem.createdAt, locale)}
+                    </p>
                   </div>
-                )}
-                <ol className="relative border-l border-border ml-1.5 pl-5 space-y-4">
-                  {activeSimItem.history.map((entry, idx) => {
-                    const meta = SMS_STATUS_META[entry.status] ?? SMS_STATUS_META.unknown;
-                    const Icon = meta.icon;
-                    return (
-                      <li key={`${entry.at}-${idx}`} className="relative">
-                        <span className="absolute -left-[27px] top-0.5 w-5 h-5 rounded-full bg-surface border border-border flex items-center justify-center">
-                          <Icon className="w-3 h-3 text-ink" aria-hidden="true" />
-                        </span>
-                        <p className="text-xs font-semibold text-ink">{bn ? meta.bn : meta.en}</p>
-                        <p className="text-[10px] text-muted tabular-nums">
-                          {formatLocaleDateTime(entry.at, locale)}{entry.reason ? ` · ${entry.reason}` : ''}
-                        </p>
-                      </li>
-                    );
-                  })}
-                </ol>
-                <p className="mt-4 text-[10px] text-muted">
+                  <Badge status={activeDeliveryItem.status === 'sent' ? 'success' : activeDeliveryItem.status === 'accepted' ? 'info' : activeDeliveryItem.status === 'unknown' ? 'warning' : 'danger'}>
+                    {activeDeliveryItem.status}
+                  </Badge>
+                </div>
+                <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4 max-h-[420px]">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                    <div className="rounded-[var(--radius-md)] border border-border bg-bg p-2.5">
+                      <p className="text-[10px] text-muted">{t('প্রাইমারি চ্যানেল', 'Primary')}</p>
+                      <p className="font-semibold text-ink">{formatChannelName(activeDeliveryItem.primaryChannel, bn)}</p>
+                    </div>
+                    <div className="rounded-[var(--radius-md)] border border-border bg-bg p-2.5">
+                      <p className="text-[10px] text-muted">{t('ব্যবহৃত চ্যানেল', 'Used')}</p>
+                      <p className="font-semibold text-ink">{formatChannelName(activeDeliveryItem.channelUsed, bn)}</p>
+                    </div>
+                    <div className="rounded-[var(--radius-md)] border border-border bg-bg p-2.5">
+                      <p className="text-[10px] text-muted">{t('ফলব্যাক', 'Fallback')}</p>
+                      <p className="font-semibold text-ink">{activeDeliveryItem.fallbackUsed ? t('হ্যাঁ', 'Yes') : t('না', 'No')}</p>
+                    </div>
+                  </div>
+
+                  {activeDeliveryItem.errorEn && (
+                    <div role="alert" className="rounded-[var(--radius-md)] border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
+                      {activeDeliveryItem.errorEn}
+                    </div>
+                  )}
+
+                  <div>
+                    <p className="text-[11px] font-semibold text-ink mb-2">{t('রাউটিং ও অ্যাটেম্পট ট্রেস', 'Routing & attempt trace')}</p>
+                    <ol className="space-y-2">
+                      {activeDeliveryItem.attempts.map((a, idx) => (
+                        <li key={`${a.attemptedAt}-${idx}`} className="rounded-[var(--radius-md)] border border-border bg-bg p-3 text-xs space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-ink inline-flex items-center gap-1.5">
+                              <ArrowRight className="w-3.5 h-3.5 text-muted" aria-hidden="true" />
+                              {formatChannelName(a.channel, bn)} ({a.role})
+                            </span>
+                            <Badge status={a.ok ? 'success' : 'danger'}>{a.ok ? 'OK' : 'Failed'}</Badge>
+                          </div>
+                          <p className="text-[10px] text-muted font-mono tabular-nums">
+                            {formatLocaleDateTime(a.attemptedAt, locale)} · {a.durationMs}ms
+                            {a.httpStatus ? ` · HTTP ${a.httpStatus}` : ''}
+                            {a.providerMessageId ? ` · ID: ${a.providerMessageId}` : ''}
+                          </p>
+                          {a.errorEn && <p className="text-[11px] text-danger">{a.errorEn}</p>}
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                </div>
+              </>
+            ) : activeSimItem ? (
+              <>
+                <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-border bg-bg/50">
+                  <span className="w-10 h-10 shrink-0 rounded-[var(--radius-md)] border border-border bg-surface text-ink flex items-center justify-center">
+                    <Smartphone className="w-5 h-5" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-bold text-ink">
+                      {activeSimItem.orderNo ? `${activeSimItem.orderNo} · ` : ''}Android SIM
+                    </p>
+                    <p className="text-[11px] text-muted font-mono truncate">{activeSimItem.id}</p>
+                  </div>
+                  <Badge status={SMS_STATUS_META[activeSimItem.status].badge}>
+                    {bn ? SMS_STATUS_META[activeSimItem.status].bn : SMS_STATUS_META[activeSimItem.status].en}
+                  </Badge>
+                </div>
+                <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4 max-h-[420px]">
+                  {activeSimItem.status === 'unknown' && (
+                    <div role="alert" className="rounded-[var(--radius-md)] border border-warning/40 bg-warning/10 text-ink text-[11px] px-3 py-2 flex items-start gap-2">
+                      <HelpCircle className="w-4 h-4 mt-0.5 shrink-0 text-warning" aria-hidden="true" />
+                      <span>
+                        {t(
+                          'ফলাফল অনিশ্চিত (timeout/409/5xx)। স্বয়ংক্রিয় পুনঃপ্রচেষ্টা নেই; নিচের "অবস্থা যাচাই" দিয়ে বাস্তব অবস্থা দেখুন।',
+                          'Outcome unknown (timeout/409/5xx). No automatic retry; use "Check status" below.'
+                        )}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Queue / Outbox actions moved cleanly from SMS Setup */}
+                  <div className="flex flex-wrap gap-2">
+                    {['accepted', 'sent', 'unknown', 'dispatching'].includes(activeSimItem.status) &&
+                      activeSimItem.channelUsed !== 'http_provider' && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={outboxLoading || !gateway?.configured}
+                          onClick={() => void handleSimItemAction('status', activeSimItem.id)}
+                        >
+                          {t('অবস্থা যাচাই', 'Check status')}
+                        </Button>
+                      )}
+                    {activeSimItem.status === 'queued' && (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="primary"
+                          disabled={outboxLoading || !gatewayReady}
+                          onClick={() => void handleSimItemAction('dispatch', activeSimItem.id)}
+                        >
+                          {t('এখন পাঠান', 'Dispatch now')}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={outboxLoading}
+                          onClick={() => void handleSimItemAction('cancel', activeSimItem.id)}
+                        >
+                          {t('বাতিল', 'Cancel')}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+
+                  <ol className="relative border-l border-border ml-1.5 pl-5 space-y-4">
+                    {activeSimItem.history.map((entry, idx) => {
+                      const meta = SMS_STATUS_META[entry.status] ?? SMS_STATUS_META.unknown;
+                      const Icon = meta.icon;
+                      return (
+                        <li key={`${entry.at}-${idx}`} className="relative">
+                          <span className="absolute -left-[27px] top-0.5 w-5 h-5 rounded-full bg-surface border border-border flex items-center justify-center">
+                            <Icon className="w-3 h-3 text-ink" aria-hidden="true" />
+                          </span>
+                          <p className="text-xs font-semibold text-ink">{bn ? meta.bn : meta.en}</p>
+                          <p className="text-[10px] text-muted tabular-nums">
+                            {formatLocaleDateTime(entry.at, locale)}{entry.reason ? ` · ${entry.reason}` : ''}
+                          </p>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                  <p className="text-[10px] text-muted">
+                    {t(
+                      'নিরাপত্তা নোট: আউটবক্স পেলোড এনক্রিপ্টেড থাকে; নম্বর ও মেসেজের লেখা সার্ভারে সংরক্ষণ করা হয় না।',
+                      'Security note: raw outbox payloads stay encrypted at rest and unencrypted texts are never exposed.'
+                    )}
+                  </p>
+                </div>
+              </>
+            ) : (
+              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+                <Inbox className="w-10 h-10 text-muted mb-3" aria-hidden="true" />
+                <p className="text-sm font-semibold text-ink">{t('কথোপকথন বা লগ বেছে নিন', 'Pick a conversation or log')}</p>
+                <p className="text-[11px] text-muted mt-1 max-w-xs">
                   {t(
-                    'নিরাপত্তা নোট: আউটবক্স পেলোড এনক্রিপ্টেড থাকে; নম্বরভিত্তিক রেডাক্টেড হিস্টোরি বামের "প্রিভিউ কথোপকথন" থ্রেডে দেখা যায়।',
-                    'Security note: raw outbox payloads stay encrypted at rest; redacted conversation history appears in the Threads list.'
+                    'বাম পাশের তালিকা থেকে নম্বর থ্রেড, আউটবক্স বা ডেলিভারি লগ সিলেক্ট করুন।',
+                    'Select a phone thread, gateway outbox entry, or delivery trace from the list.'
                   )}
                 </p>
               </div>
-            </>
-          ) : (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-              <Inbox className="w-10 h-10 text-muted mb-3" aria-hidden="true" />
-              <p className="text-sm font-semibold text-ink">{t('কথোপকথন বা লগ বেছে নিন', 'Pick a conversation or log')}</p>
-              <p className="text-[11px] text-muted mt-1 max-w-xs">
-                {t(
-                  'বাম পাশের তালিকা থেকে নম্বর থ্রেড, আউটবক্স বা ডেলিভারি লগ সিলেক্ট করুন।',
-                  'Select a phone thread, gateway outbox entry, or delivery trace from the list.'
-                )}
-              </p>
-            </div>
-          )}
-
-          <div className="border-t border-border bg-bg/40 px-3.5 sm:px-4 py-3 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label htmlFor="history-compose-phone" className="text-[11px] font-semibold text-ink">
-                {t('নতুন মেসেজ পাঠান', 'Compose & send message')}
-              </label>
-              <span className="text-[10px] text-muted font-mono tabular-nums">
-                {formatLocaleNumber(draft.length, locale)}/1200 · {formatLocaleNumber(smsMeta.segments, locale)} {t('পর্ব', 'SMS')} ({smsMeta.encoding})
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-[155px_140px_1fr] gap-2">
-              <input
-                id="history-compose-phone"
-                type="tel"
-                inputMode="numeric"
-                value={composePhone}
-                onChange={(e) => changePhone(e.target.value)}
-                placeholder="01XXXXXXXXX"
-                className="min-h-[44px] px-3 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-sm text-ink font-mono tabular-nums focus:outline-none focus:border-ink"
-              />
-              <input
-                id="history-compose-order"
-                type="text"
-                value={composeOrderNo}
-                onChange={(e) => setComposeOrderNo(e.target.value)}
-                maxLength={64}
-                placeholder={t('অর্ডার নং (ঐচ্ছিক)', 'Order no (opt.)')}
-                className="min-h-[44px] px-3 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-sm text-ink font-mono focus:outline-none focus:border-ink"
-              />
-              <label className="sr-only" htmlFor="history-composer">{t('মেসেজ লিখুন', 'Type a message')}</label>
-              <textarea
-                id="history-composer"
-                value={draft}
-                onChange={(e) => changeDraft(e.target.value)}
-                rows={2}
-                maxLength={1200}
-                placeholder={t('মেসেজ লিখুন…', 'Type a message…')}
-                className="min-h-[44px] px-3 py-2.5 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-sm text-ink focus:outline-none focus:border-ink resize-y"
-              />
-            </div>
-
-            {isSuperAdmin && (
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-medium text-ink" htmlFor="history-consent-evidence">
-                  {t('SIM মেসেজের জন্য প্রাপকের সম্মতির উৎস', 'Recipient consent source for SIM sending')}
-                  <input
-                    id="history-consent-evidence"
-                    type="text"
-                    value={consentEvidence}
-                    maxLength={300}
-                    onChange={(event) => {
-                      if (!outcomeUnknown) requestKey.current = null;
-                      setConsentEvidence(event.target.value);
-                      setConfirmSend(false);
-                    }}
-                    placeholder={t('যেমন: অর্ডার ফর্মে সম্মতি', 'For example: consent recorded on order form')}
-                    className="mt-1 w-full min-h-[44px] px-3 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-sm text-ink focus:outline-none focus:border-ink"
-                  />
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {quickConsentPresets.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => {
-                        if (!outcomeUnknown) requestKey.current = null;
-                        setConsentEvidence(preset);
-                        setConfirmSend(false);
-                      }}
-                      className="min-h-[30px] rounded border border-border bg-surface px-2 text-[10px] text-muted hover:border-ink hover:text-ink"
-                    >
-                      {preset}
-                    </button>
-                  ))}
-                </div>
-              </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[10px] text-muted max-w-md">{composerStatus}</p>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <a
-                  href={appLinks?.whatsapp}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-disabled={!appLinks}
-                  onClick={(event) => {
-                    if (!appLinks) { event.preventDefault(); return; }
-                    logComposerHandoff('wa_me');
-                  }}
-                  className={`inline-flex min-h-[44px] items-center gap-2 px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink ${!appLinks ? 'opacity-50 cursor-not-allowed' : 'hover:bg-bg'}`}
-                >
-                  <MessageSquare className="w-4 h-4" aria-hidden="true" />
-                  WhatsApp
-                </a>
-                <a
-                  href={appLinks?.sms}
-                  aria-disabled={!appLinks}
-                  onClick={(event) => {
-                    if (!appLinks) { event.preventDefault(); return; }
-                    logComposerHandoff('sms_app');
-                  }}
-                  className={`inline-flex min-h-[44px] items-center gap-2 px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink ${!appLinks ? 'opacity-50 cursor-not-allowed' : 'hover:bg-bg'}`}
-                >
-                  <Smartphone className="w-4 h-4" aria-hidden="true" />
-                  {t('SMS অ্যাপ', 'SMS app')}
-                </a>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    void copyText(draft, 'draft-copy');
-                    logComposerHandoff('copy_clipboard');
-                  }}
-                >
-                  {copiedId === 'draft-copy' ? <Check className="w-4 h-4 text-success" aria-hidden="true" /> : <Copy className="w-4 h-4" aria-hidden="true" />}
-                  {copiedId === 'draft-copy' ? t('কপি হয়েছে', 'Copied') : t('কপি', 'Copy')}
-                </Button>
-                {outcomeUnknown && (
-                  <Button type="button" size="sm" variant="outline" onClick={() => void handleRefreshAll()}>
-                    {t('আউটবক্স যাচাই করুন', 'Check outbox')}
-                  </Button>
-                )}
-                {outcomeUnknown && (
-                  <Button type="button" size="sm" variant="outline" onClick={acknowledgeUnknown}>
-                    {t('যাচাই শেষে নতুন বার্তা শুরু', 'Start new message after verification')}
-                  </Button>
-                )}
-                {isSuperAdmin ? (
+            {/* Unified Composer */}
+            <div className="border-t border-border bg-bg/40 px-3.5 sm:px-4 py-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="history-compose-phone" className="text-[11px] font-semibold text-ink">
+                  {t('নতুন মেসেজ পাঠান', 'Compose & send message')}
+                </label>
+                <span className="text-[10px] text-muted font-mono tabular-nums">
+                  {formatLocaleNumber(draft.length, locale)}/1200 · {formatLocaleNumber(smsMeta.segments, locale)} {t('পর্ব', 'SMS')} ({smsMeta.encoding})
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-[155px_140px_1fr] gap-2">
+                <input
+                  id="history-compose-phone"
+                  type="tel"
+                  inputMode="numeric"
+                  value={composePhone}
+                  onChange={(e) => changePhone(e.target.value)}
+                  placeholder="01XXXXXXXXX"
+                  className="min-h-[44px] px-3 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-sm text-ink font-mono tabular-nums focus:outline-none focus:border-ink"
+                />
+                <input
+                  id="history-compose-order"
+                  type="text"
+                  value={composeOrderNo}
+                  onChange={(e) => setComposeOrderNo(e.target.value)}
+                  maxLength={64}
+                  placeholder={t('অর্ডার নং (ঐচ্ছিক)', 'Order no (opt.)')}
+                  className="min-h-[44px] px-3 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-sm text-ink font-mono focus:outline-none focus:border-ink"
+                />
+                <label className="sr-only" htmlFor="history-composer">{t('মেসেজ লিখুন', 'Type a message')}</label>
+                <textarea
+                  id="history-composer"
+                  value={draft}
+                  onChange={(e) => changeDraft(e.target.value)}
+                  rows={2}
+                  maxLength={1200}
+                  placeholder={t('মেসেজ লিখুন…', 'Type a message…')}
+                  className="min-h-[44px] px-3 py-2.5 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-sm text-ink focus:outline-none focus:border-ink resize-y"
+                />
+              </div>
+
+              {isSuperAdmin && (
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-medium text-ink" htmlFor="history-consent-evidence">
+                    {t('SIM মেসেজের জন্য প্রাপকের সম্মতির উৎস (অর্ডার দিলে অটো-পূরণ হয়)', 'Recipient consent source for SIM sending (auto-filled for orders)')}
+                    <input
+                      id="history-consent-evidence"
+                      type="text"
+                      value={consentEvidence}
+                      maxLength={300}
+                      onChange={(event) => {
+                        if (!outcomeUnknown) requestKey.current = null;
+                        setConsentEvidence(event.target.value);
+                        setConfirmSend(false);
+                      }}
+                      placeholder={t('যেমন: অর্ডার ফর্মে সম্মতি', 'For example: consent recorded on order form')}
+                      className="mt-1 w-full min-h-[44px] px-3 rounded-[var(--radius-md)] border border-border bg-surface text-base md:text-sm text-ink focus:outline-none focus:border-ink"
+                    />
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {quickConsentPresets.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => {
+                          if (!outcomeUnknown) requestKey.current = null;
+                          setConsentEvidence(preset);
+                          setConfirmSend(false);
+                        }}
+                        className="min-h-[44px] rounded border border-border bg-surface px-2.5 text-[11px] text-muted hover:border-ink hover:text-ink cursor-pointer"
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-muted max-w-md">{composerStatus}</p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <a
+                    href={appLinks?.whatsapp}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-disabled={!appLinks}
+                    onClick={(event) => {
+                      if (!appLinks) { event.preventDefault(); return; }
+                      logComposerHandoff('wa_me');
+                    }}
+                    className={`inline-flex min-h-[44px] items-center gap-2 px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink ${!appLinks ? 'opacity-50 cursor-not-allowed' : 'hover:bg-bg'}`}
+                  >
+                    <MessageSquare className="w-4 h-4" aria-hidden="true" />
+                    WhatsApp
+                  </a>
+                  <a
+                    href={appLinks?.sms}
+                    aria-disabled={!appLinks}
+                    onClick={(event) => {
+                      if (!appLinks) { event.preventDefault(); return; }
+                      logComposerHandoff('sms_app');
+                    }}
+                    className={`inline-flex min-h-[44px] items-center gap-2 px-3 rounded-[var(--radius-md)] border border-border bg-surface text-xs font-medium text-ink ${!appLinks ? 'opacity-50 cursor-not-allowed' : 'hover:bg-bg'}`}
+                  >
+                    <Smartphone className="w-4 h-4" aria-hidden="true" />
+                    {t('SMS অ্যাপ', 'SMS app')}
+                  </a>
                   <Button
                     type="button"
                     size="sm"
-                    variant="primary"
-                    onClick={() => setConfirmSend(true)}
-                    isLoading={sendBusy}
-                    disabled={sendBusy || outcomeUnknown || !appLinks || !gatewayReady || consentEvidence.trim().length < 5}
-                    aria-label={t('SIM দিয়ে পাঠান (Android)', 'Send via SIM (Android)')}
+                    variant="outline"
+                    onClick={() => {
+                      void copyText(draft, 'draft-copy');
+                      logComposerHandoff('copy_clipboard');
+                    }}
                   >
-                    {!sendBusy && <Send className="w-4 h-4" aria-hidden="true" />}
-                    {t('SIM দিয়ে পাঠান', 'Send via SIM')}
+                    {copiedId === 'draft-copy' ? <Check className="w-4 h-4 text-success" aria-hidden="true" /> : <Copy className="w-4 h-4" aria-hidden="true" />}
+                    {copiedId === 'draft-copy' ? t('কপি হয়েছে', 'Copied') : t('কপি', 'Copy')}
                   </Button>
-                ) : (
-                  <span className="text-[10px] text-muted">{t('মেসেজ পাঠানো শুধু Super Admin করতে পারেন।', 'Sending is Super Admin only.')}</span>
-                )}
-              </div>
-            </div>
-
-            {confirmSend && (
-              <div role="group" aria-label={t('SIM পাঠানোর নিশ্চয়তা', 'Confirm SIM send')} className="rounded-[var(--radius-md)] border border-warning bg-surface p-3 space-y-2 text-xs text-ink">
-                <p>{t(`এই বার্তাটি ${composeTarget.local} নম্বরে গেটওয়ে দিয়ে পাঠাবেন?`, `Send this message to ${composeTarget.local} via the gateway?`)}</p>
-                <p className="whitespace-pre-wrap break-words max-h-24 overflow-y-auto rounded bg-bg p-2 border border-border">{draft.trim()}</p>
-                <p className="text-muted">
-                  {t('সম্মতির উৎস:', 'Consent source:')} <span className="text-ink">{consentEvidence.trim()}</span>
-                  {composeOrderNo.trim() ? ` · ${t('অর্ডার:', 'Order:')} ${composeOrderNo.trim()}` : ''}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" size="sm" variant="outline" onClick={() => setConfirmSend(false)}>
-                    {t('বাতিল', 'Cancel')}
-                  </Button>
-                  <Button type="button" size="sm" variant="primary" disabled={sendBusy} onClick={() => void handleSend()}>
-                    {t('পাঠানোর চেষ্টা নিশ্চিত করুন', 'Confirm send attempt')}
-                  </Button>
+                  {outcomeUnknown && (
+                    <Button type="button" size="sm" variant="outline" onClick={() => void handleRefreshAll()}>
+                      {t('আউটবক্স যাচাই করুন', 'Check outbox')}
+                    </Button>
+                  )}
+                  {outcomeUnknown && (
+                    <Button type="button" size="sm" variant="outline" onClick={acknowledgeUnknown}>
+                      {t('যাচাই শেষে নতুন বার্তা শুরু', 'Start new message after verification')}
+                    </Button>
+                  )}
+                  {isSuperAdmin ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="primary"
+                      onClick={() => setConfirmSend(true)}
+                      isLoading={sendBusy}
+                      disabled={sendBusy || outcomeUnknown || !appLinks || !gatewayReady || consentEvidence.trim().length < 5}
+                      aria-label={t('SIM দিয়ে পাঠান (Android)', 'Send via SIM (Android)')}
+                    >
+                      {!sendBusy && <Send className="w-4 h-4" aria-hidden="true" />}
+                      {t('SIM দিয়ে পাঠান', 'Send via SIM')}
+                    </Button>
+                  ) : (
+                    <span className="text-[10px] text-muted">{t('মেসেজ পাঠানো শুধু Super Admin করতে পারেন।', 'Sending is Super Admin only.')}</span>
+                  )}
                 </div>
               </div>
-            )}
 
-            {isIos && (
-              <p className="text-[11px] text-muted">
-                {t(
-                  'iPhone-এ SMS অ্যাপ লেখাটি স্বয়ংক্রিয়ভাবে নিতে পারে না। আগে কপি করুন, তারপর SMS অ্যাপে পেস্ট করে পাঠান।',
-                  'On iPhone, the SMS app cannot prefill the message. Copy it first, then paste and send in Messages.'
-                )}
-              </p>
-            )}
+              {confirmSend && (
+                <div role="group" aria-label={t('SIM পাঠানোর নিশ্চয়তা', 'Confirm SIM send')} className="rounded-[var(--radius-md)] border border-warning bg-surface p-3 space-y-2 text-xs text-ink">
+                  <p>{t(`এই বার্তাটি ${composeTarget.local} নম্বরে গেটওয়ে দিয়ে পাঠাবেন?`, `Send this message to ${composeTarget.local} via the gateway?`)}</p>
+                  <p className="whitespace-pre-wrap break-words max-h-24 overflow-y-auto rounded bg-bg p-2 border border-border">{draft.trim()}</p>
+                  <p className="text-muted">
+                    {t('সম্মতির উৎস:', 'Consent source:')} <span className="text-ink">{consentEvidence.trim()}</span>
+                    {composeOrderNo.trim() ? ` · ${t('অর্ডার:', 'Order:')} ${composeOrderNo.trim()}` : ''}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" size="sm" variant="outline" onClick={() => setConfirmSend(false)}>
+                      {t('বাতিল', 'Cancel')}
+                    </Button>
+                    <Button type="button" size="sm" variant="primary" disabled={sendBusy} onClick={() => void handleSend()}>
+                      {t('পাঠানোর চেষ্টা নিশ্চিত করুন', 'Confirm send attempt')}
+                    </Button>
+                  </div>
+                </div>
+              )}
 
-            {sendNotice && (
-              <p role="status" className={`text-[11px] font-medium ${sendNotice.tone === 'success' ? 'text-success' : 'text-danger'}`}>
-                {sendNotice.text}
-              </p>
-            )}
+              {isIos && (
+                <p className="text-[11px] text-muted">
+                  {t(
+                    'iPhone-এ SMS অ্যাপ লেখাটি স্বয়ংক্রিয়ভাবে নিতে পারে না। আগে কপি করুন, তারপর SMS অ্যাপে পেস্ট করে পাঠান।',
+                    'On iPhone, the SMS app cannot prefill the message. Copy it first, then paste and send in Messages.'
+                  )}
+                </p>
+              )}
+
+              {sendNotice && (
+                <p role="status" className={`text-xs font-medium ${sendNotice.tone === 'success' ? 'text-success' : 'text-danger'}`}>
+                  {sendNotice.text}
+                </p>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {!isSuperAdmin && (
         <p className="text-[10px] text-muted">

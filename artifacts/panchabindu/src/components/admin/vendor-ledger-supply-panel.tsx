@@ -760,7 +760,5 @@ export function VendorLedgerSupplyPanel({
   );
 }
 
-export default VendorLedgerSupplyPanel;
-
 /** Re-exported so the hub can type its rows without importing the summary module twice. */
 export type { VendorMoneyRow };

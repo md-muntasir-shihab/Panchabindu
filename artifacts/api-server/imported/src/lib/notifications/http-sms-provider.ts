@@ -1,13 +1,17 @@
-// Server-only Third-Party HTTP SMS Provider adapter (e.g., BulkSMSBD, GreenWeb, TextBee, or any HTTPS SMS API).
+// Server-only Third-Party HTTP SMS Provider adapter (e.g., BulkSMSBD, GreenWeb, or any HTTPS SMS API).
 // Enforces HTTPS and blocks private/loopback/metadata IP targets (including IPv4-mapped IPv6 and DNS rebinding) outside test mode.
 // Secrets are decrypted only on the server and never returned or logged.
 
 import { isIP } from 'node:net';
 import { isPublicAddress, resolvePublicAddress } from '../pdf/safe-media';
+import {
+  isAndroidSmsGateMobilePath,
+  isAndroidSmsGateUrl,
+  normalizeBdPhoneToE164,
+} from './android-sms-gateway';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 64 * 1024;
-const PHONE_E164_BD = /^\+8801[3-9]\d{8}$/;
 
 export type HttpSmsMethod = 'POST_JSON' | 'POST_FORM' | 'GET_QUERY';
 export type HttpSmsAuthMode = 'bearer' | 'header_x_api_key' | 'body_param' | 'query_param';
@@ -87,6 +91,13 @@ export function validateHttpSmsEndpointUrl(rawUrl: string): { ok: true; url: URL
   }
   if (parsed.username || parsed.password) {
     return { ok: false, errorEn: 'Do not embed credentials directly in the SMS endpoint URL.' };
+  }
+  if (isAndroidSmsGateUrl(parsed.toString()) || isAndroidSmsGateMobilePath(parsed.toString())) {
+    return {
+      ok: false,
+      errorEn:
+        'api.sms-gate.app belongs in Phone SMS Gateway (Basic Auth), not Third-Party HTTP SMS Provider. Do not use /mobile/v1.',
+    };
   }
   if (!isLocalTestHost && isBlockedHostname(parsed.hostname)) {
     return { ok: false, errorEn: 'SMS provider endpoint cannot target private or loopback network addresses.' };
@@ -189,9 +200,9 @@ export async function sendHttpProviderSms(
     }
   }
 
-  const phone = input.phone.trim();
+  const phone = normalizeBdPhoneToE164(input.phone);
   const text = input.text.trim();
-  if (!PHONE_E164_BD.test(phone)) return { ok: false, errorEn: 'Invalid BD recipient phone number (+8801XXXXXXXXX required).' };
+  if (!phone) return { ok: false, errorEn: 'Invalid BD recipient phone number (01XXXXXXXXX or +8801XXXXXXXXX required).' };
   if (!text || text.length > 1200) return { ok: false, errorEn: 'SMS text must be between 1 and 1200 characters.' };
 
   const apiKey = input.apiKey?.trim() ?? '';

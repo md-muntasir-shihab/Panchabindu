@@ -6,12 +6,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 (globalThis as unknown as { React: typeof React }).React = React;
 
 /**
- * Messaging Hub → লগস (Logs) tab.
+ * Messaging Hub → unified মেসেজ ও লগস (Messages & Logs) audit & automation views.
  *
- * The history tab answers "which number got which message, when"; this tab is the
- * audit trail beside it: one dispatch row per log (number, order, channel, message,
- * status, time), the Android SIM lifecycle (Super Admin only) and automation runs.
- * Nothing in it may claim delivery — a preview log is not proof of sending.
+ * Tests Dispatch Audit, Super-Admin SIM Outbox privacy guarantees, Automation Runs,
+ * and ensures legacy `initialSubTab="logs"` routes cleanly into the unified Audit view.
  */
 
 const inquiry = {
@@ -79,7 +77,7 @@ const automationLogs = [
   },
 ];
 
-async function renderPanel(props: Record<string, unknown> = {}) {
+async function renderAudit(props: Record<string, unknown> = {}) {
   const { MessageLogsPanel } = await import('@/components/admin/message-logs-panel');
   return renderToStaticMarkup(
     React.createElement(MessageLogsPanel as never, {
@@ -93,9 +91,23 @@ async function renderPanel(props: Record<string, unknown> = {}) {
   );
 }
 
-test('every dispatch log row carries the number, message and timestamp', async () => {
-  const html = await renderPanel();
-  assert.match(html, /01712345678/); // stored 880... form is normalized to the local number
+async function renderUnified(props: Record<string, unknown> = {}) {
+  const { MessageHistoryPanel } = await import('@/components/admin/message-history-panel');
+  return renderToStaticMarkup(
+    React.createElement(MessageHistoryPanel as never, {
+      locale: 'bn',
+      isSuperAdmin: false,
+      messageLogs,
+      inquiries: [inquiry],
+      automationLogs,
+      ...props,
+    })
+  );
+}
+
+test('every dispatch log row carries the normalized number, message, status and counterpart name', async () => {
+  const html = await renderAudit();
+  assert.match(html, /01712345678/);
   assert.doesNotMatch(html, /8801712345678/);
   assert.match(html, /ORD-1001/);
   assert.match(html, /ORD-1002/);
@@ -104,57 +116,66 @@ test('every dispatch log row carries the number, message and timestamp', async (
   assert.match(html, /প্রিভিউ \(পাঠানো হয়নি\)/);
   assert.match(html, /পুরোনো রেকর্ড: পাঠানো/);
   assert.match(html, /সংযোগ নেই/);
-  // The counterpart name is resolved from the customer inbox.
   assert.match(html, /রহিম উদ্দিন/);
 });
 
-test('the audit tab never claims a preview is proof of delivery', async () => {
-  const html = await renderPanel();
+test('the audit view never claims a preview is proof of delivery', async () => {
+  const html = await renderAudit();
   assert.match(html, /গ্রহণ মানে ডেলিভারি নয়/);
   assert.match(html, /প্রিভিউ লগ পাঠানোর প্রমাণ নয়/);
 });
 
-test('an empty log store renders a designed empty state', async () => {
-  const html = await renderPanel({ messageLogs: [], automationLogs: [] });
-  assert.match(html, /এখনও কোনো ডিসপ্যাচ লগ নেই/);
-  assert.match(html, /এখনও কোনো অটোমেশন রান হয়নি/);
+test('empty dispatch and automation log views render clean empty states', async () => {
+  const emptyAudit = await renderAudit({ messageLogs: [], automationLogs: [] });
+  assert.match(emptyAudit, /এখনও কোনো ডিসপ্যাচ লগ নেই/);
+
+  const emptyAuto = await renderUnified({
+    messageLogs: [],
+    automationLogs: [],
+    initialViewFilter: 'automation',
+  });
+  assert.match(emptyAuto, /এখনও কোনো অটোমেশন রান হয়নি/);
 });
 
-test('the Android SIM lifecycle audit is Super Admin only', async () => {
-  const staff = await renderPanel({ isSuperAdmin: false });
-  assert.doesNotMatch(staff, /Android SIM ডিসপ্যাচ অডিট/);
+test('the Android SIM outbox privacy section is Super Admin only', async () => {
+  const staff = await renderUnified({ isSuperAdmin: false, initialViewFilter: 'sim' });
+  assert.doesNotMatch(staff, /<span>SIM আউটবক্স<\/span>/);
+  assert.doesNotMatch(staff, /নম্বর ও মেসেজের লেখা সার্ভারে সংরক্ষণ করা হয় না/);
 
-  const admin = await renderPanel({ isSuperAdmin: true });
-  assert.match(admin, /Android SIM ডিসপ্যাচ অডিট/);
-  // Phone/text are never persisted for SIM sends; the UI must say so instead of faking a number.
+  const admin = await renderUnified({ isSuperAdmin: true, initialViewFilter: 'sim' });
+  assert.match(admin, /<span>SIM আউটবক্স<\/span>/);
+  assert.match(admin, /Android SIM আউটবক্স/);
   assert.match(admin, /নম্বর ও মেসেজের লেখা সার্ভারে সংরক্ষণ করা হয় না/);
 });
 
-test('automation runs are listed with their mode and never imply live sending', async () => {
-  const html = await renderPanel();
+test('automation runs view lists mode without implying live sending', async () => {
+  const html = await renderUnified({ initialViewFilter: 'automation' });
   assert.match(html, /অটোমেশন রান লগ/);
   assert.match(html, /অর্ডার কনফার্ম রিমাইন্ডার/);
   assert.match(html, /ড্রাই-রান/);
 });
 
-test('the messaging hub exposes History and Logs as separate tabs', async () => {
+test('the messaging hub merges History and Logs into Messages & Logs and adds Setup for Super Admin', async () => {
   const { MessagingHubPanel } = await import('@/components/admin/messaging-hub-panel');
   const html = renderToStaticMarkup(
     React.createElement(MessagingHubPanel as never, {
       locale: 'bn',
       isSuperAdmin: true,
+      initialSubTab: 'logs',
       inquiries: [],
       users: [],
       vendors: [],
       availableOrderNos: [],
       messageTemplates: [],
-      messageLogs: [],
+      messageLogs,
       automationKillSwitchActive: false,
       automationRules: [],
-      automationLogs: [],
+      automationLogs,
       onRefreshWorkspace: async () => undefined,
     })
   );
-  assert.match(html, /মেসেজ হিস্টোরি/);
-  assert.match(html, /লগস/);
+  assert.match(html, /মেসেজ ও লগস/);
+  assert.match(html, /SMS সেটআপ/);
+  // Legacy initialSubTab='logs' deep links land on the Dispatch Audit view cleanly
+  assert.match(html, /মেসেজ ডিসপ্যাচ লগ/);
 });

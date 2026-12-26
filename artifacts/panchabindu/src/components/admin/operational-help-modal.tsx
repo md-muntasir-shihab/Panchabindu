@@ -15,7 +15,7 @@ interface OperationalHelpGuideItem {
   rulesEn: string[];
 }
 
-export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideItem> = {
+const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideItem> = {
   executive: {
     titleBn: 'ব্যবসায়িক বিশ্লেষণ', titleEn: 'Executive intelligence',
     purposeBn: 'ব্যবসার সূচক, দৈনিক ব্রিফিং ও অমিল একসাথে দেখুন।', purposeEn: 'Review business indicators, the daily briefing, and reconciliation evidence in one place.',
@@ -377,12 +377,12 @@ export const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideIte
     workflowBn: [
       '১. ব্র্যান্ডের নাম, হেল্পলাইন ফোন নম্বর এবং ফ্রি ডেলিভারি সীমা পরিবর্তন করুন।',
       '২. সাইট আপগ্রেডের সময় মেইনটেন্যান্স মোড সুইচে ক্লিক করে অ্যাপ সুরক্ষিত করুন।',
-      '৩. কুরিয়ার এপিআই কি ও সিক্রেট টোকেন মাস্কড ভল্টে এনক্রিপ্ট করে সংরক্ষণ করুন।',
+      '৩. ইমেইল, WhatsApp Cloud ও Google Sheets কী মাস্কড ভল্টে সংরক্ষণ করুন। কুরিয়ার API কী শুধু Courier Profiles-এ থাকে।',
     ],
     workflowEn: [
       '1. Update brand name, support phone line, and free delivery thresholds.',
       '2. Toggle maintenance mode during core system updates or database migrations.',
-      '3. Save encrypted API keys (Steadfast, Pathao, bKash) into masked credentials vault.',
+      '3. Save email, WhatsApp Cloud, and Google Sheets secrets in the masked vault. Courier API keys live solely in Courier Profiles.',
     ],
     rulesBn: [
       '• এপিআই সিক্রেট কখনো ব্রাউজার বান্ডেল বা ক্লায়েন্ট রেসপন্সে প্রকাশ করা যাবে না।',
