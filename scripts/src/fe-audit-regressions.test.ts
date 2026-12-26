@@ -294,10 +294,10 @@ test('REG-018: Admin courier & payout Taka parsers use exact integer-poisha math
 
 test('REG-075: Courier360AndRatesPanel allows non-super_admin staff to access Bulk CSV while gating financial tabs', () => {
   const src = readSrc('artifacts/panchabindu/src/components/admin/courier-and-escrow-panel.tsx');
-  assert.match(src, /isSuperAdmin \? 'overview' : 'bulk_csv'/);
-  assert.match(src, /const effectiveSubTab = isSuperAdmin \? subTab : 'bulk_csv'/);
-  assert.match(src, /\{isSuperAdmin && effectiveSubTab === 'overview' &&/);
-  assert.match(src, /\{effectiveSubTab === 'district_rates' && isSuperAdmin &&/);
+  assert.match(src, /isSuperAdmin \? 'overview' : 'bulk_export'/);
+  assert.match(src, /const effectiveTab: CourierCenterTab = isSuperAdmin \? activeTab : 'bulk_export'/);
+  assert.match(src, /\{isSuperAdmin && effectiveTab === 'overview' &&/);
+  assert.match(src, /\{isSuperAdmin && effectiveTab === 'district_rates' &&/);
 });
 
 test('REG-078: calculateCartFreeDeliveryProgress treats freeDeliveryThresholdPoisha <= 0 as disabled (matching money.ts)', () => {

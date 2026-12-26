@@ -12,7 +12,7 @@ process.env.PANCHABINDU_ENABLE_SANDBOX_AUTH = '1';
 process.env.CREDENTIALS_ENCRYPTION_KEY = 'test-credentials-encryption-key-32-chars-min';
 const { readErpState, writeErpState } = await import('../db/repository');
 const { getActorSecurityContext } = await import('./phase4a-service');
-const { upsertManualCourierParcel, recordManualCourierRemittance, readPhase4BStore, isOrderRemittanceFullyReconciled } = await import('./phase4b-service');
+const { upsertManualCourierParcel, recordManualCourierRemittance, readPhase4BStore, writePhase4BStore, syncLinkedOrderVendorEscrow, isOrderRemittanceFullyReconciled } = await import('./phase4b-service');
 
 test('partial and later payment reconcile without duplicate ledger or premature settled status', () => {
   const ctx = getActorSecurityContext('usr-super-admin')!;
@@ -105,4 +105,42 @@ test('a remittance must not replace a refunded payment status or create escrow',
   assert.equal(result.success, true, result.errorBn);
   assert.equal(readErpState().orders.find((row) => row.orderNo === order.orderNo)!.paymentStatus, 'refunded');
   assert.equal(readPhase4BStore().vendorLedger.length, count);
+});
+
+test('vendor-borne discount reduces vendor escrow proportionally and matured earnings stay distinct from paid', () => {
+  const ctx = getActorSecurityContext('usr-super-admin')!;
+  const state = readErpState();
+  const order = state.orders[2] ?? state.orders[0]!;
+  const lines = state.orderLines.filter((l) => l.orderId === order.id);
+  assert.ok(lines.length > 0, 'fixture order must have at least one line');
+  const grossPayable = lines.reduce((sum, l) => sum + l.snapSupplierPayablePoisha * l.quantity, 0);
+  const vendorDiscount = Math.min(2000, Math.floor(grossPayable / 2));
+  (order as typeof order & { discountBorneBy?: 'company' | 'vendor' }).discountBorneBy = 'vendor';
+  order.productDiscountPoisha = vendorDiscount;
+  order.couponDiscountPoisha = 0;
+  order.discountPoisha = vendorDiscount;
+  order.status = 'delivered';
+  order.deliveredAt = new Date().toISOString();
+  writeErpState(state);
+
+  const p4b = readPhase4BStore();
+  // Clear prior ledger entries for this test order so we assert clean initial lock calculation.
+  p4b.vendorLedger = p4b.vendorLedger.filter((e) => e.orderNo !== order.orderNo);
+  syncLinkedOrderVendorEscrow({
+    ctx,
+    erpState: state,
+    p4bStore: p4b,
+    orderNo: order.orderNo,
+    targetStage: 'delivered',
+    eventIso: order.deliveredAt,
+    courierProvider: 'steadfast',
+  });
+  writePhase4BStore(p4b);
+
+  const syncedEntries = readPhase4BStore().vendorLedger.filter(
+    (e) => e.orderNo === order.orderNo && e.entryType === 'EARNING_LOCKED'
+  );
+  assert.ok(syncedEntries.length > 0, 'must create EARNING_LOCKED entry');
+  const lockedTotal = syncedEntries.reduce((sum, e) => sum + e.amountPoisha, 0);
+  assert.equal(lockedTotal, grossPayable - vendorDiscount, 'vendor escrow payable must deduct vendor-borne discount exactly');
 });

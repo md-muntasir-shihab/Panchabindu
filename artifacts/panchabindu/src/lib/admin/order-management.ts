@@ -29,6 +29,87 @@ export type OrderQueueFilter =
 
 export type ActiveCourierProvider = 'steadfast' | 'pathao' | 'bd_post' | 'manual';
 
+export interface CourierHubDefaultLike {
+  slug: string;
+  name?: string;
+  mode?: 'api' | 'manual';
+  adapterType?: string;
+  isActive?: boolean;
+  isDefault?: boolean;
+  csvExportFormat?: string;
+}
+
+/**
+ * Picks the admin's configured default courier provider from the live registry list.
+ */
+export function resolveDefaultCourierProviderRecord<T extends CourierHubDefaultLike>(
+  providers?: ReadonlyArray<T>
+): T | undefined {
+  if (!providers || providers.length === 0) return undefined;
+  return (
+    providers.find((p) => p.isDefault && p.isActive) ??
+    providers.find((p) => p.isDefault) ??
+    providers.find((p) => p.isActive) ??
+    providers[0]
+  );
+}
+
+export function normalizeActiveCourierProvider(
+  raw: string | null | undefined
+): ActiveCourierProvider | null {
+  if (raw === 'steadfast' || raw === 'pathao' || raw === 'bd_post' || raw === 'manual') {
+    return raw;
+  }
+  return null;
+}
+
+export function resolveDefaultActiveCourier(
+  providers?: ReadonlyArray<CourierHubDefaultLike>,
+  fallback: ActiveCourierProvider = 'steadfast'
+): ActiveCourierProvider {
+  const chosen = resolveDefaultCourierProviderRecord(providers);
+  if (!chosen) return fallback;
+  const fromSlug = normalizeActiveCourierProvider(chosen.slug);
+  if (fromSlug) return fromSlug;
+  const fromAdapter = normalizeActiveCourierProvider(chosen.adapterType);
+  if (fromAdapter) return fromAdapter;
+  return chosen.mode === 'manual' ? 'manual' : fallback;
+}
+
+/**
+ * Precedence rule:
+ * 1) Customer-chosen Bangladesh Post (post_office / bd_post) stays BD Post.
+ * 2) Existing explicitly saved courier on the order is preserved.
+ * 3) Otherwise use the admin's configured default courier.
+ */
+export function resolveOrderDefaultActiveCourier(
+  order: Partial<Pick<OrderGridRowDTO, 'courierProvider' | 'courierSlug' | 'deliveryMethod'>> | null | undefined,
+  providers?: ReadonlyArray<CourierHubDefaultLike>,
+  fallback: ActiveCourierProvider = 'steadfast'
+): ActiveCourierProvider {
+  if (order?.deliveryMethod === 'post_office' || order?.courierProvider === 'bd_post') {
+    return 'bd_post';
+  }
+  const explicit = normalizeActiveCourierProvider(order?.courierProvider);
+  if (explicit) return explicit;
+  const slugMatch = normalizeActiveCourierProvider(order?.courierSlug);
+  if (slugMatch) return slugMatch;
+  return resolveDefaultActiveCourier(providers, fallback);
+}
+
+export function resolveDefaultBulkExportFormat(
+  providers?: ReadonlyArray<CourierHubDefaultLike>,
+  fallback: 'pathao' | 'steadfast' | 'bd_post' | 'redx' | 'carrybee' | 'paperfly' | 'ecourier' | 'generic' = 'steadfast'
+): 'pathao' | 'steadfast' | 'bd_post' | 'redx' | 'carrybee' | 'paperfly' | 'ecourier' | 'generic' {
+  const valid = new Set(['pathao', 'steadfast', 'bd_post', 'redx', 'carrybee', 'paperfly', 'ecourier', 'generic']);
+  const chosen = resolveDefaultCourierProviderRecord(providers);
+  const candidate = (chosen?.csvExportFormat || chosen?.slug || '').trim().toLowerCase();
+  if (valid.has(candidate)) {
+    return candidate as 'pathao' | 'steadfast' | 'bd_post' | 'redx' | 'carrybee' | 'paperfly' | 'ecourier' | 'generic';
+  }
+  return fallback;
+}
+
 export const CUSTOM_COURIER_PRESETS: ReadonlyArray<{
   bn: string;
   en: string;
@@ -355,9 +436,13 @@ export function isInvalidOrPlaceholderTrackingCode(
 
 export function resolveOrderTrackingDisplay(
   ord: Partial<OrderGridRowDTO>,
-  locale: 'bn' | 'en' = 'bn'
+  locale: 'bn' | 'en' = 'bn',
+  defaultProvider: CourierProvider = 'steadfast'
 ): OrderTrackingDisplay {
-  const provider: CourierProvider = ord.courierProvider ?? 'steadfast';
+  const provider: CourierProvider =
+    ord.deliveryMethod === 'post_office'
+      ? 'bd_post'
+      : ord.courierProvider ?? defaultProvider;
   const isCustomCourier = provider === 'manual';
   const trackingCode = (ord.trackingCode ?? '').trim() || null;
   const hasInvalidTrackingCode = Boolean(

@@ -52,11 +52,13 @@ import {
   getSuggestedTrackingUrl,
   isSafeHttpUrl,
   normalizeBdPostServiceType,
+  resolveOrderDefaultActiveCourier,
   validateDispatchInput,
   type ActiveCourierProvider,
   type CanonicalBdPostServiceType,
   type PendingMfsSubmissionLike,
 } from '@/lib/admin/order-management';
+import type { CourierProviderPublicDTO } from '@/types/domain';
 import type {
   OrderSource,
   OrderStatus,
@@ -101,6 +103,7 @@ export interface OrderDetailsSheetProps {
   categories?: CategoryRecord[];
   allOrders?: ReadonlyArray<MinimalOrderRow>;
   manualPaymentSubmissions: PendingMfsSubmissionLike[];
+  courierHubProviders?: ReadonlyArray<CourierProviderPublicDTO>;
   siteSettings: PublicSafeSiteSettingsDTO;
   getOrderStatusUrl: (ord: MinimalOrderRow) => string | undefined;
   onClose: () => void;
@@ -228,6 +231,7 @@ export function OrderDetailsSheet({
   categories = [],
   allOrders,
   manualPaymentSubmissions,
+  courierHubProviders,
   siteSettings,
   getOrderStatusUrl,
   onClose,
@@ -403,14 +407,10 @@ export function OrderDetailsSheet({
       order.paymentMethod === 'bkash_manual' ? 'bkash_manual' : 'cod'
     );
 
-    const rawProvider = order.courierProvider;
-    const nextProvider: ActiveCourierProvider =
-      rawProvider === 'pathao' ||
-      rawProvider === 'steadfast' ||
-      rawProvider === 'bd_post' ||
-      rawProvider === 'manual'
-        ? rawProvider
-        : 'steadfast';
+    const nextProvider: ActiveCourierProvider = resolveOrderDefaultActiveCourier(
+      order,
+      courierHubProviders
+    );
     const nextCode = (order.trackingCode ?? '').trim();
     const nextCns = (order.consignmentId ?? '').trim();
     const savedCustomUrl = (order.customTrackingUrl ?? '').trim();
@@ -446,7 +446,7 @@ export function OrderDetailsSheet({
       setAdvTrxId('');
       setAdvNote('');
     }
-  }, [order, initialFocus, siteSettings]);
+  }, [order, initialFocus, siteSettings, courierHubProviders]);
 
   // Smooth scroll to Payment & Courier section if opened directly via payment shortcut
   React.useEffect(() => {
@@ -1095,7 +1095,7 @@ export function OrderDetailsSheet({
       }
     }
 
-    const initialProvider = order.courierProvider ?? 'steadfast';
+    const initialProvider = resolveOrderDefaultActiveCourier(order, courierHubProviders);
     const initialCustomCourier = (order.customCourierName ?? '').trim();
     const initialTracking = (order.trackingCode ?? '').trim();
     const initialCns = (order.consignmentId ?? '').trim();

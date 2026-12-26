@@ -398,18 +398,25 @@ test('redesigned 3-part document syncs support phone across Part 1 & Part 2 and 
   assert.match(page1!, /Fragile Parcel/);
   assert.doesNotMatch(page1!, /VND-A1|SUP-OIL-01|নর্থ বেঙ্গল এগ্রো|VERIFIED-INTERNAL-ONLY/);
 
-  // Part 3 includes multi-supplier split, profit formula, 5 QC checks, confirmation, and verification strip.
+  // Part 3 includes multi-supplier split, profit formula, 5 QC checks, confirmation, and minimal footer strip.
   assert.match(page2!, /VND-A1/);
   assert.match(page2!, /VND-B2/);
   assert.match(page2!, /ডিসকাউন্ট বহনকারী/);
   assert.match(page2!, /নেট ক্যাশ সমন্বয়:/);
   assert.match(page2!, /পেআউট:/);
   assert.match(page2!, /রিলিজ:/);
-  assert.match(page2!, /০৭\. গুদাম কোয়ালিটি কন্ট্রোল/);
+  assert.match(page2!, /০১\. গ্রাহক ও অর্ডার রাউটিং/);
+  assert.match(page2!, /০২\. সাপ্লায়ার ও পণ্যের হিসাব/);
+  assert.match(page2!, /০৩\. সাপ্লায়ার প্রদেয় বিভাজন/);
+  assert.match(page2!, /০৪\. অর্ডার লাভ ও লেজার সারাংশ/);
+  assert.match(page2!, /০৫\. পেমেন্ট জমা ও যাচাই/);
+  assert.match(page2!, /০৬\. গুদাম কোয়ালিটি কন্ট্রোল/);
   assert.match(page2!, /বাবল র‍্যাপ ও ওয়াটারপ্রুফ পলি সংযুক্ত/);
-  assert.match(page2!, /০৮\. গুদাম ও সাপ্লায়ার কনফার্মেশন/);
-  assert.match(page2!, /০৯\. অভ্যন্তরীণ গুদাম ও অ্যাকাউন্টস কপি/);
+  assert.match(page2!, /০৬\. গুদাম ও সাপ্লায়ার কনফার্মেশন/);
+  assert.match(page2!, /অভ্যন্তরীণ গুদাম ও অ্যাকাউন্টস কপি/);
   assert.match(page2!, /VERIFIED-INTERNAL-ONLY/);
+  // Review notes must not redundantly append "· Ref: ..." when TrxID is already in column 1.
+  assert.doesNotMatch(page2!, /VERIFIED-INTERNAL-ONLY\s*·\s*Ref:/);
   // Part 3 internal preview must display fixed Taka commission only, never percentage bp.
   assert.doesNotMatch(page2!, /25\.0%/);
 });

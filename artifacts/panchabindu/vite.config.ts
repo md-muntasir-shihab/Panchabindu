@@ -57,7 +57,7 @@ export default defineConfig({
       react: path.resolve(import.meta.dirname, 'node_modules/react'),
       'react-dom': path.resolve(import.meta.dirname, 'node_modules/react-dom'),
     },
-    dedupe: ['react', 'react-dom', 'framer-motion', 'motion'],
+    dedupe: ['react', 'react-dom', 'motion'],
   },
   root: path.resolve(import.meta.dirname),
   optimizeDeps: {
@@ -78,7 +78,6 @@ export default defineConfig({
       'lucide-react',
       'recharts',
       'motion/react',
-      'framer-motion',
       'qrcode.react',
       'clsx',
       'tailwind-merge',
@@ -93,28 +92,41 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       output: {
-        manualChunks(id) {
-          if (!id.includes('node_modules')) return undefined;
-          if (
-            id.includes('/node_modules/react/') ||
-            id.includes('/node_modules/react-dom/') ||
-            id.includes('/node_modules/scheduler/')
-          ) {
-            return 'vendor-react';
-          }
-          if (id.includes('/node_modules/recharts/') || id.includes('/node_modules/d3-')) {
-            return 'vendor-charts';
-          }
-          if (id.includes('/node_modules/framer-motion/') || id.includes('/node_modules/motion/')) {
-            return 'vendor-motion';
-          }
-          if (id.includes('/node_modules/zod/')) {
-            return 'vendor-zod';
-          }
-          if (id.includes('/node_modules/@sentry/')) {
-            return 'vendor-sentry';
-          }
-          return undefined;
+        // Vite 8 / Rolldown: use codeSplitting.groups with explicit priorities so
+        // shared helpers (react, clsx) never get pulled into lazy admin chunks like vendor-charts.
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-react',
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              priority: 100,
+            },
+            {
+              name: 'vendor-utils',
+              test: /[\\/]node_modules[\\/](clsx|tailwind-merge|class-variance-authority)[\\/]/,
+              priority: 90,
+            },
+            {
+              name: 'vendor-charts',
+              test: /[\\/]node_modules[\\/](recharts|d3-[^\\/]+|victory-vendor|recharts-scale|decimal\.js-light|react-smooth|eventemitter3|fast-equals|tiny-invariant|lodash)[\\/]/,
+              priority: 40,
+            },
+            {
+              name: 'vendor-motion',
+              test: /[\\/]node_modules[\\/](motion|motion-dom|motion-utils|framer-motion)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'vendor-zod',
+              test: /[\\/]node_modules[\\/]zod[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'vendor-sentry',
+              test: /[\\/]node_modules[\\/]@sentry[\\/]/,
+              priority: 20,
+            },
+          ],
         },
       },
     },

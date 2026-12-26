@@ -6,7 +6,7 @@
 //   3. SLA Scorecard & Multi-Supplier Offers + Cross-Vendor Commission Register
 
 import * as React from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   AlertCircle,
   Award,

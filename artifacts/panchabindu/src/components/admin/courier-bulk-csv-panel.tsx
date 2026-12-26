@@ -4,11 +4,12 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Download,
   Edit3,
   FileSpreadsheet,
-  Printer,
+  RotateCcw,
   Save,
   Sparkles,
   X,
@@ -22,6 +23,7 @@ import type {
 } from '@/types/domain';
 import {
   normalizeBdPostServiceType,
+  resolveDefaultBulkExportFormat,
   type CanonicalBdPostServiceType,
 } from '@/lib/admin/order-management';
 import {
@@ -50,8 +52,6 @@ import {
 } from '@/components/ui/primitives';
 import { ResponsiveSheet } from '@/components/ui/responsive-sheet';
 import { useLocaleStore } from '@/store/use-locale-store';
-import { CourierManifestDocument } from './courier-manifest';
-import { executeNativeSlipPrint } from './print-engine-panel';
 
 export interface CourierBulkCsvPanelProps {
   orders: Array<Partial<OrderGridRowDTO>>;
@@ -176,7 +176,27 @@ export function CourierBulkCsvPanel({
   const effectiveLocale = locale ?? storeLocale;
   const bn = effectiveLocale === 'bn';
 
-  const [format, setFormat] = useState<CourierBulkExportFormat>('pathao');
+  const defaultBulkFormat = useMemo(
+    () => resolveDefaultBulkExportFormat(hubProviders, 'steadfast'),
+    [hubProviders]
+  );
+  const formatManuallyChangedRef = useRef(false);
+  const [format, setFormat] = useState<CourierBulkExportFormat>(() =>
+    resolveDefaultBulkExportFormat(hubProviders, 'steadfast')
+  );
+  const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!formatManuallyChangedRef.current) {
+      setFormat(defaultBulkFormat);
+    }
+  }, [defaultBulkFormat]);
+
+  const handleSelectFormat = (next: CourierBulkExportFormat) => {
+    formatManuallyChangedRef.current = true;
+    setFormat(next);
+  };
+
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
   const [selectedStatuses, setSelectedStatuses] = useState<OrderStatus[]>(() =>
@@ -231,8 +251,6 @@ export function CourierBulkCsvPanel({
   const [editCourierProvider, setEditCourierProvider] = useState<CourierProvider>('pathao');
   const idPrefix = useId();
   const copiedTimerRef = useRef<number | null>(null);
-  const manifestRef = useRef<HTMLDivElement>(null);
-  const [printingManifest, setPrintingManifest] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -451,20 +469,13 @@ export function CourierBulkCsvPanel({
     }
   };
 
-  const handlePrintManifest = async () => {
-    if (!manifestRef.current || !outputRows.length || printingManifest) return;
-    setPrintingManifest(true);
-    setSyncNotice(null);
-    try {
-      await executeNativeSlipPrint({ printableEl: manifestRef.current, locale: effectiveLocale });
-    } catch (error) {
-      setSyncNotice({
-        type: 'error',
-        text: error instanceof Error ? error.message : 'ম্যানিফেস্ট প্রিন্ট করা যায়নি।',
-      });
-    } finally {
-      setPrintingManifest(false);
-    }
+  const handleResetFilters = () => {
+    setDateFrom('');
+    setDateTo('');
+    setProviderFilter('all');
+    setSearchQuery('');
+    setShowOnlyFlagged(false);
+    setSelectedStatuses(['confirmed', 'packed']);
   };
 
   const toggleStatus = (status: OrderStatus) => {
@@ -688,49 +699,32 @@ export function CourierBulkCsvPanel({
 
   return (
     <div className="space-y-4 [&_input:not([type=checkbox])]:text-base [&_select]:text-base lg:[&_input:not([type=checkbox])]:text-sm lg:[&_select]:text-sm [&_h3+span_button]:min-h-[44px] [&_h3+span_button]:min-w-[44px]">
-      {/* Top Workspace Control Deck */}
+      {/* Top Workspace Control Deck — Single flat hairline container */}
       <div className="rounded-[var(--radius-md)] border border-border bg-surface">
-        {/* Header & Primary Export Actions */}
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border px-4 py-4">
-          <div className="min-w-0 space-y-1">
+        {/* Compact Header & Primary Export Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3.5">
+          <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-2">
               <FileSpreadsheet className="h-4 w-4 text-ink shrink-0" aria-hidden="true" />
-              <h3 className="text-base font-semibold text-ink tracking-tight">
-                {bn
-                  ? 'বাল্ক CSV এক্সপোর্ট ও হ্যান্ডওভার ম্যানিফেস্ট'
-                  : 'Bulk CSV Export & Handover Manifest'}
+              <h3 className="text-[15px] font-semibold text-ink tracking-tight">
+                {bn ? 'বাল্ক CSV এক্সপোর্ট' : 'Bulk CSV Export'}
               </h3>
               <FunctionInfoBadge
                 locale={effectiveLocale}
-                titleBn="মাল্টি-কুরিয়ার বাল্ক এক্সপোর্ট"
-                titleEn="Multi-Courier Bulk Export"
-                explanationBn="১) Pathao, Steadfast, BD Post, RedX, CarryBee, Paperfly, eCourier বা কাস্টম ফরম্যাট বেছে নিন। ২) অর্ডার সিলেক্ট করুন এবং লাল সতর্কতা থাকলে এক ক্লিকে সংশোধন বা অটো-সিঙ্ক করুন। ৩) .CSV ডাউনলোড বা A4 ম্যানিফেস্ট প্রিন্ট করুন।"
-                explanationEn="1) Pick Pathao, Steadfast, BD Post, RedX, CarryBee, Paperfly, eCourier, or Custom format. 2) Select rows and fix any highlighted missing fields. 3) Download .CSV or print an A4 Handover Manifest."
+                titleBn="মাল্টি-কুরিয়ার বাল্ক CSV এক্সপোর্ট"
+                titleEn="Multi-Courier Bulk CSV Export"
+                explanationBn="১) Pathao, Steadfast, BD Post, RedX, CarryBee, Paperfly, eCourier বা কাস্টম ফরম্যাট বেছে নিন। ২) অর্ডার যাচাই করে অসম্পূর্ণ ঘর এক ক্লিকে ঠিক বা অটো-সিঙ্ক করুন। ৩) সরাসরি কপি অথবা .CSV ডাউনলোড করুন।"
+                explanationEn="1) Pick a courier template (default courier is pre-selected). 2) Review rows and fix any highlighted missing fields. 3) Copy CSV or download .CSV."
               />
             </div>
             <p className="text-xs text-muted">
               {bn
-                ? 'সব কুরিয়ার পোর্টালের ফরম্যাটে প্রস্তুত CSV শিট ও প্রিন্টযোগ্য A4 ম্যানিফেস্ট। অভ্যন্তরীণ নোট বা ক্রয়মূল্য কখনো এক্সপোর্ট হয় না।'
-                : 'Portal-ready CSV sheets and printable A4 manifests for all couriers. Private staff notes and cost prices are never exported.'}
+                ? 'কুরিয়ার পোর্টালে আপলোডের জন্য প্রস্তুত CSV। অভ্যন্তরীণ নোট ও ক্রয়মূল্য কখনো এক্সপোর্ট হয় না।'
+                : 'Portal-ready CSV sheets for couriers. Private staff notes and cost prices are never exported.'}
             </p>
           </div>
 
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => void handlePrintManifest()}
-              disabled={printingManifest || !outputRows.length}
-            >
-              <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-              {printingManifest
-                ? bn
-                  ? 'প্রস্তুত হচ্ছে…'
-                  : 'Preparing…'
-                : bn
-                ? `A4 ম্যানিফেস্ট (${outputRows.length})`
-                : `A4 Manifest (${outputRows.length})`}
-            </Button>
             <Button
               size="sm"
               variant="secondary"
@@ -748,7 +742,7 @@ export function CourierBulkCsvPanel({
             </Button>
             <Button
               size="sm"
-              variant="secondary"
+              variant="outline"
               disabled={!outputRows.length}
               onClick={() => void handleCopyCsv()}
             >
@@ -774,24 +768,24 @@ export function CourierBulkCsvPanel({
           </div>
         </div>
 
-        {/* 8-Format Selector Bar */}
-        <div className="border-b border-border px-4 py-3 space-y-2.5">
+        {/* Clean Compact Template Switcher Strip */}
+        <div className="border-b border-border px-4 py-2.5 flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-              {bn ? 'কুরিয়ার ফরম্যাট নির্বাচন (৮টি টেমপ্লেট)' : 'Export Format (8 Portal Templates)'}
+            <span className="text-[11px] font-medium uppercase tracking-wider text-muted">
+              {bn ? 'টেমপ্লেট' : 'Template'} · {activeFormatMeta.cols} {bn ? 'কলাম' : 'cols'}
             </span>
             {customBranchCouriers.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted">
-                <span>{bn ? 'কাস্টম ব্রাঞ্চ:' : 'Branch presets:'}</span>
+                <span>{bn ? 'ব্রাঞ্চ:' : 'Branch:'}</span>
                 {customBranchCouriers.map((cp) => (
                   <button
                     key={cp.slug}
                     type="button"
                     onClick={() => {
-                      setFormat((cp.csvExportFormat as CourierBulkExportFormat) || 'generic');
+                      handleSelectFormat((cp.csvExportFormat as CourierBulkExportFormat) || 'generic');
                       setProviderFilter('manual');
                     }}
-                    className="min-h-[32px] rounded-[var(--radius-sm)] border border-border bg-bg px-2 py-0.5 text-[11px] font-medium text-ink hover:bg-surface transition cursor-pointer"
+                    className="min-h-[30px] rounded-[var(--radius-sm)] border border-border bg-bg px-2 py-0.5 text-[11px] font-medium text-ink hover:bg-surface transition cursor-pointer"
                   >
                     {bn ? cp.nameBn : cp.name}
                   </button>
@@ -803,47 +797,55 @@ export function CourierBulkCsvPanel({
           <div
             role="group"
             aria-label="Courier CSV format"
-            className="flex min-w-0 flex-wrap gap-1.5"
+            className="flex min-w-0 flex-wrap items-center gap-1.5"
           >
             {FORMAT_OPTIONS.map((opt) => {
               const active = format === opt.key;
+              const isDefault = opt.key === defaultBulkFormat;
               return (
                 <button
                   key={opt.key}
                   type="button"
-                  onClick={() => setFormat(opt.key)}
+                  onClick={() => handleSelectFormat(opt.key)}
                   aria-pressed={active}
-                  className={`min-h-[44px] rounded-[var(--radius-sm)] border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                  title={opt.label}
+                  className={`min-h-[38px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
                     active
-                      ? 'border-ink bg-ink text-bg'
-                      : 'border-border bg-bg text-ink hover:bg-surface'
+                      ? 'border-brand/50 bg-brand/10 text-ink shadow-[inset_0_-2px_0_0_var(--color-brand,#0f766e)]'
+                      : 'border-border/80 bg-bg/60 text-muted hover:text-ink hover:bg-bg'
                   }`}
                 >
-                  {opt.label}
+                  <span>{opt.shortLabel.replace(/\s*\([^)]+\)/, '')}</span>
+                  <span className="text-[10px] font-mono tabular-nums opacity-70">{opt.cols}</span>
+                  {isDefault && (
+                    <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium">
+                      • {bn ? 'ডিফল্ট' : 'Default'}
+                    </span>
+                  )}
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Live Batch KPI Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-border border-b border-border bg-bg/50">
+        {/* Flat Hairline KPI Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-border border-b border-border bg-bg/35">
           <div className="px-4 py-2.5">
-            <div className="text-[11px] text-muted">{bn ? 'ম্যাচড অর্ডার' : 'Matched'}</div>
-            <div className="mt-0.5 text-base font-semibold tabular-nums text-ink">
+            <div className="text-[11px] text-muted">{bn ? 'ম্যাচড' : 'Matched'}</div>
+            <div className="mt-0.5 text-[15px] font-semibold tabular-nums text-ink">
               {preview.totalMatchedCount}
             </div>
           </div>
           <div className="px-4 py-2.5">
-            <div className="text-[11px] text-muted">{bn ? 'প্রস্তুত (Ready)' : 'Ready'}</div>
-            <div className="mt-0.5 text-base font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+            <div className="text-[11px] text-muted">{bn ? 'প্রস্তুত' : 'Ready'}</div>
+            <div className="mt-0.5 text-[15px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
               {preview.readyCount}
             </div>
           </div>
           <div className="px-4 py-2.5">
-            <div className="text-[11px] text-muted">{bn ? 'তথ্য অসম্পূর্ণ' : 'Flagged'}</div>
+            <div className="text-[11px] text-muted">{bn ? 'অসম্পূর্ণ' : 'Flagged'}</div>
             <div
-              className={`mt-0.5 text-base font-semibold tabular-nums ${
+              className={`mt-0.5 text-[15px] font-semibold tabular-nums ${
                 preview.flaggedCount > 0 ? 'text-danger' : 'text-muted'
               }`}
             >
@@ -851,20 +853,20 @@ export function CourierBulkCsvPanel({
             </div>
           </div>
           <div className="px-4 py-2.5">
-            <div className="text-[11px] text-muted">{bn ? 'এক্সপোর্ট ব্যাচ' : 'Selected'}</div>
-            <div className="mt-0.5 text-base font-semibold tabular-nums text-ink">
+            <div className="text-[11px] text-muted">{bn ? 'সিলেক্টেড' : 'Selected'}</div>
+            <div className="mt-0.5 text-[15px] font-semibold tabular-nums text-ink">
               {outputRows.length}
             </div>
           </div>
           <div className="px-4 py-2.5">
-            <div className="text-[11px] text-muted">{bn ? 'ব্যাচ মোট COD' : 'Batch COD'}</div>
-            <div className="mt-0.5 text-base font-semibold tabular-nums text-ink">
+            <div className="text-[11px] text-muted">{bn ? 'ব্যাচ COD' : 'Batch COD'}</div>
+            <div className="mt-0.5 text-[15px] font-semibold tabular-nums text-ink">
               {formatPoishaToBdt(batchTotals.totalCodPoisha, effectiveLocale)}
             </div>
           </div>
           <div className="px-4 py-2.5">
             <div className="text-[11px] text-muted">{bn ? 'মোট ওজন' : 'Total Weight'}</div>
-            <div className="mt-0.5 text-base font-semibold tabular-nums text-ink">
+            <div className="mt-0.5 text-[15px] font-semibold tabular-nums text-ink">
               {batchTotals.totalWeightKg.toFixed(2)} kg
             </div>
           </div>
@@ -1075,73 +1077,101 @@ export function CourierBulkCsvPanel({
             </div>
           </div>
 
-          {/* Status Scope & Export Options */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-medium text-muted mr-1">
-                {bn ? 'স্ট্যাটাস:' : 'Status:'}
-              </span>
-              {ALL_STATUSES.map((st) => {
-                const active = selectedStatuses.includes(st.value);
-                return (
-                  <button
-                    key={st.value}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => toggleStatus(st.value)}
-                    className={`rounded-[var(--radius-sm)] border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
-                      active
-                        ? 'border-ink bg-ink text-bg'
-                        : 'border-border bg-bg text-muted hover:text-ink'
-                    }`}
-                  >
-                    {active ? '✓ ' : ''}
-                    {st.labelBn}
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => setSelectedStatuses(ALL_STATUSES.map((s) => s.value))}
-                className="min-h-[36px] px-2 text-[11px] underline text-muted hover:text-ink cursor-pointer"
-              >
-                {bn ? 'সব' : 'All'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedStatuses(['confirmed', 'packed'])}
-                className="min-h-[36px] px-2 text-[11px] underline text-muted hover:text-ink cursor-pointer"
-              >
-                {bn ? 'ডিফল্ট' : 'Default'}
-              </button>
+          {/* Status Scope (compact selector + expandable checkboxes) & Export Options */}
+          <div className="space-y-2 border-t border-border pt-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  aria-expanded={statusMenuOpen}
+                  onClick={() => setStatusMenuOpen((open) => !open)}
+                  className="inline-flex min-h-[38px] items-center gap-2 rounded-[var(--radius-sm)] border border-border bg-bg px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface transition cursor-pointer"
+                >
+                  <span className="text-muted">{bn ? 'স্ট্যাটাস:' : 'Status:'}</span>
+                  <span>
+                    {selectedStatuses.length === ALL_STATUSES.length
+                      ? bn
+                        ? `সব স্ট্যাটাস (${selectedStatuses.length})`
+                        : `All (${selectedStatuses.length})`
+                      : selectedStatuses.length === 0
+                      ? bn
+                        ? 'সব স্ট্যাটাস'
+                        : 'Any'
+                      : `${selectedStatuses.length} ${bn ? 'টি নির্বাচিত' : 'selected'}`}
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 text-muted transition-transform ${statusMenuOpen ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedStatuses(ALL_STATUSES.map((s) => s.value))}
+                  className="min-h-[36px] px-1.5 text-[11px] underline text-muted hover:text-ink cursor-pointer"
+                >
+                  {bn ? 'সব' : 'All'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedStatuses(['confirmed', 'packed'])}
+                  className="min-h-[36px] px-1.5 text-[11px] underline text-muted hover:text-ink cursor-pointer"
+                >
+                  {bn ? 'ডিফল্ট' : 'Default'}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={showOnlyFlagged}
+                    onChange={(e) => setShowOnlyFlagged(e.target.checked)}
+                    className="h-4 w-4 accent-danger"
+                  />
+                  <span className="font-medium text-danger">
+                    {bn
+                      ? `শুধু অসম্পূর্ণ (${preview.flaggedCount})`
+                      : `Only flagged (${preview.flaggedCount})`}
+                  </span>
+                </label>
+
+                <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={forceIncludeFlagged}
+                    onChange={(e) => setForceIncludeFlagged(e.target.checked)}
+                    className="h-4 w-4 accent-ink"
+                  />
+                  <span className="text-muted">
+                    {bn ? 'অসম্পূর্ণ সারি সহ এক্সপোর্ট' : 'Force export flagged'}
+                  </span>
+                </label>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4">
-              <label className="inline-flex cursor-pointer items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={showOnlyFlagged}
-                  onChange={(e) => setShowOnlyFlagged(e.target.checked)}
-                  className="accent-danger"
-                />
-                <span className="font-medium text-danger">
-                  {bn
-                    ? `শুধু অসম্পূর্ণ (${preview.flaggedCount})`
-                    : `Only flagged (${preview.flaggedCount})`}
-                </span>
-              </label>
-
-              <label className="inline-flex cursor-pointer items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={forceIncludeFlagged}
-                  onChange={(e) => setForceIncludeFlagged(e.target.checked)}
-                />
-                <span className="text-muted">
-                  {bn ? 'অসম্পূর্ণ সারি সহ এক্সপোর্ট' : 'Force export flagged'}
-                </span>
-              </label>
-            </div>
+            {statusMenuOpen && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-[var(--radius-sm)] border border-border bg-bg/60 p-3">
+                {ALL_STATUSES.map((st) => {
+                  const active = selectedStatuses.includes(st.value);
+                  return (
+                    <label
+                      key={st.value}
+                      className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 text-xs text-ink"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={active}
+                        onChange={() => toggleStatus(st.value)}
+                        className="h-4 w-4 accent-ink"
+                      />
+                      <span className={active ? 'font-medium text-ink' : 'text-muted'}>
+                        {st.labelBn}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -1205,11 +1235,11 @@ export function CourierBulkCsvPanel({
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-border bg-bg text-[11px] font-semibold text-muted">
-                <th className="border-r border-border px-2.5 py-2.5 text-center w-10">
+                <th className="sticky left-0 z-20 bg-bg border-r border-border px-2.5 py-2.5 text-center w-10 min-w-[40px]">
                   <span className="sr-only">{bn ? 'সিলেক্ট' : 'Select'}</span>
                 </th>
-                <th className="border-r border-border px-2.5 py-2.5 text-center w-10">#</th>
-                <th className="border-r border-border px-3 py-2.5 whitespace-nowrap">
+                <th className="sticky left-10 z-20 bg-bg border-r border-border px-2 py-2.5 text-center w-9 min-w-[36px]">#</th>
+                <th className="sticky left-[76px] z-20 bg-bg border-r border-border px-3 py-2.5 whitespace-nowrap shadow-[1px_0_0_0_var(--color-border,#e2e8f0)]">
                   {bn ? 'অবস্থা / অ্যাকশন' : 'Status / Action'}
                 </th>
                 {activeHeaders.map((header) => (
@@ -1227,11 +1257,17 @@ export function CourierBulkCsvPanel({
                 <tr>
                   <td
                     colSpan={activeHeaders.length + 3}
-                    className="px-4 py-10 text-center text-xs text-muted"
+                    className="px-4 py-10 text-center text-xs text-muted space-y-3"
                   >
-                    {bn
-                      ? 'নির্বাচিত তারিখ, স্ট্যাটাস বা কুরিয়ারে কোনো অর্ডার পাওয়া যায়নি।'
-                      : 'No orders match the current date, status, or courier filters.'}
+                    <p>
+                      {bn
+                        ? 'নির্বাচিত তারিখ, স্ট্যাটাস বা কুরিয়ারে কোনো অর্ডার পাওয়া যায়নি।'
+                        : 'No orders match the current date, status, or courier filters.'}
+                    </p>
+                    <Button size="sm" variant="outline" onClick={handleResetFilters}>
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      {bn ? 'ফিল্টার রিসেট' : 'Reset filters'}
+                    </Button>
                   </td>
                 </tr>
               ) : (
@@ -1240,6 +1276,11 @@ export function CourierBulkCsvPanel({
                   const missingForFormat = row.missingCellKeys;
                   const rowHasError = !row.isReady;
                   const isChecked = !deselectedOrderNos.has(row.orderNo);
+                  const stickyCellBg = !isChecked
+                    ? 'bg-bg'
+                    : rowHasError
+                    ? 'bg-rose-50 dark:bg-rose-950/60'
+                    : 'bg-surface';
 
                   return (
                     <tr
@@ -1252,7 +1293,7 @@ export function CourierBulkCsvPanel({
                           : 'hover:bg-bg/60'
                       }
                     >
-                      <td className="border-r border-border px-2.5 py-2 text-center">
+                      <td className={`sticky left-0 z-10 ${stickyCellBg} border-r border-border px-2.5 py-2 text-center w-10 min-w-[40px]`}>
                         <input
                           type="checkbox"
                           checked={isChecked}
@@ -1261,10 +1302,10 @@ export function CourierBulkCsvPanel({
                           className="h-4 w-4 cursor-pointer accent-ink"
                         />
                       </td>
-                      <td className="border-r border-border px-2.5 py-2 text-center font-mono text-[11px] tabular-nums text-muted">
+                      <td className={`sticky left-10 z-10 ${stickyCellBg} border-r border-border px-2 py-2 text-center font-mono text-[11px] tabular-nums text-muted w-9 min-w-[36px]`}>
                         {idx + 1}
                       </td>
-                      <td className="whitespace-nowrap border-r border-border px-3 py-1.5">
+                      <td className={`sticky left-[76px] z-10 ${stickyCellBg} whitespace-nowrap border-r border-border px-3 py-1.5 shadow-[1px_0_0_0_var(--color-border,#e2e8f0)]`}>
                         <div className="flex items-center gap-2">
                           {rowHasError ? (
                             <span
@@ -1341,18 +1382,6 @@ export function CourierBulkCsvPanel({
               )}
             </tbody>
           </table>
-        </div>
-      </div>
-
-      {/* Hidden A4 Manifest Print Target */}
-      <div hidden aria-hidden="true">
-        <div ref={manifestRef}>
-          <CourierManifestDocument
-            rows={outputRows}
-            locale={effectiveLocale}
-            brandName={siteSettings?.brandNameBn || siteSettings?.brandNameEn || 'Panchabindu'}
-            format={format}
-          />
         </div>
       </div>
 

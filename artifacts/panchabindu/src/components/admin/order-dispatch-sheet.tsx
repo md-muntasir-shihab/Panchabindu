@@ -26,6 +26,8 @@ import {
   findClientDuplicateTracking,
   getSuggestedTrackingUrl,
   isSafeHttpUrl,
+  resolveDefaultCourierProviderRecord,
+  resolveOrderDefaultActiveCourier,
   validateDispatchInput,
   type ActiveCourierProvider,
 } from '@/lib/admin/order-management';
@@ -118,20 +120,20 @@ export function OrderDispatchSheet({
 
   React.useEffect(() => {
     if (!order) return;
-    const rawProvider = order.courierProvider;
-    const nextProvider: ActiveCourierProvider =
-      rawProvider === 'pathao' ||
-      rawProvider === 'steadfast' ||
-      rawProvider === 'bd_post' ||
-      rawProvider === 'manual'
-        ? rawProvider
-        : 'steadfast';
+    const nextProvider: ActiveCourierProvider = resolveOrderDefaultActiveCourier(
+      order,
+      courierHubProviders
+    );
+    const defaultHubRecord = resolveDefaultCourierProviderRecord(courierHubProviders);
     const nextCode = (order.trackingCode ?? '').trim();
     const nextConsignment = (order.consignmentId ?? '').trim();
     const savedCustomUrl = (order.customTrackingUrl ?? '').trim();
 
     setProvider(nextProvider);
-    setCustomCourierName((order.customCourierName ?? '').trim());
+    setCustomCourierName(
+      (order.customCourierName ?? '').trim() ||
+        (!order.courierProvider && nextProvider === 'manual' ? defaultHubRecord?.name ?? '' : '')
+    );
     setTrackingCode(nextCode);
     setConsignmentId(nextConsignment);
     setSelectedTemplate(null);
@@ -149,18 +151,26 @@ export function OrderDispatchSheet({
       setUrlManuallyEdited(false);
     }
 
-    const matchingApi =
-      activeApiProviders.find(
-        (p) => p.slug === order.courierSlug || p.adapterType === order.courierProvider
-      ) ??
-      activeApiProviders.find((p) => p.isDefault) ??
-      activeApiProviders[0];
-    setSelectedApiSlug(matchingApi?.slug ?? '');
+    const matchingApi = activeApiProviders.find(
+      (p) =>
+        p.slug === order.courierSlug ||
+        p.slug === order.courierProvider ||
+        p.adapterType === order.courierProvider ||
+        p.slug === nextProvider
+    );
+    const defaultApi =
+      activeApiProviders.find((p) => p.isDefault) ?? activeApiProviders[0];
+    const hasExplicitNonApi =
+      nextProvider === 'bd_post' ||
+      (nextProvider === 'manual' && !matchingApi);
+    setSelectedApiSlug(
+      matchingApi?.slug ?? (hasExplicitNonApi ? '' : defaultApi?.slug ?? '')
+    );
     setAutoBookError(order.courierBookingError ?? null);
     setAutoBookNotice(null);
     setValidationError(null);
     setCopiedUrl(false);
-  }, [order, mode, activeApiProviders]);
+  }, [order, mode, activeApiProviders, courierHubProviders]);
 
   // Keep auto-suggested URL in sync for official couriers or selected manual Hub template.
   React.useEffect(() => {
@@ -581,9 +591,15 @@ export function OrderDispatchSheet({
                     }}
                     className="flex-1 min-h-[44px] sm:min-h-[36px] px-2.5 py-1.5 rounded-[var(--radius-sm)] border border-border bg-bg text-ink text-xs"
                   >
+                    {!selectedApiSlug && (
+                      <option value="">
+                        {bn ? 'API কুরিয়ার ওভাররাইড নির্বাচন করুন…' : 'Select API courier to override…'}
+                      </option>
+                    )}
                     {activeApiProviders.map((p) => (
                       <option key={p.slug} value={p.slug}>
-                        {bn ? p.nameBn || p.name : p.name} ({p.environment}
+                        {bn ? p.nameBn || p.name : p.name}
+                        {p.isDefault ? (bn ? ' · ডিফল্ট' : ' · Default') : ''} ({p.environment}
                         {p.hasCredentials ? '' : bn ? ' · কী নেই' : ' · no keys'})
                       </option>
                     ))}
@@ -658,6 +674,10 @@ export function OrderDispatchSheet({
                       setSelectedTemplate(null);
                       setUrlManuallyEdited(false);
                       setValidationError(null);
+                      const matching = activeApiProviders.find(
+                        (p) => p.slug === opt.key || p.adapterType === opt.key
+                      );
+                      setSelectedApiSlug(matching?.slug ?? '');
                     }}
                     className={`min-h-[44px] sm:min-h-[38px] px-2.5 py-2 rounded-[var(--radius-sm)] border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                       active

@@ -4,7 +4,7 @@
 // accounting overview (inventory stock valuation, escrow buckets, gross earned,
 // disbursements, commissions, return debits, channel breakdown, and per-vendor balances).
 import * as React from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion, useReducedMotion } from 'motion/react';
 import { Layers, ArrowUpRight } from 'lucide-react';
 import { Badge } from '@/components/ui/primitives';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';

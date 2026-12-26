@@ -1744,6 +1744,20 @@ function applyCourierStatusUpdateToOrder(params: {
       if (targetOrderStatus === 'delivered' && !ord.deliveredAt) {
         ord.deliveredAt = nowIso;
       }
+      if (targetOrderStatus === 'delivered') {
+        for (const line of erpState.orderLines) {
+          if (line.orderId === ord.id) {
+            line.itemStatus = 'delivered';
+            line.deliveredAt = line.deliveredAt ?? ord.deliveredAt ?? nowIso;
+          }
+        }
+      } else if (targetOrderStatus === 'returned' || targetOrderStatus === 'cancelled') {
+        for (const line of erpState.orderLines) {
+          if (line.orderId === ord.id) {
+            line.itemStatus = targetOrderStatus;
+          }
+        }
+      }
       ord.updatedAt = nowIso;
       updated = true;
 
@@ -1766,6 +1780,30 @@ function applyCourierStatusUpdateToOrder(params: {
           : targetOrderStatus === 'returned' || targetOrderStatus === 'cancelled'
           ? 'returned'
           : 'dispatched';
+      let parcelMutated = false;
+      for (const parcel of p4b.manualCourierParcels ?? []) {
+        if (
+          !parcel.isStandalone &&
+          parcel.orderNo &&
+          parcel.orderNo.trim().toUpperCase() === ord.orderNo.trim().toUpperCase()
+        ) {
+          if (targetOrderStatus === 'delivered' && parcel.status !== 'settled' && parcel.status !== 'delivered') {
+            parcel.status = 'delivered';
+            parcel.deliveredAt = parcel.deliveredAt ?? ord.deliveredAt ?? nowIso;
+            parcel.updatedAt = nowIso;
+            parcelMutated = true;
+          } else if (targetOrderStatus === 'returned' && parcel.status !== 'returned') {
+            parcel.status = 'returned';
+            parcel.returnedAt = parcel.returnedAt ?? nowIso;
+            parcel.updatedAt = nowIso;
+            parcelMutated = true;
+          } else if (targetOrderStatus === 'out_for_delivery' && parcel.status === 'dispatched') {
+            parcel.status = 'in_transit';
+            parcel.updatedAt = nowIso;
+            parcelMutated = true;
+          }
+        }
+      }
       const prevLedgerLen = p4b.vendorLedger.length;
       syncLinkedOrderVendorEscrow({
         ctx: systemCtx,
@@ -1778,7 +1816,7 @@ function applyCourierStatusUpdateToOrder(params: {
         trackingCode: ord.trackingCode ?? undefined,
         noteBn: params.note,
       });
-      if (p4b.vendorLedger.length !== prevLedgerLen) {
+      if (p4b.vendorLedger.length !== prevLedgerLen || parcelMutated) {
         writePhase4BStore(p4b);
       }
 

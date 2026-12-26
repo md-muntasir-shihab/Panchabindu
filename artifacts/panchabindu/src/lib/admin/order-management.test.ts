@@ -6,6 +6,9 @@ import {
   getAllowedNextStatuses,
   isSafeHttpUrl,
   normalizeBdPostServiceType,
+  resolveDefaultActiveCourier,
+  resolveDefaultBulkExportFormat,
+  resolveOrderDefaultActiveCourier,
   resolveOrderRiskSummary,
   resolveOrderTrackingDisplay,
   summarizeOrderStages,
@@ -335,5 +338,42 @@ describe('order-management pure helpers', () => {
       filteredHighRisk.map((o) => o.orderNo),
       ['ORD-H']
     );
+  });
+
+  it('respects BD Post customer preference first, then configured default courier across helpers', () => {
+    const providers = [
+      { slug: 'steadfast', mode: 'api', isActive: true, isDefault: false, csvExportFormat: 'steadfast' },
+      { slug: 'pathao', mode: 'api', isActive: true, isDefault: true, csvExportFormat: 'pathao' },
+      { slug: 'bd_post', mode: 'manual', isActive: true, isDefault: false, csvExportFormat: 'bd_post' },
+    ];
+
+    assert.equal(resolveDefaultActiveCourier(providers), 'pathao');
+    assert.equal(resolveDefaultBulkExportFormat(providers), 'pathao');
+    assert.equal(
+      resolveOrderDefaultActiveCourier({ deliveryMethod: 'post_office', courierProvider: 'pathao' }, providers),
+      'bd_post'
+    );
+    assert.equal(
+      resolveOrderDefaultActiveCourier({ deliveryMethod: 'home_delivery', courierProvider: 'steadfast' }, providers),
+      'steadfast'
+    );
+    assert.equal(
+      resolveOrderDefaultActiveCourier({ deliveryMethod: 'home_delivery', courierProvider: undefined }, providers),
+      'pathao'
+    );
+
+    const postDisplay = resolveOrderTrackingDisplay(
+      { deliveryMethod: 'post_office', courierProvider: undefined },
+      'en',
+      'pathao'
+    );
+    assert.equal(postDisplay.provider, 'bd_post');
+
+    const fallbackDisplay = resolveOrderTrackingDisplay(
+      { deliveryMethod: 'home_delivery', courierProvider: undefined },
+      'en',
+      'pathao'
+    );
+    assert.equal(fallbackDisplay.provider, 'pathao');
   });
 });

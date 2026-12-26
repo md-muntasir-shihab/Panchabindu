@@ -39,6 +39,7 @@ import {
   getCustomerDefaultProfileByPhone,
   getEffectiveDistrictDeliveryRates,
   readErpState,
+  resolveConfiguredDefaultCourier,
   correctPendingManualBkashAmount,
   submitManualBkashPayment,
   writeErpState,
@@ -1735,7 +1736,11 @@ export function executeOrderGridAction(
       }
 
       const currentOrderNo = ord.orderNo;
-      const nextProvider = payload.courierProvider ?? ord.courierProvider ?? 'steadfast';
+      const defaultCourierCfg = resolveConfiguredDefaultCourier();
+      const nextProvider =
+        payload.courierProvider ??
+        (ord.deliveryMethod === 'post_office' ? 'bd_post' : ord.courierProvider) ??
+        defaultCourierCfg.provider;
       const p4bHubProviders = (readPhase4BStore() as { courierHubProviders?: Array<{ slug: string; isActive: boolean }> }).courierHubProviders ?? [];
       const redxEnabledInHub = p4bHubProviders.some((p) => p.slug === 'redx' && p.isActive);
       if (nextProvider === 'redx' && !redxEnabledInHub) {
@@ -1818,7 +1823,11 @@ export function executeOrderGridAction(
       const prevCustomUrl = ord.customTrackingUrl ?? null;
 
       ord.courierProvider = nextProvider;
-      ord.courierSlug = (payload as { courierSlug?: string }).courierSlug?.trim().toLowerCase() || nextProvider;
+      ord.courierSlug =
+        (payload as { courierSlug?: string }).courierSlug?.trim().toLowerCase() ||
+        (nextProvider === 'manual'
+          ? rawCustomName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'manual'
+          : nextProvider);
       ord.customCourierName = nextProvider === 'manual' ? rawCustomName : null;
       ord.trackingCode = nextTracking;
       if (payload.consignmentId !== undefined) {
@@ -2563,6 +2572,10 @@ export function updateFullOrderDetails(
   }
   ord.manualPaymentTrxId = payload.manualPaymentTrxId?.trim() || null;
   ord.courierProvider = payload.courierProvider;
+  ord.courierSlug =
+    payload.courierProvider === 'manual'
+      ? (payload.customCourierName?.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || ord.courierSlug || 'manual')
+      : payload.courierProvider;
   if (payload.customCourierName !== undefined) {
     ord.customCourierName =
       payload.courierProvider === 'manual'
@@ -2937,6 +2950,10 @@ export function updateOrderCourierMeta(
   }
   if (input.courierProvider) {
     ord.courierProvider = input.courierProvider;
+    ord.courierSlug =
+      input.courierProvider === 'manual'
+        ? (input.customCourierName?.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || ord.courierSlug || 'manual')
+        : input.courierProvider;
     if (input.courierProvider !== 'manual') {
       ord.customCourierName = null;
     }

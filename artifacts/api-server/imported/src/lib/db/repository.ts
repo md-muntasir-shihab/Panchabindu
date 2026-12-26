@@ -457,6 +457,52 @@ const DATA_DIR = path.join(process.cwd(), '.data');
 const DATA_FILE = path.join(DATA_DIR, 'erp-store.json');
 const PHASE4B_RATES_FILE = path.join(DATA_DIR, 'erp-phase4b-store.json');
 
+export function resolveConfiguredDefaultCourier(): {
+  provider: 'steadfast' | 'pathao' | 'bd_post' | 'redx' | 'carrybee' | 'paperfly' | 'ecourier' | 'manual';
+  slug: string;
+  customCourierName: string | null;
+} {
+  const known = new Set([
+    'steadfast',
+    'pathao',
+    'bd_post',
+    'redx',
+    'carrybee',
+    'paperfly',
+    'ecourier',
+    'manual',
+  ]);
+  const raw = readLocalJsonStore<{
+    courierHubProviders?: Array<{
+      slug?: string;
+      name?: string;
+      isActive?: boolean;
+      isDefault?: boolean;
+    }>;
+  }>(PHASE4B_RATES_FILE, { optionalArrays: ['courierHubProviders'] });
+  const list = Array.isArray(raw?.courierHubProviders) ? raw.courierHubProviders : [];
+  const chosen =
+    list.find((p) => p.isDefault && p.isActive) ??
+    list.find((p) => p.isDefault) ??
+    list.find((p) => p.isActive) ??
+    list[0];
+  const slug = (chosen?.slug ?? 'steadfast').trim().toLowerCase() || 'steadfast';
+  const provider = (known.has(slug) ? slug : 'manual') as
+    | 'steadfast'
+    | 'pathao'
+    | 'bd_post'
+    | 'redx'
+    | 'carrybee'
+    | 'paperfly'
+    | 'ecourier'
+    | 'manual';
+  return {
+    provider,
+    slug,
+    customCourierName: provider === 'manual' ? (chosen?.name?.trim() || slug) : null,
+  };
+}
+
 export function readDistrictRateOverridesMap(): Record<
   number,
   {
@@ -2192,8 +2238,21 @@ function isCustomerPhoneBlacklisted(rawPhone: string): boolean {
     deliveryMethod: deliveryCalc.isFreeDeliveryApplied
       ? 'free'
       : input.deliveryMethod,
-    courierProvider:
-      input.deliveryMethod === 'post_office' ? 'bd_post' : 'steadfast',
+    ...(() => {
+      if (input.deliveryMethod === 'post_office') {
+        return {
+          courierProvider: 'bd_post' as const,
+          courierSlug: 'bd_post',
+          customCourierName: null,
+        };
+      }
+      const def = resolveConfiguredDefaultCourier();
+      return {
+        courierProvider: def.provider,
+        courierSlug: def.slug,
+        ...(def.customCourierName ? { customCourierName: def.customCourierName } : {}),
+      };
+    })(),
     consignmentId: null,
     trackingCode: null,
     subtotalPoisha,

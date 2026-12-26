@@ -347,7 +347,7 @@ test('dense order through bulk generation keeps content inside the page margins'
   );
   assert.ok(barcode, 'the barcode must be on the customer page');
   const qr = customer.images.find(
-    (image) => Math.abs(image.width - 42) < 2 && Math.abs(image.height - 42) < 2,
+    (image) => Math.abs(image.width - 40) < 2 && Math.abs(image.height - 40) < 2,
   );
   assert.ok(qr, 'the tracking QR must be on the customer page');
   for (const [x, y] of customer.glyphPoints) {
@@ -407,7 +407,7 @@ test('long recipient and courier values expand the detachable sticker without en
   const page = doc.getPages().map((_, index) => readGeometry(doc, index)).find((item) => item.images.some((image) => Math.abs(image.width - 170) < 2 && Math.abs(image.height - 24) < 2));
   assert.ok(page, 'sticker barcode must be present');
   const barcode = page.images.find((image) => Math.abs(image.width - 170) < 2 && Math.abs(image.height - 24) < 2)!;
-  const qr = page.images.find((image) => Math.abs(image.width - 42) < 2 && Math.abs(image.height - 42) < 2)!;
+  const qr = page.images.find((image) => Math.abs(image.width - 40) < 2 && Math.abs(image.height - 40) < 2)!;
   assert.ok(qr, 'tracking QR must be present');
   assert.ok(page.glyphPoints.every((point) => point[1] >= MARGIN && point[0] >= MARGIN - 4 && point[0] <= A4.width - MARGIN + 4));
   assert.ok(page.glyphPoints.every((point) => !inside(point, barcode, 0.5) && !inside(point, qr, 0.5)), 'text must not cover the machine-readable codes');

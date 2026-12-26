@@ -22,7 +22,7 @@ import { LocalizedText } from '@/components/ui/localized-text';
 // Design tokens only (tokens.css): no arbitrary hex in UI (SHELL-01).
 
 import * as React from 'react';
-import { LayoutGroup, motion, useReducedMotion } from 'framer-motion';
+import { LayoutGroup, motion, useReducedMotion } from 'motion/react';
 import { Link, useLocation, useSearch } from 'wouter';
 import {
   ShoppingBag,

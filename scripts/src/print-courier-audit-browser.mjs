@@ -153,17 +153,16 @@ try {
   assert.equal(Number(await district.inputValue()), rateRecord.districtId);
   await check('District rate decimal save');
   await page.locator('button[aria-pressed]').filter({ hasText: /বাল্ক CSV|Bulk Courier CSV Export/ }).click();
-  await page.getByRole('button', { name: /A4 ম্যানিফেস্ট/ }).waitFor();
+  await page.getByRole('button', { name: /ডাউনলোড \.CSV/ }).waitFor();
   const csvSearch = page.locator('input[id$="-search-orders"]').first();
   if (await csvSearch.count()) {
     await csvSearch.fill(orderNos[0]);
     await page.waitForTimeout(150);
   }
   // Explicit opt-in is necessary if this known fixture lacks complete courier fields.
-  const forceLabel = page.locator('label').filter({ hasText: 'Force Export All' });
+  const forceLabel = page.locator('label').filter({ hasText: /Force export flagged|অসম্পূর্ণ সারি সহ এক্সপোর্ট/ });
   await forceLabel.locator('input').check();
-  const manifestButton = page.getByRole('button', { name: /A4 ম্যানিফেস্ট/ });
-  if (await manifestButton.isDisabled()) {
+  if (await page.getByRole('button', { name: /ডাউনলোড \.CSV/ }).isDisabled()) {
     if (await csvSearch.count()) await csvSearch.fill('');
   }
   const csvDownloadPromise = page.waitForEvent('download');

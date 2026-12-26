@@ -1729,16 +1729,17 @@ export function generateOrderPrintSlips(
             (entry.vendorCode === vCode || (vendor && entry.vendorId === vendor.vendorId)),
         );
         const hasPaidEntry = ledgerEntriesForVendor.some(
-          (entry) =>
-            entry.entryType === 'PAYOUT_DISBURSED' ||
-            entry.entryType === 'EARNING_MATURED' && entry.escrowBucket === 'available',
+          (entry) => entry.entryType === 'PAYOUT_DISBURSED',
         );
-        const hasLockedEntry = ledgerEntriesForVendor.some(
-          (entry) => entry.escrowBucket === 'locked' || entry.entryType === 'EARNING_LOCKED',
+        const hasEscrowEntry = ledgerEntriesForVendor.some(
+          (entry) =>
+            entry.escrowBucket === 'locked' ||
+            entry.entryType === 'EARNING_LOCKED' ||
+            entry.entryType === 'EARNING_MATURED',
         );
         const payoutStatus: 'Escrow' | 'Unpaid' | 'Paid' = hasPaidEntry
           ? 'Paid'
-          : hasLockedEntry || Boolean(ord.deliveredAt)
+          : hasEscrowEntry || Boolean(ord.deliveredAt)
             ? 'Escrow'
             : 'Unpaid';
         const baseDeliveredIso =
@@ -1815,7 +1816,9 @@ export function generateOrderPrintSlips(
       const couponDiscountPoisha = ord.couponDiscountPoisha ?? 0;
       const additionalChargePoisha = ord.additionalChargePoisha ?? 0;
 
-      const courierRegistryRecord = getCourierProviderBySlugInternal(ord.courierProvider);
+      const courierRegistryRecord =
+        (ord.courierSlug ? getCourierProviderBySlugInternal(ord.courierSlug) : null) ??
+        getCourierProviderBySlugInternal(ord.courierProvider);
       const courierCodFeeBp =
         courierRegistryRecord && Number.isFinite(courierRegistryRecord.defaultCodFeePercent)
           ? Math.round(courierRegistryRecord.defaultCodFeePercent * 100)
@@ -3442,6 +3445,19 @@ export function syncLinkedOrderVendorEscrow(params: {
   const lines = erpState.orderLines.filter((l) => l.orderId === ord.id);
   if (lines.length === 0) return;
 
+  const discountBorneBy: 'company' | 'vendor' =
+    (ord as { discountBorneBy?: string }).discountBorneBy === 'vendor'
+      ? 'vendor'
+      : 'company';
+  const orderTotalDiscountPoisha =
+    ord.productDiscountPoisha !== undefined
+      ? ord.productDiscountPoisha + (ord.couponDiscountPoisha ?? 0)
+      : ord.discountPoisha;
+  const totalGrossPayable = lines.reduce(
+    (sum, line) => sum + line.snapSupplierPayablePoisha * line.quantity,
+    0
+  );
+
   const byVendor = new Map<string, { payablePoisha: number; firstLineId: string }>();
   for (const line of lines) {
     const linePayable = line.snapSupplierPayablePoisha * line.quantity;
@@ -3454,6 +3470,23 @@ export function syncLinkedOrderVendorEscrow(params: {
         firstLineId: `${line.orderId}:${line.variantId}`,
       });
     }
+  }
+
+  // Keep vendor escrow payable aligned with computeOrderFinancials when discount is vendor-borne.
+  if (discountBorneBy === 'vendor' && orderTotalDiscountPoisha > 0 && totalGrossPayable > 0) {
+    const targetTotalPayable = Math.max(0, totalGrossPayable - orderTotalDiscountPoisha);
+    let allocatedTotal = 0;
+    const vendorEntries = Array.from(byVendor.entries());
+    vendorEntries.forEach(([vendorId, info], idx) => {
+      if (idx === vendorEntries.length - 1) {
+        info.payablePoisha = Math.max(0, targetTotalPayable - allocatedTotal);
+      } else {
+        const share = Math.round((info.payablePoisha * orderTotalDiscountPoisha) / totalGrossPayable);
+        info.payablePoisha = Math.max(0, info.payablePoisha - share);
+        allocatedTotal += info.payablePoisha;
+      }
+      byVendor.set(vendorId, info);
+    });
   }
 
   for (const [vendorId, info] of byVendor.entries()) {

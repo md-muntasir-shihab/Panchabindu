@@ -30,11 +30,12 @@ import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
 import { FunctionInfoBadge } from '@/components/ui/primitives';
 import { focusTargetAttr } from './admin-deep-link';
 import type { OrderStatus } from '@/types/database.types';
-import type { OrderGridRowDTO } from '@/types/domain';
+import type { CourierProviderPublicDTO, OrderGridRowDTO } from '@/types/domain';
 import {
   ORDER_STATUS_META,
   computeOrderPaymentSummary,
   getAllowedSecondaryStatuses,
+  resolveDefaultActiveCourier,
   resolveOrderRiskSummary,
   resolveOrderTrackingDisplay,
   summarizeOrderStages,
@@ -78,6 +79,7 @@ export interface OrdersGridMinimalProps {
   orders: MinimalOrderRow[];
   filteredOrders: MinimalOrderRow[];
   manualPaymentSubmissions: PendingMfsSubmissionLike[];
+  courierHubProviders?: ReadonlyArray<CourierProviderPublicDTO>;
   locale: 'bn' | 'en';
   isVendor: boolean;
   isSuperAdmin: boolean;
@@ -271,6 +273,7 @@ export function OrdersGridMinimal({
   orders,
   filteredOrders,
   manualPaymentSubmissions,
+  courierHubProviders,
   locale,
   isVendor,
   isSuperAdmin,
@@ -303,6 +306,10 @@ export function OrdersGridMinimal({
   onPrintSelected,
 }: OrdersGridMinimalProps) {
   const bn = locale === 'bn';
+  const defaultCourierProvider = React.useMemo(
+    () => resolveDefaultActiveCourier(courierHubProviders),
+    [courierHubProviders]
+  );
   const [openMenuOrderNo, setOpenMenuOrderNo] = React.useState<string | null>(null);
   const [dayOpen, setDayOpen] = React.useState<Record<string, boolean>>({});
   const dayKey = (iso?: string) => {
@@ -1244,7 +1251,11 @@ export function OrdersGridMinimal({
                     ord.orderNo && pendingActionOrderNos.includes(ord.orderNo)
                   );
                   const payment = paymentForOrder(ord);
-                  const tracking = resolveOrderTrackingDisplay(ord, locale);
+                  const tracking = resolveOrderTrackingDisplay(
+                    ord,
+                    locale,
+                    defaultCourierProvider
+                  );
                   const canEditCourier =
                     !isVendor &&
                     Boolean(ord.status) &&
@@ -1674,7 +1685,8 @@ export function OrdersGridMinimal({
                         const payment = paymentForOrder(ord);
                         const tracking = resolveOrderTrackingDisplay(
                           ord,
-                          locale
+                          locale,
+                          defaultCourierProvider
                         );
                         const canEditCourier =
                           !isVendor &&

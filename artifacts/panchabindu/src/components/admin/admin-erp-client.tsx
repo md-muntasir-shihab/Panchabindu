@@ -4658,6 +4658,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             orders={orders}
             filteredOrders={filteredOrders}
             manualPaymentSubmissions={snapshot?.manualPaymentSubmissions ?? []}
+            courierHubProviders={snapshot?.courierHubProviders ?? []}
             locale={locale}
             isVendor={isVendor}
             isSuperAdmin={isSuperAdmin}
@@ -6789,6 +6790,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
         categories={snapshot?.categories ?? []}
         allOrders={orders}
         manualPaymentSubmissions={snapshot?.manualPaymentSubmissions ?? []}
+        courierHubProviders={snapshot?.courierHubProviders ?? []}
         siteSettings={siteSettings}
         getOrderStatusUrl={getOrderStatusUrl}
         onClose={() => setDetailsSheetState(null)}
@@ -6904,6 +6906,7 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
           orders={selectedOrderNos.length ? orders.filter((order) => order.orderNo && selectedOrderNos.includes(order.orderNo)) : filteredOrders}
           initialStatuses={selectedOrderNos.length ? [...new Set(orders.filter((order) => order.orderNo && selectedOrderNos.includes(order.orderNo)).map((order) => order.status).filter((status): status is OrderStatus => Boolean(status)))] : undefined}
           siteSettings={siteSettings}
+          hubProviders={snapshot?.courierHubProviders ?? []}
           onOpenOrderEditor={(orderNo) => {
             setShowBulkCsvModal(false);
             setDetailsSheetState({ orderNo, initialFocus: 'courier' });

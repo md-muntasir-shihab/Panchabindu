@@ -12,7 +12,7 @@
 import * as React from 'react';
 import { isSafeProofHref } from '@/lib/security/safe-url';
 import { focusTargetAttr } from './admin-deep-link';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   ArrowDownUp,
   ArrowUpRight,

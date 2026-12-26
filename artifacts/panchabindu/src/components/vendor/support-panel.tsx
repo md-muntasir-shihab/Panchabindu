@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion, useReducedMotion } from 'motion/react';
 import { Lock, MessageSquare, Send, ShieldCheck, Store } from 'lucide-react';
 import { adminFetch } from '@/lib/admin/admin-fetch';
 import { localizedFetch } from '@/lib/i18n/localized-fetch';
