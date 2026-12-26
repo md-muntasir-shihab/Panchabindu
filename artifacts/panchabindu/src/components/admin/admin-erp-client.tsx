@@ -6538,6 +6538,11 @@ export function AdminErpClient({ siteSettings: publicSettings }: AdminErpClientP
             flashCampaigns={snapshot.phase7Overview?.flashCampaigns ?? []}
             flashCampaignsEnabled={snapshot.phase7Overview?.flashCampaignsEnabled ?? false}
             executiveAccounting={snapshot.phase7Overview?.executiveAccounting ?? null}
+            vatOnMarginBps={
+              snapshot.siteSettings?.vatOnMarginBps ??
+              snapshot.phase7Overview?.executiveAccounting?.vatOnMarginBps ??
+              500
+            }
             customerRefunds={snapshot.phase7Overview?.customerRefunds ?? []}
             availableOrderNos={orders.map((o) => o.orderNo!).filter(Boolean)}
             onRefreshWorkspace={fetchWorkspace}

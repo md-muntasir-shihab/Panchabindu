@@ -294,7 +294,7 @@ test('REG-018: Admin courier & payout Taka parsers use exact integer-poisha math
 
 test('REG-075: Courier360AndRatesPanel allows non-super_admin staff to access Bulk CSV while gating financial tabs', () => {
   const src = readSrc('artifacts/panchabindu/src/components/admin/courier-and-escrow-panel.tsx');
-  assert.match(src, /isSuperAdmin \? 'overview' : 'bulk_export'/);
+  assert.match(src, /isSuperAdmin \? \(initialTab \?\? 'overview'\) : 'bulk_export'/);
   assert.match(src, /const effectiveTab: CourierCenterTab = isSuperAdmin \? activeTab : 'bulk_export'/);
   assert.match(src, /\{isSuperAdmin && effectiveTab === 'overview' &&/);
   assert.match(src, /\{isSuperAdmin && effectiveTab === 'district_rates' &&/);

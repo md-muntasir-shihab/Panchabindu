@@ -57,6 +57,11 @@ test('Finance five tabs, keyboard, expense/CSV/promo workflows and role isolatio
   await page.locator('#finance-tab-promos').press('Home');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'finance-tab-money_map');
 
+  // Reconcile header Escrow Owed counter with Money Map Vendor Escrow Owed card
+  const headerEscrowAmount = await page.getByText('Escrow Owed', { exact: true }).locator('..').locator('span').nth(1).textContent();
+  const cardEscrowAmount = await page.getByRole('tabpanel').getByText('Vendor Escrow Owed', { exact: true }).locator('..').locator('..').locator('p').textContent();
+  assert.equal(cardEscrowAmount?.trim(), headerEscrowAmount?.trim());
+
   await tabs.getByRole('tab', { name: 'Expenses', exact: true }).click();
   let panel = page.getByRole('tabpanel');
   await panel.getByRole('heading', { name: 'Record Expense / Ad Spend', exact: true }).waitFor();
@@ -69,6 +74,8 @@ test('Finance five tabs, keyboard, expense/CSV/promo workflows and role isolatio
   await panel.locator('form button[type="submit"]').click();
   assert.equal((await saved).status(), 201);
   await panel.getByText('(Finance browser fixture)', { exact: true }).waitFor();
+  assert.equal(await panel.getByLabel('Campaign Name', { exact: true }).inputValue(), '');
+  assert.equal(await panel.getByLabel('Amount (BDT) *', { exact: true }).inputValue(), '');
   await panel.getByLabel('Filter expense category').selectOption('ad_spend');
   const downloaded = page.waitForEvent('download');
   await panel.getByRole('button', { name: 'Export CSV', exact: true }).click();
@@ -91,6 +98,7 @@ test('Finance five tabs, keyboard, expense/CSV/promo workflows and role isolatio
   await panel.getByLabel('Discount Amount (BDT) *', { exact: true }).fill('12.34');
   await panel.getByLabel('Min Order (BDT) *', { exact: true }).fill('1500.56');
   await panel.getByLabel('Max Cap (Optional BDT)', { exact: true }).fill('22.78');
+  await panel.getByLabel('Expiry Date (Optional)', { exact: true }).fill('2027-08-15');
   const invalidPromoFields = await panel.locator('form').evaluate((form) =>
     [...form.elements].filter((input) => input.willValidate && !input.validity.valid)
       .map((input) => ({ name: input.id || input.name, value: input.value, message: input.validationMessage })));
@@ -101,9 +109,16 @@ test('Finance five tabs, keyboard, expense/CSV/promo workflows and role isolatio
   await panel.getByText('BROWSERFIN', { exact: true }).waitFor();
   const promoRow = panel.getByText('BROWSERFIN', { exact: true }).locator('..').locator('..').locator('..');
   await promoRow.getByRole('button', { name: 'Edit', exact: true }).click();
+  await panel.getByText('Editing Promo Rule: BROWSERFIN', { exact: true }).waitFor();
   assert.equal(await panel.getByLabel('Discount Amount (BDT) *', { exact: true }).inputValue(), '12.34');
   assert.equal(await panel.getByLabel('Min Order (BDT) *', { exact: true }).inputValue(), '1500.56');
   assert.equal(await panel.getByLabel('Max Cap (Optional BDT)', { exact: true }).inputValue(), '22.78');
+  assert.equal(await panel.getByLabel('Expiry Date (Optional)', { exact: true }).inputValue(), '2027-08-15');
+  await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.equal(await panel.getByText('Editing Promo Rule: BROWSERFIN', { exact: true }).count(), 0);
+  assert.equal(await panel.getByLabel('Promo Code *', { exact: true }).inputValue(), '');
+  assert.equal(await panel.getByLabel('Expiry Date (Optional)', { exact: true }).inputValue(), '');
+
   const toggled = page.waitForResponse((res) => res.url().endsWith('/api/admin/workspace') && res.request().method() === 'POST');
   await promoRow.getByRole('button', { name: /Pause/ }).click();
   assert.equal((await toggled).status(), 200);

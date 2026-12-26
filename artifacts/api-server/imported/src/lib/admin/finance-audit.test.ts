@@ -3,7 +3,12 @@ import test from 'node:test';
 import { getActorSecurityContext } from './phase4a-service';
 import { readErpState, writeErpState } from '../db/repository';
 import { readPhase4BStore, writePhase4BStore } from './phase4b-service';
-import { addExpenseOrAdSpendEntry, computeFinancialMoneyMapAndPnl, upsertPromoCodeRule } from './phase4c-service';
+import {
+  addExpenseOrAdSpendEntry,
+  computeFinancialMoneyMapAndPnl,
+  updateSiteBrandingAndThresholds,
+  upsertPromoCodeRule,
+} from './phase4c-service';
 import { computeExecutiveAccountingSummary, executeCustomerRefundWorkflow, resolveCustomerRefundRequest, readPhase7Store, writePhase7Store } from './phase7-service';
 
 const owner = () => getActorSecurityContext('usr-super-admin')!;
@@ -154,4 +159,103 @@ test('pending refund approval revalidates receipts without changing a rejected d
     assert.equal(readErpState().orders[0]!.paymentStatus, 'partial_verified');
     assert.equal(resolveCustomerRefundRequest(owner(), { refundId: pending.refund!.refundId, decision: 'approve' }).success, false);
   } finally { writeErpState(erpBefore); writePhase7Store(before); }
+});
+
+test('Site Settings vatOnMarginBps validates 0..2500 bp and drives executive VAT calculation', () => {
+  const original = structuredClone(readErpState());
+  try {
+    const erp = structuredClone(original);
+    erp.orders = [erp.orders[0]!];
+    Object.assign(erp.orders[0]!, {
+      status: 'delivered',
+      subtotalPoisha: 20_000,
+      snapTotalSupplierPayablePoisha: 10_000,
+      discountPoisha: 0,
+    });
+    writeErpState(erp);
+
+    assert.equal(updateSiteBrandingAndThresholds(owner(), { vatOnMarginBps: -1 }).success, false);
+    assert.equal(updateSiteBrandingAndThresholds(owner(), { vatOnMarginBps: 2501 }).success, false);
+    assert.equal(updateSiteBrandingAndThresholds(owner(), { vatOnMarginBps: 500.5 }).success, false);
+
+    const updated = updateSiteBrandingAndThresholds(owner(), { vatOnMarginBps: 750 });
+    assert.equal(updated.success, true);
+    assert.equal(updated.siteSettings?.vatOnMarginBps, 750);
+
+    const summary750 = computeExecutiveAccountingSummary(owner())!;
+    assert.equal(summary750.vatOnMarginBps, 750);
+    // 7.5% of 10,000 poisha margin = 750 poisha
+    assert.equal(summary750.estimatedVatOnMarginPoisha, 750);
+
+    const updatedZero = updateSiteBrandingAndThresholds(owner(), { vatOnMarginBps: 0 });
+    assert.equal(updatedZero.success, true);
+    const summaryZero = computeExecutiveAccountingSummary(owner())!;
+    assert.equal(summaryZero.vatOnMarginBps, 0);
+    assert.equal(summaryZero.estimatedVatOnMarginPoisha, 0);
+  } finally {
+    writeErpState(original);
+  }
+});
+
+test('upsertPromoCodeRule validates YYYY-MM-DD/ISO expiry, clears on null, and rejects invalid dates', () => {
+  const original = structuredClone(readErpState());
+  try {
+    const bad = upsertPromoCodeRule(owner(), {
+      code: 'EXP-BAD',
+      titleBn: 'Bad expiry',
+      discountType: 'fixed_poisha',
+      discountValue: 500,
+      minOrderAmountPoisha: 1000,
+      maxDiscountCapPoisha: null,
+      vendorIdScope: null,
+      isActive: true,
+      expiresAt: '2026-02-30',
+    });
+    assert.equal(bad.success, false);
+
+    const created = upsertPromoCodeRule(owner(), {
+      code: 'EXP-DHAKA',
+      titleBn: 'Valid expiry',
+      discountType: 'fixed_poisha',
+      discountValue: 500,
+      minOrderAmountPoisha: 1000,
+      maxDiscountCapPoisha: null,
+      vendorIdScope: null,
+      isActive: true,
+      expiresAt: '2027-06-15',
+    });
+    assert.equal(created.success, true);
+    assert.equal(created.promo?.expiresAt, '2027-06-15T17:59:59.999Z');
+
+    // Toggle without passing expiresAt preserves it
+    const toggled = upsertPromoCodeRule(owner(), {
+      code: 'EXP-DHAKA',
+      titleBn: 'Toggle',
+      discountType: 'fixed_poisha',
+      discountValue: 500,
+      minOrderAmountPoisha: 1000,
+      maxDiscountCapPoisha: null,
+      vendorIdScope: null,
+      isActive: false,
+    });
+    assert.equal(toggled.success, true);
+    assert.equal(toggled.promo?.expiresAt, '2027-06-15T17:59:59.999Z');
+
+    // Explicit null clears expiresAt
+    const cleared = upsertPromoCodeRule(owner(), {
+      code: 'EXP-DHAKA',
+      titleBn: 'Cleared',
+      discountType: 'fixed_poisha',
+      discountValue: 500,
+      minOrderAmountPoisha: 1000,
+      maxDiscountCapPoisha: null,
+      vendorIdScope: null,
+      isActive: true,
+      expiresAt: null,
+    });
+    assert.equal(cleared.success, true);
+    assert.equal(cleared.promo?.expiresAt, null);
+  } finally {
+    writeErpState(original);
+  }
 });

@@ -11,6 +11,7 @@ import {
   Flame,
   Percent,
   Receipt,
+  RotateCcw,
   Search,
   ShieldCheck,
   Tag,
@@ -89,6 +90,25 @@ const TAB_ICONS: Record<FinanceTabId, React.ComponentType<React.SVGProps<SVGSVGE
   promos: Tag,
 };
 
+function tryParsePoishaInput(raw: string): number | null {
+  if (!raw || raw.trim() === '') return null;
+  try {
+    return parseTakaStringToPoisha(raw);
+  } catch {
+    return null;
+  }
+}
+
+function isValidCalendarDate(dateStr: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  const parsed = new Date(`${dateStr}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === dateStr;
+}
+
+function formatDhakaDateEndIso(dateStr: string): string {
+  return new Date(`${dateStr}T23:59:59.999+06:00`).toISOString();
+}
+
 export interface FinanceProduct360AndExpensesPanelProps {
   locale: SupportedLocale;
   isSuperAdmin: boolean;
@@ -106,6 +126,7 @@ export interface FinanceProduct360AndExpensesPanelProps {
   executiveAccounting?: ExecutiveAccountingSummaryDTO | null;
   customerRefunds?: CustomerRefundExecutionRecord[];
   availableOrderNos?: string[];
+  vatOnMarginBps?: number;
   onRefreshWorkspace: () => Promise<void>;
 }
 
@@ -124,11 +145,23 @@ export function FinanceProduct360AndExpensesPanel({
   executiveAccounting,
   customerRefunds = [],
   availableOrderNos = [],
+  vatOnMarginBps,
   onRefreshWorkspace,
 }: FinanceProduct360AndExpensesPanelProps) {
   const prefersReduced = useReducedMotion();
   const isBn = locale === 'bn';
   const t = React.useCallback((bnText: string, enText: string) => (isBn ? bnText : enText), [isBn]);
+
+  const rawVatBps = executiveAccounting?.vatOnMarginBps ?? vatOnMarginBps;
+  const effectiveVatBps =
+    typeof rawVatBps === 'number' &&
+    Number.isSafeInteger(rawVatBps) &&
+    rawVatBps >= 0 &&
+    rawVatBps <= 2500
+      ? rawVatBps
+      : 500;
+  const vatPctEn = `${new Intl.NumberFormat('en-BD', { maximumFractionDigits: 2 }).format(effectiveVatBps / 100)}%`;
+  const vatPctBn = `${new Intl.NumberFormat('bn-BD', { maximumFractionDigits: 2 }).format(effectiveVatBps / 100)}%`;
 
   const variantOptions = React.useMemo(
     () => resolveStockIntakeOptions(stockVariantOptions, product360),
@@ -204,9 +237,22 @@ export function FinanceProduct360AndExpensesPanel({
   const [promoValueInput, setPromoValueInput] = React.useState<string>('150');
   const [promoMinOrderTaka, setPromoMinOrderTaka] = React.useState<string>('1500');
   const [promoMaxCapTaka, setPromoMaxCapTaka] = React.useState<string>('');
+  const [promoExpiresDate, setPromoExpiresDate] = React.useState<string>('');
   const [promoIsActive, setPromoIsActive] = React.useState<boolean>(true);
+  const [editingPromoCode, setEditingPromoCode] = React.useState<string | null>(null);
   const [submittingPromo, setSubmittingPromo] = React.useState(false);
   const [togglingPromoCode, setTogglingPromoCode] = React.useState<string | null>(null);
+
+  const resetPromoForm = React.useCallback(() => {
+    setEditingPromoCode(null);
+    setPromoCodeStr('');
+    setPromoType('fixed_poisha');
+    setPromoValueInput('');
+    setPromoMinOrderTaka('0');
+    setPromoMaxCapTaka('');
+    setPromoExpiresDate('');
+    setPromoIsActive(true);
+  }, []);
 
   // Flash Campaign Builder State
   const [flashCode, setFlashCode] = React.useState<string>('FLASH-150');
@@ -310,6 +356,52 @@ export function FinanceProduct360AndExpensesPanel({
 
   const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
+    const amountPoisha = tryParsePoishaInput(expAmountTaka);
+    const campaignName = expCampaign.trim();
+    const expenseDate = (expDate || todayIso).trim();
+    const noteBn = expNoteBn.trim();
+
+    if (amountPoisha === null || amountPoisha < 100) {
+      setFeedback({
+        type: 'error',
+        text: t(
+          'সঠিক খরচের পরিমাণ (কমপক্ষে ১ টাকা / ২ দশমিক ঘর পর্যন্ত) লিখুন।',
+          'Enter a valid expense amount (at least 1 BDT with up to 2 decimal places).',
+        ),
+      });
+      return;
+    }
+    if (!campaignName || campaignName.length > 160) {
+      setFeedback({
+        type: 'error',
+        text: t(
+          'ক্যাম্পেইন বা খাতের নাম ১ থেকে ১৬০ অক্ষরের মধ্যে দিন।',
+          'Campaign name must be between 1 and 160 characters.',
+        ),
+      });
+      return;
+    }
+    if (!isValidCalendarDate(expenseDate)) {
+      setFeedback({
+        type: 'error',
+        text: t(
+          'খরচের তারিখটি একটি বৈধ YYYY-MM-DD তারিখ হতে হবে।',
+          'Expense date must be a valid YYYY-MM-DD calendar date.',
+        ),
+      });
+      return;
+    }
+    if (noteBn.length < 2 || noteBn.length > 1000) {
+      setFeedback({
+        type: 'error',
+        text: t(
+          'বিবরণ / নোট কমপক্ষে ২ অক্ষরের হতে হবে।',
+          'Description / note must be at least 2 characters.',
+        ),
+      });
+      return;
+    }
+
     setSubmittingExp(true);
     setFeedback(null);
     try {
@@ -320,11 +412,11 @@ export function FinanceProduct360AndExpensesPanel({
           operation: 'add_expense_or_ad',
           category: expCategory,
           sourceChannel: expChannel,
-          campaignName: expCampaign.trim() || 'General',
-          amountPoisha: parseTakaStringToPoisha(expAmountTaka),
-          expenseDate: expDate || todayIso,
+          campaignName,
+          amountPoisha,
+          expenseDate,
           isRecurring: expRecurring,
-          noteBn: expNoteBn.trim(),
+          noteBn,
         }),
       });
       const data = (await res.json()) as { success: boolean; errorBn?: string };
@@ -336,6 +428,9 @@ export function FinanceProduct360AndExpensesPanel({
             'Expense entry saved to ledger.',
           ),
         });
+        setExpAmountTaka('');
+        setExpCampaign('');
+        setExpNoteBn('');
         await onRefreshWorkspace();
       } else {
         setFeedback({
@@ -352,47 +447,101 @@ export function FinanceProduct360AndExpensesPanel({
 
   const handleUpsertPromo = async (e: React.FormEvent) => {
     e.preventDefault();
-    const rawVal = Number(promoValueInput) || 0;
-    if (promoType === 'percentage_bp' && (rawVal <= 0 || rawVal > 100)) {
+    const code = promoCodeStr.trim().toUpperCase();
+    if (code.length < 3 || code.length > 32) {
       setFeedback({
         type: 'error',
         text: t(
-          'শতকরা ডিসকাউন্ট ১% থেকে ১০০%-এর মধ্যে হতে হবে।',
-          'Percentage discount must be between 1% and 100%.',
+          'প্রোমো কোড ৩ থেকে ৩২ অক্ষরের মধ্যে হতে হবে।',
+          'Promo code must be between 3 and 32 characters.',
         ),
       });
       return;
     }
-    if (rawVal <= 0) {
+
+    // Both BDT and percentage input use two exact decimal places:
+    // 12.34 BDT -> 1234 poisha; 12.34% -> 1234 basis points.
+    const value = tryParsePoishaInput(promoValueInput);
+    if (value === null || value <= 0) {
       setFeedback({
         type: 'error',
-        text: t('ডিসকাউন্ট মান ০-এর বেশি হতে হবে।', 'Discount value must be greater than 0.'),
+        text: t(
+          'সঠিক ডিসকাউন্ট মান লিখুন (০-এর বেশি এবং সর্বোচ্চ ২ দশমিক ঘর)।',
+          'Discount value must be greater than 0 with up to 2 decimal places.',
+        ),
       });
       return;
+    }
+    if (promoType === 'percentage_bp' && value > 10000) {
+      setFeedback({
+        type: 'error',
+        text: t(
+          'শতকরা ডিসকাউন্ট ০.০১% থেকে ১০০%-এর মধ্যে হতে হবে।',
+          'Percentage discount must be between 0.01% and 100%.',
+        ),
+      });
+      return;
+    }
+
+    const minOrderSubtotalPoisha = tryParsePoishaInput(promoMinOrderTaka);
+    if (minOrderSubtotalPoisha === null || minOrderSubtotalPoisha < 0) {
+      setFeedback({
+        type: 'error',
+        text: t(
+          'সর্বনিম্ন অর্ডার অ্যামাউন্ট ০ বা তার বেশি হতে হবে।',
+          'Minimum order amount must be 0 or greater.',
+        ),
+      });
+      return;
+    }
+
+    let maxDiscountCapPoisha: number | null = null;
+    if (promoMaxCapTaka.trim() !== '') {
+      const parsedCap = tryParsePoishaInput(promoMaxCapTaka);
+      if (parsedCap === null || parsedCap <= 0) {
+        setFeedback({
+          type: 'error',
+          text: t(
+            'সর্বোচ্চ ছাড় সীমা ০ টাকার বেশি হতে হবে অথবা ফাঁকা রাখুন।',
+            'Max discount cap must be greater than 0 or left blank.',
+          ),
+        });
+        return;
+      }
+      maxDiscountCapPoisha = parsedCap;
+    }
+
+    let expiresAt: string | null = null;
+    const trimmedExpiry = promoExpiresDate.trim();
+    if (trimmedExpiry !== '') {
+      if (!isValidCalendarDate(trimmedExpiry)) {
+        setFeedback({
+          type: 'error',
+          text: t(
+            'মেয়াদ শেষের তারিখটি একটি বৈধ YYYY-MM-DD তারিখ হতে হবে।',
+            'Expiry date must be a valid YYYY-MM-DD calendar date.',
+          ),
+        });
+        return;
+      }
+      expiresAt = formatDhakaDateEndIso(trimmedExpiry);
     }
 
     setSubmittingPromo(true);
     setFeedback(null);
     try {
-      // Both BDT and percentage input use two exact decimal places:
-      // 12.34 BDT -> 1234 poisha; 12.34% -> 1234 basis points.
-      const value = parseTakaStringToPoisha(promoValueInput);
-      const maxDiscountCapPoisha =
-        promoMaxCapTaka.trim() !== ''
-          ? parseTakaStringToPoisha(promoMaxCapTaka)
-          : null;
-
       const res = await fetch('/api/admin/workspace', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           operation: 'upsert_promo_code',
-          code: promoCodeStr.trim().toUpperCase(),
+          code,
           discountType: promoType,
           value,
-          minOrderSubtotalPoisha: parseTakaStringToPoisha(promoMinOrderTaka),
+          minOrderSubtotalPoisha,
           maxDiscountCapPoisha,
           isActive: promoIsActive,
+          expiresAt,
         }),
       });
       const data = (await res.json()) as { success: boolean; errorBn?: string };
@@ -400,10 +549,11 @@ export function FinanceProduct360AndExpensesPanel({
         setFeedback({
           type: 'success',
           text: t(
-            `প্রোমো কোড ${promoCodeStr.trim().toUpperCase()} সংরক্ষিত হয়েছে (মার্জিন থেকে সমন্বয়যোগ্য)।`,
-            `Promo code ${promoCodeStr.trim().toUpperCase()} saved (deducted from platform margin only).`,
+            `প্রোমো কোড ${code} সংরক্ষিত হয়েছে (মার্জিন থেকে সমন্বয়যোগ্য)।`,
+            `Promo code ${code} saved (deducted from platform margin only).`,
           ),
         });
+        resetPromoForm();
         await onRefreshWorkspace();
       } else {
         setFeedback({
@@ -508,6 +658,49 @@ export function FinanceProduct360AndExpensesPanel({
 
   const handleExecuteCustomerRefund = async (e: React.FormEvent) => {
     e.preventDefault();
+    const orderNo = refundOrderNo.trim();
+    const amountPoisha = tryParsePoishaInput(refundAmountBdt);
+    const refundTrxId = refundTrxRef.trim();
+    const reasonBn = refundReasonBn.trim();
+
+    if (orderNo.length < 3) {
+      setFeedback({
+        type: 'error',
+        text: t('সঠিক অর্ডার নম্বর লিখুন।', 'Enter a valid order number.'),
+      });
+      return;
+    }
+    if (amountPoisha === null || amountPoisha < 100) {
+      setFeedback({
+        type: 'error',
+        text: t(
+          'সঠিক রিফান্ড পরিমাণ (কমপক্ষে ১ টাকা) লিখুন।',
+          'Enter a valid refund amount (at least 1 BDT).',
+        ),
+      });
+      return;
+    }
+    if (refundTrxId.length < 4) {
+      setFeedback({
+        type: 'error',
+        text: t(
+          'TrxID / ভাউচার রেফারেন্স কমপক্ষে ৪ অক্ষরের হতে হবে।',
+          'TrxID / reference must be at least 4 characters.',
+        ),
+      });
+      return;
+    }
+    if (reasonBn.length < 5) {
+      setFeedback({
+        type: 'error',
+        text: t(
+          'রিফান্ডের কারণ কমপক্ষে ৫ অক্ষরের হতে হবে।',
+          'Refund reason must be at least 5 characters.',
+        ),
+      });
+      return;
+    }
+
     setSubmittingRefund(true);
     setFeedback(null);
     try {
@@ -516,11 +709,11 @@ export function FinanceProduct360AndExpensesPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           operation: 'execute_customer_refund',
-          orderNo: refundOrderNo.trim(),
-          refundAmountPoisha: parseTakaStringToPoisha(refundAmountBdt),
+          orderNo,
+          refundAmountPoisha: amountPoisha,
           refundChannel,
-          refundTrxId: refundTrxRef.trim(),
-          reasonBn: refundReasonBn.trim(),
+          refundTrxId,
+          reasonBn,
         }),
       });
       const data = (await res.json()) as {
@@ -537,6 +730,7 @@ export function FinanceProduct360AndExpensesPanel({
           ),
         });
         setRefundTrxRef('');
+        setRefundAmountBdt('');
         await onRefreshWorkspace();
       } else {
         setFeedback({
@@ -646,9 +840,9 @@ export function FinanceProduct360AndExpensesPanel({
                 locale={locale}
                 titleBn="সমন্বিত ফাইন্যান্স মডিউল"
                 termEn="Poisha Accounting"
-                explanationBn="সমস্ত আর্থিক হিসাব পূর্ণসংখ্যা পয়সায় (১ টাকা = ১০০ পয়সা) সংরক্ষিত থাকে। কুরিয়ার ক্যাশ, ভেন্ডর এসক্রো দায়, ৫% ভ্যাট, খরচ/ROAS এবং মার্জিন-সেফ প্রোমো এখান থেকে নিয়ন্ত্রিত হয়।"
-                explanationEn="All financial balances are persisted as exact integer Poisha (1 BDT = 100 Poisha) across Money Map, Auto P&L, 5% Margin VAT, Expenses/ROAS, and Margin-Safe Promos."
-                formula="Net Retained Profit = Gross Commission - Promo Subsidy - 5% Margin VAT - Operating Expenses"
+                explanationBn={`সমস্ত আর্থিক হিসাব পূর্ণসংখ্যা পয়সায় (১ টাকা = ১০০ পয়সা) সংরক্ষিত থাকে। কুরিয়ার ক্যাশ, ভেন্ডর এসক্রো দায়, ${vatPctBn} মার্জিন ভ্যাট (সাইট সেটিংস), খরচ/ROAS এবং মার্জিন-সেফ প্রোমো এখান থেকে নিয়ন্ত্রিত হয়।`}
+                explanationEn={`All financial balances are persisted as exact integer Poisha (1 BDT = 100 Poisha) across Money Map, Auto P&L, ${vatPctEn} Margin VAT (from Site Settings), Expenses/ROAS, and Margin-Safe Promos.`}
+                formula={`Net Retained Profit = Gross Commission - Promo Subsidy - ${vatPctEn} Margin VAT - Operating Expenses`}
                 impactBn="রিয়েল-টাইম তরল ক্যাশ ও নিট লাভ-ক্ষতি সরাসরি নির্ধারণ করে; কোনো ভেন্ডর প্রদেয় পরিবর্তন করে না।"
                 impactEn="Maintains audit-grade cashflow visibility while strictly isolating vendor principal payables."
               />
@@ -656,12 +850,12 @@ export function FinanceProduct360AndExpensesPanel({
             <p className="text-xs text-muted">
               {isSuperAdmin
                 ? t(
-                    'মানি ম্যাপ পাইপলাইন, P&L ওয়াটারফল, চ্যানেল ROAS, ৫% ভ্যাট, ৭-দিন এসক্রো ও প্রোমো মার্জিন সিমুলেটর',
-                    'Cashflow pipeline, P&L waterfall, channel ROAS, 5% margin VAT, 7-day escrow maturity & promo simulator',
+                    `মানি ম্যাপ পাইপলাইন, P&L ওয়াটারফল, ডেলিভারড চ্যানেল ROAS, ${vatPctBn} মার্জিন ভ্যাট, ৭-দিন এসক্রো ও প্রোমো মার্জিন সিমুলেটর`,
+                    `Cashflow pipeline, P&L waterfall, delivered-order ROAS, ${vatPctEn} margin VAT, 7-day escrow maturity & promo simulator`,
                   )
                 : t(
-                    'চ্যানেল ROAS/CPO ও অনুমোদিত অ্যাড স্পেন্ড লেজার',
-                    'Channel ROAS/CPO and the authorized ad spend ledger',
+                    'ডেলিভারড চ্যানেল ROAS/CPO ও অনুমোদিত অ্যাড স্পেন্ড লেজার',
+                    'Delivered-order channel ROAS/CPO and the authorized ad spend ledger',
                   )}
             </p>
           </div>
@@ -739,7 +933,7 @@ export function FinanceProduct360AndExpensesPanel({
                 </div>
                 <div className="p-2.5 rounded-[var(--radius-md)] border border-border bg-bg">
                   <span className="text-[11px] text-muted block truncate">
-                    {t('চ্যানেল অর্ডার (সব স্ট্যাটাস)', 'Channel Orders (all statuses)')}
+                    {t('ডেলিভারড চ্যানেল অর্ডার', 'Delivered Channel Orders')}
                   </span>
                   <span className="mt-0.5 block font-mono text-sm sm:text-base font-bold tabular-nums text-ink">
                     {formatLocaleNumber(rankedRoas.reduce((sum, channel) => sum + channel.ordersCount, 0), locale)}
@@ -747,7 +941,7 @@ export function FinanceProduct360AndExpensesPanel({
                 </div>
                 <div className="p-2.5 rounded-[var(--radius-md)] border border-border bg-bg">
                   <span className="text-[11px] text-muted block truncate">
-                    {t('শীর্ষ অর্ডার-ভিত্তিক ROAS', 'Top Order-value ROAS')}
+                    {t('শীর্ষ ডেলিভারড ROAS', 'Top Delivered-Order ROAS')}
                   </span>
                   <span className="mt-0.5 block font-mono text-sm sm:text-base font-bold text-ink truncate">
                     {rankedRoas[0]?.roasMultiple ?? '—'}
@@ -827,8 +1021,8 @@ export function FinanceProduct360AndExpensesPanel({
       {isSuperAdmin && (
         <p role="note" className="rounded-[var(--radius-md)] border border-warning bg-bg p-3 text-xs text-muted">
           {t(
-            'এগুলো লেজারভিত্তিক অনুমান, যাচাইকৃত ব্যাংক ব্যালেন্স নয়। ক্যাশ অনুমান = কুরিয়ার রেমিট্যান্স − উত্তোলনযোগ্য ভেন্ডর পাওনা − নথিভুক্ত খরচ (সর্বনিম্ন ০); এতে সব অগ্রিম, লকড/হোল্ড পাওনা, পেআউট, ভ্যাট ও গ্রাহক রিফান্ড সমন্বিত নয়। P&L ভ্যাট-পূর্ব; ভ্যাট বিভাগে বিদ্যমান ৫% মার্জিন-ভিত্তিক অনুমান দেখানো হয়, কর-সম্মতির সনদ নয়। রিফান্ড রেকর্ড করলে নিজে থেকে ব্যাংক ট্রান্সফার বা পূর্ণ হিসাব সমন্বয় হয় না।',
-            'Ledger-based estimates, not reconciled bank balances. Cash estimate = courier remittances − withdrawable vendor balance − logged expenses (floored at zero); it does not reconcile all advances, locked/held liabilities, payouts, VAT or customer refunds. P&L is before VAT; the VAT section uses the existing 5% margin assumption, not certified tax compliance. Recording a refund does not transfer funds or fully reconcile the accounts.',
+            `এগুলো লেজারভিত্তিক অনুমান, যাচাইকৃত ব্যাংক ব্যালেন্স নয়। ক্যাশ অনুমান = যাচাইকৃত অগ্রিম + কুরিয়ার রেমিট্যান্স − প্রদত্ত পেআউট − অনুমোদিত রিফান্ড − নথিভুক্ত খরচ − মোট ভেন্ডর এসক্রো (লকড + উত্তোলনযোগ্য + পেআউট হোল্ড); ঘাটতি ঋণাত্মক দেখাতে পারে। P&L ভ্যাট-পূর্ব; ভ্যাট বিভাগে সাইট সেটিংস অনুযায়ী ${vatPctBn} মার্জিন-ভিত্তিক অনুমান দেখানো হয়। রিফান্ড রেকর্ড করলে নিজে থেকে ব্যাংক ট্রান্সফার হয় না।`,
+            `Ledger-based estimates, not reconciled bank balances. Cash estimate = verified advances + courier remittances − paid payouts − approved refunds − logged expenses − all vendor escrow (locked + available + payout hold); deficits may appear negative. P&L is before VAT; the VAT section uses the configured ${vatPctEn} Site Settings margin assumption, not certified tax compliance. Recording a refund does not transfer funds externally.`,
           )}
         </p>
       )}
@@ -892,11 +1086,11 @@ export function FinanceProduct360AndExpensesPanel({
                         locale={locale}
                         titleBn="মানি ম্যাপ (Money Map)"
                         termEn="Cash Liquidity Position"
-                        explanationBn="কুরিয়ার COD, ভেন্ডর পাওনা ও বর্তমান সূত্রে ক্যাশের অনুমান; এটি ব্যাংক ব্যালেন্স বা পেআউট অনুমোদনের নিশ্চয়তা নয়।"
-                        explanationEn="Courier COD, vendor balances and a formula-based cash estimate; not a bank balance or payout authorization."
-                        formula="Cash Estimate = max(0, Courier Remittances - Withdrawable Vendor Balance - Logged Expenses)"
-                        impactBn="পেআউটের আগে ব্যাংক, লকড/হোল্ড পাওনা, আগের পেআউট ও রিফান্ড আলাদাভাবে মিলাতে হবে।"
-                        impactEn="Reconcile bank statements, locked/held obligations, payouts and refunds before authorizing funds."
+                        explanationBn="কুরিয়ার COD, মোট ভেন্ডর এসক্রো দায় এবং ক্যাশ প্রজেকশন; এটি ব্যাংক ব্যালেন্স বা পেআউট অনুমোদনের নিশ্চয়তা নয়।"
+                        explanationEn="Courier COD, all vendor escrow obligations and formula-based cash estimate; not a reconciled bank balance."
+                        formula="Cash Estimate = Verified Advances + Courier Remittances - Paid Payouts - Approved Refunds - Logged Expenses - All Vendor Escrow (Locked + Available + Payout Hold)"
+                        impactBn="পেআউটের আগে ব্যাংক স্টেটমেন্ট ও অডিট লেজার মিলিয়ে নিশ্চিত করুন।"
+                        impactEn="Reconcile bank statements and voucher ledgers before authorizing disbursements."
                       />
                     </div>
                     <Badge status="info">{t('সুপার অ্যাডমিন', 'Super Admin')}</Badge>
@@ -959,23 +1153,25 @@ export function FinanceProduct360AndExpensesPanel({
                       <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg space-y-1">
                         <div className="flex items-center justify-between gap-1">
                           <span className="text-muted">
-                            {t('ভেন্ডর লকড + উত্তোলনযোগ্য', 'Vendor Escrow Owed')}
+                            {t('মোট ভেন্ডর এসক্রো দায়', 'Vendor Escrow Owed')}
                           </span>
                           <FunctionInfoBadge
                             locale={locale}
                             titleBn="ভেন্ডর এসক্রো বকেয়া"
                             termEn="Vendor Liability"
-                            explanationBn="৭-দিনের রিটার্ন-সেফটি লক এবং উত্তোলনযোগ্য (Withdrawable) অবস্থায় ভেন্ডরদের প্রাপ্য মোট পাওনা — এটি কোম্পানির নিজস্ব লাভ নয়।"
-                            explanationEn="Combined 7-day maturity-hold balance and immediately withdrawable balance owed to consignors — not company profit."
-                            formula="Vendor Locked (7d Hold) + Vendor Available (Withdrawable)"
-                            impactBn="পেআউট অনুমোদন হলে ভেন্ডর অ্যাভেইলেবল থেকে কমে পরিশোধিত (Disbursed) হিসেবে যুক্ত হয়।"
+                            explanationBn="৭-দিনের রিটার্ন-সেফটি লক, উত্তোলনযোগ্য (Available) এবং পেআউট হোল্ড অবস্থায় ভেন্ডরদের প্রাপ্য মোট পাওনা — এটি কোম্পানির নিজস্ব লাভ নয়।"
+                            explanationEn="Combined 7-day maturity-hold, immediately withdrawable, and payout-hold balances owed to consignors — not company profit."
+                            formula="Vendor Locked (7d Hold) + Vendor Available + Vendor Payout Hold"
+                            impactBn="পেআউট পরিশোধ হলে হোল্ড থেকে কমে পরিশোধিত (Disbursed) হিসেবে যুক্ত হয়।"
                             impactEn="Must stay backed by cash inflows to fulfill vendor withdrawal requests on schedule."
                           />
                         </div>
                         <p className="text-base font-bold text-ink">
                           <AnimatedPoishaCounter
                             valuePoisha={
-                              moneyMapPnl.vendorLockedPoisha + moneyMapPnl.vendorAvailablePoisha
+                              moneyMapPnl.vendorLockedPoisha +
+                              moneyMapPnl.vendorAvailablePoisha +
+                              (moneyMapPnl.vendorPayoutHoldPoisha ?? 0)
                             }
                             locale={locale}
                           />
@@ -991,11 +1187,11 @@ export function FinanceProduct360AndExpensesPanel({
                             locale={locale}
                             titleBn="বর্তমান ক্যাশ অনুমান"
                             termEn="Unreconciled Cash Estimate"
-                            explanationBn="বর্তমান সূত্রে কুরিয়ার রেমিট্যান্স থেকে উত্তোলনযোগ্য ভেন্ডর পাওনা ও নথিভুক্ত খরচ বাদ যায়। সব দায়, পেআউট বা রিফান্ড সমন্বিত নয়।"
-                            explanationEn="Current formula subtracts withdrawable vendor balances and logged expenses from courier remittances. Not all liabilities, payouts or refunds are reconciled."
-                            formula="max(0, Courier Remittances - Withdrawable Vendor Balance - Logged Expenses)"
-                            impactBn="অর্থ ছাড়ের আগে ব্যাংক ও লেজার সমন্বয় প্রয়োজন।"
-                            impactEn="Requires statement-to-ledger reconciliation before funds are released."
+                            explanationBn="যাচাইকৃত অগ্রিম ও কুরিয়ার রেমিট্যান্স থেকে পরিশোধিত পেআউট, অনুমোদিত রিফান্ড, নথিভুক্ত খরচ এবং মোট ভেন্ডর এসক্রো দায় বাদ দিলে অবশিষ্ট নিজস্ব ক্যাশ।"
+                            explanationEn="Subtracts paid payouts, approved refunds, logged expenses, and all vendor escrow (locked + available + payout hold) from verified advances + courier remittances."
+                            formula="Verified Advances + Courier Remittances - Paid Payouts - Approved Refunds - Logged Expenses - All Vendor Escrow"
+                            impactBn="ঘাটতি থাকলে মান ঋণাত্মক হতে পারে; অর্থ ছাড়ের আগে ব্যাংক স্টেটমেন্ট মিলিয়ে নিন।"
+                            impactEn="Deficits display negative; reconcile bank statements before authorizing payouts."
                           />
                         </div>
                         <p
@@ -1244,12 +1440,12 @@ export function FinanceProduct360AndExpensesPanel({
                         <FunctionInfoBadge
                           locale={locale}
                           titleBn="চ্যানেল ROAS ও CPO বিশ্লেষণ"
-                          termEn="ROAS / CPO"
-                          explanationBn="প্রতিটি সেলস চ্যানেল (স্টোরফ্রন্ট, ফেসবুক, ইনস্টাগ্রাম, হোয়াটসঅ্যাপ) থেকে কত টাকার অর্ডার আসছে বনাম কত টাকা বিজ্ঞাপনে ব্যয় হচ্ছে তার অনুপাত।"
-                          explanationEn="Ranks acquisition channels by Return on Ad Spend (ROAS) and Cost Per Order (CPO)."
-                          formula="Order-value ROAS = All Channel Order Subtotals ÷ Ad Spend | CPO = Ad Spend ÷ All Orders"
-                          impactBn="কোন চ্যানেলে বিজ্ঞাপন বাজেট বাড়ানো বা কমানো উচিত তা নির্ধারণ করে।"
-                          impactEn="Reveals profitable acquisition channels vs channels burning ad budget."
+                          termEn="Delivered ROAS / CPO"
+                          explanationBn="প্রতিটি সেলস চ্যানেল (স্টোরফ্রন্ট, ফেসবুক, ইনস্টাগ্রাম, হোয়াটসঅ্যাপ) থেকে ডেলিভারিকৃত অর্ডারের নিট মূল্য বনাম বিজ্ঞাপন ব্যয়ের অনুপাত।"
+                          explanationEn="Ranks acquisition channels using delivered orders only: Return on Ad Spend (ROAS) and Cost Per Delivered Order (CPO)."
+                          formula="Delivered-Order ROAS = Delivered Net Order Value (Subtotal - Discount) ÷ Ad Spend | CPO = Ad Spend ÷ Delivered Orders"
+                          impactBn="কোন চ্যানেলে প্রকৃত ডেলিভারড রিটার্ন ভালো আসছে তা নির্ধারণ করে।"
+                          impactEn="Reveals profitable acquisition channels after filtering out cancelled and in-transit orders."
                         />
                       </div>
                       <Button
@@ -1258,7 +1454,7 @@ export function FinanceProduct360AndExpensesPanel({
                         variant="outline"
                         onClick={() =>
                           downloadCsv('channel-roas.csv', [
-                            ['channel', 'ordersCount', 'orderValueBdt', 'adSpendBdt', 'cpoBdt', 'orderValueRoas'],
+                            ['channel', 'deliveredOrdersCount', 'deliveredNetValueBdt', 'adSpendBdt', 'cpoBdt', 'deliveredOrderRoas'],
                             ...rankedRoas.map((ch) => [
                               ch.source,
                               ch.ordersCount,
@@ -1276,7 +1472,10 @@ export function FinanceProduct360AndExpensesPanel({
                     </div>
 
                     <p className="text-xs text-muted">
-                      {t('এটি সব স্ট্যাটাসের অর্ডার-মূল্যভিত্তিক ROAS; বাতিল ও অনাদায়ী অর্ডারও অন্তর্ভুক্ত। ডেলিভারড বিক্রি বা স্বীকৃত আয় নয়।', 'Order-value ROAS includes all order statuses, including cancelled and unpaid orders. It is not delivered sales or recognized revenue.')}
+                      {t(
+                        'এটি শুধুমাত্র ডেলিভারড অর্ডারের নিট মূল্যের (সাবটোটাল − প্রোমো ছাড়) ওপর ভিত্তি করে গণনা করা ROAS ও CPO; বাতিল বা চলমান অর্ডার এতে অন্তর্ভুক্ত নয়।',
+                        'Delivered-order ROAS uses delivered orders only (subtotal minus promo discount), excluding cancelled, returned, and in-transit orders.',
+                      )}
                     </p>
                     {rankedRoas.length === 0 ? (
                       <p className="text-xs text-muted py-8 text-center border border-dashed border-border rounded-[var(--radius-md)]">
@@ -1344,7 +1543,7 @@ export function FinanceProduct360AndExpensesPanel({
                               </div>
                               <div>
                                 <span className="text-muted block font-sans">
-                                  {t('অর্ডার মূল্য / অ্যাড', 'Order value / Ad')}
+                                  {t('ডেলিভারড মূল্য / অ্যাড', 'Delivered net / Ad')}
                                 </span>
                                 <span className="text-ink">
                                   {formatPoishaToBdt(ch.revenuePoisha, locale)} /{' '}
@@ -1611,11 +1810,13 @@ export function FinanceProduct360AndExpensesPanel({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <Input
+                        id="finance-exp-campaign"
                         label={t('ক্যাম্পেইন কোড', 'Campaign Name')}
                         value={expCampaign}
                         onChange={(e) => setExpCampaign(e.target.value)}
                       />
                       <Input
+                        id="finance-exp-amount"
                         label={t('পরিমাণ (টাকা BDT) *', 'Amount (BDT) *')}
                         type="number"
                         min={1}
@@ -1628,6 +1829,7 @@ export function FinanceProduct360AndExpensesPanel({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
                       <Input
+                        id="finance-exp-date"
                         label={t('খরচের তারিখ', 'Expense Date')}
                         type="date"
                         value={expDate}
@@ -1647,6 +1849,7 @@ export function FinanceProduct360AndExpensesPanel({
                     </div>
 
                     <Input
+                      id="finance-exp-note"
                       label={t('বিবরণ / নোট *', 'Description / Note *')}
                       value={expNoteBn}
                       onChange={(e) => setExpNoteBn(e.target.value)}
@@ -1684,22 +1887,22 @@ export function FinanceProduct360AndExpensesPanel({
                         <FileSpreadsheet className="w-4 h-4 text-ink" aria-hidden="true" />
                         <h2 className="text-sm font-bold text-ink">
                           {t(
-                            'এক্সিকিউটিভ বিডিটি একাউন্টিং ও ৫% ভ্যাট লেজার',
-                            'Executive BDT Accounting & 5% Margin VAT Ledger',
+                            `এক্সিকিউটিভ বিডিটি একাউন্টিং ও ${vatPctBn} ভ্যাট লেজার`,
+                            `Executive BDT Accounting & ${vatPctEn} Margin VAT Ledger`,
                           )}
                         </h2>
                         <FunctionInfoBadge
                           locale={locale}
-                          titleBn="এক্সিকিউটিভ একাউন্টিং ও ৫% ভ্যাট"
-                          termEn="5% VAT on Margin"
-                          explanationBn="ভেন্ডর প্রিন্সিপাল বা মূলধনের ওপর নয় — শুধুমাত্র প্ল্যাটফর্মের অর্জিত নিট কমিশন মার্জিনের ওপর ৫% ভ্যাট প্রভিশন হিসাব করা হয়।"
-                          explanationEn="Computes company revenue, courier receivables, platform margin, and 5% VAT strictly on net commission margin (never vendor principal)."
-                          formula="VAT = 5% of max(0, Gross Commission - Promo Subsidy)"
-                          impactBn="মাসিক ভ্যাট রিটার্ন ও চূড়ান্ত রিটেইনড প্রফিট নিরীক্ষার (Audit) জন্য প্রামাণিক হিসাব দেয়।"
-                          impactEn="Estimated provisioning under the existing 5% assumption; tax compliance and historical balances require independent reconciliation."
+                          titleBn={`এক্সিকিউটিভ একাউন্টিং ও ${vatPctBn} ভ্যাট`}
+                          termEn={`${vatPctEn} VAT on Margin`}
+                          explanationBn={`ভেন্ডর প্রিন্সিপাল বা মূলধনের ওপর নয় — শুধুমাত্র প্ল্যাটফর্মের অর্জিত নিট কমিশন মার্জিনের ওপর সাইট সেটিংসে নির্ধারিত ${vatPctBn} (${effectiveVatBps} bp) ভ্যাট প্রভিশন হিসাব করা হয়।`}
+                          explanationEn={`Computes company revenue, courier receivables, platform margin, and ${vatPctEn} (${effectiveVatBps} bp) Site Settings VAT strictly on net commission margin (never vendor principal).`}
+                          formula={`VAT = ${vatPctEn} of max(0, Gross Commission - Promo Subsidy)`}
+                          impactBn="সাইট সেটিংস থেকে ভ্যাট হার পরিবর্তন করলে এই লেজার ও প্রোমো সিমুলেটর সাথে সাথে আপডেট হয়।"
+                          impactEn={`Estimated provisioning under the configured ${vatPctEn} Site Settings rate; tax compliance requires independent reconciliation.`}
                         />
                       </div>
-                      <Badge status="info">{t('পূর্ণসংখ্যা পয়সা', 'Exact Poisha')}</Badge>
+                      <Badge status="info">{t(`সাইট ভ্যাট ${vatPctBn}`, `Site VAT ${vatPctEn}`)}</Badge>
                     </div>
 
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
@@ -1787,15 +1990,15 @@ export function FinanceProduct360AndExpensesPanel({
                         <div className="p-3 border border-border rounded-[var(--radius-md)] bg-bg">
                           <div className="flex items-center justify-between gap-1">
                             <span className="text-muted">
-                              {t('মার্জিনের ওপর ৫% ভ্যাট প্রভিশন', '5% VAT Provision (Margin)')}
+                              {t(`মার্জিনের ওপর ${vatPctBn} ভ্যাট প্রভিশন`, `${vatPctEn} VAT Provision (Margin)`)}
                             </span>
                             <FunctionInfoBadge
                               locale={locale}
-                              titleBn="৫% ভ্যাট প্রভিশন"
-                              termEn="500 bp Margin VAT"
-                              explanationBn="কনসাইনমেন্ট মার্কেটপ্লেস মডেলে কেবল প্ল্যাটফর্মের নিট কমিশন আয়ের ৫% ভ্যাট প্রযোজ্য।"
-                              explanationEn="Only net platform commission margin after subsidies is subject to the 500 bp (5%) VAT provision."
-                              formula="max(0, Gross Commission - Promo Subsidy) * 5%"
+                              titleBn={`${vatPctBn} ভ্যাট প্রভিশন`}
+                              termEn={`${effectiveVatBps} bp Margin VAT`}
+                              explanationBn={`কনসাইনমেন্ট মার্কেটপ্লেস মডেলে কেবল প্ল্যাটফর্মের নিট কমিশন আয়ের ওপর সাইট সেটিংসে নির্ধারিত ${vatPctBn} ভ্যাট প্রযোজ্য।`}
+                              explanationEn={`Only net platform commission margin after subsidies is subject to the ${effectiveVatBps} bp (${vatPctEn}) Site Settings VAT provision.`}
+                              formula={`max(0, Gross Commission - Promo Subsidy) * ${vatPctEn}`}
                               impactBn="নিট রিটেইনড প্ল্যাটফর্ম প্রফিট থেকে স্বয়ংক্রিয়ভাবে প্রভিশন হিসেবে বাদ যায়।"
                               impactEn="Automatically reserved before calculating Net Retained Platform Profit."
                             />
@@ -1818,8 +2021,8 @@ export function FinanceProduct360AndExpensesPanel({
                               locale={locale}
                               titleBn="নিট রিটেইনড প্রফিট"
                               termEn="Retained Earnings"
-                              explanationBn="কমিশন থেকে প্রোমো ভর্তুকি, অপারেটিং/অ্যাড খরচ এবং ৫% ভ্যাট বাদ দিয়ে চূড়ান্ত প্ল্যাটফর্ম আয়।"
-                              explanationEn="Final bottom-line profit after subtracting promo/flash subsidies, operating/ad expenses, and 5% margin VAT."
+                              explanationBn={`কমিশন থেকে প্রোমো ভর্তুকি, অপারেটিং/অ্যাড খরচ এবং ${vatPctBn} ভ্যাট বাদ দিয়ে চূড়ান্ত প্ল্যাটফর্ম আয়।`}
+                              explanationEn={`Final bottom-line profit after subtracting promo/flash subsidies, operating/ad expenses, and ${vatPctEn} margin VAT.`}
                               formula="Pre-VAT P&L - Estimated Margin VAT"
                               impactBn="বর্তমান অর্ডার ও খরচভিত্তিক অনুমান; গ্রাহক রিফান্ড ও পুরোনো ব্যালেন্সের পূর্ণ সমন্বয় হয়নি।"
                               impactEn="Order/expense-based estimate; customer refund and historical-balance reconciliation remain incomplete."
@@ -2048,6 +2251,7 @@ export function FinanceProduct360AndExpensesPanel({
                         </datalist>
                       </div>
                       <Input
+                        id="finance-refund-amount"
                         label={t('পরিমাণ (টাকা BDT) *', 'Amount (BDT) *')}
                         type="number"
                         min={1}
@@ -2083,6 +2287,7 @@ export function FinanceProduct360AndExpensesPanel({
                         </select>
                       </div>
                       <Input
+                        id="finance-refund-trx"
                         label={t('TrxID / ভাউচার রেফ *', 'TrxID / Ref *')}
                         value={refundTrxRef}
                         onChange={(e) => setRefundTrxRef(e.target.value)}
@@ -2092,6 +2297,7 @@ export function FinanceProduct360AndExpensesPanel({
                     </div>
 
                     <Input
+                      id="finance-refund-reason"
                       label={t('রিফান্ড কারণ *', 'Reason *')}
                       value={refundReasonBn}
                       onChange={(e) => setRefundReasonBn(e.target.value)}
@@ -2223,7 +2429,9 @@ export function FinanceProduct360AndExpensesPanel({
                 locale={locale}
                 product360={product360}
                 isSuperAdmin={isSuperAdmin}
+                vatOnMarginBps={effectiveVatBps}
                 onApplyToPromoForm={(rule) => {
+                  setEditingPromoCode(null);
                   setPromoType(rule.discountType);
                   setPromoValueInput(rule.valueInput);
                   setPromoMinOrderTaka(rule.minOrderTaka);
@@ -2313,6 +2521,11 @@ export function FinanceProduct360AndExpensesPanel({
                           p.discountType === 'percentage_bp'
                             ? `${new Intl.NumberFormat(isBn ? 'bn-BD' : 'en-BD', { maximumFractionDigits: 2 }).format(p.discountValue / 100)}%`
                             : formatPoishaToBdt(p.discountValue, locale);
+                        const isExpired = Boolean(
+                          p.expiresAt &&
+                            Number.isFinite(Date.parse(p.expiresAt)) &&
+                            Date.parse(p.expiresAt) < Date.now(),
+                        );
                         return (
                           <div
                             key={p.code}
@@ -2324,6 +2537,9 @@ export function FinanceProduct360AndExpensesPanel({
                                 <Badge status={p.isActive ? 'success' : 'neutral'}>
                                   {p.isActive ? t('সক্রিয়', 'Active') : t('বিরত', 'Paused')}
                                 </Badge>
+                                {isExpired && (
+                                  <Badge status="danger">{t('মেয়াদোত্তীর্ণ', 'Expired')}</Badge>
+                                )}
                                 <span className="font-mono font-semibold text-ink">
                                   -{valueLabel}
                                 </span>
@@ -2348,6 +2564,7 @@ export function FinanceProduct360AndExpensesPanel({
                                   size="sm"
                                   variant="outline"
                                   onClick={() => {
+                                    setEditingPromoCode(p.code);
                                     setPromoCodeStr(p.code);
                                     setPromoType(p.discountType);
                                     setPromoValueInput(String(p.discountValue / 100));
@@ -2358,6 +2575,9 @@ export function FinanceProduct360AndExpensesPanel({
                                       p.maxDiscountPoisha
                                         ? String(p.maxDiscountPoisha / 100)
                                         : '',
+                                    );
+                                    setPromoExpiresDate(
+                                      p.expiresAt ? dashboardDayKey(new Date(p.expiresAt)) : '',
                                     );
                                     setPromoIsActive(p.isActive);
                                   }}
@@ -2409,8 +2629,30 @@ export function FinanceProduct360AndExpensesPanel({
                     </div>
 
                     <form onSubmit={handleUpsertPromo} className="space-y-3 text-xs">
+                      {editingPromoCode && (
+                        <div
+                          role="status"
+                          className="p-2.5 rounded-[var(--radius-md)] border border-ink bg-bg flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <span className="font-medium text-ink">
+                            {t(
+                              `সম্পাদনা মোড: ${editingPromoCode}`,
+                              `Editing Promo Rule: ${editingPromoCode}`,
+                            )}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={resetPromoForm}
+                            className="underline font-medium text-ink cursor-pointer min-h-[32px] px-1"
+                          >
+                            {t('বাতিল করুন', 'Cancel Edit')}
+                          </button>
+                        </div>
+                      )}
+
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <Input
+                          id="finance-promo-code"
                           label={t('প্রোমো কোড *', 'Promo Code *')}
                           value={promoCodeStr}
                           onChange={(e) => setPromoCodeStr(e.target.value)}
@@ -2443,13 +2685,14 @@ export function FinanceProduct360AndExpensesPanel({
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <Input
+                          id="finance-promo-value"
                           label={
                             promoType === 'percentage_bp'
                               ? t('ডিসকাউন্ট শতকরা (%) *', 'Discount Percentage (%) *')
                               : t('ডিসকাউন্ট টাকা (BDT) *', 'Discount Amount (BDT) *')
                           }
                           type="number"
-                          min={1}
+                          min={0.01}
                           max={promoType === 'percentage_bp' ? 100 : undefined}
                           step="0.01"
                           value={promoValueInput}
@@ -2457,6 +2700,7 @@ export function FinanceProduct360AndExpensesPanel({
                           required
                         />
                         <Input
+                          id="finance-promo-min-order"
                           label={t('সর্বনিম্ন অর্ডার (BDT) *', 'Min Order (BDT) *')}
                           type="number"
                           min={0}
@@ -2467,40 +2711,65 @@ export function FinanceProduct360AndExpensesPanel({
                         />
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <Input
+                          id="finance-promo-max-cap"
                           label={t('সর্বোচ্চ ছাড় সীমা (ঐচ্ছিক BDT)', 'Max Cap (Optional BDT)')}
                           type="number"
-                          min={1}
+                          min={0.01}
                           placeholder={t('সীমাহীন', 'No cap')}
                           step="0.01"
                           value={promoMaxCapTaka}
                           onChange={(e) => setPromoMaxCapTaka(e.target.value)}
                         />
-                        <label className="min-h-[44px] px-3 rounded-[var(--radius-md)] border border-border bg-bg flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={promoIsActive}
-                            onChange={(e) => setPromoIsActive(e.target.checked)}
-                            className="w-4 h-4 accent-ink"
-                          />
-                          <span className="text-xs font-medium text-ink">
-                            {t('সংরক্ষণের পর সক্রিয় রাখুন', 'Active immediately')}
-                          </span>
-                        </label>
+                        <Input
+                          id="finance-promo-expiry-date"
+                          label={t('মেয়াদ শেষের তারিখ (ঐচ্ছিক)', 'Expiry Date (Optional)')}
+                          type="date"
+                          value={promoExpiresDate}
+                          onChange={(e) => setPromoExpiresDate(e.target.value)}
+                        />
                       </div>
 
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        size="md"
-                        disabled={submittingPromo}
-                        className="w-full"
-                      >
-                        {submittingPromo
-                          ? t('সংরক্ষণ হচ্ছে...', 'Saving...')
-                          : t('প্রোমো কোড সংরক্ষণ করুন', 'Save Promo Code')}
-                      </Button>
+                      <label className="min-h-[44px] px-3 rounded-[var(--radius-md)] border border-border bg-bg flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={promoIsActive}
+                          onChange={(e) => setPromoIsActive(e.target.checked)}
+                          className="w-4 h-4 accent-ink"
+                        />
+                        <span className="text-xs font-medium text-ink">
+                          {t('সংরক্ষণের পর সক্রিয় রাখুন', 'Active immediately')}
+                        </span>
+                      </label>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="md"
+                          onClick={resetPromoForm}
+                          disabled={submittingPromo}
+                          leftIcon={<RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />}
+                        >
+                          {editingPromoCode
+                            ? t('বাতিল', 'Cancel')
+                            : t('রিসেট', 'Reset')}
+                        </Button>
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          size="md"
+                          disabled={submittingPromo}
+                          className="sm:col-span-2 w-full"
+                        >
+                          {submittingPromo
+                            ? t('সংরক্ষণ হচ্ছে...', 'Saving...')
+                            : editingPromoCode
+                              ? t('প্রোমো কোড আপডেট করুন', 'Update Promo Code')
+                              : t('প্রোমো কোড সংরক্ষণ করুন', 'Save Promo Code')}
+                        </Button>
+                      </div>
                     </form>
                   </Card>
                 )}

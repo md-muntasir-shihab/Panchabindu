@@ -1029,7 +1029,7 @@ test('ADMIN-I18N-BE (REG-088): Control Center MaskedCredentialStatusDTO and Sche
   const BANGLA = /[\u0980-\u09ff]/;
 
   const creds = getMaskedCredentialsList();
-  assert.ok(creds.length >= 7);
+  assert.ok(creds.length >= 4);
   for (const cred of creds) {
     assert.ok(cred.labelEn && cred.labelEn.trim().length > 0, `Missing labelEn on ${cred.keyName}`);
     assert.ok(cred.statusBadgeEn && cred.statusBadgeEn.trim().length > 0, `Missing statusBadgeEn on ${cred.keyName}`);

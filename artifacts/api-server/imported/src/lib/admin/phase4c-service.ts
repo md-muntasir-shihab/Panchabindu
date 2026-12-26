@@ -1292,6 +1292,7 @@ export function upsertPromoCodeRule(
     maxDiscountCapPoisha: Poisha | null;
     vendorIdScope: string | null;
     isActive?: boolean;
+    expiresAt?: string | null;
   }
 ): {
   success: boolean;
@@ -1327,17 +1328,49 @@ export function upsertPromoCodeRule(
   }
 
   const existing = erpState.promoCodes.find((p) => p.code.toUpperCase() === cleanCode);
+  let resolvedExpiresAt: string | null = existing ? existing.expiresAt : null;
+  if (input.expiresAt !== undefined) {
+    if (input.expiresAt === null || input.expiresAt.trim() === '') {
+      resolvedExpiresAt = null;
+    } else {
+      const trimmedExpiry = input.expiresAt.trim();
+      const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmedExpiry);
+      if (dateMatch) {
+        const y = Number(dateMatch[1]);
+        const m = Number(dateMatch[2]);
+        const d = Number(dateMatch[3]);
+        const probe = new Date(Date.UTC(y, m - 1, d));
+        if (probe.getUTCFullYear() !== y || probe.getUTCMonth() + 1 !== m || probe.getUTCDate() !== d) {
+          return {
+            success: false,
+            errorBn: 'প্রোমোর মেয়াদের তারিখ সঠিক ক্যালেন্ডার তারিখ নয়।',
+          };
+        }
+        // End of day in Asia/Dhaka (+06:00)
+        resolvedExpiresAt = new Date(`${trimmedExpiry}T23:59:59.999+06:00`).toISOString();
+      } else {
+        const parsedMs = Date.parse(trimmedExpiry);
+        if (!Number.isFinite(parsedMs)) {
+          return {
+            success: false,
+            errorBn: 'প্রোমোর মেয়াদ বৈধ ISO তারিখ হতে হবে।',
+          };
+        }
+        resolvedExpiresAt = new Date(parsedMs).toISOString();
+      }
+    }
+  }
+
   const promo: PromoRuleInput = {
     code: cleanCode,
     discountType: input.discountType,
     discountValue: input.discountValue,
     minOrderSubtotalPoisha: input.minOrderAmountPoisha,
     maxDiscountPoisha: input.maxDiscountCapPoisha,
-    // This form does not edit eligibility or expiry. In particular a pause/resume
-    // must not broaden a scoped code or resurrect an expired offer.
+    // Preserve vendor scoping on updates/pause-resume when vendorIdScope is null.
     allowedVendorIds: existing?.allowedVendorIds ?? (input.vendorIdScope ? [input.vendorIdScope] : []),
     isActive: input.isActive ?? true,
-    expiresAt: existing ? existing.expiresAt : null,
+    expiresAt: resolvedExpiresAt,
   };
 
   const existingIdx = erpState.promoCodes.findIndex(
@@ -2343,6 +2376,16 @@ export function updateSiteBrandingAndThresholds(
     };
   }
 
+  if (
+    patch.vatOnMarginBps !== undefined &&
+    (!Number.isSafeInteger(patch.vatOnMarginBps) || patch.vatOnMarginBps < 0 || patch.vatOnMarginBps > 2500)
+  ) {
+    return {
+      success: false,
+      errorBn: 'মার্জিনের ওপর ভ্যাট হার ০% থেকে ২৫% (0–2500 bp)-এর মধ্যে পূর্ণসংখ্যা হতে হবে।',
+    };
+  }
+
   const erpState = readErpState();
   const adminStore = readAdminStore();
 
@@ -2364,6 +2407,7 @@ export function updateSiteBrandingAndThresholds(
       freeDeliveryThresholdPoisha:
         erpState.siteSettings.freeDeliveryThresholdPoisha,
       globalEscrowHoldDays: erpState.siteSettings.globalEscrowHoldDays,
+      vatOnMarginBps: erpState.siteSettings.vatOnMarginBps ?? 500,
     },
   });
 

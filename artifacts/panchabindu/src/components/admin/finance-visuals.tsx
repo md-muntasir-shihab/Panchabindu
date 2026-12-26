@@ -28,7 +28,8 @@ import {
   Wallet,
 } from 'lucide-react';
 import { formatLocaleNumber } from '@/lib/i18n/dictionaries';
-import { formatPoishaToBdt, takaToPoisha } from '@/lib/money';
+import { localizedField } from '@/lib/i18n/ui-text';
+import { formatPoishaToBdt, parseTakaStringToPoisha } from '@/lib/money';
 import type { Poisha, PromoRuleInput } from '@/types/domain';
 import {
   simulatePromoVatImpact,
@@ -338,7 +339,7 @@ export function CourierEscrowCashflowMap({
             termEn="Cashflow Flow Map"
             explanationBn="কুরিয়ার পাওনা, মোট আদায়, ভেন্ডর দায় ও অপরিশোধিত ক্যাশ অনুমানের তুলনা; এগুলো সমন্বিত ব্যাংক ব্যালেন্সের বিভাজন নয়।"
             explanationEn="Compares courier receivables, gross receipts, vendor obligations and an unreconciled cash estimate. These are not partitions of a reconciled bank balance."
-            formula="Cash Estimate = max(0, Courier Remittances - Withdrawable Vendor Balance - Logged Expenses)"
+            formula="Cash Estimate = Verified Advances + Courier Remittances - Paid Payouts - Approved Refunds - Logged Expenses - All Vendor Escrow"
             impactBn="অর্থ ছাড়ের আগে পেআউট, রিফান্ড ও ব্যাংক স্টেটমেন্ট মিলিয়ে নিন।"
             impactEn="Reconcile payouts, refunds and bank statements before authorizing funds."
           />
@@ -1054,18 +1055,31 @@ export function ProductMarginRankingCard({
 }
 
 // ---------------------------------------------------------------------------
-// 8. Interactive Promo Margin & 5% VAT Calculator Simulator (Promos Tab)
+// 8. Interactive Promo Margin & Dynamic VAT Calculator Simulator (Promos Tab)
 // ---------------------------------------------------------------------------
+
+function safeSimPoisha(raw: string): Poisha {
+  const trimmed = raw.trim();
+  if (!trimmed) return 0;
+  try {
+    const parsed = parseTakaStringToPoisha(trimmed);
+    return parsed > 0 ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
 
 export function PromoVatSimulatorCard({
   locale,
   product360,
   isSuperAdmin,
+  vatOnMarginBps = 500,
   onApplyToPromoForm,
 }: {
   locale: SupportedLocale;
   product360: Product360VariantDTO[];
   isSuperAdmin: boolean;
+  vatOnMarginBps?: number;
   onApplyToPromoForm?: (rule: {
     discountType: PromoRuleInput['discountType'];
     valueInput: string;
@@ -1074,19 +1088,25 @@ export function PromoVatSimulatorCard({
   }) => void;
 }) {
   const t = (bn: string, en: string) => (locale === 'bn' ? bn : en);
+  const safeVatBps =
+    Number.isSafeInteger(vatOnMarginBps) && vatOnMarginBps >= 0 && vatOnMarginBps <= 2500
+      ? vatOnMarginBps
+      : 500;
+  const vatPctEn = `${new Intl.NumberFormat('en-BD', { maximumFractionDigits: 2 }).format(safeVatBps / 100)}%`;
+  const vatPctBn = `${new Intl.NumberFormat('bn-BD', { maximumFractionDigits: 2 }).format(safeVatBps / 100)}%`;
 
   const [selectedSkuId, setSelectedSkuId] = React.useState<string>(
     product360[0]?.variantId ?? 'custom',
   );
   const [subtotalBdt, setSubtotalBdt] = React.useState<string>(() => {
     const first = product360[0];
-    return first ? String(Math.round(first.salePricePoisha / 100)) : '2000';
+    return first ? String(first.salePricePoisha / 100) : '2000';
   });
   const [payableBdt, setPayableBdt] = React.useState<string>(() => {
     const first = product360[0];
     if (!first) return '1450';
     const payable = first.supplierPayablePoisha ?? first.supplierCostPoisha ?? 0;
-    return String(Math.round(payable / 100));
+    return String(payable / 100);
   });
   const [simType, setSimType] = React.useState<PromoRuleInput['discountType']>('fixed_poisha');
   const [simValue, setSimValue] = React.useState<string>('150');
@@ -1097,26 +1117,27 @@ export function PromoVatSimulatorCard({
     if (variantId === 'custom') return;
     const match = product360.find((p) => p.variantId === variantId);
     if (!match) return;
-    setSubtotalBdt(String(Math.round(match.salePricePoisha / 100)));
+    setSubtotalBdt(String(match.salePricePoisha / 100));
     const payable = match.supplierPayablePoisha ?? match.supplierCostPoisha ?? 0;
-    setPayableBdt(String(Math.round(payable / 100)));
+    setPayableBdt(String(payable / 100));
   };
 
   const simResult = React.useMemo(() => {
-    const subNum = Math.max(0, Math.round(Number(subtotalBdt) || 0));
-    const payNum = Math.max(0, Math.round(Number(payableBdt) || 0));
-    const valNum = Math.max(0, Math.round(Number(simValue) || 0));
-    const capNum = Math.max(0, Math.round(Number(simMaxCap) || 0));
+    const subtotalPoisha = safeSimPoisha(subtotalBdt);
+    const payablePoisha = safeSimPoisha(payableBdt);
+    const rawValueUnits = safeSimPoisha(simValue);
+    const capPoisha = safeSimPoisha(simMaxCap);
 
     return simulatePromoVatImpact({
-      orderSubtotalPoisha: takaToPoisha(subNum),
-      supplierPayablePoisha: takaToPoisha(payNum),
+      orderSubtotalPoisha: subtotalPoisha,
+      supplierPayablePoisha: payablePoisha,
       discountType: simType,
       discountValue:
-        simType === 'percentage_bp' ? Math.min(100, valNum) * 100 : takaToPoisha(valNum),
-      maxDiscountPoisha: capNum > 0 ? takaToPoisha(capNum) : null,
+        simType === 'percentage_bp' ? Math.min(10000, rawValueUnits) : rawValueUnits,
+      maxDiscountPoisha: capPoisha > 0 ? capPoisha : null,
+      vatOnMarginBps: safeVatBps,
     });
-  }, [subtotalBdt, payableBdt, simType, simValue, simMaxCap]);
+  }, [subtotalBdt, payableBdt, simType, simValue, simMaxCap, safeVatBps]);
 
   const safetyTone =
     simResult.safetyStatus === 'safe'
@@ -1139,17 +1160,17 @@ export function PromoVatSimulatorCard({
           <Calculator className="w-4 h-4 text-ink shrink-0" aria-hidden="true" />
           <h2 className="text-sm font-bold text-ink">
             {t(
-              'প্রোমো মার্জিন ও ৫% ভ্যাট ক্যালকুলেটর সিমুলেটর',
-              'Promo Margin & 5% VAT Impact Simulator',
+              `প্রোমো মার্জিন ও ${vatPctBn} ভ্যাট ক্যালকুলেটর সিমুলেটর`,
+              `Promo Margin & ${vatPctEn} VAT Impact Simulator`,
             )}
           </h2>
           <FunctionInfoBadge
             locale={locale}
             titleBn="প্রোমো মার্জিন সিমুলেটর"
             termEn="What-If Margin & VAT"
-            explanationBn="লাইভ প্রোমো কোড প্রকাশ করার আগে অর্ডার মূল্য ও ছাড়ের ফলে প্ল্যাটফর্ম মার্জিন, ৫% ভ্যাট এবং নিট লাভ কত থাকে তা পরীক্ষা করুন।"
-            explanationEn="Simulates net platform margin, 5% Margin VAT (500 bp), and final post-VAT retained profit before publishing a discount rule."
-            formula="VAT = 5% of max(0, Platform Margin - Discount)"
+            explanationBn={`লাইভ প্রোমো কোড প্রকাশ করার আগে অর্ডার মূল্য ও ছাড়ের ফলে প্ল্যাটফর্ম মার্জিন, সাইট সেটিংসের ${vatPctBn} ভ্যাট এবং নিট লাভ কত থাকে তা পরীক্ষা করুন।`}
+            explanationEn={`Simulates net platform margin, Site Settings ${vatPctEn} Margin VAT (${safeVatBps} bp), and final post-VAT retained profit before publishing a discount rule.`}
+            formula={`VAT = ${vatPctEn} of max(0, Platform Margin - Discount)`}
             impactBn="ডিসকাউন্ট ভেন্ডর প্রদেয় কমাতে পারে না—তাই মার্জিনের চেয়ে বেশি ছাড় দিলে সরাসরি প্ল্যাটফর্মের লোকসান হবে।"
             impactEn="Alerts immediately if a discount exceeds available platform margin headroom."
           />
@@ -1177,7 +1198,7 @@ export function PromoVatSimulatorCard({
                 <option value="custom">{t('কাস্টম হিসাব', 'Custom Entry')}</option>
                 {product360.slice(0, 35).map((p) => (
                   <option key={p.variantId} value={p.variantId}>
-                    {p.productNameBn} · {p.publicSku} (৳{Math.round(p.salePricePoisha / 100)})
+                    {localizedField(p, 'productNameBn', locale)} · {p.publicSku} ({formatPoishaToBdt(p.salePricePoisha, locale)})
                   </option>
                 ))}
               </select>
@@ -1189,6 +1210,7 @@ export function PromoVatSimulatorCard({
               label={t('অর্ডার সাবটোটাল (BDT)', 'Order Subtotal (BDT)')}
               type="number"
               min={10}
+              step="0.01"
               value={subtotalBdt}
               onChange={(e) => {
                 setSelectedSkuId('custom');
@@ -1199,6 +1221,7 @@ export function PromoVatSimulatorCard({
               label={t('সাপ্লায়ার প্রদেয় (BDT)', 'Supplier Payable (BDT)')}
               type="number"
               min={0}
+              step="0.01"
               value={payableBdt}
               onChange={(e) => {
                 setSelectedSkuId('custom');
@@ -1233,6 +1256,7 @@ export function PromoVatSimulatorCard({
               type="number"
               min={0}
               max={simType === 'percentage_bp' ? 100 : undefined}
+              step="0.01"
               value={simValue}
               onChange={(e) => setSimValue(e.target.value)}
             />
@@ -1241,6 +1265,7 @@ export function PromoVatSimulatorCard({
               label={t('সর্বোচ্চ ক্যাপ (BDT)', 'Max Cap (BDT)')}
               type="number"
               min={0}
+              step="0.01"
               placeholder={t('সীমাহীন', 'No cap')}
               value={simMaxCap}
               onChange={(e) => setSimMaxCap(e.target.value)}
@@ -1305,7 +1330,7 @@ export function PromoVatSimulatorCard({
               </span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="font-sans text-muted">{t('(-) মার্জিনে ৫% ভ্যাট:', '(-) 5% Margin VAT:')}</span>
+              <span className="font-sans text-muted">{t(`(-) মার্জিনে ${vatPctBn} ভ্যাট:`, `(-) ${vatPctEn} Margin VAT:`)}</span>
               <span className="text-warning tabular-nums">
                 -{formatPoishaToBdt(simResult.vatOnMarginPoisha, locale)}
               </span>

@@ -959,7 +959,8 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
     minOrderSubtotalPoisha: z.number().int().min(0),
     maxDiscountCapPoisha: z.number().int().min(1).nullable().optional(),
     isActive: z.boolean(),
-  }),
+    expiresAt: z.string().trim().min(4).max(64).nullable().optional(),
+  }).strict(),
   z.object({
     operation: z.literal('upsert_blacklist'),
     phone: z.string().min(10),
@@ -1078,6 +1079,7 @@ const workspacePostSchema = z.discriminatedUnion('operation', [
       bdPostDefaultPerKgPoisha: z.number().int().min(0).optional(),
       mandatoryAdvanceThresholdPoisha: z.number().int().min(0).optional(),
       globalEscrowHoldDays: z.number().int().min(1).max(30).optional(),
+      vatOnMarginBps: z.number().int().min(0).max(2500).optional(),
       minPayoutRequestPoisha: z.number().int().min(100).optional(),
       maintenanceMode: z.boolean().optional(),
       maintenanceMessageBn: z.string().optional(),
@@ -2280,6 +2282,7 @@ async function handlePOST(req: NextRequest) {
         maxDiscountCapPoisha: payload.maxDiscountCapPoisha ?? null,
         vendorIdScope: null,
         isActive: payload.isActive,
+        expiresAt: payload.expiresAt,
       });
       return NextResponse.json(res, { status: res.success ? 200 : 400 });
     }

@@ -203,25 +203,25 @@ const OPERATIONAL_HELP_GUIDE: Record<AdminTabKey, OperationalHelpGuideItem> = {
   finance_product360: {
     titleBn: 'ফাইন্যান্স, মানি-ম্যাপ, ভ্যাট ও প্রোমো',
     titleEn: 'Finance, Money Map, Accounting & Promo',
-    purposeBn: 'মানি ম্যাপ, লাভ-ক্ষতি (P&L), খরচ ও অ্যাড স্পেন্ড ROAS, এক্সিকিউটিভ BDT একাউন্টিং (এসক্রো দায় ও ৫% ভ্যাট), গ্রাহক রিফান্ড, প্রোমো কোড ও মার্জিন-সেফ ফ্ল্যাশ ক্যাম্পেইন।',
-    purposeEn: 'Unified Money Map, Auto Net P&L, channel ROAS & Expenses, Executive BDT Accounting (Escrow Liability & 5% VAT), customer refunds, promo rules, and margin-safe flash campaigns.',
+    purposeBn: 'মানি ম্যাপ, লাভ-ক্ষতি (P&L), খরচ ও ডেলিভারড ROAS, এক্সিকিউটিভ BDT একাউন্টিং (এসক্রো দায় ও সাইট-সেটিংস ভ্যাট), গ্রাহক রিফান্ড, প্রোমো কোড (মেয়াদসহ) ও সিমুলেটর।',
+    purposeEn: 'Unified Money Map, Auto Net P&L, delivered channel ROAS & Expenses, Executive BDT Accounting (Escrow Liability & configurable Margin VAT), customer refunds, promo rules with expiry, and margin simulator.',
     workflowBn: [
-      '১. মানি ম্যাপ, প্রফিট ও খরচ ট্যাবে কুরিয়ার ক্যাশ, অটো নেট প্রফিট, ROAS/CPO এবং খরচ ও অ্যাড স্পেন্ড লেজার পরিচালনা করুন।',
-      '২. একাউন্টিং, এসক্রো দায় ও ৫% ভ্যাট ট্যাবে ভেন্ডর এসক্রো দায়, পেআউট চার্জ শিডিউল এবং গ্রাহক রিফান্ড অনুমোদন/সম্পাদন করুন।',
-      '৩. প্রোমো ও ফ্ল্যাশ ক্যাম্পেইন ট্যাবে ডিসকাউন্ট কোড চালু/বন্ধ এবং মার্জিন-সেফ ফ্ল্যাশ সেল তৈরি করুন। প্রতি সেকশনের ! বাটনে বিস্তারিত সূত্র দেখুন।',
+      '১. মানি ম্যাপ ও P&L ট্যাবে কুরিয়ার ক্যাশ, ভেন্ডর এসক্রো দায় এবং অটো নেট প্রফিট দেখুন।',
+      '২. খরচ ও ROAS ট্যাবে ডেলিভারড অর্ডার-ভিত্তিক ROAS/CPO এবং খরচ ও অ্যাড স্পেন্ড লেজার পরিচালনা করুন।',
+      '৩. ভ্যাট ও এসক্রো এবং প্রোমো ট্যাবে সাইট সেটিংস থেকে নির্ধারিত মার্জিন ভ্যাট (ডিফল্ট ৫%), গ্রাহক রিফান্ড এবং মেয়াদসহ প্রোমো কোড নিয়ন্ত্রণ করুন।',
     ],
     workflowEn: [
-      '1. Review Money Map, Auto Net P&L, Channel ROAS/CPO, and Expense Ledger in Tab 1.',
-      '2. Audit Executive BDT Accounting, Vendor Escrow Liabilities, 5% VAT provision, Payout Fee Schedule, and Customer Refunds in Tab 2.',
-      '3. Manage Promo Codes (toggle active/paused) and Margin-Safe Flash Campaigns in Tab 3. Click any ! badge for formal formula & impact.',
+      '1. Inspect Courier cashflow, reconciled Vendor Escrow liabilities, and Auto Net P&L in Money Map & P&L.',
+      '2. Track delivered-order Channel ROAS/CPO and record audited entries in Expenses.',
+      '3. Review Site Settings Margin VAT (default 5%), resolve Customer Refunds, and manage Promo Rules with optional expiry dates.',
     ],
     rulesBn: [
-      '• ৫% ভ্যাট শুধুমাত্র প্ল্যাটফর্মের নিট কমিশন মার্জিনের ওপর প্রযোজ্য, ভেন্ডর প্রদেয়ের ওপর নয়।',
-      '• প্রোমো ডিসকাউন্ট ও ফ্ল্যাশ ছাড় কেবল প্ল্যাটফর্ম মার্জিন থেকে সমন্বয় হয় — ভেন্ডর প্রদেয় অক্ষুণ্ণ থাকে।',
+      '• কন্ট্রোল সেন্টার (সাইট সেটিংস) থেকে নির্ধারিত ভ্যাট হার শুধুমাত্র প্ল্যাটফর্মের নিট কমিশন মার্জিনের ওপর প্রযোজ্য, ভেন্ডর প্রদেয়ের ওপর নয়।',
+      '• প্রোমো ডিসকাউন্ট কেবল প্ল্যাটফর্ম মার্জিন থেকে সমন্বয় হয় — ভেন্ডর প্রদেয় অক্ষুণ্ণ থাকে।',
     ],
     rulesEn: [
-      '• 5% VAT applies strictly to net platform commission margin, never vendor principal.',
-      '• Promo and flash discounts deduct strictly from platform margin without touching vendor payable.',
+      '• Margin VAT (configured centrally in Site Settings, default 5%) applies strictly to net platform commission margin, never vendor principal.',
+      '• Promo discounts deduct strictly from platform margin without touching vendor payable.',
     ],
   },
   messaging_hub: {

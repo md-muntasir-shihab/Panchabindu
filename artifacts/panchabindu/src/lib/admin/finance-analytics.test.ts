@@ -286,3 +286,84 @@ test('Finance panel renders five executive tabs, Marketing expenses only, and ve
   );
   assert.match(vendorHtml, /Vendor Portal/);
 });
+
+test('simulatePromoVatImpact honors configurable Site Settings vatOnMarginBps and falls back safely', () => {
+  const res750 = simulatePromoVatImpact({
+    orderSubtotalPoisha: 200_000,
+    supplierPayablePoisha: 140_000,
+    discountType: 'fixed_poisha',
+    discountValue: 10_000,
+    vatOnMarginBps: 750,
+  });
+  assert.equal(res750.vatOnMarginBps, 750);
+  // Net margin before VAT = 60,000 - 10,000 = 50,000; 7.5% = 3,750
+  assert.equal(res750.vatOnMarginPoisha, 3_750);
+  assert.equal(res750.retainedPlatformProfitPoisha, 46_250);
+
+  const resZero = simulatePromoVatImpact({
+    orderSubtotalPoisha: 200_000,
+    supplierPayablePoisha: 140_000,
+    discountType: 'fixed_poisha',
+    discountValue: 10_000,
+    vatOnMarginBps: 0,
+  });
+  assert.equal(resZero.vatOnMarginBps, 0);
+  assert.equal(resZero.vatOnMarginPoisha, 0);
+  assert.equal(resZero.retainedPlatformProfitPoisha, 50_000);
+
+  const resInvalid = simulatePromoVatImpact({
+    orderSubtotalPoisha: 200_000,
+    supplierPayablePoisha: 140_000,
+    discountType: 'fixed_poisha',
+    discountValue: 10_000,
+    vatOnMarginBps: 9999,
+  });
+  assert.equal(resInvalid.vatOnMarginBps, 500);
+  assert.equal(resInvalid.vatOnMarginPoisha, 2_500);
+});
+
+test('Finance panel propagates Site Settings vatOnMarginBps into VAT & Escrow tab and header labels', async () => {
+  const { createElement } = await import('react');
+  const { renderToString } = await import('react-dom/server');
+  const { FinanceProduct360AndExpensesPanel } = await import(
+    '../../components/admin/finance-panel'
+  );
+
+  const html = renderToString(
+    createElement(FinanceProduct360AndExpensesPanel, {
+      locale: 'en',
+      isSuperAdmin: true,
+      isVendor: false,
+      roleSlug: 'super_admin',
+      initialTab: 'vat_escrow',
+      vatOnMarginBps: 750,
+      moneyMapPnl: sampleMoneyMap,
+      expenses: [],
+      promoCodes: [],
+      executiveAccounting: {
+        totalDeliveredGrossRevenuePoisha: 1_000_000,
+        totalCashRemittedAndAdvancePoisha: 400_000,
+        totalCourierUnsettledReceivablePoisha: 280_000,
+        totalOperatingAndAdExpensesPoisha: 85_000,
+        totalVendorPendingLiabilityPoisha: 90_000,
+        totalVendorLockedLiabilityPoisha: 150_000,
+        totalVendorAvailableLiabilityPoisha: 100_000,
+        totalVendorPayoutHoldLiabilityPoisha: 0,
+        totalVendorPaidDisbursedPoisha: 0,
+        grossPlatformCommissionEarnedPoisha: 380_000,
+        totalPromoAndFlashSubsidyPoisha: 40_000,
+        vatOnMarginBps: 750,
+        estimatedVatOnMarginPoisha: 25_500,
+        netRetainedPlatformProfitPoisha: 229_500,
+        payoutFeeSchedule: [],
+        escrowMaturityBuckets: [],
+      },
+      onRefreshWorkspace: async () => {},
+    }),
+  );
+
+  assert.match(html, /7\.5% Margin VAT Ledger/);
+  assert.match(html, /Site VAT 7\.5%/);
+  assert.match(html, /7\.5% VAT Provision \(Margin\)/);
+});
+

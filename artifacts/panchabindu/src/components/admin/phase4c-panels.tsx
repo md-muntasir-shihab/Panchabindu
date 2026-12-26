@@ -167,6 +167,12 @@ export function SuperAdminControlCenterPanel({
   const [escrowHoldDays, setEscrowHoldDays] = React.useState(
     String(siteSettings.globalEscrowHoldDays)
   );
+  const [vatMarginPctInput, setVatMarginPctInput] = React.useState(
+    String((siteSettings.vatOnMarginBps ?? 500) / 100)
+  );
+  React.useEffect(() => {
+    setVatMarginPctInput(String((siteSettings.vatOnMarginBps ?? 500) / 100));
+  }, [siteSettings.vatOnMarginBps]);
   const [maintenanceMode, setMaintenanceMode] = React.useState(
     siteSettings.maintenanceMode
   );
@@ -254,6 +260,17 @@ export function SuperAdminControlCenterPanel({
       });
       return;
     }
+    const vatOnMarginBps = tryParseNonNegativeTakaToPoisha(vatMarginPctInput);
+    if (vatOnMarginBps === null || vatOnMarginBps > 2500) {
+      setFeedback({
+        type: 'error',
+        text: t(
+          'মার্জিনের ওপর ভ্যাট হার ০% থেকে ২৫%-এর মধ্যে হতে হবে।',
+          'Margin VAT rate must be between 0% and 25%.'
+        ),
+      });
+      return;
+    }
     setSavingSettings(true);
     setFeedback(null);
     try {
@@ -266,6 +283,7 @@ export function SuperAdminControlCenterPanel({
             bkashManualNumber,
             freeDeliveryThresholdPoisha,
             globalEscrowHoldDays: Math.max(1, Number(escrowHoldDays) || 7),
+            vatOnMarginBps,
             maintenanceMode,
             pathaoDefaultStoreName: pathaoDefaultStoreName.trim() || 'Panchabindu Store',
             pathaoDefaultItemType,
@@ -820,7 +838,7 @@ export function SuperAdminControlCenterPanel({
                   required
                 />
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <Input
                   label={t('ফ্রি ডেলিভারি থ্রেশহোল্ড (BDT)', 'Free Delivery Threshold (BDT)')}
                   type="number"
@@ -834,6 +852,16 @@ export function SuperAdminControlCenterPanel({
                   type="number"
                   value={escrowHoldDays}
                   onChange={(e) => setEscrowHoldDays(e.target.value)}
+                />
+                <Input
+                  id="control-vat-margin-pct"
+                  label={t('মার্জিন ভ্যাট হার (% · 0–25)', 'Margin VAT Rate (% · 0–25)')}
+                  type="number"
+                  min={0}
+                  max={25}
+                  step="0.01"
+                  value={vatMarginPctInput}
+                  onChange={(e) => setVatMarginPctInput(e.target.value)}
                 />
               </div>
               <div className="border-t border-border pt-3 space-y-3">

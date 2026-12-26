@@ -205,6 +205,7 @@ export interface SiteSettingsRecord {
   globalFreeDelivery: boolean;
   bdPostDefaultPerKgPoisha: Poisha;
   globalDefaultCommissionBp: number;
+  vatOnMarginBps?: number;
   globalEscrowHoldDays: number;
   minPayoutRequestPoisha: Poisha;
   defaultPackagingCostPoisha: Poisha;
@@ -537,6 +538,7 @@ function getInitialSeedState(): ErpPersistentState {
     globalFreeDelivery: false,
     bdPostDefaultPerKgPoisha: 1000, // 10 BDT/kg
     globalDefaultCommissionBp: 0, // Fixed-Taka platformMarginPoisha per variant is authoritative
+    vatOnMarginBps: 500, // Default 5% VAT on net platform commission margin
     globalEscrowHoldDays: 7,
     minPayoutRequestPoisha: 50000, // 500 BDT
     defaultPackagingCostPoisha: 1500, // 15 BDT

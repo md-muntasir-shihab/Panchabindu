@@ -118,3 +118,87 @@ test('refund HTTP rejects unreconciled historical overpayment, duplicate proof a
     before.orders.find((order) => order.orderNo === body.orderNo).paymentStatus);
   assert.deepEqual(after.vendorEscrow.ledgerEntries, before.vendorEscrow.ledgerEntries);
 });
+
+test('Site Settings vatOnMarginBps updates executive VAT calculation cleanly and hides from non-super-admin', async () => {
+  const before = await readWorkspace(server.baseUrl, owner);
+  const originalVatBps = before.siteSettings?.vatOnMarginBps ?? 500;
+  try {
+    // Validation rejects out-of-range and fractional basis points
+    for (const badBps of [-1, 2501, 500.5]) {
+      const res = await post(owner, {
+        operation: 'update_branding_thresholds',
+        patch: { vatOnMarginBps: badBps },
+      });
+      assert.equal(res.status, 400, `Expected 400 for vatOnMarginBps=${badBps}`);
+      assert.equal(res.json.success, false);
+    }
+
+    // Non-super-admin cannot change Site Settings VAT or read vatOnMarginBps from siteSettings
+    const staffDenied = await post(marketing, {
+      operation: 'update_branding_thresholds',
+      patch: { vatOnMarginBps: 750 },
+    });
+    assert.ok(staffDenied.status === 400 || staffDenied.status === 403, staffDenied.text);
+    const staffSnapshot = await readWorkspace(server.baseUrl, marketing);
+    assert.equal(staffSnapshot.siteSettings?.vatOnMarginBps, undefined);
+
+    // Super admin updates VAT to 10% (1000 bp) and executiveAccounting updates consistently
+    const updated = await post(owner, {
+      operation: 'update_branding_thresholds',
+      patch: { vatOnMarginBps: 1000 },
+    });
+    assert.equal(updated.status, 200, updated.text);
+    assert.equal(updated.json.success, true);
+
+    const after = await readWorkspace(server.baseUrl, owner);
+    assert.equal(after.siteSettings.vatOnMarginBps, 1000);
+    assert.equal(after.phase7Overview.executiveAccounting.vatOnMarginBps, 1000);
+    const acc = after.phase7Overview.executiveAccounting;
+    const netComm = Math.max(0, acc.grossPlatformCommissionEarnedPoisha - acc.totalPromoAndFlashSubsidyPoisha);
+    assert.equal(acc.estimatedVatOnMarginPoisha, Math.floor((netComm * 1000 + 5000) / 10000));
+    assert.equal(
+      acc.netRetainedPlatformProfitPoisha,
+      after.moneyMapPnl.autoNetProfitPoisha - acc.estimatedVatOnMarginPoisha,
+    );
+  } finally {
+    await post(owner, {
+      operation: 'update_branding_thresholds',
+      patch: { vatOnMarginBps: originalVatBps },
+    });
+  }
+});
+
+test('promo HTTP API supports expiresAt create/preserve/clear and rejects invalid dates or extra fields', async () => {
+  const basePromo = {
+    operation: 'upsert_promo_code',
+    code: 'EXPIRYAPI1',
+    discountType: 'fixed_poisha',
+    value: 5000,
+    minOrderSubtotalPoisha: 20000,
+    maxDiscountCapPoisha: null,
+    isActive: true,
+  };
+
+  // Invalid calendar date and unexpected strict keys rejected
+  assert.equal((await post(owner, { ...basePromo, expiresAt: '2026-02-30' })).status, 400);
+  assert.equal((await post(owner, { ...basePromo, unknownExtraKey: 1 })).status, 400);
+
+  // Create with YYYY-MM-DD expiry
+  const created = await post(owner, { ...basePromo, expiresAt: '2027-06-15' });
+  assert.equal(created.status, 200, created.text);
+  let saved = (await readWorkspace(server.baseUrl, owner)).promoCodes.find((p) => p.code === 'EXPIRYAPI1');
+  assert.equal(saved.expiresAt, '2027-06-15T17:59:59.999Z');
+
+  // Toggle without expiresAt preserves it
+  const paused = await post(owner, { ...basePromo, isActive: false });
+  assert.equal(paused.status, 200, paused.text);
+  saved = (await readWorkspace(server.baseUrl, owner)).promoCodes.find((p) => p.code === 'EXPIRYAPI1');
+  assert.equal(saved.isActive, false);
+  assert.equal(saved.expiresAt, '2027-06-15T17:59:59.999Z');
+
+  // Clear with expiresAt: null
+  const cleared = await post(owner, { ...basePromo, isActive: true, expiresAt: null });
+  assert.equal(cleared.status, 200, cleared.text);
+  saved = (await readWorkspace(server.baseUrl, owner)).promoCodes.find((p) => p.code === 'EXPIRYAPI1');
+  assert.equal(saved.expiresAt, null);
+});

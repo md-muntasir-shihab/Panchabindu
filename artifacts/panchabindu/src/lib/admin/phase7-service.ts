@@ -20,7 +20,7 @@ import {
   type ActorSecurityContext,
 } from '../../types/permissions';
 import { readErpState, writeErpState } from '../db/repository';
-import { computeVendorEscrowBalance } from '../money';
+import { applyBasisPointsHalfUp, computeVendorEscrowBalance } from '../money';
 import {
   appendImmutableAuditLog,
   readAdminStore,
@@ -137,7 +137,8 @@ export interface ExecutiveAccountingSummaryDTO {
   grossPlatformCommissionEarnedPoisha: Poisha;
   totalPromoAndFlashSubsidyPoisha: Poisha;
   totalOperatingAndAdExpensesPoisha: Poisha;
-  estimatedVatOnMarginPoisha: Poisha; // 500 bp (5%) VAT on net platform commission margin
+  vatOnMarginBps: number; // Configurable via Site Settings (default 500 bp = 5%)
+  estimatedVatOnMarginPoisha: Poisha; // Applied on net platform commission margin
   netRetainedPlatformProfitPoisha: Poisha;
   payoutFeeSchedule: Array<{
     methodNameBn: string;
@@ -1246,9 +1247,16 @@ export function computeExecutiveAccountingSummary(
     grossPlatformCommissionEarnedPoisha - totalPromoAndFlashSubsidyPoisha
   );
 
-  // 5% (500 bp) VAT calculated strictly on Net Platform Commission Margin (never on Vendor Principal)
-  const estimatedVatOnMarginPoisha = Math.round(
-    (netCommissionAfterPromoPoisha * 500) / 10000
+  const rawVatBps = erp.siteSettings.vatOnMarginBps;
+  const vatOnMarginBps =
+    typeof rawVatBps === 'number' && Number.isSafeInteger(rawVatBps) && rawVatBps >= 0 && rawVatBps <= 2500
+      ? rawVatBps
+      : 500;
+
+  // VAT calculated strictly on Net Platform Commission Margin (never on Vendor Principal)
+  const estimatedVatOnMarginPoisha = applyBasisPointsHalfUp(
+    netCommissionAfterPromoPoisha,
+    vatOnMarginBps
   );
 
   const netRetainedPlatformProfitPoisha =
@@ -1262,9 +1270,9 @@ export function computeExecutiveAccountingSummary(
       methodNameBn: 'বিকাশ ক্যাশআউট / এজেন্ট পেআউট (১.৮৫%)',
       feeRateBp: 185,
       sample10kPayoutGrossPoisha: sample10kPoisha,
-      sample10kFeeDeductedPoisha: Math.round((sample10kPoisha * 185) / 10000),
+      sample10kFeeDeductedPoisha: applyBasisPointsHalfUp(sample10kPoisha, 185),
       sample10kNetReceivedPoisha:
-        sample10kPoisha - Math.round((sample10kPoisha * 185) / 10000),
+        sample10kPoisha - applyBasisPointsHalfUp(sample10kPoisha, 185),
     },
     {
       methodNameBn: 'ব্যাংক EFT / BEFTN ট্রান্সফার (০% চার্জ)',
@@ -1287,6 +1295,7 @@ export function computeExecutiveAccountingSummary(
     grossPlatformCommissionEarnedPoisha,
     totalPromoAndFlashSubsidyPoisha,
     totalOperatingAndAdExpensesPoisha,
+    vatOnMarginBps,
     estimatedVatOnMarginPoisha,
     netRetainedPlatformProfitPoisha,
     payoutFeeSchedule,

@@ -506,6 +506,8 @@ export interface PromoVatSimulationInput {
   /** For `percentage_bp`, basis points (e.g. 1000 = 10%). For `fixed_poisha`, exact Poisha. */
   discountValue: number;
   maxDiscountPoisha?: Poisha | null;
+  /** Optional Site Settings VAT rate in basis points (0..2500, defaults to 500 = 5%). */
+  vatOnMarginBps?: number;
 }
 
 export interface PromoVatSimulationResult {
@@ -515,6 +517,7 @@ export interface PromoVatSimulationResult {
   customerPayablePoisha: Poisha;
   appliedDiscountPoisha: Poisha;
   netMarginBeforeVatPoisha: Poisha;
+  vatOnMarginBps: number;
   vatOnMarginPoisha: Poisha;
   retainedPlatformProfitPoisha: Poisha;
   marginRetainedPercent: number;
@@ -550,9 +553,18 @@ export function simulatePromoVatImpact(
   const netMarginBeforeVatPoisha =
     grossPlatformMarginPoisha - appliedDiscountPoisha;
 
+  const rawVatBps = input.vatOnMarginBps;
+  const vatOnMarginBps =
+    typeof rawVatBps === 'number' &&
+    Number.isSafeInteger(rawVatBps) &&
+    rawVatBps >= 0 &&
+    rawVatBps <= 2500
+      ? rawVatBps
+      : 500;
+
   const vatOnMarginPoisha =
     netMarginBeforeVatPoisha > 0
-      ? applyBasisPointsHalfUp(netMarginBeforeVatPoisha, 500)
+      ? applyBasisPointsHalfUp(netMarginBeforeVatPoisha, vatOnMarginBps)
       : 0;
   const retainedPlatformProfitPoisha =
     netMarginBeforeVatPoisha - vatOnMarginPoisha;
@@ -581,6 +593,7 @@ export function simulatePromoVatImpact(
     customerPayablePoisha,
     appliedDiscountPoisha,
     netMarginBeforeVatPoisha,
+    vatOnMarginBps,
     vatOnMarginPoisha,
     retainedPlatformProfitPoisha,
     marginRetainedPercent,

@@ -145,7 +145,8 @@ export interface ExecutiveAccountingSummaryDTO {
   grossPlatformCommissionEarnedPoisha: Poisha;
   totalPromoAndFlashSubsidyPoisha: Poisha;
   totalOperatingAndAdExpensesPoisha: Poisha;
-  estimatedVatOnMarginPoisha: Poisha; // 500 bp (5%) VAT on net platform commission margin
+  vatOnMarginBps: number; // Configurable via Site Settings (default 500 bp = 5%)
+  estimatedVatOnMarginPoisha: Poisha; // Applied on net platform commission margin
   netRetainedPlatformProfitPoisha: Poisha;
   payoutFeeSchedule: Array<{
     methodNameBn: string;
@@ -2020,8 +2021,17 @@ export function computeExecutiveAccountingSummary(
 
   const netCommissionAfterPromoPoisha = grossPlatformCommissionEarnedPoisha - totalPromoAndFlashSubsidyPoisha;
 
-  // 5% (500 bp) VAT calculated strictly on Net Platform Commission Margin (never on Vendor Principal)
-  const estimatedVatOnMarginPoisha = applyBasisPointsHalfUp(Math.max(0, netCommissionAfterPromoPoisha), 500);
+  const rawVatBps = erp.siteSettings.vatOnMarginBps;
+  const vatOnMarginBps =
+    typeof rawVatBps === 'number' && Number.isSafeInteger(rawVatBps) && rawVatBps >= 0 && rawVatBps <= 2500
+      ? rawVatBps
+      : 500;
+
+  // VAT calculated strictly on Net Platform Commission Margin (never on Vendor Principal)
+  const estimatedVatOnMarginPoisha = applyBasisPointsHalfUp(
+    Math.max(0, netCommissionAfterPromoPoisha),
+    vatOnMarginBps
+  );
 
   const netRetainedPlatformProfitPoisha =
     (pnl.autoNetProfitPoisha ?? 0) - estimatedVatOnMarginPoisha;
@@ -2057,6 +2067,7 @@ export function computeExecutiveAccountingSummary(
     grossPlatformCommissionEarnedPoisha,
     totalPromoAndFlashSubsidyPoisha,
     totalOperatingAndAdExpensesPoisha,
+    vatOnMarginBps,
     estimatedVatOnMarginPoisha,
     netRetainedPlatformProfitPoisha,
     payoutFeeSchedule,
